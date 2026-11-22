@@ -1,0 +1,187 @@
+/* The landing page: a hero that says what suss does in one sentence, then
+   the product's own output before any explanation. The hero is shorter
+   than the default theme's, so the first output block starts on the
+   first screen of a laptop. */
+
+.VPHome .VPHero {
+  padding-bottom: 24px;
+}
+
+@media (min-width: 640px) {
+  .VPHome .VPHero {
+    padding-top: calc(
+      var(--vp-nav-height) +
+      var(--vp-layout-top-height, 0px) +
+      56px
+    );
+  }
+}
+
+.VPHome .VPHero .main {
+  max-width: 1040px;
+}
+
+.VPHome .VPHero .text {
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--vp-c-text-1);
+  max-width: 960px;
+}
+
+@media (min-width: 640px) {
+  .VPHome .VPHero .text {
+    font-size: 48px;
+    line-height: 1.1;
+  }
+}
+
+@media (min-width: 960px) {
+  .VPHome .VPHero .text {
+    font-size: 52px;
+    line-height: 1.08;
+  }
+}
+
+.VPHome .VPHero .suss-name {
+  color: var(--vp-c-brand-1);
+}
+
+.VPHome .VPHero .tagline {
+  max-width: 760px;
+  padding-top: 16px;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+@media (min-width: 640px) {
+  .VPHome .VPHero .tagline {
+    font-size: 19px;
+  }
+}
+
+/* The landing page's sections run wider than a doc page, so each one
+   gets more space above it than the doc theme's h2 rule gives. */
+.VPHome .vp-doc h2 {
+  margin-top: 56px;
+  padding-top: 32px;
+  font-size: 26px;
+  letter-spacing: -0.01em;
+}
+
+.VPHome .vp-doc h2:first-child {
+  margin-top: 0;
+  padding-top: 24px;
+}
+
+.VPHome .vp-doc > div > p:has(+ div[class*="language-"]) {
+  max-width: 760px;
+}
+
+/* The four words the rest of the docs use, side by side. */
+.vp-doc .suss-ideas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 24px 0;
+}
+
+.vp-doc .suss-ideas > div {
+  padding: 18px 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background-color: var(--vp-c-bg-soft);
+}
+
+.vp-doc .suss-ideas strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
+  color: var(--vp-c-text-1);
+}
+
+.vp-doc .suss-ideas p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--vp-c-text-2);
+}
+
+/* Where to go next, as cards a reader can click anywhere on. */
+.vp-doc .suss-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin: 24px 0;
+}
+
+.vp-doc a.suss-card {
+  display: block;
+  padding: 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background-color: var(--vp-c-bg-soft);
+  text-decoration: none;
+  color: var(--vp-c-text-2);
+  transition:
+    border-color 0.25s,
+    background-color 0.25s;
+}
+
+.vp-doc a.suss-card:hover,
+.vp-doc a.suss-card:focus-visible {
+  border-color: var(--vp-c-brand-1);
+}
+
+.vp-doc a.suss-card:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+.vp-doc a.suss-card strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
+  color: var(--vp-c-brand-1);
+}
+
+.vp-doc .suss-card span {
+  display: block;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* The numbers behind "fast enough to leave on", as a small table of
+   facts with the figure first. */
+.vp-doc .suss-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin: 24px 0 8px;
+}
+
+.vp-doc .suss-facts > div {
+  padding: 16px 18px;
+  border-left: 3px solid var(--vp-c-brand-3);
+  background-color: var(--vp-c-bg-soft);
+  border-radius: 0 10px 10px 0;
+}
+
+.vp-doc .suss-facts b {
+  display: block;
+  font-size: 28px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--vp-c-text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.vp-doc .suss-facts span {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--vp-c-text-2);
+}
