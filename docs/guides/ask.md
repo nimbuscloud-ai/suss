@@ -167,4 +167,4 @@ A long answer stops after ten items and prints how many are left:
 
 ## From an agent
 
-Your agent can ask the same questions over MCP before it edits a table or changes a signature. [Give your agent suss](/start/give-your-agent-suss) sets that up. The server keeps its summaries current as files change, so every answer describes your working tree as it is now.
+Your agent can ask the same questions over MCP before it edits a table or changes a signature. [Use suss with your coding agent](/start/use-with-your-agent) sets that up. The server keeps its summaries current as files change, so every answer describes your working tree as it is now.

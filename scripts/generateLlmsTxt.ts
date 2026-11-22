@@ -30,7 +30,8 @@ const SITE_ORIGIN = "https://suss.sh/";
 const SITE_NAME = "suss";
 
 /** The setup prompt with every agent's steps in one file, built from the
- * parts the "Give your agent suss" page shows, for suss.sh/setup.md. */
+ * parts the "Use suss with your coding agent" page shows, for
+ * suss.sh/setup.md. */
 const SETUP_PROMPT = path.join(DOCS_DIR, "start", "agentSetupPrompt.txt");
 const SETUP_OUTPUT = path.join(SITE_DIR, "setup.md");
 

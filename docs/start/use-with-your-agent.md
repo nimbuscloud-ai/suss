@@ -1,9 +1,9 @@
 ---
-title: Give your agent suss
+title: Use suss with your coding agent
 description: Paste one prompt into Claude Code, Cursor, Codex, Windsurf or another coding agent, or point it at suss.sh/setup.md, and it sets suss up, runs a first check and tells you what paired. Then the agent asks what a route returns, what writes a table and what calls a function, from the working tree as it is now.
 ---
 
-# Give your agent suss
+# Use suss with your coding agent
 
 With suss connected, your agent asks what calls a route, what writes a
 table or what a handler returns before it edits one, and gets each

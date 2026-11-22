@@ -67,7 +67,7 @@ npx @suss/cli ask 'what calls src/lib/recordRefund.ts' --dir summaries/
 npx @suss/cli ask 'what reaches recordRefund' --dir summaries/
 ```
 
-[Ask about a codebase](/guides/ask) works through the questions and the answers. A coding agent can ask the same questions over MCP, and [Give your agent suss](/start/give-your-agent-suss) sets that up.
+[Ask about a codebase](/guides/ask) works through the questions and the answers. A coding agent can ask the same questions over MCP, and [Use suss with your coding agent](/start/use-with-your-agent) sets that up.
 
 **What you get.** The file and the line for every unit that reads or writes a store, every boundary a route reaches, and every caller of a function, followed through as many hops as the calls take. An agent that asks before it edits a table or changes a signature knows what it is about to affect, and the person reviewing that change can ask the same question. If your team works with agents, this is the cheapest step to take, because it needs nothing beyond step 1.
 

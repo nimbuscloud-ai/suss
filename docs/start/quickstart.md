@@ -320,7 +320,7 @@ open, and a rule you can paste if you decide to live with it. The
   not match a pack, or `extract` came back empty.
 - [Read a pull request](/start/read-a-pull-request) diffs two of these
   runs and posts what changed as a comment.
-- [Give your agent suss](/start/give-your-agent-suss) lets a coding agent
-  ask the same questions over MCP.
+- [Use suss with your coding agent](/start/use-with-your-agent) lets a
+  coding agent ask the same questions over MCP.
 - [Four ideas](/start/four-ideas) explains the four words the rest of the
   documentation leans on.

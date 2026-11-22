@@ -11,8 +11,8 @@ hero:
       text: Quickstart
       link: /start/quickstart
     - theme: alt
-      text: Give your agent suss
-      link: /start/give-your-agent-suss
+      text: Use it with your agent
+      link: /start/use-with-your-agent
     - theme: alt
       text: GitHub
       link: https://github.com/nimbuscloud-ai/suss
@@ -66,9 +66,9 @@ npx @suss/cli inspect --diff before.json after.json
     <strong>Quickstart</strong>
     <span>Three commands on your own project.</span>
   </a>
-  <a class="suss-card" href="/start/give-your-agent-suss">
+  <a class="suss-card" href="/start/use-with-your-agent">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/><path d="M9 10.5h6"/></svg>
-    <strong>Give your agent suss</strong>
+    <strong>Use it with your agent</strong>
     <span>One prompt for Claude Code, Cursor or Codex.</span>
   </a>
   <a class="suss-card" href="/start/read-a-pull-request">

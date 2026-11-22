@@ -220,6 +220,6 @@ npx @suss/cli inspect --diff summaries/before.json summaries/after.json
 
 `before.json` is an extract from the commit you branched from and `after.json` is one from the working tree.
 
-If an agent writes the code, put those commands in the instructions it reads, or set up the [MCP server](/start/give-your-agent-suss) so it can ask before it edits. Keep the CI jobs as well, to catch a change that skipped the local run.
+If an agent writes the code, put those commands in the instructions it reads, or set up the [MCP server](/start/use-with-your-agent) so it can ask before it edits. Keep the CI jobs as well, to catch a change that skipped the local run.
 
 suss runs this on its own pull requests, reading the workspace through the `package-exports` pack. You can read the whole workflow in [behavior-diff.yml](https://github.com/nimbuscloud-ai/suss/blob/main/.github/workflows/behavior-diff.yml).

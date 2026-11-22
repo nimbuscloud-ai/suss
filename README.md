@@ -50,7 +50,7 @@ claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugin
 claude plugin install suss@suss
 ```
 
-[Give your agent suss](https://suss.sh/start/give-your-agent-suss) has one prompt that sets it up in Claude Code, Cursor, Codex or another agent.
+[Use suss with your coding agent](https://suss.sh/start/use-with-your-agent) has one prompt that sets it up in Claude Code, Cursor, Codex or another agent.
 
 To see a whole project at once, run `npx @suss/cli map`. It writes one page of the routes, GraphQL fields, tables and env vars, what each route reaches, and the findings, which you open from disk. [See the map of lobsters](https://suss.sh/examples/lobsters.html).
 

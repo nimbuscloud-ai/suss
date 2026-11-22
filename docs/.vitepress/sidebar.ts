@@ -25,8 +25,8 @@ export const sidebar: SidebarItem[] = [
         link: "/start/read-a-pull-request",
       },
       {
-        text: "Give your agent suss",
-        link: "/start/give-your-agent-suss",
+        text: "Use suss with your coding agent",
+        link: "/start/use-with-your-agent",
       },
       { text: "Four ideas", link: "/start/four-ideas" },
     ],

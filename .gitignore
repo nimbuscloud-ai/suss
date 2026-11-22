@@ -20,6 +20,7 @@ docs/public/*.html
 docs/public/guides/
 docs/public/internal/
 docs/public/reference/
+docs/public/start/
 docs/public/tutorial/
 
 # Dogfood output (regenerated on demand via `node scripts/dogfood.mjs`)

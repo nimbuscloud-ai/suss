@@ -3,7 +3,7 @@
   "name": "io.github.nimbuscloud-ai/suss",
   "title": "suss",
   "description": "Lists each caller of a route, table or queue with file and line, and where the two sides disagree.",
-  "websiteUrl": "https://suss.sh/start/give-your-agent-suss",
+  "websiteUrl": "https://suss.sh/start/use-with-your-agent",
   "repository": {
     "url": "https://github.com/nimbuscloud-ai/suss",
     "source": "github",
