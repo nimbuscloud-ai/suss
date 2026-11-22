@@ -449,7 +449,7 @@
     {
       "id": "app/api/deps.py::get_current_user",
       "name": "get_current_user",
-      "kind": "library",
+      "kind": "middleware",
       "file": "app/api/deps.py",
       "line": 30,
       "endLine": 46,
@@ -495,24 +495,24 @@
       "repository": 1
     },
     {
-      "id": "frontend::src/components/Common/Appearance.tsx::SidebarAppearance",
-      "name": "SidebarAppearance",
-      "kind": "component",
+      "id": "frontend::src/components/Common/Appearance.tsx::SidebarAppearance.DropdownMenuItem.onClick#0",
+      "name": "SidebarAppearance.DropdownMenuItem.onClick#0",
+      "kind": "handler",
       "file": "src/components/Common/Appearance.tsx",
-      "line": 25,
-      "endLine": 67,
+      "line": 47,
+      "endLine": 47,
       "read": 0,
       "spec": false,
       "document": null,
       "repository": 1
     },
     {
-      "id": "frontend::src/components/Admin/UserActionsMenu.tsx::UserActionsMenu",
-      "name": "UserActionsMenu",
+      "id": "frontend::src/components/Admin/DeleteUser.tsx::DeleteUser",
+      "name": "DeleteUser",
       "kind": "component",
-      "file": "src/components/Admin/UserActionsMenu.tsx",
-      "line": 19,
-      "endLine": 40,
+      "file": "src/components/Admin/DeleteUser.tsx",
+      "line": 27,
+      "endLine": 93,
       "read": 0,
       "spec": false,
       "document": null,
@@ -520,6 +520,12 @@
     }
   ],
   "boundaries": [
+    {
+      "label": "postgresql:User",
+      "category": "table",
+      "name": "User",
+      "system": "postgresql"
+    },
     {
       "label": "postgresql:Item",
       "category": "table",
@@ -531,12 +537,6 @@
       "category": "other",
       "name": "postgresql:<unnamed container>",
       "system": null
-    },
-    {
-      "label": "postgresql:User",
-      "category": "table",
-      "name": "User",
-      "system": "postgresql"
     },
     {
       "label": "runtime-config PLAYWRIGHT_BASE_URL",
@@ -588,6 +588,43 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 0,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 0,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 0,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -617,37 +654,47 @@
             "reads"
           ],
           "unit": 0,
-          "via": "select(func.count()).select_from(Item)",
+          "via": "session.get",
+          "through": [],
+          "line": 41
+        },
+        {
+          "boundary": 1,
+          "relations": [
+            "reads"
+          ],
+          "unit": 0,
+          "via": "select(func.count()).select_from",
           "through": [],
           "line": 22
         },
         {
-          "boundary": 0,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
           "unit": 0,
-          "via": "select(Item).order_by(col(Item.created_at).desc()).offset(skip).limit(limit)",
+          "via": "select(Item).order_by(col(Item.created_at).desc()).offset(skip).limit",
           "through": [],
           "line": 25
         },
         {
-          "boundary": 0,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
           "unit": 0,
-          "via": "select(func.count()).select_from(Item).where(Item.owner_id == current_user.id)",
+          "via": "select(func.count()).select_from(Item).where",
           "through": [],
           "line": 30
         },
         {
-          "boundary": 0,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
           "unit": 0,
-          "via": "select(Item).where(Item.owner_id == current_user.id).order_by(col(Item.created_at).desc()).offset(skip).limit(limit)",
+          "via": "select(Item).where(Item.owner_id == current_user.id).order_by(col(Item.created_at).desc()).offset(skip).limit",
           "through": [],
           "line": 36
         }
@@ -670,6 +717,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 1,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 1,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 1,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 404,
           "output": "response",
@@ -728,7 +812,17 @@
             "reads"
           ],
           "unit": 1,
-          "via": "session.get(Item, id)",
+          "via": "session.get",
+          "through": [],
+          "line": 41
+        },
+        {
+          "boundary": 1,
+          "relations": [
+            "reads"
+          ],
+          "unit": 1,
+          "via": "session.get",
           "through": [],
           "line": 53
         }
@@ -751,6 +845,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 2,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 2,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 2,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 200,
           "output": "response",
@@ -778,12 +909,12 @@
         {
           "boundary": 0,
           "relations": [
-            "writes"
+            "reads"
           ],
           "unit": 2,
-          "via": "session.add(item)",
+          "via": "session.get",
           "through": [],
-          "line": 69
+          "line": 41
         },
         {
           "boundary": 1,
@@ -791,17 +922,27 @@
             "writes"
           ],
           "unit": 2,
-          "via": "session.commit()",
+          "via": "session.add",
+          "through": [],
+          "line": 69
+        },
+        {
+          "boundary": 2,
+          "relations": [
+            "writes"
+          ],
+          "unit": 2,
+          "via": "session.commit",
           "through": [],
           "line": 70
         },
         {
-          "boundary": 0,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
           "unit": 2,
-          "via": "session.refresh(item)",
+          "via": "session.refresh",
           "through": [],
           "line": 71
         }
@@ -824,6 +965,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 3,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 3,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 3,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 404,
           "output": "response",
@@ -882,19 +1060,19 @@
             "reads"
           ],
           "unit": 3,
-          "via": "session.get(Item, id)",
+          "via": "session.get",
           "through": [],
-          "line": 86
+          "line": 41
         },
         {
-          "boundary": 0,
+          "boundary": 1,
           "relations": [
-            "writes"
+            "reads"
           ],
           "unit": 3,
-          "via": "session.add(item)",
+          "via": "session.get",
           "through": [],
-          "line": 93
+          "line": 86
         },
         {
           "boundary": 1,
@@ -902,17 +1080,27 @@
             "writes"
           ],
           "unit": 3,
-          "via": "session.commit()",
+          "via": "session.add",
+          "through": [],
+          "line": 93
+        },
+        {
+          "boundary": 2,
+          "relations": [
+            "writes"
+          ],
+          "unit": 3,
+          "via": "session.commit",
           "through": [],
           "line": 94
         },
         {
-          "boundary": 0,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
           "unit": 3,
-          "via": "session.refresh(item)",
+          "via": "session.refresh",
           "through": [],
           "line": 95
         }
@@ -935,6 +1123,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 4,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 4,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 4,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 404,
           "output": "response",
@@ -993,19 +1218,19 @@
             "reads"
           ],
           "unit": 4,
-          "via": "session.get(Item, id)",
+          "via": "session.get",
           "through": [],
-          "line": 106
+          "line": 41
         },
         {
-          "boundary": 0,
+          "boundary": 1,
           "relations": [
-            "writes"
+            "reads"
           ],
           "unit": 4,
-          "via": "session.delete(item)",
+          "via": "session.get",
           "through": [],
-          "line": 111
+          "line": 106
         },
         {
           "boundary": 1,
@@ -1013,7 +1238,17 @@
             "writes"
           ],
           "unit": 4,
-          "via": "session.commit()",
+          "via": "session.delete",
+          "through": [],
+          "line": 111
+        },
+        {
+          "boundary": 2,
+          "relations": [
+            "writes"
+          ],
+          "unit": 4,
+          "via": "session.commit",
           "through": [],
           "line": 112
         }
@@ -1077,36 +1312,36 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "writes"
           ],
           "unit": 23,
-          "via": "session.add(db_user)",
+          "via": "session.add",
           "through": [
             "crud.authenticate"
           ],
           "line": 57
         },
         {
-          "boundary": 1,
+          "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 23,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [
             "crud.authenticate"
           ],
           "line": 58
         },
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 23,
-          "via": "session.refresh(db_user)",
+          "via": "session.refresh",
           "through": [
             "crud.authenticate"
           ],
@@ -1132,6 +1367,43 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 6,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 6,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 6,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -1142,7 +1414,18 @@
           "wrapper": null
         }
       ],
-      "reach": [],
+      "reach": [
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 6,
+          "via": "session.get",
+          "through": [],
+          "line": 41
+        }
+      ],
       "callers": [],
       "findings": [],
       "unfollowed": [],
@@ -1186,12 +1469,12 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 24,
-          "via": "select(User).where(User.email == email)",
+          "via": "select(User).where",
           "through": [
             "crud.get_user_by_email"
           ],
@@ -1284,36 +1567,36 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 24,
-          "via": "select(User).where(User.email == email)",
+          "via": "select(User).where",
           "through": [
             "crud.get_user_by_email"
           ],
           "line": 35
         },
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "writes"
           ],
           "unit": 25,
-          "via": "session.add(db_user)",
+          "via": "session.add",
           "through": [
             "crud.update_user"
           ],
           "line": 28
         },
         {
-          "boundary": 1,
+          "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 25,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [
             "crud.update_user"
           ],
@@ -1389,12 +1672,12 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 24,
-          "via": "select(User).where(User.email == email)",
+          "via": "select(User).where",
           "through": [
             "crud.get_user_by_email"
           ],
@@ -1444,22 +1727,22 @@
       ],
       "reach": [
         {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 10,
+          "via": "session.add",
+          "through": [],
+          "line": 35
+        },
+        {
           "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 10,
-          "via": "session.add(user)",
-          "through": [],
-          "line": 35
-        },
-        {
-          "boundary": 1,
-          "relations": [
-            "writes"
-          ],
-          "unit": 10,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [],
           "line": 36
         }
@@ -1519,22 +1802,22 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 11,
-          "via": "select(func.count()).select_from(User)",
+          "via": "select(func.count()).select_from",
           "through": [],
           "line": 42
         },
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 11,
-          "via": "select(User).order_by(col(User.created_at).desc()).offset(skip).limit(limit)",
+          "via": "select(User).order_by(col(User.created_at).desc()).offset(skip).limit",
           "through": [],
           "line": 46
         }
@@ -1608,36 +1891,36 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "writes"
           ],
           "unit": 26,
-          "via": "session.add(db_obj)",
+          "via": "session.add",
           "through": [
             "crud.create_user"
           ],
           "line": 14
         },
         {
-          "boundary": 1,
+          "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 26,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [
             "crud.create_user"
           ],
           "line": 15
         },
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 26,
-          "via": "session.refresh(db_obj)",
+          "via": "session.refresh",
           "through": [
             "crud.create_user"
           ],
@@ -1662,6 +1945,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 13,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 13,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 13,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 409,
           "output": "response",
@@ -1715,32 +2035,42 @@
       ],
       "reach": [
         {
-          "boundary": 2,
-          "relations": [
-            "writes"
-          ],
-          "unit": 13,
-          "via": "session.add(current_user)",
-          "through": [],
-          "line": 97
-        },
-        {
-          "boundary": 1,
-          "relations": [
-            "writes"
-          ],
-          "unit": 13,
-          "via": "session.commit()",
-          "through": [],
-          "line": 98
-        },
-        {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 13,
-          "via": "session.refresh(current_user)",
+          "via": "session.get",
+          "through": [],
+          "line": 41
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 13,
+          "via": "session.add",
+          "through": [],
+          "line": 97
+        },
+        {
+          "boundary": 2,
+          "relations": [
+            "writes"
+          ],
+          "unit": 13,
+          "via": "session.commit",
+          "through": [],
+          "line": 98
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 13,
+          "via": "session.refresh",
           "through": [],
           "line": 99
         }
@@ -1763,6 +2093,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 14,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 14,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 14,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 400,
           "output": "response",
@@ -1816,22 +2183,32 @@
       ],
       "reach": [
         {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 14,
+          "via": "session.get",
+          "through": [],
+          "line": 41
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 14,
+          "via": "session.add",
+          "through": [],
+          "line": 119
+        },
+        {
           "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 14,
-          "via": "session.add(current_user)",
-          "through": [],
-          "line": 119
-        },
-        {
-          "boundary": 1,
-          "relations": [
-            "writes"
-          ],
-          "unit": 14,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [],
           "line": 120
         }
@@ -1855,6 +2232,43 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 15,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 15,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 15,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -1865,7 +2279,18 @@
           "wrapper": null
         }
       ],
-      "reach": [],
+      "reach": [
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 15,
+          "via": "session.get",
+          "through": [],
+          "line": 41
+        }
+      ],
       "callers": [],
       "findings": [],
       "unfollowed": [],
@@ -1884,6 +2309,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 16,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 16,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 16,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 403,
           "output": "response",
@@ -1911,22 +2373,32 @@
       ],
       "reach": [
         {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 16,
+          "via": "session.get",
+          "through": [],
+          "line": 41
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 16,
+          "via": "session.delete",
+          "through": [],
+          "line": 141
+        },
+        {
           "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 16,
-          "via": "session.delete(current_user)",
-          "through": [],
-          "line": 141
-        },
-        {
-          "boundary": 1,
-          "relations": [
-            "writes"
-          ],
-          "unit": 16,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [],
           "line": 142
         }
@@ -1988,36 +2460,36 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "writes"
           ],
           "unit": 26,
-          "via": "session.add(db_obj)",
+          "via": "session.add",
           "through": [
             "crud.create_user"
           ],
           "line": 14
         },
         {
-          "boundary": 1,
+          "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 26,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [
             "crud.create_user"
           ],
           "line": 15
         },
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 26,
-          "via": "session.refresh(db_obj)",
+          "via": "session.refresh",
           "through": [
             "crud.create_user"
           ],
@@ -2042,6 +2514,43 @@
       ],
       "specs": [],
       "outcomes": [
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 18,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 18,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 18,
+          "line": 45,
+          "wrapper": "get_current_user"
+        },
         {
           "status": 200,
           "output": "response",
@@ -2110,14 +2619,14 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 18,
-          "via": "session.get(User, user_id)",
+          "via": "session.get",
           "through": [],
-          "line": 169
+          "line": 41
         }
       ],
       "callers": [],
@@ -2218,34 +2727,34 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 19,
-          "via": "session.get(User, user_id)",
+          "via": "session.get",
           "through": [],
           "line": 197
         },
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "writes"
           ],
           "unit": 25,
-          "via": "session.add(db_user)",
+          "via": "session.add",
           "through": [
             "crud.update_user"
           ],
           "line": 28
         },
         {
-          "boundary": 1,
+          "boundary": 2,
           "relations": [
             "writes"
           ],
           "unit": 25,
-          "via": "session.commit()",
+          "via": "session.commit",
           "through": [
             "crud.update_user"
           ],
@@ -2281,6 +2790,43 @@
           "unit": 20,
           "line": 54,
           "wrapper": "get_current_active_superuser"
+        },
+        {
+          "status": 403,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "catch"
+          ],
+          "unit": 20,
+          "line": 37,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 20,
+          "line": 43,
+          "wrapper": "get_current_user"
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user",
+            "!user().is_active"
+          ],
+          "unit": 20,
+          "line": 45,
+          "wrapper": "get_current_user"
         },
         {
           "status": 404,
@@ -2335,34 +2881,14 @@
       ],
       "reach": [
         {
-          "boundary": 2,
+          "boundary": 0,
           "relations": [
             "reads"
           ],
           "unit": 20,
-          "via": "session.get(User, user_id)",
+          "via": "session.get",
           "through": [],
-          "line": 221
-        },
-        {
-          "boundary": 0,
-          "relations": [
-            "writes"
-          ],
-          "unit": 20,
-          "via": "delete(Item).where(col(Item.owner_id) == user_id)",
-          "through": [],
-          "line": 228
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "writes"
-          ],
-          "unit": 20,
-          "via": "session.delete(user)",
-          "through": [],
-          "line": 230
+          "line": 41
         },
         {
           "boundary": 1,
@@ -2370,7 +2896,27 @@
             "writes"
           ],
           "unit": 20,
-          "via": "session.commit()",
+          "via": "delete(Item).where",
+          "through": [],
+          "line": 228
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 20,
+          "via": "session.delete",
+          "through": [],
+          "line": 230
+        },
+        {
+          "boundary": 2,
+          "relations": [
+            "writes"
+          ],
+          "unit": 20,
+          "via": "session.commit",
           "through": [],
           "line": 231
         }
@@ -2476,8 +3022,8 @@
           "relations": [
             "writes"
           ],
-          "unit": 2,
-          "via": "session.add(item)",
+          "unit": 10,
+          "via": "session.add",
           "through": [],
           "line": null
         },
@@ -2486,8 +3032,8 @@
           "relations": [
             "writes"
           ],
-          "unit": 3,
-          "via": "session.add(item)",
+          "unit": 13,
+          "via": "session.add",
           "through": [],
           "line": null
         },
@@ -2496,8 +3042,18 @@
           "relations": [
             "writes"
           ],
-          "unit": 4,
-          "via": "session.delete(item)",
+          "unit": 14,
+          "via": "session.add",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 16,
+          "via": "session.delete",
           "through": [],
           "line": null
         },
@@ -2507,7 +3063,37 @@
             "writes"
           ],
           "unit": 20,
-          "via": "delete(Item).where(col(Item.owner_id) == user_id)",
+          "via": "session.delete",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 23,
+          "via": "session.add",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 25,
+          "via": "session.add",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "writes"
+          ],
+          "unit": 26,
+          "via": "session.add",
           "through": [],
           "line": null
         }
@@ -2518,8 +3104,18 @@
           "relations": [
             "reads"
           ],
+          "unit": 32,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
           "unit": 0,
-          "via": "select(func.count()).select_from(Item)",
+          "via": "session.get",
           "through": [],
           "line": null
         },
@@ -2529,7 +3125,7 @@
             "reads"
           ],
           "unit": 1,
-          "via": "session.get(Item, id)",
+          "via": "session.get",
           "through": [],
           "line": null
         },
@@ -2539,7 +3135,7 @@
             "reads"
           ],
           "unit": 2,
-          "via": "session.refresh(item)",
+          "via": "session.get",
           "through": [],
           "line": null
         },
@@ -2549,7 +3145,7 @@
             "reads"
           ],
           "unit": 3,
-          "via": "session.get(Item, id)",
+          "via": "session.get",
           "through": [],
           "line": null
         },
@@ -2559,204 +3155,244 @@
             "reads"
           ],
           "unit": 4,
-          "via": "session.get(Item, id)",
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 6,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 11,
+          "via": "select(func.count()).select_from",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 13,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 14,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 15,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 16,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 18,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 19,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 20,
+          "via": "session.get",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 23,
+          "via": "session.refresh",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 24,
+          "via": "select(User).where",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 25,
+          "via": "session.refresh",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 26,
+          "via": "session.refresh",
+          "through": [],
+          "line": null
+        },
+        {
+          "boundary": 0,
+          "relations": [
+            "reads"
+          ],
+          "unit": 33,
+          "via": "select(User).where",
           "through": [],
           "line": null
         }
       ]
     },
     {
-      "boundary": 2,
+      "boundary": 1,
       "writers": [
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "writes"
           ],
-          "unit": 10,
-          "via": "session.add(user)",
+          "unit": 2,
+          "via": "session.add",
           "through": [],
           "line": null
         },
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "writes"
           ],
-          "unit": 13,
-          "via": "session.add(current_user)",
+          "unit": 3,
+          "via": "session.add",
           "through": [],
           "line": null
         },
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "writes"
           ],
-          "unit": 14,
-          "via": "session.add(current_user)",
+          "unit": 4,
+          "via": "session.delete",
           "through": [],
           "line": null
         },
         {
-          "boundary": 2,
-          "relations": [
-            "writes"
-          ],
-          "unit": 16,
-          "via": "session.delete(current_user)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "writes"
           ],
           "unit": 20,
-          "via": "session.delete(user)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "writes"
-          ],
-          "unit": 23,
-          "via": "session.add(db_user)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "writes"
-          ],
-          "unit": 25,
-          "via": "session.add(db_user)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "writes"
-          ],
-          "unit": 26,
-          "via": "session.add(db_obj)",
+          "via": "delete(Item).where",
           "through": [],
           "line": null
         }
       ],
       "readers": [
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
-          "unit": 11,
-          "via": "select(func.count()).select_from(User)",
+          "unit": 0,
+          "via": "select(func.count()).select_from",
           "through": [],
           "line": null
         },
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
-          "unit": 13,
-          "via": "session.refresh(current_user)",
+          "unit": 1,
+          "via": "session.get",
           "through": [],
           "line": null
         },
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
-          "unit": 18,
-          "via": "session.get(User, user_id)",
+          "unit": 2,
+          "via": "session.refresh",
           "through": [],
           "line": null
         },
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
-          "unit": 19,
-          "via": "session.get(User, user_id)",
+          "unit": 3,
+          "via": "session.get",
           "through": [],
           "line": null
         },
         {
-          "boundary": 2,
+          "boundary": 1,
           "relations": [
             "reads"
           ],
-          "unit": 20,
-          "via": "session.get(User, user_id)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "reads"
-          ],
-          "unit": 32,
-          "via": "session.get(User, token_data.sub)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "reads"
-          ],
-          "unit": 23,
-          "via": "session.refresh(db_user)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "reads"
-          ],
-          "unit": 24,
-          "via": "select(User).where(User.email == email)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "reads"
-          ],
-          "unit": 25,
-          "via": "session.refresh(db_user)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "reads"
-          ],
-          "unit": 26,
-          "via": "session.refresh(db_obj)",
-          "through": [],
-          "line": null
-        },
-        {
-          "boundary": 2,
-          "relations": [
-            "reads"
-          ],
-          "unit": 33,
-          "via": "select(User).where(User.email == settings.FIRST_SUPERUSER)",
+          "unit": 4,
+          "via": "session.get",
           "through": [],
           "line": null
         }
@@ -2813,9 +3449,9 @@
   "findings": [],
   "graphqlTypes": [],
   "coverage": {
-    "functions": 345,
-    "withUnfollowed": 69,
-    "unfollowedCalls": 109,
+    "functions": 346,
+    "withUnfollowed": 62,
+    "unfollowedCalls": 98,
     "topUnfollowed": [
       {
         "callee": "setIsOpen",
@@ -2829,7 +3465,7 @@
       },
       {
         "callee": "setTheme",
-        "count": 9,
+        "count": 7,
         "unit": 36
       },
       {
@@ -2838,15 +3474,15 @@
         "unit": 34
       },
       {
-        "callee": "setOpen",
-        "count": 6,
+        "callee": "onSuccess",
+        "count": 4,
         "unit": 37
       }
     ],
     "entriesAffected": 0,
     "withUnreadOutcome": 0,
     "unitsPerRead": [
-      287,
+      288,
       9,
       49
     ]
@@ -2871,16 +3507,16 @@
         20
       ],
       "total": 10,
-      "boundary": 2,
+      "boundary": 0,
       "places": [
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 25,
-            "via": "session.add(db_user)",
+            "via": "session.add",
             "through": [
               "crud.update_user"
             ],
@@ -2890,12 +3526,12 @@
         },
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 26,
-            "via": "session.add(db_obj)",
+            "via": "session.add",
             "through": [
               "crud.create_user"
             ],
@@ -2905,12 +3541,12 @@
         },
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 23,
-            "via": "session.add(db_user)",
+            "via": "session.add",
             "through": [
               "crud.authenticate"
             ],
@@ -2920,12 +3556,12 @@
         },
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 10,
-            "via": "session.add(user)",
+            "via": "session.add",
             "through": [],
             "line": 35
           },
@@ -2933,12 +3569,12 @@
         },
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 13,
-            "via": "session.add(current_user)",
+            "via": "session.add",
             "through": [],
             "line": 97
           },
@@ -2946,12 +3582,12 @@
         },
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 14,
-            "via": "session.add(current_user)",
+            "via": "session.add",
             "through": [],
             "line": 119
           },
@@ -2959,12 +3595,12 @@
         },
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 16,
-            "via": "session.delete(current_user)",
+            "via": "session.delete",
             "through": [],
             "line": 141
           },
@@ -2972,12 +3608,12 @@
         },
         {
           "touch": {
-            "boundary": 2,
+            "boundary": 0,
             "relations": [
               "writes"
             ],
             "unit": 20,
-            "via": "session.delete(user)",
+            "via": "session.delete",
             "through": [],
             "line": 230
           },
@@ -2988,18 +3624,24 @@
     {
       "kind": "sharedEarlyReturn",
       "entries": [
-        9,
-        11,
-        12,
-        19,
-        20,
-        21
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        13,
+        14,
+        15,
+        16,
+        18,
+        20
       ],
-      "total": 6,
+      "total": 12,
       "outcome": {
-        "wrapper": "get_current_active_superuser",
+        "wrapper": "get_current_user",
         "status": 403,
-        "condition": "!current_user.is_superuser"
+        "condition": "catch"
       }
     }
   ]
