@@ -74,13 +74,19 @@ suss inspect summaries/all.json
 ```
 
 ```
+src/db.ts
+└─ findInvoice  (reachable library | line 5)
+       -> return Invoice (src/db.ts)
+
 src/handler.ts
 └─ GET /invoices/{id}  (ts-rest handler | line 8)
      Contract: 200, 404, 500
        if  !findInvoice()
          -> 404 { error }
+           + src/db.findInvoice →
        elif  findInvoice().voidedAt
          -> 200 { id, total, state }
+           + src/db.findInvoice →
        else
          -> 200 { id, total, state }
            + src/db.findInvoice →
@@ -91,14 +97,11 @@ src/invoicePanel.ts
 └─ GET /invoices/{id}  (fetch client | line 1)
        if  fetch().status === 200
          -> return { total }
+           + fetch
+           + response.json
        else
          -> throw Error
            + fetch
-           + response.json
-
-src/db.ts
-└─ findInvoice  (reachable library | line 5)
-       -> return Invoice (src/db.ts)
 
 3 summaries.
 ```
@@ -127,17 +130,6 @@ Compared 1 of 2 boundaries.
       provider: { transitionId: "getInvoice:response:404:6fc36d1" }
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
-[WARNING] unhandledProviderCase
-  Provider returns status 200 in 2 different situations, and the consumer treats them all the same
-  provider: src/handler.ts::getInvoice (src/handler.ts:8)
-  consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
-  boundary: ts-rest (http) GET /invoices/:id
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: unhandledProviderCase
-      boundary: "GET /invoices/{id}"
-      provider: { transitionId: "getInvoice:response:200:1c1d37b" }
-      reason: TODO say why you accept this
-────────────────────────────────────────────────────────────
 [ERROR] providerContractViolation
   Declared response 500 is never produced by the handler
   provider: src/handler.ts::getInvoice (src/handler.ts:8)
@@ -157,7 +149,7 @@ Compared 1 of 2 boundaries.
   boundary: ts-rest (http) GET /invoices/:id
 ────────────────────────────────────────────────────────────
 [WARNING] unhandledProviderCase
-  Provider transition getInvoice:response:200:1c1d37b for status 200 produces body with total = 0, but no consumer branch tests for this value
+  Provider transition getInvoice:response:200:1c1d37b for status 200 produces body with state = "void", but no consumer branch tests for this value
   provider: src/handler.ts::getInvoice (src/handler.ts:8)
   consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
   boundary: ts-rest (http) GET /invoices/:id
@@ -178,12 +170,14 @@ Compared 1 of 2 boundaries.
       provider: { transitionId: "getInvoice:response:200:d7ed9b6" }
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
-7 findings: 1 error, 6 warning, 0 info
+7 findings: 1 error, 5 warning, 1 info
+
+Not shown: 1 unhandledProviderCase (info). Run the same command with --all to see it.
 
 suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
 ```
 
-The 500 is an error and the other six findings are warnings. The difference comes from what each side of the comparison is: a specification, an observation or a derivation.
+The 500 is an error, five findings are warnings, and the one at info says the handler returns 200 in two different situations that the panel treats the same. The difference comes from what each side of the comparison is: a specification, an observation or a derivation.
 
 ## Three kinds of truth
 
@@ -240,6 +234,6 @@ A finding's severity depends on which kinds of truth were compared. The file for
 - An observation violates a specification: `warning`. Something happened that the specification said could not happen.
 - An observation is missing for a specification case: `info`. That is a gap in coverage and not a bug.
 - Two specifications disagree: `warning`. Somebody has to reconcile them. This is the `contractDisagreement` finding.
-- Two derivations disagree: `warning`. That is why the other six findings in the invoice run are warnings. Whether an uncovered status is a bug depends on intent the code does not state, so the run reports it and leaves the call to you.
+- Two derivations disagree: `warning`. That is why the other findings in the invoice run are warnings. Whether an uncovered status is a bug depends on intent the code does not state, so the run reports it and leaves the call to you. The one exception is a status the provider returns in several situations that the consumer treats the same, when the consumer tests nothing beyond the status. That finding is reported at `info`.
 
 The same rule assigns intent severities: a derivation that violates declared system intent is an error, and a derivation that exceeds open intent is info.
