@@ -2,9 +2,7 @@
 
 suss runs beside your coding agent and tells you what each change does.
 
-Before your agent edits a route or a table, it asks suss what calls it and what writes it, and gets every answer with a file and a line. After the edit, you see what changed in behavior. suss reads TypeScript, Python and Ruby on your machine without using AI, so the same code always gets the same answer.
-
-Code is written faster than anyone can read it. A diff shows you which lines of text changed, and you still have to work out what the service does now. suss reads the code and writes down what each route, job and query does on every path, from the request or message that comes in to the table or queue it touches, so you can read that instead. It also compares each side of a boundary, such as a route and its caller or a query and its table, and reports where the two disagree.
+It reads TypeScript, Python and Ruby without using AI, and every answer has a file and a line.
 
 ## Ask before you edit
 

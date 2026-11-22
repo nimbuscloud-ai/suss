@@ -1,10 +1,10 @@
-/* The landing page: a hero that says what suss does in one sentence, then
-   the product's own output before any explanation. The hero is shorter
-   than the default theme's, so the first output block starts on the
-   first screen of a laptop. */
+/* The landing page: a large one-line hero, the map screenshot under it,
+   then two output blocks and the cards. The page carries very little
+   prose, so the styles here give the output and the screenshot the room.
+   The fact tiles at the end are used on doc pages too. */
 
 .VPHome .VPHero {
-  padding-bottom: 24px;
+  padding-bottom: 40px;
 }
 
 @media (min-width: 640px) {
@@ -12,35 +12,35 @@
     padding-top: calc(
       var(--vp-nav-height) +
       var(--vp-layout-top-height, 0px) +
-      56px
+      96px
     );
   }
 }
 
 .VPHome .VPHero .main {
-  max-width: 1040px;
+  max-width: 1100px;
 }
 
 .VPHome .VPHero .text {
-  font-size: 34px;
-  line-height: 1.15;
+  max-width: 1000px;
+  font-size: 38px;
+  line-height: 1.12;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--vp-c-text-1);
-  max-width: 960px;
 }
 
 @media (min-width: 640px) {
   .VPHome .VPHero .text {
-    font-size: 48px;
-    line-height: 1.1;
+    font-size: 54px;
+    line-height: 1.06;
   }
 }
 
 @media (min-width: 960px) {
   .VPHome .VPHero .text {
-    font-size: 52px;
-    line-height: 1.08;
+    font-size: 66px;
+    line-height: 1.04;
   }
 }
 
@@ -49,89 +49,76 @@
 }
 
 .VPHome .VPHero .tagline {
-  max-width: 760px;
-  padding-top: 16px;
-  font-size: 17px;
-  line-height: 1.6;
+  max-width: 720px;
+  padding-top: 20px;
+  font-size: 18px;
+  line-height: 1.55;
 }
 
 @media (min-width: 640px) {
   .VPHome .VPHero .tagline {
-    font-size: 19px;
+    font-size: 21px;
   }
 }
 
-/* The landing page's sections run wider than a doc page, so each one
-   gets more space above it than the doc theme's h2 rule gives. */
-.VPHome .vp-doc h2 {
-  margin-top: 56px;
+.VPHome .VPHero .actions {
   padding-top: 32px;
-  font-size: 26px;
-  letter-spacing: -0.01em;
 }
 
-.VPHome .vp-doc h2:first-child {
-  margin-top: 0;
-  padding-top: 24px;
+/* The screenshot right under the hero, wider and deeper than a figure on
+   a doc page. */
+.vp-doc .suss-hero-shot {
+  margin: 8px 0 24px;
 }
 
-.VPHome .vp-doc > div > p:has(+ div[class*="language-"]) {
-  max-width: 760px;
+.vp-doc .suss-hero-shot > a {
+  border-radius: 14px;
+  box-shadow:
+    0 2px 4px rgba(15, 23, 42, 0.06),
+    0 24px 60px -12px rgba(37, 99, 235, 0.25);
 }
 
-/* The four words the rest of the docs use, side by side. */
-.vp-doc .suss-ideas {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
-  margin: 24px 0;
+.vp-doc .suss-hero-shot figcaption {
+  text-align: center;
 }
 
-.vp-doc .suss-ideas > div {
-  padding: 18px 20px;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
-  background-color: var(--vp-c-bg-soft);
+.VPHome .vp-doc h2 {
+  margin-top: 72px;
+  padding-top: 40px;
+  font-size: 28px;
+  letter-spacing: -0.015em;
 }
 
-.vp-doc .suss-ideas strong {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 16px;
-  color: var(--vp-c-text-1);
-}
-
-.vp-doc .suss-ideas p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.55;
+.VPHome .vp-doc h2 + p {
+  font-size: 17px;
   color: var(--vp-c-text-2);
 }
 
-/* Where to go next, as cards a reader can click anywhere on. */
+/* Where to go next, as cards with an icon, each one link. */
 .vp-doc .suss-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
-  margin: 24px 0;
+  margin: 28px 0;
 }
 
 .vp-doc a.suss-card {
   display: block;
-  padding: 20px;
+  padding: 22px 20px;
   border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
+  border-radius: 14px;
   background-color: var(--vp-c-bg-soft);
   text-decoration: none;
   color: var(--vp-c-text-2);
   transition:
     border-color 0.25s,
-    background-color 0.25s;
+    transform 0.25s;
 }
 
 .vp-doc a.suss-card:hover,
 .vp-doc a.suss-card:focus-visible {
   border-color: var(--vp-c-brand-1);
+  transform: translateY(-2px);
 }
 
 .vp-doc a.suss-card:focus-visible {
@@ -139,21 +126,43 @@
   outline-offset: 2px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .vp-doc a.suss-card:hover,
+  .vp-doc a.suss-card:focus-visible {
+    transform: none;
+  }
+}
+
+.vp-doc a.suss-card svg {
+  display: block;
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  padding: 9px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  background-color: var(--vp-c-brand-soft);
+  fill: none;
+  stroke: var(--vp-c-brand-1);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .vp-doc a.suss-card strong {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   font-size: 16px;
-  color: var(--vp-c-brand-1);
+  color: var(--vp-c-text-1);
 }
 
 .vp-doc .suss-card span {
   display: block;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
-/* The numbers behind "fast enough to leave on", as a small table of
-   facts with the figure first. */
+/* Measured numbers as tiles, with the figure first. */
 .vp-doc .suss-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
