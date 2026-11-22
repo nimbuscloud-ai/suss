@@ -402,7 +402,7 @@ If `loadChangeListFile` stopped throwing `ChangeListRejected`, the self-check wo
 ```
 Intent:
   24 boundary intents checked against code
-  7 PRDs checked: 40 scenarios, 17 resolved, 17 covered by tests, 1 unlinked
+  7 PRDs checked: 45 scenarios, 17 resolved, 27 covered by tests, 1 unlinked
 ```
 
 The unlinked scenario has no test yet, and `intent/self.sussignore.yml` accepts it by its title, with the reason.

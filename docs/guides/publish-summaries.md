@@ -20,13 +20,22 @@ The file works on any machine, because `extract` writes every path in it relativ
   "location": {
     "file": "src/api.ts",
     "range": { "start": 5, "end": 13 },
+    "span": { "start": 120, "end": 431 },
     "exportName": "get",
-    "workspace": "catalog-api"
+    "workspace": "catalog-api",
+    "repository": {
+      "name": "catalog",
+      "path": "",
+      "remote": "git@github.com:acme/catalog.git",
+      "commit": "3f2a1c9e5b7d40a8c6e2f1b9d3a7c5e8f0b2d4a6"
+    }
   },
   "confidence": { "source": "inferred_static", "level": "high" },
   "schemaVersion": 7
 }
 ```
+
+`repository` appears when the extract runs inside a git checkout. It says which repository and commit the summary was read from, so a summary from your repository and one from a consumer's can share a folder and still link to the right file.
 
 Regenerate it in CI on every change to the service, the same way you regenerate a client or an OpenAPI document, so the committed file keeps up with the code.
 
@@ -50,12 +59,12 @@ npx @suss/cli check node_modules/@acme/catalog/suss/catalog.json summaries/web.j
 
 ## What the file guarantees
 
-suss stamps every summary with a `schemaVersion`, and the parsers in `@suss/behavioral-ir` read every version ever published. A file an older suss wrote does not need rewriting, because a newer reader upgrades it as it parses. Version 6 is current. [Summary format](/reference/summary-format) lists what each version changed and documents every field.
+suss stamps every summary with a `schemaVersion`, and the parsers in `@suss/behavioral-ir` read every version ever published. A file an older suss wrote does not need rewriting, because a newer reader upgrades it as it parses. Version 7 is current. [Summary format](/reference/summary-format) lists what each version changed and documents every field.
 
-You can consume the JSON in two ways:
+From version 7, a file writes an object or array it repeats once, as `{"$def":n,"$value":...}`, and writes `{"$ref":n}` everywhere after that. You can consume the JSON in two ways:
 
-- **TypeScript or JavaScript:** install `@suss/behavioral-ir` and call `parseSummaries(json)`, which validates and narrows in one step. The types come from the same schemas.
-- **Anything else:** validate against the JSON Schema the build generates from those schemas, at `packages/behavioral-ir/schema/behavioral-summary.schema.json`.
+- **TypeScript or JavaScript:** install `@suss/behavioral-ir` and call `parseSummaries(json)`, or `readSummaryFile(path)` from `@suss/behavioral-ir/files`. Both put the repeated values back, then validate and narrow in one step. The types come from the same schemas.
+- **Anything else:** replace each `$def` with its value and each `$ref` with a copy of the value it points at, reading the summaries in order, then validate against the JSON Schema the build generates from those schemas, at `packages/behavioral-ir/schema/behavioral-summary.schema.json`. [Values written once](/reference/summary-format#values-written-once) has the rule.
 
 Transition ids are deterministic per branch. suss builds each one from the function name, the terminal kind, the status and a hash of the conditions, so you can diff two files written at different times. `suss inspect --diff before.json after.json` reports what moved between them.
 
