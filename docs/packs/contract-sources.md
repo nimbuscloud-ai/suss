@@ -23,14 +23,14 @@ An OpenAPI 3.x document, JSON or YAML. Every operation becomes one handler-kind 
 $ suss contract --from openapi orders.yaml -o openapi.json
 $ suss inspect openapi.json
 openapi:orders.yaml
-└─ POST /orders/{id}/refund  (openapi handler | line 0)
+└─ POST /orders/{id}/refund  (openapi handler | line 7)
      Contract: 201, 404, 409
        -> 201 { id, amount }
        -> 404
        -> 409
 ```
 
-The `Contract:` line lists what the spec declares, and suss compares a handler against that list. A response with no schema comes out with no body.
+The line is where the operation's method is written in the document. The `Contract:` line lists what the spec declares, and suss compares a handler against that list. A response with no schema comes out with no body.
 
 ## `graphql`
 
@@ -39,13 +39,18 @@ A plain GraphQL SDL file. Every Query, Mutation and Subscription field becomes a
 ```bash
 $ suss contract --from graphql schema.graphql -o gql.json
 $ suss inspect gql.json
+schema.graphql
+└─ schema.graphql  (line 0)
+
 schema.graphql:Mutation.refundOrder
-└─ gql:Mutation.refundOrder  (graphql resolver | line 0)
+└─ gql:Mutation.refundOrder  (graphql resolver | line 11)
        if  graphql:resolver-error
          -> throw GraphQLError
        else
          -> return Order
 ```
+
+The first summary is the schema file itself, with the SDL text under `metadata.graphql.schemaSdl` and no boundary. Each field's summary gives the line the field is declared on.
 
 ## `graphql-documents`
 
@@ -97,14 +102,22 @@ serverless:serverless.yml:createOrder:httpApi0
 └─ POST /api/orders  (apigateway handler | line 0)
 ...
 serverless:serverless.yml
-├─ createOrder  (serverless library | line 1)
+├─ runtime-config:createOrder  (serverless library | line 1)
 │
-├─ processOrders  (serverless library | line 1)
+├─ runtime-config:processOrders  (serverless library | line 1)
 │
 ├─ processOrders.sqs0 → aws_sqs OrdersQueue  (serverless consumer | line 1)
 │
 └─ processOrders.sqs1 → aws_sqs env:AUDIT_QUEUE_ARN  (serverless consumer | line 1)
+
+serverless:serverless.yml#resources
+├─ aws_sqs OrdersQueue  (serverless library | line 1)
+│
+└─ aws.dynamodb:OrdersTable  (serverless library | line 1)
+...
 ```
+
+Each function's environment is a `runtime-config` summary of its own, and the resources the file's `resources` block declares come out under `#resources`.
 
 `${self:...}` resolves against the document. A reference that only the deploy supplies keeps its token, as `env:AUDIT_QUEUE_ARN` does above. suss records that a queue is there without knowing its name, and pairs the consumer on that basis.
 
@@ -135,7 +148,7 @@ A Cloudflare Worker's `wrangler.toml` or `wrangler.jsonc`, or the directory the 
 $ suss contract --from wrangler . -o wrangler.json
 $ suss inspect wrangler.json
 wrangler:wrangler.toml
-├─ edge-cache  (wrangler library | line 1)
+├─ runtime-config:edge-cache  (wrangler library | line 1)
 │
 ├─ cloudflare-kv:SESSIONS  (wrangler library | line 1)
 │    Table: prod-sessions
@@ -212,7 +225,7 @@ suss check --dir summaries/ --intent intent/
 
 ## What a contract summary records
 
-Every transition a contract source emits is marked `confidence: { source: "derived", level }`. With `derived`, inspect and diff can tell that the transition came from a declaration, and `level` says how precisely the source stated it. An OpenAPI `200` with a typed body schema is `high`. A `2XX` range expansion, or a body described with `additionalProperties: true`, is lower.
+A transition a contract source emits is marked `confidence: { source: "derived", level }`. The readers that say a store, a queue, an environment or an operation document exists, such as the Prisma, Terraform and wrangler readers, mark theirs `declared` instead. With `derived`, inspect and diff can tell that the transition came from a declaration, and `level` says how precisely the source stated it. An OpenAPI `200` with a typed body schema is `high`. A `2XX` range expansion, or a body described with `additionalProperties: true`, is lower.
 
 Read `derived` as a note about where the summary came from. A well-formed OpenAPI document is often more precise than the TypeScript behind it, so a derived summary can be the better description of the two. The checker pairs by method and normalized path whatever the source, so `:id` on one side matches `{id}` on the other. `confidence.source` stays on both sides for anybody who wants to filter by it.
 
