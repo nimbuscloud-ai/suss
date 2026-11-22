@@ -107,7 +107,7 @@ Compared 2 of 3 boundaries.
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  Order declares "placedAt" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it, so before you treat the write as pointless, look for code that takes "placedAt" off a record it already fetched.
+  Order declares "placedAt" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "placedAt" off a record it already fetched.
   provider: prisma/schema.prisma::Order (prisma/schema.prisma:1)
   consumer: prisma/schema.prisma::Order (prisma/schema.prisma:1)
   boundary: prisma (postgresql)
@@ -129,14 +129,14 @@ When one piece of provider code gives the same finding at several boundaries, su
   Handler produces status 401 which the openapi document does not declare
   comes from: requireAuth (src/auth.ts:5)
   boundary: express (http) GET /orders
-    provider: src/app.ts::get (src/app.ts:8)
-    consumer: openapi:openapi.yaml::listOrders (openapi:openapi.yaml:0)
+    provider: src/app.ts::get (src/app.ts:7)
+    consumer: openapi:openapi.yaml::listOrders (openapi:openapi.yaml:7)
   boundary: express (http) GET /invoices
-    provider: src/app.ts::get (src/app.ts:12)
-    consumer: openapi:openapi.yaml::listInvoices (openapi:openapi.yaml:0)
+    provider: src/app.ts::get (src/app.ts:11)
+    consumer: openapi:openapi.yaml::listInvoices (openapi:openapi.yaml:13)
   boundary: express (http) GET /accounts
-    provider: src/app.ts::get (src/app.ts:16)
-    consumer: openapi:openapi.yaml::listAccounts (openapi:openapi.yaml:0)
+    provider: src/app.ts::get (src/app.ts:15)
+    consumer: openapi:openapi.yaml::listAccounts (openapi:openapi.yaml:19)
   and 2 more. Run the same command with --all to list them.
   to silence it at all 5, add to the rules in .sussignore.yml:
     - kind: providerContractViolation
