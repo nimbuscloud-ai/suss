@@ -203,11 +203,17 @@ Neither Python nor Ruby needs an installed interpreter. `suss extract --lang pyt
 
 ```
 myapp/fastapi_app.py
-├─ GET /items/{item_id}  (fastapi handler | line 26)
-│      -> 200 TodoResponse
+├─ GET /items/{item_id}  (fastapi handler | line 26 | confidence: low)
+│      if  request input fails validation
+│        -> 422
+│      else
+│        -> 200 TodoResponse
 │
-└─ POST /items  (fastapi handler | line 31)
-       -> 201 TodoResponse
+└─ POST /items  (fastapi handler | line 31 | confidence: low)
+       if  request input fails validation
+         -> 422
+       else
+         -> 201 TodoResponse
 ```
 
 The IR and the checker never see which language a summary came from. Both read `BehavioralSummary[]` JSON, so a Python service and a TypeScript client compare against each other in one `check` run. [Read Python or Ruby](/guides/python-and-ruby) lists what each adapter reads and where it stops.
@@ -220,7 +226,7 @@ The contract commands are independent of the source repo, so a spec that lives s
 
 ## What if a run runs out of memory?
 
-suss runs with a heap limit of up to 8 GB, about twice the peak of the largest project it has been measured on. If a run still stops with "JavaScript heap out of memory", give it more with `NODE_OPTIONS=--max-old-space-size=12288`. suss uses a size set there as it is. [Memory](/reference/cli/#memory) says how it picks the limit.
+suss runs with a heap limit of up to 8 GB. A large TypeScript server can come close to that: the largest public NestJS server suss is measured on peaks at 8.1 to 8.6 GB of memory under the 8 GB heap, and spends much of its time collecting garbage. If a run stops with "JavaScript heap out of memory", give it more with `NODE_OPTIONS=--max-old-space-size=16384` on `extract`, or `--read-memory` on a bare `check` or `map`. suss uses a size set there as it is. [Memory](/reference/cli/#memory) says how it picks the limit.
 
 ## Why did my run find nothing?
 
@@ -256,7 +262,7 @@ It can. `suss check` exits non-zero when it reports any `error`-severity finding
 
 One reads code and one reads a document. `extract` derives summaries from the implementation, and `contract` reads a written artifact and emits summaries in the same form.
 
-Both feed `suss check`, which pairs them. Sometimes `contract` turns up behavior no handler in your code produces. Reading `fixtures/aws-lambda/template.yaml` gives 29 summaries, six of them routes. Here is one route, with the other 28 cut:
+Both feed `suss check`, which pairs them. Sometimes `contract` turns up behavior no handler in your code produces. Reading `fixtures/aws-lambda/template.yaml` gives 31 summaries, six of them routes. Here is one route, with the other 30 cut:
 
 ```
 cloudformation:fixtures/aws-lambda/template.yaml:ListWidgetsFunction:List

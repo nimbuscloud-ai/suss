@@ -68,6 +68,7 @@ Install your project's dependencies before running suss. Some packs resolve symb
 |---|---|
 | Dependencies installed | Everything works |
 | Not installed, pack reads a file on disk | Works. The AWS pack finds handlers through your SAM template. |
+| Not installed, pack matches on the import | Works, and `--explain` says the pack matched on import names alone. Installing the dependencies may add detail the package's types give. |
 | Not installed, pack resolves symbols | Finds nothing, and tells you which package is missing |
 | A library with no pack | suss marks the call unknown and reads the rest of the unit |
 
