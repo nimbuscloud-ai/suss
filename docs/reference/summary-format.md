@@ -33,7 +33,7 @@ Summaries repeat a lot of what they say. A GraphQL client summary has a copy of 
 {"schemaVersion":7,"kind":"client","transitions":[{"id":"Orders.refresh:return:none:a57768c","effects":[{"$ref":1}]}]}
 ```
 
-A reader replaces `{"$def":n,"$value":v}` with `v`, and `{"$ref":n}` with the `v` of the `$def` that has the same `n`, which comes earlier in the same file. A summary itself is never a reference, so each line is still one summary. `parseSummaries` and `readSummaryFile` put every value back before they validate, so what they return is the same as for a file written without references. A tool that parses the JSON itself has to do the same, reading the lines in order. On a 6,000-file frontend this took the file from 653 MB to 52 MB.
+A reader replaces `{"$def":n,"$value":v}` with `v`, and `{"$ref":n}` with the `v` of the `$def` that has the same `n`, which comes earlier in the same file. A summary itself is never a reference, so each line is still one summary. `parseSummaries`, and `readSummaryFile` from `@suss/behavioral-ir/files`, put every value back before they validate, so what they return is the same as for a file written without references. A tool that parses the JSON itself has to do the same, reading the lines in order. On a 6,000-file frontend this took the file from 653 MB to 52 MB.
 
 `suss extract` writes one, `suss contract` writes one from a schema or a deploy template, and `suss check`, `suss inspect` and `suss ask` all read them. The zod schemas in [`packages/behavioral-ir/src/schemas.ts`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/behavioral-ir/src/schemas.ts) are the one place the format is written by hand. [IR types](/reference/ir) goes through every type field by field.
 
@@ -43,7 +43,7 @@ A reader replaces `{"$def":n,"$value":v}` with `v`, and `{"$ref":n}` with the `v
 |---|---|---|
 | `schemaVersion` | number, optional | The format version. Absent means 1. |
 | `kind` | `CodeUnitKind` | What sort of unit this is: a handler, a client, a component, and twelve more. |
-| `location` | `SourceLocation` | File, line range, character span, export name, workspace, and the module when `suss.json` lists modules. `inTests` is true when the unit is test code and the file's path does not show it, because the file's own project starts below the directory the path is measured from, as `packages/api/test/app.js` does in an extract of the whole repository. |
+| `location` | `SourceLocation` | File, line range, character span, export name, workspace, the module when `suss.json` lists modules, and `repository`, the git repository and commit the extract ran in. `inTests` is true when the unit is test code and the file's path does not show it, because the file's own project starts below the directory the path is measured from, as `packages/api/test/app.js` does in an extract of the whole repository. |
 | `identity` | `CodeUnitIdentity` | The name, the export path, the boundary binding, the deployed unit. |
 | `bindingFrom` | object, optional | Where the binding's method and host came from, for a client that takes one from its own parameters. |
 | `inputs` | `Input[]` | How values reach the unit, one per parameter, injection, hook return or closure. |
@@ -57,7 +57,7 @@ A reader replaces `{"$def":n,"$value":v}` with `v`, and `{"$ref":n}` with the `v
 
 ## One unit
 
-Here is a whole summary, from `suss extract --dir fixtures/express -f express`, with its four transitions cut:
+Here is a whole summary, from `suss extract --dir fixtures/express -f express`, with its four transitions, its `inputReads` and its `metadata` cut:
 
 ```json
 {
@@ -67,7 +67,13 @@ Here is a whole summary, from `suss extract --dir fixtures/express -f express`, 
     "range": { "start": 17, "end": 39 },
     "span": { "start": 438, "end": 827 },
     "exportName": "get",
-    "workspace": "suss"
+    "workspace": "suss",
+    "repository": {
+      "name": "suss",
+      "path": "",
+      "remote": "git@github.com:nimbuscloud-ai/suss.git",
+      "commit": "83a8fdb338d6875f6af04818ad9effbe10b89c5e"
+    }
   },
   "identity": {
     "name": "get",
