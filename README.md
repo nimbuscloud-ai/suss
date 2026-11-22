@@ -1,10 +1,60 @@
 # suss
 
-suss reads your code and checks what it does at every boundary, such as a route or a table, against the clients, specs and infrastructure on the other side. It works on TypeScript, Python and Ruby.
+suss runs beside your coding agent and tells you what each change does.
 
-Code is written faster than anyone can read it. Large pull requests land all day, and no reviewer can keep one of them in their head. A diff shows you which lines of text changed, and you still have to work out what the service does now. Tests written alongside the change only check what their author meant. suss reads the code and writes down what it does on every path, from the request or message that comes in to the table or queue it touches, so you can read that instead. There is no model in it, so the same code gives you the same description every time.
+Before your agent edits a route or a table, it asks suss what calls it and what writes it, and gets every answer with a file and a line. After the edit, you see what changed in behavior. suss reads TypeScript, Python and Ruby on your machine without using AI, so the same code always gets the same answer.
 
-To see a whole project first, run `npx @suss/cli map`. It writes one page of the routes, GraphQL fields, tables and env vars, and what each route reaches, which you open from disk. [See an example](https://suss.sh/examples/lobsters.html).
+Code is written faster than anyone can read it. A diff shows you which lines of text changed, and you still have to work out what the service does now. suss reads the code and writes down what each route, job and query does on every path, from the request or message that comes in to the table or queue it touches, so you can read that instead. It also compares each side of a boundary, such as a route and its caller or a query and its table, and reports where the two disagree.
+
+## Ask before you edit
+
+This is lobsters, a public Rails app. Before changing how stories are saved, ask what else writes the table:
+
+```bash
+npx @suss/cli extract --out-dir summaries
+npx @suss/cli ask "what writes mysql:Story" --dir summaries
+```
+
+```
+11 units write mysql:Story:
+  CommentsController.create (app/controllers/comments_controller.rb:20) through @comment.story.touch(:last_comment_at)
+  StoriesController.update#PATCH /mod/stories/{id} (app/controllers/mod/stories_controller.rb:19) through @story.save
+  StoriesController.update#PUT /mod/stories/{id} (app/controllers/mod/stories_controller.rb:19) through @story.save
+  StoriesController.undelete (app/controllers/mod/stories_controller.rb:32) through @story.save
+  StoriesController.destroy (app/controllers/mod/stories_controller.rb:44) through @story.save
+  StoriesController.create (app/controllers/stories_controller.rb:25) through @story.save
+  StoriesController.destroy#DELETE /stories/{id} (app/controllers/stories_controller.rb:59) through @story.save
+  StoriesController.destroy#PATCH /stories/{story_id}/destroy (app/controllers/stories_controller.rb:59) through @story.save
+  StoriesController.undelete (app/controllers/stories_controller.rb:206) through @story.save
+  StoriesController.update#PATCH /stories/{id} (app/controllers/stories_controller.rb:224) through @story.save
+  ... and 1 more. Run the same command with --all to see them.
+
+warning: app/controllers/comments_controller.rb:20 create: an outcome this run did not read
+warning: a writer could be hidden behind one of 134 unfollowed calls elsewhere in this run. Run with --json to see them.
+```
+
+Each line gives the unit, the file and line where it writes, and the call that does the writing. The warnings say where suss stopped reading.
+
+Your agent asks the same questions over MCP:
+
+```json
+{
+  "mcpServers": {
+    "suss": { "command": "npx", "args": ["-y", "@suss/mcp", "/path/to/project"] }
+  }
+}
+```
+
+In Claude Code, the suss plugin starts that server and also checks each edit the agent makes:
+
+```bash
+claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugins
+claude plugin install suss@suss
+```
+
+[Give your agent suss](https://suss.sh/start/give-your-agent-suss) has one prompt that sets it up in Claude Code, Cursor, Codex or another agent.
+
+To see a whole project at once, run `npx @suss/cli map`. It writes one page of the routes, GraphQL fields, tables and env vars, what each route reaches, and the findings, which you open from disk. [See the map of lobsters](https://suss.sh/examples/lobsters.html).
 
 ## Read one service
 
@@ -16,34 +66,35 @@ npx @suss/cli inspect
 
 ```
 src/api.ts
-├─ GET /users/{id}  (hono handler | line 5)
+├─ GET /users/{id}  (hono handler | line 8)
 │      if  !findUser()
 │        -> 404 { error }
+│          + c.req.param
+│          + findUser
 │      elif  findUser().deletedAt
 │        -> 410 { error }
+│          + c.req.param
+│          + findUser
 │      else
 │        -> 200 { id, name, email }
+│          + c.req.param
+│          + findUser
+│  
+│    Could not follow:
+│      The call to findUser lands on a declaration with no body, so whatever runs there is missing from this summary
 │
 └─ POST /users  (hono handler | line 19)
        if  !c.req.json().name
          -> 400 "name is required"
+           + c.req.json
        else
          -> 201 { id, name }
+           + c.req.json
 ```
 
-Each handler is listed with every path it can take, and each path shows the status and the body fields it produces. When suss cannot follow a call, it lists that call under the handler, so a path it could not read still shows up.
+Each handler is listed with every path it can take, and each path shows the status and the body fields it produces, and the calls it makes. When suss cannot follow a call, it lists that call under the handler, so a path it could not read still shows up.
 
-The same summaries are available to a coding agent over MCP, so it can ask what a route reaches or what writes a table before it edits either:
-
-```json
-{
-  "mcpServers": {
-    "suss": { "command": "npx", "args": ["-y", "@suss/mcp", "/path/to/project"] }
-  }
-}
-```
-
-`suss init` writes the `suss.json` the server reads. You can ask the same questions from the shell with `suss ask 'what writes postgresql:Article'`.
+`suss init` writes the `suss.json` that `inspect`, `check`, `map` and the MCP server read.
 
 ## Read what a change did
 
@@ -74,15 +125,22 @@ A deleted account used to get a `410` and now gets a `200` with `status: "delete
 - A spec that drifted. `suss contract` reads an OpenAPI document, a Prisma schema or a CloudFormation template into the same form, and `check` reports where the code and the document disagree.
 - A field you want to remove. `check` pairs every handler with the clients that call it and tells you which client reads the field, or never handles a status the handler produces.
 
-Here is what a finding looks like, taken from the [runnable example](examples/petstore-axios-openapi/) in this repo:
+Here is what a finding looks like, taken from the project in the [Quickstart](https://suss.sh/start/quickstart):
 
 ```
 [WARNING] unhandledProviderCase
   Provider produces status 404 but no consumer branch handles it
-  provider: openapi:openapi.json::getPetById (openapi:openapi.json:0)
-  consumer: src/petstore-client.ts::describePet (src/petstore-client.ts:66)
-  boundary: openapi (http) GET /api/v3/pet/{petId}
+  provider: src/api.ts::get (src/api.ts:7)
+  consumer: src/client.ts::loadOrder (src/client.ts:1)
+  boundary: hono (http) GET /orders/:reference
+  to silence this one, add to the rules in .sussignore.yml:
+    - kind: unhandledProviderCase
+      boundary: "GET /orders/{reference}"
+      provider: { transitionId: "get:response:404:ca40ca7" }
+      reason: TODO say why you accept this
 ```
+
+suss reports a disagreement only when it read both sides. If you decide a finding is fine, paste the rule it prints into `.sussignore.yml`.
 
 ## Adopting it
 
@@ -149,6 +207,8 @@ All four work on the same `BehavioralSummary[]`:
 - `suss contract` derives summaries from a declared artifact: OpenAPI, CloudFormation and SAM, Serverless Framework, Terraform, AppSync, GraphQL SDL and committed `.graphql` operation documents, Prisma schema, Storybook, Wrangler.
 - `suss check` pairs providers with consumers and emits findings where they disagree. It exits nonzero when a finding crosses the `--fail-on error|warning|info|none` threshold.
 - `suss inspect` renders summaries as text. `--diff BEFORE AFTER` reports what a change added, removed, or altered. `--flow "GET https://..."` shows who serves a request, hop by hop.
+
+Two more read the same summaries for you: `suss ask` answers one question about one boundary, such as what writes a table, and `suss map` writes the whole project as one HTML page.
 
 `extract` and `contract` produce the same format, so a TypeScript handler compares directly against the OpenAPI document for it, a CloudFormation template against the Lambda code it deploys, or a Storybook file against the React component it documents.
 

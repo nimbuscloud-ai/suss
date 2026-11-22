@@ -5,6 +5,12 @@ description: Paste one prompt into Claude Code, Cursor, Codex, Windsurf or anoth
 
 # Give your agent suss
 
+With suss connected, your agent asks what calls a route, what writes a
+table or what a handler returns before it edits one, and gets each
+answer with a file and a line. suss works the answer out from your
+working tree as it is now, without using AI, so the agent gets the same
+answer you would get from the shell.
+
 Paste this prompt into your coding agent and it sets suss up in the
 repository. It installs the CLI, runs one check, connects suss to the
 agent, adds a workflow that comments on each pull request, and tells you
@@ -96,10 +102,7 @@ want to read what the agent will do.
 
 In Claude Code the prompt installs [the suss plugin](/guides/supervise-an-agent),
 which starts the MCP server described below and checks each edit the
-agent makes. The plugin needs a suss release that has `suss check --since`
-and `suss extract --out-dir`, so the agent looks for both in
-`suss --help` first, and tells you when the release on npm does not
-have them yet.
+agent makes.
 
 In Cursor, Codex and Windsurf the prompt adds the MCP server to the
 project's config ([Cursor](https://cursor.com/docs/context/mcp),
@@ -157,9 +160,9 @@ every answer comes back empty, and `suss_status` explains why.
 ## The tools
 
 `suss_ask` takes one question about one boundary and works the answer out
-from the code as it is right now. The `question` has to be one of ten
-forms, and an optional `limit` sets how many results come back before the
-rest are counted and left out. Your agent calls this one before it
+from the code as it is right now. The `question` has to be one of the
+forms below, and an optional `limit` sets how many results come back
+before the rest are counted and left out. Your agent calls this one before it
 changes a route, a table or a function signature:
 
 ```
@@ -237,9 +240,13 @@ suss_ask { "question": "what can I project from GET /orders/{reference}" }
       "what": "response",
       "name": "404",
       "detail": "error",
-      "from": "orders-api::src/api.ts::get"
+      "from": "orders-api::src/api.ts::get#GET /orders/{reference}"
     },
-    { "what": "response", "name": "200", "from": "orders-api::src/api.ts::get" }
+    {
+      "what": "response",
+      "name": "200",
+      "from": "orders-api::src/api.ts::get#GET /orders/{reference}"
+    }
   ],
   "needs": [],
   "caveats": []
