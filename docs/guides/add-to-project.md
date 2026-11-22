@@ -21,7 +21,7 @@ Everything ships inside `@suss/cli`, so there is one install, and you refer to e
 `init` reads your dependency list, looks for schemas and deploy templates on disk, and prints what it can read. On a small Express service with a web client in the same repository:
 
 ```
-✓ Found 3 things to read in articles
+✓ Found 3 things to read in /home/you/articles
 
   Your code
     express          express in dependencies
@@ -103,15 +103,20 @@ npx @suss/cli check
 
 ```
 Reading what suss.json says.
-  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
-  suss contract --from openapi openapi.yaml
+2 reads, 2 at a time, each stopped after 20m 0s:
+  started  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
+  started  suss contract --from openapi openapi.yaml
+  [1/2] suss contract --from openapi openapi.yaml: 1 summary in 24ms
+  [2/2] suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node: 2 summaries in 509ms
 ```
 
 If there is no `suss.json`, they pick what `init` would have picked and print that, so your first run works before you have written anything down:
 
 ```
-No suss.json in articles, so this reads what `suss init` would pick. Run `suss init` to write that down.
-  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
+No suss.json in /home/you/articles, so this reads what `suss init` would pick. Run `suss init` to write that down.
+1 read, one at a time, each stopped after 20m 0s:
+  started  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
+  [1/1] suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node: 2 summaries in 838ms
 ```
 
 ## Read the first run
@@ -202,6 +207,8 @@ A Python or Ruby project has no tsconfig, so point suss at the directory with `-
 `summaries/` is derived, so leave it out of the repository and let CI regenerate it. The exception is a library that publishes its summaries for whoever consumes it, and [Publish summaries](/guides/publish-summaries) covers that.
 
 Commit both `suss.json` and `.sussignore`. `suss.json` records what the project contains. `.sussignore` lists the findings your team decided to accept.
+
+suss keeps a per-file extraction cache in `.suss` under the project, so a second run reads only the files that changed. In a git worktree it uses the main checkout's cache, so every worktree of a repository shares one, and the first run in a new worktree reads only the files that differ from what another checkout already stored. The cache stays under 1 GiB, or the size `SUSS_CACHE_MAX_MB` gives in megabytes. To keep it out of the checkout, as when you read one you may not write to, pass `--cache-dir <path>` to `init`, `extract`, `inspect`, `check`, `ask` or `map`, or set `SUSS_CACHE_DIR`. The flag wins over the variable.
 
 ## Next
 

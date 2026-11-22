@@ -27,12 +27,12 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.34.1
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.40.0
 ```
 
 The action runs `suss extract` at the head of the pull request, checks the base commit out next to it, runs the same extract there, and posts `suss inspect --diff` between the two as one comment. When you push again, it edits that comment.
 
-`@v0.34.1` pins the action to a release, so the job runs the same action until you change the tag. A commit SHA in place of the tag pins it to code you have read.
+`@v0.40.0` pins the action to a release, so the job runs the same action until you change the tag. A commit SHA in place of the tag pins it to code you have read.
 
 ## What the comment says
 
@@ -69,7 +69,7 @@ Last come the files whose units moved. When a unit has only a couple of changed 
 The action reads the packs from the project's `suss.json`, the file `suss init` writes. If there is no such file, it picks the packs `init` would have picked. To choose them yourself, set `extract` to whatever you would type after `suss extract` on your own machine:
 
 ```yaml
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.34.1
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.40.0
         with:
           extract: -p tsconfig.json -f hono -f prisma
 ```
@@ -102,7 +102,7 @@ For Python that is `--dir src -f fastapi`, and for Ruby `--dir app -f rails`.
 A later step can test `changed` in its condition:
 
 ```yaml
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.34.1
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.40.0
         id: suss
         with:
           extract: -p tsconfig.json -f hono
@@ -186,7 +186,7 @@ Do not gate on `--fail-on info`. Info findings are advisory. Failing the build o
   run: node -e 'const r = require("./findings.json"); console.log(r.findings.filter((f) => f.severity === "error").length)'
 ```
 
-`check --json` writes one object, not a bare array. `findings` is the IR's `Finding[]`, the same type the checker exports, and the other keys describe the run around it: `pairs`, `unmatched`, `runtimeNamedCrossings`, `summariesWithGaps` and `collisions`. A downstream tool reads `.findings`, and it can validate that against the schema `@suss/behavioral-ir` exports.
+`check --json` writes one object, not a bare array. `findings` is the IR's `Finding[]`, the same type the checker exports, and the other keys describe the run around it: `run`, `pairs`, `unmatched`, `unchecked`, `skipped`, `runtimeNamedCrossings`, `summariesWithGaps` and `collisions`. `run` lists the reasons a run could not compare anything, such as `nothingPaired`, so a tool that reads only `.findings` misses a run that failed that way. A downstream tool reads `.findings` and `.run`, and it can validate the findings against the schema `@suss/behavioral-ir` exports.
 
 A red check with nothing parseable behind it gives an automated fixer nothing to act on, so write the JSON somewhere the same job can read it.
 

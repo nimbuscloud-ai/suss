@@ -127,6 +127,9 @@ At a repo root, `init` reads the workspace declaration, from `package.json` work
 3. Compare them
 
    suss check --dir summaries/
+
+   It exits non-zero on an error, so these commands work as a CI step.
+   A finding you accept goes in .sussignore, and check prints the rule to paste.
 ```
 
 You get one line per package with the packs it needs, and one set of steps with every package's extract command in it. Without `--plain`, `init` asks which packages to set up and then writes one `suss.json` for all of them. When the output is piped or the run is in CI, it prints the commands instead.
