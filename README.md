@@ -1,8 +1,8 @@
 # suss
 
-suss runs beside your coding agent and tells you what each change does.
+suss runs beside your coding agent and shows what each change does to the code around it.
 
-It reads TypeScript, Python and Ruby without using AI, and every answer has a file and a line.
+See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python and Ruby on your machine, and the same code gives the same answer every run.
 
 ## Ask before you edit
 
