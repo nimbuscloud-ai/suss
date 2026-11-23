@@ -1,63 +1,140 @@
 ---
 layout: home
 title: suss, see what each change does to your routes, tables and queues
-description: suss reads TypeScript, Python and Ruby and writes down what each route, job and query does on every path. Your coding agent asks it what calls a route or writes a table before it edits, and you see what each change did. It runs on your machine and doesn't use AI.
-
-hero:
-  text: 'Your agent''s diff shows the lines it changed. <span class="suss-name">suss</span> shows what your code does now.'
-  tagline: It reads TypeScript, Python and Ruby without using AI, and every answer has a file and a line.
-  actions:
-    - theme: brand
-      text: Quickstart
-      link: /start/quickstart
-    - theme: alt
-      text: Use it with your agent
-      link: /start/use-with-your-agent
-    - theme: alt
-      text: GitHub
-      link: https://github.com/nimbuscloud-ai/suss
+description: suss reads TypeScript, Python and Ruby and writes down what each route, job and query does on every path. Your coding agent asks it what calls a route or writes a table before it edits, and you see what each change did. It runs on your machine and gives the same answer for the same code every run.
 ---
 
-<div class="suss-compare">
-  <div class="suss-compare-side">
-    <div class="suss-compare-title">The diff</div>
-<pre><span class="ctx">   if (user.deletedAt) {</span>
-<span class="del">-    return c.json({ error: "gone" }, 410);</span>
-<span class="add">+    return c.json({ id: user.id, status: "deleted" });</span>
-<span class="ctx">   }</span>
-<span class="ctx"> </span>
-<span class="del">-  return c.json({ id: user.id, name: user.name, email: user.email });</span>
-<span class="add">+  return c.json({ id: user.id, name: user.name });</span></pre>
+<div class="sh">
+<h1 class="sh-title"><span class="sh-line">Your agent changed two lines.</span> <span class="sh-line"><span class="suss-name">suss</span> shows what they did.</span></h1>
+<p class="sh-sub">See which callers a change breaks before it merges, with the file and line on both sides.</p>
+<div class="sh-cta">
+
+```bash
+npx @suss/cli check --base origin/main
+```
+
+</div>
+</div>
+
+<div class="stage">
+<div class="sw" role="figure" aria-label="A two-line change to GET /users/{id}, beside what suss reports about it: the outcomes that moved, and the client that still expects the 410 the route no longer returns.">
+  <div class="sw-head">
+    <span class="sw-title">Return deleted accounts as a 200</span>
+    <span class="sw-path">src/routes/users.ts</span>
+    <div class="sw-toggle">
+      <label><input type="radio" name="sw-view" value="code">The diff</label>
+      <label><input type="radio" name="sw-view" value="suss" checked>What suss sees</label>
+    </div>
   </div>
-  <div class="suss-compare-side suss-compare-suss">
-    <div class="suss-compare-title"><code>suss inspect --diff</code></div>
-<pre>~ serves GET /users/{id}  src/routes/users.ts::get  (3 outcomes)
-  outcomes
-    <span class="add">+ responds 200 { id, status }  when  findUser() &amp;&amp; findUser().deletedAt</span>
-    <span class="del">- responds 410 { error }  when  findUser() &amp;&amp; findUser().deletedAt</span>
-    ~ responds 200 { id, name, <span class="del">-email</span> }  otherwise</pre>
+  <div class="sw-body">
+    <div class="sw-col sw-code">
+      <span class="sw-label">The diff</span>
+      <span class="l hunk">@@ -13,8 +13,8 @@</span>
+      <span class="l ctx">&nbsp;&nbsp;&nbsp;if (user.deletedAt) {</span>
+      <span class="l del" data-pair="a" tabindex="0">-&nbsp;&nbsp;&nbsp;&nbsp;return c.json({ error: "gone" }, 410);</span>
+      <span class="l add" data-pair="a">+&nbsp;&nbsp;&nbsp;&nbsp;return c.json({ id: user.id, status: "deleted" });</span>
+      <span class="l ctx">&nbsp;&nbsp;&nbsp;}</span>
+      <span class="l ctx">&nbsp;</span>
+      <span class="l del" data-pair="b" tabindex="0">-&nbsp;&nbsp;return c.json({ id: user.id, name: user.name, email: user.email });</span>
+      <span class="l add" data-pair="b">+&nbsp;&nbsp;return c.json({ id: user.id, name: user.name });</span>
+    </div>
+    <div class="sw-col sw-suss">
+      <span class="sw-label">What suss sees</span>
+      <span class="l cmd">$ suss inspect --diff</span>
+      <span class="l">~ serves GET /users/{id}&nbsp; src/routes/users.ts::get&nbsp; (3 outcomes)</span>
+      <span class="l add behave" data-pair="a" tabindex="0">&nbsp;&nbsp;&nbsp;&nbsp;+ responds 200 { id, status }&nbsp; when&nbsp; findUser() &amp;&amp; findUser().deletedAt</span>
+      <span class="l del behave" data-pair="a">&nbsp;&nbsp;&nbsp;&nbsp;- responds 410 { error }&nbsp; when&nbsp; findUser() &amp;&amp; findUser().deletedAt</span>
+      <span class="l" data-pair="b" tabindex="0">&nbsp;&nbsp;&nbsp;&nbsp;~ responds 200 { id, name, <span class="del">-email</span> }&nbsp; otherwise</span>
+      <span class="l cmd gap">$ suss check</span>
+      <span class="l warn caller" data-pair="a">[WARNING] deadConsumerBranch</span>
+      <span class="l caller" data-pair="a">&nbsp;&nbsp;Consumer expects status 410 but provider never produces it</span>
+      <span class="l caller" data-pair="a">&nbsp;&nbsp;consumer: <span class="loc">src/web/profile.ts::loadProfile (src/web/profile.ts:1)</span></span>
+    </div>
+  </div>
+</div>
+</div>
+
+## What it does for your team
+
+<div class="bn">
+  <div class="bn-item">
+    <h3>Catch client and server bugs before they merge</h3>
+    <p>A frontend still reads <code>customerName</code> after the route stopped sending it, and <code>suss check</code> points at both sides.</p>
+    <div class="bn-out">
+      <span class="l">[ERROR] misreadProviderResponse</span>
+      <span class="l">&nbsp;&nbsp;provider: src/api.ts::get (src/api.ts:7)</span>
+      <span class="l">&nbsp;&nbsp;consumer: src/orderPanel.ts::customerOf (src/orderPanel.ts:1)</span>
+    </div>
+  </div>
+  <div class="bn-item">
+    <h3>Answer “what calls this” in one call</h3>
+    <p>Your agent gets the callers with their file and line from one <code>suss ask</code>, instead of spending tokens on grep output and whole files.</p>
+    <div class="bn-out">
+      <span class="l cmd">$ suss ask "what calls GET /orders/{id}"</span>
+      <span class="l">1 unit calls GET /orders/{id}:</span>
+      <span class="l">&nbsp;&nbsp;customerOf (src/orderPanel.ts:1) through fetch, reads and writes</span>
+    </div>
+  </div>
+  <div class="bn-item">
+    <h3>Finish a refactor</h3>
+    <p>Before you rename a column or a route, list the code that still reads it on the client and the server.</p>
+    <div class="bn-out">
+      <span class="l cmd">$ suss ask "what reads mysql:Hat"</span>
+      <span class="l">9 units read mysql:Hat:</span>
+      <span class="l">&nbsp;&nbsp;HatsController.find_hat! (app/controllers/hats_controller.rb:89) through Hat.find_by(short_id: params[:id])</span>
+      <span class="l">&nbsp;&nbsp;Hat.active (app/models/hat.rb:17) through joins(:user).where(doffed_at: nil).merge(User.active)</span>
+    </div>
+  </div>
+  <div class="bn-item">
+    <h3>Keep the code and its OpenAPI spec in step</h3>
+    <p>A handler that returns a status the spec never declared fails the check.</p>
+    <div class="bn-out">
+      <span class="l">[ERROR] providerContractViolation</span>
+      <span class="l">&nbsp;&nbsp;Handler produces status 422 which the openapi document does not declare</span>
+      <span class="l">&nbsp;&nbsp;provider: src/api.ts::post (src/api.ts:6)</span>
+    </div>
   </div>
 </div>
 
-<p class="suss-compare-caption">A deleted account now gets a 200, and <code>email</code> left the response. Every caller that reads a 200 as a live account is now wrong.</p>
+## Where it runs
+
+<div class="wr">
+  <div class="wr-item">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/><path d="M9 10.5h6"/></svg>
+    <h3>In your agent</h3>
+    <p>The Claude Code plugin checks each edit, and the MCP server lets Cursor or Codex ask before they edit.</p>
+  </div>
+  <div class="wr-item">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
+    <h3>On your laptop</h3>
+    <p><code>npx @suss/cli check</code> before you push.</p>
+  </div>
+  <div class="wr-item">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-5"/></svg>
+    <h3>In CI</h3>
+    <p><code>suss check --base origin/main</code> as a merge gate, with exit codes your pipeline can act on.</p>
+  </div>
+</div>
+
+<p class="wr-note">suss runs on your machine against the source and reads TypeScript, Python and Ruby. The same code gives the same answer every run.</p>
 
 ## Start here
 
 <div class="suss-cards">
-  <a class="suss-card" href="/start/read-a-pull-request">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-5"/></svg>
-    <strong>Read a pull request</strong>
-    <span>This diff as a comment on every pull request.</span>
+  <a class="suss-card" href="/start/quickstart">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5 5-5 5M12 17h8"/></svg>
+    <strong>Quickstart</strong>
+    <span>Three commands on your own project.</span>
   </a>
   <a class="suss-card" href="/start/use-with-your-agent">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/><path d="M9 10.5h6"/></svg>
     <strong>Use it with your agent</strong>
     <span>One prompt for Claude Code, Cursor or Codex.</span>
   </a>
-  <a class="suss-card" href="/start/quickstart">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5 5-5 5M12 17h8"/></svg>
-    <strong>Quickstart</strong>
-    <span>Three commands on your own project.</span>
+  <a class="suss-card" href="/start/read-a-pull-request">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-5"/></svg>
+    <strong>Read a pull request</strong>
+    <span>The behavior diff as a comment.</span>
   </a>
   <a class="suss-card" href="/why/the-problem#where-suss-stops">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v6M12 16.5v.5"/></svg>
