@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 4903,
-      "covered": 4685,
+      "total": 5088,
+      "covered": 4862,
       "skipped": 0,
       "pct": 95.55
     },
     "statements": {
-      "total": 5026,
-      "covered": 4805,
+      "total": 5218,
+      "covered": 4989,
       "skipped": 0,
-      "pct": 95.6
+      "pct": 95.61
     },
     "functions": {
-      "total": 1172,
-      "covered": 1125,
+      "total": 1217,
+      "covered": 1170,
       "skipped": 0,
-      "pct": 95.98
+      "pct": 96.13
     },
     "branches": {
-      "total": 3413,
-      "covered": 2996,
+      "total": 3574,
+      "covered": 3130,
       "skipped": 0,
-      "pct": 87.78
+      "pct": 87.57
     },
     "branchesTrue": {
       "total": 0,
@@ -59,10 +59,10 @@
   },
   "src/index.ts": {
     "lines": {
-      "total": 75,
-      "covered": 69,
+      "total": 77,
+      "covered": 71,
       "skipped": 0,
-      "pct": 92
+      "pct": 92.2
     },
     "functions": {
       "total": 23,
@@ -71,10 +71,10 @@
       "pct": 91.3
     },
     "statements": {
-      "total": 77,
-      "covered": 71,
+      "total": 79,
+      "covered": 73,
       "skipped": 0,
-      "pct": 92.2
+      "pct": 92.4
     },
     "branches": {
       "total": 25,
@@ -1797,6 +1797,58 @@
       "covered": 17,
       "skipped": 0,
       "pct": 85
+    }
+  },
+  "src/unknown-route/servedBeside.ts": {
+    "lines": {
+      "total": 28,
+      "covered": 25,
+      "skipped": 0,
+      "pct": 89.28
+    },
+    "functions": {
+      "total": 10,
+      "covered": 10,
+      "skipped": 0,
+      "pct": 100
+    },
+    "statements": {
+      "total": 32,
+      "covered": 29,
+      "skipped": 0,
+      "pct": 90.62
+    },
+    "branches": {
+      "total": 18,
+      "covered": 14,
+      "skipped": 0,
+      "pct": 77.77
+    }
+  },
+  "src/unknown-route/unknownRoute.ts": {
+    "lines": {
+      "total": 155,
+      "covered": 150,
+      "skipped": 0,
+      "pct": 96.77
+    },
+    "functions": {
+      "total": 35,
+      "covered": 35,
+      "skipped": 0,
+      "pct": 100
+    },
+    "statements": {
+      "total": 158,
+      "covered": 153,
+      "skipped": 0,
+      "pct": 96.83
+    },
+    "branches": {
+      "total": 143,
+      "covered": 120,
+      "skipped": 0,
+      "pct": 83.91
     }
   }
 }
