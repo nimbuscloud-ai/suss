@@ -2,7 +2,8 @@
   "name": "@suss/mcp",
   "version": "0.40.1",
   "type": "module",
-  "description": "An MCP server over suss, so a coding agent can ask what an endpoint does and who calls it while it works.",
+  "description": "An MCP server for coding agents. suss reads both sides of every call in a repository, lists every caller of a route, table or queue with its file and line, and reports where the two sides disagree. TypeScript, Python and Ruby, read on your machine without using AI.",
+  "mcpName": "io.github.nimbuscloud-ai/suss",
   "keywords": [
     "suss",
     "static-analysis",

@@ -1,7 +1,13 @@
-name: suss inspect --diff
+name: suss behavior diff
+author: Nimbus Cloud AI LLC
 description: >
-  Read what every boundary in a pull request does before and after the
-  change, and post the difference as a comment on the pull request.
+  Comments on each pull request with what the change does to the
+  routes, tables and queues it touches, read by suss from the base and
+  the head commits.
+
+branding:
+  icon: git-pull-request
+  color: blue
 
 inputs:
   extract:
