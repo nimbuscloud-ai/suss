@@ -7,6 +7,7 @@ name: Listings
 # publishes and tags a release. To run it by hand for a release:
 #
 #   gh workflow run listings.yml --ref v0.41.0
+#   gh workflow run listings.yml --ref v0.41.0 -f only=action-repo
 #
 # Both jobs read the version from the root package.json at the commit
 # they run on, so they list the release that commit is.
@@ -14,12 +15,19 @@ name: Listings
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Update one listing instead of both
+        type: choice
+        options: [both, mcp-registry, action-repo]
+        default: both
 
 permissions:
   contents: read
 
 jobs:
   mcp-registry:
+    if: inputs.only != 'action-repo'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -79,6 +87,7 @@ jobs:
         run: ./mcp-publisher publish packages/mcp/server.json
 
   action-repo:
+    if: inputs.only != 'mcp-registry'
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.SUSS_ACTION_DEPLOY_KEY != '' }}
