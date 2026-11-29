@@ -597,7 +597,8 @@
           ],
           "unit": 0,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -609,7 +610,8 @@
           ],
           "unit": 0,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -622,17 +624,8 @@
           ],
           "unit": 0,
           "line": 45,
-          "wrapper": "get_current_user"
-        },
-        {
-          "status": 200,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [],
-          "unit": 0,
-          "line": 14,
-          "wrapper": null
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 422,
@@ -644,7 +637,19 @@
           ],
           "unit": 0,
           "line": 14,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 200,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [],
+          "unit": 0,
+          "line": 14,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -727,7 +732,8 @@
           ],
           "unit": 1,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -739,7 +745,8 @@
           ],
           "unit": 1,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -752,7 +759,21 @@
           ],
           "unit": 1,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 1,
+          "line": 49,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 404,
@@ -764,7 +785,8 @@
           ],
           "unit": 1,
           "line": 55,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 403,
@@ -777,7 +799,8 @@
           ],
           "unit": 1,
           "line": 57,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -790,19 +813,8 @@
           ],
           "unit": 1,
           "line": 58,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 1,
-          "line": 49,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -855,7 +867,8 @@
           ],
           "unit": 2,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -867,7 +880,8 @@
           ],
           "unit": 2,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -880,17 +894,8 @@
           ],
           "unit": 2,
           "line": 45,
-          "wrapper": "get_current_user"
-        },
-        {
-          "status": 200,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [],
-          "unit": 2,
-          "line": 72,
-          "wrapper": null
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 422,
@@ -902,7 +907,19 @@
           ],
           "unit": 2,
           "line": 62,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 200,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [],
+          "unit": 2,
+          "line": 72,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -975,7 +992,8 @@
           ],
           "unit": 3,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -987,7 +1005,8 @@
           ],
           "unit": 3,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -1000,7 +1019,21 @@
           ],
           "unit": 3,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 3,
+          "line": 76,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 404,
@@ -1012,7 +1045,8 @@
           ],
           "unit": 3,
           "line": 88,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 403,
@@ -1025,7 +1059,8 @@
           ],
           "unit": 3,
           "line": 90,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -1038,19 +1073,8 @@
           ],
           "unit": 3,
           "line": 96,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 3,
-          "line": 76,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1133,7 +1157,8 @@
           ],
           "unit": 4,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -1145,7 +1170,8 @@
           ],
           "unit": 4,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -1158,7 +1184,21 @@
           ],
           "unit": 4,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 4,
+          "line": 100,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 404,
@@ -1170,7 +1210,8 @@
           ],
           "unit": 4,
           "line": 108,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 403,
@@ -1183,7 +1224,8 @@
           ],
           "unit": 4,
           "line": 110,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -1196,19 +1238,8 @@
           ],
           "unit": 4,
           "line": 113,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 4,
-          "line": 100,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1281,7 +1312,8 @@
           ],
           "unit": 5,
           "line": 34,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 400,
@@ -1294,7 +1326,8 @@
           ],
           "unit": 5,
           "line": 36,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -1307,7 +1340,8 @@
           ],
           "unit": 5,
           "line": 38,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1376,7 +1410,8 @@
           ],
           "unit": 6,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -1388,7 +1423,8 @@
           ],
           "unit": 6,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -1401,7 +1437,8 @@
           ],
           "unit": 6,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 200,
@@ -1411,7 +1448,8 @@
           "conditions": [],
           "unit": 6,
           "line": 50,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1445,16 +1483,6 @@
       "specs": [],
       "outcomes": [
         {
-          "status": 200,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [],
-          "unit": 7,
-          "line": 54,
-          "wrapper": null
-        },
-        {
           "status": 422,
           "output": "response",
           "exception": null,
@@ -1464,7 +1492,19 @@
           ],
           "unit": 7,
           "line": 54,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 200,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [],
+          "unit": 7,
+          "line": 54,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1500,6 +1540,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 8,
+          "line": 78,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
           "status": 400,
           "output": "response",
           "exception": null,
@@ -1509,7 +1562,8 @@
           ],
           "unit": 8,
           "line": 84,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 400,
@@ -1522,7 +1576,8 @@
           ],
           "unit": 8,
           "line": 88,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 400,
@@ -1536,7 +1591,8 @@
           ],
           "unit": 8,
           "line": 90,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -1550,19 +1606,8 @@
           ],
           "unit": 8,
           "line": 97,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 8,
-          "line": 78,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1631,31 +1676,8 @@
           ],
           "unit": 9,
           "line": 54,
-          "wrapper": "get_current_active_superuser"
-        },
-        {
-          "status": 404,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "!user"
-          ],
-          "unit": 9,
-          "line": 112,
-          "wrapper": null
-        },
-        {
-          "status": 200,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "user"
-          ],
-          "unit": 9,
-          "line": 121,
-          "wrapper": null
+          "wrapper": "get_current_active_superuser",
+          "onThrow": false
         },
         {
           "status": 422,
@@ -1667,7 +1689,34 @@
           ],
           "unit": 9,
           "line": 105,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 9,
+          "line": 112,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 200,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user"
+          ],
+          "unit": 9,
+          "line": 121,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1703,16 +1752,6 @@
       "specs": [],
       "outcomes": [
         {
-          "status": 200,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [],
-          "unit": 10,
-          "line": 38,
-          "wrapper": null
-        },
-        {
           "status": 422,
           "output": "response",
           "exception": null,
@@ -1722,7 +1761,19 @@
           ],
           "unit": 10,
           "line": 24,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 200,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [],
+          "unit": 10,
+          "line": 38,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1775,17 +1826,8 @@
           ],
           "unit": 11,
           "line": 54,
-          "wrapper": "get_current_active_superuser"
-        },
-        {
-          "status": 200,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [],
-          "unit": 11,
-          "line": 37,
-          "wrapper": null
+          "wrapper": "get_current_active_superuser",
+          "onThrow": false
         },
         {
           "status": 422,
@@ -1797,7 +1839,19 @@
           ],
           "unit": 11,
           "line": 37,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 200,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [],
+          "unit": 11,
+          "line": 37,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1850,31 +1904,8 @@
           ],
           "unit": 12,
           "line": 54,
-          "wrapper": "get_current_active_superuser"
-        },
-        {
-          "status": 400,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "user"
-          ],
-          "unit": 12,
-          "line": 63,
-          "wrapper": null
-        },
-        {
-          "status": 200,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "!user"
-          ],
-          "unit": 12,
-          "line": 78,
-          "wrapper": null
+          "wrapper": "get_current_active_superuser",
+          "onThrow": false
         },
         {
           "status": 422,
@@ -1886,7 +1917,34 @@
           ],
           "unit": 12,
           "line": 57,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 400,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "user"
+          ],
+          "unit": 12,
+          "line": 63,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 200,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!user"
+          ],
+          "unit": 12,
+          "line": 78,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -1955,7 +2013,8 @@
           ],
           "unit": 13,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -1967,7 +2026,8 @@
           ],
           "unit": 13,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -1980,7 +2040,21 @@
           ],
           "unit": 13,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 13,
+          "line": 82,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 409,
@@ -1993,7 +2067,8 @@
           ],
           "unit": 13,
           "line": 92,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2006,7 +2081,8 @@
           ],
           "unit": 13,
           "line": 100,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2018,19 +2094,8 @@
           ],
           "unit": 13,
           "line": 100,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 13,
-          "line": 82,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2103,7 +2168,8 @@
           ],
           "unit": 14,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2115,7 +2181,8 @@
           ],
           "unit": 14,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -2128,7 +2195,21 @@
           ],
           "unit": 14,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 14,
+          "line": 104,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 400,
@@ -2140,7 +2221,8 @@
           ],
           "unit": 14,
           "line": 112,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 400,
@@ -2153,7 +2235,8 @@
           ],
           "unit": 14,
           "line": 114,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2166,19 +2249,8 @@
           ],
           "unit": 14,
           "line": 121,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 14,
-          "line": 104,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2241,7 +2313,8 @@
           ],
           "unit": 15,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2253,7 +2326,8 @@
           ],
           "unit": 15,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -2266,7 +2340,8 @@
           ],
           "unit": 15,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2276,7 +2351,8 @@
           "conditions": [],
           "unit": 15,
           "line": 129,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2319,7 +2395,8 @@
           ],
           "unit": 16,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2331,7 +2408,8 @@
           ],
           "unit": 16,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -2344,7 +2422,8 @@
           ],
           "unit": 16,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 403,
@@ -2356,7 +2435,8 @@
           ],
           "unit": 16,
           "line": 138,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2368,7 +2448,8 @@
           ],
           "unit": 16,
           "line": 143,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2422,6 +2503,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 17,
+          "line": 147,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
           "status": 400,
           "output": "response",
           "exception": null,
@@ -2431,7 +2525,8 @@
           ],
           "unit": 17,
           "line": 153,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2443,19 +2538,8 @@
           ],
           "unit": 17,
           "line": 159,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 17,
-          "line": 147,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2524,7 +2608,8 @@
           ],
           "unit": 18,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2536,7 +2621,8 @@
           ],
           "unit": 18,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -2549,7 +2635,21 @@
           ],
           "unit": 18,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 18,
+          "line": 163,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2561,7 +2661,8 @@
           ],
           "unit": 18,
           "line": 171,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 403,
@@ -2574,7 +2675,8 @@
           ],
           "unit": 18,
           "line": 173,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2588,7 +2690,8 @@
           ],
           "unit": 18,
           "line": 178,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2602,19 +2705,8 @@
           ],
           "unit": 18,
           "line": 179,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 18,
-          "line": 163,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2657,7 +2749,21 @@
           ],
           "unit": 19,
           "line": 54,
-          "wrapper": "get_current_active_superuser"
+          "wrapper": "get_current_active_superuser",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 19,
+          "line": 187,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2669,7 +2775,8 @@
           ],
           "unit": 19,
           "line": 199,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 409,
@@ -2683,7 +2790,8 @@
           ],
           "unit": 19,
           "line": 206,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2697,7 +2805,8 @@
           ],
           "unit": 19,
           "line": 211,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2710,19 +2819,8 @@
           ],
           "unit": 19,
           "line": 211,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 19,
-          "line": 187,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2789,7 +2887,8 @@
           ],
           "unit": 20,
           "line": 54,
-          "wrapper": "get_current_active_superuser"
+          "wrapper": "get_current_active_superuser",
+          "onThrow": false
         },
         {
           "status": 403,
@@ -2801,7 +2900,8 @@
           ],
           "unit": 20,
           "line": 37,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2813,7 +2913,8 @@
           ],
           "unit": 20,
           "line": 43,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
         },
         {
           "status": 400,
@@ -2826,7 +2927,21 @@
           ],
           "unit": 20,
           "line": 45,
-          "wrapper": "get_current_user"
+          "wrapper": "get_current_user",
+          "onThrow": false
+        },
+        {
+          "status": 422,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "request input fails validation"
+          ],
+          "unit": 20,
+          "line": 215,
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 404,
@@ -2838,7 +2953,8 @@
           ],
           "unit": 20,
           "line": 223,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 403,
@@ -2851,7 +2967,8 @@
           ],
           "unit": 20,
           "line": 225,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         },
         {
           "status": 200,
@@ -2864,19 +2981,8 @@
           ],
           "unit": 20,
           "line": 232,
-          "wrapper": null
-        },
-        {
-          "status": 422,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [
-            "request input fails validation"
-          ],
-          "unit": 20,
-          "line": 215,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [
@@ -2949,17 +3055,8 @@
           ],
           "unit": 21,
           "line": 54,
-          "wrapper": "get_current_active_superuser"
-        },
-        {
-          "status": 201,
-          "output": "response",
-          "exception": null,
-          "returns": null,
-          "conditions": [],
-          "unit": 21,
-          "line": 16,
-          "wrapper": null
+          "wrapper": "get_current_active_superuser",
+          "onThrow": false
         },
         {
           "status": 422,
@@ -2971,7 +3068,19 @@
           ],
           "unit": 21,
           "line": 16,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 201,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [],
+          "unit": 21,
+          "line": 16,
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [],
@@ -3001,7 +3110,8 @@
           "conditions": [],
           "unit": 22,
           "line": 31,
-          "wrapper": null
+          "wrapper": null,
+          "onThrow": false
         }
       ],
       "reach": [],
