@@ -10,7 +10,7 @@ description: suss reads TypeScript, Python and Ruby and writes down what each ro
 <div class="sh-cta">
 
 ```bash
-npx @suss/cli check --base origin/main
+npx @suss/cli check
 ```
 
 </div>
