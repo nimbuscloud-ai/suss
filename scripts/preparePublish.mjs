@@ -302,7 +302,13 @@ keepCopy(
   path.join(PACKAGES_DIR, "cli", "AGENTS.md"),
 );
 
+// The plugin folder is all a plugin install gets, so the suss skill
+// ships inside it as well as at skills/, where skill installers look.
 const PLUGIN_DIR = path.join(ROOT, "plugins", "supervisor");
+keepCopy(
+  path.join(ROOT, "skills", "suss", "SKILL.md"),
+  path.join(PLUGIN_DIR, "skills", "suss", "SKILL.md"),
+);
 
 // The Claude Code plugin falls back to the suss release with its own
 // version, so that version has to move with every release.
