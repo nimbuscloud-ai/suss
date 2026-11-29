@@ -595,6 +595,23 @@ describe("intentDraftResult", () => {
     );
   });
 
+  it("declares nothing for a status written as text, as the check reads it", () => {
+    const written: Transition = {
+      ...responds("t", 200),
+      output: {
+        type: "response",
+        statusCode: { type: "literal", value: "404" },
+        body: null,
+        headers: {},
+      },
+    };
+    const { parsed } = firstDocOf([
+      restProvider("GET", "/users/:id", [found, written]),
+    ]);
+
+    expect(parsed.transitions).toHaveLength(1);
+  });
+
   it("declares nothing for a transition that produces no outcome at all", () => {
     const renders: Transition = {
       ...responds("t", 200),

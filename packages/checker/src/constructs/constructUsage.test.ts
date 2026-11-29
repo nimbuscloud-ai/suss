@@ -421,6 +421,35 @@ describe("constructUsage on one method of a class", () => {
       "app/x_controller.rb::RoutesController.get_x",
     ]);
   });
+
+  it("reads a response status only when it is a number, as the check does", () => {
+    const responding = (value: number | string | boolean): Transition => ({
+      id: `t${String(value)}`,
+      conditions: [],
+      output: {
+        type: "response",
+        statusCode: { type: "literal", value },
+        body: null,
+        headers: {},
+      },
+      effects: [],
+      location: { start: 20, end: 23 },
+      isDefault: false,
+    });
+    const library = unit({
+      id: "Client.fetch",
+      line: 20,
+      transitions: [responding(503), responding("404"), responding(true)],
+    });
+    const caller = route("GET", "/x", "app/x_controller.rb", [
+      call("Client.new.fetch", library, [], 3),
+    ]);
+    const usage = usageOf([library, caller], [library]);
+
+    expect(usage.outcomes).toEqual([
+      { kind: "responds", status: 503, conditions: [] },
+    ]);
+  });
 });
 
 describe("constructUsage on a filter", () => {
