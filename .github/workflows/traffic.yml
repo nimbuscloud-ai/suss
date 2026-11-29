@@ -1,0 +1,70 @@
+name: Traffic
+
+# Every Monday, saves the usage numbers GitHub and npm report for suss to
+# the orphan branch `traffic`, before GitHub drops a day of traffic 14
+# days after it. scripts/archiveTraffic.ts says what it writes.
+#
+# GitHub's traffic endpoints need a token that can read the repository's
+# administration settings, which this workflow's own token cannot have.
+# It comes from the TRAFFIC_TOKEN secret. Without it the run still saves
+# the npm downloads and the star count, and says why the traffic is missing.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: traffic
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set the committer
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # The branch shares no history with main, so the first run starts
+      # it from an empty commit.
+      - name: Start the traffic branch if there is none
+        run: |
+          if git ls-remote --exit-code --heads origin traffic > /dev/null; then
+            exit 0
+          fi
+          empty=$(git mktree < /dev/null)
+          start=$(git commit-tree "$empty" -m "Start the traffic archive")
+          git push origin "$start:refs/heads/traffic"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: traffic
+          path: traffic-data
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Save this week's numbers
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npx --yes tsx@4.23.13 scripts/archiveTraffic.ts traffic-data
+
+      - name: Commit them to the traffic branch
+        working-directory: traffic-data
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing new to save."
+            exit 0
+          fi
+          git commit -q -m "Usage numbers for $(date -u +%Y-%m-%d)"
+          git push origin HEAD:traffic
