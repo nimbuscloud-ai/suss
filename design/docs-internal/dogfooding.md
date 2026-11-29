@@ -123,7 +123,7 @@ These stay true however the source changes. Move an export between packages and 
 
 The check gets the base's counts from the first of three places that has them:
 
-1. `refs/dogfood/<tree>` on origin. When a pull request passes CI, the `ci` job records the counts the behaviour job measured under the tree they were measured on. Main squash merges a branch only when it is up to date, so the tree main gets is a tree some branch's run measured, and the next branch finds its base's counts there. A fetched record is kept as a local ref.
+1. `refs/dogfood/<tree>` on origin. When a pull request passes CI, the `ci` job records the counts the behaviour job measured under the tree they were measured on. Main squash merges a branch only when it is up to date, so the tree main gets is a tree some branch's run measured, and the next branch finds its base's counts there. The check fetches the record into `FETCH_HEAD`, so it adds no ref to the local repository.
 2. The `dogfood-baseline.json` files a commit from before the counts left git committed. Those are what the check compared against until then.
 3. A build of the base, in the worktree under the temp directory that the byte check and the perf check also use, and the base's own dogfood run over its own source. This happens when main's tip was never measured by a passing run, such as after the nightly coverage commit or a docs-only merge. In CI it adds the base's install, build and dogfood to the behaviour job, several minutes, and the `ci` job records those counts too, so each main commit is built at most once.
 

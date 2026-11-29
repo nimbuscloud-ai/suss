@@ -68,19 +68,16 @@ function gitOrFail(args, message) {
 }
 
 /**
- * The counts CI recorded for `tree`. A fetched record is kept as a local
- * ref, so the next check against the same base needs no network.
+ * The counts CI recorded for `tree`. The record is read through
+ * FETCH_HEAD, which belongs to this worktree, so checking never adds a
+ * ref the other checkouts of the repository share.
  */
 function recordedCounts(tree) {
   const ref = `refs/dogfood/${tree}`;
-  const local = git(["rev-parse", "--verify", "--quiet", ref]).ok;
-  if (
-    !local &&
-    !git(["fetch", "--quiet", "--no-tags", "origin", `+${ref}:${ref}`]).ok
-  ) {
+  if (!git(["fetch", "--quiet", "--no-tags", "origin", ref]).ok) {
     return null;
   }
-  const raw = git(["show", `${ref}:counts.json`]);
+  const raw = git(["show", "FETCH_HEAD:counts.json"]);
   if (!raw.ok) {
     return null;
   }
