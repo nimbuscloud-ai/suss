@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// preparePublish.mjs: put every workspace package into a publishable
-// state, and keep them there.
+// preparePublish.mjs: put every workspace package, and the files that
+// follow a release, into a publishable state, and keep them there.
 //
 // Five things have to be true before `npm publish` does the right thing:
 //
@@ -25,8 +25,8 @@
 //   5. Every sibling a package imports at runtime is a dependency or a
 //      peer. tsup copies an undeclared one into dist, frozen at build time.
 //
-// Run with --check to assert all five without writing, which is what
-// CI does. Run without arguments to fix them.
+// Run with --check to assert all of it without writing, which is what
+// CI does. Run without arguments to fix it.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -237,72 +237,130 @@ const check = process.argv.includes("--check");
 const manifests = findManifests(PACKAGES_DIR);
 let problems = 0;
 
-// npm only ships a LICENSE that is in the package directory, so every
-// package keeps a copy of the root one. They are committed rather than
-// written at publish time, so a fresh clone is already publishable and
-// --check has something to assert against in CI.
-const LICENSE = fs.readFileSync(path.join(ROOT, "LICENSE"), "utf8");
+/**
+ * Keep one file outside the manifests in step with this release.
+ * `wrong` says what is off, or is null when the file is right. --check
+ * reports it, and a plain run calls `fix` to rewrite the file.
+ *
+ * @param {string} file
+ * @param {string | null} wrong
+ * @param {() => void} fix
+ */
+function keepInStep(file, wrong, fix) {
+  if (wrong === null) {
+    return;
+  }
 
-// AGENTS.md stays at the repo root, and @suss/cli ships a committed
-// copy the same way, so an npm install has it too.
-const AGENTS = fs.readFileSync(path.join(ROOT, "AGENTS.md"), "utf8");
-const cliAgentsFile = path.join(PACKAGES_DIR, "cli", "AGENTS.md");
-const agentsSynced =
-  fs.existsSync(cliAgentsFile) &&
-  fs.readFileSync(cliAgentsFile, "utf8") === AGENTS;
-if (!agentsSynced) {
+  const rel = path.relative(ROOT, file);
   if (check) {
     problems += 1;
-    process.stdout.write(
-      `  ${path.relative(ROOT, cliAgentsFile)}: out of date with the root AGENTS.md\n`,
-    );
-  } else {
-    fs.writeFileSync(cliAgentsFile, AGENTS);
-    process.stdout.write(
-      `fixed ${path.relative(ROOT, cliAgentsFile)}: synced with the root AGENTS.md\n`,
-    );
+    process.stdout.write(`  ${rel}: ${wrong}\n`);
+    return;
   }
+
+  fix();
+  process.stdout.write(`fixed ${rel}: ${wrong}\n`);
 }
+
+/**
+ * A committed copy of a file that ships somewhere the original cannot
+ * reach, such as inside an npm package or a plugin folder.
+ *
+ * @param {string} source
+ * @param {string} copy
+ */
+function keepCopy(source, copy) {
+  const want = fs.readFileSync(source, "utf8");
+  const same = fs.existsSync(copy) && fs.readFileSync(copy, "utf8") === want;
+  keepInStep(
+    copy,
+    same ? null : `out of date with ${path.relative(ROOT, source)}`,
+    () => {
+      fs.mkdirSync(path.dirname(copy), { recursive: true });
+      fs.writeFileSync(copy, want);
+    },
+  );
+}
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function writeJson(file, value) {
+  fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+// npm ships only a LICENSE inside the package directory, so each package
+// keeps a committed copy of the root one, and a fresh clone is already
+// publishable.
+const LICENSE_FILE = path.join(ROOT, "LICENSE");
+
+// AGENTS.md stays at the repo root, and @suss/cli ships a copy so an npm
+// install has it too.
+keepCopy(
+  path.join(ROOT, "AGENTS.md"),
+  path.join(PACKAGES_DIR, "cli", "AGENTS.md"),
+);
+
+const PLUGIN_DIR = path.join(ROOT, "plugins", "supervisor");
 
 // The Claude Code plugin falls back to the suss release with its own
 // version, so that version has to move with every release.
-const pluginManifest = path.join(
-  ROOT,
-  "plugins",
-  "supervisor",
-  ".claude-plugin",
-  "plugin.json",
-);
-const plugin = JSON.parse(fs.readFileSync(pluginManifest, "utf8"));
-if (plugin.version !== VERSION) {
-  const rel = path.relative(ROOT, pluginManifest);
-  if (check) {
-    problems += 1;
-    process.stdout.write(
-      `  ${rel}: version ${plugin.version}, not ${VERSION}\n`,
-    );
-  } else {
+const pluginManifest = path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json");
+const plugin = readJson(pluginManifest);
+keepInStep(
+  pluginManifest,
+  plugin.version === VERSION
+    ? null
+    : `version ${plugin.version}, not ${VERSION}`,
+  () => {
     plugin.version = VERSION;
-    fs.writeFileSync(pluginManifest, `${JSON.stringify(plugin, null, 2)}\n`);
-    process.stdout.write(`fixed ${rel}: version ${VERSION}\n`);
+    writeJson(pluginManifest, plugin);
+  },
+);
+
+// The MCP registry takes a server.json only when its name is the mcpName
+// of the npm package it lists, at a version npm already has.
+const mcpDir = path.join(PACKAGES_DIR, "mcp");
+const serverFile = path.join(mcpDir, "server.json");
+const server = readJson(serverFile);
+const { name: mcpPackage, mcpName } = readJson(
+  path.join(mcpDir, "package.json"),
+);
+keepInStep(serverFile, serverJsonProblem(server, mcpPackage, mcpName), () => {
+  server.name = mcpName;
+  server.version = VERSION;
+  for (const entry of server.packages ?? []) {
+    if (entry.identifier === mcpPackage) {
+      entry.version = VERSION;
+    }
   }
+  writeJson(serverFile, server);
+});
+
+/** What is wrong with server.json for this release, or null. */
+function serverJsonProblem(server, mcpPackage, mcpName) {
+  if (server.name !== mcpName) {
+    return `name ${server.name}, not ${mcpPackage}'s mcpName ${mcpName}`;
+  }
+
+  const listed = (server.packages ?? []).filter(
+    (entry) => entry.identifier === mcpPackage,
+  );
+  if (listed.length === 0) {
+    return `lists no ${mcpPackage} package`;
+  }
+
+  const stale = [server, ...listed].find((entry) => entry.version !== VERSION);
+  if (stale !== undefined) {
+    return `version ${stale.version}, not ${VERSION}`;
+  }
+
+  return null;
 }
 
 for (const manifest of manifests) {
-  const licenseFile = path.join(path.dirname(manifest), "LICENSE");
-  const licensed =
-    fs.existsSync(licenseFile) &&
-    fs.readFileSync(licenseFile, "utf8") === LICENSE;
-  if (!licensed) {
-    if (check) {
-      problems += 1;
-      process.stdout.write(
-        `  ${path.relative(ROOT, licenseFile)}: missing or out of date\n`,
-      );
-    } else {
-      fs.writeFileSync(licenseFile, LICENSE);
-    }
-  }
+  keepCopy(LICENSE_FILE, path.join(path.dirname(manifest), "LICENSE"));
 
   const changes = prepare(manifest, { write: !check });
   if (changes.length === 0) {
