@@ -145,8 +145,8 @@ The AWS and Google Cloud providers both load, so one command covers a configurat
 A Cloudflare Worker's `wrangler.toml` or `wrangler.jsonc`, or the directory the Worker is in. The Worker comes out as a deployable with its configuration. The reader also writes one summary for each KV namespace, R2 bucket, D1 database and Queues channel the Worker is bound to.
 
 ```bash
-$ suss contract --from wrangler . -o wrangler.json
-$ suss inspect wrangler.json
+$ suss contract --from wrangler . -o worker.json
+$ suss inspect worker.json
 wrangler:wrangler.toml
 ├─ runtime-config:edge-cache  (wrangler library | line 1)
 │
