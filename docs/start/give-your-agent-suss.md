@@ -1,15 +1,16 @@
 ---
 title: Give your agent suss
-description: Paste one prompt into Claude Code, Cursor, Codex or another coding agent, and it sets suss up, runs a first check and tells you what paired. Then the agent asks what a route returns, what writes a table and what calls a function, from the working tree as it is now.
+description: Paste one prompt into Claude Code, Cursor, Codex, Windsurf or another coding agent, or point it at suss.sh/setup.md, and it sets suss up, runs a first check and tells you what paired. Then the agent asks what a route returns, what writes a table and what calls a function, from the working tree as it is now.
 ---
 
 # Give your agent suss
 
 Paste this prompt into your coding agent and it sets suss up in the
 repository. It installs the CLI, runs one check, connects suss to the
-agent, and tells you which boundaries paired and which did not. Pick the
-tab for the agent you use. Only the step that connects suss to the agent
-changes from one tab to the next.
+agent, adds a workflow that comments on each pull request, and tells you
+which boundaries paired and which did not. Pick the tab for the agent
+you use. Only the step that connects suss to the agent changes from one
+tab to the next.
 
 <!-- suss:prompt fixture=supervisor-orders -->
 
@@ -21,6 +22,8 @@ changes from one tab to the next.
 <!--@include: ./agentSetupPrompt.txt#setup-->
 
 <!--@include: ./agentSetupPrompt.txt#claude-code-->
+
+<!--@include: ./agentSetupPrompt.txt#ci-->
 
 <!--@include: ./agentSetupPrompt.txt#report-->
 ```
@@ -34,6 +37,8 @@ changes from one tab to the next.
 
 <!--@include: ./agentSetupPrompt.txt#cursor-->
 
+<!--@include: ./agentSetupPrompt.txt#ci-->
+
 <!--@include: ./agentSetupPrompt.txt#report-->
 ```
 
@@ -45,6 +50,22 @@ changes from one tab to the next.
 <!--@include: ./agentSetupPrompt.txt#setup-->
 
 <!--@include: ./agentSetupPrompt.txt#codex-->
+
+<!--@include: ./agentSetupPrompt.txt#ci-->
+
+<!--@include: ./agentSetupPrompt.txt#report-->
+```
+
+</AgentPrompt>
+
+<AgentPrompt agent="Windsurf" description="Windsurf, now Devin Desktop, installs the CLI, runs one check, adds the suss MCP server, and writes a section in AGENTS.md that says when to use it.">
+
+```md
+<!--@include: ./agentSetupPrompt.txt#setup-->
+
+<!--@include: ./agentSetupPrompt.txt#windsurf-->
+
+<!--@include: ./agentSetupPrompt.txt#ci-->
 
 <!--@include: ./agentSetupPrompt.txt#report-->
 ```
@@ -58,12 +79,20 @@ changes from one tab to the next.
 
 <!--@include: ./agentSetupPrompt.txt#other-->
 
+<!--@include: ./agentSetupPrompt.txt#ci-->
+
 <!--@include: ./agentSetupPrompt.txt#report-->
 ```
 
 </AgentPrompt>
 
 </AgentPrompts>
+
+Every tab is also in one file at
+[suss.sh/setup.md](https://suss.sh/setup.md), with step 4 written out for
+each agent, so you can tell any agent "Set up suss in this repo by
+following suss.sh/setup.md" instead of pasting. Open it first if you
+want to read what the agent will do.
 
 In Claude Code the prompt installs [the suss plugin](/guides/supervise-an-agent),
 which starts the MCP server described below and checks each edit the
@@ -72,13 +101,18 @@ and `suss extract --out-dir`, so the agent looks for both in
 `suss --help` first, and tells you when the release on npm does not
 have them yet.
 
-In Cursor and Codex the prompt adds the MCP server to the project's
-config ([Cursor](https://cursor.com/docs/context/mcp),
-[Codex](https://learn.chatgpt.com/docs/extend/mcp)) and a short suss
-section to the instructions the agent reads
-([Cursor rules](https://cursor.com/docs/context/rules),
+In Cursor, Codex and Windsurf the prompt adds the MCP server to the
+project's config ([Cursor](https://cursor.com/docs/context/mcp),
+[Codex](https://learn.chatgpt.com/docs/extend/mcp),
+[Devin Desktop](https://docs.devin.ai/desktop/cascade/mcp), which is what
+Windsurf is called now) and a short suss section to the instructions the
+agent reads ([Cursor rules](https://cursor.com/docs/context/rules),
 [Codex `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
 The last tab is for any other agent that can start an MCP server.
+
+When the repository uses GitHub Actions, the prompt also adds the
+workflow from [Run suss in CI](/guides/ci-integration), which posts what
+each pull request changes about each boundary as a comment.
 
 `suss init` asks before it writes `suss.json`, and an agent has no way
 to answer, so the prompt runs `suss init --write`. That prints what
