@@ -1036,6 +1036,26 @@ It is a warning for the same reason as `packNeedsConfig`: the rest of the run wa
 
 **A bug when:** the folder or file exists in the project. Give the path as an absolute one, or keep the config file in the project.
 
+### `tsconfigPartlyRead`
+
+**Severity:** warning. Emitted by `suss check` over a folder whose extract note (`<name>.incomplete.json`) lists a tsconfig TypeScript could not read in full.
+
+TypeScript reported an error reading the tsconfig of a TypeScript read, or a tsconfig it extends. The usual one is an `extends` that resolves to nothing. TypeScript then reads the project with its default options in place of the ones that file sets, which means the ES5 library, and code written against a later library reads as something else. For example, `export const Panel = Object.assign(PanelRoot, { Heading })` is not a component under ES5, because `Object.assign` has no type there.
+
+```
+warning: tsconfigPartlyRead
+  /work/shop/packages/ui/tsconfig.json extends @shop/tsconfig/library.json, which resolves to nothing here, so suss read the project with TypeScript's default options in place of the ones that file sets. Code can read differently under those defaults, so summaries can be missing.
+  Install the project's dependencies, or point extends at a file that exists. Then run the extract and the check again.
+```
+
+An `extends` that gives the name of a package in the same workspace resolves without an install. suss finds the package from the `workspaces` list in `package.json` or from `pnpm-workspace.yaml`, the way the install would link it, and reads the config from the package's `exports` or its files. The extract prints the same problem as a `tsconfig` line in its pack health block.
+
+It is a warning, like `packPathMissing`, because the rest of the project was read.
+
+**Legitimate when:** the tsconfig sets an option that is newer than the TypeScript suss reads with. The option is left out, and it rarely changes what suss reads.
+
+**A bug when:** the extended config is in the repository and suss still did not find it, or the project's dependencies are installed and the warning stays.
+
 ### `readFailed`
 
 **Severity:** warning. Emitted by a bare `suss check`, and by `suss check --dir` over a folder `suss extract --out-dir` wrote, when one of the project's reads did not finish.

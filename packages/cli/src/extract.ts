@@ -21,6 +21,7 @@ import {
   findNearestTsconfig,
   pathFromRun,
   placeOutsideRun,
+  tsconfigProblemsOf,
   workspaceRootFor,
 } from "@suss/adapter-typescript";
 import {
@@ -43,6 +44,7 @@ import {
   packPathCheck,
   processCodeHasher,
   storedPathsOfRun,
+  tsconfigCheck,
 } from "@suss/extractor";
 
 import { testFilesListedIn } from "./coveringTests.js";
@@ -95,6 +97,7 @@ import type {
   PackPathMissing,
   PatternPack,
   TimingReport,
+  TsconfigProblem,
 } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 import type { z } from "zod";
@@ -1056,6 +1059,8 @@ interface LanguageRun {
   packsNeedingConfig: PackConfigNeed[];
   /** Paths in the packs' config files where nothing exists. */
   packPathsMissing: PackPathMissing[];
+  /** Errors TypeScript reported reading the run's tsconfig, with absolute paths so two packages' `tsconfig.json` stay apart. */
+  tsconfigProblems: TsconfigProblem[];
 }
 
 /** What the adapter's callbacks reported during the current run. */
@@ -1199,6 +1204,8 @@ async function runTypeScript(
       packs.length > 0 && packs.every((p) => p.discovery.length === 0),
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
+    tsconfigProblems:
+      source.kind === "tsconfig" ? tsconfigProblemsOf(source.path) : [],
   };
 }
 
@@ -1399,6 +1406,7 @@ function languageRun(
     recognizersOnly,
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
+    tsconfigProblems: [],
   };
 }
 
@@ -1486,6 +1494,7 @@ export async function extract(
     extractionReport,
     packsNeedingConfig,
     packPathsMissing,
+    tsconfigProblems,
   } = run;
 
   const projectRoot = run.root;
@@ -1511,6 +1520,7 @@ export async function extract(
       missingSubmodules,
       packsNeedingConfig,
       packPathsMissing,
+      tsconfigProblems,
     });
     if (options.quiet !== true || summaries.length === 0) {
       process.stderr.write(
@@ -1572,6 +1582,7 @@ export async function extract(
           : evaluatePackHealth(extractionReport)),
         packConfigCheck(packsNeedingConfig),
         packPathCheck(packPathsMissing),
+        tsconfigCheck(tsconfigProblems),
       ],
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
@@ -1662,6 +1673,7 @@ async function writeIncompleteness(args: {
   missingSubmodules: readonly string[];
   packsNeedingConfig: readonly PackConfigNeed[];
   packPathsMissing: readonly PackPathMissing[];
+  tsconfigProblems: readonly TsconfigProblem[];
 }): Promise<void> {
   const notePath = incompletenessPathFor(args.outPath);
   const unreadable = args.report?.filesWithUnreadableExports ?? [];
@@ -1669,7 +1681,8 @@ async function writeIncompleteness(args: {
     unreadable.length === 0 &&
     args.missingSubmodules.length === 0 &&
     args.packsNeedingConfig.length === 0 &&
-    args.packPathsMissing.length === 0
+    args.packPathsMissing.length === 0 &&
+    args.tsconfigProblems.length === 0
   ) {
     fs.rmSync(notePath, { force: true });
     return;
@@ -1693,6 +1706,9 @@ async function writeIncompleteness(args: {
         : {}),
       ...(args.packPathsMissing.length > 0
         ? { packPathsMissing: [...args.packPathsMissing] }
+        : {}),
+      ...(args.tsconfigProblems.length > 0
+        ? { tsconfigProblems: [...args.tsconfigProblems] }
         : {}),
     },
     indent: 2,
