@@ -174,6 +174,7 @@ what calls <unit or boundary>        every unit that calls it, in-process or acr
 what does <unit> reach               every boundary a file or a summary goes through
 what reaches <target>                every boundary that ends up going through the target
 what does <package or unit> provide  every boundary it provides, one per line
+how is <unit or boundary> used       every call into it, grouped by what each call passes, with its callers
 why does <unit> reach <boundary>     the call chain, with each hop proved from source
 why does <name> at <file>:<line> resolve to <target>
 ```
