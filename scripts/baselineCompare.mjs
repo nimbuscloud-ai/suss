@@ -63,12 +63,14 @@ export const asCount = (n) => String(n);
 export const asPercent = (n) => `${n.toFixed(2)}%`;
 
 /** `label: 157 → 26 (↓131)`, the line every comparison prints. */
-export function printDelta(label, before, after, format = asCount) {
+export function formatDelta(label, before, after, format = asCount) {
   const delta = after - before;
   const arrow = delta >= 0 ? "↑" : "↓";
-  console.log(
-    `  ${label}: ${format(before)} → ${format(after)} (${arrow}${format(Math.abs(delta))})`,
-  );
+  return `  ${label}: ${format(before)} → ${format(after)} (${arrow}${format(Math.abs(delta))})`;
+}
+
+export function printDelta(label, before, after, format = asCount) {
+  console.log(formatDelta(label, before, after, format));
 }
 
 /**

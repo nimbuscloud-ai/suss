@@ -1,7 +1,0 @@
-{
-  "name": "@suss/framework-cloudflare-workers",
-  "exports": 2,
-  "internal": 5,
-  "consumers": 21,
-  "unfollowedCalls": 0
-}
