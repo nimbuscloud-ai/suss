@@ -68,7 +68,7 @@ npx @suss/cli check
   </div>
   <div class="bn-item">
     <h3>Answer “what calls this” in one call</h3>
-    <p>Your agent gets the callers with their file and line from one <code>suss ask</code>, instead of spending tokens on grep output and whole files.</p>
+    <p>Your agent runs <code>suss ask</code> before it edits and gets each caller with its file and line, including a client that reaches the route over HTTP.</p>
     <div class="bn-out">
       <span class="l cmd">$ suss ask "what calls GET /orders/{id}"</span>
       <span class="l">1 unit calls GET /orders/{id}:</span>
