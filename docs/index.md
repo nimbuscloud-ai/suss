@@ -121,6 +121,35 @@ npx @suss/cli check
 
 <p class="wr-note">suss runs on your machine against the source and reads TypeScript, Python and Ruby. The same code gives the same answer every run.</p>
 
+## Questions teams ask
+
+<dl class="qa">
+  <div>
+    <dt><a href="/reference/faq#does-it-work-with-our-stack">Does it work with our stack?</a></dt>
+    <dd>TypeScript, JavaScript, Python and Ruby, from Express and Next.js to FastAPI and Rails. Not yet Django, tRPC, gRPC, Go or Java.</dd>
+  </div>
+  <div>
+    <dt><a href="/reference/faq#does-it-work-with-a-monolith-a-monorepo-microservices-or-multi-repo">Monolith, monorepo, microservices or multi&#8209;repo?</a></dt>
+    <dd>All four. One <code>check</code> reads a monolith or every package of a monorepo, and across repos you share summaries or an OpenAPI spec.</dd>
+  </div>
+  <div>
+    <dt><a href="/reference/faq#does-our-code-leave-our-machines-does-it-use-ai">Does our code leave our machines? Does it use AI?</a></dt>
+    <dd>No to both. suss runs where you run it, sends no telemetry, and gives the same answer for the same code.</dd>
+  </div>
+  <div>
+    <dt><a href="/reference/faq#do-we-have-to-change-our-code">Do we have to change our code?</a></dt>
+    <dd>No. There is nothing to annotate, and <code>suss init</code> picks the packs from your dependencies.</dd>
+  </div>
+  <div>
+    <dt><a href="/reference/faq#how-noisy-is-it">How noisy is it?</a></dt>
+    <dd>Errors fail the run and warnings only print. A finding needs both sides read, and you accept one once in <code>.sussignore</code>.</dd>
+  </div>
+  <div>
+    <dt><a href="/reference/faq#we-already-have-types-and-tests-what-does-this-add">We already have types and tests. What does this add?</a></dt>
+    <dd>Each of them reads one side. suss compares both sides of each route, table and queue it reads, on every path.</dd>
+  </div>
+</dl>
+
 ## Start here
 
 <div class="suss-cards">
