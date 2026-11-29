@@ -1,7 +1,0 @@
-{
-  "name": "@suss/runtime-node",
-  "exports": 4,
-  "internal": 17,
-  "consumers": 28,
-  "unfollowedCalls": 3
-}

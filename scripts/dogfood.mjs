@@ -18,14 +18,9 @@
 //      reports paired provider↔consumer edges plus unmatched
 //      providers/consumers: the cross-package dependency graph as
 //      structured data.
-//   5. Writes a consolidated roll-up to `scripts/dogfood-report.json`,
-//      each package's counts to a `dogfood-baseline.json` at its root,
-//      and the counts no package owns to `scripts/dogfood-baseline.json`.
-//      Library summaries are counted on two lines: the ones that sit on
-//      the package's declared export surface, and the ones behind it.
-//      The roll-up is megabytes and stays out of git; the baseline is
-//      committed, and `checkDogfoodBaseline.mjs` compares a fresh run
-//      against the copy the author committed.
+//   5. Writes a roll-up to `scripts/dogfood-report.json` and the counts
+//      to `scripts/dogfood-counts.json`, both gitignored, which
+//      `checkDogfoodBaseline.mjs` compares with the merge base's.
 //   6. Checks the invariants: the things that have to be true of any
 //      run, whatever source it ran over.
 //
@@ -49,11 +44,10 @@ import {
   declaredExports,
   librarySummariesBySurface,
 } from "./declaredSurface.mjs";
-import { writeBaseline } from "./dogfoodBaseline.mjs";
+import { writeCounts } from "./dogfoodBaseline.mjs";
 import { evaluateInvariants } from "./dogfoodInvariants.mjs";
 import {
-  BASELINE_PATH,
-  PACKAGE_BASELINE_FILE,
+  COUNTS_REL_PATH,
   SUMMARIES_DIR,
   SUMMARIES_FILE,
 } from "./dogfoodOutputs.mjs";
@@ -487,10 +481,8 @@ report.pairing = {
 const reportPath = path.join(__dirname, "dogfood-report.json");
 fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
 
-// The full report is megabytes of per-summary detail and stays out of
-// git. What gets committed is the count of what suss saw, per package,
-// so a later run can compare against it and say when suss starts seeing
-// less of the same source.
+// The counts are what a branch's run is compared with its merge base on,
+// to say when suss starts seeing less of the same source.
 //
 // Packages are keyed by directory rather than by name. A rename then
 // reads as one package whose count changed, which is what it is, instead
@@ -505,7 +497,7 @@ fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
 // into one number, adding a private helper reads the same as widening
 // the API, and most of what the gate would then be guarding is nobody's
 // contract.
-writeBaseline({
+writeCounts({
   packages: Object.fromEntries(
     report.packages
       .filter((p) => p.skipped === undefined && p.error === undefined)
@@ -535,9 +527,7 @@ console.log(
   `\nSummary: ${totalExports} export + ${totalInternal} internal + ${totalConsumers} consumer summaries across ${packages.length} @suss/* packages. ${pairing.pairs.length} cross-package edges paired.`,
 );
 console.log(`Report written to ${path.relative(repoRoot, reportPath)}`);
-console.log(
-  `Baselines written to each package's ${PACKAGE_BASELINE_FILE} and to ${path.relative(repoRoot, BASELINE_PATH)}`,
-);
+console.log(`Counts written to ${COUNTS_REL_PATH}`);
 
 const failed = report.packages.filter((p) => p.error !== undefined);
 if (failed.length > 0) {
@@ -553,8 +543,8 @@ if (failed.length > 0) {
 // ---------------------------------------------------------------------------
 //
 // These hold for any source suss runs over, so the run itself is where
-// they belong: anyone refreshing the baseline after deleting an export
-// finds out here, without needing a git ref to compare against.
+// they belong: anyone deleting an export finds out here, without
+// needing a git ref to compare against.
 
 // Pack health is the same idea aimed one level down. The invariants
 // ask whether the run lost track of something it can see; these ask

@@ -4,8 +4,7 @@
 // coverage-summary.json files committed in the tree it ran on, and fail
 // when a package came out below the number its author committed.
 //
-// The comparison is against `HEAD`, the same ref checkDogfoodBaseline.mjs
-// uses, and for the same reason. Against `origin/main` the gate asks two
+// The comparison is against `HEAD`. Against `origin/main` the gate asks two
 // questions at once: did this branch lower coverage, and has main moved
 // since the branch forked. Only the first is worth failing a build over,
 // and the second fails branches that touched nothing, because every

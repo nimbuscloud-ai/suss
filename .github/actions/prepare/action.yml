@@ -20,17 +20,15 @@ runs:
   steps:
     - uses: actions/checkout@v4
       with:
-        # Both baseline gates default to comparing against HEAD, which
-        # a shallow checkout already includes. fetch-depth: 0 is what
-        # makes a remote ref like origin/main resolvable too, for
-        # whoever points DOGFOOD_BASELINE_REF or COVERAGE_BASELINE_REF
-        # at one.
+        # The dogfood count check needs origin/main and the branch's
+        # commits, to find the merge base and read the counts the
+        # branch's commit messages declare.
         fetch-depth: 0
         # For pull_request events, checkout defaults to a detached merge
-        # commit, whose tree is the branch merged into main. Both
-        # baseline gates ask whether a tree still produces the numbers
-        # committed beside it, so they have to run on the tree the
-        # author committed rather than on a merge nobody wrote.
+        # commit, whose tree is the branch merged into main. The coverage
+        # gate asks whether a tree still produces the numbers committed
+        # beside it, and the dogfood check compares the branch with its
+        # merge base, so both run on the tree the author committed.
         ref: ${{ github.event.pull_request.head.ref || github.ref }}
 
     - name: Detect a docs-only diff

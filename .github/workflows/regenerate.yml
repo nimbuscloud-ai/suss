@@ -1,18 +1,19 @@
 name: Regenerate baselines
 
-# A branch's own check:dogfood and check:coverage compare a fresh run
-# against that branch's own HEAD, so a branch only ever needs to touch
-# package's dogfood-baseline.json, its coverage-summary.json, or a
-# badge when it is lowering a number on purpose. Nothing else needs
-# those files to move, and when two branches both moved them anyway they
-# collided on merge.
+# A branch's own check:coverage compares a fresh run against that
+# branch's own HEAD, so a branch only ever needs to touch a package's
+# coverage-summary.json or a badge when it is lowering a number on
+# purpose. Nothing else needs those files to move, and when two branches
+# both moved them anyway they collided on merge. The dogfood counts are
+# not committed at all: check:dogfood compares a branch with its merge
+# base.
 #
-# This workflow is what keeps those files caught up with main once
-# a branch that raised a count lands: it reruns the dogfood pass and the
-# test suite on main itself, and pushes back only if the fresh numbers
-# differ from what is committed. It is also the only run on main, since
-# CI runs on pull requests alone, so a build or test failure here is the
-# signal that a merge broke main.
+# This workflow is what keeps the coverage files caught up with main
+# once a branch that raised coverage lands: it reruns the test suite on
+# main itself, and pushes back only if the fresh numbers differ from
+# what is committed. It is also the only run on main, since CI runs on
+# pull requests alone, so a build or test failure here is the signal
+# that a merge broke main.
 #
 # It runs once a night rather than on every merge. A day with several
 # merges used to regenerate after each one, and each of those runs
@@ -95,10 +96,6 @@ jobs:
         if: steps.guard.outputs.skip == 'false'
         run: npm run build
 
-      - name: Dogfood
-        if: steps.guard.outputs.skip == 'false'
-        run: npm run dogfood
-
       - name: Test with coverage
         if: steps.guard.outputs.skip == 'false'
         run: npm run test:coverage
@@ -110,9 +107,9 @@ jobs:
       # HUSKY=0 skips the local hooks: they exist for developers, and
       # this push already ran what they'd check.
       #
-      # Only these path groups are staged. A dogfood run and a
-      # coverage run touch nothing else that git tracks, but staging by
-      # name rather than `git add -A` keeps it that way on purpose.
+      # Only these path groups are staged. A coverage run touches
+      # nothing else that git tracks, but staging by name rather than
+      # `git add -A` keeps it that way on purpose.
       #
       # A concurrent push can land between the checkout and the push
       # below, so rebase against the remote tip and retry once. A
@@ -123,7 +120,7 @@ jobs:
         env:
           HUSKY: "0"
         run: |
-          git add scripts/dogfood-baseline.json 'packages/**/dogfood-baseline.json' '**/coverage/coverage-summary.json' .github/badges
+          git add '**/coverage/coverage-summary.json' .github/badges
 
           if git diff --cached --quiet; then
             echo "Regenerated numbers match what main already commits, nothing to push."

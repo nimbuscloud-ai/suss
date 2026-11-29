@@ -1,276 +1,230 @@
-// checkDogfoodBaseline.mjs
-//
-// Compare the counts a fresh dogfood run produced against the counts
-// committed in the tree it ran on, and fail when a number went down
-// without anyone saying it should.
-//
-// The comparison is against `HEAD`, not against main. The corpus being
-// counted is this repo's own source, so comparing against main asks two
-// questions at once: did suss get worse, and did we change our code.
-// Only the first is worth failing a build over. Against `HEAD`, the
-// question is the one that matters: does the tree produce the counts its
-// author said it would. Deleting an export lowers a count, and the
-// author lowers the committed baseline in the same commit, where the
-// delta against main lands in the pull request diff for a person to
-// read. Nobody can lower it without that showing up.
-//
-// Counts only ever act as a floor. Adding an export raises the number
-// and needs no baseline refresh; CI on main pushes the refreshed file
-// back so the floor keeps up with the source.
-//
-// What the invariants in dogfoodInvariants.mjs cannot see is a
-// recognizer that stops firing at some call sites while still firing at
-// others. Every declared export still has a summary, every boundary
-// still has a key, and the count is the only thing that moved. That is
-// most of what a dogfood run measures: 785 of today's 987 library
-// summaries are behind the export surface, reached by the transitive
-// closure, and no invariant counts those. So the counts stay a hard
-// failure, with a way to declare a drop rather than a tolerance that
-// guesses at one.
-//
-// This is also why the internal count is compared and not only printed.
-// A closure that stops expanding leaves every declared export summarised
-// and every invariant passing, and the internal line is the only place
-// it shows up.
-//
-// Usage: `node scripts/checkDogfoodBaseline.mjs`, after
-// `node scripts/dogfood.mjs`. Set DOGFOOD_BASELINE_REF to compare
-// against some other ref.
+/**
+ * checkDogfoodBaseline.mjs: compare a fresh dogfood run's counts with the
+ * counts of the commit this branch left main at, and fail when one moved
+ * the wrong way and no commit message on the branch says it should.
+ *
+ * Nothing is committed, so two branches never conflict over a count. The
+ * base's counts come from a record CI pushed to `refs/dogfood/<tree>`,
+ * from the files a commit from before the counts left git committed, or
+ * from building the base and running its own dogfood.
+ *
+ *   node scripts/checkDogfoodBaseline.mjs                    after npm run dogfood
+ *   node scripts/checkDogfoodBaseline.mjs --base origin/x    against another branch
+ *   node scripts/checkDogfoodBaseline.mjs --record-dir <dir> also write counts by tree
+ */
 
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
 
-import { printDelta, reportRegressions } from "./baselineCompare.mjs";
+import { reportRegressions } from "./baselineCompare.mjs";
+import { buildAt } from "./comparisonBuild.mjs";
 import {
-  readBaselineFromRef,
-  readBaselineFromTree,
+  assembleBaseline,
+  readCommittedBaseline,
+  readCounts,
 } from "./dogfoodBaseline.mjs";
-import { BASELINE_PATH, BASELINE_REL_PATH } from "./dogfoodOutputs.mjs";
+import { compareCounts, parseDeclarations } from "./dogfoodCompare.mjs";
+import { COUNTS_REL_PATH } from "./dogfoodOutputs.mjs";
+import { ROOT } from "./workspacePackages.mjs";
 
-const BASELINE_REF = process.env.DOGFOOD_BASELINE_REF ?? "HEAD";
+const { values } = parseArgs({
+  args: process.argv.slice(2),
+  options: {
+    base: { type: "string", default: "origin/main" },
+    "record-dir": { type: "string" },
+    help: { type: "boolean", short: "h" },
+  },
+});
 
-if (!existsSync(BASELINE_PATH)) {
-  console.error(
-    `✗ ${BASELINE_REL_PATH} is missing. Run \`npm run dogfood\` first.`,
-  );
-  process.exit(1);
-}
+if (values.help === true) {
+  process.stdout.write(
+    `checkDogfoodBaseline.mjs: compare this tree's dogfood counts with the merge base's
 
-const current = readBaselineFromTree();
-
-let committed;
-try {
-  committed = readBaselineFromRef(BASELINE_REF);
-} catch (err) {
-  console.error(`✗ ${err.message}`);
-  process.exit(1);
-}
-
-if (!committed.found) {
-  console.log(
-    `No dogfood baseline on ${BASELINE_REF}, so there is nothing to compare against.`,
+  --base <ref>        the branch this one merges into, default origin/main
+  --record-dir <dir>  write the counts this run measured to <dir>/<tree>.json
+`,
   );
   process.exit(0);
 }
 
-const baseline = committed.value;
-const regressions = [];
+function fail(message) {
+  console.error(`✗ ${message}`);
+  process.exit(1);
+}
 
-/**
- * Print the line, and record it when the number fell or stopped being
- * produced at all.
- *
- * The two ways a number can be missing are not the same thing. A
- * baseline without the field was written before the field
- * existed, and there is nothing to compare; that is the only case worth
- * passing over, and it is a migration affordance that can go once no
- * open branch predates the field. A baseline that has the field
- * while the run no longer produces it means whatever computed that count
- * stopped working, which the gate has to fail on for the same reason it
- * fails on a drop.
- */
-function compareFloor(label, before, after, allowance = 0) {
-  if (typeof before !== "number") {
-    return;
+function git(args) {
+  const res = spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
+  return { ok: res.status === 0, out: (res.stdout ?? "").trim() };
+}
+
+function gitOrFail(args, message) {
+  const res = git(args);
+  if (!res.ok) {
+    fail(message);
   }
-  if (typeof after !== "number") {
-    console.log(`  ${label}: ${before} → missing`);
-    regressions.push({
-      label,
-      detail: `${before} on ${BASELINE_REF}, and this run produced no such count`,
-    });
-    return;
-  }
-  printDelta(label, before, after);
-  if (after < before - allowance) {
-    regressions.push({
-      label,
-      detail:
-        allowance > 0
-          ? `${before} → ${after}, and only ${allowance} of that became a consumer`
-          : `${before} → ${after}`,
-    });
-  }
+  return res.out;
 }
 
 /**
- * The same, for a count of what suss could not see. `unfollowedCalls`
- * says how many calls the walk stopped at, so it is the one number the
- * gate wants to stay down: a rise means the run followed less of the
- * same source than the tree says it should.
+ * The counts CI recorded for `tree`. The record is read through
+ * FETCH_HEAD, which belongs to this worktree, so checking never adds a
+ * ref the other checkouts of the repository share.
  */
-function compareCeiling(label, before, after) {
-  if (typeof before !== "number") {
-    return;
+function recordedCounts(tree) {
+  const ref = `refs/dogfood/${tree}`;
+  if (!git(["fetch", "--quiet", "--no-tags", "origin", ref]).ok) {
+    return null;
   }
-  if (typeof after !== "number") {
-    console.log(`  ${label}: ${before} → missing`);
-    regressions.push({
-      label,
-      detail: `${before} on ${BASELINE_REF}, and this run produced no such count`,
-    });
-    return;
+  const raw = git(["show", "FETCH_HEAD:counts.json"]);
+  if (!raw.ok) {
+    return null;
   }
-  printDelta(label, before, after);
-  if (after > before) {
-    regressions.push({ label, detail: `${before} → ${after}` });
-  }
+  return {
+    counts: assembleBaseline(JSON.parse(raw.out)),
+    source: "the counts CI recorded for its tree",
+  };
 }
 
-/** Which way each count is allowed to move. Floor unless listed here. */
-const CEILINGS = new Set(["unfollowedCalls", "findingErrors"]);
+/** The baseline files the base committed, when it is from before they left git. */
+function committedCounts(sha) {
+  const committed = readCommittedBaseline(sha);
+  if (!committed.found) {
+    return null;
+  }
+  return {
+    counts: committed.value,
+    source: "the dogfood-baseline.json files it committed",
+  };
+}
 
 /**
- * How many units moved from the internal column to the consumer one.
- *
- * A function that starts calling into another package stops being only
- * an internal helper and becomes a consumer too, so one count falls as
- * the other rises and neither is a regression. Only the part of the
- * drop the rise accounts for is a move: a drop of three against a rise
- * of two leaves one unit that really did stop being seen (#324).
+ * Build the base, run its own dogfood over its own source, and read the
+ * counts it wrote. The build and the counts are kept for the next check.
  */
-function movedToConsumers(before, after) {
-  if (
-    typeof before?.internal !== "number" ||
-    typeof after?.internal !== "number" ||
-    typeof before?.consumers !== "number" ||
-    typeof after?.consumers !== "number"
-  ) {
-    return 0;
+function builtCounts(sha) {
+  const build = buildAt(sha);
+  const log = path.join(build.dir, "scripts", "dogfood-run.log");
+  if (!readCounts(build.dir).found) {
+    console.log(`Running dogfood at ${build.sha}, with its output in ${log}.`);
+    const out = fs.openSync(log, "w");
+    const res = spawnSync(process.execPath, ["scripts/dogfood.mjs"], {
+      cwd: build.dir,
+      stdio: ["ignore", out, out],
+    });
+    fs.closeSync(out);
+    if (res.status !== 0) {
+      console.log(
+        `The base's dogfood run exited ${res.status}. Its counts are still compared if it wrote them.`,
+      );
+    }
   }
-  const drop = Math.max(0, before.internal - after.internal);
-  const rise = Math.max(0, after.consumers - before.consumers);
-  return Math.min(drop, rise);
-}
-
-/** Compare one count, saying so when the baseline has never seen it. */
-function compareField(field, label, before, after, allowance = 0) {
-  if (before === undefined && typeof after === "number") {
-    console.log(
-      `  ${label}: ${after}, new since ${BASELINE_REF}, no baseline to compare`,
+  const counts = readCounts(build.dir);
+  if (!counts.found) {
+    fail(
+      `The dogfood run at ${build.sha} wrote no ${COUNTS_REL_PATH}, so there is nothing to compare against. Its output is in ${log}.`,
     );
-    return;
   }
-  if (CEILINGS.has(field)) {
-    compareCeiling(label, before, after);
-    return;
-  }
-  compareFloor(label, before, after, allowance);
+  return {
+    counts: counts.value,
+    file: counts.file,
+    source: `a dogfood run of a build in ${build.dir}`,
+  };
 }
 
-/** The counts this file knows about, in the order they read best. */
-const FIELD_ORDER = [
-  "packages",
-  "packagesWithExports",
-  "exports",
-  "internal",
-  "consumers",
-  "pairs",
-  "unfollowedCalls",
-  "findingErrors",
-];
-
-/**
- * The counts to compare on a pair of records.
- *
- * Taken from both sides rather than from a fixed list, so a count added
- * to a run gets compared from the next baseline on, and a count that
- * stops being produced is reported rather than dropping out of the loop.
- * A count neither side has a name for prints last.
- */
-function countedFields(before, after) {
-  const found = new Set(
-    [...Object.keys(before), ...Object.keys(after)].filter(
-      (field) => field !== "name",
-    ),
-  );
-  return [
-    ...FIELD_ORDER.filter((field) => found.has(field)),
-    ...[...found].filter((field) => !FIELD_ORDER.includes(field)),
-  ];
+/** Copy measured counts to `<dir>/<tree>.json`, which CI pushes as a record. */
+function record(dir, tree, file) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(file, path.join(dir, `${tree}.json`));
 }
 
-console.log(`Totals against ${BASELINE_REF}:`);
-const totalsMoved = movedToConsumers(baseline.totals, current.totals);
-if (totalsMoved > 0) {
+const head = readCounts();
+if (!head.found) {
+  fail(`${COUNTS_REL_PATH} is missing. Run \`npm run dogfood\` first.`);
+}
+
+const mergeBase = gitOrFail(
+  ["merge-base", "HEAD", values.base],
+  `Cannot find where this branch left ${values.base}. Fetch it first, for example with \`git fetch origin main\`.`,
+);
+const headSha = gitOrFail(["rev-parse", "HEAD"], "Cannot resolve HEAD.");
+const short = mergeBase.slice(0, 9);
+
+// Counts measured over uncommitted edits are not HEAD's tree's counts.
+if (values["record-dir"] !== undefined) {
+  if (git(["status", "--porcelain", "--untracked-files=no"]).out === "") {
+    record(
+      values["record-dir"],
+      gitOrFail(["rev-parse", "HEAD^{tree}"], "Cannot resolve HEAD's tree."),
+      head.file,
+    );
+  } else {
+    console.log(
+      "Tracked files have uncommitted changes, so this run's counts are not recorded.",
+    );
+  }
+}
+
+if (mergeBase === headSha) {
   console.log(
-    `  ${totalsMoved} unit${totalsMoved === 1 ? "" : "s"} moved from internal to consumers`,
+    `HEAD is where it left ${values.base}, so there is no branch to compare.`,
   );
-}
-for (const field of countedFields(baseline.totals, current.totals)) {
-  compareField(
-    field,
-    field,
-    baseline.totals[field],
-    current.totals[field],
-    field === "internal" ? totalsMoved : 0,
-  );
+  process.exit(0);
 }
 
+const baseTree = gitOrFail(
+  ["rev-parse", `${mergeBase}^{tree}`],
+  `Cannot resolve the tree of ${mergeBase}.`,
+);
+const base =
+  recordedCounts(baseTree) ??
+  committedCounts(mergeBase) ??
+  builtCounts(mergeBase);
+
+if (values["record-dir"] !== undefined && base.file !== undefined) {
+  record(values["record-dir"], baseTree, base.file);
+}
+
+const messages = gitOrFail(
+  ["log", "--format=%B%x00", `${mergeBase}..HEAD`],
+  `Cannot read the commits between ${mergeBase} and HEAD.`,
+).split("\0");
+const declared = parseDeclarations(messages);
+const result = compareCounts({ base: base.counts, head: head.value, declared });
+
+console.log(
+  `Comparing with ${short}, where this branch left ${values.base}, read from ${base.source}.`,
+);
+for (const [label, declaration] of declared) {
+  const change = declaration.gone ? "gone" : declaration.change;
+  console.log(`  declared in a commit message: ${label} ${change}`);
+}
+console.log("\nTotals:");
+for (const line of result.totalLines) {
+  console.log(line);
+}
 console.log("\nPer package:");
-for (const [dir, before] of Object.entries(baseline.packages)) {
-  const after = current.packages[dir];
-
-  if (after === undefined) {
-    console.log(`  ${dir}: gone from the workspace, nothing to compare`);
-    continue;
-  }
-
-  const label =
-    after.name === before.name
-      ? after.name
-      : `${dir} (${before.name} → ${after.name})`;
-  const moved = movedToConsumers(before, after);
-  if (moved > 0) {
-    console.log(
-      `  ${label}: ${moved} unit${moved === 1 ? "" : "s"} moved from internal to consumers`,
-    );
-  }
-  for (const field of countedFields(before, after)) {
-    compareField(
-      field,
-      `${label} ${field}`,
-      before[field],
-      after[field],
-      field === "internal" ? moved : 0,
-    );
-  }
+for (const line of result.packageLines) {
+  console.log(line);
+}
+for (const label of result.unmatched) {
+  console.log(
+    `\nA commit message declares a move of "${label}", and ${short} has no count by that name. Name a count the way the lines above print it.`,
+  );
 }
 
-for (const dir of Object.keys(current.packages)) {
-  if (baseline.packages[dir] === undefined) {
-    console.log(`  ${dir}: new since ${BASELINE_REF}, no baseline to compare`);
-  }
-}
-
+const declarations = result.regressions.map((r) => `  ${r.declare}`).join("\n");
 const failed = reportRegressions({
-  title:
-    "suss sees less of this tree than the dogfood baselines say it should:",
-  regressions,
-  hint: "Either a recognizer stopped firing, or the code these counted was deleted. If it was deleted, run \`npm run dogfood\` and commit the refreshed dogfood-baseline.json files on this branch. The drop then lands in the pull request diff, where a reviewer can see what went and agree it should have. A count reported as missing rather than lower means the run no longer produces a number the baseline has, which is either the same refresh or a bug in what computes it. \`unfollowedCalls\` is the one count that fails on a rise instead: new code that reaches something through indirection raises it, and the same refresh declares that.",
+  title: `suss sees less of this tree than it saw of ${short}, where this branch left ${values.base}:`,
+  regressions: result.regressions,
+  hint: `Either a recognizer stopped firing, or the code these counted changed. \`unfollowedCalls\` and \`findingErrors\` fail on a rise rather than a drop, because they count what suss could not see. If the change is what you meant, such as a deleted export or an inlined helper, add these lines to a commit message on this branch, where a reviewer reads them:\n\n${declarations}\n\nLines for the same count add up across commits.`,
 });
 
 if (failed) {
   process.exit(1);
 }
 
-console.log(`\n✓ No dogfood coverage regressions against ${BASELINE_REF}.`);
+console.log(
+  `\n✓ No dogfood count moved further than this branch declares, against ${short}.`,
+);
