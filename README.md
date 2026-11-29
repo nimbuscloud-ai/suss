@@ -14,7 +14,7 @@ npx @suss/cli ask "what writes mysql:Story" --dir summaries
 ```
 
 ```
-11 units write mysql:Story:
+14 units write mysql:Story:
   CommentsController.create (app/controllers/comments_controller.rb:20) through @comment.story.touch(:last_comment_at)
   StoriesController.update#PATCH /mod/stories/{id} (app/controllers/mod/stories_controller.rb:19) through @story.save
   StoriesController.update#PUT /mod/stories/{id} (app/controllers/mod/stories_controller.rb:19) through @story.save
@@ -25,10 +25,10 @@ npx @suss/cli ask "what writes mysql:Story" --dir summaries
   StoriesController.destroy#PATCH /stories/{story_id}/destroy (app/controllers/stories_controller.rb:59) through @story.save
   StoriesController.undelete (app/controllers/stories_controller.rb:206) through @story.save
   StoriesController.update#PATCH /stories/{id} (app/controllers/stories_controller.rb:224) through @story.save
-  ... and 1 more. Run the same command with --all to see them.
+  ... and 4 more. Run the same command with --all to see them.
 
 warning: app/controllers/comments_controller.rb:20 create: an outcome this run did not read
-warning: a writer could be hidden behind one of 134 unfollowed calls elsewhere in this run. Run with --json to see them.
+warning: a writer could be hidden behind one of 78 unfollowed calls in the code at mysql:Story or the code it calls. Run with --json to see them.
 ```
 
 Each line gives the unit, the file and line where it writes, and the call that does the writing. The warnings say where suss stopped reading.

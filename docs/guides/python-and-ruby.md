@@ -92,11 +92,11 @@ shop/routers/items.py
 │        -> 201 ItemResponse
 │
 └─ GET /api/items/{item_id}/stock  (fastapi handler | line 42 | confidence: medium)
-       if  item_id > 10
+       if  request input fails validation
+         -> 422
+       elif  item_id > 10
          -> 404
            + HTTPException
-       elif  request input fails validation
-         -> 422
        else
          -> 200 { count }
 ```
