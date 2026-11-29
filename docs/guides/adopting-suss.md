@@ -38,12 +38,18 @@ src/handlers/paidProducer.ts
          + writes bus:aws_sqs {PAID_QUEUE_URL}
 
 src/handlers/paidWorker.ts
+├─ paidWorker.ts  (line 0)
+│      -> void
+│        + src/lib/makeSubjectHandler.makeSubjectHandler →
+│
 └─ bus:aws_sqs (channel named at runtime)  (aws-lambda handler | line 10)
        if  typeof invoiceId !== "string"
          -> throw Error
        else
          -> return { recorded }
 ```
+
+The `paidWorker.ts (line 0)` entry is the file's top-level code, which builds the handler by calling `makeSubjectHandler`.
 
 There is nothing to triage at this step. You get a description of the service that came out of the code, and you find out whether suss reads your stack before you put any more time into it.
 
