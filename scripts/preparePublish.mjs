@@ -309,6 +309,10 @@ keepCopy(
   path.join(ROOT, "skills", "suss", "SKILL.md"),
   path.join(PLUGIN_DIR, "skills", "suss", "SKILL.md"),
 );
+keepCopy(
+  path.join(ROOT, "docs", "public", "mark.svg"),
+  path.join(PLUGIN_DIR, "assets", "icon.svg"),
+);
 
 // The Claude Code plugin falls back to the suss release with its own
 // version, so that version has to move with every release.
