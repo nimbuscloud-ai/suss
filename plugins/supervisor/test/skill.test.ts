@@ -104,6 +104,20 @@ describe("the intent skill", () => {
   });
 });
 
+describe("the suss skill", () => {
+  const { name, description } = frontmatter(read("skills/suss/SKILL.md"));
+
+  it("is named after its folder, in the letters the Agent Skills format allows", () => {
+    expect(name).toBe("suss");
+    expect(name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+  });
+
+  it("says when to use it within the description's 1024 characters", () => {
+    expect(description).toEqual(expect.stringContaining("Use it before"));
+    expect(String(description).length).toBeLessThanOrEqual(1024);
+  });
+});
+
 describe("the keep-intent command", () => {
   it("has a description and runs suss the way the hooks do", () => {
     const command = read("commands/keep-intent.md");

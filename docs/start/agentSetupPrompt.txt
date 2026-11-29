@@ -2,6 +2,8 @@
 The setup prompt an agent follows, in parts. The page that shows the prompt
 puts the parts together once for each agent, and check:examples runs every
 `npx @suss/cli` command in them and looks up every flag in `suss --help`.
+The page region puts every part together in one file, which the docs build
+serves at https://suss.sh/setup.md for any agent to follow.
 -->
 
 <!-- #region setup -->
@@ -15,7 +17,7 @@ Set up suss in this repository. suss reads the code and reports where the two si
 <!-- #endregion setup -->
 
 <!-- #region claude-code -->
-4. Install the suss plugin for Claude Code, which adds the suss MCP server, hooks that check each edit you make, and the intent skill. The plugin needs a suss release that has `suss check --since` and `suss extract --out-dir`, so look for both in `npx @suss/cli --help` first. If either is missing, skip the plugin and tell me it needs a newer suss than the one on npm. Otherwise run `claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugins && claude plugin install suss@suss`, and tell me to run `/reload-plugins` so the plugin loads.
+4. Install the suss plugin for Claude Code, which adds the suss MCP server, hooks that check each edit you make, and its skills. The plugin needs a suss release that has `suss check --since` and `suss extract --out-dir`, so look for both in `npx @suss/cli --help` first. If either is missing, skip the plugin and tell me it needs a newer suss than the one on npm. Otherwise run `claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugins && claude plugin install suss@suss`, and tell me to run `/reload-plugins` so the plugin loads.
 <!-- #endregion claude-code -->
 
 <!-- #region cursor -->
@@ -59,6 +61,27 @@ Given no path, the server reads the directory Codex starts in, so tell me to sta
 ~~~
 <!-- #endregion codex -->
 
+<!-- #region windsurf -->
+4. Add the suss MCP server to `.devin/mcp_config.local.json` at the repository root, keeping any servers already in the file. Windsurf is now called Devin Desktop, and it reads MCP servers from the `.devin` folder. Add `.devin/mcp_config.local.json` to `.gitignore` if it is not listed there, since the path in it is only right on this machine.
+
+~~~json
+{
+  "mcpServers": {
+    "suss": {
+      "command": "npx",
+      "args": ["-y", "@suss/mcp", "<the absolute path of this repository>"]
+    }
+  }
+}
+~~~
+
+Then add the section below to `AGENTS.md` at the repository root, creating the file if there is none, and tell me to refresh the server list under MCP servers in Devin Desktop's settings and check that suss is turned on.
+
+~~~md
+<!--@include: ./agentSetupPrompt.txt#instructions-->
+~~~
+<!-- #endregion windsurf -->
+
 <!-- #region other -->
 4. Add the suss MCP server to the MCP configuration your host reads, as a stdio server whose command is `npx` with the arguments `-y`, `@suss/mcp` and the absolute path of this repository. Then add the section below to the instructions file your host reads, such as `AGENTS.md` at the repository root. If you do not know where your host keeps either one, ask me instead of guessing. Tell me to restart the host so it starts the server.
 
@@ -77,6 +100,65 @@ suss checks both sides of each boundary in this repository, such as a route and 
 - A `suss_check` with no findings means the two sides agreed only when `suss_boundaries` lists a boundary with both sides present.
 <!-- #endregion instructions -->
 
+<!-- #region ci -->
+5. If the repository has a `.github/workflows` folder, add `.github/workflows/suss.yml` below, so each pull request gets a comment saying what it changes about the routes, tables and queues it touches. Put the repository's default branch in place of `main`, and the project's own install command in place of `npm ci`, or drop that step when nothing installs from npm. If the repository does not use GitHub Actions, skip this step and say so.
+
+~~~yaml
+name: suss
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  behavior-diff:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.40.1
+~~~
+<!-- #endregion ci -->
+
 <!-- #region report -->
-5. Finish with a short report: the packs suss found, which boundaries paired (`pairs`), which had only one side (`unmatched`), each entry under `findings` and `run`, what you changed to set suss up, and what I still have to do.
+6. Finish with a short report: the packs suss found, which boundaries paired (`pairs`), which had only one side (`unmatched`), each entry under `findings` and `run`, every file you created or changed to set suss up, and what I still have to do. End it by telling me how to check that it worked: after the restart, asking you to call `suss_status` should show the commands the server ran with none failed, and `suss_boundaries` should list the boundaries that paired above. If you added the workflow, the next pull request should get a comment from suss.
 <!-- #endregion report -->
+
+<!-- #region page -->
+<!--@include: ./agentSetupPrompt.txt#setup-->
+
+Step 4 depends on which coding agent you are. Follow the section for your agent and skip the others. If none of them is yours, follow the last one.
+
+## Claude Code
+
+<!--@include: ./agentSetupPrompt.txt#claude-code-->
+
+## Cursor
+
+<!--@include: ./agentSetupPrompt.txt#cursor-->
+
+## Codex
+
+<!--@include: ./agentSetupPrompt.txt#codex-->
+
+## Windsurf (Devin Desktop)
+
+<!--@include: ./agentSetupPrompt.txt#windsurf-->
+
+## Any other agent
+
+<!--@include: ./agentSetupPrompt.txt#other-->
+
+## Every agent
+
+<!--@include: ./agentSetupPrompt.txt#ci-->
+
+<!--@include: ./agentSetupPrompt.txt#report-->
+<!-- #endregion page -->

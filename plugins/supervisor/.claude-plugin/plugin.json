@@ -2,12 +2,27 @@
   "name": "suss",
   "displayName": "suss supervisor",
   "version": "0.40.1",
-  "description": "Checks each edit an agent makes against both sides of every boundary it touches, and reports what changed when the agent stops. Includes the suss MCP server.",
+  "description": "Checks each edit an agent makes against both sides of every boundary it touches, such as a route and its clients, and reports what changed when the agent stops. Includes the suss MCP server and skill. TypeScript, Python and Ruby.",
   "author": {
     "name": "Nimbus Cloud AI LLC",
     "url": "https://suss.sh"
   },
   "homepage": "https://suss.sh/guides/supervise-an-agent",
   "repository": "https://github.com/nimbuscloud-ai/suss",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "keywords": [
+    "code-review",
+    "api-contracts",
+    "static-analysis",
+    "mcp",
+    "typescript",
+    "python",
+    "ruby"
+  ],
+  "icon": "./assets/icon.svg",
+  "documentationUrl": "https://suss.sh/guides/supervise-an-agent",
+  "supportUrl": "https://github.com/nimbuscloud-ai/suss/issues",
+  "network": {
+    "hosts": ["registry.npmjs.org"]
+  }
 }

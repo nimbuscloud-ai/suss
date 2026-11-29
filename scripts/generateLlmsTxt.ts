@@ -29,6 +29,11 @@ const SITE_ORIGIN = "https://suss.sh/";
 
 const SITE_NAME = "suss";
 
+/** The setup prompt with every agent's steps in one file, built from the
+ * parts the "Give your agent suss" page shows, for suss.sh/setup.md. */
+const SETUP_PROMPT = path.join(DOCS_DIR, "start", "agentSetupPrompt.txt");
+const SETUP_OUTPUT = path.join(SITE_DIR, "setup.md");
+
 const SITE_SUMMARY =
   "suss reads TypeScript, Python and Ruby, writes down what the code does on every path, from the request or message that comes in to the table or queue it touches, and checks that against the clients, specs and infrastructure on the other side.";
 
@@ -160,6 +165,18 @@ console.log(
   `markdown copies: ${files.length} pages -> ${path.relative(ROOT, SITE_DIR)}`,
 );
 
+fs.writeFileSync(
+  SETUP_OUTPUT,
+  `${expandIncludes(
+    "<!--@include: ./agentSetupPrompt.txt#page-->",
+    SETUP_PROMPT,
+    DOCS_DIR,
+  ).trim()}\n`,
+  "utf8",
+);
+
+console.log(`setup prompt -> ${path.relative(ROOT, SETUP_OUTPUT)}`);
+
 const pages = files
   .map(readPage)
   .sort((left, right) => left.url.localeCompare(right.url));
@@ -168,6 +185,10 @@ const lines = [
   `# ${SITE_NAME}`,
   "",
   `> ${SITE_SUMMARY}`,
+  "",
+  "## Set up",
+  "",
+  `- [Set up suss in this repository](${SITE_ORIGIN}setup.md): the prompt a coding agent follows to install suss, connect its MCP server, add the pull request check to CI and report what paired.`,
   "",
   "## Pages",
   "",
