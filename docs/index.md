@@ -5,7 +5,7 @@ description: suss reads TypeScript, Python and Ruby and writes down what each ro
 ---
 
 <div class="sh">
-<h1 class="sh-title"><span class="sh-line">Your agent changed two lines.</span> <span class="sh-line"><span class="suss-name">suss</span> shows what they did.</span></h1>
+<h1 class="sh-title"><span class="sh-line">Your agent changed two lines.</span> <span class="sh-line"><span class="suss-name">suss</span> shows what they broke.</span></h1>
 <p class="sh-sub">See which callers a change breaks before it merges, with the file and line on both sides.</p>
 <div class="sh-cta">
 
