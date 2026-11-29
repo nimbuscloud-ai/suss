@@ -7,6 +7,7 @@ import { h } from "vue";
 
 import { AgentPrompt, AgentPrompts } from "./agentPrompt.js";
 import { CopyPageMarkdown } from "./copyPageMarkdown.js";
+import { TableFilter } from "./tableFilter.js";
 
 import type { Theme } from "vitepress";
 
@@ -14,6 +15,7 @@ import "./agentPrompt.css";
 import "./brand.css";
 import "./copyButton.css";
 import "./copyPageMarkdown.css";
+import "./coverage.css";
 import "./diagrams.css";
 import "./home.css";
 
@@ -26,5 +28,6 @@ export default {
   enhanceApp({ app }) {
     app.component("AgentPrompts", AgentPrompts);
     app.component("AgentPrompt", AgentPrompt);
+    app.component("TableFilter", TableFilter);
   },
 } satisfies Theme;

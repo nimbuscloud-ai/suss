@@ -108,6 +108,7 @@ export const sidebar: SidebarItem[] = [
       { text: "Summary format", link: "/reference/summary-format" },
       { text: "Intent format", link: "/reference/intent-format" },
       { text: "IR types", link: "/reference/ir" },
+      { text: "What suss reads", link: "/reference/coverage" },
       { text: "Compatibility", link: "/reference/compatibility" },
       { text: "Glossary", link: "/reference/glossary" },
       { text: "FAQ", link: "/reference/faq" },
