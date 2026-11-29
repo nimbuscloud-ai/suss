@@ -156,6 +156,7 @@ export {
   writtenReading,
 } from "./reading.js";
 export { redirectDeliveryWhenSet } from "./redirectOption.js";
+export { requestKey } from "./requestKey.js";
 export {
   decidesResponse,
   placesInResponse,

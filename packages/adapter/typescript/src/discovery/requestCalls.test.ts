@@ -149,7 +149,7 @@ describe("a pack that declares its requests with httpRequests", () => {
     inputMapping: { type: "positionalParams", params: [] },
   };
 
-  it("keeps one unit per function, the first the table lists, and a call of the client itself after every entry", async () => {
+  it("keeps one unit per request a function makes, and reads a call of the client itself with the method the table gives it", async () => {
     const project = createTestProject();
     project.createSourceFile(
       "client.ts",
@@ -164,6 +164,7 @@ describe("a pack that declares its requests with httpRequests", () => {
       }
 
       export function replace() {
+        relay("/orders/1");
         return relay("/orders/1");
       }
 
@@ -192,9 +193,11 @@ describe("a pack that declares its requests with httpRequests", () => {
 
     // A function passed straight to a call is named by the method it calls.
     expect(requests).toEqual([
+      "both GET /orders",
       "both POST /orders",
       "get GET /later",
       "readFirst GET /orders/1",
+      "readFirst PUT /orders/1",
       "replace PUT /orders/1",
     ]);
   });

@@ -839,6 +839,17 @@ export const FIXTURE_INPUTS = [
     ...project("fixtures/typescript-monorepo/packages/api/tsconfig.json"),
     ...packs("express"),
   ]),
+  fixture("two-requests", [...dir("fixtures/two-requests"), ...packs("fetch")]),
+  fixture("two-requests-python", [
+    ...lang("python"),
+    ...dir("fixtures/two-requests-python"),
+    ...packs("requests"),
+  ]),
+  fixture("two-requests-ruby", [
+    ...lang("ruby"),
+    ...dir("fixtures/two-requests-ruby"),
+    ...packs("faraday"),
+  ]),
   fixture("upstream-spec/express", [
     ...dir("fixtures/upstream-spec/express"),
     ...packs("express", "fetch"),
