@@ -17,7 +17,7 @@ npx @suss/cli check
 </div>
 
 <div class="stage">
-<div class="sw" role="figure" aria-label="A two-line change to GET /users/{id}, beside what suss reports about it: the outcomes that moved, and the client that still expects the 410 the route no longer returns.">
+<div class="sw" role="figure" aria-label="A two-line change to GET /users/{id}, beside what suss reports about it: the outcomes that moved, and the client that still reads the email the route no longer sends and still expects the 410 the route no longer returns.">
   <div class="sw-head">
     <span class="sw-title">Return deleted accounts as a 200</span>
     <span class="sw-path">src/routes/users.ts</span>
@@ -46,8 +46,11 @@ npx @suss/cli check
       <span class="l del behave" data-pair="a">&nbsp;&nbsp;&nbsp;&nbsp;- responds 410 { error }&nbsp; when&nbsp; findUser() &amp;&amp; findUser().deletedAt</span>
       <span class="l" data-pair="b" tabindex="0">&nbsp;&nbsp;&nbsp;&nbsp;~ responds 200 { id, name, <span class="del">-email</span> }&nbsp; otherwise</span>
       <span class="l cmd gap">$ suss check</span>
+      <span class="l warn caller" data-pair="b">[ERROR] misreadProviderResponse</span>
+      <span class="l caller wrap" data-pair="b">&nbsp;&nbsp;The consumer's fall-through path reads "email", but the 200 body the provider sends does not include it, and neither does any other response.</span>
+      <span class="l caller" data-pair="b">&nbsp;&nbsp;consumer: <span class="loc">src/web/profile.ts::loadProfile (src/web/profile.ts:1)</span></span>
       <span class="l warn caller" data-pair="a">[WARNING] deadConsumerBranch</span>
-      <span class="l caller" data-pair="a">&nbsp;&nbsp;Consumer expects status 410 but provider never produces it</span>
+      <span class="l caller wrap" data-pair="a">&nbsp;&nbsp;Consumer expects status 410 but provider never produces it</span>
       <span class="l caller" data-pair="a">&nbsp;&nbsp;consumer: <span class="loc">src/web/profile.ts::loadProfile (src/web/profile.ts:1)</span></span>
     </div>
   </div>

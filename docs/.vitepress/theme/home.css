@@ -218,6 +218,15 @@
     box-shadow 0.15s;
 }
 
+/* A finding's description is one long line, so it wraps inside the column,
+   with the lines after the first lined up under its first word. */
+.vp-doc .sw .l.wrap {
+  min-width: 0;
+  padding-left: calc(24px + 2ch);
+  text-indent: -2ch;
+  white-space: pre-wrap;
+}
+
 .vp-doc .sw .ctx,
 .vp-doc .sw .hunk,
 .vp-doc .sw .cmd {
@@ -500,6 +509,11 @@
     text-indent: -6ch;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .vp-doc .sw .l.wrap {
+    padding-left: calc(14px + 2ch);
+    text-indent: -2ch;
   }
 
   .vp-doc .sh-cta div[class*="language-"] pre {
