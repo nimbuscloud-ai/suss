@@ -57,7 +57,7 @@
 
 @media (min-width: 960px) {
   .vp-doc .sh {
-    padding: 44px 0 30px;
+    padding: 36px 0 22px;
   }
 
   .vp-doc h1.sh-title {
@@ -125,7 +125,7 @@
    the page wider, and the clip keeps it to the band's own height. */
 .vp-doc .stage {
   position: relative;
-  padding: 28px 0 40px;
+  padding: 22px 0 40px;
   background:
     radial-gradient(
       ellipse 60% 80% at 50% 0%,
@@ -182,11 +182,11 @@
 
 .vp-doc .sw-col {
   min-width: 0;
-  padding: 18px 24px 22px;
+  padding: 16px 24px 18px;
   overflow-x: auto;
   font-family: var(--vp-font-family-mono);
   font-size: 12px;
-  line-height: 22px;
+  line-height: 20px;
   color: var(--sw-text);
 }
 
@@ -202,7 +202,7 @@
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  line-height: 22px;
+  line-height: 20px;
   color: var(--sw-muted);
 }
 
@@ -246,7 +246,7 @@
 }
 
 .vp-doc .sw .gap {
-  margin-top: 22px;
+  margin-top: 20px;
 }
 
 .vp-doc .sw .loc {
