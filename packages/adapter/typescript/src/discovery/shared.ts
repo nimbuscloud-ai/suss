@@ -212,6 +212,13 @@ export interface DiscoveredUnit {
    * since a wrapper is registered on the routable and not on the unit.
    */
   registrationSubjectId?: string;
+  /**
+   * The registration call that handed this handler over, as its last
+   * argument or as a property of an object among its arguments. A
+   * contract is read off this call rather than off where the function is
+   * written, which for a shorthand property or a spread is elsewhere.
+   */
+  registeredBy?: { call: CallExpression; as: "lastArgument" | "property" };
   /** The thing that gets deployed and runs this unit, when known. */
   deployableUnit?: DeployableUnit;
   /** The parameters the platform fills, which the claim states `handedIn` on. */

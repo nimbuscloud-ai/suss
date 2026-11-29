@@ -601,6 +601,66 @@ describe("readContract", () => {
     });
   });
 
+  it("reads the contract of a handler written outside the router call", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/handlers.ts",
+      `
+      export const gizmoHandlers = {
+        async getGizmo() { return { status: 200, body: {} }; },
+      };
+      `,
+    );
+    const file = project.createSourceFile(
+      "/router.ts",
+      `
+      import { initContract } from "@ts-rest/core";
+      import { initServer } from "@ts-rest/express";
+      import { gizmoHandlers } from "./handlers";
+
+      const c = initContract();
+      const contract = c.router({
+        getGadget: {
+          method: "GET",
+          path: "/gadgets/:id",
+          responses: { 200: null as any, 404: null as any },
+        },
+        getGizmo: {
+          method: "GET",
+          path: "/gizmos/:id",
+          responses: { 200: null as any },
+        },
+      });
+
+      const s = initServer();
+      const getGadget = async () => ({ status: 200, body: {} });
+      export const gadgets = s.router(contract, { getGadget });
+      export const gizmos = s.router(contract, gizmoHandlers);
+      `,
+    );
+    const resolution = new ResolutionStore();
+    resolution.extractFiles(project.getSourceFiles());
+    const units = discoverUnits(file, tsRestPack.discovery, resolution);
+
+    const read = units.map((unit) =>
+      readContract(
+        unit,
+        tsRestPack.contractReading ??
+          raise("ts-rest pack missing contractReading"),
+        tsRestPack.name,
+        resolution,
+      ),
+    );
+    expect(units.map((unit) => unit.name)).toEqual(["getGadget", "getGizmo"]);
+    expect(read.map((one) => one?.boundaryBinding?.semantics)).toEqual([
+      { name: "rest", method: "GET", path: "/gadgets/:id" },
+      { name: "rest", method: "GET", path: "/gizmos/:id" },
+    ]);
+    expect(read.map((one) => one?.declaredContract.responses.length)).toEqual([
+      2, 1,
+    ]);
+  });
+
   it("returns null when handler is not in a router call", async () => {
     const project = createTestProject();
     const source = `
@@ -691,6 +751,37 @@ describe("readContract", () => {
       { statusCode: 409 },
     ]);
     expect(result?.declaredContract.provenance).toBe("independent");
+  });
+
+  it("reads the responses for a handler passed to the registration by name", () => {
+    const project = createTestProject();
+    const source = `
+      import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
+      const provision = createRoute({
+        method: "post",
+        path: "/v1/tenants/{tenantId}/provision",
+        responses: { 200: { description: "ok" }, 409: { description: "conflict" } },
+      });
+      const provisionTenant = async (c: any) => c.json({}, 200);
+      export function register(app: OpenAPIHono): void {
+        app.openapi(provision, provisionTenant);
+      }
+    `;
+    const file = project.createSourceFile("test.ts", source);
+    const units = discoverUnits(file, zodOpenapiPack.discovery);
+    expect(units).toHaveLength(1);
+
+    const result = readContract(
+      units[0],
+      zodOpenapiPack.contractReading ??
+        raise("zod-openapi pack missing contractReading"),
+      zodOpenapiPack.name,
+      new ResolutionStore(),
+    );
+    expect(result?.declaredContract.responses).toEqual([
+      { statusCode: 200 },
+      { statusCode: 409 },
+    ]);
   });
 
   it("counts the statuses a route spreads in from a shared object", async () => {
