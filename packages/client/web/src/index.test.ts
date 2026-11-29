@@ -397,6 +397,61 @@ describe("webFetchPack: a request a branch picks", () => {
   });
 });
 
+describe("webFetchPack: a function that makes more than one request", () => {
+  async function clientsOf(name: string): Promise<BehavioralSummary[]> {
+    const fixturesDir = path.resolve(
+      __dirname,
+      "../../../../fixtures/two-requests",
+    );
+    const adapter = createTypeScriptAdapter({
+      project: createFixtureProject(fixturesDir, "client.ts"),
+      frameworks: [webFetchPack()],
+    });
+    return (await adapter.extractAll()).filter(
+      (summary) => summary.identity.name === name,
+    );
+  }
+
+  function requestOf(client: BehavioralSummary): string {
+    const semantics = client.identity.boundaryBinding?.semantics;
+    return semantics?.name === "rest"
+      ? `${semantics.method} ${semantics.path}`
+      : "";
+  }
+
+  it("is a client of each request, in the order the function makes them", async () => {
+    const clients = await clientsOf("saveSprocket");
+    expect(clients.map(requestOf)).toEqual([
+      "POST /api/sprockets",
+      "POST /api/sprockets/{id}/notify",
+    ]);
+  });
+
+  it("is a client of two methods on one path", async () => {
+    const clients = await clientsOf("swapGizmo");
+    expect(clients.map(requestOf)).toEqual([
+      "GET /api/gizmos/{id}",
+      "PUT /api/gizmos/{id}",
+    ]);
+  });
+
+  it("is one client of a request it sends twice", async () => {
+    const clients = await clientsOf("pingDoohickey");
+    expect(clients.map(requestOf)).toEqual(["POST /api/doohickeys/ping"]);
+  });
+
+  it("names each client after its request", async () => {
+    const clients = await clientsOf("saveSprocket");
+    const named = clients.map((client) =>
+      client.identity.id?.slice(client.identity.id.indexOf("saveSprocket")),
+    );
+    expect(named).toEqual([
+      "saveSprocket#POST /api/sprockets",
+      "saveSprocket#POST /api/sprockets/{id}/notify",
+    ]);
+  });
+});
+
 describe("webFetchPack — fixtures", () => {
   it("says a helper's method and host come from its parameters, with the method's default", async () => {
     const fixturesDir = path.resolve(

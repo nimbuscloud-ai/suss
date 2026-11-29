@@ -6,15 +6,16 @@
  * and this module hands every call in each function body to those hooks,
  * with the ops over the run's facts. Each request a hook finds makes the
  * enclosing function a client of that method and path, so a function
- * that makes two calls gets two units. A call at module level has no
- * function to belong to, so it is skipped. A URL that says nothing about
+ * that makes two requests gets two units, and two calls that make the
+ * same request get one. A call at module level has no function to
+ * belong to, so it is skipped. A URL that says nothing about
  * where it goes makes its function a client with no path, which pairs
  * with nothing. What the caller does with the response is read off the
  * function's body here.
  */
 
 import { restBinding, statusMembersOf, testsStatus } from "@suss/behavioral-ir";
-import { requestBindingFrom, runPackHook } from "@suss/extractor";
+import { requestBindingFrom, requestKey, runPackHook } from "@suss/extractor";
 import { factCallOps } from "@suss/recognize/ops";
 
 import { children, field, isFunction, rangeOf, spanOf } from "./ast.js";
@@ -142,8 +143,8 @@ export function clientCallUnits(
       requestsBy(claim.lambda, claim.name, ownBodyCalls(claim.lambda, facts));
     }
   }
-  const found = requesting.flatMap(({ hooks }) =>
-    hooks.flatMap(({ units }) => units),
+  const found = firstPerRequest(
+    requesting.flatMap(({ hooks }) => hooks.flatMap(({ units }) => units)),
   );
   askSourcesOfValues(
     found.flatMap(({ caller, request }) =>
@@ -166,6 +167,19 @@ interface FoundUnit {
   readonly request: FoundRequest;
   readonly response: ClientResponse;
   readonly pack: PythonPack;
+}
+
+/** One unit per request a function makes with one pack, from the first call that makes it. */
+function firstPerRequest(found: readonly FoundUnit[]): FoundUnit[] {
+  const seen = new Set<string>();
+  return found.filter((one) => {
+    const key = `${one.pack.name} ${one.caller.id} ${one.name} ${requestKey(one.request.claim)}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Only a function with parameters can take its request's method or host from one. */

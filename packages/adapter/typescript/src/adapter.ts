@@ -14,6 +14,7 @@
  */
 
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   type BindingElement,
@@ -2072,8 +2073,8 @@ function expandWrapperCallers(
     }
     lookup ??= createSourceFileLookup(project);
     const func = lookup.functionAt(s.location);
-    // A call that makes a different request under each arm of a branch
-    // gives its function one client per request, and one wrapper.
+    // A function that makes more than one request is one client per
+    // request, and one wrapper, read from its first call.
     if (
       func === null ||
       func.getParameters().length === 0 ||
@@ -2172,9 +2173,13 @@ function wrapperPackOf(
 }
 
 /**
- * The library call this summary was built from, found by asking the
- * pack's discovery about the file again. What each file gave back is
- * kept, so a file with several client calls is read once.
+ * The function's first library call, found by asking the pack's
+ * discovery about the file again, when this summary was built from it.
+ * A function that makes more than one request has a summary for each,
+ * and the order they come in differs between a cold run and one that
+ * reuses the cache, so the call decides which summary the wrapper is.
+ * What each file gave back is kept, so a file with several client calls
+ * is read once.
  */
 function sinkIn(
   func: FunctionRoot,
@@ -2212,6 +2217,9 @@ function sinkIn(
     ) {
       continue;
     }
+    if (!readFrom(summary, unit, pack)) {
+      return null;
+    }
     const semantics = summary.identity.boundaryBinding?.semantics;
     return {
       call: unit.callSite.callExpression,
@@ -2222,6 +2230,22 @@ function sinkIn(
     };
   }
   return null;
+}
+
+/** Whether a client summary's binding is the request this unit's call makes. */
+function readFrom(
+  summary: BehavioralSummary,
+  unit: DiscoveredUnit,
+  pack: PatternPack,
+): boolean {
+  const request = unit.callSite?.request;
+  if (request === undefined) {
+    return true;
+  }
+  return isDeepStrictEqual(
+    summary.identity.boundaryBinding?.semantics,
+    requestBinding(request, pack).semantics,
+  );
 }
 
 /**

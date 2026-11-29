@@ -426,6 +426,55 @@ describe("a request a branch before the call picks", () => {
   });
 });
 
+describe("a function that makes more than one request", () => {
+  const root = path.resolve(
+    __dirname,
+    "../../../../fixtures/two-requests-python",
+  );
+
+  async function clientsOf(name: string): Promise<BehavioralSummary[]> {
+    const { summaries } = await extractPythonProject({
+      files: [path.join(root, "app/client.py")],
+      packs: [requestsClient()],
+      roots: [root],
+      workspaceRoot: root,
+      cacheDir: null,
+    });
+    return summaries.filter(
+      (summary) => summary.kind === "client" && summary.identity.name === name,
+    );
+  }
+
+  function requestOf(client: BehavioralSummary): string {
+    const semantics = client.identity.boundaryBinding?.semantics;
+    return semantics?.name === "rest"
+      ? `${semantics.method} ${semantics.path}`
+      : "";
+  }
+
+  it("is a client of each request, in the order the function makes them", async () => {
+    const clients = await clientsOf("save_sprocket");
+    expect(clients.map(requestOf)).toEqual([
+      "POST /sprockets",
+      "POST /sprockets/{param}/notify",
+    ]);
+  });
+
+  it("is a client of two methods on one path", async () => {
+    const clients = await clientsOf("swap_gizmo");
+    expect(clients.map(requestOf)).toEqual([
+      "GET /gizmos/{gizmo_id}",
+      "PUT /gizmos/{gizmo_id}",
+    ]);
+  });
+
+  it("is one client of a request it sends twice", async () => {
+    const clients = await clientsOf("ping_doohickey");
+    expect(clients.map(requestOf)).toEqual(["POST /doohickeys/ping"]);
+    expect(clients[0]?.identity.id).toBe("app/client.py::ping_doohickey");
+  });
+});
+
 describe("the declaration's example", () => {
   it("makes the function it is written in a client", async () => {
     const units = await unitsIn(
