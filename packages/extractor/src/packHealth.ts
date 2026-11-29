@@ -448,6 +448,75 @@ export function packPathCheck(
 }
 
 /**
+ * A tsconfig TypeScript could not read in full. When an `extends`
+ * resolves to nothing, TypeScript reads the project with its default
+ * options in place of the ones that file sets, which means the ES5
+ * library, and some code then reads as something else.
+ */
+export interface TsconfigProblem {
+  /** The tsconfig TypeScript reported, as an absolute path. */
+  file: string;
+  /** The `extends` value that resolved to nothing, when that is the problem. */
+  extends?: string;
+  /** TypeScript's own message. */
+  message: string;
+}
+
+/**
+ * What went wrong with a tsconfig and what to do about it, worded once
+ * for the health block and for the run finding `check` reports.
+ */
+export function describeTsconfigProblem(problem: TsconfigProblem): {
+  problem: string;
+  fix: string;
+} {
+  if (problem.extends !== undefined) {
+    return {
+      problem: `${problem.file} extends ${problem.extends}, which resolves to nothing here, so suss read the project with TypeScript's default options in place of the ones that file sets.`,
+      fix: "Install the project's dependencies, or point extends at a file that exists.",
+    };
+  }
+  return {
+    problem: `TypeScript could not read all of ${problem.file}: ${problem.message} suss read the project with TypeScript's defaults in place of what it could not read.`,
+    fix: "Fix the tsconfig so TypeScript reads it without an error. An option newer than the TypeScript suss reads with is suss's limitation, and worth reporting.",
+  };
+}
+
+/** One per tsconfig and message, since every tsconfig extending a broken one reports it again. */
+export function distinctTsconfigProblems(
+  problems: ReadonlyArray<TsconfigProblem>,
+): TsconfigProblem[] {
+  const seen = new Set<string>();
+  return problems.filter((problem) => {
+    const key = `${problem.file}\n${problem.message}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * Tsconfigs TypeScript could not read in full. The run goes on with
+ * TypeScript's defaults, so the summaries look like those of a project
+ * with less in it.
+ */
+export function tsconfigCheck(
+  problems: ReadonlyArray<TsconfigProblem>,
+): HealthCheck {
+  return {
+    name: "every tsconfig the run read had no errors",
+    code: "tsconfig",
+    audience: "run",
+    violations: distinctTsconfigProblems(problems).map((one) => {
+      const { problem, fix } = describeTsconfigProblem(one);
+      return { label: "typescript", detail: `${problem} ${fix}` };
+    }),
+  };
+}
+
+/**
  * Run every health check over one extraction report and return what
  * fired, grouped by which check caught it.
  */
