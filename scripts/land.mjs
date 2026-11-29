@@ -10,9 +10,8 @@
 // the arguments.
 //
 // After a branch is verified, main tends to move under it: the nightly
-// regenerate workflow refreshes the dogfood baseline, the
-// coverage summaries, and the badges, and the branch's copies of those
-// files now conflict. Nothing about the branch is wrong, but someone
+// regenerate workflow refreshes the coverage summaries and the badges,
+// and the branch's copies of those files now conflict. Nothing about the branch is wrong, but someone
 // still has to rebase it, rerun the generators, and push. This script
 // does that round.
 //
@@ -55,14 +54,6 @@ const ROOT = path.resolve(import.meta.dirname, "..");
  * directory that merely ends in the same letters.
  */
 export const GENERATED_PATH_GROUPS = [
-  {
-    pathspec: "scripts/dogfood-baseline.json",
-    pattern: /^scripts\/dogfood-baseline\.json$/,
-  },
-  {
-    pathspec: "packages/**/dogfood-baseline.json",
-    pattern: /^packages\/(?:[^/]+\/)+dogfood-baseline\.json$/,
-  },
   {
     pathspec: "packages/**/coverage/coverage-summary.json",
     pattern: /^packages\/(?:[^/]+\/)+coverage\/coverage-summary\.json$/,

@@ -10,7 +10,7 @@
  *   node scripts/checkPerf.mjs --base v0.38.0   against any commit
  *   node scripts/checkPerf.mjs --repeats 3      more repeats
  *
- * A run rewrites the dogfood baselines in both checkouts, as dogfood does.
+ * A run rewrites the dogfood counts in both checkouts, as dogfood does.
  */
 
 import { execFileSync, spawn } from "node:child_process";

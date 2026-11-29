@@ -1,11 +1,12 @@
-// dogfoodOutputs.mjs
-//
-// Where a dogfood run puts what it produces. Two scripts have to agree
-// about these: dogfood.mjs writes them, and checkDogfoodBaseline.mjs
-// reads the baseline back. The per-package location serves a second
-// reason to live here, which is that it has to stay somewhere npm will
-// not pick up, and a second spelling of it elsewhere would be how that
-// quietly stops being true.
+/**
+ * dogfoodOutputs.mjs: where a dogfood run puts what it produces.
+ *
+ * dogfood.mjs writes these, and checkDogfoodBaseline.mjs reads the counts
+ * back. The per-package location serves a second reason to live here,
+ * which is that it has to stay somewhere npm will not pick up, and a
+ * second spelling of it elsewhere would be how that quietly stops being
+ * true.
+ */
 
 import path from "node:path";
 
@@ -23,12 +24,17 @@ export const SUMMARIES_DIR = ".suss";
 export const SUMMARIES_FILE = "suss-summaries.json";
 
 /**
- * Repo-relative path of the committed counts that no single package
- * owns. Each package keeps its own counts in a file of this name at its
- * root.
+ * Repo-relative path of the counts a dogfood run measured. It is
+ * gitignored, because the check compares it with the merge base's counts.
  */
-export const BASELINE_REL_PATH = "scripts/dogfood-baseline.json";
+export const COUNTS_REL_PATH = "scripts/dogfood-counts.json";
 
-export const BASELINE_PATH = path.join(ROOT, BASELINE_REL_PATH);
+export const COUNTS_PATH = path.join(ROOT, COUNTS_REL_PATH);
 
-export const PACKAGE_BASELINE_FILE = "dogfood-baseline.json";
+/**
+ * Where a commit from before the counts left git kept them, which the
+ * check still reads when the merge base is such a commit.
+ */
+export const COMMITTED_BASELINE_REL_PATH = "scripts/dogfood-baseline.json";
+
+export const COMMITTED_PACKAGE_BASELINE_FILE = "dogfood-baseline.json";

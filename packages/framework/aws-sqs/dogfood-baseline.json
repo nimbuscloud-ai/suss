@@ -1,7 +1,0 @@
-{
-  "name": "@suss/framework-aws-sqs",
-  "exports": 2,
-  "internal": 3,
-  "consumers": 11,
-  "unfollowedCalls": 0
-}

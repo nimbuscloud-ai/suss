@@ -1,7 +1,0 @@
-{
-  "name": "@suss/framework-aws-eventbridge",
-  "exports": 2,
-  "internal": 3,
-  "consumers": 17,
-  "unfollowedCalls": 0
-}

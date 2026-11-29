@@ -24,6 +24,8 @@ docs/public/tutorial/
 
 # Dogfood output (regenerated on demand via `node scripts/dogfood.mjs`)
 scripts/dogfood-report.json
+scripts/dogfood-counts.json
+scripts/dogfood-run.log
 
 # Self-check summaries (regenerated on demand via `npm run check:self`)
 .self-check/

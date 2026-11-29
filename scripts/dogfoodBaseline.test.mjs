@@ -6,8 +6,8 @@ import { test } from "node:test";
 
 import {
   assembleBaseline,
-  readBaselineFromTree,
-  writeBaseline,
+  readCounts,
+  writeCounts,
 } from "./dogfoodBaseline.mjs";
 
 const PACKAGES = {
@@ -36,13 +36,9 @@ const PACKAGES = {
 
 const SHARED = { pairs: 1649, findingErrors: 0 };
 
-/** A repo root with a package.json in each package directory. */
+/** A repo root with the scripts directory a run writes its counts to. */
 function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dogfoodBaseline-"));
-  for (const dir of Object.keys(PACKAGES)) {
-    fs.mkdirSync(path.join(root, dir), { recursive: true });
-    fs.writeFileSync(path.join(root, dir, "package.json"), "{}\n");
-  }
   fs.mkdirSync(path.join(root, "scripts"));
   return root;
 }
@@ -70,7 +66,7 @@ test("the packages come back in name order, keyed by directory", () => {
   ]);
 });
 
-test("a count the shared file does not have is left out of the totals", () => {
+test("a count the shared counts do not have is left out of the totals", () => {
   const { totals } = assembleBaseline({
     packages: PACKAGES,
     shared: { pairs: 7 },
@@ -79,26 +75,18 @@ test("a count the shared file does not have is left out of the totals", () => {
   assert.equal("findingErrors" in totals, false);
 });
 
-test("what a dogfood run writes reads back as the same baseline", () => {
+test("what a dogfood run writes reads back as the same counts", () => {
   const root = makeRoot();
-  writeBaseline({ root, packages: PACKAGES, shared: SHARED });
+  writeCounts({ root, packages: PACKAGES, shared: SHARED });
+  const read = readCounts(root);
+  assert.equal(read.found, true);
+  assert.equal(read.file, path.join(root, "scripts/dogfood-counts.json"));
   assert.deepEqual(
-    JSON.parse(
-      fs.readFileSync(path.join(root, "packages/values/dogfood-baseline.json")),
-    ),
-    PACKAGES["packages/values"],
-  );
-  assert.deepEqual(
-    readBaselineFromTree(root),
+    read.value,
     assembleBaseline({ packages: PACKAGES, shared: SHARED }),
   );
 });
 
-test("a package with no baseline file adds nothing to the totals", () => {
-  const root = makeRoot();
-  writeBaseline({ root, packages: PACKAGES, shared: SHARED });
-  fs.rmSync(path.join(root, "packages/types-only/dogfood-baseline.json"));
-  const { totals, packages } = readBaselineFromTree(root);
-  assert.equal(totals.packages, 2);
-  assert.equal(packages["packages/types-only"], undefined);
+test("a root no dogfood run wrote to has no counts", () => {
+  assert.deepEqual(readCounts(makeRoot()), { found: false });
 });
