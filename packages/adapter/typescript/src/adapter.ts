@@ -129,6 +129,7 @@ import {
   createSourceFileLookup,
   type SourceFileLookup,
 } from "./bootstrap/sourceFileLookup.js";
+import { projectOptionsFor } from "./bootstrap/tsconfigFile.js";
 import {
   clientResponseFieldsOfPack,
   clientResponseFieldsThroughWrapper,
@@ -2758,7 +2759,7 @@ export function createTypeScriptAdapter(
     const made = new Project(
       config.tsConfigFilePath !== undefined
         ? {
-            tsConfigFilePath: config.tsConfigFilePath,
+            ...projectOptionsFor(config.tsConfigFilePath),
             skipAddingFilesFromTsConfig: true,
           }
         : { skipAddingFilesFromTsConfig: true },

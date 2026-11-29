@@ -29,8 +29,9 @@ import {
   collectPackNameGates,
   packIsUngated,
 } from "./preFilter.js";
+import { readTsconfigFile } from "./tsconfigFile.js";
 
-import type { PackTally, PatternPack } from "@suss/extractor";
+import type { PackTally, PatternPack, TsconfigProblem } from "@suss/extractor";
 
 export type { Project } from "ts-morph";
 
@@ -45,6 +46,8 @@ export interface LazyProjectInit {
 export interface TsconfigRead {
   fileNames: string[];
   options: ts.CompilerOptions;
+  /** Errors TypeScript reported reading it and the tsconfigs it references. */
+  problems: TsconfigProblem[];
 }
 
 /**
@@ -91,6 +94,13 @@ export function readTsconfigFileList(tsConfigFilePath: string): string[] {
 /** The include set and the options, from one walk of the directories. */
 export function readTsconfig(tsConfigFilePath: string): TsconfigRead {
   return parseTsconfig(tsConfigFilePath);
+}
+
+/** It doesn't read any source, so a run the cache serves still says what TypeScript could not read. */
+export function tsconfigProblemsOf(
+  tsConfigFilePath: string,
+): TsconfigProblem[] {
+  return parseTsconfig(tsConfigFilePath).problems;
 }
 
 /**
@@ -434,24 +444,15 @@ function readFileText(project: Project, filePath: string): string | null {
 function parseTsconfig(
   tsConfigFilePath: string,
   seen: Set<string> = new Set(),
-): {
-  fileNames: string[];
-  options: ts.CompilerOptions;
-} {
+): TsconfigRead {
   seen.add(tsConfigFilePath);
-  const configFile = ts.readConfigFile(tsConfigFilePath, ts.sys.readFile);
-  if (configFile.error !== undefined) {
-    return { fileNames: [], options: {} };
+  const { parsed, problems } = readTsconfigFile(tsConfigFilePath);
+  if (parsed === null) {
+    return { fileNames: [], options: {}, problems };
   }
-  const parsed = ts.parseJsonConfigFileContent(
-    configFile.config,
-    ts.sys,
-    path.dirname(tsConfigFilePath),
-    /*existingOptions*/ undefined,
-    tsConfigFilePath,
-  );
+
   if (parsed.fileNames.length > 0) {
-    return { fileNames: parsed.fileNames, options: parsed.options };
+    return { fileNames: parsed.fileNames, options: parsed.options, problems };
   }
   const referenced = (parsed.projectReferences ?? [])
     .map((reference) => ts.resolveProjectReferencePath(reference))
@@ -463,6 +464,10 @@ function parseTsconfig(
   return {
     fileNames,
     options: admittingReferencedJavaScript(parsed.options, referenced),
+    problems: [
+      ...problems,
+      ...referenced.flatMap((reference) => reference.problems),
+    ],
   };
 }
 

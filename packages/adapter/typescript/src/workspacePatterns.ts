@@ -20,7 +20,7 @@ import { projectFileStamp } from "./version.js";
 
 import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
 
-interface WorkspacePackage {
+export interface WorkspacePackage {
   name: string;
   packageJsonPath: string;
 }
@@ -146,7 +146,14 @@ function packageAt(dir: string): WorkspacePackage | null {
   return null;
 }
 
-function workspacePackagesFrom(anchor: string): WorkspacePackage[] {
+export interface Workspace {
+  /** The directory whose manifest declares the workspace. */
+  root: string;
+  packages: WorkspacePackage[];
+}
+
+/** The workspace declared at or above `anchor`, or null when no manifest declares one. */
+export function workspaceAt(anchor: string): Workspace | null {
   let dir = path.resolve(anchor);
   for (;;) {
     const globs = workspaceGlobsAt(dir);
@@ -163,16 +170,23 @@ function workspacePackagesFrom(anchor: string): WorkspacePackage[] {
           }
         }
       }
-      return [...found.values()].sort((a, b) =>
-        a.packageJsonPath.localeCompare(b.packageJsonPath),
-      );
+      return {
+        root: dir,
+        packages: [...found.values()].sort((a, b) =>
+          a.packageJsonPath.localeCompare(b.packageJsonPath),
+        ),
+      };
     }
     const parent = path.dirname(dir);
     if (parent === dir) {
-      return [];
+      return null;
     }
     dir = parent;
   }
+}
+
+function workspacePackagesFrom(anchor: string): WorkspacePackage[] {
+  return workspaceAt(anchor)?.packages ?? [];
 }
 
 function isWorkspaceMarked(pattern: DiscoveryPattern): boolean {

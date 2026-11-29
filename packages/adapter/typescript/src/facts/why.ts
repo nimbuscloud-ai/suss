@@ -21,6 +21,7 @@ import {
   createProjectWithoutTsconfig,
   findNearestTsconfig,
 } from "../bootstrap/noTsconfigProject.js";
+import { projectOptionsFor } from "../bootstrap/tsconfigFile.js";
 import { workspaceRootFor } from "../summaryIdentity.js";
 import { ResolutionStore } from "./store.js";
 
@@ -46,7 +47,7 @@ export class TypeScriptWhySession {
     this.project =
       tsconfig === null
         ? createProjectWithoutTsconfig(this.root).project
-        : new Project({ tsConfigFilePath: tsconfig });
+        : new Project(projectOptionsFor(tsconfig));
     // An extract measures from this root too, so both read the same files as tests.
     readTestFilesFrom(
       this.project,

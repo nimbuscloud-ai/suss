@@ -20,6 +20,7 @@ import {
 } from "@suss/extractor";
 
 import { collectPackGates, packIsUngated } from "./bootstrap/preFilter.js";
+import { readTsconfigFile } from "./bootstrap/tsconfigFile.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
@@ -64,24 +65,16 @@ function resolutionContext(args: {
   projectRoot: string | undefined;
 }): { containingFile: string; options: ts.CompilerOptions } | null {
   if (args.tsConfigFilePath !== undefined) {
-    const configFile = ts.readConfigFile(
-      args.tsConfigFilePath,
-      ts.sys.readFile,
-    );
-    if (configFile.error !== undefined) {
+    const { parsed } = readTsconfigFile(args.tsConfigFilePath);
+    if (parsed === null) {
       return null;
     }
 
-    const dir = path.dirname(args.tsConfigFilePath);
-    const parsed = ts.parseJsonConfigFileContent(
-      configFile.config,
-      ts.sys,
-      dir,
-      /*existingOptions*/ undefined,
-      args.tsConfigFilePath,
-    );
     return {
-      containingFile: path.join(dir, "index.ts"),
+      containingFile: path.join(
+        path.dirname(args.tsConfigFilePath),
+        "index.ts",
+      ),
       options: parsed.options,
     };
   }
