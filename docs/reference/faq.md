@@ -149,7 +149,7 @@ Both 200 branches match `{ id: string; plan: string; closed: boolean }`, so the 
 
 ### Does it work with our stack?
 
-suss reads TypeScript and JavaScript, Python and Ruby, through 62 packs. In TypeScript it reads Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios and Apollo Client on the client, Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM. In Python it reads FastAPI and flask-restx routes, SQLAlchemy and SQLModel, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby it reads Rails controllers, graphql-ruby, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. [Pack catalog](/packs/catalog) lists every pack and what it reads.
+suss reads TypeScript and JavaScript, Python and Ruby, through 62 packs. In TypeScript it reads Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios and Apollo Client on the client, Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM. In Python it reads FastAPI and flask-restx routes, SQLAlchemy and SQLModel, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby it reads Rails controllers, graphql-ruby, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. [What suss reads](/reference/coverage) looks up any technology by name and says whether suss reads it, and [Pack catalog](/packs/catalog) lists every pack.
 
 suss does not read these yet:
 

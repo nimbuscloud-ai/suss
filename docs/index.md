@@ -125,7 +125,7 @@ npx @suss/cli check
 
 <dl class="qa">
   <div>
-    <dt><a href="/reference/faq#does-it-work-with-our-stack">Does it work with our stack?</a></dt>
+    <dt><a href="/reference/coverage">Does it work with our stack?</a></dt>
     <dd>TypeScript, JavaScript, Python and Ruby, from Express and Next.js to FastAPI and Rails. Not yet Django, tRPC, gRPC, Go or Java.</dd>
   </div>
   <div>

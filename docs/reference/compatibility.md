@@ -21,7 +21,7 @@ The Python and Ruby adapters parse with tree-sitter compiled to WASM, so neither
 
 ## Frameworks and libraries
 
-Everything suss recognizes in a library comes from a pack, and the packs ship inside `@suss/cli`. [Pack catalog](/packs/catalog) lists them all, with the libraries each one reads. `suss init` matches your dependencies against that list and prints the commands for your project.
+Everything suss recognizes in a library comes from a pack, and the packs ship inside `@suss/cli`. [Pack catalog](/packs/catalog) lists them all, with the libraries each one reads, and [What suss reads](/reference/coverage) looks up any technology by name, including the ones no pack reads yet. `suss init` matches your dependencies against that list and prints the commands for your project.
 
 What each language has a pack for:
 

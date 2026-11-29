@@ -23,6 +23,8 @@ suss init
 
 It reads your dependencies, tells you which packs match, and offers to write them into `suss.json`. The [add-to-project guide](/guides/add-to-project) goes through the whole setup.
 
+To look up one technology by name, including the ones suss does not read yet, use [What suss reads](/reference/coverage).
+
 ## What to run, by stack
 
 The first column of every table below is the name `-f` takes, and `-f` is repeatable. `suss contract --from <source>` reads a declared artifact, so there is no pack for one.
