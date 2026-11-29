@@ -1,0 +1,139 @@
+name: Listings
+
+# Updates the two listings that come from this repository but live
+# somewhere else: the official MCP registry entry for @suss/mcp, and
+# nimbuscloud-ai/suss-action, the copy of the inspect-diff action that
+# GitHub Marketplace lists. The release workflow calls this after it
+# publishes and tags a release. To run it by hand for a release:
+#
+#   gh workflow run listings.yml --ref v0.41.0
+#
+# Both jobs read the version from the root package.json at the commit
+# they run on, so they list the release that commit is.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mcp-registry:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The registry trusts a GitHub OIDC token from a workflow in this
+      # organization to publish under io.github.nimbuscloud-ai.
+      id-token: write
+    env:
+      # Raise this on purpose. The download is checked against the
+      # release's Sigstore signature before it runs.
+      MCP_PUBLISHER_VERSION: v1.8.21
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      # The registry checks mcpName in the package npm serves, and npm
+      # can take a few minutes to serve a version it accepted moments ago.
+      - name: Wait for npm to serve the release
+        run: |
+          version=$(node -p "require('./package.json').version")
+          want=$(node -p "require('./packages/mcp/package.json').mcpName")
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            got=$(npm view "@suss/mcp@$version" mcpName 2>/dev/null || true)
+            if [ "$got" = "$want" ]; then
+              echo "npm serves @suss/mcp@$version with mcpName $want."
+              exit 0
+            fi
+            echo "npm does not serve @suss/mcp@$version with mcpName $want yet (attempt $attempt of 10)."
+            sleep 30
+          done
+          echo "::error::npm never served @suss/mcp@$version with mcpName $want, so the registry would refuse it."
+          exit 1
+
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Log in to the MCP registry
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish server.json
+        run: ./mcp-publisher publish packages/mcp/server.json
+
+  action-repo:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.SUSS_ACTION_DEPLOY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Say why the action repository was left alone
+        if: env.HAS_KEY != 'true'
+        run: echo "::warning::SUSS_ACTION_DEPLOY_KEY is not set, so nimbuscloud-ai/suss-action was not updated."
+
+      # The deploy key can write to nimbuscloud-ai/suss-action and nothing
+      # else. The host key is GitHub's published ed25519 key.
+      - name: Copy the action into nimbuscloud-ai/suss-action and tag it
+        if: env.HAS_KEY == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.SUSS_ACTION_DEPLOY_KEY }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          major="v${version%%.*}"
+
+          key="$RUNNER_TEMP/suss-action-key"
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          chmod 600 "$key"
+          hosts="$RUNNER_TEMP/known_hosts"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
+
+          work="$RUNNER_TEMP/suss-action"
+          git init -q -b main "$work"
+          git -C "$work" remote add origin git@github.com:nimbuscloud-ai/suss-action.git
+          # A repository with no commits yet has no main to fetch.
+          if git -C "$work" fetch -q --tags origin main; then
+            git -C "$work" reset -q --hard FETCH_HEAD
+          fi
+
+          find "$work" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp .github/actions/inspect-diff/action.yml .github/actions/inspect-diff/README.md LICENSE "$work/"
+
+          cd "$work"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git rev-parse -q --verify HEAD > /dev/null || ! git diff --cached --quiet; then
+            git commit -q -m "suss $version" -m "Copied from .github/actions/inspect-diff at nimbuscloud-ai/suss@$SOURCE_SHA."
+          fi
+
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "suss-action already has v$version, so that tag stays where it is."
+          else
+            git tag -a "v$version" -m "suss $version"
+          fi
+          git tag -f -a "$major" -m "suss $version"
+
+          git push origin main "refs/tags/v$version"
+          git push --force origin "refs/tags/$major"
+          echo "nimbuscloud-ai/suss-action is at v$version, and $major points there too."
