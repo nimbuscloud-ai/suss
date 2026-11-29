@@ -15,6 +15,8 @@ import {
   type VariableDeclaration,
 } from "ts-morph";
 
+import { requestKey } from "@suss/extractor";
+
 import type {
   DeployableUnit,
   MessageBusSemantics,
@@ -36,12 +38,6 @@ export interface ClientCallSite {
   callExpression: CallExpression;
   /** Method name on the client object (e.g. "getUser"), null for bare calls like fetch() */
   methodName: string | null;
-  /**
-   * The construction of the surrounding class to read the request
-   * under, for a call whose path or method a constructor argument
-   * states. Absent for a call that says what it reaches on its own.
-   */
-  under?: string;
   /** The request a pack's request hook read at the call, which the unit's binding is. */
   request?: RequestClaim;
 }
@@ -318,10 +314,10 @@ export function unitNode(unit: DiscoveredUnit): Node | null {
  * kind start it off, and then everything that lets one function be more
  * than one boundary is added on: the package export a caller consumes,
  * the route it serves, the GraphQL field it resolves, the channel it
- * listens on, the GraphQL operation it runs, and the construction of
- * its class a request is read under. A component that loads
- * a user and searches for mentions runs two hooks in one body, and both
- * documents are boundaries.
+ * listens on, the GraphQL operation it runs, the construction of its
+ * class a request is read under, and the request it makes. A component
+ * that loads a user and searches for mentions runs two hooks in one
+ * body, and both documents are boundaries.
  *
  * One identity for two dedup passes over overlapping populations.
  * Discovery dedups the units its patterns matched. The adapter claims
@@ -363,21 +359,11 @@ export function unitDedupKey(unit: DiscoveredUnit): string {
     unit.operationInfo === undefined
       ? ""
       : `${unit.operationInfo.operationType}.${unit.operationInfo.operationName ?? unit.name}`,
-    unit.callSite?.under ?? "",
-    armsKeyOf(unit.callSite?.request),
+    unit.callSite?.request === undefined
+      ? ""
+      : requestKey(unit.callSite.request),
   ];
   return parts.join("-");
-}
-
-/**
- * What tells apart the requests one call makes under the arms of a
- * branch before it: the request itself, since two may share no arm.
- */
-function armsKeyOf(request: RequestClaim | undefined): string {
-  if (request?.arms === undefined) {
-    return "";
-  }
-  return `${request.method} ${request.host ?? ""} ${request.path}`;
 }
 
 /** One function exported under two names is two boundaries, so each name keeps its unit. */

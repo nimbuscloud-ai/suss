@@ -578,9 +578,10 @@ describe("expectedInput on client transitions", () => {
       }
     `);
 
-    // The callback that reads `email` belongs to the other call.
-    expect(fields).not.toContainEqual(expect.stringContaining("email"));
-    expect(fields).toContain("loadBoth /orders/{id}: total");
+    expect(fields).toEqual([
+      "loadBoth /orders/{id}: total",
+      "loadBoth /users/{id}: email",
+    ]);
   });
 
   it("follows the parsed body through whatever name the caller gives it", async () => {

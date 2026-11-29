@@ -319,7 +319,7 @@ describe("a path a constructor argument states", () => {
     const units = requestUnitsOf(file, FETCH, watched);
 
     expect(units).toHaveLength(1);
-    expect(units[0]?.callSite?.under).toBeUndefined();
+    expect(units[0]?.callSite?.request?.site).toBeUndefined();
     expect(asked).toBe(0);
   });
 });

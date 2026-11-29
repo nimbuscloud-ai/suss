@@ -1,9 +1,10 @@
 /**
  * requestCalls.ts: the client units a pack's request hooks find in one
  * file. A call a hook claims makes the function it is written in a client
- * of that request. Discovery keeps one client unit per function, the first
- * it finds, so units come in the order the pack's table lists its methods,
- * then in the order the file writes them, as when each verb was a pattern.
+ * of that request. Discovery keeps one client unit per request a function
+ * makes, from the first call that makes it, so units come in the order
+ * the pack's table lists its methods, then in the order the file writes
+ * them, as when each verb was a pattern.
  *
  * The ops read a call's name off the node and state its facts only when a
  * hook asks more. What a receiver or a callee was written as is settled
@@ -79,12 +80,7 @@ export function requestUnitsIn(
             func,
             kind,
             name: clientUnitName(func, methodName),
-            callSite: {
-              callExpression: call,
-              methodName,
-              request,
-              ...(request.site === undefined ? {} : { under: request.site }),
-            },
+            callSite: { callExpression: call, methodName, request },
           },
         });
       }
