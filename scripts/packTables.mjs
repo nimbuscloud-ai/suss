@@ -19,8 +19,11 @@ import { findManifests, PACKAGES_DIR } from "./workspacePackages.mjs";
 
 const REPO_ROOT = path.join(PACKAGES_DIR, "..");
 
-/** The `-f` names and the package behind each, in the CLI's own order. */
-function builtinPacks() {
+/**
+ * The `-f` names and the package behind each, in the CLI's own order,
+ * with what each one declares. The coverage page reads the same list.
+ */
+export function builtinPacks() {
   const extract = fs.readFileSync(
     path.join(PACKAGES_DIR, "cli", "src", "extract.ts"),
     "utf8",
@@ -87,7 +90,16 @@ function declarationIn(directory, exportName) {
     throw new Error(`${directory} declares no kind or no reads line`);
   }
 
-  return { kind, reads };
+  // A name can be a constant the pack declares, so it stays as written.
+  const dependencies = [
+    ...block.matchAll(/\{ ecosystem: "(\w+)", name: ("[^"]+"|\w+) \}/g),
+  ].map(([, ecosystem, name]) => ({
+    ecosystem,
+    name: name.replaceAll('"', ""),
+  }));
+  const shippedWith = /\n {2}shippedWith: "(\w+)"/.exec(block)?.[1];
+
+  return { kind, reads, dependencies, shippedWith };
 }
 
 const row = (pack) =>
