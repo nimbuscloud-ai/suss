@@ -120,6 +120,7 @@ import type {
 } from "@suss/extractor";
 import type {
   ClassDeclaration,
+  ImportDeclaration,
   Project,
   SourceFile,
   VariableDeclaration,
@@ -336,11 +337,16 @@ export function runtimeSpellingsOf(
   packs: readonly PatternPack[],
 ): RuntimeSpellings {
   const defaultBases = new Map<string, readonly string[]>();
-  for (const { defaultBase } of packs.flatMap(
+  const baseResets = new Map<string, readonly string[]>();
+  for (const { defaultBase, baseReset } of packs.flatMap(
     (pack) => pack.requestRecognizers ?? [],
   )) {
     if (defaultBase !== undefined) {
       defaultBases.set(defaultBase.join("."), defaultBase);
+    }
+    if (baseReset !== undefined) {
+      defaultBases.set(baseReset.join("."), baseReset);
+      baseResets.set(baseReset.join("."), baseReset);
     }
   }
   return {
@@ -354,6 +360,7 @@ export function runtimeSpellingsOf(
     ),
     exitCodeWrites: packs.flatMap((pack) => pack.exitCodeWrites ?? []),
     watchedWrites: [...defaultBases.values()],
+    watchedCalls: [...baseResets.values()],
   };
 }
 
@@ -2117,13 +2124,17 @@ export class ResolutionStore {
     if (modules.length === 0 || !Node.isIdentifier(name)) {
       return [];
     }
-    return (name.getSymbol()?.getDeclarations() ?? []).flatMap((declaration) =>
-      Node.isImportSpecifier(declaration) &&
-      modules.includes(
-        declaration.getImportDeclaration().getModuleSpecifierValue(),
-      )
-        ? [declaration.getName()]
-        : [],
+    return (name.getSymbol()?.getDeclarations() ?? []).flatMap(
+      (declaration) => {
+        if (!Node.isImportSpecifier(declaration)) {
+          return [];
+        }
+        const statement = declaration.getImportDeclaration();
+        return modules.includes(statement.getModuleSpecifierValue()) ||
+          importsGeneratedCopy(statement, modules, this.generatedModules)
+          ? [declaration.getName()]
+          : [];
+      },
     );
   }
 
@@ -2146,7 +2157,7 @@ export class ResolutionStore {
         const imported = importedNameOf(declaration);
         return statement !== undefined &&
           imported !== null &&
-          importsOneOf(statement, modules)
+          importsOneOf(statement, modules, this.generatedModules)
           ? [imported]
           : [];
       },
@@ -2927,14 +2938,42 @@ function exportNamesOf(
  * as the project file it resolves to, which is how a module given by its
  * path from the project root is asked.
  */
-function importsOneOf(statement: Node, modules: readonly string[]): boolean {
+function importsOneOf(
+  statement: Node,
+  modules: readonly string[],
+  generated: GeneratedModules,
+): boolean {
   if (!Node.isImportDeclaration(statement)) {
     return false;
   }
   const resolved = statement.getModuleSpecifierSourceFile()?.getFilePath();
   return (
     modules.includes(statement.getModuleSpecifierValue()) ||
-    (resolved !== undefined && modules.includes(resolved))
+    (resolved !== undefined && modules.includes(resolved)) ||
+    importsGeneratedCopy(statement, modules, generated)
+  );
+}
+
+/**
+ * Whether the import points into a module a pack's generator wrote into
+ * the project as a copy of one of these packages. The `imports` facts
+ * read such an import as the package, and a question asked of the
+ * statement has to read it the same way.
+ */
+function importsGeneratedCopy(
+  statement: ImportDeclaration,
+  modules: readonly string[],
+  generated: GeneratedModules,
+): boolean {
+  return (
+    generated.declared &&
+    generated
+      .packagesAt(
+        statement.getSourceFile().getFilePath(),
+        statement.getModuleSpecifierValue(),
+        statement.getProject().getCompilerOptions(),
+      )
+      .some((one) => modules.includes(one))
   );
 }
 

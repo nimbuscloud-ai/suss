@@ -68,6 +68,27 @@ describe("a method that calls Faraday", () => {
     });
   });
 
+  it("says a method that ends on the response hands it to its caller, and one that reads it does not", async () => {
+    const units = await unitsIn(
+      [
+        "class LedgerClient",
+        "  def entries",
+        '    Faraday.get("https://api.example.com/ledger")',
+        "  end",
+        "",
+        "  def total",
+        '    Faraday.get("https://api.example.com/ledger").body',
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+    const handsBack = (name: string) =>
+      units.find((unit) => unit.identity.name === name)?.handsResponseToCaller;
+
+    expect(handsBack("entries")).toBe(true);
+    expect(handsBack("total")).toBeUndefined();
+  });
+
   it("reads a call on a connection the module built", async () => {
     const units = await unitsIn(
       [

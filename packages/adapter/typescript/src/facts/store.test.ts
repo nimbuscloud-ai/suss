@@ -3726,4 +3726,25 @@ describe("the writes to a path the packs watch", () => {
     expect(store.watchedWritesThrough(["defaults", "baseURL"])).toEqual([]);
     expect(store.filesWritingWatched().size).toBe(0);
   });
+
+  it("counts a call of a path a setter sets as a write through what it is called on, and only for that path", () => {
+    const project = projectOf({
+      "/main.ts": "vault.reconfigure({ baseUrl: process.env.VAULT_URL });\n",
+      "/plain.ts": "axios.defaults.baseURL('/v1');\n",
+    });
+    const store = new ResolutionStore([], [], {
+      ...NO_RUNTIME_SPELLINGS,
+      watchedWrites: [["defaults", "baseURL"], ["reconfigure"]],
+      watchedCalls: [["reconfigure"]],
+    });
+    store.readWatchedWrites(project.getSourceFiles());
+    const access = store.factAccess();
+    const textOf = (path: string[]): string[] =>
+      store
+        .watchedWritesThrough(path)
+        .map((key) => access.nodeOf(key)?.getText() ?? "");
+
+    expect(textOf(["reconfigure"])).toEqual(["vault.reconfigure"]);
+    expect(textOf(["defaults", "baseURL"])).toEqual([]);
+  });
 });

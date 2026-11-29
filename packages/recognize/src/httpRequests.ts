@@ -65,6 +65,8 @@ export type BaseUrlPick = OneArgument & {
   readonly trailingSlash?: "required" | "added";
   readonly schemeRelative?: "path";
   readonly defaults?: readonly string[];
+  readonly resetBy?: readonly string[];
+  readonly on?: "call";
 };
 
 /**
@@ -106,6 +108,8 @@ function chainFrom(declared: Chain<MethodMeaning>): HttpRequests {
       trailingSlash,
       schemeRelative,
       defaults,
+      resetBy,
+      on,
       ...at
     }) =>
       adding({
@@ -117,6 +121,8 @@ function chainFrom(declared: Chain<MethodMeaning>): HttpRequests {
         ...(trailingSlash === undefined ? {} : { trailingSlash }),
         ...(schemeRelative === undefined ? {} : { schemeRelative }),
         ...(defaults === undefined ? {} : { defaults }),
+        ...(resetBy === undefined ? {} : { resetBy }),
+        ...(on === undefined ? {} : { on }),
       }),
     response: (response) =>
       chainFrom({

@@ -143,6 +143,11 @@ export interface NodeTable {
    * client, `["defaults", "baseURL"]` for axios.
    */
   watchedWrites: readonly (readonly string[])[];
+  /**
+   * The watched paths a call of sets as well, as a client's setter
+   * method does: `["setConfig"]` for `client.setConfig({ baseUrl })`.
+   */
+  watchedCalls: readonly (readonly string[])[];
   /** The modules the packs' generators write into the project. */
   generated: GeneratedModules;
 }
@@ -153,6 +158,7 @@ export interface RuntimeSpellings {
   exitCalls: readonly string[];
   exitCodeWrites: readonly string[];
   watchedWrites: readonly (readonly string[])[];
+  watchedCalls: readonly (readonly string[])[];
 }
 
 export const NO_RUNTIME_SPELLINGS: RuntimeSpellings = {
@@ -160,6 +166,7 @@ export const NO_RUNTIME_SPELLINGS: RuntimeSpellings = {
   exitCalls: [],
   exitCodeWrites: [],
   watchedWrites: [],
+  watchedCalls: [],
 };
 
 export function createNodeTable(
@@ -1825,6 +1832,7 @@ function emitCallFacts(
   if (spellsOneOf(table.exitCalls, callee)) {
     fact(db, "exitCall", callId);
   }
+  emitWatchedCall(db, table, callee);
 
   const global = globalNameOf(callee);
   if (global !== null) {
@@ -2692,6 +2700,20 @@ function emitWatchedWrite(db: Database, table: NodeTable, node: Node): void {
   }
   for (const path of table.watchedWrites) {
     const read = readWrittenThrough(node.getLeft(), path);
+    if (read !== null) {
+      fact(db, "writesThrough", emitValue(db, table, read), path.join("."));
+    }
+  }
+}
+
+/**
+ * `client.setConfig({ baseUrl })`: a call of a watched path that sets it,
+ * stated the way a write to the path is, through the member read the
+ * call is made on.
+ */
+function emitWatchedCall(db: Database, table: NodeTable, callee: Node): void {
+  for (const path of table.watchedCalls) {
+    const read = readWrittenThrough(callee, path);
     if (read !== null) {
       fact(db, "writesThrough", emitValue(db, table, read), path.join("."));
     }

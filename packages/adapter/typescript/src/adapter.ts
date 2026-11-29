@@ -644,7 +644,8 @@ function tryResolveStatusRange(
   calleeText: string,
   semantics: ResponsePropertyMapping[],
 ): Predicate | null {
-  if (ref.type !== "derived" || ref.derivation.type !== "propertyAccess") {
+  const propName = memberReadOff(ref);
+  if (propName === null || ref.type !== "derived") {
     return null;
   }
 
@@ -657,7 +658,6 @@ function tryResolveStatusRange(
     return null;
   }
 
-  const propName = ref.derivation.property;
   const mapping = semantics.find(
     (s) =>
       s.name === propName &&
@@ -674,7 +674,7 @@ function tryResolveStatusRange(
     derivation: { type: "propertyAccess", property: "status" },
   };
 
-  return {
+  const inRange: Predicate = {
     type: "compound",
     op: "and",
     operands: [
@@ -692,6 +692,24 @@ function tryResolveStatusRange(
       },
     ],
   };
+  return mapping.semantics.outside === true
+    ? { type: "negation", operand: inRange }
+    : inRange;
+}
+
+/**
+ * The member a read takes off the response: `res.ok`, or `ok` after
+ * `const { ok } = res`, which reads the same member.
+ */
+function memberReadOff(ref: ValueRef): string | null {
+  if (ref.type !== "derived") {
+    return null;
+  }
+  const { derivation } = ref;
+  if (derivation.type === "propertyAccess") {
+    return derivation.property;
+  }
+  return derivation.type === "destructured" ? derivation.field : null;
 }
 
 // There is no body to read, so record that on `bodyContent`. Otherwise
@@ -1681,8 +1699,18 @@ function extractFromSourceFile(
         if (request.redirectDelivery !== undefined) {
           raw.redirectDelivery = request.redirectDelivery;
         }
+        if (request.failureDelivery !== undefined) {
+          raw.failureDelivery = request.failureDelivery;
+        }
         if (request.urlPartUnread === true) {
           raw.urlPartUnread = true;
+        }
+        if (
+          unit.func !== null &&
+          resolution?.returnsCall(unit.func, unit.callSite.callExpression) ===
+            true
+        ) {
+          raw.handsResponseToCaller = true;
         }
         stampClientBinding(raw, unit.callSite, requestBinding(request, pack));
         stampBindingFrom(raw, unit.func, request, resolution);
