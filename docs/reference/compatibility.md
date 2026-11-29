@@ -30,7 +30,7 @@ What each language has a pack for:
 | Routes | Express, Fastify, Hono, NestJS, Next.js, ts-rest, AWS Lambda behind API Gateway | FastAPI, flask-restx | Rails |
 | Handlers a deployment lists | AWS Lambda, Cloudflare Workers | AWS Lambda | AWS Lambda |
 | GraphQL | Apollo Server, NestJS GraphQL, Apollo Client | | graphql-ruby |
-| Outbound HTTP | fetch, axios, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP |
+| Outbound HTTP | fetch, axios, openapi-fetch, clients hey-api generates, ts-rest | requests, httpx, aiohttp | Faraday, Net::HTTP |
 | Databases and stores | Prisma, Drizzle, TypeORM, Mongoose, pg, Redis, DynamoDB, S3, GCS, BigQuery, SSM, Secrets Manager | SQLAlchemy, SQLModel, BigQuery | ActiveRecord, pg, BigQuery |
 | Queues and jobs | SQS, SNS, EventBridge, BullMQ, NestJS microservices | Celery | ActiveJob, ActionMailer, Sidekiq |
 | Tests | vitest | pytest | RSpec, Minitest, factory_bot, Fabrication |

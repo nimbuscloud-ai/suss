@@ -97,7 +97,7 @@ Each step takes a little more work than the one before, and needs a little more 
 
 ## What it reads
 
-TypeScript is the furthest along: Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios and Apollo on the client, Prisma, Drizzle, Mongoose, node-postgres and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB and S3. In Python, suss reads FastAPI and flask-restx routes, SQLAlchemy queries, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby, it reads Rails controllers, graphql-ruby schemas, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. The full list is in [Packs](#packs) below. One run reads one repository. To check across two repositories, you publish one side's summaries and hand them to the other side's run; see [Work across services](docs/guides/work-across-services.md).
+TypeScript is the furthest along: Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios, openapi-fetch, the clients hey-api generates and Apollo on the client, Prisma, Drizzle, Mongoose, node-postgres and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB and S3. In Python, suss reads FastAPI and flask-restx routes, SQLAlchemy queries, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby, it reads Rails controllers, graphql-ruby schemas, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. The full list is in [Packs](#packs) below. One run reads one repository. To check across two repositories, you publish one side's summaries and hand them to the other side's run; see [Work across services](docs/guides/work-across-services.md).
 
 ## Install
 
@@ -179,7 +179,7 @@ Reference and theory: [Summary format](./docs/reference/summary-format.md), [IR 
 
 The behavioral summary format and the IR types in `@suss/behavioral-ir` are stable. The extraction pipeline and the cross-boundary checker are still in active development, and the set of packs keeps growing.
 
-Sixty-two packs read code today. You pick them by name with `-f`:
+Sixty-four packs read code today. You pick them by name with `-f`:
 
 | What it reads | Packs |
 |---|---|
@@ -189,7 +189,7 @@ Sixty-two packs read code today. You pick them by name with `-f`:
 | GraphQL servers | `apollo` `nestjs-graphql` `graphql-ruby` |
 | Serverless and edge | `aws-lambda` `aws-lambda-python` `aws-lambda-ruby` `cloudflare-workers` |
 | UI | `react` `react-router` `react-query` |
-| HTTP and GraphQL clients | `fetch` `axios` `apollo-client` `requests` `httpx` `aiohttp` `faraday` `net-http` |
+| HTTP and GraphQL clients | `fetch` `axios` `openapi-fetch` `hey-api` `apollo-client` `requests` `httpx` `aiohttp` `faraday` `net-http` |
 | Databases and ORMs | `prisma` `drizzle` `mongoose` `typeorm` `pg` `pg-ruby` `sqlalchemy` `sqlmodel` `activerecord` `redis` |
 | Warehouses | `bigquery` `bigquery-python` `bigquery-ruby` |
 | Client state | `zustand` |

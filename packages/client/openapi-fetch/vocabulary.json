@@ -1,0 +1,13 @@
+{
+  "createClient": "openapi-fetch: the named export that builds a client",
+  "default": "openapi-fetch: the default export, the same createClient",
+  "baseUrl": "openapi-fetch: client option every request path is sent under",
+  "redirect": "fetch: RequestInit field openapi-fetch passes through, which decides whether a redirect is followed",
+  "manual": "fetch: redirect value that hands the 3xx back",
+  "error": "openapi-fetch: result field set when the response is not ok",
+  "data": "openapi-fetch: result field holding the parsed body",
+  "TRACE": "openapi-fetch: the client method that sends TRACE",
+  "appended": "suss: the base URL join openapi-fetch makes, the path after the base with its trailing slash removed",
+  "body": "suss: response field the binding carries",
+  "statusRange": "suss: response field the binding carries"
+}
