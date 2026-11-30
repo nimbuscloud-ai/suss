@@ -190,6 +190,73 @@ function propertiesReached(
   });
 }
 
+/**
+ * The name a property is set under once the object is built. A computed
+ * key, `{ [ROUTE]: handler }`, is the string its expression comes to,
+ * and null when that does not settle to one string.
+ */
+function propertyKeyOf(
+  property: Node,
+  resolution: ResolutionStore | undefined,
+): string | null {
+  const name =
+    Node.isPropertyAssignment(property) || Node.isMethodDeclaration(property)
+      ? property.getNameNode()
+      : null;
+  if (name !== null && Node.isComputedPropertyName(name)) {
+    return stringValueOf(name.getExpression(), resolution);
+  }
+  return propertyNameOf(property);
+}
+
+/** A function an object hands over, and the property it is set under. */
+export interface HeldFunction {
+  /** The name it is set under, or null for a computed key that does not settle. */
+  key: string | null;
+  property: ObjectLiteralElementLike;
+  func: FunctionRoot;
+}
+
+/**
+ * The functions an object literal hands over once it is built: a method
+ * written into it, a property set to a function or to a name for one,
+ * a shorthand property, and whatever a spread brings in. A key written
+ * twice keeps the function set last, as JavaScript does. The values are
+ * asked of the store as one question.
+ */
+export function heldFunctionsOf(
+  object: ObjectLiteralExpression,
+  resolution: ResolutionStore | undefined,
+): HeldFunction[] {
+  const properties = lastValueWins(
+    propertiesOf(object, resolution).map((property) => ({
+      key: propertyKeyOf(property, resolution),
+      property,
+    })),
+  );
+  const values = properties.flatMap(({ property }) => {
+    const value = propertyValueOf(property);
+    return value === null ? [] : [value];
+  });
+  const resolved = functionValuesOf(values, resolution);
+  return properties.flatMap(({ key, property }) => {
+    const func = heldFunction(property, resolved);
+    return func === null ? [] : [{ key, property, func }];
+  });
+}
+
+/** A method is the function itself. Any other property is set to a value, and `resolved` says which function that is. */
+function heldFunction(
+  property: ObjectLiteralElementLike,
+  resolved: ReadonlyMap<Node, FunctionRoot | null>,
+): FunctionRoot | null {
+  if (Node.isMethodDeclaration(property)) {
+    return property;
+  }
+  const value = propertyValueOf(property);
+  return value === null ? null : (resolved.get(value) ?? null);
+}
+
 /** The property an object has under one name, as `propertiesOf` reads it, or null. */
 export function propertyNamed(
   object: ObjectLiteralExpression,

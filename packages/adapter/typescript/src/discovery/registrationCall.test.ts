@@ -40,6 +40,18 @@ const expressMatch: RegistrationMatch = {
   registrationChain: [".get", ".post", ".put"],
 };
 
+const tsRestMatch: RegistrationMatch = {
+  type: "registrationCall",
+  importModule: "@ts-rest/express",
+  importName: "initServer",
+  registrationChain: [".router"],
+};
+
+const contractBinding: BindingExtraction = {
+  method: { type: "fromContract" },
+  path: { type: "fromContract" },
+};
+
 describe("discoverRegistrationCalls: handler discovery", () => {
   it("finds an express last-arg handler and lifts (method, path) into routeInfo", () => {
     const sf = sourceFile(`
@@ -423,6 +435,149 @@ describe("discoverRegistrationCalls: handler discovery", () => {
     for (const u of units) {
       expect(u.routeInfo).toBeUndefined();
     }
+  });
+
+  it("reads handlers passed as shorthand properties, each under its key", () => {
+    const sf = sourceFile(`
+      import { initServer } from "@ts-rest/express";
+      const s = initServer();
+      const fetchGadget = async () => ({ status: 200, body: {} });
+      async function addGadget() { return { status: 201, body: {} }; }
+      export const router = s.router({} as any, { fetchGadget, addGadget });
+    `);
+    const units = discoverRegistrationCalls(
+      sf,
+      tsRestMatch,
+      "handler",
+      contractBinding,
+      new ResolutionStore(),
+    );
+    expect(units.map((u) => [u.name, u.func?.getKindName()])).toEqual([
+      ["fetchGadget", "ArrowFunction"],
+      ["addGadget", "FunctionDeclaration"],
+    ]);
+    expect(units.map((u) => u.registeredBy?.as)).toEqual([
+      "property",
+      "property",
+    ]);
+  });
+
+  it("reads handlers a spread brings into the object, the last one written winning", () => {
+    const sf = sourceFile(`
+      import { initServer } from "@ts-rest/express";
+      const s = initServer();
+      const removeSprocket = async () => ({ status: 204, body: null });
+      const readHandlers = {
+        listSprockets: async () => ({ status: 200, body: [] }),
+        removeSprocket: async () => ({ status: 500, body: null }),
+      };
+      export const router = s.router({} as any, {
+        ...readHandlers,
+        ...{ removeSprocket },
+      });
+    `);
+    const units = discoverRegistrationCalls(
+      sf,
+      tsRestMatch,
+      "handler",
+      contractBinding,
+      new ResolutionStore(),
+    );
+    expect(units.map((u) => u.name)).toEqual([
+      "listSprockets",
+      "removeSprocket",
+    ]);
+    expect(units[1]?.func?.getParent()?.getText()).toContain(
+      "removeSprocket = async",
+    );
+  });
+
+  it("names a handler under a computed key by the string the key comes to", () => {
+    const sf = sourceFile(`
+      import { initServer } from "@ts-rest/express";
+      const s = initServer();
+      const WIDGET_ROUTE = "getWidget";
+      declare function routeName(): string;
+      const fetchWidget = async () => ({ status: 200, body: {} });
+      export const router = s.router({} as any, {
+        [WIDGET_ROUTE]: fetchWidget,
+        [routeName()]: fetchWidget,
+      });
+    `);
+    const units = discoverRegistrationCalls(
+      sf,
+      tsRestMatch,
+      "handler",
+      contractBinding,
+      new ResolutionStore(),
+    );
+    expect(units.map((u) => u.name)).toEqual(["getWidget", "[routeName()]"]);
+  });
+
+  it("reads a handler object passed by name, from this file or another", () => {
+    const { file, resolution } = splitProject({
+      "handlers.ts": `
+        export const gizmoHandlers = {
+          async getGizmo() { return { status: 200, body: {} }; },
+        };
+      `,
+      "router.ts": `
+        import { initServer } from "@ts-rest/express";
+        import { gizmoHandlers } from "./handlers";
+        const s = initServer();
+        const doohickeyHandlers = {
+          getDoohickey: async () => ({ status: 200, body: {} }),
+        };
+        export const doohickeys = s.router({} as any, doohickeyHandlers);
+        export const gizmos = s.router({} as any, gizmoHandlers);
+      `,
+    });
+    const units = discoverRegistrationCalls(
+      file("router.ts"),
+      tsRestMatch,
+      "handler",
+      contractBinding,
+      resolution,
+    );
+    expect(
+      units.map((u) => [u.name, u.func?.getSourceFile().getBaseName()]),
+    ).toEqual([
+      ["getDoohickey", "router.ts"],
+      ["getGizmo", "handlers.ts"],
+    ]);
+  });
+
+  it("registers the last argument when an options object comes before it", () => {
+    const sf = sourceFile(`
+      import Fastify from "fastify";
+      const app = Fastify();
+      const schema = { params: {} };
+      async function requireToken() {}
+      app.get("/parts/:id", { schema, onRequest: requireToken }, async (request, reply) => {
+        return reply.send({});
+      });
+    `);
+    const units = discoverRegistrationCalls(
+      sf,
+      {
+        type: "registrationCall",
+        importModule: "fastify",
+        importName: "Fastify",
+        registrationChain: [".get"],
+      },
+      "handler",
+      httpBinding,
+      new ResolutionStore(),
+    );
+    expect(
+      units.map((u) => [
+        u.func?.getKindName(),
+        u.routeInfo,
+        u.registeredBy?.as,
+      ]),
+    ).toEqual([
+      ["ArrowFunction", { method: "GET", path: "/parts/:id" }, "lastArgument"],
+    ]);
   });
 
   it("resolves the registration variable from a default import", () => {

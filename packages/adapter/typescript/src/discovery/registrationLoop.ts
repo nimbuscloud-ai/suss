@@ -12,7 +12,8 @@
 // The iterable and each element's handler are asked of the fact
 // layer, so an array of routes shared between modules reads the same
 // as one written above the loop. Each element must be an object
-// literal with a literal `method` and `path`.
+// whose `method` and `path` settle to strings, written out, as a
+// shorthand property, or brought in by a spread.
 //
 // Body filter: the loop body must reference the loop variable in
 // at least one CallExpression. Filters out unrelated loops without
@@ -27,9 +28,12 @@ import {
 } from "./registrationCall.js";
 import {
   arrayLiteralOf,
-  functionValueOf,
   objectLiteralOf,
+  propertyFunctionOf,
+  propertyNamed,
   propertyNameOf,
+  propertyOf,
+  propertyValueOf,
   stringValueOf,
 } from "./resolveValue.js";
 
@@ -244,48 +248,37 @@ function readRouteSpec(
   handler: FunctionRoot;
   handlerName: string;
 } | null {
-  let method: string | null = null;
-  let path: string | null = null;
-  let handler: { func: FunctionRoot; name: string } | null = null;
-
-  for (const prop of element.getProperties()) {
-    if (
-      Node.isMethodDeclaration(prop) &&
-      propertyNameOf(prop) === shape.handlerKey
-    ) {
-      handler = { func: prop as FunctionRoot, name: shape.handlerKey };
-      continue;
-    }
-    if (!Node.isPropertyAssignment(prop)) {
-      continue;
-    }
-    const name = propertyNameOf(prop);
-    const init = prop.getInitializer();
-    if (init === undefined) {
-      continue;
-    }
-    if (name === shape.methodKey) {
-      method = stringValueOf(init, resolution);
-    } else if (name === shape.pathKey) {
-      path = stringValueOf(init, resolution);
-    } else if (name === shape.handlerKey) {
-      const func = functionValueOf(init, resolution);
-      handler = func === null ? null : { func, name: handlerName(init) };
-    }
-  }
-
-  if (method === null || path === null || handler === null) {
+  const method = stringUnder(element, shape.methodKey, resolution);
+  const path = stringUnder(element, shape.pathKey, resolution);
+  const handler = propertyNamed(element, shape.handlerKey, resolution);
+  const func =
+    handler === null ? null : propertyFunctionOf(handler, resolution);
+  if (method === null || path === null || handler === null || func === null) {
     return null;
   }
-  return { method, path, handler: handler.func, handlerName: handler.name };
+  return { method, path, handler: func, handlerName: handlerName(handler) };
+}
+
+/** The string an element sets one of its keys to, written out, shorthand or spread in. */
+function stringUnder(
+  element: ObjectLiteralExpression,
+  key: string,
+  resolution: ResolutionStore | undefined,
+): string | null {
+  const value = propertyOf(element, key, resolution);
+  return value === null ? null : stringValueOf(value, resolution);
 }
 
 /**
  * What to call the handler an element is. A name is used where
  * there is one; a function written out in the array has none, and the
  * kind is what the unit has carried there since this handler was
- * written.
+ * written. A method is called by its key.
  */
-function handlerName(value: Node): string {
+function handlerName(property: Node): string {
+  const value = propertyValueOf(property);
+  if (value === null) {
+    return propertyNameOf(property) ?? property.getKindName();
+  }
   return Node.isIdentifier(value) ? value.getText() : value.getKindName();
 }

@@ -107,6 +107,31 @@ describe("registrationLoop discovery", () => {
     expect(routes).toEqual(["GET /orders", "POST /orders"]);
   });
 
+  it("reads a route spec written with shorthand properties and a spread", () => {
+    const file = makeFile(`
+      function handler() {}
+      function listOrders() {}
+      const method = "get";
+      const path = "/orders";
+      const ordersBase = { method: "post", path: "/orders" };
+      const app: any = {};
+      const routes = [
+        { method, path, handler },
+        { ...ordersBase, handler: listOrders },
+      ];
+      for (const r of routes) {
+        app[r.method](r.path, r.handler);
+      }
+    `);
+    const units = discoverUnits(file, [PATTERN], new ResolutionStore());
+    expect(
+      units.map((u) => [u.routeInfo?.method, u.routeInfo?.path, u.name]),
+    ).toEqual([
+      ["GET", "/orders", "handler"],
+      ["POST", "/orders", "listOrders"],
+    ]);
+  });
+
   it("skips loops whose body does NOT reference the loop variable", () => {
     const file = makeFile(`
       function unrelated() {}
