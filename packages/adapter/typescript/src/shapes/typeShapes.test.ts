@@ -105,6 +105,70 @@ describe("shapeFromNodeType", () => {
     });
   });
 
+  describe("the order of a record's members", () => {
+    // The default library and the dependency below are under
+    // /node_modules, so /app sorts before them and /zone after them.
+    const roots = ["/app", "/zone"];
+
+    /** The members of the record `value` reads as, with `files` and `declared` written under `root`. */
+    function memberNamesAt(
+      root: string,
+      files: Record<string, string>,
+      declared: string,
+    ): string[] {
+      const project = createTestProject();
+      project.createSourceFile(
+        "/node_modules/dep/index.d.ts",
+        "export interface Options { retries: number; timeout: number }",
+      );
+      for (const [name, text] of Object.entries(files)) {
+        project.createSourceFile(`${root}/${name}`, text);
+      }
+      const source = project.createSourceFile(
+        `${root}/read.ts`,
+        `${declared}\nexport const read = value;`,
+      );
+      const shape = shapeFromNodeType(
+        source.getVariableDeclarationOrThrow("read").getInitializerOrThrow(),
+      );
+      return shape?.type === "record" ? Object.keys(shape.properties) : [];
+    }
+
+    it("puts the project's members of a global interface it augments first, wherever the checkout is", () => {
+      const files = {
+        "debug.ts":
+          "export {};\ndeclare global { interface Window { __debugBuffer?: () => string[] } }",
+        "flags.ts":
+          "export {};\ndeclare global { interface Window { __flags?: Record<string, boolean> } }",
+      };
+
+      const [first, second] = roots.map((root) =>
+        memberNamesAt(root, files, "declare const value: Window;"),
+      );
+
+      expect(first.slice(0, 2)).toEqual(["__debugBuffer", "__flags"]);
+      expect(second).toEqual(first);
+    });
+
+    it("puts the project's members of a dependency's interface it augments first, wherever the checkout is", () => {
+      const files = {
+        "options.ts":
+          'import "dep";\ndeclare module "dep" { interface Options { tenant?: string } }',
+      };
+
+      const [first, second] = roots.map((root) =>
+        memberNamesAt(
+          root,
+          files,
+          'import type { Options } from "dep";\ndeclare const value: Options;',
+        ),
+      );
+
+      expect(first).toEqual(["tenant", "retries", "timeout"]);
+      expect(second).toEqual(first);
+    });
+  });
+
   describe("a call to an overloaded function", () => {
     const formatter = {
       "/formatter.ts": [

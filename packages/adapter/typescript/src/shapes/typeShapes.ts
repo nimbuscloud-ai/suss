@@ -468,7 +468,15 @@ function objectToShape(type: Type, ctx: ConvertContext): TypeShape {
 interface NamedProperty {
   sym: TsSymbol;
   name: string;
-  declared: { file: string; start: number } | null;
+  declared: DeclaredAt | null;
+}
+
+/** Where a declaration is, spelled the same in every checkout of the project. */
+interface DeclaredAt {
+  /** The default library's or a dependency's, as opposed to the project's own. */
+  library: boolean;
+  file: string;
+  start: number;
 }
 
 /**
@@ -488,13 +496,11 @@ function inStableOrder(symbols: TsSymbol[], reader: Node): NamedProperty[] {
 }
 
 /** The earliest, since merged declarations come in the order files were read. */
-function earliestDeclaration(
-  sym: TsSymbol,
-): { file: string; start: number } | null {
-  let earliest: { file: string; start: number } | null = null;
+function earliestDeclaration(sym: TsSymbol): DeclaredAt | null {
+  let earliest: DeclaredAt | null = null;
   for (const declaration of sym.getDeclarations()) {
     const at = {
-      file: declaration.getSourceFile().getFilePath(),
+      ...declaringFilePlace(declaration.getSourceFile()),
       start: declaration.getStart(),
     };
     if (earliest === null || compareAt(at, earliest) < 0) {
@@ -504,11 +510,38 @@ function earliestDeclaration(
   return earliest;
 }
 
-function compareAt(
-  a: { file: string; start: number },
-  b: { file: string; start: number },
-): number {
-  return compareText(a.file, b.file) || a.start - b.start;
+const NODE_MODULES = "/node_modules/";
+
+/**
+ * A file's place in the order, which has to be the same wherever the
+ * checkout and suss's own install are: a `Window` the project augments
+ * gets the same member order in a copy under the temp folder. A library
+ * file is spelled from inside its package, or by its name when it is in
+ * no package. The project's files all share the checkout's folder, so
+ * their full paths sort the same way in every copy.
+ */
+function declaringFilePlace(file: SourceFile): Omit<DeclaredAt, "start"> {
+  const full = file.getFilePath();
+  if (!isOutsideProject(file)) {
+    return { library: false, file: full };
+  }
+  const installed = full.lastIndexOf(NODE_MODULES);
+  return {
+    library: true,
+    file:
+      installed === -1
+        ? full.slice(full.lastIndexOf("/") + 1)
+        : full.slice(installed + NODE_MODULES.length),
+  };
+}
+
+/** The project's declarations come first, since in a library type it augments those are what a reader looks for. */
+function compareAt(a: DeclaredAt, b: DeclaredAt): number {
+  return (
+    Number(a.library) - Number(b.library) ||
+    compareText(a.file, b.file) ||
+    a.start - b.start
+  );
 }
 
 function compareDeclared(a: NamedProperty, b: NamedProperty): number {
