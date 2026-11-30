@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "read": [
+    { "kind": "extract", "language": "python", "packs": ["fastapi"] },
+    { "kind": "contract", "from": "openapi", "file": "openapi.json" }
+  ]
+}

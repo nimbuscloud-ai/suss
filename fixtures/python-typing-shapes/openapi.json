@@ -1,0 +1,46 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Parcels", "version": "1.0.0" },
+  "paths": {
+    "/parcels": { "get": { "operationId": "read_parcel", "responses": { "200": { "description": "A parcel", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ParcelRead" } } } } } } },
+    "/lost-parcels": { "get": { "operationId": "read_lost_parcel", "responses": { "200": { "description": "A parcel the document says can be lost", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LostParcelRead" } } } } } } },
+    "/stages": { "get": { "operationId": "read_stage", "responses": { "200": { "description": "A stage", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StageRead" } } } } } } },
+    "/kinds": { "get": { "operationId": "read_kind", "responses": { "200": { "description": "A kind", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/KindRead" } } } } } } },
+    "/priorities": { "get": { "operationId": "read_priority", "responses": { "200": { "description": "A priority", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PriorityRead" } } } } } } },
+    "/speeds": { "get": { "operationId": "read_speed", "responses": { "200": { "description": "A speed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SpeedRead" } } } } } } },
+    "/deliveries": { "get": { "operationId": "read_delivery", "responses": { "200": { "description": "A delivery", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeliveryRead" } } } } } } },
+    "/access": { "get": { "operationId": "read_access", "responses": { "200": { "description": "Access flags", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccessRead" } } } } } } },
+    "/shades": { "get": { "operationId": "read_shade", "responses": { "200": { "description": "A shade", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShadeRead" } } } } } } },
+    "/literal-statuses": { "get": { "operationId": "read_literal_status", "responses": { "200": { "description": "A status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LiteralStatusRead" } } } } } } },
+    "/sent-parcels": { "get": { "operationId": "read_sent_parcel", "responses": { "200": { "description": "A sent parcel", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SentParcelRead" } } } } } } },
+    "/maybe-statuses": { "get": { "operationId": "read_maybe_status", "responses": { "200": { "description": "A status or none", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MaybeStatusRead" } } } } } } },
+    "/summaries": { "get": { "operationId": "read_summary", "responses": { "200": { "description": "A summary", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ParcelSummary" } } } } } } },
+    "/notes": { "get": { "operationId": "read_note", "responses": { "200": { "description": "A note", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ParcelNote" } } } } } } },
+    "/pairs": { "get": { "operationId": "read_pair", "responses": { "200": { "description": "A pair", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PairRead" } } } } } } },
+    "/owners": { "get": { "operationId": "read_owner", "responses": { "200": { "description": "An owner", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OwnerRead" } } } } } } },
+    "/tags": { "get": { "operationId": "read_tags", "responses": { "200": { "description": "Tags", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TagsRead" } } } } } } }
+  },
+  "components": {
+    "schemas": {
+      "ParcelStatus": { "type": "string", "enum": ["waiting", "sent"] },
+      "LostParcelStatus": { "type": "string", "enum": ["waiting", "lost"] },
+      "ParcelRead": { "type": "object", "required": ["id", "status"], "properties": { "id": { "type": "integer" }, "status": { "$ref": "#/components/schemas/ParcelStatus" } } },
+      "LostParcelRead": { "type": "object", "required": ["id", "status"], "properties": { "id": { "type": "integer" }, "status": { "$ref": "#/components/schemas/LostParcelStatus" } } },
+      "StageRead": { "type": "object", "required": ["stage"], "properties": { "stage": { "type": "string", "enum": ["packed", "shipped"] } } },
+      "KindRead": { "type": "object", "required": ["kind"], "properties": { "kind": { "type": "string", "enum": ["box", "letter"] } } },
+      "PriorityRead": { "type": "object", "required": ["priority"], "properties": { "priority": { "type": "integer", "enum": [1, 2] } } },
+      "SpeedRead": { "type": "object", "required": ["speed"], "properties": { "speed": { "type": "string", "enum": ["fast", "slow"] } } },
+      "DeliveryRead": { "type": "object", "required": ["delivery"], "properties": { "delivery": { "type": "string" } } },
+      "AccessRead": { "type": "object", "required": ["access"], "properties": { "access": { "type": "integer" } } },
+      "ShadeRead": { "type": "object", "required": ["shade"], "properties": { "shade": { "type": "string", "enum": ["light"] } } },
+      "LiteralStatusRead": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["waiting", "sent"] } } },
+      "SentParcelRead": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["sent"] } } },
+      "MaybeStatusRead": { "type": "object", "required": ["status"], "properties": { "status": { "anyOf": [{ "type": "string", "enum": ["waiting", "sent"] }, { "type": "null" }] } } },
+      "ParcelSummary": { "type": "object", "required": ["id"], "properties": { "id": { "type": "integer" } } },
+      "ParcelNote": { "type": "object", "required": ["id", "note"], "properties": { "id": { "type": "integer" }, "note": { "type": "string" } } },
+      "PairRead": { "type": "object", "required": ["pair"], "properties": { "pair": { "type": "array", "items": { "type": "integer" } } } },
+      "OwnerRead": { "type": "object", "required": ["owner"], "properties": { "owner": { "type": "integer" } } },
+      "TagsRead": { "type": "object", "required": ["tags"], "properties": { "tags": { "anyOf": [{ "type": "array", "items": { "type": "string" } }, { "type": "null" }] } } }
+    }
+  }
+}

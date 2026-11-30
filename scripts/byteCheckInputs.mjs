@@ -582,6 +582,11 @@ export const FIXTURE_INPUTS = [
       ...packs("fastapi"),
     ]),
   ),
+  fixture("python-typing-shapes", [
+    ...lang("python"),
+    ...dir("fixtures/python-typing-shapes"),
+    ...packs("fastapi"),
+  ]),
   fixture("python-webapp", [
     ...lang("python"),
     ...dir("fixtures/python-webapp"),
