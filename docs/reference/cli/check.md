@@ -244,7 +244,7 @@ The base is the commit `git merge-base origin/main HEAD` gives, so commits that 
 
 `--dir` can point at the project or at a folder of summaries. When it points at a project, suss reads that project at both revisions and finds the base in the git repository the project is in, wherever you run the command from. A project outside any git repository is refused. When `--dir` points at a folder of summaries, those are the working tree's side and the base comes from the repository you run the command in, and a folder from a different repository is refused. Without `--dir`, the working tree is read the way a bare `check` reads it.
 
-The changed files are what `git diff --name-only` lists against the base, plus untracked files, so an edit you have not committed counts. A new finding is reported when any of these is true:
+The changed files are what `git diff --name-only` lists against the base, plus untracked files, so an edit you have not committed counts. Of those, a file counts only when a read covers it: a source file in an extract's language under the folder the extract reads, or the file or folder a contract reads. A new or deleted source file counts the same as an edited one. A summaries file you wrote with `-o`, a README, `suss.json` and the pack config files do not count. Neither does a file a contract reader opens from the one it was given, such as a nested stack's template, though a new finding there is still reported when its unit or its boundary changed. A new finding is reported when any of these is true:
 
 - a summary on either side is in a changed file,
 - a summary on either side is a unit that was added, removed or behaves differently, which catches a route that changed because a helper in another file did,

@@ -8,7 +8,8 @@
  * The folder is read with the working tree's reads, `suss.json` and pack
  * config files, so both sides use the same packs and options. The changed
  * files are what git lists against the base, uncommitted and untracked
- * files included, since an agent asks before it commits.
+ * files included, since an agent asks before it commits. Of those, only
+ * the files some read covers count.
  */
 
 import { execFileSync } from "node:child_process";
@@ -19,6 +20,7 @@ import path from "node:path";
 
 import { isInlineConfig, packSpecFrom, splitSpec } from "./extract.js";
 import { acquireFolderLock, releaseFolderLock } from "./folderLock.js";
+import { languageOfFile } from "./language.js";
 import { PROJECT_FILE } from "./projectFile.js";
 import { commandFor, declaredReads, readProjectInto } from "./projectRead.js";
 import { isSameOrUnder } from "./projectSource.js";
@@ -75,7 +77,9 @@ export async function readBase(root: string, ref: string): Promise<BaseRead> {
     ...revision,
     summaryDir,
     changedFiles: changedFiles(project, revision.commit).filter(
-      (file) => !configs.has(file),
+      (file) =>
+        !configs.has(file) &&
+        reads.reads.some((entry) => readCovers(project, entry, file)),
     ),
   };
 }
@@ -103,6 +107,23 @@ function packConfigPaths(project: string, entry: ExtractEntry): string[] {
       ? []
       : [path.relative(project, path.resolve(project, configPath))];
   });
+}
+
+/**
+ * Whether an edit to `file`, relative to the project, can change what
+ * the read writes: a source file in an extract's language under the
+ * folder it reads, or the file or folder a contract reads. A source file
+ * that is new or deleted counts the same as an edited one.
+ */
+function readCovers(project: string, entry: ReadEntry, file: string): boolean {
+  const changed = path.resolve(project, file);
+  if (entry.kind === "contract") {
+    return isSameOrUnder(changed, path.resolve(project, entry.file));
+  }
+  return (
+    languageOfFile(file) === entry.language &&
+    isSameOrUnder(changed, path.resolve(project, entry.dir ?? "."))
+  );
 }
 
 async function baseFolder(

@@ -618,6 +618,39 @@ describe("check --base", () => {
     expect(JSON.parse(run.stdout).changedBoundaries).toEqual([]);
   });
 
+  it("counts a new TypeScript source file as changed, and a summaries file or a note as not", async () => {
+    commit("base");
+    writeFiles(project, {
+      "summaries/typescript.json": "[]\n",
+      "notes.md": "Refunds come next.\n",
+      "src/orders/refunds.ts": "export const REFUNDS_OPEN = true;\n",
+    });
+
+    const { report } = await againstBase();
+
+    expect(report.changedFiles).toEqual(["src/orders/refunds.ts"]);
+  });
+
+  it("counts a new Ruby source file as changed, and a summaries file as not", async () => {
+    const app = path.join(work, "refunds-app");
+    writeFiles(app, {
+      ...RAILS_APP,
+      ...initFilesFor("rails", { root: "app" }),
+    });
+    committedApp(app);
+    writeFiles(app, {
+      "summaries/ruby.json": "[]\n",
+      "app/services/refund_ledger.rb":
+        "class RefundLedger\n  def total\n    0\n  end\nend\n",
+    });
+
+    const run = await quietly(["check", "--base", "HEAD", "--json"], app);
+
+    expect(JSON.parse(run.stdout).changedFiles).toEqual([
+      "app/services/refund_ledger.rb",
+    ]);
+  });
+
   it("reads the project --dir names, at the base its own repository gives", async () => {
     commit("base");
     edit(ADD_409);
@@ -686,7 +719,7 @@ describe("check --base", () => {
       JSON.parse(whole.stdout).findings.map((f: { kind: string }) => f.kind),
     ).toContain("boundaryFieldUnknown");
     const report = JSON.parse(run.stdout);
-    expect(report.changedFiles).toEqual(["stacks/api.yaml", "template.yaml"]);
+    expect(report.changedFiles).toEqual(["template.yaml"]);
     expect(report.findings).toEqual([]);
     expect(report.resolved).toEqual([]);
     expect(report.addedElsewhere).toEqual([]);
