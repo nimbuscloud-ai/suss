@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a new capability or an improvement. To ask suss to read a library, use the Ideas discussions instead.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do, and what gets in your way today. Start with the use case, and the solution comes next.
+    validations:
+      required: true
+  - type: textarea
+    id: direction
+    attributes:
+      label: Proposed direction
+      description: A sketch of how you would like it to work, such as a CLI command, an API or the summary output. A rough sketch is fine.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches you thought about, and why they do not fit.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: Which packages it would touch, and whether it only adds something or changes what suss does now.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Related issues, prior art in other tools, or links to a discussion.
