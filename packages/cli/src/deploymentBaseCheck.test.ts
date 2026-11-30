@@ -7,8 +7,8 @@
  * the deployment gives `ROOT`. Nothing in the run says, so a check does
  * not report the call as one to a route its service lacks. Python
  * writes the same route with a base too, and also lists it as a route
- * whose path did not read, so its check reports nothing either. Rails
- * drops the route, and its check still reports the call.
+ * whose path did not read, so its check reports nothing either. Express
+ * and Rails list a mount, route or scope whose path did not read that way.
  */
 
 import fs from "node:fs";
@@ -56,6 +56,43 @@ describe("a route below a base the deployment sets", () => {
     ).toEqual([]);
   }, 120_000);
 
+  it.each([
+    [
+      "a default the deployment may replace",
+      "default",
+      'process.env.ORDERS_BASE ?? "/api/orders"',
+    ],
+    ["a setting with no type", "untyped", "settings.ordersBase"],
+  ])(
+    "gives no missing route for a TypeScript call to a router mounted under %s",
+    async (_label, slug, prefix) => {
+      const app = copyOf("missing-route-express", `express-mount-${slug}`);
+      edit(
+        path.join(app, "src", "server.ts"),
+        'app.use("/api/orders", ordersRouter);',
+        [
+          "declare const settings: any;",
+          `app.use(${prefix}, ordersRouter);`,
+        ].join("\n"),
+      );
+      fs.writeFileSync(
+        path.join(app, "src", "status.ts"),
+        [
+          "export async function loadShopTotals(id: string) {",
+          "  const res = await fetch(`/shop/orders/${id}/totals`);",
+          "  return res.ok;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      expect(
+        await missingRoutes(app, [{ argv: typescript("express", "fetch") }]),
+      ).toEqual([]);
+    },
+    120_000,
+  );
+
   it("gives no missing route for a Python call to it under the base", async () => {
     const app = copyOf("missing-route-fastapi", "fastapi");
     fs.appendFileSync(
@@ -92,20 +129,29 @@ describe("a route below a base the deployment sets", () => {
     ).toEqual([]);
   }, 120_000);
 
-  // The Rails route table drops a route whose path does not read and
-  // leaves no gap, so nothing says the call may reach it.
-  it.fails(
-    "gives no missing route for a Ruby route a Worker calls under the base",
-    async () => {
-      const app = copyOf("missing-route-rails", "rails");
+  it.each([
+    [
+      "a route",
+      "route",
+      ['  get "#{ENV.fetch("ROOT")}/health", to: "orders#health"'],
+    ],
+    [
+      "a scope",
+      "scope",
+      [
+        '  scope ENV.fetch("ROOT") do',
+        '    get "/health", to: "orders#health"',
+        "  end",
+      ],
+    ],
+  ])(
+    "gives no missing route for %s a Worker calls under the base in Ruby",
+    async (_label, slug, declared) => {
+      const app = copyOf("missing-route-rails", `rails-${slug}`);
       edit(
         path.join(app, "config", "routes.rb"),
         '  mount Sidekiq::Web => "/jobs"',
-        [
-          '  mount Sidekiq::Web => "/jobs"',
-          "",
-          '  get "#{ENV.fetch("ROOT")}/health", to: "orders#health"',
-        ].join("\n"),
+        ['  mount Sidekiq::Web => "/jobs"', "", ...declared].join("\n"),
       );
       edit(
         path.join(app, "app", "controllers", "orders_controller.rb"),
