@@ -223,6 +223,46 @@ describe("findings one cause explains", () => {
     expectOneBodyGroupAndTheConflictAlone(result);
   });
 
+  it("prints a body three Express handlers send against the document as one group, and a 409 on its own", async () => {
+    const root = project("suss-cause-ts-body-", {
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          strict: true,
+        },
+        include: ["src"],
+      }),
+      "openapi.yaml": PARCEL_SPEC,
+      "src/server.ts": [
+        'import express from "express";',
+        "const app = express();",
+        'app.get("/parcels/:id", (req, res) => {',
+        "  res.json({ id: 1, courier: null, label: null });",
+        "});",
+        'app.get("/depots/:id/parcel", (req, res) => {',
+        "  if (Number(req.params.id) < 0) {",
+        '    res.status(409).json({ error: "conflict" });',
+        "    return;",
+        "  }",
+        "  res.json({ id: 2, courier: null, label: null });",
+        "});",
+        'app.get("/couriers/:id/parcel", (req, res) => {',
+        "  res.json({ id: 3, courier: null, label: null });",
+        "});",
+        "",
+      ].join("\n"),
+    });
+
+    const result = await checked(root, [
+      ["extract", "-p", path.join(root, "tsconfig.json"), "-f", "express"],
+      ["contract", "--from", "openapi", "@/openapi.yaml"],
+    ]);
+
+    expectOneBodyGroupAndTheConflictAlone(result);
+  });
+
   it("keeps an enum compared with a value suss could not evaluate an error, marked low", async () => {
     const root = project("suss-cause-rb-enum-", {
       "Gemfile.lock":
