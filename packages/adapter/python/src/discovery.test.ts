@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
-import { assembleSummary } from "@suss/extractor";
+import { assembleSummary, assessConfidence } from "@suss/extractor";
 
 import { fastapiTestRoutes } from "./__fixtures__/fastapiPattern.js";
 import { flaskRestxTestRoutes } from "./__fixtures__/flaskRestxPattern.js";
@@ -1353,6 +1353,26 @@ describe("discoverUnits: a raise the pack says the library responds with", () =>
       ["404", ["comparison"]],
       ["200", ["!comparison"]],
     ]);
+  });
+
+  it("does not count the library's validation as a condition suss could not read", async () => {
+    const validating: PythonPack = {
+      ...fastapiWithRaises,
+      discovery: [
+        {
+          ...fastapiWithRaises.discovery[0],
+          validationFailureStatus: 422,
+        } as PythonPack["discovery"][number],
+      ],
+    };
+    const units = await unitsOf(routeRaising(['return {"id": item_id}']), [
+      validating,
+    ]);
+    const show = units.find((u) => u.identity.name === "show");
+    expect(show === undefined ? null : assessConfidence(show)).toEqual({
+      source: "inferred_static",
+      level: "high",
+    });
   });
 
   it("keeps a single raise when the rest of the body runs off the end", async () => {

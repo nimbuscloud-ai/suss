@@ -1505,6 +1505,7 @@ function validationFailureBranches(
           structured: null,
           polarity: "positive",
           source: "earlyThrow",
+          testedByFramework: true,
         },
       ],
       terminal: {
