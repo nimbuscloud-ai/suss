@@ -1,0 +1,499 @@
+/**
+ * Turns a copy's summaries into rows. Every column comes from a field of
+ * the summary format, or from a reader the suss packages export for that
+ * field, so one column means the same thing in every language. The
+ * README says what each column means and where it comes from.
+ *
+ * The mismatch client is a second copy of the client that reads a field
+ * the server never sends. Its summaries are left out of every row except
+ * the findings, which say which copy of the client they came from.
+ */
+
+import {
+  boundaryInputReads,
+  readHttpMetadata,
+  readRequestSpellingMetadata,
+  refEndsInMember,
+  statusMembersOf,
+  summaryRef,
+} from "@suss/behavioral-ir";
+import { summaryWithDefinitionsInlined } from "@suss/checker";
+import { normalizePath } from "@suss/ir-core";
+
+import { sortedSet } from "./rows.js";
+
+import type {
+  BehavioralSummary,
+  BoundaryBinding,
+  Effect,
+  Finding,
+  FindingSide,
+  Predicate,
+  StatusMembers,
+  Transition,
+  TypeShape,
+  ValueRef,
+} from "@suss/behavioral-ir";
+import type {
+  AskRow,
+  ClientRow,
+  ConformanceRow,
+  EnvRow,
+  FindingRow,
+  RouteRow,
+  Status,
+  StoreRow,
+} from "./rows.js";
+import type { AskJson } from "./suss.js";
+
+/** Whether a summary is in the mismatch client, by the file it came from. */
+export function inMismatchClient(file: string): boolean {
+  return file.split("/").some((segment) => /mismatch/i.test(segment));
+}
+
+interface RestRoute {
+  method: string;
+  path: string;
+  /** What the copy calls each path parameter, which differs from one copy to the next. */
+  parameters: ReadonlySet<string>;
+}
+
+const PATH_PARAMETER = /\{([^}?+*]+)[?+*]?\}/g;
+
+function restRouteOf(
+  binding: BoundaryBinding | null | undefined,
+): RestRoute | null {
+  if (binding?.semantics.name !== "rest") {
+    return null;
+  }
+
+  const { method, path } = binding.semantics;
+  if (
+    method === undefined ||
+    method === null ||
+    path === undefined ||
+    path === null
+  ) {
+    return null;
+  }
+
+  const normalized = normalizePath(path);
+  return {
+    method,
+    path: normalized.replace(PATH_PARAMETER, "{}"),
+    parameters: new Set(
+      [...normalized.matchAll(PATH_PARAMETER)].map((match) => match[1] ?? ""),
+    ),
+  };
+}
+
+/** `create_order`, `CreateOrder` and `OrdersClient#create_order` are all `createOrder`. */
+export function unitName(name: string): string {
+  const bare = name.split(/[#.:]/).at(-1) ?? name;
+  const camel = bare.replace(/_+([a-zA-Z0-9])/g, (_, next: string) =>
+    next.toUpperCase(),
+  );
+  return camel.charAt(0).toLowerCase() + camel.slice(1);
+}
+
+function topLevelFields(shape: TypeShape | null | undefined): string[] | null {
+  if (shape?.type !== "record") {
+    return null;
+  }
+
+  return Object.keys(shape.properties);
+}
+
+function statusOf(transition: Transition): Status | null {
+  if (transition.output.type !== "response") {
+    return null;
+  }
+
+  const code = transition.output.statusCode;
+  if (code?.type === "literal" && typeof code.value === "number") {
+    return code.value;
+  }
+
+  return "unread";
+}
+
+function isOptional(shape: TypeShape): boolean {
+  return (
+    shape.type === "union" &&
+    shape.variants.some((variant) => variant.type === "undefined")
+  );
+}
+
+/**
+ * The fields the declared type of the body parameter requires. The pack
+ * says which parameter the body arrives in. FastAPI types it with the
+ * model it checks the body against, and Express and Rails hand the
+ * handler a request with no declared body, so their list is empty.
+ */
+function bodyRequired(summary: BehavioralSummary): string[] {
+  const body = readRequestSpellingMetadata(summary)?.body;
+  const [first, ...rest] = body?.path ?? [];
+  if (first === undefined) {
+    return [];
+  }
+
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  const input = spelledOut.inputs.find(
+    (one) =>
+      one.type === "parameter" && (one.role === first || one.name === first),
+  );
+  const shape = shapeAt(input?.type === "parameter" ? input.shape : null, rest);
+  if (shape?.type !== "record") {
+    return [];
+  }
+
+  return Object.entries(shape.properties)
+    .filter(([, field]) => !isOptional(field))
+    .map(([name]) => name);
+}
+
+function shapeAt(
+  shape: TypeShape | null | undefined,
+  path: readonly string[],
+): TypeShape | null {
+  const [first, ...rest] = path;
+  if (first === undefined || shape === null || shape === undefined) {
+    return shape ?? null;
+  }
+
+  return shape.type === "record"
+    ? shapeAt(shape.properties[first], rest)
+    : null;
+}
+
+/**
+ * The fields read off each part of the request. A read of a path
+ * parameter is left out, because each copy calls its parameter by its
+ * own name and the path already says where the parameter is.
+ */
+function requestRead(
+  summary: BehavioralSummary,
+  route: RestRoute,
+): Record<string, string[]> {
+  const binding = summary.identity.boundaryBinding;
+  const reads =
+    binding === null || binding === undefined
+      ? null
+      : boundaryInputReads(summary, binding);
+  const byPart: Record<string, string[]> = {};
+  for (const [part, field] of reads?.read === true ? reads.reads.paths : []) {
+    if (
+      part === undefined ||
+      field === undefined ||
+      route.parameters.has(field)
+    ) {
+      continue;
+    }
+
+    byPart[part] = sortedSet([...(byPart[part] ?? []), field]);
+  }
+  return byPart;
+}
+
+function routeRow(summary: BehavioralSummary, route: RestRoute): RouteRow {
+  const responds: Record<string, string[]> = {};
+  const statuses: Status[] = [];
+  for (const transition of summary.transitions) {
+    const status = statusOf(transition);
+    if (status === null) {
+      continue;
+    }
+
+    statuses.push(status);
+    const fields =
+      transition.output.type === "response"
+        ? topLevelFields(transition.output.body)
+        : null;
+    if (fields !== null) {
+      responds[String(status)] = sortedSet([
+        ...(responds[String(status)] ?? []),
+        ...fields,
+      ]);
+    }
+  }
+
+  return {
+    kind: "route",
+    method: route.method,
+    path: route.path,
+    statuses: sortedSet(statuses),
+    bodyRequired: sortedSet(bodyRequired(summary)),
+    requestRead: requestRead(summary, route),
+    responds,
+  };
+}
+
+/** The statuses a condition compares the response's status with. */
+function statusesTested(
+  predicate: Predicate,
+  members: StatusMembers,
+): number[] {
+  if (predicate.type === "negation") {
+    return statusesTested(predicate.operand, members);
+  }
+
+  if (predicate.type === "compound") {
+    return predicate.operands.flatMap((one) => statusesTested(one, members));
+  }
+
+  if (
+    predicate.type !== "comparison" ||
+    (predicate.op !== "eq" && predicate.op !== "neq")
+  ) {
+    return [];
+  }
+
+  const sides: Array<[ValueRef, ValueRef]> = [
+    [predicate.left, predicate.right],
+    [predicate.right, predicate.left],
+  ];
+  return sides.flatMap(([ref, other]) =>
+    other.type === "literal" &&
+    typeof other.value === "number" &&
+    refEndsInMember(ref, members)
+      ? [other.value]
+      : [],
+  );
+}
+
+/** The fields a client reads off the response body, past the accessor its library hands the body through. */
+function bodyFieldsRead(
+  summary: BehavioralSummary,
+  transition: Transition,
+): string[] {
+  const read = transition.expectedInput;
+  if (read?.type !== "record") {
+    return [];
+  }
+
+  const accessors = statusMembersOf(readHttpMetadata(summary) ?? {}).body;
+  return [...accessors].flatMap(
+    (accessor) => topLevelFields(read.properties[accessor]) ?? [],
+  );
+}
+
+function clientRow(summary: BehavioralSummary, route: RestRoute): ClientRow {
+  const members = statusMembersOf(readHttpMetadata(summary) ?? {});
+  const branch = summary.bindingFrom?.when ?? [];
+  return {
+    kind: "client",
+    unit: unitName(summary.identity.name),
+    method: route.method,
+    path: route.path,
+    handles: sortedSet(
+      summary.transitions.flatMap((transition) =>
+        transition.conditions.flatMap((one) => statusesTested(one, members)),
+      ),
+    ),
+    reads: sortedSet(
+      summary.transitions.flatMap((transition) =>
+        bodyFieldsRead(summary, transition),
+      ),
+    ),
+    when: branch.length > 0 ? "branch" : "always",
+  };
+}
+
+function effectsOf(summary: BehavioralSummary): Effect[] {
+  return summary.transitions.flatMap((transition) => transition.effects);
+}
+
+function storeRows(summary: BehavioralSummary): StoreRow[] {
+  return effectsOf(summary).flatMap((effect): StoreRow[] => {
+    if (
+      effect.type !== "interaction" ||
+      effect.interaction.class !== "storage-access" ||
+      effect.binding.semantics.name !== "storage"
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        kind: "store",
+        system: effect.binding.semantics.storageSystem ?? "unread",
+        table: effect.binding.semantics.container ?? "unread",
+        access: effect.interaction.kind,
+        columns: sortedSet(effect.interaction.fields),
+      },
+    ];
+  });
+}
+
+function envRows(summary: BehavioralSummary): EnvRow[] {
+  return effectsOf(summary).flatMap((effect): EnvRow[] => {
+    if (
+      effect.type !== "interaction" ||
+      effect.interaction.class !== "config-read" ||
+      effect.interaction.name === null
+    ) {
+      return [];
+    }
+
+    const { name, defaulted } = effect.interaction;
+    const fallback = effect.interaction.default;
+    return [
+      {
+        kind: "env",
+        name,
+        read: defaulted ? "defaulted" : "required",
+        ...(fallback === undefined ? {} : { default: fallback }),
+      },
+    ];
+  });
+}
+
+/** One row per key, with the columns of rows that share a key put together. */
+function merged<T extends StoreRow | EnvRow>(
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+  merge: (a: T, b: T) => T,
+): T[] {
+  const byKey = new Map<string, T>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const earlier = byKey.get(key);
+    byKey.set(key, earlier === undefined ? row : merge(earlier, row));
+  }
+  return [...byKey.values()];
+}
+
+/** The route, client, store and environment rows of the copy, from every summary outside the mismatch client. */
+export function summaryRows(
+  summaries: readonly BehavioralSummary[],
+): ConformanceRow[] {
+  const own = summaries.filter(
+    (summary) => !inMismatchClient(summary.location.file),
+  );
+  const rows: ConformanceRow[] = [];
+  for (const summary of own) {
+    const route = restRouteOf(summary.identity.boundaryBinding);
+    if (route !== null && summary.kind === "handler") {
+      rows.push(routeRow(summary, route));
+    }
+
+    if (route !== null && summary.kind === "client") {
+      rows.push(clientRow(summary, route));
+    }
+  }
+
+  const stores = merged(
+    own.flatMap(storeRows),
+    (row) => `${row.system}:${row.table}:${row.access}`,
+    (a, b) => ({ ...a, columns: sortedSet([...a.columns, ...b.columns]) }),
+  );
+  const envs = merged(
+    own.flatMap(envRows),
+    (row) => row.name,
+    (a, b) => (a.read === "required" ? a : b),
+  );
+  return [...rows, ...stores, ...envs];
+}
+
+function boundaryLabel(binding: BoundaryBinding): string {
+  const route = restRouteOf(binding);
+  return route === null
+    ? JSON.stringify(binding.semantics)
+    : `${route.method} ${route.path}`;
+}
+
+interface SideTransition {
+  summary: BehavioralSummary;
+  transition: Transition;
+}
+
+/** A finding points at a summary by file and name, which two summaries of one function share, so the transition id picks between them. */
+function transitionAt(
+  side: FindingSide,
+  byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
+): SideTransition | null {
+  for (const summary of byRef.get(side.summary) ?? []) {
+    const transition = summary.transitions.find(
+      (one) => one.id === side.transitionId,
+    );
+    if (transition !== undefined) {
+      return { summary, transition };
+    }
+  }
+  return null;
+}
+
+/**
+ * The fields the consumer's branch reads that the provider's response
+ * leaves out. A finding's description mentions them in prose, and the
+ * finding has no field of its own, so the row works them out from the
+ * two transitions the finding points at.
+ */
+function fieldsMissing(
+  finding: Finding,
+  byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
+): string[] {
+  const sent = transitionAt(finding.provider, byRef);
+  const branch = transitionAt(finding.consumer, byRef);
+  if (sent === null || branch === null) {
+    return [];
+  }
+
+  const output = sent.transition.output;
+  const body = output.type === "response" ? topLevelFields(output.body) : null;
+  if (body === null) {
+    return [];
+  }
+
+  return bodyFieldsRead(branch.summary, branch.transition).filter(
+    (field) => !body.includes(field),
+  );
+}
+
+export function findingRows(
+  findings: readonly Finding[],
+  summaries: readonly BehavioralSummary[],
+): FindingRow[] {
+  const byRef = new Map<string, BehavioralSummary[]>();
+  for (const summary of summaries) {
+    const ref = summaryRef(summary);
+    byRef.set(ref, [...(byRef.get(ref) ?? []), summary]);
+  }
+  return findings.map((finding) => {
+    const missing = sortedSet(fieldsMissing(finding, byRef));
+    return {
+      kind: "finding",
+      from: inMismatchClient(finding.consumer.location.file)
+        ? "mismatch"
+        : "client",
+      finding: finding.kind,
+      boundary: boundaryLabel(finding.boundary),
+      severity: finding.severity,
+      ...(missing.length === 0 ? {} : { field: missing.join(", ") }),
+    };
+  });
+}
+
+/** How many units outside the mismatch client the answer lists, and what kind of summary each one is. */
+export function askRow(
+  answer: AskJson,
+  summaries: readonly BehavioralSummary[],
+): AskRow {
+  const kindOf = new Map(
+    summaries.map((summary) => [summary.identity.id, summary.kind] as const),
+  );
+  const units = sortedSet(
+    answer.items.flatMap((item) =>
+      item.unit === undefined ||
+      (item.file !== undefined && inMismatchClient(item.file))
+        ? []
+        : [item.unit],
+    ),
+  );
+  return {
+    kind: "ask",
+    question: answer.question,
+    units: units.length,
+    kinds: sortedSet(units.map((unit) => kindOf.get(unit) ?? "unknown")),
+  };
+}

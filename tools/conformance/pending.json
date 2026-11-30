@@ -1,0 +1,14 @@
+{
+  "pending": [
+    {
+      "app": "orders",
+      "language": "rust",
+      "reason": "suss has no Rust adapter yet. The Rust track adds the axum, reqwest and sqlx copy with its adapter."
+    },
+    {
+      "app": "orders",
+      "language": "go",
+      "reason": "suss has no Go adapter yet. The Go track adds the net/http, net/http client and database/sql copy with its adapter."
+    }
+  ]
+}

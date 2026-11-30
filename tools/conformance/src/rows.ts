@@ -1,0 +1,114 @@
+/**
+ * The rows a copy is compared by. Each row says one thing about the app
+ * in words that do not depend on the language: a route and what it
+ * returns, a client call and what it handles, a store access, an
+ * environment read, a finding `check` reports, or the answer to one
+ * `suss ask` question. Fact keys, file offsets and summary ids differ by
+ * language on purpose, so no row has one.
+ */
+
+export type Status = number | "unread";
+
+export interface RouteRow {
+  kind: "route";
+  method: string;
+  path: string;
+  statuses: Status[];
+  bodyRequired: string[];
+  /** The fields the handler reads off each part of the request, by the part's name in the summary. */
+  requestRead: Record<string, string[]>;
+  responds: Record<string, string[]>;
+}
+
+export interface ClientRow {
+  kind: "client";
+  unit: string;
+  method: string;
+  path: string;
+  handles: number[];
+  reads: string[];
+  when: "always" | "branch";
+}
+
+export interface StoreRow {
+  kind: "store";
+  system: string;
+  table: string;
+  access: string;
+  columns: string[];
+}
+
+export interface EnvRow {
+  kind: "env";
+  name: string;
+  read: "required" | "defaulted";
+  default?: string | number | boolean;
+}
+
+export interface FindingRow {
+  kind: "finding";
+  /** Which copy of the client the finding's consumer side is in. */
+  from: "client" | "mismatch";
+  finding: string;
+  boundary: string;
+  severity: string;
+  field?: string;
+}
+
+export interface AskRow {
+  kind: "ask";
+  question: string;
+  units: number;
+  kinds: string[];
+}
+
+export type ConformanceRow =
+  | RouteRow
+  | ClientRow
+  | StoreRow
+  | EnvRow
+  | FindingRow
+  | AskRow;
+
+type RowKind = ConformanceRow["kind"];
+
+type KeyOf = {
+  [K in RowKind]: (row: Extract<ConformanceRow, { kind: K }>) => string;
+};
+
+/** What tells two rows of one kind apart. Every other column is compared. */
+const KEY_OF: KeyOf = {
+  route: (row) => `route ${row.method} ${row.path}`,
+  client: (row) => `client ${row.unit} ${row.method} ${row.path}`,
+  store: (row) => `store ${row.system}:${row.table} ${row.access}`,
+  env: (row) => `env ${row.name}`,
+  finding: (row) =>
+    `finding ${row.finding} on ${row.boundary} from the ${row.from === "mismatch" ? "mismatch client" : "client"}${row.field === undefined ? "" : ` reading ${row.field}`}`,
+  ask: (row) => `ask "${row.question}"`,
+};
+
+export function rowKey(row: ConformanceRow): string {
+  return (KEY_OF[row.kind] as (row: ConformanceRow) => string)(row);
+}
+
+function inOrder<T extends string | number>(a: T, b: T): number {
+  if (typeof a !== typeof b) {
+    return typeof a === "number" ? -1 : 1;
+  }
+
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
+
+/** Sorted, deduplicated, numbers before words. */
+export function sortedSet<T extends string | number>(values: Iterable<T>): T[] {
+  return [...new Set(values)].sort(inOrder);
+}
+
+/** Rows in one order, so two lists compare and print the same way every run. */
+export function sortedRows(rows: readonly ConformanceRow[]): ConformanceRow[] {
+  return [...rows].sort((a, b) => inOrder(rowKey(a), rowKey(b)));
+}
