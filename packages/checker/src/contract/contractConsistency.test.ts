@@ -92,7 +92,8 @@ describe("checkContractConsistency", () => {
     expect(unhandled(returning({}))).toHaveLength(1);
   });
 
-  it("reports a declared status unhandled by a consumer suss could not read at its own severity, marked low", () => {    const p = withContract(
+  it("reports a declared status unhandled by a consumer suss could not read at its own severity, marked low", () => {
+    const p = withContract(
       provider("getUser", [
         transition("t-404", { output: response(404) }),
         transition("t-200", { output: response(200), isDefault: true }),
