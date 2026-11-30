@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bodyShapesMatch, type TypeShape } from "./index.js";
+import { bodyShapesMatch, compareBodyShapes, type TypeShape } from "./index.js";
 
 const rec = (props: Record<string, TypeShape>): TypeShape => ({
   type: "record",
@@ -179,10 +179,19 @@ describe("bodyShapesMatch — exhaustive branches", () => {
     );
   });
 
-  it("literals: nomatch when actual is not a literal", () => {
-    expect(bodyShapesMatch(text, { type: "literal", value: "x" })).toBe(
-      "nomatch",
-    );
+  it("literals: nomatch when actual is not a literal, marked as a value suss could not evaluate", () => {
+    const declared: TypeShape = { type: "literal", value: "x" };
+    expect(bodyShapesMatch(text, declared)).toBe("nomatch");
+    expect(compareBodyShapes(text, declared).differences).toEqual([
+      {
+        path: "",
+        actual: text,
+        declared,
+        declaredParent: null,
+        oneOf: false,
+        unevaluated: true,
+      },
+    ]);
   });
 
   it("each primitive rejects an incompatible actual", () => {

@@ -8,7 +8,9 @@
  * it.
  *
  * The comparison is asymmetric and has three results. `unknown` keeps a
- * shape that cannot be inspected from being reported as a match.
+ * shape that cannot be inspected from being reported as a match. The
+ * same walk also records each place the two shapes part, so a finding
+ * can say which field differs and how.
  */
 
 import type { TypeShape } from "./schemas.js";
@@ -22,6 +24,35 @@ import type { TypeShape } from "./schemas.js";
  */
 export type MatchResult = "match" | "nomatch" | "unknown";
 
+/** One place where an actual shape fails the declared one. */
+export interface ShapeDifference {
+  /**
+   * Where the shapes part, from the top of the body: `items[].project`.
+   * Empty when the bodies differ as a whole. `[]` steps into a list's
+   * items and `[*]` into a map's values.
+   */
+  path: string;
+  /** What the code gives there. A required key the code leaves out is `undefined`. */
+  actual: TypeShape;
+  declared: TypeShape;
+  /** The object the differing field is declared in, or null when the difference is not at a field. */
+  declaredParent: TypeShape | null;
+  /** The code may also give something else here, so this is one of its values. */
+  oneOf: boolean;
+  /**
+   * The code gives a value of the right type that suss could not
+   * evaluate, and the declared shape allows only some values of it, as
+   * an enum does. The value may be one of those.
+   */
+  unevaluated: boolean;
+}
+
+export interface ShapeComparison {
+  verdict: MatchResult;
+  /** Every place the shapes part. Empty unless the verdict is "nomatch". */
+  differences: ShapeDifference[];
+}
+
 /**
  * Whether an actual body satisfies a declared body.
  *
@@ -33,6 +64,46 @@ export type MatchResult = "match" | "nomatch" | "unknown";
 export function bodyShapesMatch(
   actual: TypeShape,
   declared: TypeShape,
+): MatchResult {
+  return compareBodyShapes(actual, declared).verdict;
+}
+
+/** `bodyShapesMatch`, with every place the two shapes part. */
+export function compareBodyShapes(
+  actual: TypeShape,
+  declared: TypeShape,
+): ShapeComparison {
+  const differences: ShapeDifference[] = [];
+  const verdict = walk(actual, declared, ROOT, differences);
+  return { verdict, differences: verdict === "nomatch" ? differences : [] };
+}
+
+/** Where in the body a comparison is, and how it got there. */
+interface Place {
+  path: string;
+  parent: TypeShape | null;
+  oneOf: boolean;
+}
+
+const ROOT: Place = { path: "", parent: null, oneOf: false };
+
+function atField(place: Place, key: string, parent: TypeShape): Place {
+  return {
+    path: place.path === "" ? key : `${place.path}.${key}`,
+    parent,
+    oneOf: place.oneOf,
+  };
+}
+
+function inside(place: Place, step: "[]" | "[*]"): Place {
+  return { path: `${place.path}${step}`, parent: null, oneOf: place.oneOf };
+}
+
+function walk(
+  actual: TypeShape,
+  declared: TypeShape,
+  place: Place,
+  out: ShapeDifference[],
 ): MatchResult {
   if (actual.type === "unknown" || declared.type === "unknown") {
     return "unknown";
@@ -53,34 +124,37 @@ export function bodyShapesMatch(
   }
 
   if (actual.type === "union") {
-    return combine(actual.variants.map((v) => bodyShapesMatch(v, declared)));
+    const each = { ...place, oneOf: true };
+    return combine(actual.variants.map((v) => walk(v, declared, each, out)));
   }
   if (declared.type === "union") {
-    return matchAny(actual, declared.variants);
+    return matchAny(actual, declared, place, out);
   }
 
   if (declared.type === "dictionary") {
     if (actual.type === "dictionary") {
-      return bodyShapesMatch(actual.values, declared.values);
+      return walk(actual.values, declared.values, inside(place, "[*]"), out);
     }
     if (actual.type === "record") {
       if (actual.spreads && actual.spreads.length > 0) {
         return "unknown";
       }
-      const results = Object.values(actual.properties).map((v) =>
-        bodyShapesMatch(v, declared.values),
+      const results = Object.entries(actual.properties).map(([key, v]) =>
+        walk(v, declared.values, atField(place, key, declared), out),
       );
       return combine(results);
     }
-    return "nomatch";
+    return differs(actual, declared, place, out);
   }
   if (actual.type === "dictionary") {
-    return declared.type === "record" ? "unknown" : "nomatch";
+    return declared.type === "record"
+      ? "unknown"
+      : differs(actual, declared, place, out);
   }
 
   if (declared.type === "record") {
     if (actual.type !== "record") {
-      return "nomatch";
+      return differs(actual, declared, place, out);
     }
     if (
       (actual.spreads && actual.spreads.length > 0) ||
@@ -90,104 +164,155 @@ export function bodyShapesMatch(
     }
     const results: MatchResult[] = [];
     for (const [key, declaredValue] of Object.entries(declared.properties)) {
+      const field = atField(place, key, declared);
       const actualValue = actual.properties[key];
       if (actualValue === undefined) {
         if (allowsUndefined(declaredValue)) {
           continue;
         }
-        return "nomatch";
+        results.push(differs(LEFT_OUT, declaredValue, field, out));
+        continue;
       }
-      results.push(bodyShapesMatch(actualValue, declaredValue));
+      results.push(walk(actualValue, declaredValue, field, out));
     }
     return combine(results);
   }
 
   if (declared.type === "array") {
     if (actual.type !== "array") {
-      return "nomatch";
+      return differs(actual, declared, place, out);
     }
-    return bodyShapesMatch(actual.items, declared.items);
+    return walk(actual.items, declared.items, inside(place, "[]"), out);
   }
 
-  if (declared.type === "literal") {
-    if (actual.type !== "literal") {
-      return "nomatch";
-    }
-    return actual.value === declared.value ? "match" : "nomatch";
-  }
-
-  if (declared.type === "text") {
-    if (actual.type === "text") {
-      return "match";
-    }
-    if (actual.type === "literal" && typeof actual.value === "string") {
-      return "match";
-    }
-    return "nomatch";
-  }
-
-  if (declared.type === "integer") {
-    if (actual.type === "integer") {
-      return "match";
-    }
-    if (
-      actual.type === "literal" &&
-      typeof actual.value === "number" &&
-      Number.isInteger(actual.value)
-    ) {
-      return "match";
-    }
-    return "nomatch";
-  }
-
-  if (declared.type === "number") {
-    if (actual.type === "number" || actual.type === "integer") {
-      return "match";
-    }
-    if (actual.type === "literal" && typeof actual.value === "number") {
-      return "match";
-    }
-    return "nomatch";
-  }
-
-  if (declared.type === "boolean") {
-    if (actual.type === "boolean") {
-      return "match";
-    }
-    if (actual.type === "literal" && typeof actual.value === "boolean") {
-      return "match";
-    }
-    return "nomatch";
-  }
-
-  if (declared.type === "null") {
-    return actual.type === "null" ? "match" : "nomatch";
-  }
-
-  if (declared.type === "undefined") {
-    return actual.type === "undefined" ? "match" : "nomatch";
-  }
-
-  // Every TypeShape variant is handled above, so `declared` is `never`
-  // here. This only guards a variant added later with no branch of its
-  // own, so it is excluded from coverage instead of tested.
-  /* v8 ignore next */
-  return "nomatch";
+  return scalarsMatch(actual, declared)
+    ? "match"
+    : differs(actual, declared, place, out);
 }
 
-function matchAny(actual: TypeShape, variants: TypeShape[]): MatchResult {
+/** A required key the code leaves out, as the difference records it. */
+const LEFT_OUT: TypeShape = { type: "undefined" };
+
+type Scalar = Exclude<
+  TypeShape,
+  { type: "record" | "dictionary" | "array" | "union" | "ref" | "unknown" }
+>;
+
+/** Whether an actual value satisfies a declared literal or primitive. */
+function scalarsMatch(actual: TypeShape, declared: Scalar): boolean {
+  return SCALAR_ACCEPTS[declared.type](actual, declared);
+}
+
+const SCALAR_ACCEPTS: {
+  [K in Scalar["type"]]: (actual: TypeShape, declared: Scalar) => boolean;
+} = {
+  literal: (actual, declared) =>
+    actual.type === "literal" &&
+    declared.type === "literal" &&
+    actual.value === declared.value,
+  text: (actual) =>
+    actual.type === "text" ||
+    (actual.type === "literal" && typeof actual.value === "string"),
+  integer: (actual) =>
+    actual.type === "integer" ||
+    (actual.type === "literal" &&
+      typeof actual.value === "number" &&
+      Number.isInteger(actual.value)),
+  number: (actual) =>
+    actual.type === "number" ||
+    actual.type === "integer" ||
+    (actual.type === "literal" && typeof actual.value === "number"),
+  boolean: (actual) =>
+    actual.type === "boolean" ||
+    (actual.type === "literal" && typeof actual.value === "boolean"),
+  null: (actual) => actual.type === "null",
+  undefined: (actual) => actual.type === "undefined",
+};
+
+/**
+ * A declared union needs one variant to match. When none does, the
+ * difference is reported against the variant of the same kind as the
+ * actual shape, so `X | null` against a different object names the
+ * field inside it, and otherwise against the union as a whole.
+ */
+function matchAny(
+  actual: TypeShape,
+  declared: Extract<TypeShape, { type: "union" }>,
+  place: Place,
+  out: ShapeDifference[],
+): MatchResult {
   let sawUnknown = false;
-  for (const v of variants) {
-    const r = bodyShapesMatch(actual, v);
+  const tried: Array<{ variant: TypeShape; differences: ShapeDifference[] }> =
+    [];
+  for (const variant of declared.variants) {
+    const differences: ShapeDifference[] = [];
+    const r = walk(actual, variant, place, differences);
     if (r === "match") {
       return "match";
     }
     if (r === "unknown") {
       sawUnknown = true;
     }
+    tried.push({ variant, differences });
   }
-  return sawUnknown ? "unknown" : "nomatch";
+  if (sawUnknown) {
+    return "unknown";
+  }
+  const sameKind = tried.filter(({ variant }) => variant.type === actual.type);
+  if (sameKind.length === 1) {
+    out.push(...(sameKind[0] as (typeof sameKind)[number]).differences);
+    return "nomatch";
+  }
+  return differs(actual, declared, place, out);
 }
+
+function differs(
+  actual: TypeShape,
+  declared: TypeShape,
+  place: Place,
+  out: ShapeDifference[],
+): "nomatch" {
+  out.push({
+    path: place.path,
+    actual,
+    declared,
+    declaredParent: place.parent,
+    oneOf: place.oneOf,
+    unevaluated: onlyItsValueUnread(actual, declared),
+  });
+  return "nomatch";
+}
+
+/**
+ * Whether the code gives a primitive whose value suss could not
+ * evaluate, where the declared shape allows only some values of that
+ * primitive: a declared literal, or a union of them such as an enum.
+ */
+function onlyItsValueUnread(actual: TypeShape, declared: TypeShape): boolean {
+  const literalsOf = (shape: TypeShape): TypeShape[] =>
+    shape.type === "union"
+      ? shape.variants.filter(
+          (v) => v.type !== "null" && v.type !== "undefined",
+        )
+      : [shape];
+  const allowed = literalsOf(declared);
+  const isValueOf = VALUE_OF_PRIMITIVE[actual.type];
+  return (
+    isValueOf !== undefined &&
+    allowed.length > 0 &&
+    allowed.every((v) => v.type === "literal" && isValueOf(v.value))
+  );
+}
+
+/** For each primitive, whether a literal's value is one of its values. */
+const VALUE_OF_PRIMITIVE: Partial<
+  Record<TypeShape["type"], (value: string | number | boolean) => boolean>
+> = {
+  text: (value) => typeof value === "string",
+  integer: (value) => typeof value === "number" && Number.isInteger(value),
+  number: (value) => typeof value === "number",
+  boolean: (value) => typeof value === "boolean",
+};
 
 function combine(results: MatchResult[]): MatchResult {
   if (results.some((r) => r === "nomatch")) {
