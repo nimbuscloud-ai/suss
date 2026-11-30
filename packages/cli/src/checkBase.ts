@@ -3,13 +3,12 @@
  * a check can report the findings the branch introduced.
  *
  * The base is the commit HEAD shares with the ref, the one `git diff
- * ref...HEAD` compares against, so commits that landed on the ref after
- * the branch left it are not counted as part of the branch. `git archive`
- * writes that commit into a temporary folder, which leaves the checkout,
- * its index and its worktree list alone. The folder is read with the
- * reads the working tree declares, so both sides use the same packs.
- * The changed files are what git lists against the base, uncommitted and
- * untracked files included, since an agent asks before it commits.
+ * ref...HEAD` compares against. `git archive` writes it into a temporary
+ * folder, which leaves the checkout, its index and its worktrees alone.
+ * The folder is read with the working tree's reads, `suss.json` and pack
+ * config files, so both sides use the same packs and options. The changed
+ * files are what git lists against the base, uncommitted and untracked
+ * files included, since an agent asks before it commits.
  */
 
 import { execFileSync } from "node:child_process";
@@ -18,15 +17,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { splitSpec } from "./extract.js";
+import { isInlineConfig, packSpecFrom, splitSpec } from "./extract.js";
 import { acquireFolderLock, releaseFolderLock } from "./folderLock.js";
 import { PROJECT_FILE } from "./projectFile.js";
-import {
-  commandFor,
-  declaredReads,
-  packSpecsOf,
-  readProjectInto,
-} from "./projectRead.js";
+import { commandFor, declaredReads, readProjectInto } from "./projectRead.js";
+import { isSameOrUnder } from "./projectSource.js";
 import { UsageError } from "./usageError.js";
 
 import type { ExtractEntry } from "./projectFile.js";
@@ -104,7 +99,7 @@ function configFilesOf(project: string, reads: DeclaredReads): Set<string> {
 function packConfigPaths(project: string, entry: ExtractEntry): string[] {
   return entry.packs.flatMap((spec) => {
     const { configPath } = splitSpec(spec);
-    return configPath === undefined
+    return configPath === undefined || isInlineConfig(configPath)
       ? []
       : [path.relative(project, path.resolve(project, configPath))];
   });
@@ -116,13 +111,13 @@ async function baseFolder(
   revision: BaseRevision,
   reads: DeclaredReads,
 ): Promise<string> {
-  // The base is read with the working tree's suss.json, and an edit to
-  // its hosts or modules changes what the reads write.
+  // The base is read with the working tree's suss.json and pack configs,
+  // and an edit to its hosts or to a pack's root changes what reads write.
   const key = JSON.stringify([
     revision.commit,
     project,
     reads.reads,
-    projectFileText(project),
+    configTextsOf(project, reads),
   ]);
   const running = readsInFlight.get(key);
   if (running !== undefined) {
@@ -231,7 +226,9 @@ async function readIntoTree(
     summaryDir,
     {
       ...reads,
-      reads: present.map((entry) => withPackConfigsFrom(project, entry)),
+      reads: present.map((entry) =>
+        withPackConfigsCopied(top, project, tree, entry),
+      ),
     },
     { quiet: true },
   ).finally(() => {
@@ -247,9 +244,14 @@ async function readIntoTree(
   return summaryDir;
 }
 
-function projectFileText(project: string): string | null {
-  const own = path.join(project, PROJECT_FILE);
-  return fs.existsSync(own) ? fs.readFileSync(own, "utf8") : null;
+function configTextsOf(
+  project: string,
+  reads: DeclaredReads,
+): Array<string | null> {
+  return [...configFilesOf(project, reads)].map((file) => {
+    const own = path.resolve(project, file);
+    return fs.existsSync(own) ? fs.readFileSync(own, "utf8") : null;
+  });
 }
 
 /**
@@ -273,14 +275,44 @@ function inputOf(entry: ReadEntry): string {
 
 /**
  * A pack's config file is part of how the project is read, so the base
- * is read with the working tree's copy. The base may not have it at all,
- * when it is new in the change or was never committed.
+ * is read with the working tree's copy, which may be new in the change or
+ * never committed. A pack reads its path options against the folder its
+ * config file is in, so the copy goes where the file is in the checkout,
+ * and a root of `app` points at the base's `app` folder. A config file
+ * outside the repository has no place in the copy and is read where it is.
  */
-function withPackConfigsFrom(project: string, entry: ReadEntry): ReadEntry {
+function withPackConfigsCopied(
+  top: string,
+  project: string,
+  tree: string,
+  entry: ReadEntry,
+): ReadEntry {
   if (entry.kind === "contract") {
     return entry;
   }
-  return { ...entry, packs: packSpecsOf(entry, project) };
+  return {
+    ...entry,
+    packs: entry.packs.map((spec) =>
+      packSpecCopied(top, tree, packSpecFrom(project, spec)),
+    ),
+  };
+}
+
+/** The spec pointing at the copy of its config file in the base tree, given a spec with an absolute path. */
+function packSpecCopied(top: string, tree: string, spec: string): string {
+  const { name, configPath } = splitSpec(spec);
+  if (
+    configPath === undefined ||
+    isInlineConfig(configPath) ||
+    !isSameOrUnder(configPath, top) ||
+    !fs.existsSync(configPath)
+  ) {
+    return spec;
+  }
+  const copy = path.join(tree, path.relative(top, configPath));
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  fs.copyFileSync(configPath, copy);
+  return `${name}=${copy}`;
 }
 
 /**

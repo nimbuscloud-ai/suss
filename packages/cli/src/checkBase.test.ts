@@ -9,10 +9,20 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { readSummaryFile } from "@suss/behavioral-ir/files";
+
 import { forgetBaseReads, readBase } from "./checkBase.js";
+import { readEntryIndex } from "./projectFile.js";
+import { declaredReads, readProjectInto } from "./projectRead.js";
 import { runCli } from "./run.js";
 
+import type { BehavioralSummary } from "@suss/behavioral-ir";
+
 const FIXTURE = path.resolve(__dirname, "../../../fixtures/supervisor-orders");
+const GRAPHQL_RUBY_FIXTURE = path.resolve(
+  __dirname,
+  "../../../fixtures/ruby-graphql",
+);
 
 // `test` depends on `build` in turbo.json, so dist/ is present here.
 const BIN = path.resolve(__dirname, "../dist/bin.js");
@@ -101,6 +111,53 @@ const PING_SERVICE: Record<string, string> = {
   "template.yaml": SAM_HEADER + PING_FUNCTION("./"),
 };
 
+const RAILS_APP: Record<string, string> = {
+  Gemfile: 'source "https://rubygems.org"\ngem "rails"\n',
+  "config/routes.rb": [
+    "Rails.application.routes.draw do",
+    '  post "/refunds", to: "refunds#create"',
+    "end",
+    "",
+  ].join("\n"),
+  "app/controllers/application_controller.rb": [
+    "class ApplicationController < ActionController::Base",
+    "  before_action :set_tenant",
+    "",
+    "  private",
+    "",
+    "  def set_tenant",
+    '    @tenant = request.headers["X-Tenant"]',
+    "  end",
+    "end",
+    "",
+  ].join("\n"),
+  "app/controllers/refunds_controller.rb": [
+    "class RefundsController < ApplicationController",
+    "  def create",
+    "    render json: { id: params[:id] }, status: :accepted",
+    "  end",
+    "end",
+    "",
+  ].join("\n"),
+};
+
+/** The files `suss init --write` leaves for a pack that reads a config file, uncommitted. */
+function initFilesFor(pack: string, options: object): Record<string, string> {
+  return {
+    "suss.json": JSON.stringify({
+      version: 1,
+      read: [
+        {
+          kind: "extract",
+          language: "ruby",
+          packs: [`${pack}=suss.${pack}.json`],
+        },
+      ],
+    }),
+    [`suss.${pack}.json`]: JSON.stringify(options),
+  };
+}
+
 const PING_IN_A_NESTED_STACK: Record<string, string> = {
   "template.yaml": `${SAM_HEADER}  ApiStack:\n    Type: AWS::Serverless::Application\n    Properties:\n      Location: stacks/api.yaml\n`,
   "stacks/api.yaml": SAM_HEADER + PING_FUNCTION("../"),
@@ -169,6 +226,14 @@ function commit(message: string): void {
   git("commit", "--quiet", "-m", message);
 }
 
+/** A repository of its own beside the orders app, with everything in it committed. */
+function committedApp(app: string): string {
+  gitAt(app, "init", "--quiet");
+  gitAt(app, "add", "-A");
+  gitAt(app, "commit", "--quiet", "-m", "base");
+  return app;
+}
+
 function edit(change: { file: string; from: string; to: string }): void {
   const file = path.join(project, change.file);
   const before = fs.readFileSync(file, "utf8");
@@ -224,6 +289,36 @@ function builtCheck(
       }),
     );
   });
+}
+
+/**
+ * What the base read writes for `app`, and what a read of the checkout
+ * with the same reads writes. The copy of the base is in no repository,
+ * so the repository each summary records is left out of both.
+ */
+async function baseAndWorkingSummaries(
+  app: string,
+): Promise<{ base: BehavioralSummary[]; working: BehavioralSummary[] }> {
+  forgetBaseReads();
+  const base = await readBase(app, "HEAD");
+  const working = path.join(work, "working-summaries");
+  await readProjectInto(app, working, await declaredReads(app), {
+    quiet: true,
+  });
+  return { base: summariesIn(base.summaryDir), working: summariesIn(working) };
+}
+
+function summariesIn(dir: string): BehavioralSummary[] {
+  return fs
+    .readdirSync(dir)
+    .filter((name) => readEntryIndex(name) !== null)
+    .sort()
+    .flatMap((name) => readSummaryFile(path.join(dir, name)))
+    .map((summary) => {
+      const location = { ...summary.location };
+      delete location.repository;
+      return { ...summary, location };
+    });
 }
 
 async function againstBase(ref = "HEAD", extra: string[] = []) {
@@ -471,6 +566,56 @@ describe("check --base", () => {
       "unhandledProviderCase",
     ]);
     expect(report.resolved).toEqual([]);
+  });
+
+  it("reads an unchanged base the way it reads the checkout when an uncommitted Rails config gives a root", async () => {
+    const app = path.join(work, "refunds-app");
+    writeFiles(app, RAILS_APP);
+    committedApp(app);
+    writeFiles(app, initFilesFor("rails", { root: "app" }));
+
+    const { base, working } = await baseAndWorkingSummaries(app);
+    const run = await quietly(["check", "--base", "HEAD", "--json"], app);
+
+    expect(base).toEqual(working);
+    expect(JSON.parse(run.stdout).changedFiles).toEqual([]);
+    expect(JSON.parse(run.stdout).changedBoundaries).toEqual([]);
+  });
+
+  it("reports the one status a branch changed when an uncommitted Rails config gives a root", async () => {
+    const app = path.join(work, "refunds-app");
+    writeFiles(app, RAILS_APP);
+    committedApp(app);
+    writeFiles(app, {
+      ...initFilesFor("rails", { root: "app" }),
+      "app/controllers/refunds_controller.rb": RAILS_APP[
+        "app/controllers/refunds_controller.rb"
+      ].replace("status: :accepted", "status: :created"),
+    });
+
+    const run = await quietly(["check", "--base", "HEAD", "--json"], app);
+
+    const report = JSON.parse(run.stdout);
+    expect(report.changedFiles).toEqual([
+      "app/controllers/refunds_controller.rb",
+    ]);
+    expect(
+      report.changedBoundaries.map((boundary: { key: string }) => boundary.key),
+    ).toEqual([expect.stringContaining("/refunds")]);
+  });
+
+  it("reads an unchanged base the way it reads the checkout when an uncommitted graphql-ruby config gives a root", async () => {
+    const app = path.join(work, "campaigns-app");
+    fs.cpSync(GRAPHQL_RUBY_FIXTURE, app, { recursive: true });
+    committedApp(app);
+    writeFiles(app, initFilesFor("graphql-ruby", { root: "app/graphql" }));
+
+    const { base, working } = await baseAndWorkingSummaries(app);
+    const run = await quietly(["check", "--base", "HEAD", "--json"], app);
+
+    expect(base).toEqual(working);
+    expect(JSON.parse(run.stdout).changedFiles).toEqual([]);
+    expect(JSON.parse(run.stdout).changedBoundaries).toEqual([]);
   });
 
   it("reads the project --dir names, at the base its own repository gives", async () => {
