@@ -35,6 +35,7 @@ import {
 import { checkAt } from "./checkAt.js";
 import { readBase, repositoryOf } from "./checkBase.js";
 import { exitCodeOf } from "./checkOutcome.js";
+import { parseConfidenceFlag } from "./confidenceFilter.js";
 import { contract } from "./contract.js";
 import { corroborate } from "./corroborateCommand.js";
 import { extract, languageOfRun } from "./extract.js";
@@ -277,6 +278,9 @@ Options (check):
   -o, --output     Write findings to a file instead of stdout
   --fail-on        Which severity fails the run: error (default), warning,
                    info, none
+  --confidence     high leaves out the low-confidence findings, from the
+                   report and from --fail-on. low, the default, keeps
+                   every finding, each low one with its reason
   --sussignore     Path to a .sussignore file, instead of finding one nearby
   --no-suppressions  Report every finding, ignoring any .sussignore
 
@@ -1145,6 +1149,7 @@ export async function runCheck(args: string[]): Promise<number> {
       "changed-files": { type: "string" },
       all: { type: "boolean" },
       "fail-on": { type: "string" },
+      confidence: { type: "string" },
       "allow-empty": { type: "boolean" },
       "fail-on-empty": { type: "boolean" },
       "fail-on-unpaired": { type: "string" },
@@ -1179,6 +1184,8 @@ export async function runCheck(args: string[]): Promise<number> {
     );
   }
 
+  const confidence = parseConfidenceFlag(values.confidence);
+
   // --all stays out of `shared` because checkAt reports on one thing and
   // always prints it in full.
   const all = values.all === true ? { all: true } : {};
@@ -1187,6 +1194,7 @@ export async function runCheck(args: string[]): Promise<number> {
     ...(values.json === true ? { json: true } : {}),
     ...(values.output !== undefined ? { output: values.output } : {}),
     ...(failOn !== undefined ? { failOn } : {}),
+    ...(confidence !== undefined ? { confidence } : {}),
     ...(values.sussignore !== undefined
       ? { sussignore: values.sussignore }
       : {}),

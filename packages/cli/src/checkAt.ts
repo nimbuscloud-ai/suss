@@ -24,6 +24,11 @@ import {
   writeReport,
 } from "./check.js";
 import {
+  atConfidence,
+  type ConfidenceFilter,
+  leftOutLine,
+} from "./confidenceFilter.js";
+import {
   collapseTouches,
   type ResolvedTarget,
   resolveTarget,
@@ -39,6 +44,8 @@ export interface CheckAtOptions {
   json?: boolean;
   output?: string;
   failOn?: FailOn;
+  /** `high` leaves the low-confidence findings out of the report and the exit code. */
+  confidence?: ConfidenceFilter;
   sussignore?: string;
   noSuppressions?: boolean;
 }
@@ -78,10 +85,21 @@ export function checkAt(options: CheckAtOptions): CheckAtResult {
   }
 
   const target = resolution.target;
-  const view = scopeTo(target, checked);
+  const unfiltered = scopeTo(target, checked);
+  const view = {
+    ...unfiltered,
+    findings: atConfidence(unfiltered.findings, options.confidence),
+  };
   const rendered = options.json
     ? `${JSON.stringify(asJson(target, view), null, 2)}\n`
-    : renderScoped(target, view, checked);
+    : renderScoped(target, view) +
+      leftOutLine(
+        unfiltered.findings.length,
+        view.findings.length,
+        options.confidence,
+      )
+        .map((line) => `\n${line}\n`)
+        .join("");
   writeReport(rendered, options.output);
 
   return {
@@ -214,11 +232,7 @@ const WHY_UNPAIRED: Record<string, string> = {
   unknownService: "suss could not tell which service its client talks to",
 };
 
-function renderScoped(
-  target: ResolvedTarget,
-  view: ScopedView,
-  checked: CheckedDirectory,
-): string {
+function renderScoped(target: ResolvedTarget, view: ScopedView): string {
   const lines = [`${target.spelledAs} (${target.detail})`];
 
   const touches = renderTouches(target);
@@ -240,15 +254,7 @@ function renderScoped(
   // The user already narrowed the report to one target, so every finding
   // prints in full instead of being collapsed to a count.
   if (view.findings.length > 0) {
-    lines.push(
-      "",
-      renderFindings(
-        view.findings,
-        checked.confidence,
-        { all: true },
-        checked.summaries,
-      ).trimEnd(),
-    );
+    lines.push("", renderFindings(view.findings, { all: true }).trimEnd());
   } else {
     lines.push("", "No findings here.");
   }

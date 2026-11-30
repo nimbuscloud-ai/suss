@@ -2,11 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-  summaryIdentifier,
-  summaryRef,
-  wrapperIndex,
-} from "@suss/behavioral-ir";
+import { summaryIdentifier, wrapperIndex } from "@suss/behavioral-ir";
 import {
   applySuppressions,
   boundaryCollisions,
@@ -15,6 +11,9 @@ import {
   changesWithin,
   checkAll,
   checkPair,
+  confidenceOf,
+  countCompared,
+  countFindings,
   countsForThreshold,
   deploymentName,
   findingDeployments,
@@ -24,6 +23,8 @@ import {
   mergedSideOf,
   normalizedDescription,
   readSiteField,
+  SEVERITIES,
+  settleFindings,
   summaryWithDefinitionsInlined,
   touchedByChange,
 } from "@suss/checker";
@@ -44,6 +45,11 @@ import {
   emptyProjectFinding,
   exitCodeOf,
 } from "./checkOutcome.js";
+import {
+  atConfidence,
+  type ConfidenceFilter,
+  leftOutLine,
+} from "./confidenceFilter.js";
 import { coveringTestLookup } from "./coveringTests.js";
 import { readExtractNote } from "./extractNote.js";
 import { behaviorDiffText } from "./inspect.js";
@@ -63,8 +69,8 @@ import { UsageError } from "./usageError.js";
 
 import type {
   BehavioralSummary,
-  ConfidenceInfo,
   Finding,
+  FindingCause,
   RunFinding,
 } from "@suss/behavioral-ir";
 import type {
@@ -74,8 +80,9 @@ import type {
   ChangesSince,
   CheckAllResult,
   CheckedRun,
+  ComparedCounts,
   ComparedPair,
-  OutcomeOrigin,
+  FindingCounts,
   SuppressionRule,
   UncheckedContract,
   UncheckedRead,
@@ -92,27 +99,6 @@ import type { CheckOutcome } from "./checkOutcome.js";
 import type { ExtractNote } from "./extractNote.js";
 import type { ReadFailure } from "./projectFile.js";
 
-/**
- * Each summary's confidence, keyed by `summaryRef`. The checker writes
- * the same key into a finding's `side.summary`, so the report can look up
- * how sure extraction was about either side. The checker never uses
- * confidence to decide anything. The human report prints it so a
- * reviewer can weigh the finding.
- */
-export type ConfidenceLookup = Map<string, ConfidenceInfo>;
-
-export function buildConfidenceLookup(
-  ...groups: BehavioralSummary[][]
-): ConfidenceLookup {
-  const map: ConfidenceLookup = new Map();
-  for (const group of groups) {
-    for (const s of group) {
-      map.set(summaryRef(s), s.confidence);
-    }
-  }
-  return map;
-}
-
 export type FailOn = "error" | "warning" | "info" | "none";
 
 export interface CheckOptions {
@@ -121,6 +107,8 @@ export interface CheckOptions {
   json?: boolean;
   output?: string;
   failOn?: FailOn;
+  /** `high` leaves the low-confidence findings out of the report and the exit code. */
+  confidence?: ConfidenceFilter;
   /** A .sussignore file to use instead of the one found by searching. */
   sussignore?: string;
   /** Skip every .sussignore, including one the search would find. */
@@ -143,6 +131,8 @@ export interface CheckDirOptions {
   json?: boolean;
   output?: string;
   failOn?: FailOn;
+  /** `high` leaves the low-confidence findings out of the report and the exit code. */
+  confidence?: ConfidenceFilter;
   sussignore?: string;
   noSuppressions?: boolean;
   all?: boolean;
@@ -211,12 +201,11 @@ export function check(options: CheckOptions): CheckResult {
   }
 
   const suppressions = loadSuppressionsForOptions(options, process.cwd());
-  const findings = applySuppressions(rawFindings, suppressions);
-
-  const confidence = buildConfidenceLookup(
-    providerSummaries,
-    consumerSummaries,
+  const findings = applySuppressions(
+    settleFindings(rawFindings, [...providerSummaries, ...consumerSummaries]),
+    suppressions,
   );
+
   const run =
     options.allowEmpty === true
       ? []
@@ -224,10 +213,7 @@ export function check(options: CheckOptions): CheckResult {
           { file: options.providerFile, summaries: providerSummaries },
           { file: options.consumerFile, summaries: consumerSummaries },
         ]);
-  return emitFindings(findings, run, confidence, options, [
-    ...providerSummaries,
-    ...consumerSummaries,
-  ]);
+  return emitFindings(findings, run, options);
 }
 
 /**
@@ -325,7 +311,6 @@ export interface CheckedDirectory {
   /** The checker's result, with suppressions already applied. */
   result: CheckAllResult;
   suppressions: SuppressionRule[];
-  confidence: ConfidenceLookup;
   /** Packs an extract into this directory left out for want of an option. */
   packsNeedingConfig: PackConfigNeed[];
   /** Paths in a pack config, used by an extract into this directory, where nothing exists. */
@@ -502,7 +487,6 @@ export function checkDirectory(options: {
       findings: applySuppressions(rawResult.findings, suppressions),
     },
     suppressions,
-    confidence: buildConfidenceLookup(summaries),
     packsNeedingConfig: packConfigNotes.flatMap(
       (note) => note.packsNeedingConfig ?? [],
     ),
@@ -658,9 +642,8 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
     summaries: allSummaries,
     sourceFile,
     skipped,
-    result,
+    result: unfiltered,
     suppressions,
-    confidence,
     packsNeedingConfig,
     packPathsMissing,
     tsconfigProblems,
@@ -670,13 +653,22 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
   const since =
     options.since === undefined
       ? null
-      : compareWithEarlierRun(options.since, options, {
-          summaries: allSummaries,
-          findings: result.findings,
-        });
+      : sinceAtConfidence(
+          compareWithEarlierRun(options.since, options, {
+            summaries: allSummaries,
+            findings: unfiltered.findings,
+          }),
+          options.confidence,
+        );
+  const result = {
+    ...unfiltered,
+    findings: atConfidence(unfiltered.findings, options.confidence),
+  };
   // With --since, the report is about the new findings only, and so is
   // the exit code.
   const reported = since === null ? result.findings : since.added;
+  const leftOut =
+    since === null ? unfiltered.findings.length - result.findings.length : 0;
 
   // Intent findings have their own type, so they get their own section
   // of the report. The same .sussignore rules apply to both lists.
@@ -707,6 +699,11 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
   ];
 
   const rest = {
+    counts: {
+      findings: countFindings(reported),
+      compared: countCompared(result),
+      leftOut,
+    },
     run,
     intent,
     pairs: result.pairs,
@@ -719,13 +716,12 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
   };
   const rendered = (): string => {
     if (options.json) {
-      return `${JSON.stringify(since === null ? { findings: result.findings, ...rest } : { ...sinceJson(since), ...rest }, null, 2)}\n`;
+      return `${JSON.stringify(since === null ? { findings: withGroupMarks(result.findings), ...rest } : { ...groupsMarkedIn(sinceJson(since)), ...rest }, null, 2)}\n`;
     }
 
     if (since?.change !== undefined) {
       return renderChange(
         since,
-        confidence,
         scopeOf(options),
         run,
         allSummaries,
@@ -733,12 +729,13 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
       );
     }
     return (
-      renderDirHuman(
-        result,
-        confidence,
-        scopeOf(options),
-        since,
-        allSummaries,
+      renderDirHuman(result, scopeOf(options), since, allSummaries) +
+      linesOf(
+        leftOutLine(
+          unfiltered.findings.length,
+          result.findings.length,
+          options.confidence,
+        ),
       ) +
       renderRuntimeNamedCrossings(runtimeNamedCrossings) +
       renderGapCoverage(allSummaries) +
@@ -898,26 +895,18 @@ function sinceJson(since: SinceReport): Record<string, unknown> {
 }
 
 /** The `--since` part of the printed report, which takes the place of the full findings list. */
-function renderSince(
-  since: SinceReport,
-  confidence: ConfidenceLookup,
-  scope: ReportScope,
-  summaries: readonly BehavioralSummary[],
-): string[] {
+function renderSince(since: SinceReport, scope: ReportScope): string[] {
   const changed = since.changedBoundaries;
   const lines = [
     ...sinceHeading(since),
     changed.length === 0
       ? "  No boundary changed."
       : `  ${changed.length} boundar${changed.length === 1 ? "y" : "ies"} changed: ${changed.map((b) => b.key).join(", ")}`,
-    `  ${since.added.length} new finding${since.added.length === 1 ? "" : "s"}, ${since.resolved.length} resolved.`,
+    `  ${newFindingsCount(countFindings(since.added))}, ${since.resolved.length} resolved.`,
     ...elsewhereLines(since.change),
   ];
   if (since.added.length > 0) {
-    lines.push(
-      "",
-      renderFindings(since.added, confidence, scope, summaries).trimEnd(),
-    );
+    lines.push("", renderFindings(since.added, scope).trimEnd());
   }
 
   if (since.resolved.length > 0) {
@@ -927,6 +916,52 @@ function renderSince(
     }
   }
   return lines;
+}
+
+/** "2 new findings (1 low confidence)", from the one tally every surface uses. */
+function newFindingsCount(counts: FindingCounts): string {
+  const said = `${counts.total} new finding${counts.total === 1 ? "" : "s"}`;
+  return counts.low > 0 ? `${said} (${counts.low} low confidence)` : said;
+}
+
+/** The earlier run compared at the confidence the report asks for, so `--since` and `--base` filter as a bare run does. */
+function sinceAtConfidence(
+  since: SinceReport,
+  filter: ConfidenceFilter | undefined,
+): SinceReport {
+  if (filter !== "high") {
+    return since;
+  }
+  const keep = (findings: readonly Finding[]): Finding[] =>
+    atConfidence(findings, filter);
+  return {
+    ...since,
+    added: keep(since.added),
+    resolved: keep(since.resolved),
+    ...(since.change === undefined
+      ? {}
+      : {
+          change: {
+            ...since.change,
+            addedElsewhere: keep(since.change.addedElsewhere),
+            resolvedElsewhere: keep(since.change.resolvedElsewhere),
+          },
+        }),
+  };
+}
+
+/** The `--since` report with its new findings marked by the groups the printed report shows. */
+function groupsMarkedIn(
+  report: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    ...report,
+    findings: withGroupMarks(report.findings as Finding[]),
+  };
+}
+
+function linesOf(lines: readonly string[]): string {
+  return lines.length === 0 ? "" : `\n${lines.join("\n")}\n`;
 }
 
 /** A finding as one line, with the file and line on each side. */
@@ -941,13 +976,12 @@ export function findingInOneLine(finding: Finding): string {
  */
 function renderChange(
   since: SinceReport,
-  confidence: ConfidenceLookup,
   scope: ReportScope,
   run: RunFinding[],
   summaries: readonly BehavioralSummary[],
   nothingPaired: boolean,
 ): string {
-  const lines = renderSince(since, confidence, scope, summaries);
+  const lines = renderSince(since, scope);
   if (nothingPaired && since.change !== undefined) {
     lines.push(
       ...unitChangeLines(
@@ -1317,15 +1351,21 @@ function renderIntentSection(intent: CheckIntentResult | undefined): string {
 }
 
 function emitFindings(
-  findings: Finding[],
+  every: Finding[],
   run: RunFinding[],
-  confidence: ConfidenceLookup,
-  options: { json?: boolean; output?: string; failOn?: FailOn; all?: boolean },
-  summaries: readonly BehavioralSummary[],
+  options: {
+    json?: boolean;
+    output?: string;
+    failOn?: FailOn;
+    all?: boolean;
+    confidence?: ConfidenceFilter;
+  },
 ): CheckResult {
+  const findings = atConfidence(every, options.confidence);
   const rendered = options.json
     ? `${JSON.stringify(twoFileJson(findings, run), null, 2)}\n`
-    : renderFindings(findings, confidence, scopeOf(options), summaries) +
+    : renderFindings(findings, scopeOf(options)) +
+      linesOf(leftOutLine(every.length, findings.length, options.confidence)) +
       renderRunFindings(run);
 
   writeReport(rendered, options.output);
@@ -1432,56 +1472,36 @@ function printedSeverity(failOn: FailOn | undefined): number {
 }
 
 /**
- * The kind of finding that says suss could not compare something it read,
- * as when a body is typed in a way the checker does not compare. A reader
- * has nothing to act on in one, so a report that does not print it leaves
- * it out of the tally as well.
- */
-const NOTE_KINDS: ReadonlySet<Finding["kind"]> = new Set(["lowConfidence"]);
-
-/**
- * Renders the findings for a person. Errors, warnings and anything else
- * that fails the run print in full, and the rest are counted by kind,
- * unless `scope.all` is set.
- * `--json` output does not go through here.
+ * Renders the findings for a person, most severe first, and within one
+ * severity the high-confidence ones first. Errors, warnings and anything
+ * else that fails the run print in full, and the rest are counted by
+ * kind, unless `scope.all` is set. The findings one cause explains print
+ * once. `--json` output does not go through here.
  */
 export function renderFindings(
-  allFindings: Finding[],
-  confidence: ConfidenceLookup,
+  allFindings: readonly Finding[],
   scope: ReportScope = {},
-  summaries: readonly BehavioralSummary[] = [],
 ): string {
+  if (allFindings.length === 0) {
+    return "No findings.\n";
+  }
   const printed = printedSeverity(scope.failOn);
+  const ordered = mostSevereFirst(allFindings);
   const shown =
     scope.all === true
-      ? allFindings
-      : allFindings.filter((f) => SEVERITY_ORDER[f.severity] <= printed);
-  const printedOut = new Set(shown);
-  const notes = new Set(
-    allFindings.filter((f) => NOTE_KINDS.has(f.kind) && !printedOut.has(f)),
-  );
-  const findings = allFindings.filter((f) => !notes.has(f));
-  if (findings.length === 0) {
-    const lines = ["No findings.", ...notShownLines([], shown, notes.size)];
-    return `${lines.join("\n")}\n`;
-  }
+      ? ordered
+      : ordered.filter((f) => SEVERITY_ORDER[f.severity] <= printed);
 
   const lines: string[] = [];
-  const counts = { error: 0, warning: 0, info: 0 };
-  for (const f of findings) {
-    counts[f.severity] += 1;
-  }
-
-  const groups = groupBySharedCause(shown, summaries);
+  const groups = groupBySharedCause(shown);
   for (const group of groups) {
     lines.push(`${"─".repeat(60)}`);
     lines.push(
-      ...(group.origins === null
-        ? findingBlock(group.findings[0] as Finding, confidence)
+      ...(group.cause === null
+        ? findingBlock(group.findings[0] as Finding)
         : sharedCauseBlock(
-            { findings: group.findings, origins: group.origins },
-            findings,
-            confidence,
+            { findings: group.findings, cause: group.cause },
+            ordered,
             scope.all === true,
           )),
     );
@@ -1489,24 +1509,144 @@ export function renderFindings(
   if (shown.length > 0) {
     lines.push("─".repeat(60));
   }
-  lines.push(
-    `${findings.length} finding${findings.length === 1 ? "" : "s"}: ${counts.error} error, ${counts.warning} warning, ${counts.info} info`,
-  );
+  lines.push(findingCountLine(countFindings(allFindings)));
   lines.push(...sharedCauseCountLines(groups));
-  lines.push(...notShownLines(findings, shown, notes.size));
+  lines.push(...notShownLines(ordered, shown));
 
   return `${lines.join("\n")}\n`;
 }
 
-function findingBlock(f: Finding, confidence: ConfidenceLookup): string[] {
+/** The findings one cause explains, with the rule that accepts them, as a report lists them. */
+export interface ReportedGroup {
+  findings: Finding[];
+  /** Null for a finding no other one shares a cause with. */
+  cause: FindingCause | null;
+  /** Equal for every finding in the group, and null for a finding on its own. */
+  key: string | null;
+  /** The rule a report prints under the group, or null when none can be that narrow. */
+  rule: GroupRule | null;
+}
+
+/**
+ * The groups a report lists, most severe first and high confidence first
+ * within a severity, each with its rule. `suss check` prints these, and
+ * the MCP server and the plugin list them.
+ */
+export function reportedGroups(findings: readonly Finding[]): ReportedGroup[] {
+  const ordered = mostSevereFirst(findings);
+  return groupBySharedCause(ordered).map((group) => ({
+    ...group,
+    rule:
+      group.cause === null
+        ? singleRule(group.findings[0] as Finding)
+        : groupRule({ findings: group.findings, cause: group.cause }, ordered),
+  }));
+}
+
+/** Which group a finding is in, as `--json` gives it, so a reader of the report can list the groups `check` prints. */
+export interface GroupMark {
+  /** Equal for every finding in the group. */
+  key: string;
+  size: number;
+  /** The fact that explains the group, in a few words. */
+  cause: string;
+  rule?: AcceptingRule;
+  ruleAccepts?: GroupRule["accepts"];
+}
+
+/** Each finding in a group of two boundaries or more, marked with that group. */
+export function withGroupMarks<T extends Finding>(
+  findings: readonly T[],
+): Array<T & { group?: GroupMark }> {
+  const marks = new Map<Finding, GroupMark>();
+  for (const group of reportedGroups(findings)) {
+    if (group.key === null || group.cause === null) {
+      continue;
+    }
+    const mark: GroupMark = {
+      key: group.key,
+      size: group.findings.length,
+      cause: group.cause.description,
+      ...(group.rule === null
+        ? {}
+        : { rule: group.rule.rule, ruleAccepts: group.rule.accepts }),
+    };
+    for (const f of group.findings) {
+      marks.set(f, mark);
+    }
+  }
+  return findings.map((f) => {
+    const mark = marks.get(f);
+    return mark === undefined ? f : { ...f, group: mark };
+  });
+}
+
+function singleRule(f: Finding): GroupRule | null {
+  const rule = acceptingRule(f);
+  return rule === null || f.suppressed !== undefined
+    ? null
+    : { rule, accepts: "group", alsoAccepts: 0 };
+}
+
+/** Errors, then warnings, then info, each with its high-confidence findings first, in the order the run found them. */
+function mostSevereFirst(findings: readonly Finding[]): Finding[] {
+  return findings
+    .map((finding, at) => ({ finding, at }))
+    .sort(
+      (a, b) =>
+        SEVERITY_ORDER[a.finding.severity] -
+          SEVERITY_ORDER[b.finding.severity] ||
+        confidenceRank(a.finding) - confidenceRank(b.finding) ||
+        a.at - b.at,
+    )
+    .map(({ finding }) => finding);
+}
+
+function confidenceRank(f: Finding): number {
+  return confidenceOf(f).level === "high" ? 0 : 1;
+}
+
+/** "86 findings: 80 error (75 low confidence), 6 warning, 0 info", from the one tally every surface uses. */
+export function findingCountLine(counts: FindingCounts): string {
+  const each = SEVERITIES.map((severity) => {
+    const { total, low } = counts[severity];
+    return low > 0
+      ? `${total} ${severity} (${low} low confidence)`
+      : `${total} ${severity}`;
+  });
+  return `${counts.total} finding${counts.total === 1 ? "" : "s"}: ${each.join(", ")}`;
+}
+
+function findingBlock(f: Finding): string[] {
   return [
     `[${formatSeverityHeader(f)}] ${f.kind}`,
     `  ${f.description}`,
+    ...confidenceLines(f, "  "),
     ...suppressedLines(f),
-    ...sideLines(f, confidence, "  "),
+    ...sideLines(f, "  "),
     ...targetLines(f, "  "),
     `  ${boundaryLine(f)}`,
     ...formatSuppressionRule(f),
+  ];
+}
+
+/**
+ * Why a finding is low confidence, so a reader can weigh it. A finding at
+ * high confidence says nothing here. Confidence never changes severity.
+ */
+function confidenceLines(f: Finding, indent: string): string[] {
+  const { level, reasons } = confidenceOf(f);
+  if (level === "high") {
+    return [];
+  }
+  if (reasons.length <= 1) {
+    return [
+      `${indent}confidence: low${reasons.length === 1 ? `, because ${reasons[0]}` : ""}`,
+    ];
+  }
+  return [
+    `${indent}confidence: low, because:`,
+    ...reasons.map((reason) => `${indent}  ${reason}`),
   ];
 }
 
@@ -1533,29 +1673,25 @@ function suppressedLines(f: Finding): string[] {
  * others under the side they replace, so a reviewer can see every
  * summary behind it.
  */
-function sideLines(
-  f: Finding,
-  confidence: ConfidenceLookup,
-  indent: string,
-): string[] {
+function sideLines(f: Finding, indent: string): string[] {
   if (isReadSite(f)) {
     return [
-      `${indent}read: ${formatSide(f.consumer, confidence)}`,
+      `${indent}read: ${formatSide(f.consumer)}`,
       ...runsInLines(f, indent),
     ];
   }
   // A call to a missing route has no provider, and its provider side
   // repeats the consumer.
   if (f.target !== undefined) {
-    return [`${indent}consumer: ${formatSide(f.consumer, confidence)}`];
+    return [`${indent}consumer: ${formatSide(f.consumer)}`];
   }
   const mergedSide = mergedSideOf(f);
   return [
-    `${indent}provider: ${formatSide(f.provider, confidence)}`,
+    `${indent}provider: ${formatSide(f.provider)}`,
     ...(mergedSide === "provider"
       ? alsoFromLines(f, f.provider.summary, indent)
       : []),
-    `${indent}consumer: ${formatSide(f.consumer, confidence)}`,
+    `${indent}consumer: ${formatSide(f.consumer)}`,
     ...(mergedSide === "consumer"
       ? alsoFromLines(f, f.consumer.summary, indent)
       : []),
@@ -1570,28 +1706,35 @@ function boundaryLine(f: Finding): string {
 const SHARED_CAUSE_LISTED = 3;
 
 /**
- * Findings that one provider outcome gives at several boundaries, such
- * as a status a filter sends on every route behind it, printed once with
- * the boundaries under it.
+ * Findings that one fact explains at several boundaries, such as a status
+ * a filter sends on every route behind it or one field several handlers
+ * return null in, printed once with the boundaries under it.
  */
 function sharedCauseBlock(
-  group: { findings: Finding[]; origins: OutcomeOrigin[] },
+  group: { findings: Finding[]; cause: FindingCause },
   every: readonly Finding[],
-  confidence: ConfidenceLookup,
   all: boolean,
 ): string[] {
   const first = group.findings[0] as Finding;
   const listed = all
     ? group.findings
     : group.findings.slice(0, SHARED_CAUSE_LISTED);
+  const oneText = group.findings.every(
+    (f) => normalizedDescription(f) === normalizedDescription(first),
+  );
   const lines = [
     `[${formatSeverityHeader(first)}] ${first.kind} ${atBoundaries(group.findings)}`,
-    `  ${first.description}`,
+    ...(oneText ? [`  ${first.description}`] : []),
     ...suppressedLines(first),
-    `  comes from: ${group.origins.map((o) => `${o.name} (${o.file}:${o.line})`).join(", ")}`,
+    `  ${causeLine(group.cause)}`,
   ];
   for (const f of listed) {
-    lines.push(`  ${boundaryLine(f)}`, ...sideLines(f, confidence, "    "));
+    lines.push(
+      `  ${boundaryLine(f)}`,
+      ...(oneText ? [] : [`    ${f.description}`]),
+      ...confidenceLines(f, "    "),
+      ...sideLines(f, "    "),
+    );
   }
   const rest = group.findings.length - listed.length;
   if (rest > 0) {
@@ -1599,58 +1742,148 @@ function sharedCauseBlock(
       `  and ${rest} more. Run the same command with --all to list them.`,
     );
   }
-  lines.push(...sharedCauseRule(group.findings, every));
+  lines.push(...groupRuleLines(groupRule(group, every), group));
   return lines;
+}
+
+/** Where an outcome comes from reads as it always has. Every other cause says the fact. */
+function causeLine(cause: FindingCause): string {
+  return cause.kind === "outcome"
+    ? cause.description.replace(/^comes from /, "comes from: ")
+    : `cause: ${cause.description}`;
+}
+
+/** The rule printed under a group, and how much it accepts. */
+export interface GroupRule {
+  rule: AcceptingRule;
+  /** "group" when it accepts every finding in the group, "first" when it accepts only the first. */
+  accepts: "group" | "first";
+  /** How many findings outside the group the shorter rule for the whole group would also accept. */
+  alsoAccepts: number;
+}
+
+/**
+ * The rule for a group. One that cites the outcome's transition accepts
+ * the group when that transition picks out those findings and no other,
+ * and otherwise the report offers the first finding's own rule. One by
+ * cause accepts every finding the cause explains. A body group lists each
+ * place, since a body finding is accepted only when every place it
+ * differs at is.
+ */
+function groupRule(
+  group: { findings: Finding[]; cause: FindingCause },
+  every: readonly Finding[],
+): GroupRule | null {
+  const { findings, cause } = group;
+  const first = findings[0] as Finding;
+  if (first.suppressed !== undefined) {
+    return null;
+  }
+  if (cause.kind !== "outcome") {
+    const keys = groupCauseKeys(first, cause);
+    const rule: AcceptingRule = {
+      kind: first.kind,
+      cause: keys.length === 1 ? (keys[0] as string) : keys,
+    };
+    return {
+      rule,
+      accepts: "group",
+      alsoAccepts: acceptedBesides(rule, findings, every),
+    };
+  }
+  const transitionId = first.provider.transitionId;
+  if (transitionId === undefined) {
+    return null;
+  }
+  const rule: AcceptingRule = { kind: first.kind, provider: { transitionId } };
+  const others = acceptedBesides(rule, findings, every);
+  const own = acceptingRule(first);
+  if (others > 0 || !acceptsAll(rule, findings)) {
+    return own === null
+      ? null
+      : { rule: own, accepts: "first", alsoAccepts: others };
+  }
+  return { rule, accepts: "group", alsoAccepts: 0 };
+}
+
+function groupRuleLines(
+  found: GroupRule | null,
+  group: { findings: Finding[]; cause: FindingCause },
+): string[] {
+  if (found === null) {
+    return [];
+  }
+  const { rule, accepts, alsoAccepts } = found;
+  const others = `${alsoAccepts} other finding${alsoAccepts === 1 ? "" : "s"}`;
+  if (accepts === "first") {
+    return [
+      ...ruleLines("to silence it at the first boundary", rule),
+      ...(alsoAccepts > 0
+        ? [
+            `  Without the boundary line the rule would also accept ${others} that cite${alsoAccepts === 1 ? "s" : ""} this transition.`,
+          ]
+        : []),
+    ];
+  }
+  const count = group.findings.length;
+  const where = count === 2 ? "both" : `all ${count}`;
+  return [
+    ...ruleLines(`to silence it at ${where}`, rule),
+    ...(alsoAccepts > 0
+      ? [
+          `  The rule also accepts ${others} this cause explains, printed apart because ${alsoAccepts === 1 ? "its" : "their"} severity or confidence differs.`,
+        ]
+      : []),
+  ];
+}
+
+function acceptsAll(
+  rule: AcceptingRule,
+  findings: readonly Finding[],
+): boolean {
+  const marked = applySuppressions(
+    [...findings],
+    [{ ...rule, reason: "shared cause", scope: "narrow", effect: "mark" }],
+  );
+  return marked.every((f) => f.suppressed !== undefined);
+}
+
+/** The keys of the cause a group shares: every place of a body finding, or the one cause it formed on. */
+function groupCauseKeys(f: Finding, cause: FindingCause): string[] {
+  if (cause.kind !== "shape") {
+    return [cause.key];
+  }
+  return (f.causes ?? [])
+    .filter((one) => one.kind === "shape")
+    .map((one) => one.key);
+}
+
+/** How many findings outside the group a rule would also accept. */
+function acceptedBesides(
+  rule: AcceptingRule,
+  findings: readonly Finding[],
+  every: readonly Finding[],
+): number {
+  const open = every.filter((f) => f.suppressed === undefined);
+  const marked = applySuppressions(open, [
+    { ...rule, reason: "shared cause", scope: "narrow", effect: "mark" },
+  ]);
+  return open.filter(
+    (f, i) => marked[i]?.suppressed !== undefined && !findings.includes(f),
+  ).length;
 }
 
 function atBoundaries(findings: readonly Finding[]): string {
   const boundaries = new Set(findings.map((f) => boundaryKeyOf(f.boundary)));
-  const at = `at ${boundaries.size} boundaries`;
+  const at = `at ${boundaries.size} ${boundaries.size === 1 ? "boundary" : "boundaries"}`;
   return boundaries.size === findings.length
     ? at
     : `${at} (${findings.length} findings)`;
 }
 
-/**
- * One rule for every finding in a shared cause when the transition it
- * cites matches those findings and no other, or else the rule for the
- * first of them.
- */
-function sharedCauseRule(
-  findings: readonly Finding[],
-  every: readonly Finding[],
-): string[] {
-  const first = findings[0] as Finding;
-  const transitionId = first.provider.transitionId;
-  if (first.suppressed !== undefined || transitionId === undefined) {
-    return [];
-  }
-
-  const rule: AcceptingRule = { kind: first.kind, provider: { transitionId } };
-  const open = every.filter((f) => f.suppressed === undefined);
-  const marked = applySuppressions(open, [
-    { ...rule, reason: "shared cause", scope: "narrow", effect: "mark" },
-  ]);
-  const accepted = new Set(
-    open.filter((_, i) => marked[i]?.suppressed !== undefined),
-  );
-  const others = [...accepted].filter((f) => !findings.includes(f)).length;
-  if (others > 0) {
-    return [
-      ...formatSuppressionRule(first, "to silence it at the first boundary"),
-      `  Without the boundary line the rule would also accept ${others} other finding${others === 1 ? "" : "s"} that cite${others === 1 ? "s" : ""} this transition.`,
-    ];
-  }
-  if (!findings.every((f) => accepted.has(f))) {
-    return formatSuppressionRule(first, "to silence it at the first boundary");
-  }
-  const where = findings.length === 2 ? "both" : `all ${findings.length}`;
-  return ruleLines(`to silence it at ${where}`, rule);
-}
-
 /** How many printed findings went into shared causes, so the count above them adds up. */
 function sharedCauseCountLines(groups: readonly CauseGroup[]): string[] {
-  const shared = groups.filter((group) => group.origins !== null);
+  const shared = groups.filter((group) => group.cause !== null);
   if (shared.length === 0) {
     return [];
   }
@@ -1670,17 +1903,16 @@ function alsoFromLines(f: Finding, shown: string, indent: string): string[] {
 }
 
 /**
- * A count, by kind, of the findings the report did not print, and of the
- * notes it left out. Empty when it printed everything.
+ * A count, by kind, of the findings the report did not print. Empty when
+ * it printed everything.
  */
 function notShownLines(
   findings: ReadonlyArray<Finding>,
   shown: ReadonlyArray<Finding>,
-  notes: number,
 ): string[] {
   const printedOut = new Set(shown);
   const hidden = findings.filter((f) => !printedOut.has(f));
-  if (hidden.length + notes === 0) {
+  if (hidden.length === 0) {
     return [];
   }
 
@@ -1692,17 +1924,10 @@ function notShownLines(
   const spelled = [...perKind]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([key, count]) => `${count} ${key}`);
-  const parts = notes === 0 ? spelled : [...spelled, notesLeftOut(notes)];
   return [
     "",
-    `Not shown: ${parts.join(", ")}. Run the same command with --all to see ${hidden.length + notes === 1 ? "it" : "them"}.`,
+    `Not shown: ${spelled.join(", ")}. Run the same command with --all to see ${hidden.length === 1 ? "it" : "them"}.`,
   ];
-}
-
-function notesLeftOut(notes: number): string {
-  return notes === 1
-    ? "1 lowConfidence note on something suss read but could not compare"
-    : `${notes} lowConfidence notes on things suss read but could not compare`;
 }
 
 function formatSeverityHeader(f: Finding): string {
@@ -1719,19 +1944,8 @@ function formatSeverityHeader(f: Finding): string {
   return f.severity.toUpperCase();
 }
 
-function formatSide(
-  side: Finding["provider"],
-  confidence: ConfidenceLookup,
-): string {
-  const loc = sideAt(side);
-  const info = confidence.get(side.summary);
-  // Mention confidence only when it is below `high`, since that is when a
-  // reviewer should weigh the finding. It never changes the severity.
-  const conf =
-    info !== undefined && info.level !== "high"
-      ? ` (confidence: ${info.level})`
-      : "";
-  return `${side.summary} (${loc})${conf}`;
+function formatSide(side: Finding["provider"]): string {
+  return `${side.summary} (${sideAt(side)})`;
 }
 
 /**
@@ -1764,6 +1978,17 @@ function ruleLines(heading: string, rule: AcceptingRule): string[] {
   ];
   if (rule.boundary !== undefined) {
     lines.push(`      boundary: ${JSON.stringify(rule.boundary)}`);
+  }
+
+  if (typeof rule.cause === "string") {
+    lines.push(`      cause: ${JSON.stringify(rule.cause)}`);
+  }
+
+  if (Array.isArray(rule.cause)) {
+    lines.push(
+      "      cause:",
+      ...rule.cause.map((key) => `        - ${JSON.stringify(key)}`),
+    );
   }
 
   for (const side of ["provider", "consumer"] as const) {
@@ -1800,6 +2025,8 @@ export type AcceptingSide =
 export interface AcceptingRule {
   kind: Finding["kind"];
   boundary?: string;
+  /** The cause a group shares, or every place of a body group. */
+  cause?: string | string[];
   provider?: AcceptingSide;
   consumer?: AcceptingSide;
   deployments?: string[];
@@ -2058,7 +2285,6 @@ function uncheckedReadLines(
 
 function renderDirHuman(
   result: CheckAllResult,
-  confidence: ConfidenceLookup,
   scope: ReportScope,
   since: SinceReport | null,
   summaries: readonly BehavioralSummary[],
@@ -2198,9 +2424,7 @@ function renderDirHuman(
   }
 
   lines.push(...unknownServiceLines(unpairable, all));
-  lines.push(
-    ...findingLines(result, confidence, scope, since, coverage, summaries),
-  );
+  lines.push(...findingLines(result, scope, since, coverage));
   return `${lines.join("\n")}\n`;
 }
 
@@ -2259,20 +2483,15 @@ function unknownServiceLines(
 /** The end of the report: what changed since an earlier run, or every finding. */
 function findingLines(
   result: CheckAllResult,
-  confidence: ConfidenceLookup,
   scope: ReportScope,
   since: SinceReport | null,
   coverage: PairingCoverage,
-  summaries: readonly BehavioralSummary[],
 ): string[] {
   if (since !== null) {
-    return ["", ...renderSince(since, confidence, scope, summaries)];
+    return ["", ...renderSince(since, scope)];
   }
   if (result.findings.length > 0) {
-    return [
-      "",
-      renderFindings(result.findings, confidence, scope, summaries).trimEnd(),
-    ];
+    return ["", renderFindings(result.findings, scope).trimEnd()];
   }
   if (result.pairs.length > 0) {
     return ["", noFindingsLine(coverage)];
@@ -2282,28 +2501,17 @@ function findingLines(
 
 /**
  * How many boundaries the run read, counted by boundary the way the
- * unpaired lists group them, and how many of those paired.
+ * unpaired lists group them, and how many of those paired. `map`, the
+ * MCP server and `--json` give the same numbers from `countCompared`.
  */
-interface PairingCoverage {
-  compared: number;
-  providersOnly: number;
-  clientsOnly: number;
-  nothingToPair: number;
-}
+type PairingCoverage = ComparedCounts;
 
 function pairingCoverage(result: CheckAllResult): PairingCoverage {
-  const { providers, consumers, unpairable } = result.unmatched;
-  return {
-    compared: groupPairsByKey(result.pairs).size,
-    providersOnly: groupByKey(providers).size,
-    clientsOnly: groupByKey(consumers).size,
-    nothingToPair: unpairable.filter((u) => u.reason === "unnamedBoundary")
-      .length,
-  };
+  return countCompared(result);
 }
 
 function unpairedCount(coverage: PairingCoverage): number {
-  return coverage.providersOnly + coverage.clientsOnly + coverage.nothingToPair;
+  return coverage.total - coverage.compared;
 }
 
 /**
@@ -2311,14 +2519,13 @@ function unpairedCount(coverage: PairingCoverage): number {
  * "Compared 1 of 571 boundaries" when the rest went unpaired, so a thin
  * pairing shows up in the first line of the report.
  */
-function comparedHeadline(coverage: PairingCoverage): string {
+export function comparedHeadline(coverage: PairingCoverage): string {
   const unpaired = unpairedCount(coverage);
   if (unpaired === 0) {
     return `Compared ${coverage.compared} ${boundaries(coverage.compared)}`;
   }
 
-  const total = coverage.compared + unpaired;
-  return `Compared ${coverage.compared} of ${total} ${boundaries(total)}`;
+  return `Compared ${coverage.compared} of ${coverage.total} ${boundaries(coverage.total)}`;
 }
 
 /**
