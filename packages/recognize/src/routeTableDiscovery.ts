@@ -34,6 +34,7 @@ export function readRouteTable(
 type Served = Extract<RouteOutcome, { kind: "route" }>;
 type Abstained = Extract<RouteOutcome, { handler: ValueOps; kind: "unread" }>;
 type Unlisted = Extract<RouteOutcome, { at: unknown }>;
+type LinkUnread = Extract<RouteOutcome, { link: unknown }>;
 
 function unitOf(
   outcome: RouteOutcome,
@@ -46,7 +47,26 @@ function unitOf(
   if ("handler" in outcome) {
     return abstainedUnit(outcome, match, kind);
   }
+  if ("link" in outcome) {
+    return linkUnit(outcome, kind);
+  }
   return unlistedUnit(outcome, match, kind);
+}
+
+/**
+ * A link of a chain no role reads, labelled by its method. A pattern has
+ * no sentence for it yet, since a `routeTable` match's words cover only
+ * the list and receiver reasons.
+ */
+function linkUnit(unread: LinkUnread, kind: string): DeclaredUnit {
+  return {
+    func: null,
+    announcedAt: nodeOf(unread.link),
+    kind,
+    name: unread.link.method() ?? unread.link.calleeText(),
+    nameKind: "label",
+    foundAt: null,
+  };
 }
 
 /** What a handler renders: the component its tag is, when the tag is written as a name, or something that does not read as one. */
