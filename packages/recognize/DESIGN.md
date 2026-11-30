@@ -983,11 +983,10 @@ const FASTAPI_ROUTES: RouteTableDeclaration = {
   `returnedCall()`, with the decorator's own arguments. The outcome
   gives that call as `made`, so a reader can find what it is made on.
 - A mount role with `prefix` mounts a value. Its table pick is read
-  with `asCall({ follow: "namesAndFields" })`, so `users.router` is the
-  `APIRouter(...)` the module assigns, and the call that built it is
-  walked as an entry, named the way its own file imports the name. A
-  table that reads chains reads it with `writtenAs`, as the section on
-  chains says. With
+  with `asCall({ follow: "writtenAs" })`, so `users.router` is the
+  `APIRouter(...)` the module assigns and `make_router()` is the one
+  that function returns, and the call that built it is walked as an
+  entry, named the way its own file imports the name. With
   `for` among the `loops`, a mount whose table is a loop's variable
   mounts each item of the list the loop goes over, through `element()`,
   whether the list is written out in place or returned by a call the
@@ -1187,14 +1186,11 @@ roles: {
   gap at the path of the router it is made on, since a link such as
   `fallback` may serve any path under it. The links after it are still
   read, since a builder's methods return the router they are called on.
-- A mount in a table that reads chains reads its value with
-  `asCall({ follow: "writtenAs" })`, which follows a project function
-  to the router it returns, then goes back to the chain's first call
-  through `receiver()`, so `users::router()` is the `Router::new()` that
-  function starts with. A name written as two values counts when both
-  come to one first call. A table that doesn't read chains still
-  follows names and fields alone, since the Python adapter's tests
-  expect FastAPI's `include_router(pick_router())` to go unfollowed.
+- A mount of a value built by a chain reads the value from the chain's
+  first call, through `receiver()` back from the call the mount comes
+  to, so `users::router()` is the `Router::new()` that function starts
+  with. A name written as two values counts when both come to one first
+  call.
 - A route path that does not read leaves the routes under it unread,
   as `noValue` says for a scope. Without `noValue`, a scope whose path
   does not read adds no segment, which serves its routes at the wrong

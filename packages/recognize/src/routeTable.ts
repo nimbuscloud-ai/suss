@@ -3151,17 +3151,17 @@ function mountedOf(value: ValueOps | undefined, walk: Walk): Mounted {
 }
 
 /**
- * The call that built the router a value is, followed through names and
- * fields. A table that reads chains follows the project functions that
- * return it too, and goes back to the first call of the chain it ends,
- * and a name written as two values counts when both come to one chain,
- * as a router a branch adds a mount to does.
+ * The call that built the router a value is: followed through names,
+ * fields and the project functions that return it, and for a table that
+ * reads chains, back to the first call of the chain it ends. A name
+ * written as two values counts when both come to one chain, as a router
+ * a branch adds a mount to does.
  */
 function routerBuilt(value: ValueOps, walk: Walk): CallOps | null {
-  if (!readsChains(walk.table)) {
-    return value.asCall?.({ follow: "namesAndFields" }) ?? null;
-  }
   const built = value.asCall?.({ follow: "writtenAs" }) ?? null;
+  if (!readsChains(walk.table)) {
+    return built;
+  }
   if (built !== null) {
     return chainStart(built);
   }

@@ -233,6 +233,11 @@ stats.into_app
 `;
 
 const RECEIVER_TYPESCRIPT = `
+function made() {
+  const r = router();
+  r.get("/x", built);
+  return r;
+}
 const app = router();
 const users = router();
 users.get("/{id}", show);
@@ -241,10 +246,16 @@ admin.get("/stats", count);
 app.get("/health", ok);
 app.mount("/users", users);
 app.mount("/admin", admin);
+app.mount("/made", made());
 admin.listen(9000);
 `;
 
 const RECEIVER_PYTHON = `
+def made():
+    r = router()
+    r.get("/x", built)
+    return r
+
 app = router()
 users = router()
 users.get("/{id}", show)
@@ -253,10 +264,17 @@ admin.get("/stats", count)
 app.get("/health", ok)
 app.mount("/users", users)
 app.mount("/admin", admin)
+app.mount("/made", made())
 admin.listen(9000)
 `;
 
 const RECEIVER_RUBY = `
+def made
+  r = router()
+  r.get("/x", built)
+  r
+end
+
 app = router()
 users = router()
 users.get("/{id}", show)
@@ -265,6 +283,7 @@ admin.get("/stats", count)
 app.get("/health", ok)
 app.mount("/users", users)
 app.mount("/admin", admin)
+app.mount("/made", made())
 admin.listen(9000)
 `;
 
@@ -401,10 +420,11 @@ describe("routers whose entries are calls made on them, one mounted onto another
     "GET /health ok",
     "GET /users/{id} show",
     "GET /admin/stats count",
+    "GET /made/x built",
     "GET /stats count",
   ];
 
-  it("serves a mounted router under its mount alone, and at the top level too only when it is served, in TypeScript", () => {
+  it("serves a mounted router under its mount alone, one a function returns included, and at the top level too only when it is served, in TypeScript", () => {
     expect(
       said(composed(typescriptModule(RECEIVER_TYPESCRIPT), RECEIVERS).outcomes),
     ).toEqual(expected);
