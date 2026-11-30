@@ -5,7 +5,51 @@ description: "Boundary, summary, check and pack: the four words the rest of the 
 
 # Four ideas
 
-Almost everything suss does comes down to four words.
+Almost everything suss does comes down to four words. Here they are on
+the project from the [Quickstart](/start/quickstart): a route, and the
+client that calls it.
+
+<svg class="suss-diagram" viewBox="0 0 660 310" role="img" aria-labelledby="ideas-title ideas-desc">
+  <title id="ideas-title">Pack, summary, boundary and check on one route and its client</title>
+  <desc id="ideas-desc">The hono pack reads src/api.ts and the fetch pack reads src/client.ts. Each produces a summary: get returns 404 or 200, and loadOrder reads the body only on a 200. The two summaries meet at the boundary GET /orders/{reference}, and the check reports that the 404 has no branch in loadOrder.</desc>
+
+  <defs>
+    <marker id="ideas-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path class="arrow-head" d="M0,1 L7,4 L0,7 Z" />
+    </marker>
+  </defs>
+
+  <rect class="box" x="20" y="30" width="230" height="56" rx="6" />
+  <text class="label-mono" x="135" y="53" text-anchor="middle">src/api.ts</text>
+  <text class="note" x="135" y="72" text-anchor="middle">read by the hono pack</text>
+
+  <rect class="box" x="410" y="30" width="230" height="56" rx="6" />
+  <text class="label-mono" x="525" y="53" text-anchor="middle">src/client.ts</text>
+  <text class="note" x="525" y="72" text-anchor="middle">read by the fetch pack</text>
+
+  <line class="arrow" x1="135" y1="86" x2="135" y2="136" marker-end="url(#ideas-arrow)" />
+  <line class="arrow" x1="525" y1="86" x2="525" y2="136" marker-end="url(#ideas-arrow)" />
+
+  <text class="label-mono" x="330" y="124" text-anchor="middle">GET /orders/{reference}</text>
+
+  <rect class="box-data" x="20" y="140" width="230" height="60" rx="6" />
+  <text class="label" x="135" y="164" text-anchor="middle">Summary of get</text>
+  <text class="note" x="135" y="184" text-anchor="middle">returns 404 or 200</text>
+
+  <rect class="box-data" x="410" y="140" width="230" height="60" rx="6" />
+  <text class="label" x="525" y="164" text-anchor="middle">Summary of loadOrder</text>
+  <text class="note" x="525" y="184" text-anchor="middle">reads the body only on a 200</text>
+
+  <line class="arrow" x1="252" y1="158" x2="406" y2="158" marker-end="url(#ideas-arrow)" />
+  <line class="arrow" x1="408" y1="174" x2="254" y2="174" marker-end="url(#ideas-arrow)" />
+  <text class="note" x="330" y="196" text-anchor="middle">the boundary</text>
+
+  <line class="arrow" x1="330" y1="204" x2="330" y2="232" marker-end="url(#ideas-arrow)" />
+
+  <rect class="box" x="200" y="236" width="260" height="56" rx="6" />
+  <text class="label" x="330" y="259" text-anchor="middle">Check</text>
+  <text class="note" x="330" y="278" text-anchor="middle">404 has no branch in loadOrder</text>
+</svg>
 
 ## Boundary
 

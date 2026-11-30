@@ -29,7 +29,7 @@ description: One definition each for boundary, summary, code unit, terminal, pac
 
 **Declared contract**, a machine-readable statement of behavior written beside the implementation: a ts-rest router, an OpenAPI document, a GraphQL schema, a Prisma schema, a Storybook story. suss reads both the declaration and the code, and the checker compares them. See [Kinds of contract](/why/kinds-of-contract).
 
-**Contract source**, a contract somebody wrote at the boundary itself: an OpenAPI YAML, a CloudFormation template, a Terraform file, a hand-written stub. `suss contract` turns one into the same summaries the extractor writes, and what comes out is marked `confidence.source: "derived"`. See [Contract sources](/packs/contract-sources).
+**Contract source**, a contract somebody wrote at the boundary itself: an OpenAPI YAML, a CloudFormation template, a Terraform file, a hand-written stub. `suss contract` turns one into the same summaries the extractor writes, and what comes out is marked `confidence.source: "derived"`, or `"declared"` for something the contract says exists, such as a table, a queue or a GraphQL operation document. See [Contract sources](/packs/contract-sources).
 
 **[Finding](/reference/ir#finding)**, a record that two paired summaries disagree. It has a `kind`, a `severity` (`error`, `warning` or `info`), the boundary, both sides, and a sentence saying what is wrong. The [findings catalog](/reference/findings) lists every kind. The behavioral checker emits `Finding`; the intent checker emits `IntentFinding`, which has a document on one side instead of a second piece of code.
 

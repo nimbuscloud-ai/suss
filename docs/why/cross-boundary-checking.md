@@ -63,18 +63,7 @@ Compared 1 boundary:
     users-api::src/routes.ts::get#GET /users/{id} <-> users-api::src/userCard.ts::getUser
 
 ────────────────────────────────────────────────────────────
-[WARNING] unhandledProviderCase
-  Provider produces status 404 but no consumer branch handles it
-  provider: src/routes.ts::get (src/routes.ts:5)
-  consumer: src/userCard.ts::getUser (src/userCard.ts:5)
-  boundary: express (http) GET /users/:id
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: unhandledProviderCase
-      boundary: "GET /users/{id}"
-      provider: { transitionId: "get:response:404:afd032b" }
-      reason: TODO say why you accept this
-────────────────────────────────────────────────────────────
-[WARNING] unhandledProviderCase
+[INFO] unhandledProviderCase
   Provider returns status 200 in 2 different situations, and the consumer treats them all the same
   provider: src/routes.ts::get (src/routes.ts:5)
   consumer: src/userCard.ts::getUser (src/userCard.ts:5)
@@ -96,12 +85,14 @@ Compared 1 boundary:
       provider: { transitionId: "get:response:200:24f5fd8" }
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
-3 findings: 0 error, 3 warning, 0 info
+2 findings: 0 error, 1 warning, 1 info
 
 suss met a call it could not follow in one unit, of 2, so that one is described in part. `suss inspect` says which calls.
 ```
 
-Three comparisons produced those three findings. The first one compares status codes: the handler can send a 404 and the caller has no branch for one. The second compares sub-cases within a status: the handler returns 200 in two different situations, and one path in the caller receives both. The third compares a body field the handler varies against the conditions the caller tests, and finds nothing that tests `admin`.
+Two comparisons produced those two findings. The first compares sub-cases within a status: the handler returns 200 in two different situations, and one path in the caller receives both. suss reports that at info. The second compares a body field the handler varies against the conditions the caller tests, and finds nothing that tests `admin`.
+
+The 404 gets no finding here. axios throws on a status outside 2xx, so the 404 goes to a `catch`, or out of `getUser` to whoever called it, and no branch written for a success receives it. A `fetch` caller written the same way gets an `unhandledProviderCase` for the 404, because `fetch` hands every status back as a response.
 
 Each finding gives you the file and the line on both sides, plus a `.sussignore` rule to paste for any one you decide to live with. See [Accept a finding](/guides/accept-a-finding) for that format.
 
@@ -126,13 +117,13 @@ Two summaries pair up when they are on the same boundary. What counts as the sam
 
 For each pair the checker runs seven checks. Each check reads only that pair, and it cannot see what the other checks found.
 
-- **Provider coverage.** A status the provider produces that no consumer branch handles, and sub-cases within one status that the consumer treats as one. Those are the first two findings above.
+- **Provider coverage.** A status the provider produces that no consumer branch handles, and sub-cases within one status that the consumer treats as one. The first finding above is one of these.
 - **Consumer satisfaction.** A consumer branch for a status the provider never produces. That branch is dead.
 - **Misread responses.** A consumer path that reads a field off a response that does not include it, when nothing on that path tells it apart from the response that does.
 - **Contract consistency.** A handler that never produces a status its contract declares, or that produces one the contract never declared.
 - **Consumer contract.** A consumer that reads a field the declared contract never promised, so the consumer depends on an implementation detail.
 - **Body compatibility.** The consumer's body-field reads against the bodies the provider produces, per status.
-- **Semantic bridging.** The provider puts `admin: true` in a 200 body on the `user.role === "admin"` branch, and the consumer never tests `admin`. That is the third finding above.
+- **Semantic bridging.** The provider puts `admin: true` in a 200 body on the `user.role === "admin"` branch, and the consumer never tests `admin`. That is the second finding above.
 
 All seven compare subjects and ignore how the source text spells them. A condition written on an intermediate variable still counts, because `const data = result.body` resolves back to the response before anything is compared.
 

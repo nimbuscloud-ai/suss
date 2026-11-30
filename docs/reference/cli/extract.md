@@ -60,9 +60,18 @@ Wrote 4 summaries to /home/dana/shop/summaries/api.json in 0.61s
 ```bash
 $ suss extract --out-dir .suss/now
 Reading what suss.json says.
-  suss extract --lang typescript -p tsconfig.json -f express -f fetch
-Wrote 2 summaries to /home/dana/shop/.suss/now/0-extract.json in 0.74s
+2 reads, 2 at a time, each stopped after 20m 0s:
+  suss extract --lang python -f fastapi -f httpx
+  suss extract --lang typescript --dir frontend -p frontend/tsconfig.json -f axios -f fetch -f node
+  started  suss extract --lang python -f fastapi -f httpx
+  started  suss extract --lang typescript --dir frontend -p frontend/tsconfig.json -f axios -f fetch -f node
+  [1/2] suss extract --lang typescript --dir frontend -p frontend/tsconfig.json -f axios -f fetch -f node: 2 summaries in 523ms
+      Wrote 2 summaries to /home/dana/shop/.suss/now/1-extract.json in 0.00s
+  [2/2] suss extract --lang python -f fastapi -f httpx: 3 summaries in 527ms
+      Wrote 3 summaries to /home/dana/shop/.suss/now/0-extract.json in 0.04s
 ```
+
+The numbers follow the order in `suss.json`, not the order the reads finish in.
 
 The reads run in their own processes, several at once, with a time and heap limit on each, and `--jobs`, `--read-timeout` and `--read-memory` set those the way they do for [a bare `check`](/reference/cli/check#reading-every-read-of-a-project). A read that fails leaves a `<n>-extract.incomplete.json` note in place of its file, which `check --dir` reports as a `readFailed` run finding. Files an earlier `--out-dir` run wrote in the folder are removed first, notes included, so an entry that fails this time leaves nothing stale behind. The run exits non-zero when any entry failed, because the folder then describes only part of the project. It also exits non-zero when an extract entry didn't write a summary, the same as a single `extract` does, unless you pass `--allow-empty`.
 
@@ -73,12 +82,15 @@ When `suss.json` lists more than one read and you pass none of `-f`, `-p`, `--la
 ```bash
 $ suss extract -o summaries/code.json
 Reading what suss.json says.
-  suss extract --lang python -f fastapi -f httpx: 3 summaries
-  suss extract --lang typescript --dir frontend -f axios -f fetch -f node: 2 summaries
+2 reads, 2 at a time, each stopped after 20m 0s:
+  started  suss extract --lang python -f fastapi -f httpx
+  started  suss extract --lang typescript --dir frontend -p frontend/tsconfig.json -f axios -f fetch -f node
+  [1/2] suss extract --lang python -f fastapi -f httpx: 3 summaries in 603ms
+  [2/2] suss extract --lang typescript --dir frontend -p frontend/tsconfig.json -f axios -f fetch -f node: 2 summaries in 844ms
 Wrote 5 summaries to /home/dana/shop/summaries/code.json
 ```
 
-If one read fails, the run says which one and why on stderr (`failed: suss extract --lang typescript ...`), still runs the others, writes what they produced, and exits `1`. It also exits `1` when a read produced no summaries, unless you pass `--allow-empty`. The flags `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error` apply to a single read, so a bare extract of several refuses them. With one read in `suss.json`, a bare `extract` runs that read with every flag available.
+If one read fails, the run says which one and why on stderr: its line ends with `failed after` and how long it ran, and the reason is on the line below. It still runs the others, writes what they produced, and exits `1`. It also exits `1` when a read produced no summaries, unless you pass `--allow-empty`. The flags `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error` apply to a single read, so a bare extract of several refuses them. With one read in `suss.json`, a bare `extract` runs that read with every flag available.
 
 ## Modules of one application
 
@@ -131,7 +143,7 @@ A listed host matches with or without a port.
 
 ## Pack names
 
-`-f` takes these 62 names out of the box. Every one of them ships inside the CLI, so there is nothing else to install. The [pack catalog](/packs/catalog) describes what each one reads.
+`-f` takes these 64 names out of the box. Every one of them ships inside the CLI, so there is nothing else to install. The [pack catalog](/packs/catalog) describes what each one reads.
 
 **Frameworks.** These discover the units a run is about: a route, a resolver, a component, a deployed function.
 
@@ -143,7 +155,7 @@ A listed host matches with or without a port.
 
 **Clients.** These discover the calls your code makes out.
 
-`aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `httpx`, `net-http`, `requests`
+`aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `hey-api`, `httpx`, `net-http`, `openapi-fetch`, `requests`
 
 **What your code reaches.** These do not discover units. They read the calls inside a unit another pack found, so run one alongside a framework or client pack or it comes back empty.
 

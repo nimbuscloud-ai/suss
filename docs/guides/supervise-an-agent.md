@@ -5,7 +5,7 @@ description: The suss plugin for Claude Code re-reads each file the agent edits,
 
 # Check an agent's edits as it works
 
-The suss plugin for Claude Code watches the edits an agent makes. Before the first edit for a request, the agent writes down the behavior changes it intends, and you can read the list. After each edit, suss reads the project again, compares both sides of every boundary, and tells the agent about any problem that edit introduced, so the agent fixes it before you read the diff. When the agent stops, suss checks what the code now does against the list: what was done, what was not, and what changed that nobody asked for. No model takes part in any of it. suss reads the code, and the plugin compares two readings and the list.
+The suss plugin for Claude Code watches the edits an agent makes. Before the first edit for a request, the agent writes down the behavior changes it intends, and you can read the list. After each edit, suss reads the project again, compares both sides of every boundary, and tells the agent about any problem that edit introduced, so the agent fixes it before you read the diff. When the agent stops, suss checks what the code now does against the list: what was done, what was not, and what changed that nobody asked for. None of this uses AI. suss reads the code, and the plugin compares two readings and the list.
 
 ## Install it
 
@@ -15,11 +15,11 @@ The suss repository is a Claude Code plugin marketplace. From a terminal:
 claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugins && claude plugin install suss@suss
 ```
 
-Or inside a session, `/plugin marketplace add nimbuscloud-ai/suss` and then `/plugin install suss@suss`. `--sparse` keeps Claude Code from cloning the rest of the repository. The Claude Code prompt on [Give your agent suss](/start/give-your-agent-suss) has the agent do this for you, after it installs the CLI and runs a first check.
+Or inside a session, `/plugin marketplace add nimbuscloud-ai/suss` and then `/plugin install suss@suss`. `--sparse` keeps Claude Code from cloning the rest of the repository. The Claude Code prompt on [Use suss with your coding agent](/start/use-with-your-agent) has the agent do this for you, after it installs the CLI and runs a first check.
 
 The project needs a `suss.json`, which `npx @suss/cli init` writes. Without one the plugin reads what `init` would pick, and when nothing in the project matches a pack it says so once at session start and stays out of the way for the rest of the session.
 
-The plugin also starts the [suss MCP server](/start/give-your-agent-suss), so the agent can ask what reads a table or calls a function before it changes one.
+The plugin also starts the [suss MCP server](/start/use-with-your-agent), so the agent can ask what reads a table or calls a function before it changes one.
 
 ## Which suss it runs
 

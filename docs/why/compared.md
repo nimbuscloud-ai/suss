@@ -34,7 +34,7 @@ Pact records an interaction that actually ran. The consumer states what it expec
 
 ## AI review
 
-A model reading a diff can judge naming, intent and whether the change was a good idea, and suss has no opinion about any of that. The model also gives you a different answer each time you ask, and it is reading the same diff the human reviewer has. suss produces the same output for the same source on every run, and every finding comes with a file and a line on both sides, so you can go and look. On a pull request you can use both: the model reasons about the change, and suss reports what the change did to every boundary it touched. [Read a pull request](/start/read-a-pull-request) sets that up, and [Give your agent suss](/start/give-your-agent-suss) gives the agent the same facts before it writes anything.
+A model reading a diff can judge naming, intent and whether the change was a good idea, and suss has no opinion about any of that. The model also gives you a different answer each time you ask, and it is reading the same diff the human reviewer has. suss produces the same output for the same source on every run, and every finding comes with a file and a line on both sides, so you can go and look. On a pull request you can use both: the model reasons about the change, and suss reports what the change did to every boundary it touched. [Read a pull request](/start/read-a-pull-request) sets that up, and [Use suss with your coding agent](/start/use-with-your-agent) gives the agent the same facts before it writes anything.
 
 ## grep
 

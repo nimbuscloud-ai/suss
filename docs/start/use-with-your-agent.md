@@ -1,9 +1,15 @@
 ---
-title: Give your agent suss
+title: Use suss with your coding agent
 description: Paste one prompt into Claude Code, Cursor, Codex, Windsurf or another coding agent, or point it at suss.sh/setup.md, and it sets suss up, runs a first check and tells you what paired. Then the agent asks what a route returns, what writes a table and what calls a function, from the working tree as it is now.
 ---
 
-# Give your agent suss
+# Use suss with your coding agent
+
+With suss connected, your agent asks what calls a route, what writes a
+table or what a handler returns before it edits one, and gets each
+answer with a file and a line. suss works the answer out from your
+working tree as it is now, without using AI, so the agent gets the same
+answer you would get from the shell.
 
 Paste this prompt into your coding agent and it sets suss up in the
 repository. It installs the CLI, runs one check, connects suss to the
@@ -96,10 +102,7 @@ want to read what the agent will do.
 
 In Claude Code the prompt installs [the suss plugin](/guides/supervise-an-agent),
 which starts the MCP server described below and checks each edit the
-agent makes. The plugin needs a suss release that has `suss check --since`
-and `suss extract --out-dir`, so the agent looks for both in
-`suss --help` first, and tells you when the release on npm does not
-have them yet.
+agent makes.
 
 In Cursor, Codex and Windsurf the prompt adds the MCP server to the
 project's config ([Cursor](https://cursor.com/docs/context/mcp),
@@ -157,9 +160,9 @@ every answer comes back empty, and `suss_status` explains why.
 ## The tools
 
 `suss_ask` takes one question about one boundary and works the answer out
-from the code as it is right now. The `question` has to be one of ten
-forms, and an optional `limit` sets how many results come back before the
-rest are counted and left out. Your agent calls this one before it
+from the code as it is right now. The `question` has to be one of the
+forms below, and an optional `limit` sets how many results come back
+before the rest are counted and left out. Your agent calls this one before it
 changes a route, a table or a function signature:
 
 ```
@@ -171,6 +174,7 @@ what calls <unit or boundary>        every unit that calls it, in-process or acr
 what does <unit> reach               every boundary a file or a summary goes through
 what reaches <target>                every boundary that ends up going through the target
 what does <package or unit> provide  every boundary it provides, one per line
+how is <unit or boundary> used       every call into it, grouped by what each call passes, with its callers
 why does <unit> reach <boundary>     the call chain, with each hop proved from source
 why does <name> at <file>:<line> resolve to <target>
 ```
@@ -237,9 +241,13 @@ suss_ask { "question": "what can I project from GET /orders/{reference}" }
       "what": "response",
       "name": "404",
       "detail": "error",
-      "from": "orders-api::src/api.ts::get"
+      "from": "orders-api::src/api.ts::get#GET /orders/{reference}"
     },
-    { "what": "response", "name": "200", "from": "orders-api::src/api.ts::get" }
+    {
+      "what": "response",
+      "name": "200",
+      "from": "orders-api::src/api.ts::get#GET /orders/{reference}"
+    }
   ],
   "needs": [],
   "caveats": []

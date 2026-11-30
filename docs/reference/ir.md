@@ -33,7 +33,7 @@ interface BehavioralSummary {
 
 suss writes one of these per code unit. It is flat JSON with no cycles, apart from the recursive `ValueRef`, `Predicate`, `TypeShape` and `RenderNode` trees.
 
-- **`schemaVersion`** is absent on a summary written by 0.3.x, which the parsers read as version 1. Version 6 is current. [Summary format](/reference/summary-format#versions) lists what each version changed.
+- **`schemaVersion`** is absent on a summary written by 0.3.x, which the parsers read as version 1. Version 7 is current. [Summary format](/reference/summary-format#versions) lists what each version changed.
 - **`definitions`** is the table a `ref` shape points into, keyed the way `typeDefinitionKey` in `@suss/ir-core` builds a key. `withDefinitionsInlined` puts a definition back into a shape, and every comparison reads the inlined form. It substitutes definitions down to `MAX_SHAPE_DEPTH` levels below the top of a shape, so an extractor can leave out a type that no ref that close to a top points at. The TypeScript adapter does, and a ref to a type it left out has `from` and no `def`, the same as a ref where its walk stopped at that depth.
 - **`bindingFrom`** is set on a client whose request takes its method or host from one of the function's own parameters. Its binding has the method the library sends when none is given, and `method` says the method is really that parameter, so a reader puts each caller's argument, or the parameter's default, in its place. `host` does the same for the host, as the `host` of a URL parameter when the request reads its host out of a URL. `when` lists the conditions on the parameters that pick this request, for a helper that sends a different request for each verb it is passed. The unit then lists the function's parameters under `inputs`. [Summary format](/reference/summary-format#where-a-clients-method-came-from) has an example.
 - **`inputReads`** records what the unit read out of the values it was given, once each, as an input name and a property path.
@@ -83,6 +83,8 @@ interface SourceLocation {
   exportName: string | null;              // null for an anonymous function
   workspace?: string;
   module?: string;                        // set when suss.json lists modules
+  inTests?: boolean;
+  repository?: { name: string; path: string; remote?: string; commit?: string };
 }
 
 interface CodeUnitIdentity {
@@ -105,6 +107,8 @@ Location tells you where the code is. Identity tells you what it is, whatever fi
 - **`range` and `span`.** The line range is for a reader and an editor link. The character span is what identity and joins measure with, because two functions can share a line and never an offset range. A summary with no source position behind it, such as one read from a contract artifact, has no `span`.
 - **`workspace`** is the name of the project the file is in, from its `package.json`. `file` is the path from that project's root, so two services in one repository both report `src/handlers.ts`. Once their summaries are merged, the workspace is how you tell them apart. A file an extract reached outside its own project, such as a sibling package in a monorepo, has that package's name and its path inside that package.
 - **`module`** is the module of the application the unit is in, by the name the project's `suss.json` gives it. The adapter writes it on every unit under a module's root, so a reader groups by module without working out which folder is which. See [Modules of one application](/reference/cli/extract#modules-of-one-application).
+- **`inTests`** is true when the unit is test code and `file` does not show it, because the file's own project starts below the directory `file` is measured from.
+- **`repository`** is the git repository the extract ran in: its folder name, `path` from the repository's top to where `file` is measured from, its remote and the commit. Summaries from two repositories can share a folder and both have `src/index.ts::handler`, and this says which one each came from, so a link opens the file that was read. It is absent outside a repository.
 - **`id`** is workspace, file and export path together. A name on its own collides with other names too often to identify a unit. When two units would still get one id, each gets its boundary key added after a `#`, and if that does not tell them apart, the second in the file gets `@2`, the third `@3`. A unit whose boundary has no key, such as a helper a route calls, gets nothing after a `#` and is told apart by the number alone. The number is an order, not a line, so the id stays the same when the code moves.
 - **`nameKind`** records where the name came from. `"binding"` means other code can call the unit by it. `"label"` means discovery made the name up, and a label is never used as a binding.
 - **`exportPath`** is an array, because deep module namespaces (`namespace.submodule.getUser`) turn up in some frameworks and an array is easier to compare than a dotted string.
@@ -549,8 +553,8 @@ interface Corroboration {
 
 - **`inferred_static`**, structural analysis of the source, which is the common case.
 - **`inferred_ai`**, reserved for LLM-assisted labels on opaque predicates. Nothing writes it today.
-- **`declared`**, a summary somebody wrote by hand, such as a stub for a dependency suss cannot read.
-- **`derived`**, produced by a contract source such as an OpenAPI document.
+- **`declared`**, a summary somebody wrote by hand, such as a stub for a dependency suss cannot read. The contract readers for Prisma, Terraform, wrangler and GraphQL operation documents write it too, and so does the CloudFormation reader for the tables, queues, environment and load balancer routing a template declares.
+- **`derived`**, the behavior a contract source states, such as an OpenAPI document's responses, a GraphQL schema's fields, an AppSync resolver, an API Gateway route or a Storybook story.
 
 A return the pack could not read sets the level to `low` on its own, and suss applies that rule before any other. A function whose returns all went unread has no conditions either, and counting zero opaque predicates out of zero would otherwise come out `high`. Where no return went unread, the level is the share of predicates that came out opaque: `0` gives `high`, under half gives `medium`, and half or more gives `low`.
 

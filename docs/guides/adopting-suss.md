@@ -38,12 +38,18 @@ src/handlers/paidProducer.ts
          + writes bus:aws_sqs {PAID_QUEUE_URL}
 
 src/handlers/paidWorker.ts
+├─ paidWorker.ts  (line 0)
+│      -> void
+│        + src/lib/makeSubjectHandler.makeSubjectHandler →
+│
 └─ bus:aws_sqs (channel named at runtime)  (aws-lambda handler | line 10)
        if  typeof invoiceId !== "string"
          -> throw Error
        else
          -> return { recorded }
 ```
+
+The `paidWorker.ts (line 0)` entry is the file's top-level code, which builds the handler by calling `makeSubjectHandler`.
 
 There is nothing to triage at this step. You get a description of the service that came out of the code, and you find out whether suss reads your stack before you put any more time into it.
 
@@ -67,7 +73,7 @@ npx @suss/cli ask 'what calls src/lib/recordRefund.ts' --dir summaries/
 npx @suss/cli ask 'what reaches recordRefund' --dir summaries/
 ```
 
-[Ask about a codebase](/guides/ask) works through the questions and the answers. A coding agent can ask the same questions over MCP, and [Give your agent suss](/start/give-your-agent-suss) sets that up.
+[Ask about a codebase](/guides/ask) works through the questions and the answers. A coding agent can ask the same questions over MCP, and [Use suss with your coding agent](/start/use-with-your-agent) sets that up.
 
 **What you get.** The file and the line for every unit that reads or writes a store, every boundary a route reaches, and every caller of a function, followed through as many hops as the calls take. An agent that asks before it edits a table or changes a signature knows what it is about to affect, and the person reviewing that change can ask the same question. If your team works with agents, this is the cheapest step to take, because it needs nothing beyond step 1.
 
@@ -95,9 +101,14 @@ npx @suss/cli check --dir summaries/
 ```
 [ERROR] boundarySelectorMismatch
   readRow picks items on OrdersTable by "customerId", which is not one of its key attributes (orderId). aws.dynamodb refuses a request keyed on anything else, so this fails when it runs.
-  provider: cloudformation:template.yaml::OrdersTable (cloudformation:template.yaml:1)
+  provider: cloudformation:template.yaml::OrdersTable (cloudformation:template.yaml:25)
   consumer: src/orderStore.ts::readRow (src/orderStore.ts:14)
   boundary: cloudformation (aws-sdk)
+  to silence this one, add to the rules in .sussignore.yml:
+    - kind: boundarySelectorMismatch
+      boundary: "aws.dynamodb:OrdersTable"
+      consumer: { transitionId: "readRow:return:none:da39a3e" }
+      reason: TODO say why you accept this
 ```
 
 The template declares the table's key attributes, and the code picks rows by something else. Neither file is wrong on its own, and TypeScript cannot catch it, because the storage layer is passed a string.
@@ -135,7 +146,7 @@ A client pairs with a handler when the method and the path match, so a client in
 ```
 [WARNING] boundaryFieldUnknown
   PaidWorkerFunction.handler reads "data.invoiceId" off a message on aws_sqs channel "PaidQueue" but no producer in this run sends "data.invoiceId". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
-  provider: cloudformation:template.yaml::PaidWorkerFunction.FromPaid (cloudformation:template.yaml:1)
+  provider: cloudformation:template.yaml::PaidWorkerFunction.FromPaid (cloudformation:template.yaml:42)
   consumer: src/handlers/paidWorker.ts::PaidWorkerFunction.handler (src/handlers/paidWorker.ts:10)
   boundary: cloudformation (aws_sqs)
 ```
@@ -151,7 +162,7 @@ Before you remove a field or change a status, run this and read the list. If the
 Two things go into CI. The `inspect-diff` action reads the base and the head of a pull request and posts what the change did to each unit, and `check --fail-on error` fails the build on an error-severity finding:
 
 ```yaml
-- uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.34.1
+- uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.40.1
   with:
     extract: --dir . -f aws-lambda -f aws-sqs
 
@@ -205,7 +216,7 @@ Errors are findings where the code on one side cannot work against the other, su
 
 suss tells you when it could not read something, and that is the first thing to look for.
 
-- A `Could not follow` line under a unit in `inspect` output, or a `could not follow` sentence at the end of an `ask` answer, means a call landed somewhere suss could not read. Whatever is behind it is missing from the answer, and the answer tells you so.
+- A `Could not follow` line under a unit in `inspect` output, or a warning that calls `resolved to no unit` at the end of an `ask` answer, means a call landed somewhere suss could not read. Whatever is behind it is missing from the answer, and the answer tells you so.
 - `confidence: low` on a summary or a finding means the same thing about the summary as a whole.
 - `extract --explain` prints what each pack matched, file by file, so for a service that came out thin you can see where the reading stopped.
 

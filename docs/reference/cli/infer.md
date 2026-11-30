@@ -85,6 +85,9 @@ suss infer intent --from summaries/code.json --out intent/
 # purpose and audience, rename this document and its outcome ids to what
 # your team calls them, then set source to "inferred, curated" so findings
 # against it count at full severity.
+#
+# Until the blanks are filled the reader rejects this file and says so,
+# which is what keeps an uncurated draft from passing for finished.
 
 kind: boundary
 
@@ -178,6 +181,13 @@ suss infer prd --from intent/
 ```yaml
 # Why archive-order behaves the way it does, for somebody to write.
 # One scenario per outcome it declares, read from intent/.
+#
+# Each link points at an outcome the boundary document declares, and
+# the words beside it are the part nothing but a person can supply:
+# the situation, and what should happen in it.
+#
+# Until the blanks are filled the reader rejects this file and says so,
+# which is what keeps an uncurated draft from passing for finished.
 
 kind: prd
 

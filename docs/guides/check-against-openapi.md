@@ -311,7 +311,7 @@ suss inspect --dir summaries/
 The usual causes, in order:
 
 - **A base URL in front of the path.** The document's `servers[0].url` (or a Swagger 2.0 `basePath`) goes in front of every route it declares, and a `baseURL` on an axios instance goes in front of every path the client writes. So `axios.create({ baseURL: "/v1" })` plus `api.get("/users/1")` pairs with a document serving `/users/{id}` under `/v1`. An absolute base keeps only its path, and a base of `/` adds nothing. When suss cannot read the base, because it is computed at run time from something like `process.env.API_URL`, the path stays bare, and that is where the two sides can still disagree.
-- **The path is a parameter instead of a literal.** In `axios.get(url)`, where `url` is an argument, the pack has no path to read.
+- **The path is a parameter instead of a literal.** In `axios.get(url)`, where `url` is an argument, suss reads the paths the function's callers pass, so a wrapper called with ``getJson(`/users/${id}`)`` sends `GET /users/{id}`. When no caller in the run passes one, the client has no path, `inspect` shows it as `GET ?`, and it pairs with nothing.
 - **Encoded segments.** `/search/{q}` against ``axios.get(`/search/${encodeURIComponent(q)}`)`` parses the same on both sides, so this one is rarely the problem.
 
 ## A slice of a large document
@@ -323,12 +323,16 @@ Your client may use only a handful of a vendor's operations. Run the whole pair 
 To be strict about what is in use, filter the summaries before checking:
 
 ```bash
-jq '[.[] | select(.identity.boundaryBinding.semantics.path | test("^/v1/(charges|refunds)"))]' \
-  summaries/vendor.json > summaries/vendor-subset.json
+node --input-type=module -e '
+import { readSummaryFile, writeSummaryFile } from "@suss/behavioral-ir/files";
+const kept = readSummaryFile("summaries/vendor.json").filter((s) =>
+  /^\/v1\/(charges|refunds)/.test(s.identity.boundaryBinding?.semantics.path ?? ""));
+writeSummaryFile("summaries/vendor-subset.json", kept);
+'
 npx @suss/cli check summaries/vendor-subset.json summaries/client.json
 ```
 
-The filtering happens before the check, so every check flag still applies.
+The filtering happens before the check, so every check flag still applies. Filter with `@suss/behavioral-ir` rather than `jq`. A summaries file writes a value it repeats once and refers back to it after, so a subset cut with `jq` can keep a reference whose value was in a summary it dropped, and `check` then refuses the file. [Summary format](/reference/summary-format#values-written-once) describes the references.
 
 ## Against a contract test
 

@@ -33,7 +33,8 @@ const REPOSITORY_BLOB = "https://github.com/nimbuscloud-ai/suss/blob/main";
 const MOVES: Record<string, string> = {
   "tutorial/get-started": "start/quickstart",
   "tutorial/pair-frontend-backend": "guides/check-against-openapi",
-  "guides/mcp-server": "start/give-your-agent-suss",
+  "guides/mcp-server": "start/use-with-your-agent",
+  "start/give-your-agent-suss": "start/use-with-your-agent",
   "guides/pair-against-openapi": "guides/check-against-openapi",
   "guides/suppress-findings": "guides/accept-a-finding",
   "guides/pack-health": "guides/fix-an-empty-run",

@@ -45,7 +45,7 @@ function pageUrl(relativePath: string): string {
 }
 
 const SITE_DESCRIPTION =
-  "Reads your code and checks what it does at every boundary, a route, a table or a queue, against the clients, specs and infrastructure on the other side. TypeScript, Python and Ruby.";
+  "Runs beside your coding agent and tells you what each change does to your routes, tables and queues, with a file and a line for every answer. Reads TypeScript, Python and Ruby without using AI.";
 
 /** Question-and-answer pairs from the FAQ page's H2 headings. */
 function faqQuestions() {
@@ -125,7 +125,7 @@ export default defineConfig({
       "meta",
       {
         name: "theme-color",
-        content: "#3c82f6",
+        content: "#2563eb",
       },
     ],
   ],

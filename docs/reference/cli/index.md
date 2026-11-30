@@ -14,14 +14,17 @@ npm install --save-dev @suss/cli
 ```
 suss init [<directory>] [--plain | --write [--overwrite]]
 suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby] [-f <pack>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
+suss extract --out-dir <directory> [--dir <project>]
 suss inspect [<summaries.json> | --dir <directory>]
 suss inspect --diff <before.json | directory> <after.json | directory>
 suss inspect --flow "<METHOD> <url>" [<summaries.json> | --dir <directory>] [--entry <name>] [--scope <document>] [--json]
 suss check [--dir <directory>] [--intent <intent-dir>] [--all] [--json] [-o <output>]
 suss check <provider.json> <consumer.json> [--all] [--json] [-o <output>]
 suss check [--dir <directory>] --at <file[:line] | boundary | summary-id> [--json]
+suss check [--dir <directory>] --since <earlier-directory> [--changed-files <file>] [--json]
+suss check [--dir <directory>] --base <git ref> [--json]
 suss ask "<question>" [--dir <directory> | <summaries.json>] [--all] [--json]
-suss map [<directory>] [--dir <summaries>] [-o <page.html>] [--links editor|github]
+suss map [<directory>] [--dir <summaries>] [-o <page.html>] [--json] [--links editor|github]
 suss contract --from <source> <spec> [-o <output.json>]
 suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <pack> ...] [-o <output.json>]
 suss infer stub <package> [-p <tsconfig> | --dir <directory>] [-o <file | ->]
@@ -50,7 +53,7 @@ In a synopsis, `<...>` marks a required value and `[...]` an optional one.
 | [`infer`](/reference/cli/infer) | Observed calls, summaries, or curated intent docs | A YAML draft for you to finish |
 | [`intent`](/reference/cli/intent) | Intent docs, or a change list and the summaries from before and after a change | Outcome ids, verdicts on each change, or intent docs kept from a change list |
 
-`extract`, `inspect` and `check` run with no arguments at all. Each one reads `suss.json`, or picks the packs `init` would pick when there is no file, and prints the commands it ran to stderr.
+`extract`, `inspect`, `check` and `map` run with no arguments at all. Each one reads `suss.json`, or picks the packs `init` would pick when there is no file, and prints the commands it ran to stderr.
 
 The summary JSON is the artifact every other command works from. `inspect` renders it and `check` compares two of them, so anything either one reports is also there in the JSON for you to read yourself. Two commands compute an answer that isn't in any file. [`inspect --flow`](/reference/cli/inspect#suss-inspect-flow) walks the routing a set of summaries declares, and [`ask`](/reference/cli/ask) takes a question about one boundary and works out the answer from the summaries.
 

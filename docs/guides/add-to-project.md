@@ -18,10 +18,10 @@ Everything ships inside `@suss/cli`, so there is one install, and you refer to e
 
 <!-- suss:unchecked it runs in a repository of your own, and this one checks none in -->
 
-`init` reads your dependency list, looks for schemas and deploy templates on disk, and prints what it can read. On a small Express service with a web client in the same repository:
+`init` reads your dependency list, looks for schemas and deploy templates on disk, and prints what it can read. On a small Express service with a web client and an OpenAPI document in the same repository:
 
 ```
-✓ Found 3 things to read in articles
+✓ Found 4 things to read in /home/you/articles
 
   Your code
     express          express in dependencies
@@ -29,6 +29,9 @@ Everything ships inside `@suss/cli`, so there is one install, and you refer to e
 
   What your code reaches
     node             TypeScript sources, and node reads what the language itself ships
+
+  Declared contracts
+    openapi          an OpenAPI document at openapi.yaml
 ```
 
 Then it asks five questions, one at a time:
@@ -55,6 +58,7 @@ npx @suss/cli init --plain
 2. Read each side into one folder
 
    suss extract -f express -f fetch -f node -o summaries/code.json
+   suss contract --from openapi openapi.yaml -o summaries/openapi.json
 
 3. Compare them
 
@@ -103,15 +107,22 @@ npx @suss/cli check
 
 ```
 Reading what suss.json says.
-  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
-  suss contract --from openapi openapi.yaml
+2 reads, 2 at a time, each stopped after 20m 0s:
+  started  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
+  started  suss contract --from openapi openapi.yaml
+  [1/2] suss contract --from openapi openapi.yaml: 1 summary in 24ms
+  [2/2] suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node: 2 summaries in 509ms
 ```
 
 If there is no `suss.json`, they pick what `init` would have picked and print that, so your first run works before you have written anything down:
 
 ```
-No suss.json in articles, so this reads what `suss init` would pick. Run `suss init` to write that down.
-  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
+No suss.json in /home/you/articles, so this reads what `suss init` would pick. Run `suss init` to write that down.
+2 reads, 2 at a time, each stopped after 20m 0s:
+  started  suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node
+  started  suss contract --from openapi openapi.yaml
+  [1/2] suss contract --from openapi openapi.yaml: 1 summary in 39ms
+  [2/2] suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node: 2 summaries in 1.4s
 ```
 
 ## Read the first run
@@ -120,7 +131,7 @@ No suss.json in articles, so this reads what `suss init` would pick. Run `suss i
 
 ```
 src/articles.ts
-└─ GET /articles/{slug}  (express handler | line 14)
+└─ GET /articles/{slug}  (express handler | line 9)
        if  !db.bySlug()
          -> 404 { error }
            + db.bySlug
@@ -133,6 +144,21 @@ src/articles.ts
 
      Could not follow:
        The call to db.bySlug lands on a declaration with no body, so whatever runs there is missing from this summary
+
+web/articleView.ts
+└─ GET /articles/{slug}  (fetch client | line 1)
+       -> return { title }
+         + fetch
+         + res.json
+
+2 summaries.
+openapi:openapi.yaml
+└─ GET /articles/{slug}  (openapi handler | line 7)
+     Contract: 200, 404
+       -> 200
+       -> 404
+
+1 summary.
 ```
 
 `check` compares the two sides of each boundary and prints what disagrees:
@@ -143,7 +169,8 @@ Compared 1 boundary.
 ────────────────────────────────────────────────────────────
 [WARNING] unhandledProviderCase
   Provider produces status 404 but no consumer branch handles it
-  provider: src/articles.ts::get (src/articles.ts:14)
+  provider: src/articles.ts::get (src/articles.ts:9)
+    also from: openapi:openapi.yaml::GET /articles/{slug}
   consumer: web/articleView.ts::loadArticle (web/articleView.ts:1)
   boundary: express (http) GET /articles/:slug
   to silence this one, add to the rules in .sussignore.yml:
@@ -154,7 +181,7 @@ Compared 1 boundary.
 ────────────────────────────────────────────────────────────
 [WARNING] unhandledProviderCase
   Provider produces status 410 but no consumer branch handles it
-  provider: src/articles.ts::get (src/articles.ts:14)
+  provider: src/articles.ts::get (src/articles.ts:9)
   consumer: web/articleView.ts::loadArticle (web/articleView.ts:1)
   boundary: express (http) GET /articles/:slug
   to silence this one, add to the rules in .sussignore.yml:
@@ -163,12 +190,29 @@ Compared 1 boundary.
       provider: { transitionId: "get:response:410:c3d4fe5" }
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
-2 findings: 0 error, 2 warning, 0 info
+[WARNING] consumerContractViolation
+  Contract declares response 404 but consumer does not handle it
+  provider: openapi:openapi.yaml::GET /articles/{slug} (openapi:openapi.yaml:7)
+  consumer: web/articleView.ts::loadArticle (web/articleView.ts:1)
+  boundary: openapi (http) GET /articles/{slug}
+────────────────────────────────────────────────────────────
+[ERROR] providerContractViolation
+  Handler produces status 410 which the openapi document does not declare
+  provider: src/articles.ts::get (src/articles.ts:9)
+  consumer: openapi:openapi.yaml::GET /articles/{slug} (openapi:openapi.yaml:7)
+  boundary: express (http) GET /articles/:slug
+  to silence this one, add to the rules in .sussignore.yml:
+    - kind: providerContractViolation
+      boundary: "GET /articles/{slug}"
+      provider: { transitionId: "get:response:410:c3d4fe5" }
+      reason: TODO say why you accept this
+────────────────────────────────────────────────────────────
+4 findings: 1 error, 3 warning, 0 info
 
-suss met a call it could not follow in one unit, of 2, so that one is described in part. `suss inspect` says which calls.
+suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
 ```
 
-Errors fail the run and warnings do not, so a first pass over an old codebase does not have to be all or nothing. `--all` lists every pair suss made and every boundary it skipped, so you can tell "no findings" apart from "nothing got compared". `--at src/articles.ts:14` narrows a run to one file, line, boundary or summary.
+The error is the handler's 410, which `openapi.yaml` does not declare. Errors fail the run and warnings do not, so a first pass over an old codebase does not have to be all or nothing. `--all` lists every pair suss made and every boundary it skipped, so you can tell "no findings" apart from "nothing got compared". `--at src/articles.ts:9` narrows a run to one file, line, boundary or summary.
 
 To see the whole project at once, run `npx @suss/cli map`. It writes `.suss/map.html`, a page of every route, table and env var, what `check` compared, and the calls suss could not follow. [`suss map`](/reference/cli/map) has the details.
 
@@ -202,6 +246,8 @@ A Python or Ruby project has no tsconfig, so point suss at the directory with `-
 `summaries/` is derived, so leave it out of the repository and let CI regenerate it. The exception is a library that publishes its summaries for whoever consumes it, and [Publish summaries](/guides/publish-summaries) covers that.
 
 Commit both `suss.json` and `.sussignore`. `suss.json` records what the project contains. `.sussignore` lists the findings your team decided to accept.
+
+suss keeps a per-file extraction cache in `.suss` under the project, so a second run reads only the files that changed. In a git worktree it uses the main checkout's cache, so every worktree of a repository shares one, and the first run in a new worktree reads only the files that differ from what another checkout already stored. The cache stays under 1 GiB, or the size `SUSS_CACHE_MAX_MB` gives in megabytes. To keep it out of the checkout, as when you read one you may not write to, pass `--cache-dir <path>` to `init`, `extract`, `inspect`, `check`, `ask` or `map`, or set `SUSS_CACHE_DIR`. The flag wins over the variable.
 
 ## Next
 
