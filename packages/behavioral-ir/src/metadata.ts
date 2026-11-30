@@ -932,6 +932,14 @@ export const HttpMetadataSchema = z.object({
    */
   urlPartUnread: z.boolean().optional(),
   /**
+   * True when a path of this client returns the response its request
+   * produced, as it came back, so its caller and not this unit handles
+   * the status. A generated SDK function, `return client.get({ url })`,
+   * is one. Absent says nothing, since the checker still reads the
+   * returned type's name for a summary written without it.
+   */
+  handsResponseToCaller: z.boolean().optional(),
+  /**
    * Statuses the handler's own code lists as responses it may send,
    * whether or not a path read here produces them: FastAPI's
    * `responses=` on the route, its router, or a mount above it. A

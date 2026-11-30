@@ -37,6 +37,7 @@ This directory has the base pairing code that every per-domain checker builds on
 - **GraphQL schema parsing is lazy and cached.** The first operation that refers to a schema text triggers a parse, and later operations on the same text hit the cache. Schemas are compared by string equality, so two documents with identical text share one parsed result.
 - **Nested-selection validation stops at scalars.** The walk over GraphQL selections stops when the type resolves to `Int`, `String`, `Boolean`, or any custom scalar, because you can't select fields on a scalar.
 - **Semantic bridging looks for "distinguishing" fields.** A provider field is distinguishing when (a) at least one sibling transition has a different literal value at the same path, or (b) at least one sibling transition lacks the field entirely. Consumer code that tests for neither gets flagged, because it will treat the branches as identical.
+- **A consumer that returns the response is not asked.** Its caller reads the body, and the pair does not include that caller. Semantic bridging leaves out the same consumers provider coverage does, through `handsResponseToCaller`.
 - **Consumer field tests come from walking predicates.** Equality tests, negated equality tests, and truthiness tests on body paths all count. A consumer with none of those for a status is a catch-all. It doesn't produce findings, since it accepted the whole union on purpose.
 
 ## Sibling modules

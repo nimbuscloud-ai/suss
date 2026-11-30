@@ -63,6 +63,46 @@ describe("a function that calls requests", () => {
     expect(boundary(units)).toEqual({ method: "GET", path: "/orders" });
   });
 
+  it("says a function that returns the response hands it to its caller, and one that reads it does not", async () => {
+    const units = await unitsIn(
+      [
+        "import requests",
+        "",
+        "def ledger_request():",
+        '    return requests.get("https://api.example.com/ledger")',
+        "",
+        "def ledger_kept():",
+        '    response = requests.get("https://api.example.com/ledger")',
+        "    return response",
+        "",
+        "def ledger_total():",
+        '    return requests.get("https://api.example.com/ledger").json()["total"]',
+      ].join("\n"),
+    );
+    const handsBack = (name: string) =>
+      units.find((unit) => unit.identity.name === name)?.handsResponseToCaller;
+
+    expect(handsBack("ledger_request")).toBe(true);
+    expect(handsBack("ledger_kept")).toBe(true);
+    expect(handsBack("ledger_total")).toBeUndefined();
+  });
+
+  it("says a function that returns one request or another by a test hands back each of them", async () => {
+    const units = await unitsIn(
+      [
+        "import requests",
+        "",
+        "def settle_ledger(entry_id, void):",
+        '    return requests.delete(f"https://api.example.com/ledger/{entry_id}") if void else requests.post(f"https://api.example.com/ledger/{entry_id}")',
+      ].join("\n"),
+    );
+
+    expect(units.map((unit) => unit.handsResponseToCaller)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
   it("reads the method off whichever function the call names", async () => {
     const units = await unitsIn(
       [

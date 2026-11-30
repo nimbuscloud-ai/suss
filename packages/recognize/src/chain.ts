@@ -1349,6 +1349,20 @@ export interface BaseUrlLink {
    * client goes wherever the deployment points it.
    */
   readonly defaults?: readonly string[];
+  /**
+   * A path on the client the program can set the base through after
+   * the client is built, written to or called: hey-api's
+   * `client.setConfig({ baseUrl })`. Unlike `defaults`, it replaces a
+   * base the construction states, so when the program sets it, every
+   * relative call on the client goes wherever that points.
+   */
+  readonly resetBy?: readonly string[];
+  /**
+   * `call` when the request call states the base itself, rather than the
+   * construction of its client: the older hey-api SDK passes its config
+   * as each request's first argument, `request(OpenAPI, options)`.
+   */
+  readonly on?: "call";
 }
 
 /**

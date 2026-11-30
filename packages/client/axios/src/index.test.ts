@@ -326,6 +326,40 @@ describe("axiosPack — integration", () => {
     const delSem = del?.identity.boundaryBinding?.semantics;
     expect(delSem?.name === "rest" ? delSem.method : null).toBe("DELETE");
   });
+
+  it("says a function that returns a copy of the response with its own data hands the response to its caller", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      import axios from "axios";
+
+      const api = axios.create({ baseURL: "/api" });
+
+      export async function listHives() {
+        const res = await api.get("/hives");
+        return { ...res, data: res.data.items };
+      }
+
+      export async function countHives() {
+        const res = await api.get("/hives/count");
+        return { ...res, status: 200 };
+      }
+    `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [axiosPack()],
+    });
+    const summaries = await adapter.extractAll();
+    const handsBack = (name: string) =>
+      readHttpMetadata(
+        summaries.find((s) => s.identity.name === name) as BehavioralSummary,
+      )?.handsResponseToCaller;
+    expect(handsBack("listHives")).toBe(true);
+    expect(handsBack("countHives")).toBeUndefined();
+  });
 });
 
 describe("axiosPack — an instance's baseURL", () => {

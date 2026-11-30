@@ -13,10 +13,13 @@
  */
 
 import { hasNameHole } from "@suss/behavioral-ir";
-import { redirectDeliveryWhenSet } from "@suss/extractor";
+import {
+  failureDeliveryWhenSet,
+  redirectDeliveryWhenSet,
+} from "@suss/extractor";
 import { statedRequestPath } from "@suss/values";
 
-import { NOTHING_STATED, statedValue } from "./compile.js";
+import { callsReached, NOTHING_STATED, statedValue } from "./compile.js";
 import { linkIn } from "./compileReads.js";
 import {
   hostBase,
@@ -88,10 +91,12 @@ export function compileRequests(
       : claimsAt(requesting, matched, ops);
   };
   const defaultBase = requesting.base?.defaults;
+  const baseReset = requesting.base?.resetBy;
   return Object.assign(hook, {
     response: requesting.response,
     entries: Object.keys(requesting.table),
     ...(defaultBase === undefined ? {} : { defaultBase }),
+    ...(baseReset === undefined ? {} : { baseReset }),
   });
 }
 
@@ -310,7 +315,7 @@ function readingOf(
   // it, or when the call leaves the redirect option to it.
   let built: CallOps | null | undefined;
   const construction = (): CallOps | null => {
-    built ??= constructionOf(ops);
+    built ??= requesting.base?.on === "call" ? ops : constructionOf(ops);
     return built;
   };
   const based =
@@ -319,16 +324,17 @@ function readingOf(
       : baseOf(requesting.base, construction(), site);
   const { base } = based;
   const placed = underBase(base, own, sent.written);
+  const made: Construction = { built: construction, link: requesting.base };
   const redirectDelivery =
-    redirectAt(requesting.response, meaning, ops, {
-      built: construction,
-      link: requesting.base,
-    }) ?? meaning.redirects;
+    redirectAt(requesting.response, meaning, ops, made) ?? meaning.redirects;
+  const failureDelivery = failureAt(requesting.response, meaning, ops, made);
   const stated = statedRequest(sent, own, base);
   // An absolute URL replaces the base, so only a relative one leaves part unread.
   const baseUnread =
     based.unread ||
-    (own.host === undefined && takesWrittenDefault(requesting, base, ops));
+    (own.host === undefined &&
+      (takesWrittenDefault(requesting, base, ops) ||
+        baseResetLater(requesting, ops)));
   const partUnread =
     own.tookDefault === true || (baseUnread && own.host === undefined);
   const claim: RequestClaim = {
@@ -336,6 +342,7 @@ function readingOf(
     path: placed.path,
     host: placed.host,
     ...(redirectDelivery === undefined ? {} : { redirectDelivery }),
+    ...(failureDelivery === undefined ? {} : { failureDelivery }),
     ...(partUnread ? { urlPartUnread: true as const } : {}),
     read: {
       entry,
@@ -367,9 +374,29 @@ function takesWrittenDefault(
   ops: CallOps,
 ): boolean {
   const path = requesting.base?.defaults;
-  if (path === undefined || base !== null) {
-    return false;
-  }
+  return (
+    path !== undefined &&
+    base === null &&
+    writtenOnClient(requesting, ops, path)
+  );
+}
+
+/**
+ * Whether the program sets the client's base again after building it,
+ * as `client.setConfig({ baseUrl })` does. The base suss read, if any,
+ * is then not the one every call goes under.
+ */
+function baseResetLater(requesting: Requesting, ops: CallOps): boolean {
+  const path = requesting.base?.resetBy;
+  return path !== undefined && writtenOnClient(requesting, ops, path);
+}
+
+/** Whether the program writes the path through something the client comes from. */
+function writtenOnClient(
+  requesting: Requesting,
+  ops: CallOps,
+  path: readonly string[],
+): boolean {
   return (ops.propertyWrites?.(path) ?? []).some((write) =>
     receiverFrom(requesting.client, write),
   );
@@ -505,8 +532,17 @@ function optionsUnread(ops: CallOps, pick: OneArgument): boolean {
   if (pick.property === undefined) {
     return false;
   }
-  const passed = ops.valueAt(pick.at);
+  const passed = statingCall(ops, pick)?.valueAt(pick.at) ?? null;
   return passed !== null && (passed.object?.() ?? null) === null;
+}
+
+/**
+ * The first call a pick reads, which is where its argument is stated:
+ * `createConfig()` states nothing inside `createClient(createConfig())`.
+ */
+function statingCall(ops: CallOps, pick: OneArgument): CallOps | null {
+  const [first] = callsReached(ops, pick);
+  return first ?? null;
 }
 
 function valuesOf(
@@ -552,7 +588,7 @@ function urlArgument(ops: CallOps, pick: OneArgument): ValueOps | null {
 
 /** Whether a `*args` or a `**kwargs` the call passes can fill the place `pick` reads. */
 function splatMayFill(ops: CallOps, pick: OneArgument): boolean {
-  const splats = ops.splats?.();
+  const splats = statingCall(ops, pick)?.splats?.();
   const from = splats?.positionalFrom ?? null;
   const positional = from !== null && from <= pick.at;
   const keyword = splats?.keywords === true && pick.keyword !== undefined;
@@ -941,6 +977,28 @@ function redirectAt(
     : redirectDeliveryWhenSet(option, value);
 }
 
+/**
+ * How a refused request reaches the caller: what the call, or else its
+ * client's construction, sets the failure option to, as hey-api's
+ * `createConfig({ throwOnError: true })` does, and otherwise what the
+ * chain says of every call.
+ */
+function failureAt(
+  response: ClientResponse,
+  meaning: RequestMethod,
+  ops: CallOps,
+  construction: Construction,
+): RequestClaim["failureDelivery"] {
+  const option = response.failureOption;
+  const value =
+    option === undefined
+      ? undefined
+      : optionSet(option.name, meaning, ops, construction);
+  return option === undefined || value === undefined || value === null
+    ? response.failureDelivery
+    : failureDeliveryWhenSet(option, value);
+}
+
 type Setting = string | number | boolean | null | undefined;
 
 /**
@@ -969,7 +1027,24 @@ function optionSet(
   const made = atCall === undefined ? built() : null;
   return made === null
     ? atCall
-    : settingIn(statedValue(made, { at: link?.at.at ?? 0 }), name);
+    : settingIn(statedValue(made, baseObjectPlace(link)), name);
+}
+
+/**
+ * Where a construction states the object its base is in: the base's own
+ * argument, through the calls the link steps into, as `createConfig`
+ * inside `createClient(createConfig({ ... }))`.
+ */
+function baseObjectPlace(link: BaseUrlLink | null): OneArgument {
+  if (link === null) {
+    return { at: 0 };
+  }
+  const { at, of, itself } = link.at;
+  return {
+    at,
+    ...(of === undefined ? {} : { of }),
+    ...(itself === undefined ? {} : { itself }),
+  };
 }
 
 /** What an options object sets the option to, as `optionSet` reads it. */

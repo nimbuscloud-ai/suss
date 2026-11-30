@@ -17,9 +17,11 @@
 import { restBinding, statusMembersOf, testsStatus } from "@suss/behavioral-ir";
 import { requestBindingFrom, requestKey, runPackHook } from "@suss/extractor";
 import { factCallOps } from "@suss/recognize/ops";
+import { answersFor } from "@suss/resolution";
 
 import { children, field, isFunction, rangeOf, spanOf } from "./ast.js";
 import { factSourceOf } from "./factSource.js";
+import { resolveCalls } from "./facts/resolve.js";
 import { nodeId } from "./facts/values.js";
 import { claimsNamedAfter } from "./lambdaClaims.js";
 import { bodyTerminals, enumerateBodyBranches } from "./paths/bodyBranches.js";
@@ -151,6 +153,11 @@ export function clientCallUnits(
       takesParameters(caller) ? statedValues(request.claim) : [],
     ),
     facts,
+  );
+  // What each caller returns, asked once for the file.
+  resolveCalls(
+    facts,
+    found.map(({ caller }) => nodeId(factsPath, caller)),
   );
   return found.map((one) =>
     clientUnit(one.caller, one.name, one.request, one.response, one.pack, {
@@ -502,9 +509,49 @@ function clientUnit(
     ...(claim.redirectDelivery === undefined
       ? {}
       : { redirectDelivery: claim.redirectDelivery }),
+    ...(claim.failureDelivery === undefined
+      ? {}
+      : { failureDelivery: claim.failureDelivery }),
     ...(claim.urlPartUnread === true ? { urlPartUnread: true } : {}),
+    ...(handsResponseBack(definition, request.call, options)
+      ? { handsResponseToCaller: true }
+      : {}),
     bodyContent: "statements",
     dependencyCalls: [],
     declaredContract: null,
   };
+}
+
+/**
+ * Whether the function returns what its request call produced, so its
+ * caller handles the status. The rules give what each return comes to,
+ * and an `await` or parentheses around the call change nothing.
+ */
+function handsResponseBack(
+  definition: PyNode,
+  call: PyNode,
+  options: ClientCallOptions & { facts: Database },
+): boolean {
+  const factsPath = options.factsPath ?? options.filePath;
+  const func = nodeId(factsPath, definition);
+  const returned = new Set(
+    answersFor(options.facts, "wantedReturnsCall", func),
+  );
+  return writtenAround(call).some((node) =>
+    returned.has(nodeId(factsPath, node)),
+  );
+}
+
+/** The call, and each `await` or parenthesis written around it. */
+function writtenAround(call: PyNode): PyNode[] {
+  const around = [call];
+  for (
+    let at = call.parent;
+    at !== null &&
+    (at.type === "await" || at.type === "parenthesized_expression");
+    at = at.parent
+  ) {
+    around.push(at);
+  }
+  return around;
 }

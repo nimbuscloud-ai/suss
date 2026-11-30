@@ -149,6 +149,10 @@
       "types": "./dist/graphql-ruby.d.ts",
       "import": "./dist/graphql-ruby.js"
     },
+    "./hey-api": {
+      "types": "./dist/hey-api.d.ts",
+      "import": "./dist/hey-api.js"
+    },
     "./hono": {
       "types": "./dist/hono.d.ts",
       "import": "./dist/hono.js"
@@ -172,6 +176,10 @@
     "./nestjs-rest": {
       "types": "./dist/nestjs-rest.d.ts",
       "import": "./dist/nestjs-rest.js"
+    },
+    "./openapi-fetch": {
+      "types": "./dist/openapi-fetch.d.ts",
+      "import": "./dist/openapi-fetch.js"
     },
     "./nextjs": {
       "types": "./dist/nextjs.d.ts",
@@ -309,8 +317,10 @@
     "@suss/client-apollo": "*",
     "@suss/client-axios": "*",
     "@suss/client-faraday": "*",
+    "@suss/client-hey-api": "*",
     "@suss/client-httpx": "*",
     "@suss/client-net-http": "*",
+    "@suss/client-openapi-fetch": "*",
     "@suss/client-requests": "*",
     "@suss/client-web": "*",
     "@suss/framework-activerecord": "*",

@@ -1,0 +1,19 @@
+{
+  "createClient": "@hey-api/openapi-ts: the client runtime's factory, in the copied client or a client package",
+  "createConfig": "@hey-api/openapi-ts: the client runtime's config builder, which keeps every option it is passed",
+  "setConfig": "@hey-api/openapi-ts: client method that replaces the client's config after it is built",
+  "baseUrl": "@hey-api/openapi-ts: the fetch client's option every request path is sent under",
+  "baseURL": "@hey-api/openapi-ts: the axios client's option every request path is sent under",
+  "throwOnError": "@hey-api/openapi-ts: client and request option that makes a refused request throw",
+  "url": "@hey-api/openapi-ts: request option with the path template",
+  "method": "@hey-api/openapi-ts: request option with the HTTP method",
+  "data": "@hey-api/openapi-ts: result field holding the parsed body",
+  "error": "@hey-api/openapi-ts: result field set when the response is not ok, unless the client throws",
+  "TRACE": "@hey-api/openapi-ts: the method the client's trace method sends",
+  "CONNECT": "@hey-api/openapi-ts: the method the client's connect method sends",
+  "OpenAPI": "@hey-api/openapi-ts: the older SDK's config object, passed first to every request",
+  "BASE": "@hey-api/openapi-ts: the older SDK's config field every path is sent under",
+  "appended": "suss: the base URL join the generated client makes, the path written after the base",
+  "body": "suss: response field the binding carries",
+  "statusRange": "suss: response field the binding carries"
+}

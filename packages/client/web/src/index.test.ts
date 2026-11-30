@@ -253,6 +253,34 @@ describe("webFetchPack — integration", () => {
       guarded.every((t) => JSON.stringify(t.conditions).includes("status")),
     ).toBe(true);
   });
+
+  it("says a function that returns fetch's response hands it to its caller, and one that returns a spread copy does not", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      export function fetchKite() {
+        return fetch("/kites/1");
+      }
+      export async function copyKite() {
+        const res = await fetch("/kites/2");
+        return { ...res };
+      }
+    `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [webFetchPack()],
+    });
+    const summaries = await adapter.extractAll();
+    const handsBack = (name: string) =>
+      readHttpMetadata(
+        summaries.find((s) => s.identity.name === name) as BehavioralSummary,
+      )?.handsResponseToCaller;
+    expect(handsBack("fetchKite")).toBe(true);
+    expect(handsBack("copyKite")).toBeUndefined();
+  });
 });
 
 describe("webFetchPack: a request a branch picks", () => {

@@ -17,7 +17,11 @@ type ResponseMember = keyof Pick<
   "statusCode" | "success" | "body" | "headers"
 >;
 
-/** The member a mapping is, by what it means. Only a range of 200 to 299 says the request succeeded. */
+/**
+ * The member a mapping is, by what it means. Only a range of 200 to 299
+ * says the request succeeded, and a member set outside it says the
+ * opposite, which no member here means.
+ */
 const MEMBER_OF: Record<
   ResponsePropertyMapping["semantics"]["type"],
   (mapping: ResponsePropertyMapping) => ResponseMember | null
@@ -25,6 +29,7 @@ const MEMBER_OF: Record<
   statusCode: () => "statusCode",
   statusRange: ({ semantics }) =>
     semantics.type === "statusRange" &&
+    semantics.outside !== true &&
     semantics.min === 200 &&
     semantics.max === 299
       ? "success"

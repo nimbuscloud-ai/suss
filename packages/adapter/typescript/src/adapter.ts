@@ -76,6 +76,7 @@ import {
   type RequestClaim,
   type RequestRead,
   type ResponsePropertyMapping,
+  type ResponsePropertyMeaning,
   type RootRecord,
   requestBindingFrom,
   runDigest,
@@ -591,7 +592,10 @@ function extractDependencyCalls(
 
 const DECLARATIONS_AND_STOPS = withDescentStops(SyntaxKind.VariableDeclaration);
 
-/** A truthiness check on fetch's `.ok` becomes a status range comparison. */
+/**
+ * A test of a member that tells a status range, fetch's `.ok` or
+ * openapi-fetch's `error`, becomes a comparison of the status.
+ */
 function resolveResponseProperties(
   branches: RawBranch[],
   calleeText: string,
@@ -614,9 +618,21 @@ function resolveResponsePredicate(
   semantics: ResponsePropertyMapping[],
 ): Predicate {
   if (pred.type === "truthinessCheck") {
-    const resolved = tryResolveStatusRange(pred.subject, calleeText, semantics);
-    if (resolved !== null) {
+    const member = statusRangeMemberOf(pred.subject, calleeText, semantics);
+    if (member !== null) {
+      const resolved = statusRangePredicate(member);
       return pred.negated ? { type: "negation", operand: resolved } : resolved;
+    }
+  }
+
+  // `error !== undefined` asks what `if (error)` does of a member that is
+  // there only outside the range. fetch's `ok` is there on every
+  // response, so a null check on it says nothing about the status.
+  if (pred.type === "nullCheck") {
+    const member = statusRangeMemberOf(pred.subject, calleeText, semantics);
+    if (member !== null && member.range.outside === true) {
+      const present = statusRangePredicate(member);
+      return pred.negated ? present : { type: "negation", operand: present };
     }
   }
 
@@ -639,12 +655,19 @@ function resolveResponsePredicate(
   return pred;
 }
 
-function tryResolveStatusRange(
+/** A read of a response member the pack says tells a status range, and the response it was read off. */
+interface StatusRangeMember {
+  response: ValueRef;
+  range: Extract<ResponsePropertyMeaning, { type: "statusRange" }>;
+}
+
+function statusRangeMemberOf(
   ref: ValueRef,
   calleeText: string,
   semantics: ResponsePropertyMapping[],
-): Predicate | null {
-  if (ref.type !== "derived" || ref.derivation.type !== "propertyAccess") {
+): StatusRangeMember | null {
+  const propName = memberReadOff(ref);
+  if (propName === null || ref.type !== "derived") {
     return null;
   }
 
@@ -657,7 +680,6 @@ function tryResolveStatusRange(
     return null;
   }
 
-  const propName = ref.derivation.property;
   const mapping = semantics.find(
     (s) =>
       s.name === propName &&
@@ -667,14 +689,21 @@ function tryResolveStatusRange(
   if (mapping === undefined || mapping.semantics.type !== "statusRange") {
     return null;
   }
+  return { response: baseRef, range: mapping.semantics };
+}
 
+/** The status test a member is true under: in the range, or outside it. */
+function statusRangePredicate({
+  response,
+  range,
+}: StatusRangeMember): Predicate {
   const statusRef: ValueRef = {
     type: "derived",
-    from: baseRef,
+    from: response,
     derivation: { type: "propertyAccess", property: "status" },
   };
 
-  return {
+  const inRange: Predicate = {
     type: "compound",
     op: "and",
     operands: [
@@ -682,16 +711,34 @@ function tryResolveStatusRange(
         type: "comparison",
         left: statusRef,
         op: "gte",
-        right: { type: "literal", value: mapping.semantics.min },
+        right: { type: "literal", value: range.min },
       },
       {
         type: "comparison",
         left: statusRef,
         op: "lte",
-        right: { type: "literal", value: mapping.semantics.max },
+        right: { type: "literal", value: range.max },
       },
     ],
   };
+  return range.outside === true
+    ? { type: "negation", operand: inRange }
+    : inRange;
+}
+
+/**
+ * The member a read takes off the response: `res.ok`, or `ok` after
+ * `const { ok } = res`, which reads the same member.
+ */
+function memberReadOff(ref: ValueRef): string | null {
+  if (ref.type !== "derived") {
+    return null;
+  }
+  const { derivation } = ref;
+  if (derivation.type === "propertyAccess") {
+    return derivation.property;
+  }
+  return derivation.type === "destructured" ? derivation.field : null;
 }
 
 // There is no body to read, so record that on `bodyContent`. Otherwise
@@ -1018,6 +1065,7 @@ function readCodeStructure(
     unit.callSite === undefined || resolution === undefined
       ? undefined
       : {
+          responseCall: unit.callSite.callExpression,
           responseCallee: unit.callSite.callExpression
             .getExpression()
             .getText(),
@@ -1155,6 +1203,34 @@ function stampClientBinding(
       location: lineRangeOf(call),
     },
   ];
+}
+
+/**
+ * Whether the function returns what its request produced, so its caller
+ * and not the function reads the status. Returning the call counts. So
+ * does returning a copy of a plain object result that writes over the
+ * body alone, `{ ...result, data }`, which keeps every member the status
+ * is read from.
+ */
+function handsResponseBack(
+  func: FunctionRoot,
+  callSite: ClientCallSite,
+  resolution: ResolutionStore,
+): boolean {
+  const call = callSite.callExpression;
+  if (resolution.returnsCall(func, call)) {
+    return true;
+  }
+  const response = callSite.response;
+  if (response?.plainObject !== true) {
+    return false;
+  }
+  const body = new Set(response.body ?? []);
+  return resolution
+    .copiesReturned(func, call)
+    .some((written) =>
+      written.every((name) => name !== null && body.has(name)),
+    );
 }
 
 /**
@@ -1681,8 +1757,18 @@ function extractFromSourceFile(
         if (request.redirectDelivery !== undefined) {
           raw.redirectDelivery = request.redirectDelivery;
         }
+        if (request.failureDelivery !== undefined) {
+          raw.failureDelivery = request.failureDelivery;
+        }
         if (request.urlPartUnread === true) {
           raw.urlPartUnread = true;
+        }
+        if (
+          unit.func !== null &&
+          resolution !== undefined &&
+          handsResponseBack(unit.func, unit.callSite, resolution)
+        ) {
+          raw.handsResponseToCaller = true;
         }
         stampClientBinding(raw, unit.callSite, requestBinding(request, pack));
         stampBindingFrom(raw, unit.func, request, resolution);

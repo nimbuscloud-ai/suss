@@ -65,6 +65,33 @@ describe("checkContractConsistency", () => {
     expect(noted[0].severity).toBe("info");
   });
 
+  it("calls no declared status unhandled by a consumer that returns its response to its caller", () => {
+    const p = withContract(
+      provider("listCrates", [
+        transition("t-422", { output: response(422) }),
+        transition("t-200", { output: response(200), isDefault: true }),
+      ]),
+      [200, 422],
+    );
+    const returning = (http: Record<string, unknown>) =>
+      consumer(
+        "listCrates",
+        [
+          transition("ct", {
+            output: { type: "return", value: null },
+            isDefault: true,
+          }),
+        ],
+        { http },
+      );
+    const unhandled = (c: BehavioralSummary) =>
+      checkContractConsistency(p, c).filter(
+        (f) => f.kind === "consumerContractViolation",
+      );
+    expect(unhandled(returning({ handsResponseToCaller: true }))).toEqual([]);
+    expect(unhandled(returning({}))).toHaveLength(1);
+  });
+
   it("calls no declared status unhandled by a consumer suss could not read", () => {
     const p = withContract(
       provider("getUser", [

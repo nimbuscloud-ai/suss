@@ -961,8 +961,9 @@ export interface CallOps {
    * The member reads the program writes the property at the end of
    * `path` through, anywhere in the run, each as ops whose callee is
    * the read of `path[0]`: `axios.defaults` for `axios.defaults.baseURL
-   * = url` and `["defaults", "baseURL"]`. Only a path a request
-   * recognizer's `defaultBase` gives is noted. Unset finds none.
+   * = url` and `["defaults", "baseURL"]`. Only `defaultBase` and
+   * `baseReset` paths are noted, a `baseReset` call counts, and unset
+   * finds none.
    */
   propertyWrites?(path: readonly string[]): readonly CallOps[];
   /** Whether the receiver came from where the origin says. */

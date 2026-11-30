@@ -156,7 +156,9 @@ const LANGUAGES: Language[] = [
     paths: [...PER_SITE_PATHS, "GET /config"].sort(),
     rowBound: 7_000_000,
     questionBound: 1_800_000,
-    evaluationBound: 25,
+    // Each file with a client asks once more, what its clients return,
+    // and this fixture runs the rules 27 times.
+    evaluationBound: 30,
   },
   {
     name: "Ruby",

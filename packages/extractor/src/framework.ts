@@ -1562,7 +1562,11 @@ export type InputMappingPattern =
  */
 export type ResponsePropertyMeaning =
   | { type: "statusCode" }
-  | { type: "statusRange"; min: number; max: number }
+  /**
+   * A member that is set when the status is in the range, as fetch's
+   * `ok` is, or with `outside` when it is not, as openapi-fetch's `error`.
+   */
+  | { type: "statusRange"; min: number; max: number; outside?: true }
   | { type: "body" }
   | { type: "headers" };
 
@@ -1581,6 +1585,17 @@ export type RedirectDelivery = "followed" | "response";
 export interface RedirectOption {
   name: string;
   handsBack: ReadonlyArray<string | number | boolean>;
+}
+
+/**
+ * The request option that decides, for one call, whether a refused
+ * request comes back or is thrown: `throwOnError` for hey-api. A call
+ * or a client that sets it to one of `throwsOn` throws, and any other
+ * value it settles on hands the failure back.
+ */
+export interface FailureOption {
+  name: string;
+  throwsOn: ReadonlyArray<string | number | boolean>;
 }
 
 export interface ResponsePropertyMapping {
@@ -2202,6 +2217,8 @@ export interface RequestClaim {
   readonly host: string | undefined;
   /** What the call does with a redirect, when it says so itself. */
   readonly redirectDelivery?: RedirectDelivery;
+  /** How a refused request reaches the caller, when the call, its client or its chain says. */
+  readonly failureDelivery?: FailureDelivery;
   /**
    * True when part of the URL comes from a value that did not read and
    * the path does not show it: a fallback's default taken over such a
@@ -2296,6 +2313,16 @@ export interface ClientResponse {
   readonly redirectDelivery?: RedirectDelivery;
   /** The option one call passes to change `redirectDelivery` for itself. */
   readonly redirectOption?: RedirectOption;
+  /** The option a call or its client passes to change `failureDelivery`. */
+  readonly failureOption?: FailureOption;
+  /**
+   * Set when a call resolves to a plain object, as openapi-fetch's
+   * `{ data, error, response }` is. A copy written with a spread of it,
+   * `{ ...result, data }`, then keeps every member it does not write
+   * over. A fetch `Response` keeps none, since `ok` and `status` are
+   * getters on its class.
+   */
+  readonly plainObject?: true;
 }
 
 /**
@@ -2320,6 +2347,13 @@ export type RequestRecognizer<TCtx = unknown> = ((
    * `CallOps.propertyWrites` gives back.
    */
   readonly defaultBase?: readonly string[];
+  /**
+   * A path on the client the program sets the base through after the
+   * client is built, by assigning to it or by calling it, as
+   * `client.setConfig({ baseUrl })` does for hey-api. An adapter notes
+   * both, and `CallOps.propertyWrites` gives them back.
+   */
+  readonly baseReset?: readonly string[];
 };
 
 /**

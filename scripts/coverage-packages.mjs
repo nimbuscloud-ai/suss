@@ -87,6 +87,8 @@ export const coveragePackages = [
   // Clients
   ["packages/client/web", "web"],
   ["packages/client/axios", "axios"],
+  ["packages/client/openapi-fetch", "openapi-fetch"],
+  ["packages/client/hey-api", "hey-api"],
   ["packages/client/apollo", "apollo-client"],
   ["packages/client/requests", "requests"],
   ["packages/client/httpx", "httpx"],

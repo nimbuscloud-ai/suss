@@ -381,6 +381,7 @@ export const FIXTURE_INPUTS = [
     ...dir("fixtures/graphql-two-endpoints"),
     ...packs("apollo-client=fixtures/graphql-two-endpoints/apollo.json"),
   ]),
+  fixture("hey-api", [...dir("fixtures/hey-api"), ...packs("hey-api")]),
   fixture("hono", [...dir("fixtures/hono"), ...packs("hono")]),
   fixture("how-is-used-python", [
     ...lang("python"),
@@ -500,6 +501,7 @@ export const FIXTURE_INPUTS = [
     fixture(name, [...dir(`fixtures/${name}`), ...packs("nestjs-rest")]),
   ),
   fixture("nextjs", [...dir("fixtures/nextjs"), ...packs("nextjs")]),
+  fixture("orval", [...dir("fixtures/orval"), ...packs("axios", "fetch")]),
   fixture("node-runtime", [
     ...project("fixtures/node-runtime/tsconfig.json"),
     ...packs("express", "node"),
