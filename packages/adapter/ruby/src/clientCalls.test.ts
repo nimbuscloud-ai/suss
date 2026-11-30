@@ -671,6 +671,49 @@ describe("a method that calls a request method", () => {
     });
   });
 
+  it("reads the status test in a helper handed the request call itself, by position or keyword", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def check_response(resp)",
+        '    raise "request failed" if resp.status >= 400',
+        "    resp.body",
+        "  end",
+        "",
+        "  def ensure_ok(resp:)",
+        '    raise "server error" if resp.status >= 500',
+        "  end",
+        "",
+        "  def load",
+        '    check_response(HttpClient.get("/orders"))',
+        "  end",
+        "",
+        "  def load_checked",
+        '    ensure_ok(resp: HttpClient.get("/orders"))',
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(units.map(outline)).toEqual([
+      [
+        "throw positive resp.status >= 400",
+        "return negative resp.status >= 400",
+      ],
+      [
+        "throw positive resp.status >= 500",
+        "return negative resp.status >= 500",
+      ],
+    ]);
+    expect(units[0]?.branches[0]?.conditions[0]?.structured).toMatchObject({
+      left: {
+        type: "dependency",
+        name: "HttpClient.get",
+        accessChain: ["status"],
+      },
+    });
+  });
+
   it("follows a helper handed the response by keyword, or its parsed body", async () => {
     const units = await unitsIn(
       [

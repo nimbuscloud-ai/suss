@@ -25,15 +25,18 @@ import {
   findResponseAccessor,
 } from "./shapes/fieldAccesses.js";
 import { resolveSubject } from "./subjects.js";
+import { peelValue } from "./walk/unwrap.js";
 
 import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, ResponsePropertyMapping } from "@suss/extractor";
-import type { CallExpression } from "ts-morph";
+import type { CallExpression, Expression } from "ts-morph";
 import type { FunctionRoot } from "./conditions.js";
 import type { ResolutionStore } from "./facts/store.js";
 import type { ResponseMembers } from "./shapes/fieldAccesses.js";
 
 export interface ResponseHandOffOptions {
+  /** The request call whose response the caller has. */
+  responseCall: CallExpression;
   /** The callee text the caller's own conditions use for the response. */
   responseCallee: string;
   /** The callee texts they use for its parsed body, such as `res.json`. */
@@ -78,7 +81,7 @@ export function responseHandedAt(
     .some(
       (argument) =>
         Node.isExpression(argument) &&
-        isResponseValue(resolveSubject(argument), options),
+        isResponseValue(handedValueOf(argument, options), options),
     );
   if (!handsResponse) {
     return null;
@@ -89,7 +92,7 @@ export function responseHandedAt(
   if (helper === null) {
     return null;
   }
-  const passed = parametersPassed(helper, call, options.resolution);
+  const passed = parametersPassed(helper, call, options);
   if (![...passed.values()].some((ref) => isResponseValue(ref, options))) {
     return null;
   }
@@ -202,7 +205,7 @@ function projectFunction(target: Node | null): FunctionRoot | null {
 function parametersPassed(
   helper: FunctionRoot,
   call: CallExpression,
-  resolution: ResolutionStore,
+  options: ResponseHandOffOptions,
 ): Map<string, ValueRef> {
   const passed = new Map<string, ValueRef>();
   for (const parameter of helper.getParameters()) {
@@ -210,15 +213,36 @@ function parametersPassed(
     if (!Node.isIdentifier(name)) {
       continue;
     }
-    for (const { call: through, argument } of resolution.argumentsPassedTo(
-      parameter,
-    )) {
+    for (const {
+      call: through,
+      argument,
+    } of options.resolution.argumentsPassedTo(parameter)) {
       if (sameNode(through, call) && Node.isExpression(argument)) {
-        passed.set(name.getText(), resolveSubject(argument));
+        passed.set(name.getText(), handedValueOf(argument, options));
       }
     }
   }
   return passed;
+}
+
+/**
+ * An argument in the caller's terms. The request call written as the
+ * argument, `settle(await api.GET(url))`, is the response, the same as a
+ * name the caller wrote it into.
+ */
+function handedValueOf(
+  argument: Expression,
+  options: ResponseHandOffOptions,
+): ValueRef {
+  const value = peelValue(argument);
+  if (Node.isCallExpression(value) && sameNode(value, options.responseCall)) {
+    return {
+      type: "dependency",
+      name: options.responseCallee,
+      accessChain: [],
+    };
+  }
+  return resolveSubject(argument);
 }
 
 function sameNode(a: Node, b: Node): boolean {

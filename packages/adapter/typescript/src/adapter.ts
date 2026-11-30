@@ -1036,6 +1036,7 @@ function readCodeStructure(
     unit.callSite === undefined || resolution === undefined
       ? undefined
       : {
+          responseCall: unit.callSite.callExpression,
           responseCallee: unit.callSite.callExpression
             .getExpression()
             .getText(),
