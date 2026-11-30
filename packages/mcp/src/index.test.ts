@@ -202,12 +202,13 @@ describe("the suss MCP server", () => {
     expect(info?.version).not.toBe("0.0.0-dev");
   });
 
-  it("offers the six tools", async () => {
+  it("offers the seven tools", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "suss_ask",
       "suss_boundaries",
       "suss_check",
+      "suss_feedback",
       "suss_intent_outcomes",
       "suss_status",
       "suss_stub_draft",
@@ -380,6 +381,109 @@ describe("the suss MCP server", () => {
     };
     expect(payload.counts.paired).toBe(1);
   });
+
+  it("drafts a report on a finding from this project, says nothing was posted, and keeps the project's names out of the link", async () => {
+    const checked = await client.callTool({
+      name: "suss_check",
+      arguments: {},
+    });
+    const { findings } = checked.structuredContent as {
+      findings: Array<Record<string, unknown>>;
+    };
+    expect(findings.length).toBeGreaterThan(0);
+
+    const result = await client.callTool({
+      name: "suss_feedback",
+      arguments: {
+        kind: "wrong-finding",
+        finding: findings[0],
+        library: "@acme/ledger-native",
+        what: "loadOrder reads currency, and the handler in src/app.ts sends it on another branch.",
+      },
+    });
+    expect(result.isError).toBeUndefined();
+    const text = JSON.stringify(result.content);
+    expect(text).toContain(
+      "Nothing was posted. Show the user the draft and the link below",
+    );
+    expect(text).toContain("made-up names");
+
+    const report = result.structuredContent as {
+      posted: boolean;
+      link: string;
+      title: string;
+      offer: string;
+      sections: Array<{ id: string; text: string }>;
+    };
+    expect(report.posted).toBe(false);
+    expect(report.sections.find((s) => s.id === "finding")?.text).toContain(
+      "src/client.ts",
+    );
+    const outgoing = [
+      report.link,
+      decodeURIComponent(report.link),
+      report.title,
+      report.offer,
+    ].join("\n");
+    for (const name of [
+      "loadOrder",
+      "currency",
+      "orders",
+      "src/",
+      "acme",
+      "ledger",
+    ]) {
+      expect(outgoing).not.toContain(name);
+    }
+  });
+
+  it.each(["wrong-finding", "missed-bug", "support-request", "crash"])(
+    "keeps every made-up name out of a %s link, whatever the agent passes",
+    async (kind) => {
+      const names = [
+        "@acme-internal/ledger",
+        "reconcileLedgerEntry",
+        "/internal/ledger/:entryId",
+        "ledger_entries",
+        "/Users/dana/work/ledger/reconcile.py",
+      ];
+      const result = await client.callTool({
+        name: "suss_feedback",
+        arguments: {
+          kind,
+          finding: {
+            kind: "reconcileLedgerEntry",
+            severity: "ledger_entries",
+            description: names.join(" "),
+            provider: {
+              location: { file: names[4], range: { start: 1, end: 2 } },
+            },
+          },
+          library: names[0],
+          language: names[3],
+          what: names.join(", "),
+          error: `TypeError at ${names[4]}:12 in ${names[1]}`,
+        },
+      });
+      const report = result.structuredContent as {
+        link: string;
+        search: string | null;
+        title: string;
+        offer: string;
+      };
+      const outgoing = [
+        report.link,
+        decodeURIComponent(report.link),
+        report.search ?? "",
+        decodeURIComponent(report.search ?? ""),
+        report.title,
+        report.offer,
+      ].join("\n");
+      for (const name of [...names, "acme", "ledger", "dana"]) {
+        expect(outgoing).not.toContain(name);
+      }
+    },
+  );
 
   it("marks every tool read-only, so a host never has to ask before calling one", async () => {
     const { tools } = await client.listTools();

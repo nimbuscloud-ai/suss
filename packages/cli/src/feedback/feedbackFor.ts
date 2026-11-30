@@ -33,18 +33,15 @@ import type { KnownLibraries } from "./knownLibraries.js";
 import type { Environment, LinkFieldId, LinkFields } from "./linkFields.js";
 import type { Prefill } from "./links.js";
 
-export type FeedbackKind =
-  | "wrong-finding"
-  | "missed-bug"
-  | "support-request"
-  | "crash";
-
-export const FEEDBACK_KINDS: readonly FeedbackKind[] = [
+/** A tuple, so a tool's input schema can take it as its list of choices. */
+export const FEEDBACK_KINDS = [
   "wrong-finding",
   "missed-bug",
   "support-request",
   "crash",
-];
+] as const;
+
+export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
 export function parseFeedbackKind(value: string): FeedbackKind | null {
   return FEEDBACK_KINDS.find((kind) => kind === value) ?? null;
