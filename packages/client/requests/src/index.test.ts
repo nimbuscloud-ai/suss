@@ -87,6 +87,22 @@ describe("a function that calls requests", () => {
     expect(handsBack("ledger_total")).toBeUndefined();
   });
 
+  it("says a function that returns one request or another by a test hands back each of them", async () => {
+    const units = await unitsIn(
+      [
+        "import requests",
+        "",
+        "def settle_ledger(entry_id, void):",
+        '    return requests.delete(f"https://api.example.com/ledger/{entry_id}") if void else requests.post(f"https://api.example.com/ledger/{entry_id}")',
+      ].join("\n"),
+    );
+
+    expect(units.map((unit) => unit.handsResponseToCaller)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
   it("reads the method off whichever function the call names", async () => {
     const units = await unitsIn(
       [

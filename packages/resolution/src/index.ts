@@ -1468,11 +1468,22 @@ const STATED_RULES = [
   ),
 
   // Which expression running f hands back, whether f returns it, writes
-  // it into a name first, or ends on it as a shorthand body.
+  // it into a name first, or ends on it as a shorthand body. A
+  // conditional hands back the arm each path picks.
   rule(
     "returnsCall",
     [v("f"), v("c")],
-    [lit("returnsValue", v("f"), v("v")), lit("isWrittenAs", v("v"), v("c"))],
+    [lit("returnsValue", v("f"), v("v")), lit("handsBack", v("v"), v("c"))],
+  ),
+  rule("handsBack", [v("x"), v("c")], [lit("isWrittenAs", v("x"), v("c"))]),
+  rule(
+    "handsBack",
+    [v("x"), v("c")],
+    [
+      lit("isWrittenAs", v("x"), v("t")),
+      lit("conditionalBranch", v("t"), v("b")),
+      lit("handsBack", v("b"), v("c")),
+    ],
   ),
 
   // An argument arriving at the parameter it is passed to, by position

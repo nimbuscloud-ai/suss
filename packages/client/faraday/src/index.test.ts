@@ -89,6 +89,23 @@ describe("a method that calls Faraday", () => {
     expect(handsBack("total")).toBeUndefined();
   });
 
+  it("says a method that ends on one request or another by a test hands back each of them", async () => {
+    const units = await unitsIn(
+      [
+        "class LedgerClient",
+        "  def settle(entry_id, void)",
+        '    void ? Faraday.delete("https://api.example.com/ledger/#{entry_id}") : Faraday.post("https://api.example.com/ledger/#{entry_id}")',
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(units.map((unit) => unit.handsResponseToCaller)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
   it("reads a call on a connection the module built", async () => {
     const units = await unitsIn(
       [

@@ -24,12 +24,13 @@ export async function readItem(id: string) {
 
 - **Requests**: `GET`, `PUT`, `POST`, `DELETE`, `OPTIONS`, `HEAD`, `PATCH` and `TRACE`, each with the path first and the request init after it, and `request(method, path, init)`, which takes the verb as written. The client is the default export or the named `createClient`, called in the same file or imported from where it was made.
 - **The base URL**: the `baseUrl` the client is made with goes in front of every path, with one trailing slash removed, as openapi-fetch does. A base computed at run time leaves the path as the call writes it and marks part of the URL as unread.
-- **The result**: `data` is the body, and `error` is set exactly when the response is not ok, so `if (error)` reads as a test that the status is outside 2xx, whether the caller destructures it or reads it off the result. A refused request comes back as a result, not as an exception. A redirect is followed, unless the init sets `redirect` to `manual` or `error`.
-- **A function that returns the call** hands the response to its caller, so the coverage and contract checks do not ask it to handle a status.
+- **The result**: `data` is the body, and `error` is set exactly when the response is not ok, so `if (error)` and `error !== undefined` read as a test that the status is outside 2xx, whether the caller destructures it or reads it off the result. `response.ok` and `response.status` read as the status, the way fetch's do. A refused request comes back as a result, not as an exception. A redirect is followed, unless the init sets `redirect` to `manual` or `error`.
+- **A helper handed the result**, `unwrap(await api.GET(path))` or `unwrap(result)`, is read as part of the caller, so a helper that throws on `result.error !== undefined || !result.response.ok` handles every failure.
+- **A function that returns the call**, outright or as one arm of a conditional, hands the response to its caller, so the coverage and contract checks do not ask it to handle a status.
 
 ## Where it stops
 
-- **`response.ok` and `response.status`** on the result are not read as status tests. Only `error` is.
+- **A function that returns a copy of the result**, `return { ...result, data }`, is not read as handing the response to its caller, so the checks still ask it to handle each status.
 - **`createPathBasedClient`**, which writes `client["/items/{id}"].GET()`, is not read.
 - **openapi-react-query** and other wrappers that take the method as a string, `$api.useQuery("get", "/items")`, are not read.
 

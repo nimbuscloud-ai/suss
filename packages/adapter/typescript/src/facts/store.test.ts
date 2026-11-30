@@ -3161,6 +3161,28 @@ describe("returnsCall", () => {
       ),
     ).toBe(false);
   });
+
+  it("says yes to each arm of a conditional the function returns, however deep", () => {
+    const source = `declare function sow(): number;
+       declare function reap(): number;
+       declare function fallow(): number;
+       export function outer(ripe: boolean, wet: boolean) {
+         return ripe ? reap() : wet ? sow() : fallow();
+       }`;
+    expect(handsBack(source, "reap()")).toBe(true);
+    expect(handsBack(source, "sow()")).toBe(true);
+    expect(handsBack(source, "fallow()")).toBe(true);
+  });
+
+  it("says no to a call a conditional only tests", () => {
+    expect(
+      handsBack(
+        `declare function ripe(): boolean;
+         export function outer() { return ripe() ? 1 : 0; }`,
+        "ripe()",
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("a method read off what a declared return type names", () => {
