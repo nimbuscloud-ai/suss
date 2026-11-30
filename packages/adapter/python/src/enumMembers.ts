@@ -24,11 +24,13 @@ import type { Origin } from "@suss/values";
 import type { ClassLineage } from "./annotations.js";
 import type { PyNode } from "./parser.js";
 
-/** What an enum class reads as, and what one of its members does. */
+/** What an enum class reads as, and what each of its members does. */
 export interface EnumReading {
   shape: TypeShape;
-  /** What `Kind.name` serializes to, or null when the enum has no member by that name. */
-  member(name: string): TypeShape | null;
+  /** What `Kind.name` serializes to, by member name. Null when the body does not settle which names are members. */
+  members: ReadonlyMap<string, TypeShape> | null;
+  /** What a member reads as when the members or its value do not settle. */
+  fallback: TypeShape;
 }
 
 type Scalar = string | number | boolean | null;
@@ -51,39 +53,33 @@ const ENUM_BASES: Record<string, EnumBase> = {
   IntFlag: { dataType: "int", combines: true },
 };
 
-interface DataType {
-  shape: TypeShape;
-  /** The value Python's constructor for the type makes of a member's value, or undefined when this does not settle it. */
-  convert(value: Scalar): Scalar | undefined;
-}
+/** The builtin mixins whose values this reads, and what a value of each is. */
+const DATA_TYPE_SHAPES: Record<string, TypeShape> = {
+  str: { type: "text" },
+  int: { type: "integer" },
+  float: { type: "number" },
+};
 
 const isInteger = (value: Scalar): value is number =>
   typeof value === "number" && Number.isInteger(value);
 
-const DATA_TYPES: Record<string, DataType> = {
-  str: {
-    shape: { type: "text" },
-    // `str(1)` is "1" in both languages; a float or a bool prints differently.
-    convert: (value) => {
-      if (typeof value === "string") {
-        return value;
-      }
-      return isInteger(value) ? String(value) : undefined;
-    },
+/** The value Python's constructor for the mixin makes of a member's value, or undefined when this does not settle it. */
+const CONVERSIONS: Record<string, (value: Scalar) => Scalar | undefined> = {
+  // `str(1)` is "1" in both languages; a float or a bool prints differently.
+  str: (value) => {
+    if (typeof value === "string") {
+      return value;
+    }
+    return isInteger(value) ? String(value) : undefined;
   },
-  int: {
-    shape: { type: "integer" },
-    convert: (value) => (isInteger(value) ? value : undefined),
-  },
-  float: {
-    shape: { type: "number" },
-    convert: (value) => (typeof value === "number" ? value : undefined),
-  },
+  int: (value) => (isInteger(value) ? value : undefined),
+  float: (value) => (typeof value === "number" ? value : undefined),
 };
 
 /** What the class's bases say about it, read before its members. */
 interface EnumKind {
-  dataType: DataType | null;
+  /** The builtin mixin by name, as `DATA_TYPE_SHAPES` keys it. */
+  dataType: string | null;
   autoNames: boolean;
   combines: boolean;
   /** A base or a `__new__` may change every value, so none of them settles. */
@@ -103,34 +99,39 @@ export function enumReadingOf(
     return null;
   }
   const members = membersOf(cls, kind, facts);
-  const fallback = kind.dataType?.shape ?? { type: "unknown" };
-  const valueShape = (raw: Scalar | undefined): TypeShape | null => {
-    const value =
-      raw === undefined || kind.valuesUnread
-        ? undefined
-        : convertedBy(kind, raw);
-    return value === undefined ? null : literalShape(value);
-  };
+  const fallback = (kind.dataType === null
+    ? undefined
+    : DATA_TYPE_SHAPES[kind.dataType]) ?? { type: "unknown" };
   const shapes =
-    members === null ? null : members.map((each) => valueShape(each.raw));
+    members === null ? null : members.map((each) => valueShape(kind, each.raw));
 
   return {
     shape: kind.combines
       ? { type: "integer" }
       : (distinctUnion(shapes) ?? fallback),
-    member: (name) => {
-      const found = members?.find((each) => each.name === name);
-      if (found === undefined) {
-        return members === null ? fallback : null;
-      }
-      return valueShape(found.raw) ?? fallback;
-    },
+    members:
+      members === null
+        ? null
+        : new Map(
+            members.map((each) => [
+              each.name,
+              valueShape(kind, each.raw) ?? fallback,
+            ]),
+          ),
+    fallback,
   };
+}
+
+/** The literal a member serializes to, or null when its value does not settle. */
+function valueShape(kind: EnumKind, raw: Scalar | undefined): TypeShape | null {
+  const value =
+    raw === undefined || kind.valuesUnread ? undefined : convertedBy(kind, raw);
+  return value === undefined ? null : literalShape(value);
 }
 
 function enumKindOf(lineage: ClassLineage): EnumKind | null {
   let isEnum = false;
-  let dataType: DataType | null = null;
+  let dataType: string | null = null;
   let autoNames = false;
   let combines = false;
   let unseenBase = false;
@@ -138,14 +139,15 @@ function enumKindOf(lineage: ClassLineage): EnumKind | null {
     const base =
       origin?.module === "enum" ? ENUM_BASES[origin.name] : undefined;
     const mixin = base?.dataType ?? builtinName(origin);
-    const data = mixin === null ? undefined : DATA_TYPES[mixin];
+    const known =
+      mixin !== null && DATA_TYPE_SHAPES[mixin] !== undefined ? mixin : null;
     isEnum ||= base !== undefined;
     autoNames ||= base?.autoNames === true;
     combines ||= base?.combines === true;
     // The first data type Python finds through the bases is the one it uses.
-    dataType ??= data ?? null;
+    dataType ??= known;
     unseenBase ||=
-      base === undefined && data === undefined && !isPlainObject(origin);
+      base === undefined && known === null && !isPlainObject(origin);
   }
   if (!isEnum) {
     return null;
@@ -174,7 +176,9 @@ function isPlainObject(origin: Origin | null): boolean {
 }
 
 function convertedBy(kind: EnumKind, raw: Scalar): Scalar | undefined {
-  return kind.dataType === null ? raw : kind.dataType.convert(raw);
+  const convert =
+    kind.dataType === null ? undefined : CONVERSIONS[kind.dataType];
+  return convert === undefined ? raw : convert(raw);
 }
 
 function literalShape(value: Scalar): TypeShape {

@@ -8,6 +8,8 @@
 
 import { createHash } from "node:crypto";
 
+import { truthOf } from "@suss/values";
+
 import {
   children,
   classBases,
@@ -20,7 +22,6 @@ import { resolveName } from "./scope.js";
 import { evaluatedValue, moduleOf } from "./values/evaluator.js";
 import { literalArguments } from "./values/literalType.js";
 import { originOf } from "./values/origin.js";
-import { pythonTruthiness } from "./values/truthiness.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -499,11 +500,13 @@ function enumMemberShape(
       : null;
   const reading =
     cls === null ? null : enumReadingOf(lineageOf(cls, ctx), ctx.facts);
-  return (
-    (member === null ? null : reading?.member(member.text)) ?? {
-      type: "unknown",
-    }
-  );
+  if (reading === null || member === null) {
+    return { type: "unknown" };
+  }
+  if (reading.members === null) {
+    return reading.fallback;
+  }
+  return reading.members.get(member.text) ?? { type: "unknown" };
 }
 
 /** One variant per distinct shape, with a nested union's variants taken into this one. */
@@ -610,12 +613,12 @@ function classDefinition(classNode: PyNode, ctx: AnnotationContext): TypeShape {
   if (enumReading !== null) {
     return enumReading.shape;
   }
-  const ownFields = lineage.outside.some(isTypedDict)
-    ? typedDictKeys
-    : annotatedFields;
+  const fields: FieldReading = lineage.outside.some(isTypedDict)
+    ? "typedDict"
+    : "annotated";
   return {
     type: "record",
-    properties: classFields(classNode, ctx, new Set(), ownFields),
+    properties: classFields(classNode, ctx, new Set(), fields),
   };
 }
 
@@ -696,7 +699,7 @@ function classFields(
   classNode: PyNode,
   ctx: AnnotationContext,
   visiting: Set<number>,
-  ownFields: OwnFields,
+  fields: FieldReading,
 ): Record<string, TypeShape> {
   const bodyNode = field(classNode, "body");
   const classScope = scopeOfNode(ctx, classNode);
@@ -710,14 +713,18 @@ function classFields(
   visiting.add(classNode.id);
   const inherited = baseClassNames(classNode).flatMap((name) => {
     const base = projectClassNamed(name, classScope, ctx);
-    return base === null ? [] : [classFields(base, ctx, visiting, ownFields)];
+    return base === null ? [] : [classFields(base, ctx, visiting, fields)];
   });
+  const ownFields = OWN_FIELDS[fields];
   return Object.assign(
     {},
     ...inherited.reverse(),
     ownFields(classNode, bodyNode, classScope, ctx),
   );
 }
+
+/** How a class's own body gives its fields: as annotated assignments, or as TypedDict keys that may be left out. */
+type FieldReading = "annotated" | "typedDict";
 
 /** The fields one class's own body declares, before its bases' are added. */
 type OwnFields = (
@@ -726,6 +733,11 @@ type OwnFields = (
   classScope: Scope,
   ctx: AnnotationContext,
 ) => Record<string, TypeShape>;
+
+const OWN_FIELDS: Record<FieldReading, OwnFields> = {
+  annotated: annotatedFields,
+  typedDict: typedDictKeys,
+};
 
 function annotatedFields(
   _classNode: PyNode,
@@ -766,9 +778,7 @@ function isTotal(classNode: PyNode, facts: Database | undefined): boolean {
       base.type === "keyword_argument" && field(base, "name")?.text === "total",
   );
   const value = keyword === undefined ? null : field(keyword, "value");
-  return (
-    value === null || pythonTruthiness(evaluatedValue(value, facts)) === true
-  );
+  return value === null || truthOf(evaluatedValue(value, facts)) === true;
 }
 
 /** What `Required[...]` or `NotRequired[...]` says about a key, past `Annotated` and `ReadOnly`; null when the key says neither. */
