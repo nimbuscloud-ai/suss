@@ -251,25 +251,17 @@ function shapeFromAliasValue(
   }
 }
 
-/** `list[Item]` written as a value rather than in annotation position, where the grammar calls it a subscript. */
+/** `list[Item]` written as a value, or through a module as `typing.Optional[int]`, where the grammar calls it a subscript. */
 function shapeFromSubscript(
   node: PyNode,
   scope: Scope,
   ctx: AnnotationContext,
 ): TypeShape {
   const base = field(node, "value");
-  const args = fields(node, "subscript");
-  const baseName = base?.type === "identifier" ? base.text : null;
-  if (baseName === "Annotated") {
-    const first = args[0];
-    return first === undefined
-      ? { type: "unknown" }
-      : shapeFromExpression(first, scope, ctx);
-  }
   return shapeFromGeneric(
-    baseName,
-    node.text,
-    args.map((arg) => shapeFromExpression(arg, scope, ctx)),
+    { node, base, args: fields(node, "subscript") },
+    scope,
+    ctx,
   );
 }
 
@@ -330,43 +322,112 @@ function shapeFromGenericType(
   scope: Scope,
   ctx: AnnotationContext,
 ): TypeShape {
-  const base = node.namedChild(0);
-  const baseName = base?.type === "identifier" ? base.text : null;
-  return shapeFromGeneric(
-    baseName,
-    node.text,
-    genericTypeArgs(node).map((arg) => annotationToShape(arg, scope, ctx)),
-  );
+  const args = genericTypeArgs(node).flatMap((arg) => {
+    const inner = arg.namedChild(0);
+    return inner === null ? [] : [inner];
+  });
+  return shapeFromGeneric({ node, base: node.namedChild(0), args }, scope, ctx);
 }
 
-/** `Outer[A, B]` with its arguments already read, however the brackets were parsed. */
-function shapeFromGeneric(
-  baseName: string | null,
-  text: string,
-  args: TypeShape[],
-): TypeShape {
-  const shapeOf = (arg: TypeShape | undefined): TypeShape =>
-    arg ?? { type: "unknown" };
+/** `Outer[A, B]`, however the grammar parsed the brackets. */
+interface GenericForm {
+  node: PyNode;
+  base: PyNode | null;
+  /** The expressions inside the brackets, with the grammar's `type` wrapper taken off each. */
+  args: PyNode[];
+}
 
-  if (baseName === "Optional") {
-    return { type: "union", variants: [shapeOf(args[0]), { type: "null" }] };
+type GenericShaper = (
+  form: GenericForm,
+  scope: Scope,
+  ctx: AnnotationContext,
+) => TypeShape;
+
+function argumentShape(
+  form: GenericForm,
+  index: number,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  const arg = form.args[index];
+  return arg === undefined
+    ? { type: "unknown" }
+    : shapeFromExpression(arg, scope, ctx);
+}
+
+const firstArgument: GenericShaper = (form, scope, ctx) =>
+  argumentShape(form, 0, scope, ctx);
+
+const arrayOfFirst: GenericShaper = (form, scope, ctx) => ({
+  type: "array",
+  items: argumentShape(form, 0, scope, ctx),
+});
+
+// The key type is dropped here, because the IR's dictionary shape only
+// records the value type: `dict[str, int]` and `dict[int, int]` come out
+// the same.
+const dictionaryOfValues: GenericShaper = (form, scope, ctx) => ({
+  type: "dictionary",
+  values: argumentShape(form, form.args.length > 1 ? 1 : 0, scope, ctx),
+});
+
+function sharedBy(
+  names: ReadonlySet<string>,
+  shaper: GenericShaper,
+): Record<string, GenericShaper> {
+  return Object.fromEntries([...names].map((name) => [name, shaper]));
+}
+
+const GENERIC_SHAPERS: Record<string, GenericShaper> = {
+  Optional: (form, scope, ctx) => ({
+    type: "union",
+    variants: [argumentShape(form, 0, scope, ctx), { type: "null" }],
+  }),
+  Union: (form, scope, ctx) => ({
+    type: "union",
+    variants: form.args.map((arg) => shapeFromExpression(arg, scope, ctx)),
+  }),
+  Annotated: firstArgument,
+  ...sharedBy(LIST_NAMES, arrayOfFirst),
+  ...sharedBy(DICT_NAMES, dictionaryOfValues),
+  ...sharedBy(TUPLE_SET_NAMES, arrayOfFirst),
+};
+
+/** A generic the table does not know stays a ref by the name the source wrote. */
+function shapeFromGeneric(
+  form: GenericForm,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  const name = genericName(form.base);
+  const shaper = name === null ? undefined : GENERIC_SHAPERS[name];
+  if (shaper !== undefined) {
+    return shaper(form, scope, ctx);
   }
-  if (baseName === "Union") {
-    return { type: "union", variants: args };
+  const written =
+    form.base?.type === "identifier" ? form.base.text : form.node.text;
+  return { type: "ref", name: written };
+}
+
+/** The modules whose generics the table reads when an annotation writes one through the module. */
+const TYPING_MODULES = new Set([
+  "typing",
+  "typing_extensions",
+  "collections.abc",
+]);
+
+/** The outer name of a generic, through `typing.` or whatever name the file imported the module as. */
+function genericName(base: PyNode | null): string | null {
+  if (base?.type === "identifier") {
+    return base.text;
   }
-  if (baseName !== null && LIST_NAMES.has(baseName)) {
-    return { type: "array", items: shapeOf(args[0]) };
+  if (base?.type !== "attribute") {
+    return null;
   }
-  if (baseName !== null && DICT_NAMES.has(baseName)) {
-    // The key type is dropped here, because the IR's dictionary shape only
-    // records the value type: `dict[str, int]` and `dict[int, int]` come out
-    // the same.
-    return { type: "dictionary", values: shapeOf(args[1] ?? args[0]) };
-  }
-  if (baseName !== null && TUPLE_SET_NAMES.has(baseName)) {
-    return { type: "array", items: shapeOf(args[0]) };
-  }
-  return { type: "ref", name: baseName ?? text };
+  const origin = originOf(base, moduleOf(base));
+  return origin !== null && TYPING_MODULES.has(origin.module)
+    ? origin.name
+    : null;
 }
 
 /** PEP 604 `X | Y` written directly in an annotation, e.g. `int | None`. */

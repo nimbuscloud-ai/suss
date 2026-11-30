@@ -142,6 +142,52 @@ describe("annotationToShape: generics", () => {
       name: "Page",
     });
   });
+
+  it("reads Annotated[T, ...] written in the annotation as T, as it does behind an alias", async () => {
+    const { typeNode, scope, ctx } = await firstParamType(
+      'from typing import Annotated\n\ndef f(x: Annotated[int, "meta"]):\n    pass\n',
+    );
+    expect(annotationToShape(typeNode, scope, ctx)).toEqual({
+      type: "integer",
+    });
+  });
+
+  it.each([
+    ["import typing", "typing.Optional[int]"],
+    ["import typing as t", "t.Optional[int]"],
+    ["import typing_extensions", "typing_extensions.Optional[int]"],
+  ])(
+    "reads a generic written through its module, after `%s`",
+    async (imported, annotation) => {
+      const { typeNode, scope, ctx } = await firstParamType(
+        `${imported}\n\ndef f(x: ${annotation}):\n    pass\n`,
+      );
+      expect(annotationToShape(typeNode, scope, ctx)).toEqual({
+        type: "union",
+        variants: [{ type: "integer" }, { type: "null" }],
+      });
+    },
+  );
+
+  it("reads collections.abc.Sequence[int] as an array", async () => {
+    const { typeNode, scope, ctx } = await firstParamType(
+      "import collections.abc\n\ndef f(x: collections.abc.Sequence[int]):\n    pass\n",
+    );
+    expect(annotationToShape(typeNode, scope, ctx)).toEqual({
+      type: "array",
+      items: { type: "integer" },
+    });
+  });
+
+  it("keeps a generic from another module a ref by the text the source wrote", async () => {
+    const { typeNode, scope, ctx } = await firstParamType(
+      "from sqlalchemy import orm\n\ndef f(x: orm.Mapped[int]):\n    pass\n",
+    );
+    expect(annotationToShape(typeNode, scope, ctx)).toEqual({
+      type: "ref",
+      name: "orm.Mapped[int]",
+    });
+  });
 });
 
 describe("annotationToShape: local classes", () => {
