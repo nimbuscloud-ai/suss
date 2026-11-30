@@ -984,6 +984,131 @@ export function readHttpMetadata(
   return readNamespace(HttpMetadataSchema, carrier.metadata?.http);
 }
 
+/** How a gRPC method streams: one message each way, or a stream from the server, the client or both. */
+export const RpcStreamingSchema = z.enum(["unary", "server", "client", "bidi"]);
+
+export type RpcStreaming = z.infer<typeof RpcStreamingSchema>;
+
+/**
+ * How a library spells a field the `.proto` declares as `unit_price`.
+ * `declared` keeps it, as Python and Ruby do. `protobufjsCamel` is
+ * proto-loader's default, `unitPrice` with a name like `line_2` kept.
+ * `lowerCamel` is what protobuf-es, Connect-ES and ts-proto write.
+ * `jsonName` is the field's `json_name`, `getters` is google-protobuf's
+ * `getUnitPrice()`, and `go` is `UnitPrice`.
+ */
+export const RpcFieldSpellingSchema = z.enum([
+  "declared",
+  "protobufjsCamel",
+  "lowerCamel",
+  "jsonName",
+  "getters",
+  "go",
+]);
+
+export type RpcFieldSpelling = z.infer<typeof RpcFieldSpellingSchema>;
+
+/** The request and reply a `.proto` declares for one method. */
+const RpcDeclaredContractSchema = z.object({
+  /** `derived` when the summary's transitions come from the same declaration, as a `.proto` method's do. */
+  provenance: z.enum(["derived", "independent"]),
+  /** The request message's full name, `shop.v1.AddItemRequest`. */
+  request: z.string(),
+  /** The reply message's full name. */
+  reply: z.string(),
+  /** A `.proto` does not say which status codes a method returns, so no code branch is dead against it. */
+  statuses: z.enum(["unstated"]),
+});
+
+/** One field of a message, with the facts a `TypeShape` has no place for. */
+const RpcMessageFieldSchema = z.object({
+  /** The field's number. The wire sends the number and never the name. */
+  number: z.number().int().positive(),
+  /**
+   * What the field contains, which says where a read below it stops
+   * being a field read. `unresolved` when the import that declares its
+   * type was not found.
+   */
+  kind: z.enum(["scalar", "bytes", "enum", "message", "map", "unresolved"]),
+  /** The scalar type, `int64`, or the full name of the enum or message. Absent when unresolved. */
+  type: z.string().optional(),
+  repeated: z.boolean(),
+  /** Whether a field left unset can be told from one set to its default. `required` is a proto2 required field. */
+  presence: z.enum(["implicit", "explicit", "required"]),
+  /** The name the message's JSON form uses, when the `.proto` sets `json_name`. */
+  jsonName: z.string().optional(),
+  /** The oneof the field is in, when it is in one. */
+  oneof: z.string().optional(),
+});
+
+const RpcMessageSchema = z.object({
+  /** Each field, by the name the `.proto` declares it under. */
+  fields: z.record(z.string(), RpcMessageFieldSchema),
+});
+
+/** A place in the code, by file and line. */
+const RpcSiteSchema = z.object({
+  file: z.string(),
+  line: z.number().int(),
+});
+
+/**
+ * What an rpc summary records that its binding leaves out. A `.proto`
+ * method has its streaming kind and its declared contract, and one
+ * summary per `.proto` file has the facts of every message the file
+ * declares. A server or a client has the streaming kind when its stub
+ * says it, and how its library spells a field. A handler also has the
+ * registration it came from.
+ */
+export const RpcMetadataSchema = z.object({
+  streaming: RpcStreamingSchema.optional(),
+  declaredContract: RpcDeclaredContractSchema.optional(),
+  /** Every message a `.proto` file declares, by full name, on the one summary the reader writes for the file. */
+  messages: z.record(z.string(), RpcMessageSchema).optional(),
+  /** The spellings the unit's library could be using. One entry when the source states which. */
+  fieldSpelling: z.array(RpcFieldSpellingSchema).optional(),
+  /** Where the source states the spelling, and what it says: `keepCase: true` on a `loadSync` call. */
+  readFrom: RpcSiteSchema.extend({ stated: z.string() }).optional(),
+  /** The `.proto` a proto-loader client loads at run time, which says which copy of a message it uses. */
+  loadedFrom: z.string().optional(),
+  /**
+   * The registration a handler came from: where the server registers the
+   * service, `shop.v1.CartService` or `CartService` when the code never
+   * says the package, and whether every member it hands over was read.
+   * A method missing from a registration not read in full may still be
+   * served.
+   */
+  registration: z
+    .object({
+      site: RpcSiteSchema,
+      service: z.string(),
+      readInFull: z.boolean(),
+    })
+    .optional(),
+  /**
+   * How the reply leaves the unit before it is read in full there:
+   * returned, passed to a promise's `resolve`, or passed to a call suss
+   * does not follow.
+   */
+  replyHandedOn: z.array(z.enum(["return", "resolve", "argument"])).optional(),
+});
+
+export type RpcMetadata = z.infer<typeof RpcMetadataSchema>;
+
+/**
+ * A metadata bag with the rpc namespace set. Writes are strict: a field
+ * the schema does not declare throws here, next to its cause.
+ */
+export function withRpcMetadata(
+  metadata: Record<string, unknown> | undefined,
+  value: RpcMetadata,
+): Record<string, unknown> {
+  return {
+    ...(metadata ?? {}),
+    rpc: strictly(RpcMetadataSchema).parse(value),
+  };
+}
+
 const RequestSectionSpellingSchema = z.object({
   /**
    * Where the section is read: the handler parameter's role first, or
