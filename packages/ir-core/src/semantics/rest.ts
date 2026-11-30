@@ -24,6 +24,7 @@ import {
   pathSpansShapes,
   pathsMeet,
   patternAdmits,
+  rangedHole,
   requestRank,
 } from "./pathPattern.js";
 
@@ -152,6 +153,38 @@ function closingParenthesis(text: string, open: number): number {
 }
 
 /**
+ * Whether the path opens with a hole, `{RootPath}/api/repos`. On a
+ * client that hole is a base URL the code left open. On a route it is a
+ * base path the deployment puts in front of everything the app serves,
+ * so nothing in the code says where the route is served.
+ */
+export function opensWithBase(path: string): boolean {
+  return OPENING_HOLE.test(path);
+}
+
+/**
+ * The normalized path with a base in front of it left out, `/api/repos`
+ * for `{RootPath}/api/repos`. Pairing reads that base as the origin on
+ * either side, so a reader that compares a route with a path written
+ * without the base, such as a spec's or a person's, compares this.
+ */
+export function pathAfterBase(path: string): string {
+  return pathAfterBaseUrl(normalizePath(path));
+}
+
+/**
+ * The route's path with its base read as any number of segments,
+ * `/{base*}/api/repos` for `{RootPath}/api/repos`, which admits every
+ * request some base would make the route take. A route served at the
+ * base itself admits every request.
+ */
+function underEveryBase(path: string): string {
+  const after = pathAfterBase(path);
+  const below = after.startsWith("/") ? after : "";
+  return `/${rangedHole("base", "any")}${below}`;
+}
+
+/**
  * A path with every parameter name removed, for comparing two paths.
  * `/users/{id}` and `/users/:userId` both become `/users/{}`, since a
  * parameter's name does not change which requests the path serves. A
@@ -164,10 +197,12 @@ export function pathShape(path: string): string {
 
 /**
  * A route as a person writes it out: one word for the method, then an
- * absolute path, `POST /orders/{id}`. Null for any other text.
+ * absolute path, `POST /orders/{id}`, or a path below a base, as a
+ * report labels a route the deployment serves under one,
+ * `GET {RootPath}/api/repos`. Null for any other text.
  */
 function routeSpelling(raw: string): { method: string; path: string } | null {
-  const found = /^(\S+) +(\/.*)$/.exec(raw.trim());
+  const found = /^(\S+) +((?:\{[^{}\s]+\})?\/.*)$/.exec(raw.trim());
   if (found === null) {
     return null;
   }
@@ -313,20 +348,22 @@ export const restSemantics = defineBoundarySemantics({
       if (semantics.method === null || semantics.path === null) {
         return null;
       }
-      const shape = pathShape(pathAfterBaseUrl(normalizePath(semantics.path)));
+      const shape = pathShape(pathAfterBase(semantics.path));
       const host = readHost(semantics);
       return host === undefined ? `rest ${shape}` : `rest //${host}${shape}`;
     },
     /**
      * A spec writes `/teams/{team_id}` where the route that serves it
      * writes `/teams/:id`. The method stays in, so a `"*"` handler is
-     * never compared with the document for one method.
+     * never compared with the document for one method. A spec puts its
+     * own base path in front of each path, so a route below a base the
+     * deployment sets meets it on the path after the base.
      */
     operationKey(semantics) {
       if (semantics.method === null || semantics.path === null) {
         return null;
       }
-      return `${semantics.method.toUpperCase()} ${pathShape(semantics.path)}`;
+      return `${semantics.method.toUpperCase()} ${pathShape(pathAfterBase(semantics.path))}`;
     },
     sidesAgree(a, b) {
       return methodsAgree(a.method, b.method) && hostsAgree(a, b);
@@ -381,7 +418,8 @@ export const restSemantics = defineBoundarySemantics({
      * (so a `"*"` route matches every method) and the path through
      * `routePathAdmits`. A route missing either half might still handle
      * the request, and this declaration cannot settle that, so the
-     * result is `"unknown"`.
+     * result is `"unknown"`. So is a request some value of a route's
+     * base would make the route take, and `"nomatch"` when none would.
      */
     servesRequest(semantics, method, path) {
       if (semantics.method === null || semantics.path === null) {
@@ -390,6 +428,12 @@ export const restSemantics = defineBoundarySemantics({
 
       if (!methodsAgree(semantics.method, method.toUpperCase())) {
         return "nomatch";
+      }
+
+      if (opensWithBase(semantics.path)) {
+        return routePathAdmits(underEveryBase(semantics.path), path)
+          ? "unknown"
+          : "nomatch";
       }
 
       return routePathAdmits(semantics.path, path) ? "match" : "nomatch";
@@ -448,7 +492,9 @@ export const restSemantics = defineBoundarySemantics({
      * A route written out picks out the routes with its method and its
      * path, whatever each one calls its parameters, the same way pairing
      * puts `{id}` and `:orderId` in one bucket. `POST /orders` leaves out
-     * `POST /orders/{id}/cancel`, which only shares its words.
+     * `POST /orders/{id}/cancel`, which only shares its words. Pairing
+     * reads a base as the origin, so `GET /api/repos` and
+     * `GET {RootPath}/api/repos` each pick out both routes.
      */
     spelledInFull: {
       claims(raw) {
@@ -460,7 +506,8 @@ export const restSemantics = defineBoundarySemantics({
           route !== null &&
           semantics.path !== null &&
           route.method === methodLabel(semantics) &&
-          pathShape(route.path) === pathShape(semantics.path)
+          pathShape(pathAfterBase(route.path)) ===
+            pathShape(pathAfterBase(semantics.path))
         );
       },
     },

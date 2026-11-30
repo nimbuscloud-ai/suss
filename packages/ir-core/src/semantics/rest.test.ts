@@ -7,9 +7,15 @@
 
 import { describe, expect, it } from "vitest";
 
-import { servesRequest, withinScope } from "../boundaryKey.js";
+import { operationKey, servesRequest, withinScope } from "../boundaryKey.js";
 import { referenceName } from "../boundaryName.js";
-import { restSemantics, routePathAdmits } from "./rest.js";
+import { namesBoundaryExactly } from "../boundarySpelling.js";
+import {
+  opensWithBase,
+  pathAfterBase,
+  restSemantics,
+  routePathAdmits,
+} from "./rest.js";
 
 import type { Deployment } from "../deployment.js";
 import type { BoundaryBinding } from "../index.js";
@@ -90,6 +96,58 @@ describe("restSemantics servesRequest", () => {
     expect(
       serves({ name: "rest", method: "GET", path: null }, "GET", "/orders"),
     ).toBe("unknown");
+  });
+
+  it("abstains for a route below a base when some base makes it take the request, and refuses when none does", () => {
+    const route = {
+      name: "rest" as const,
+      method: "GET",
+      path: "{BASE}/orders/{id}",
+    };
+    expect(serves(route, "GET", "/orders/7")).toBe("unknown");
+    expect(serves(route, "GET", "/shop/orders/7")).toBe("unknown");
+    expect(serves(route, "GET", "/orders")).toBe("nomatch");
+    expect(serves(route, "GET", "/shop/carts/7")).toBe("nomatch");
+    expect(serves(route, "POST", "/shop/orders/7")).toBe("nomatch");
+  });
+
+  it("abstains for any request to a route served at its base", () => {
+    const route = { name: "rest" as const, method: "GET", path: "{BASE}" };
+    expect(serves(route, "GET", "/shop")).toBe("unknown");
+    expect(serves(route, "GET", "/")).toBe("unknown");
+  });
+});
+
+describe("a route below a base the deployment sets", () => {
+  const rest = (method: string, path: string): BoundaryBinding => ({
+    transport: "http",
+    semantics: { name: "rest", method, path },
+    recognition: "test",
+  });
+
+  it("opens with a hole, where a parameter further along does not", () => {
+    expect(opensWithBase("{RootPath}/api/repos")).toBe(true);
+    expect(opensWithBase("{RootPath}")).toBe(true);
+    expect(opensWithBase("/api/repos/{id}")).toBe(false);
+  });
+
+  it("has a path after its base, normalized", () => {
+    expect(pathAfterBase("{RootPath}/API/repos/:id/")).toBe("/api/repos/{id}");
+    expect(pathAfterBase("/API/repos/:id")).toBe("/api/repos/{id}");
+  });
+
+  it("meets its spec's operation on the path after the base", () => {
+    expect(operationKey(rest("GET", "{RootPath}/api/repos/:repo_id"))).toBe(
+      operationKey(rest("GET", "/api/repos/{repoId}")),
+    );
+  });
+
+  it("is picked out by its route written with or without the base", () => {
+    const based = rest("GET", "{RootPath}/api/repos");
+    expect(namesBoundaryExactly("GET /api/repos", based)).toBe(true);
+    expect(namesBoundaryExactly("GET {RootPath}/api/repos", based)).toBe(true);
+    expect(namesBoundaryExactly("GET /api/repos/{id}", based)).toBe(false);
+    expect(namesBoundaryExactly("POST /api/repos", based)).toBe(false);
   });
 });
 
