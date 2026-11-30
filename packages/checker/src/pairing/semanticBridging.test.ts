@@ -153,6 +153,43 @@ describe("checkSemanticBridging", () => {
     expect(hedged?.description).toContain("could not be read");
   });
 
+  it("asks nothing of a consumer that hands the response to its caller, which is where the body is read", () => {
+    const p = provider("pourCider", [
+      transition("t-200-poured", {
+        conditions: [
+          {
+            type: "truthinessCheck",
+            subject: { type: "input", inputRef: "glass", path: [] },
+            negated: false,
+          },
+        ],
+        output: response(200, record({ outcome: literal("poured") })),
+      }),
+      transition("t-200-queued", {
+        output: response(200, record({ outcome: literal("queued") })),
+        isDefault: true,
+      }),
+    ]);
+    const handing = (http: Record<string, unknown>) =>
+      consumer(
+        "pourCider",
+        [
+          transition("ct-return", {
+            output: { type: "return", value: null },
+            isDefault: true,
+          }),
+        ],
+        { http },
+      );
+
+    expect(
+      checkSemanticBridging(p, handing({ handsResponseToCaller: true })),
+    ).toEqual([]);
+    expect(checkSemanticBridging(p, handing({})).map((f) => f.kind)).toContain(
+      "unhandledProviderCase",
+    );
+  });
+
   it("emits no finding when consumer tests for the distinguishing literal", () => {
     const p = provider("getUser", [
       transition("t-200-deleted", {

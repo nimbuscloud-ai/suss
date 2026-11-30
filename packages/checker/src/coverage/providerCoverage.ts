@@ -302,7 +302,7 @@ export function checkProviderCoverage(
  * call that object `Response`, or a generic such as `AxiosResponse<T>`,
  * and a body type such as `UserResponse` is left out.
  */
-function handsResponseToCaller(consumer: BehavioralSummary): boolean {
+export function handsResponseToCaller(consumer: BehavioralSummary): boolean {
   return (
     returnsItsResponse(consumer) ||
     consumer.transitions.some(

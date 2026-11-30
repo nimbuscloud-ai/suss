@@ -14,6 +14,7 @@ import {
   findDistinguishingFields,
   findDistinguishingLiterals,
 } from "../coverage/bodyDifferences.js";
+import { handsResponseToCaller } from "../coverage/providerCoverage.js";
 import {
   consumerExpectedStatuses,
   extractResponseStatus,
@@ -208,6 +209,12 @@ export function checkSemanticBridging(
   provider: BehavioralSummary,
   consumer: BehavioralSummary,
 ): Finding[] {
+  // The caller tells the cases apart from the response it is handed, and
+  // this pair does not include that caller.
+  if (handsResponseToCaller(consumer)) {
+    return [];
+  }
+
   const findings: Finding[] = [];
   const boundary = makeBoundary(provider, consumer);
   const statusAccessors = statusAccessorsFor(consumer);
