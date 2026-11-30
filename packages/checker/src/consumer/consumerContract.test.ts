@@ -90,8 +90,8 @@ describe("checkConsumerContract", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0].kind).toBe("consumerContractViolation");
     expect(findings[0].severity).toBe("warning");
-    expect(findings[0].description).toContain(
-      "the declared contract does not promise",
+    expect(findings[0].description).toBe(
+      'Consumer reads "role" on status 200, which the declared contract does not promise, so it relies on something the provider never agreed to keep',
     );
   });
 
