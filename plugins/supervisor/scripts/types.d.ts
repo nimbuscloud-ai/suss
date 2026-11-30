@@ -3,7 +3,7 @@
 
 import type { Finding, RunFinding } from "@suss/behavioral-ir";
 import type { ChangedBoundary } from "@suss/checker";
-import type { AcceptingRule, IntentCheckResult } from "@suss/cli";
+import type { AcceptingRule, GroupMark, IntentCheckResult } from "@suss/cli";
 
 export type { ChangedBoundary, RunFinding };
 
@@ -13,6 +13,8 @@ export type SinceFinding = Finding & {
   boundaryKey: string;
   atChangedBoundary: boolean;
   rule?: AcceptingRule;
+  /** Present when one cause explains this finding and others, which the report prints once. */
+  group?: GroupMark;
 };
 
 /** The parts of the `suss check --since --json` report the hooks read. */
