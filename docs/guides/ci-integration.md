@@ -99,6 +99,7 @@ For Python that is `--dir src -f fastapi`, and for Ruby `--dir app -f rails`.
 | `install` | empty | A shell command that installs dependencies in the base checkout, such as `pnpm install --frozen-lockfile` or `npm ci && npm run build`. When it is empty the base checkout shares the head's `node_modules` directories, and that works as long as the pull request does not change dependencies. |
 | `comment` | `true` | Whether to post the comment. Set it to `false` to read the outputs and do something else with them. |
 | `findings` | `false` | Whether to add the findings the pull request introduced to the comment, after the diff. See [Findings in the comment](#findings-in-the-comment). |
+| `confidence` | `low` | Which findings the comment lists. `high` leaves out the ones suss marked low confidence, as `suss check --confidence high` does. `low` keeps every finding, each low one with its reason. |
 | `artifact-name` | `suss-diff` | The name of the run artifact that keeps both summary files and the diff. Two uses of the action in one workflow need two names. |
 | `cache` | `true` | Whether to keep suss's per-file cache and each commit's summaries in the repository's actions cache. |
 | `token` | `github.token` | The token used to post the comment. It needs `pull-requests: write`. |

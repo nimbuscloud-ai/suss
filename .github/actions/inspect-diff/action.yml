@@ -49,6 +49,13 @@ inputs:
       are counted, as in `suss check`.
     required: false
     default: "false"
+  confidence:
+    description: >
+      Which findings the comment lists, as `suss check --confidence`
+      takes it. `high` leaves out the ones suss marked low confidence.
+      `low` keeps every finding, each low one with its reason.
+    required: false
+    default: "low"
   artifact-name:
     description: >
       The name of the run artifact that keeps both summary files and the
@@ -248,10 +255,15 @@ runs:
         cp before.json check/before/
         cp after.json check/after/
         touch changed-files.txt
+        # A release from before the filter has no --confidence to pass.
+        filter=()
+        if [ "$CONFIDENCE" = "high" ]; then
+          filter=(--confidence high)
+        fi
         # Exit 1 means a new finding at error severity, which the comment
         # reports. Anything higher means the check itself failed.
         status=0
-        suss check --dir check/after --since check/before --changed-files changed-files.txt --allow-empty > findings.txt || status=$?
+        suss check --dir check/after --since check/before --changed-files changed-files.txt --allow-empty "${filter[@]}" > findings.txt || status=$?
         if [ "$status" -gt 1 ]; then
           echo "::warning::suss check exited $status, so the comment leaves findings out."
           rm -f findings.txt
@@ -269,6 +281,7 @@ runs:
         fi
       env:
         ARTIFACT: ${{ inputs.artifact-name }}
+        CONFIDENCE: ${{ inputs.confidence }}
 
     - name: Diff
       id: diff
