@@ -2,21 +2,52 @@
 
 The Rust language adapter for [suss](https://github.com/nimbuscloud-ai/suss),
 which reads a codebase and writes down what each execution path does.
-This package parses Rust. Project layout, route and client reading come
-in later changes, and the CLI does not call this package yet.
+This package parses Rust and works out a project's layout: its Cargo
+workspaces and packages, the crates each package builds, each crate's
+module tree, which files are test code, and where the first segment of
+each `use` path leads. Route and client reading come in later releases,
+and the CLI does not call this package yet.
 
 ```ts
-import { parseRust } from "@suss/adapter-rust";
+import { readFile } from "node:fs/promises";
 
-const tree = await parseRust("pub fn open() -> u16 { 200 }\n");
-tree.rootNode.type; // "source_file"
-tree.rootNode.hasError; // false
+import {
+  discoverRustProject,
+  innerModule,
+  parseRust,
+  readModules,
+  resolveUsePath,
+  testCodeIn,
+  usePathsIn,
+} from "@suss/adapter-rust";
+
+const project = discoverRustProject("/path/to/app");
+const modules = await readModules(project);
+for (const [file, [module]] of modules.modulesByFile) {
+  const tree = await parseRust(await readFile(file, "utf8"));
+  for (const use of usePathsIn(tree.rootNode)) {
+    const from = innerModule(module, use.inlineModules);
+    if (from !== null) {
+      resolveUsePath(use, from, project);
+      // { kind: "module", via: "crate", module, rest: ["Basket"] }
+      // { kind: "external", dependency: { package: "axum", requirement: "0.8", locked: "0.8.4" }, rest }
+      // { kind: "local", via: "path", package, target, rest }, { kind: "standard", crate: "std", rest }, ...
+    }
+  }
+}
+testCodeIn(project, modules); // tests/, benches/, examples/ and #[cfg(test)] modules
+modules.unreached; // files no crate's module tree reaches
+project.buildScripts; // listed, never read
 ```
 
-The adapter parses with tree-sitter compiled to WASM, from the
-tree-sitter-rust v0.24.2 release, so it needs no Rust toolchain.
+The adapter reads source and Cargo files and never runs cargo or a build
+script, so it needs no Rust toolchain. It parses with tree-sitter
+compiled to WASM, from the tree-sitter-rust v0.24.2 release;
 [grammar/README.md](./grammar/README.md) says where the file came from
 and how to fetch it again.
+
+[DESIGN.md](./DESIGN.md) gives the rules for which packages and files
+are read, which are test code, and how a `use` path resolves.
 
 Docs: <https://suss.sh>. Source and issues:
 <https://github.com/nimbuscloud-ai/suss>.
