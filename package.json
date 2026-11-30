@@ -98,6 +98,7 @@
     "site:assets": "tsx scripts/renderSiteAssets.mts",
     "test": "turbo test --concurrency=3",
     "test:acceptance": "npm run -w @suss/acceptance test",
+    "test:conformance": "npm run -w @suss/conformance test",
     "test:badges": "npm run test:coverage && npm run badges",
     "test:coverage": "turbo test:coverage --concurrency=3",
     "test:scripts": "node --test scripts/*.test.mjs",
