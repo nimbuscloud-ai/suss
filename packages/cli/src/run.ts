@@ -41,7 +41,8 @@ import { corroborate } from "./corroborateCommand.js";
 import { extract, languageOfRun } from "./extract.js";
 import { inspectFlow } from "./flow.js";
 import { initInteractive } from "./initInteractive.js";
-import { inspect, inspectDiff, inspectDir } from "./inspect.js";
+import { inspectDiff, inspectDir } from "./inspect.js";
+import { inspectFiles, inspectFolderAt } from "./inspectAt.js";
 import { intentCheckCommand } from "./intentCheckCommand.js";
 import { intentDraft } from "./intentDraftCommand.js";
 import { intentKeep } from "./intentKeep.js";
@@ -86,6 +87,7 @@ Usage:
   suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby] [-f <framework>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
   suss extract --out-dir <directory> [--dir <project>]
   suss inspect [<summaries.json> | --dir <directory>]
+  suss inspect [<summaries.json> | --dir <directory>] --at <route | file[:line] | function | boundary | summary-id>
   suss inspect --diff <before.json | directory> <after.json | directory>
   suss inspect --flow "<METHOD> <url>" [<summaries.json> | --dir <directory>] [--entry <name>] [--scope <document>] [--json]
   suss check [--dir <directory>] [--intent <intent-dir>] [--all] [--json] [-o <output>]
@@ -219,7 +221,13 @@ Options (check):
 
 Options (inspect):
   --dir            Folder of summary files to read, instead of one file
-  --diff           Compare two summary files, or two folders of them, and
+  --at             Print one thing instead of every summary: a route
+                   ("POST /orders"), a file (src/dao.ts), a file and a line
+                   (src/dao.ts:43), a function, a boundary
+                   (dynamodb:editions) or a summary id. Spelled as in
+                   check --at. Exits non-zero when it matches nothing. Does
+                   not go with --diff or --flow.
+  --diff          Compare two summary files, or two folders of them, and
                    report what moved
   --json           With --diff, write the diff as JSON for a machine
   --changed-files  With --diff, a file listing the paths a change touched,
@@ -1002,12 +1010,16 @@ interface InspectDiffFlags {
 
 async function runInspect(argv: string[]): Promise<number> {
   if (argv.includes("--flow")) {
+    if (argv.includes("--at")) {
+      throw new UsageError(INSPECT_AT_ALONE_MESSAGE);
+    }
     return await runFlow(argv);
   }
 
   const { values, positionals } = parseArgs({
     args: argv,
     options: {
+      at: { type: "string" },
       dir: { type: "string" },
       diff: { type: "boolean" },
       json: { type: "boolean" },
@@ -1019,6 +1031,9 @@ async function runInspect(argv: string[]): Promise<number> {
     allowPositionals: true,
   });
   if (values.diff === true) {
+    if (values.at !== undefined) {
+      throw new UsageError(INSPECT_AT_ALONE_MESSAGE);
+    }
     return runInspectDiff(positionals, values);
   }
 
@@ -1040,7 +1055,11 @@ async function runInspect(argv: string[]): Promise<number> {
   }
 
   const types = values.types === true ? { types: true } : {};
+  const at = values.at === undefined ? {} : { at: values.at };
   if (values.dir !== undefined) {
+    if (values.at !== undefined) {
+      return inspectFolderAt({ dir: values.dir, at: values.at, ...types });
+    }
     inspectDir({ dir: values.dir, ...types });
     return 0;
   }
@@ -1049,19 +1068,18 @@ async function runInspect(argv: string[]): Promise<number> {
     // With no file given, extract the current project and render each
     // summaries file as if the user had passed it.
     return await withProjectRead((dir) => {
-      for (const name of readdirSync(dir).sort()) {
-        if (readEntryIndex(name) === null) {
-          continue;
-        }
-
-        inspect({ file: path.join(dir, name), ...types });
-      }
-      return 0;
+      const files = readdirSync(dir)
+        .sort()
+        .filter((name) => readEntryIndex(name) !== null)
+        .map((name) => path.join(dir, name));
+      return inspectFiles({ files, ...at, ...types });
     });
   }
-  inspect({ file, ...types });
-  return 0;
+  return inspectFiles({ files: [file], ...at, ...types });
 }
+
+const INSPECT_AT_ALONE_MESSAGE =
+  "--at prints the part of one run that a target points at. --diff compares two runs and --flow follows one request, so neither goes with --at. Use --at alone, or with a summaries file or --dir.";
 
 function runInspectDiff(
   positionals: string[],

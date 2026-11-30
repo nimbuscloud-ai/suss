@@ -17,6 +17,9 @@ suss inspect <summaries.json> [--types]
 # How the summaries in a folder pair up
 suss inspect --dir <directory> [--types]
 
+# One route, file, function or boundary instead of everything
+suss inspect --at "<target>" [<summaries.json> | --dir <directory>] [--types]
+
 # What moved between two summary files, or two folders of them
 suss inspect --diff <before> <after> [--json] [--changed-files <path>]
              [--budget <n>] [--chain <n|full>]
@@ -31,6 +34,7 @@ Given nothing, `inspect` reads the project it is run in: every entry in `suss.js
 | Flag | Default | What it does |
 |---|---|---|
 | `--dir <path>` | none | Report how the summaries in a folder pair up, boundary by boundary, and which ones found nothing to pair with. It does not render the summaries themselves. |
+| `--at <target>` | none | Print only the summaries the target points at. The target is spelled as in [`check --at`](/reference/cli/check): a route (`POST /orders`), a file (`src/dao.ts`), a file and a line (`src/dao.ts:43`), a function, a boundary such as a table or queue, or a summary id. Works with a summary file, with `--dir` (which then renders the summaries instead of listing pairs), and with no file at all. Exits non-zero and says what it could not find when the target matches nothing. Does not go with `--diff` or `--flow`. See [one route](#one-route). |
 | `--diff <before> <after>` | none | Compare two summary files and report what moved. Given two folders, such as two that `suss extract --out-dir` wrote, it pairs their files by name and compares all of them together. See [below](#reading-a-diff). |
 | `--types` | off | Spell out the named types a summary references instead of printing their names. Applies to one file and to `--dir`; a `--diff` run ignores it. |
 | `--json` | off | With `--diff` or `--flow`, write the answer as JSON. Every other form refuses it, because the file it reads is already JSON. |
@@ -75,6 +79,23 @@ fixtures/express/handlers.ts
 
 4 summaries.
 ```
+
+## One route
+
+A project can print thousands of lines. A bare `inspect` that prints more than a few hundred ends with a line saying how many summaries it printed and how to ask for one.
+
+```
+$ suss inspect --at "GET /users/{id}" summaries/api.json
+fixtures/express/handlers.ts
+└─ GET /users/{id}  (express handler | line 17)
+       if  !req.params.id
+         -> 400 { error }
+       ...
+
+1 summary.
+```
+
+A route prints the handler that serves it, with the middleware, filters and dependencies in front of it, exactly as the full render prints that handler. Anything else at the same boundary prints too, such as a client that calls the route. A file or a line prints the units in it, and a table or a queue prints the units that read or write it. The tree characters in front of a block can differ from the full render, because they depend on which siblings print beside it.
 
 When middleware, a filter or a dependency runs in front of a route, each one's outcomes print under a `from <wrapper>, before the handler` line, with the tests that wrapper makes. The route's own outcomes follow under `from the handler`, and an error handler's come last, under `from <wrapper>, on a throw`. Each block tests only what its own code reads, so a filter's redirect never prints under a test the route makes.
 
