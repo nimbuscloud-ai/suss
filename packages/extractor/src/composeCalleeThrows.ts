@@ -11,6 +11,8 @@
  * catches it. This package's DESIGN.md has the rest.
  */
 
+import { createHash } from "node:crypto";
+
 import {
   BOUNDARY_ROLE,
   callTargetsOf,
@@ -70,21 +72,34 @@ export function composeCalleeThrows(
   );
 }
 
-/** Each helper, with the endings it or a helper it calls can raise. */
+/**
+ * Each helper, with the outcomes it or a helper it calls can end the
+ * request with. Two raises that end it the same way are one outcome, so
+ * the rules derive a row per helper and outcome rather than per raise.
+ */
 function raisedByHelper(
   summaries: readonly BehavioralSummary[],
   targets: CallTargets,
-): Map<BehavioralSummary, Transition[]> {
+): Map<BehavioralSummary, Output[]> {
   const helpers = summaries.filter((summary) => summary.kind === "library");
   const numberOf = new Map(helpers.map((helper, at) => [helper, at]));
   const db = new Database();
-  const endings: Transition[] = [];
+  const outcomes: Output[] = [];
+  const outcomeAt = new Map<string, number>();
   helpers.forEach((helper, at) => {
     for (const transition of helper.transitions) {
-      if (mayEndTheRequest(transition.output)) {
-        db.add("endsWith", [at, endings.length]);
-        endings.push(transition);
+      const outcome = outcomeOf(transition.output);
+      if (outcome === null) {
+        continue;
       }
+      const key = JSON.stringify(outcome);
+      let index = outcomeAt.get(key);
+      if (index === undefined) {
+        index = outcomes.length;
+        outcomeAt.set(key, index);
+        outcomes.push(outcome);
+      }
+      db.add("endsWith", [at, index]);
     }
     for (const effect of invocationsOf(helper)) {
       const callee = targets(effect, helper);
@@ -94,7 +109,7 @@ function raisedByHelper(
       }
     }
   });
-  if (endings.length === 0) {
+  if (outcomes.length === 0) {
     return new Map();
   }
 
@@ -109,25 +124,30 @@ function raisedByHelper(
   return new Map(
     [...found].map(([helper, indexes]) => [
       helper,
-      indexes.sort((a, b) => a - b).flatMap((index) => endings[index] ?? []),
+      indexes.sort((a, b) => a - b).flatMap((index) => outcomes[index] ?? []),
     ]),
   );
 }
 
 /**
- * A response a helper raised, a throw the framework has a status for, or
- * a throw whose class the run read, which a handler listing classes can
- * be sure it catches.
+ * How a helper's transition can end a request, as the route that calls
+ * it sees it: a response a helper raised, a throw the framework has a
+ * status for, or a throw whose class the run read, which a handler
+ * listing classes can be sure it catches. A throw's message stays on
+ * the helper. Null for any other transition.
  */
-function mayEndTheRequest(output: Output): boolean {
+function outcomeOf(output: Output): Output | null {
   if (output.type === "response") {
-    return true;
+    return output;
   }
-  return (
-    output.type === "throw" &&
-    (output.statusWhenUncaught !== undefined ||
-      output.exceptionAncestors !== undefined)
-  );
+  if (
+    output.type !== "throw" ||
+    (output.statusWhenUncaught === undefined &&
+      output.exceptionAncestors === undefined)
+  ) {
+    return null;
+  }
+  return { ...output, message: null };
 }
 
 /** A route, or code the framework runs around one. */
@@ -145,7 +165,7 @@ function servesRequests(summary: BehavioralSummary): boolean {
 
 function withCalleeThrows(
   unit: BehavioralSummary,
-  raised: ReadonlyMap<BehavioralSummary, Transition[]>,
+  raised: ReadonlyMap<BehavioralSummary, Output[]>,
   targets: CallTargets,
   keepGaps: boolean,
 ): BehavioralSummary {
@@ -166,14 +186,16 @@ function withCalleeThrows(
         return;
       }
       seen.add(site);
-      const atCall = {
-        conditions: [...(effect.preconditions ?? []), raisedAt(effect)],
-        effects: transition.effects.slice(0, index + 1),
-        location: effect.location ?? transition.location,
-        isDefault: false,
-      };
-      for (const [id, output] of outcomesAtCall(reached, unit, handlers)) {
-        added.push({ id, output, ...atCall });
+      const conditions = [...(effect.preconditions ?? []), raisedAt(effect)];
+      for (const output of outputsAtCall(reached, unit, handlers)) {
+        added.push({
+          id: transitionIdAtCall(unit, output, conditions),
+          conditions,
+          output,
+          effects: transition.effects.slice(0, index + 1),
+          location: effect.location ?? transition.location,
+          isDefault: false,
+        });
       }
     });
   }
@@ -191,25 +213,41 @@ function withCalleeThrows(
     : { ...unit, transitions };
 }
 
-/**
- * The outcome each ending has at the call, by the id of the first ending
- * that has it. The call is all the unit sees of a helper's raise, so two
- * raises that end the same way are one outcome there.
- */
-function outcomesAtCall(
-  endings: readonly Transition[],
+/** What each outcome is at the call, each different one once. */
+function outputsAtCall(
+  outcomes: readonly Output[],
   unit: BehavioralSummary,
   handlers: readonly WrapperReference[],
-): Map<string, Output> {
-  const byOutcome = new Map<string, [string, Output]>();
-  for (const ending of endings) {
-    const output = outputAtCall(ending.output, unit, handlers);
-    const key = JSON.stringify(output);
-    if (output !== null && !byOutcome.has(key)) {
-      byOutcome.set(key, [ending.id, output]);
+): Output[] {
+  const byKey = new Map<string, Output>();
+  for (const outcome of outcomes) {
+    const output = outputAtCall(outcome, unit, handlers);
+    if (output !== null) {
+      byKey.set(JSON.stringify(output), output);
     }
   }
-  return new Map(byOutcome.values());
+  return [...byKey.values()];
+}
+
+/**
+ * The id `makeTransitionId` gives a raise the unit writes itself: the
+ * unit's name, the status, and a hash of the conditions, so the id stays
+ * the same until the call or what it raises changes.
+ */
+function transitionIdAtCall(
+  unit: BehavioralSummary,
+  output: Output,
+  conditions: readonly Predicate[],
+): string {
+  const status =
+    output.type === "response" && output.statusCode?.type === "literal"
+      ? String(output.statusCode.value)
+      : "none";
+  const hash = createHash("sha1")
+    .update(JSON.stringify([conditions, output]))
+    .digest("hex")
+    .slice(0, 7);
+  return `${unit.identity.name}:throw:${status}:${hash}`;
 }
 
 /**

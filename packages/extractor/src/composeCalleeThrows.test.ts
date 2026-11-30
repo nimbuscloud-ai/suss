@@ -143,11 +143,25 @@ describe("composeCalleeThrows", () => {
       { type: "literal", value: 404 },
     ]);
     expect(composed?.transitions[1]).toMatchObject({
-      id: "find_orchard:throw:404",
+      id: expect.stringMatching(/^read_orchard:throw:404:[0-9a-f]{7}$/),
       conditions: [guard("find_orchard throws")],
       location: { start: 5, end: 5 },
       isDefault: false,
     });
+  });
+
+  it("gives two raises of a helper that end the same way one transition", () => {
+    const helper = unit("find_orchard", "library", [
+      ending("find_orchard:throw:404:a", respondsWith(404)),
+      ending("find_orchard:throw:404:b", respondsWith(404)),
+    ]);
+
+    const [composed] = composeCalleeThrows([route("find_orchard"), helper]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
   });
 
   it("follows the calls from one helper to the next", () => {
