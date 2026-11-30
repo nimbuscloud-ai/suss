@@ -16,13 +16,13 @@
       "mimeType": "image/svg+xml"
     }
   ],
-  "version": "0.40.1",
+  "version": "0.41.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@suss/mcp",
-      "version": "0.40.1",
+      "version": "0.41.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
