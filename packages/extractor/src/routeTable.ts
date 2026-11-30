@@ -303,7 +303,7 @@ export interface ScopesRole {
   readonly role: "scopes";
   readonly path?: readonly EntryPick[];
   readonly namespace?: readonly EntryPick[];
-  /** One word for both, as `namespace :admin` writes it. The scope opens only when it reads. */
+  /** One word for both, as `namespace :admin` writes it. Every route under one that does not read is unread. */
   readonly both?: EntryPick;
   /** Whether the path segment also starts the shallow path, as `namespace` does and `scope` does not. */
   readonly shallowPath?: boolean;
@@ -312,9 +312,8 @@ export interface ScopesRole {
    * `0`, `false`, or the language's literal for no value. `unstated`
    * reads it as no path, and `unreadable` evaluates it like any other
    * value, so only a string gives a path. Setting this reads the path the
-   * way a library reads a router's prefix: one that does not read leaves
-   * every route under the scope unread, where a scope that leaves it
-   * unset, as Rails' `scope` does, adds no segment.
+   * way a library reads a router's prefix. Either way, a path that does
+   * not read leaves every route under the scope unread.
    */
   readonly noValue?: "unstated" | "unreadable";
   /** Whether the library trims trailing slashes off the path, as flask-restx trims a namespace's. Unset keeps them. */

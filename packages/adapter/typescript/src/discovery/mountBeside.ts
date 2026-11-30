@@ -35,9 +35,12 @@ export interface BesideMounts {
 }
 
 /**
- * A mount call whose prefix did not read: one written as a string suss
- * could not settle covers every path, and one with no prefix at all is
- * middleware, which serves something only when it is a serving call.
+ * A mount call whose prefix did not read, or read only as a default the
+ * deployment may replace. One written as a string covers every path, and
+ * so does any value but a function in the prefix's place when a router
+ * comes after it, since a mount reads that value as the path. One with no
+ * prefix at all is middleware, which serves something only when it is a
+ * serving call.
  */
 export function noteUnprefixedMount(
   call: CallExpression,
@@ -45,8 +48,13 @@ export function noteUnprefixedMount(
   args: readonly Node[],
   beside: BesideMounts,
   resolution: ResolutionStore | undefined,
+  mountsRouter: () => boolean,
 ): void {
-  if (prefixArg !== undefined && writtenAsString(prefixArg)) {
+  if (
+    prefixArg !== undefined &&
+    (writtenAsString(prefixArg) ||
+      (mountsRouter() && !isFunction(prefixArg, resolution)))
+  ) {
     beside.found(besideAt(call, "mount", null));
     return;
   }
@@ -106,6 +114,22 @@ function writtenAsString(value: Node): boolean {
     Node.isTemplateExpression(value) ||
     value.getType().isString() ||
     value.getType().isStringLiteral()
+  );
+}
+
+/**
+ * Whether the value is a function, or a list of them, which a mount runs
+ * as middleware. A value whose type did not resolve may be the path.
+ */
+function isFunction(
+  value: Node,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  const type = value.getType();
+  const element = type.getArrayElementType() ?? type;
+  return (
+    element.getCallSignatures().length > 0 ||
+    functionValueOf(value, resolution) !== null
   );
 }
 

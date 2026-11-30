@@ -19,6 +19,7 @@ import {
   literalOf,
   literalsOf,
   scalarOf,
+  takenOverUnread,
 } from "@suss/values";
 
 import { factKeyOf } from "../facts/extract.js";
@@ -394,6 +395,19 @@ export function stringValueOf(
   resolution: ResolutionStore | undefined,
 ): string | null {
   return literalOf(evaluatedValue(value, resolution));
+}
+
+/**
+ * `stringValueOf`, and whether that string is only a fallback's default
+ * taken over a value that did not read, as `""` is in
+ * `process.env.BASE ?? ""`. The deployment may set the value to anything.
+ */
+export function stringReadOf(
+  value: Node,
+  resolution: ResolutionStore | undefined,
+): { text: string | null; defaulted: boolean } {
+  const evaluated = evaluatedValue(value, resolution);
+  return { text: literalOf(evaluated), defaulted: takenOverUnread(evaluated) };
 }
 
 /**
