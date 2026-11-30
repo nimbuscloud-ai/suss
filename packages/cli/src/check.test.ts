@@ -1089,6 +1089,53 @@ describe("checkDir", () => {
     });
   });
 
+  it("lists the claims by the commands suss.json gives for the reads that wrote them", () => {
+    const summaries = path.join(tmpDir, "summaries");
+    fs.mkdirSync(summaries);
+    fs.writeFileSync(
+      path.join(tmpDir, "suss.json"),
+      JSON.stringify({
+        version: 1,
+        read: [
+          {
+            kind: "extract",
+            language: "typescript",
+            project: "tsconfig.json",
+            packs: ["express"],
+          },
+          { kind: "extract", language: "ruby", packs: ["rails"] },
+        ],
+      }),
+    );
+    for (const [index, name] of ["usersApi", "usersController"].entries()) {
+      fs.writeFileSync(
+        path.join(summaries, `${index}-extract.json`),
+        JSON.stringify([
+          providerWithRoute(name, "GET", "/users", [
+            transition(`${name}-200`, { statusCode: 200, isDefault: true }),
+          ]),
+        ]),
+      );
+    }
+
+    const cwd = process.cwd();
+    process.chdir(tmpDir);
+    try {
+      const output = captureStdout(() => {
+        checkDir({ dir: summaries });
+      });
+      expect(output).toContain(
+        [
+          "  GET /users  in what each of these reads wrote:",
+          "    suss extract --lang typescript -p tsconfig.json -f express",
+          "    suss extract --lang ruby -f rails",
+        ].join("\n"),
+      );
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
   it("stays quiet when each boundary comes from one file", () => {
     fs.writeFileSync(
       path.join(tmpDir, "provider.json"),
@@ -1976,6 +2023,54 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
       "suss met a call it could not follow in one unit, of 2",
     );
     expect(output).toContain("suss inspect");
+  });
+
+  it("counts only the units that stopped at a call in the sentence about calls", () => {
+    const stopped = storageReader({
+      name: "listOrders",
+      container: "orders",
+      fields: ["id", "customerId"],
+    });
+    stopped.gaps = [
+      {
+        type: "unfollowedCall",
+        conditions: [],
+        consequence: "unknown",
+        description: "suss could not settle which function load is.",
+        callee: "load",
+      },
+    ];
+    const unread = storageReader({
+      name: "countOrders",
+      container: "orders",
+      fields: ["id"],
+    });
+    unread.gaps = [
+      {
+        type: "unreadOutcome",
+        conditions: [],
+        consequence: "unknown",
+        description: "No pack terminal matched what this branch produces.",
+      },
+    ];
+    fs.writeFileSync(
+      path.join(tmpDir, "all.json"),
+      JSON.stringify([
+        storageTable({ container: "orders", fields: ["id", "customerId"] }),
+        stopped,
+        unread,
+      ]),
+    );
+
+    const { output } = captureQuietly(() => checkDir({ dir: tmpDir }));
+    const { output: json } = captureQuietly(() =>
+      checkDir({ dir: tmpDir, json: true }),
+    );
+
+    expect(output).toContain(
+      "suss met a call it could not follow in one unit, of 3, so that one is described in part.",
+    );
+    expect(JSON.parse(json).summariesWithGaps).toBe(2);
   });
 
   it("says nothing about coverage when no summary records a gap", () => {

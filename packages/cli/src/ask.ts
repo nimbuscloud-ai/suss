@@ -608,7 +608,7 @@ function answerCallsOf(subject: string, loaded: LoadedSummaries): Answer {
 
 const NO_DIRECT_CALLS = { items: [], callers: [], calls: [] };
 
-function answerAtBoundary(
+export function answerAtBoundary(
   shape: AtBoundary,
   subject: string,
   loaded: LoadedSummaries,

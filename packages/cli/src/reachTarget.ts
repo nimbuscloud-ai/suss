@@ -9,6 +9,7 @@
 
 import {
   BOUNDARY_ROLE,
+  bindingIs,
   boundaryKey,
   summaryIdentifier,
 } from "@suss/behavioral-ir";
@@ -21,7 +22,7 @@ import {
 
 import { resolveTarget } from "./target.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
 import type { CallFacts, FunctionKey, ReachTarget } from "@suss/checker";
 import type { ResolvedTarget, TargetKind } from "./target.js";
 
@@ -41,6 +42,13 @@ export type SpelledFunctions =
        * name matched them too, and they were left out of the target.
        */
       alsoDeclaredBy?: ReadonlyArray<BehavioralSummary>;
+      /**
+       * The one boundary the picked units serve, when clients reach it
+       * from outside the process, as a route or a GraphQL field is
+       * reached. Those clients call the picked code as much as any
+       * function that calls it by name.
+       */
+      servesFromOutside?: BoundaryBinding;
     }
   | { found: false; headline: string };
 
@@ -102,6 +110,7 @@ export function functionsSpelled(
     };
   }
 
+  const servesFromOutside = boundaryServedFromOutside(picked);
   return {
     found: true,
     target,
@@ -112,7 +121,29 @@ export function functionsSpelled(
     matched: resolution.matched ? resolution.target.kind : "name",
     units: picked,
     ...(declared === null ? {} : { alsoDeclaredBy: declared.specs }),
+    ...(servesFromOutside === null ? {} : { servesFromOutside }),
   };
+}
+
+/**
+ * The boundary every unit provides, when it is one boundary and a call
+ * in the same process is not how it is reached. Null for units that
+ * serve nothing, serve several boundaries, or serve a function.
+ */
+function boundaryServedFromOutside(
+  units: ReadonlyArray<BehavioralSummary>,
+): BoundaryBinding | null {
+  const binding = units[0]?.identity.boundaryBinding;
+  const key = units[0] === undefined ? null : providedKey(units[0]);
+  if (
+    binding === null ||
+    binding === undefined ||
+    key === null ||
+    bindingIs(binding, "function-call")
+  ) {
+    return null;
+  }
+  return units.every((unit) => providedKey(unit) === key) ? binding : null;
 }
 
 /**
