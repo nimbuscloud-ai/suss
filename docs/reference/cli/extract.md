@@ -143,7 +143,7 @@ A listed host matches with or without a port.
 
 ## Pack names
 
-`-f` takes these 62 names out of the box. Every one of them ships inside the CLI, so there is nothing else to install. The [pack catalog](/packs/catalog) describes what each one reads.
+`-f` takes these 64 names out of the box. Every one of them ships inside the CLI, so there is nothing else to install. The [pack catalog](/packs/catalog) describes what each one reads.
 
 **Frameworks.** These discover the units a run is about: a route, a resolver, a component, a deployed function.
 
@@ -155,7 +155,7 @@ A listed host matches with or without a port.
 
 **Clients.** These discover the calls your code makes out.
 
-`aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `httpx`, `net-http`, `requests`
+`aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `hey-api`, `httpx`, `net-http`, `openapi-fetch`, `requests`
 
 **What your code reaches.** These do not discover units. They read the calls inside a unit another pack found, so run one alongside a framework or client pack or it comes back empty.
 

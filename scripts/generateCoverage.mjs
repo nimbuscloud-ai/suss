@@ -176,8 +176,8 @@ function sourceBetween(file, start, close) {
 }
 
 /**
- * Every library, file format and code generator `suss init` reports as
- * unread needs a row, so the page says no wherever init does.
+ * Every library and file format `suss init` reports as unread needs a
+ * row, so the page says no wherever init does.
  */
 function checkInitUnread() {
   const expected = [
@@ -195,13 +195,6 @@ function checkInitUnread() {
         "};",
       ).matchAll(/"(\.\w+)":/g),
     ].map(([, format]) => ({ key: "format", value: format })),
-    ...[
-      ...sourceBetween(
-        "unreadSource.ts",
-        "const UNREAD_GENERATED_CLIENTS",
-        "];",
-      ).matchAll(/tool: "([^"]+)"/g),
-    ].map(([, tool]) => ({ key: "generator", value: tool })),
   ];
   for (const { key, value } of expected) {
     if (!OTHER_ROWS.some((row) => row[key] === value)) {

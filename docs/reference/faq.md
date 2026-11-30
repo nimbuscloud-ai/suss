@@ -149,7 +149,7 @@ Both 200 branches match `{ id: string; plan: string; closed: boolean }`, so the 
 
 ### Does it work with our stack?
 
-suss reads TypeScript and JavaScript, Python and Ruby, through 62 packs. In TypeScript it reads Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios and Apollo Client on the client, Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM. In Python it reads FastAPI and flask-restx routes, SQLAlchemy and SQLModel, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby it reads Rails controllers, graphql-ruby, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. [What suss reads](/reference/coverage) looks up any technology by name and says whether suss reads it, and [Pack catalog](/packs/catalog) lists every pack.
+suss reads TypeScript and JavaScript, Python and Ruby, through 64 packs. In TypeScript it reads Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates and Apollo Client on the client, Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM. In Python it reads FastAPI and flask-restx routes, SQLAlchemy and SQLModel, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby it reads Rails controllers, graphql-ruby, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. [What suss reads](/reference/coverage) looks up any technology by name and says whether suss reads it, and [Pack catalog](/packs/catalog) lists every pack.
 
 suss does not read these yet:
 
@@ -188,10 +188,9 @@ Yes, with the limits listed after these four cases.
 - **Microservices.** In one repository they are a monorepo to suss, so the same bare `check` pairs a service's HTTP calls and queue messages with the service on the other end. Across repositories they are a multi-repo setup.
 - **Multi-repo.** Each repository checks in its summaries, or you read the other service's OpenAPI document with `suss contract --from openapi`, and `check` pairs across them. [Work across services](/guides/work-across-services#two-repos) has the commands.
 
-Three things stop a pair from forming:
+Two things stop a pair from forming:
 
 - A call to the other service by its public host name, such as `https://api.example.com/orders`, pairs only when `suss.json` lists that host under `hosts`. A call to `localhost`, a private address or a name with no dot, such as a container's service name, pairs without it. [Hosts the project serves](/reference/cli/extract#hosts-the-project-serves) has the format.
-- suss does not read calls made through a client that `@hey-api/openapi-ts` generated, so a frontend that calls its backend only through one pairs with nothing. `init` says which folder has one.
 - When two services serve the same path, a client outside both of them is compared with neither, and the report says so. Check that client against one service per run.
 
 ### Do we have to change our code?
@@ -202,7 +201,7 @@ No. suss reads your source as it is, without decorators, JSDoc tags or annotatio
 
 ### What happens with our own wrapper or framework?
 
-suss follows a call into your own code, so a helper that wraps `fetch` or a base controller your routes extend is read like any other function. A call into a library with no pack is listed as a call suss could not follow, and the rest of the unit is still described.
+suss follows a call into your own code, so a helper that wraps `fetch` or a base controller your routes extend is read like any other function. In FastAPI, NestJS and Rails, a status a helper raises, such as an `HTTPException(404)` in a lookup function, shows up on each route that calls the helper. A call into a library with no pack is listed as a call suss could not follow, and the rest of the unit is still described.
 
 A wrapper that re-exports a framework's decorator or base class from a package of yours needs a stub, a short YAML file that says which decorator or class of the framework your package passes on. `suss infer stub <package>` drafts one from how your code calls the package. [Your own wrapper around a route decorator](/guides/python-and-ruby#your-own-wrapper-around-a-route-decorator) shows one in Python and one in Ruby.
 
@@ -212,7 +211,7 @@ A framework of your own needs a pack: data saying how the framework registers ha
 
 - **GraphQL.** suss reads code-first Apollo Server, NestJS GraphQL and graphql-ruby resolvers, a schema file with `suss contract --from graphql`, and an AppSync API from its template. On the client it reads Apollo Client hooks and `client.query` calls, including documents from graphql-codegen's client preset, and committed `.graphql` operation files. It does not read urql, Relay or graphql-request.
 - **tRPC.** Not read. `init` says so when the project depends on `@trpc/server`.
-- **Generated clients.** A client that `@hey-api/openapi-ts` generated is not read, and `init` says which folder has one. suss has no reader for any other OpenAPI client generator either.
+- **Generated clients.** suss reads the SDK functions `@hey-api/openapi-ts` generates with `-f hey-api`, and `openapi-fetch` calls with `-f openapi-fetch`, each as a client of the operation it calls. orval needs no pack of its own, because it writes each operation as a call to axios or fetch. No pack reads the clients openapi-generator or oazapfts write.
 - **Queues and jobs.** suss reads SQS, SNS and EventBridge sends through the AWS SDK, BullMQ workers and the code that adds jobs, Celery tasks, Sidekiq and ActiveJob jobs, NestJS microservice handlers on NATS, Kafka or BullMQ, and a Cloudflare Worker's queue handler. It pairs each send with the consumer on the same channel. It does not read kafkajs, RabbitMQ or Google Pub/Sub client calls.
 - **Lambdas.** suss reads Lambda handlers in TypeScript, Python and Ruby, found from the `Handler` a SAM template or `serverless.yml` gives each function. It wires the API Gateway, SQS, SNS, S3, schedule and EventBridge events those files declare. A Kinesis or DynamoDB stream trigger is not wired, so a function behind one is reached only by name.
 
@@ -220,7 +219,7 @@ A framework of your own needs a pack: data saying how the framework registers ha
 
 suss lists what it could not read instead of guessing at it.
 
-A condition it cannot take apart stays in the summary as its source text, marked opaque. A call that lands somewhere suss cannot read, such as a method defined at run time, is listed under `Could not follow` in `inspect`, and every `check` ends with a line counting the units described only in part. A route whose path is built at run time from settings or the environment gets no path, prints as `GET ?`, and pairs with nothing, because a guessed path would pair it with somebody else's handler.
+A condition it cannot take apart stays in the summary as its source text, marked opaque. A call that lands somewhere suss cannot read, such as a method defined at run time, is listed under `Could not follow` in `inspect`, and every `check` ends with a line counting the units described only in part. A route whose path suss cannot read at all, such as one taken from a settings object, gets no path, prints as `GET ?`, and pairs with nothing, because a guessed path would pair it with somebody else's handler. When a route's path, an Express mount or a Rails scope starts with a base the deployment sets, such as `${process.env.ROOT}/health`, `check` does not report calls into that service as calls to a missing route, since nothing in the run says what the base is.
 
 ### How noisy is it?
 
