@@ -1,0 +1,4 @@
+{
+  "grpc": "grpcio: the wire the library speaks, written as the binding's transport",
+  "grpcio": "grpcio: the package a project installs"
+}

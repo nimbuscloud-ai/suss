@@ -137,6 +137,18 @@
       "path": "packages/framework/gcs/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/connect/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/grpc-js/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/grpc-ruby/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/grpcio/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/graphql-ruby/tsconfig.typecheck.json"
     },
     {

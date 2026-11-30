@@ -1,0 +1,3 @@
+{
+  "grpc": "grpc gem: the gem a project installs, and the wire it speaks, written as the binding's transport"
+}
