@@ -1089,6 +1089,53 @@ describe("checkDir", () => {
     });
   });
 
+  it("lists the claims by the commands suss.json gives for the reads that wrote them", () => {
+    const summaries = path.join(tmpDir, "summaries");
+    fs.mkdirSync(summaries);
+    fs.writeFileSync(
+      path.join(tmpDir, "suss.json"),
+      JSON.stringify({
+        version: 1,
+        read: [
+          {
+            kind: "extract",
+            language: "typescript",
+            project: "tsconfig.json",
+            packs: ["express"],
+          },
+          { kind: "extract", language: "ruby", packs: ["rails"] },
+        ],
+      }),
+    );
+    for (const [index, name] of ["usersApi", "usersController"].entries()) {
+      fs.writeFileSync(
+        path.join(summaries, `${index}-extract.json`),
+        JSON.stringify([
+          providerWithRoute(name, "GET", "/users", [
+            transition(`${name}-200`, { statusCode: 200, isDefault: true }),
+          ]),
+        ]),
+      );
+    }
+
+    const cwd = process.cwd();
+    process.chdir(tmpDir);
+    try {
+      const output = captureStdout(() => {
+        checkDir({ dir: summaries });
+      });
+      expect(output).toContain(
+        [
+          "  GET /users  in what each of these reads wrote:",
+          "    suss extract --lang typescript -p tsconfig.json -f express",
+          "    suss extract --lang ruby -f rails",
+        ].join("\n"),
+      );
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
   it("stays quiet when each boundary comes from one file", () => {
     fs.writeFileSync(
       path.join(tmpDir, "provider.json"),

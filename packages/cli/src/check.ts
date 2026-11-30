@@ -51,9 +51,11 @@ import { languageOfFile } from "./language.js";
 import { recordsUnfollowedCall } from "./map/mapReach.js";
 import {
   readEntryIndex,
+  readOutputName,
   readProjectFile,
   unreadArtifacts,
 } from "./projectFile.js";
+import { commandFor } from "./projectRead.js";
 import { readSummaries } from "./summaryFile.js";
 import { isExtractNote, summaryFilesAmong } from "./summaryFolder.js";
 import { loadSuppressionsOrEmpty } from "./suppressionsLoader.js";
@@ -1161,10 +1163,15 @@ function collisionKind(collision: BoundaryCollision): CollisionKind {
 function renderCollisions(
   collisions: ReadonlyArray<BoundaryCollision>,
 ): string {
+  if (collisions.length === 0) {
+    return "";
+  }
+  const readsOf = readsInProjectFile();
   const blocks = (["namedServices", "unnamedServices"] as const).map((kind) =>
     collisionBlock(
       collisions.filter((collision) => collisionKind(collision) === kind),
       COLLISION_NOTE[kind],
+      readsOf,
     ),
   );
   return blocks.join("");
@@ -1173,6 +1180,7 @@ function renderCollisions(
 function collisionBlock(
   collisions: ReadonlyArray<BoundaryCollision>,
   note: readonly string[],
+  readsOf: (file: string) => string | null,
 ): string {
   if (collisions.length === 0) {
     return "";
@@ -1183,10 +1191,45 @@ function collisionBlock(
     `${collisions.length} ${collisions.length === 1 ? "boundary is" : "boundaries are"} claimed by more than one file:`,
   ];
   for (const collision of collisions) {
-    lines.push(`  ${collision.key}  in ${collision.files.join(" and ")}`);
+    lines.push(...claimLines(collision, readsOf));
   }
   lines.push("", ...note);
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * A numbered file that a bare `check` or `extract --out-dir` wrote is one
+ * the user never saw, while they saw the command of the read that wrote
+ * it, so the claim is listed by the commands when `suss.json` gives them.
+ */
+function claimLines(
+  collision: BoundaryCollision,
+  readsOf: (file: string) => string | null,
+): string[] {
+  const commands = collision.files.map(readsOf);
+  if (commands.some((command) => command === null)) {
+    return [`  ${collision.key}  in ${collision.files.join(" and ")}`];
+  }
+  return [
+    `  ${collision.key}  in what each of these reads wrote:`,
+    ...commands.map((command) => `    ${command}`),
+  ];
+}
+
+/** The command of the `suss.json` read that wrote a numbered summaries file, or null for any other file. */
+function readsInProjectFile(): (file: string) => string | null {
+  const project = readProjectFile(process.cwd());
+  return (file) => {
+    const index = readEntryIndex(file);
+    if (index === null) {
+      return null;
+    }
+    const entry = project?.read[index];
+    if (entry === undefined || readOutputName(index, entry) !== file) {
+      return null;
+    }
+    return commandFor(entry);
+  };
 }
 
 /** Rethrows any error as a UsageError, so the CLI prints its message without a stack trace. */
