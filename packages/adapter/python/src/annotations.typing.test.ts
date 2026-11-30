@@ -173,3 +173,52 @@ class ParcelSummary(TypedDict, total=False):
     ).toEqual({ type: "record", properties: { id: INTEGER } });
   });
 });
+
+describe("a tuple reads as an array of every type it lists", () => {
+  it("reads tuple[int, str] as an array of either", async () => {
+    expect(await shapeOf("X = 1", "tuple[int, str]")).toEqual({
+      type: "array",
+      items: { type: "union", variants: [INTEGER, TEXT] },
+    });
+  });
+
+  it("reads tuple[int, ...] and a tuple of one type as an array of that type", async () => {
+    expect(await shapeOf("X = 1", "tuple[int, ...]")).toEqual({
+      type: "array",
+      items: INTEGER,
+    });
+    expect(
+      await shapeOf("from typing import Tuple", "Tuple[int, int]"),
+    ).toEqual({ type: "array", items: INTEGER });
+  });
+});
+
+describe("a NewType reads as the type it wraps", () => {
+  it("reads a NewType declared in the file, in another module, or through typing", async () => {
+    expect(
+      await shapeOf(
+        'from typing import NewType\n\nUserId = NewType("UserId", int)',
+        "UserId",
+      ),
+    ).toEqual(INTEGER);
+    expect(
+      await shapeOf("from ids import UserId", "UserId", {
+        "ids.py": 'import typing\n\nUserId = typing.NewType("UserId", int)\n',
+      }),
+    ).toEqual(INTEGER);
+  });
+
+  it("reads a NewType over a project class as that class", async () => {
+    const shape = await shapeOf(
+      `from typing import NewType
+from pydantic import BaseModel
+
+class Parcel(BaseModel):
+    id: int
+
+SealedParcel = NewType("SealedParcel", Parcel)`,
+      "SealedParcel",
+    );
+    expect(shape).toEqual({ type: "record", properties: { id: INTEGER } });
+  });
+});

@@ -136,14 +136,8 @@ const BUILTIN_SCALARS: Record<string, TypeShape> = {
 
 const LIST_NAMES = new Set(["list", "List", "Sequence", "Iterable"]);
 const DICT_NAMES = new Set(["dict", "Dict", "Mapping"]);
-const TUPLE_SET_NAMES = new Set([
-  "tuple",
-  "Tuple",
-  "set",
-  "Set",
-  "frozenset",
-  "FrozenSet",
-]);
+const TUPLE_NAMES = new Set(["tuple", "Tuple"]);
+const SET_NAMES = new Set(["set", "Set", "frozenset", "FrozenSet"]);
 
 /** `scope` is where the annotation is written. Resolving the name there tells a project class apart from an external name. */
 export function annotationToShape(
@@ -170,6 +164,7 @@ const EXPRESSION_SHAPERS: Record<string, ExpressionShaper> = {
   generic_type: shapeFromGenericNode,
   subscript: shapeFromGenericNode,
   binary_operator: shapeFromBinaryOperator,
+  call: shapeFromCall,
 };
 
 function shapeFromExpression(
@@ -406,7 +401,8 @@ const GENERIC_SHAPERS: Record<string, GenericShaper> = {
   ReadOnly: firstArgument,
   ...sharedBy(LIST_NAMES, arrayOfFirst),
   ...sharedBy(DICT_NAMES, dictionaryOfValues),
-  ...sharedBy(TUPLE_SET_NAMES, arrayOfFirst),
+  ...sharedBy(TUPLE_NAMES, tupleShape),
+  ...sharedBy(SET_NAMES, arrayOfFirst),
 };
 
 /** A generic the table does not know stays a ref by the name the source wrote. */
@@ -423,6 +419,42 @@ function shapeFromGeneric(
   const written =
     form.base?.type === "identifier" ? form.base.text : form.node.text;
   return { type: "ref", name: written };
+}
+
+/**
+ * `tuple[int, str]` is an int followed by a str, which JSON writes as an
+ * array of either, and `tuple[int, ...]` is any number of ints.
+ */
+function tupleShape(
+  form: GenericForm,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  const [, second] = form.args;
+  const items =
+    form.args.length === 2 && second?.type === "ellipsis"
+      ? form.args.slice(0, 1)
+      : form.args;
+  return {
+    type: "array",
+    items: unionOf(items.map((arg) => shapeFromExpression(arg, scope, ctx))),
+  };
+}
+
+/** `UserId = NewType("UserId", int)` makes a type that is `int` at run time. */
+function shapeFromCall(
+  node: PyNode,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  const positional = children(field(node, "arguments")).filter(
+    (argument) => argument.type !== "keyword_argument",
+  );
+  const wrapped = positional[1];
+  return genericName(field(node, "function")) === "NewType" &&
+    wrapped !== undefined
+    ? shapeFromExpression(wrapped, scope, ctx)
+    : { type: "unknown" };
 }
 
 /** `Literal["a", 1]` is the union of the values it lists. */
