@@ -13,17 +13,27 @@
  * catches it, or the library's status where no handler on the route does.
  */
 
+import { rangeOf } from "./ast.js";
+import { claimedIn } from "./claims.js";
 import {
   classesOf,
   listedException,
   unreadException,
 } from "./exceptionClasses.js";
+import { escapingRaises, raisedClassRef } from "./raises.js";
 
 import type { Effect } from "@suss/behavioral-ir";
+import type { Database } from "@suss/datalog";
 import type { RawBranch, RawTerminal } from "@suss/extractor";
 import type { NodeMap, Range } from "./ast.js";
-import type { ExceptionClass } from "./exceptionClasses.js";
-import type { ControllerActions, RbStoragePattern } from "./pack.js";
+import type { ExceptionClass, ExceptionReader } from "./exceptionClasses.js";
+import type {
+  ControllerActions,
+  LibraryException,
+  RbStoragePattern,
+} from "./pack.js";
+import type { RbNode } from "./parser.js";
+import type { EndingCall } from "./responseStatus.js";
 
 /**
  * The classes a handler is registered for, as the run read them.
@@ -78,7 +88,7 @@ export function rescuedBy(
  * computes throws with no class.
  */
 export function raisedTerminal(
-  pattern: ControllerActions,
+  pattern: Pick<ControllerActions, "libraryExceptions">,
   exception: ExceptionClass | null,
   handlers: CoveringHandlers,
   location: Range,
@@ -172,4 +182,34 @@ export function raisedStatusBranches(
       },
     ];
   });
+}
+
+/**
+ * How each raise that leaves a method a route calls ends it. Each one
+ * stays a throw of the class it raises, with the status the library
+ * sends for that class when nothing rescues it, because which handler
+ * catches it depends on the route that makes the call.
+ */
+export async function helperRaiseEndings(
+  method: RbNode,
+  nesting: readonly string[],
+  exceptions: ExceptionReader,
+  libraryExceptions: Readonly<Record<string, LibraryException>>,
+  facts?: Database,
+): Promise<EndingCall[]> {
+  const endings: EndingCall[] = [];
+  for (const call of escapingRaises(method, claimedIn(method, facts))) {
+    const ref = raisedClassRef(call, nesting, facts);
+    const exception = ref === null ? null : await exceptions.read(ref);
+    endings.push({
+      call,
+      terminal: raisedTerminal(
+        { libraryExceptions },
+        exception,
+        "eachRoute",
+        rangeOf(call),
+      ),
+    });
+  }
+  return endings;
 }

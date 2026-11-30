@@ -176,7 +176,12 @@ import type { StoredDependencies, StoredFacts } from "@suss/resolution";
 import type { BodyBlocks, Range } from "./ast.js";
 import type { DefinedMethod } from "./classBodies.js";
 import type { ReachSeed } from "./discovery.js";
-import type { RbInflections, RbTestCases, RubyPack } from "./pack.js";
+import type {
+  LibraryException,
+  RbInflections,
+  RbTestCases,
+  RubyPack,
+} from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { ReachedUnits, Seed } from "./reach/closure.js";
 import type {
@@ -261,6 +266,27 @@ function inheritedMethodsIn(packs: readonly RubyPack[]): ReadonlySet<string> {
     }
   }
   return found;
+}
+
+/**
+ * The exceptions every controller pack in the run lists, pooled across
+ * packs, for reading a raise in a method no pattern discovered. Undefined
+ * when the run has no controller pack, and then such a raise is not read.
+ */
+function libraryExceptionsOfRun(
+  packs: readonly RubyPack[],
+): Record<string, LibraryException> | undefined {
+  const patterns = packs.flatMap((pack) =>
+    pack.discovery.flatMap((pattern) =>
+      pattern.type === "controllerActions" ? [pattern] : [],
+    ),
+  );
+  return patterns.length === 0
+    ? undefined
+    : Object.assign(
+        {},
+        ...patterns.map((pattern) => pattern.libraryExceptions ?? {}),
+      );
 }
 
 /**
@@ -1080,10 +1106,12 @@ async function runRuby(
   }
 
   const classTests = facts.classTests;
+  const libraryExceptions = libraryExceptionsOfRun(options.packs);
   const reached = await timer.timeAsync("summarize", () =>
     reachedFunctions(seeds, {
       context: reachContext,
       displayPathOf,
+      ...(libraryExceptions === undefined ? {} : { libraryExceptions }),
       ...(storage === undefined ? {} : { storage }),
       ...(jobs === undefined ? {} : { jobs }),
       inheritedMethods,
