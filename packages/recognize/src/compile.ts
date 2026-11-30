@@ -622,7 +622,7 @@ function walk(from: readonly CallOps[], steps: readonly CallStep[]): CallOps[] {
  * then with `itself` the subject, when the first step would have
  * reached it.
  */
-function callsReached(
+export function callsReached(
   subject: CallOps,
   pick: { readonly of?: readonly CallStep[]; readonly itself?: true },
 ): CallOps[] {

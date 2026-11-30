@@ -1,3 +1,5 @@
+import { readHttpMetadata } from "@suss/behavioral-ir";
+
 import {
   failureDeliveryFor,
   redirectDeliveryFor,
@@ -79,8 +81,14 @@ export function coverageOf(
   // or out of the function to a caller this pair does not include.
   // Neither path drops the status in a branch written for a success.
   const throwsFailuresElsewhere = failureDeliveryFor(consumer) === "exception";
+  // A client that returns the response hands every status to its caller,
+  // which this pair does not include.
+  const returned = returnsItsResponse(consumer);
 
   return (status) => {
+    if (returned) {
+      return true;
+    }
     if (isSuccessStatus(status)) {
       return handles(status) || runsOnSuccess;
     }
@@ -294,13 +302,21 @@ export function checkProviderCoverage(
  * call that object `Response`, or a generic such as `AxiosResponse<T>`,
  * and a body type such as `UserResponse` is left out.
  */
-function handsResponseToCaller(consumer: BehavioralSummary): boolean {
-  return consumer.transitions.some(
-    (ct) =>
-      ct.output.type === "return" &&
-      ct.output.value !== null &&
-      shapeHasResponse(ct.output.value),
+export function handsResponseToCaller(consumer: BehavioralSummary): boolean {
+  return (
+    returnsItsResponse(consumer) ||
+    consumer.transitions.some(
+      (ct) =>
+        ct.output.type === "return" &&
+        ct.output.value !== null &&
+        shapeHasResponse(ct.output.value),
+    )
   );
+}
+
+/** The adapter read the return, whatever the response's type is called, and with no library types to read. */
+function returnsItsResponse(consumer: BehavioralSummary): boolean {
+  return readHttpMetadata(consumer)?.handsResponseToCaller === true;
 }
 
 const RESPONSE_OBJECT = /^(\w+\.)*Response$|^\w*Response<.+>$/;

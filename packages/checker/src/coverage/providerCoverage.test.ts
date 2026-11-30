@@ -1068,6 +1068,32 @@ describe("checkProviderCoverage — sub-case analysis", () => {
     expect(checkProviderCoverage(p, c)).toEqual([]);
   });
 
+  it("leaves the status to the caller when the adapter read that the consumer returns its response, whatever the type is called", () => {
+    const p = provider("listBerths", [
+      transition("t-200", { output: response(200) }),
+      transition("t-404", { output: response(404) }),
+      transition("t-422", { output: response(422) }),
+    ]);
+    const returning = (http: Record<string, unknown>) =>
+      consumer(
+        "listBerths",
+        [
+          transition("ct-return", {
+            output: {
+              type: "return",
+              value: { type: "ref", name: "RequestResult<Berths>" },
+            },
+            isDefault: true,
+          }),
+        ],
+        { http },
+      );
+    expect(
+      checkProviderCoverage(p, returning({ handsResponseToCaller: true })),
+    ).toEqual([]);
+    expect(checkProviderCoverage(p, returning({}))).toHaveLength(2);
+  });
+
   it("finds the response inside a record or a union the consumer returns", () => {
     const p = provider("lookup", [
       transition("t-200", { output: response(200) }),

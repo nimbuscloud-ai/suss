@@ -11,7 +11,7 @@ Every pack ships inside the CLI, so there is one install and nothing else to add
 npm install --save-dev @suss/cli
 ```
 
-Sixty-two packs read code today, across fifty-one frameworks, eight HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
+Sixty-four packs read code today, across fifty-one frameworks, ten HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
 
 Most of the packs read TypeScript and JavaScript. The rest read Python through `@suss/adapter-python` or Ruby through `@suss/adapter-ruby`: routes, database calls, outbound HTTP, background jobs and tests in each. A Python or Ruby pack's row says which language it reads, and rspec reads Ruby. `suss extract` runs those two adapters as well, and the [Python and Ruby guide](/guides/python-and-ruby) shows how.
 
@@ -97,8 +97,10 @@ A client pack finds the call sites on the other side and binds each one to the m
 | [`axios`](../../packages/client/axios) | axios call sites, including calls on a client that `axios.create` made. | ![](../../.github/badges/coverage-axios.svg) |
 | [`faraday`](../../packages/client/faraday) | Faraday call sites (Ruby): a request method on the module itself or on a connection `Faraday.new` built, with the call's path resolved against that connection's own URL the way Faraday resolves it. | ![](../../.github/badges/coverage-faraday.svg) |
 | [`fetch`](../../packages/client/web) | Global `fetch` call sites. | ![](../../.github/badges/coverage-web.svg) |
+| [`hey-api`](../../packages/client/hey-api) | The SDK functions `@hey-api/openapi-ts` generates, each a client of the operation whose path it states. | ![](../../.github/badges/coverage-hey-api.svg) |
 | [`httpx`](../../packages/client/httpx) | httpx call sites (Python): the verb functions, `httpx.request`, and a `Client` or `AsyncClient` held in an assignment or opened with `with`. | ![](../../.github/badges/coverage-httpx.svg) |
 | [`net-http`](../../packages/client/net-http) | Net::HTTP call sites (Ruby): the module methods that send on their own, given a URL or a host and a path, and a request object built with `Net::HTTP::Get` and its siblings, with the URL read through `URI`. | ![](../../.github/badges/coverage-net-http.svg) |
+| [`openapi-fetch`](../../packages/client/openapi-fetch) | openapi-fetch call sites: `client.GET(path)` and the other verb methods on a client `createClient` made. | ![](../../.github/badges/coverage-openapi-fetch.svg) |
 | [`requests`](../../packages/client/requests) | requests call sites (Python): the seven verb functions, `requests.request`, and a `Session`, each bound to the method and path the call states. | ![](../../.github/badges/coverage-requests.svg) |
 
 <!-- end client -->

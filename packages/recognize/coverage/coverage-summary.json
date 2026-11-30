@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 4748,
-      "covered": 4743,
+      "total": 4765,
+      "covered": 4759,
       "skipped": 0,
-      "pct": 99.89
+      "pct": 99.87
     },
     "statements": {
-      "total": 4888,
-      "covered": 4883,
+      "total": 4905,
+      "covered": 4899,
       "skipped": 0,
-      "pct": 99.89
+      "pct": 99.87
     },
     "functions": {
-      "total": 1654,
-      "covered": 1651,
+      "total": 1660,
+      "covered": 1657,
       "skipped": 0,
       "pct": 99.81
     },
     "branches": {
-      "total": 4682,
-      "covered": 4379,
+      "total": 4713,
+      "covered": 4396,
       "skipped": 0,
-      "pct": 93.52
+      "pct": 93.27
     },
     "branchesTrue": {
       "total": 0,
@@ -241,28 +241,28 @@
   },
   "src/compileRequests.ts": {
     "lines": {
-      "total": 247,
-      "covered": 247,
+      "total": 260,
+      "covered": 259,
       "skipped": 0,
-      "pct": 100
+      "pct": 99.61
     },
     "functions": {
-      "total": 62,
-      "covered": 62,
+      "total": 67,
+      "covered": 67,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 250,
-      "covered": 250,
+      "total": 263,
+      "covered": 262,
       "skipped": 0,
-      "pct": 100
+      "pct": 99.61
     },
     "branches": {
-      "total": 348,
-      "covered": 332,
+      "total": 371,
+      "covered": 344,
       "skipped": 0,
-      "pct": 95.4
+      "pct": 92.72
     }
   },
   "src/compileSchemaReads.ts": {
@@ -371,28 +371,28 @@
   },
   "src/factOps.ts": {
     "lines": {
-      "total": 1049,
-      "covered": 1049,
+      "total": 1053,
+      "covered": 1053,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 464,
-      "covered": 464,
+      "total": 465,
+      "covered": 465,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 1083,
-      "covered": 1083,
+      "total": 1087,
+      "covered": 1087,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 821,
-      "covered": 784,
+      "total": 825,
+      "covered": 787,
       "skipped": 0,
-      "pct": 95.49
+      "pct": 95.39
     }
   },
   "src/factReadOps.ts": {
@@ -441,10 +441,10 @@
       "pct": 100
     },
     "branches": {
-      "total": 10,
-      "covered": 10,
+      "total": 14,
+      "covered": 12,
       "skipped": 0,
-      "pct": 100
+      "pct": 85.71
     }
   },
   "src/httpRequestsHost.ts": {

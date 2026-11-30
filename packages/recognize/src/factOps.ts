@@ -1438,19 +1438,21 @@ class FactValue implements ValueOps {
 
   /** Followed, the value is read the way `receiver()` reads a receiver, so the two give one site for one construction. */
   asCall(how?: AsCallFollowing): CallOps | null {
-    const key =
-      how === undefined
-        ? this.key
-        : madeThroughProjectCall(
-            settled(
-              this.key,
-              this.facts,
-              how.follow,
-              "site" in how ? how.site : undefined,
-            ),
-            this.facts,
-          );
-    return factCallOps(key, this.facts);
+    if (how === undefined) {
+      return factCallOps(this.key, this.facts);
+    }
+    const written = settled(
+      this.key,
+      this.facts,
+      how.follow,
+      "site" in how ? how.site : undefined,
+    );
+    return factCallOps(
+      how.follow === "writtenAs"
+        ? constructionMadeBy(written, this.facts)
+        : madeThroughProjectCall(written, this.facts),
+      this.facts,
+    );
   }
 
   asCalls(): readonly CallOps[] {
@@ -2854,6 +2856,16 @@ function writtenUnderSite(
   return site === undefined || source.writtenUnder === undefined
     ? source.writtenAs(key)
     : source.writtenUnder(key, site);
+}
+
+/**
+ * The construction a written call made: the one a project function it
+ * calls returns, or the call itself when that function returns no call,
+ * as a factory that builds a client out of an object literal does.
+ */
+function constructionMadeBy(written: string, source: FactSource): string {
+  const made = madeThroughProjectCall(written, source);
+  return isCall(made, source) ? made : written;
 }
 
 /** What a call into one of the project's own functions returns. Anything else comes back as it is. */

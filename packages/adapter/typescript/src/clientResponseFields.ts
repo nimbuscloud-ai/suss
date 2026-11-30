@@ -69,8 +69,10 @@ export function clientResponseFieldsOfPack(
 ): ClientResponseFields {
   const out: ClientResponseFields = {};
   for (const [field, kind] of Object.entries(ACCESSOR_FIELD_SEMANTICS)) {
+    // A member set outside the range reads the other way round, and its
+    // reads reach the checker already rewritten as a range.
     const names = pack.responseSemantics
-      ?.filter((m) => m.semantics.type === kind)
+      ?.filter((m) => m.semantics.type === kind && !setOutsideRange(m))
       .map((m) => m.name);
     if (names !== undefined && names.length > 0) {
       out[field as keyof typeof ACCESSOR_FIELD_SEMANTICS] = names;
@@ -86,6 +88,13 @@ export function clientResponseFieldsOfPack(
       ? {}
       : { redirectDelivery: pack.redirectDelivery }),
   };
+}
+
+function setOutsideRange(mapping: ResponsePropertyMapping): boolean {
+  return (
+    mapping.semantics.type === "statusRange" &&
+    mapping.semantics.outside === true
+  );
 }
 
 /** What a pack says about the response a caller reads fields off, for `collectClientFieldAccesses`. */

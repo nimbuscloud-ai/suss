@@ -85,6 +85,10 @@ export {
   stampModules,
 } from "./declaredModules.js";
 export {
+  failureDeliveryWhenSet,
+  redirectDeliveryWhenSet,
+} from "./deliveryOptions.js";
+export {
   type BranchEnding,
   type EffectSite,
   effectsFiringOn,
@@ -157,7 +161,6 @@ export {
   valueToReadFurtherFrom,
   writtenReading,
 } from "./reading.js";
-export { redirectDeliveryWhenSet } from "./redirectOption.js";
 export { requestKey } from "./requestKey.js";
 export {
   decidesResponse,
@@ -214,6 +217,7 @@ export type {
   EntryObject,
   EntryObjectMatch,
   FailureDelivery,
+  FailureOption,
   FieldMeaning,
   FileSelection,
   ForkArm,
@@ -598,6 +602,8 @@ export interface RawCodeStructure {
   redirectDelivery?: RedirectDelivery;
   /** True when part of the client's URL comes from a value that did not read and the path does not show it. */
   urlPartUnread?: boolean;
+  /** True when the client returns the response its request produced, so its caller handles the status. */
+  handsResponseToCaller?: boolean;
   /** Statuses the handler's own code lists as possible responses, such as FastAPI's `responses=`. */
   declaredStatuses?: number[];
   /** Left exactly as written, because the extractor does not depend on
@@ -1054,6 +1060,9 @@ function buildHttpMetadataValue(raw: RawCodeStructure): HttpMetadata | null {
   }
   if (raw.urlPartUnread === true) {
     http.urlPartUnread = true;
+  }
+  if (raw.handsResponseToCaller === true) {
+    http.handsResponseToCaller = true;
   }
   if (raw.declaredStatuses !== undefined && raw.declaredStatuses.length > 0) {
     http.declaredStatuses = raw.declaredStatuses;

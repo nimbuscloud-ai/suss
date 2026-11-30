@@ -3161,6 +3161,117 @@ describe("returnsCall", () => {
       ),
     ).toBe(false);
   });
+
+  it("says yes to each arm of a conditional the function returns, however deep", () => {
+    const source = `declare function sow(): number;
+       declare function reap(): number;
+       declare function fallow(): number;
+       export function outer(ripe: boolean, wet: boolean) {
+         return ripe ? reap() : wet ? sow() : fallow();
+       }`;
+    expect(handsBack(source, "reap()")).toBe(true);
+    expect(handsBack(source, "sow()")).toBe(true);
+    expect(handsBack(source, "fallow()")).toBe(true);
+  });
+
+  it("says no to a call a conditional only tests", () => {
+    expect(
+      handsBack(
+        `declare function ripe(): boolean;
+         export function outer() { return ripe() ? 1 : 0; }`,
+        "ripe()",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("copiesReturned", () => {
+  /** The properties each copy of the call written as `text` that `outer` in /mod.ts returns writes in place. */
+  function copies(source: string, text: string): (string | null)[][] {
+    const project = projectOf({ "/mod.ts": source });
+    const sourceFile = project.getSourceFileOrThrow("/mod.ts");
+    const outer = sourceFile.getFunctionOrThrow("outer");
+    const call = outer
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((one) => one.getText() === text);
+    if (call === undefined) {
+      throw new Error(`No call written as ${text}`);
+    }
+    return new ResolutionStore().copiesReturned(outer, call);
+  }
+
+  const HARVEST =
+    "declare function harvest(): Promise<{ crop: number; yield: number }>;";
+
+  it("gives the properties a spread copy of the awaited result writes over", () => {
+    expect(
+      copies(
+        `${HARVEST}
+         export async function outer() {
+           const result = await harvest();
+           return { ...result, crop: result.crop + 1 };
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([["crop"]]);
+    expect(
+      copies(
+        `${HARVEST}
+         export async function outer() {
+           return { ...(await harvest()), crop: 0 };
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([["crop"]]);
+  });
+
+  it("gives no properties for a copy that writes none, kept in a name first", () => {
+    expect(
+      copies(
+        `${HARVEST}
+         export async function outer() {
+           const result = await harvest();
+           const copy = { ...result };
+           return copy;
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([[]]);
+  });
+
+  it("gives a computed property as null, and reads each arm of a conditional", () => {
+    const found = copies(
+      `${HARVEST}
+       export async function outer(key: string, ripe: boolean) {
+         const result = await harvest();
+         return ripe ? { ...result, [key]: 0 } : { ...result, yield: 0 };
+       }`,
+      "harvest()",
+    );
+    expect(found).toHaveLength(2);
+    expect(found).toEqual(expect.arrayContaining([[null], ["yield"]]));
+  });
+
+  it("gives nothing for an object that spreads something else, or returns the call itself", () => {
+    expect(
+      copies(
+        `${HARVEST}
+         declare const stored: { crop: number };
+         export async function outer() {
+           await harvest();
+           return { ...stored, crop: 1 };
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([]);
+    expect(
+      copies(
+        `${HARVEST}
+         export function outer() { return harvest(); }`,
+        "harvest()",
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("a method read off what a declared return type names", () => {
@@ -3725,5 +3836,26 @@ describe("the writes to a path the packs watch", () => {
 
     expect(store.watchedWritesThrough(["defaults", "baseURL"])).toEqual([]);
     expect(store.filesWritingWatched().size).toBe(0);
+  });
+
+  it("counts a call of a path a setter sets as a write through what it is called on, and only for that path", () => {
+    const project = projectOf({
+      "/main.ts": "vault.reconfigure({ baseUrl: process.env.VAULT_URL });\n",
+      "/plain.ts": "axios.defaults.baseURL('/v1');\n",
+    });
+    const store = new ResolutionStore([], [], {
+      ...NO_RUNTIME_SPELLINGS,
+      watchedWrites: [["defaults", "baseURL"], ["reconfigure"]],
+      watchedCalls: [["reconfigure"]],
+    });
+    store.readWatchedWrites(project.getSourceFiles());
+    const access = store.factAccess();
+    const textOf = (path: string[]): string[] =>
+      store
+        .watchedWritesThrough(path)
+        .map((key) => access.nodeOf(key)?.getText() ?? "");
+
+    expect(textOf(["reconfigure"])).toEqual(["vault.reconfigure"]);
+    expect(textOf(["defaults", "baseURL"])).toEqual([]);
   });
 });

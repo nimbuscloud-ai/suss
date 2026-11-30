@@ -103,6 +103,28 @@ describe("a client caller that hands its response to a helper", () => {
     );
   });
 
+  it("follows a helper handed the request call itself, as one handed the name it was written into", async () => {
+    const clients = await clientsIn({
+      "client.ts": `
+        ${readOrder}
+        export const getOrder = async (id: string) =>
+          readOrder(await fetch(\`/api/orders/\${id}\`));
+        export async function getOrderNamed(id: string) {
+          const response = await fetch(\`/api/orders/\${id}\`);
+          return readOrder(response);
+        }
+      `,
+    });
+
+    const thrown = clients
+      .get("getOrder")
+      ?.transitions.find((t) => t.output.type === "throw");
+    expect(thrown?.conditions.some(testsFetchStatus)).toBe(true);
+    expect(outline(clients.get("getOrder"))).toEqual(
+      outline(clients.get("getOrderNamed")),
+    );
+  });
+
   it("follows a helper imported from another file", async () => {
     const clients = await clientsIn({
       "readOrder.ts": readOrder,

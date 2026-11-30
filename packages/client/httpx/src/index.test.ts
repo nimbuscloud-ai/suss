@@ -83,6 +83,21 @@ describe("a function that calls httpx", () => {
     );
 
     expect(boundary(units)).toEqual({ method: "POST", path: "/orders" });
+    expect(units[0]?.handsResponseToCaller).toBe(true);
+  });
+
+  it("says a coroutine that awaits the response into a local and returns it hands it to its caller", async () => {
+    const units = await unitsIn(
+      [
+        "import httpx",
+        "",
+        "async def fetch_lanterns():",
+        '    response = await httpx.AsyncClient().get("https://api.example.com/lanterns")',
+        "    return response",
+      ].join("\n"),
+    );
+
+    expect(units[0]?.handsResponseToCaller).toBe(true);
   });
 
   it("takes the method a request call states as an argument", async () => {

@@ -238,7 +238,7 @@ import { PASSED_ON_RULES, USES_QUESTIONS } from "./passedOn.js";
 import { SELF_QUESTIONS, SELF_RULES } from "./receiverSelf.js";
 import { RUNS_CALL_QUESTIONS, RUNS_CALL_RULES } from "./runsCall.js";
 import { RUNS_ELEMENT_QUESTIONS, RUNS_ELEMENT_RULES } from "./runsElement.js";
-import { VALUE_ENTRY } from "./valuePositions.js";
+import { SPREAD_ENTRY, VALUE_ENTRY } from "./valuePositions.js";
 
 import type { Rule, Term } from "@suss/datalog";
 
@@ -312,6 +312,9 @@ const FIRST_POSITION = constant("0");
 
 /** The form `writtenEntryAt` gives an entry written in place, which a spread is not. */
 const ENTRY_IN_PLACE = constant(VALUE_ENTRY);
+
+/** The form `writtenEntryAt` gives a spread, which puts every entry of what it unpacks there. */
+const ENTRY_SPREAD = constant(SPREAD_ENTRY);
 
 /** The method a promise hands its settled value on through. */
 const THEN_METHOD = constant("then");
@@ -1468,11 +1471,34 @@ const STATED_RULES = [
   ),
 
   // Which expression running f hands back, whether f returns it, writes
-  // it into a name first, or ends on it as a shorthand body.
+  // it into a name first, or ends on it as a shorthand body. A
+  // conditional hands back the arm each path picks.
   rule(
     "returnsCall",
     [v("f"), v("c")],
-    [lit("returnsValue", v("f"), v("v")), lit("isWrittenAs", v("v"), v("c"))],
+    [lit("returnsValue", v("f"), v("v")), lit("handsBack", v("v"), v("c"))],
+  ),
+  rule("handsBack", [v("x"), v("c")], [lit("isWrittenAs", v("x"), v("c"))]),
+  rule(
+    "handsBack",
+    [v("x"), v("c")],
+    [
+      lit("isWrittenAs", v("x"), v("t")),
+      lit("conditionalBranch", v("t"), v("b")),
+      lit("handsBack", v("b"), v("c")),
+    ],
+  ),
+  // An object f hands back written with a spread of what c produced,
+  // `{ ...result, data }`. Only the library knows whether such a copy
+  // keeps the result's members, so the asker decides what it is worth.
+  rule(
+    "returnsCopyOf",
+    [v("f"), v("c"), v("o")],
+    [
+      lit("returnsCall", v("f"), v("o")),
+      lit("writtenEntryAt", v("o"), v("k"), v("s"), ENTRY_SPREAD),
+      lit("handsBack", v("s"), v("c")),
+    ],
   ),
 
   // An argument arriving at the parameter it is passed to, by position
@@ -2632,6 +2658,11 @@ export const RESOLUTION_QUESTIONS = [
     "wantedReturnsCall",
     [v("f"), v("c")],
     [lit("wanted", v("f")), lit("returnsCall", v("f"), v("c"))],
+  ),
+  rule(
+    "wantedReturnsCopy",
+    [v("f"), v("c"), v("o")],
+    [lit("wanted", v("f")), lit("returnsCopyOf", v("f"), v("c"), v("o"))],
   ),
   // Seeded with the expressions that spell the environment, a handful
   // per project. The reads cannot be the seed: one written through a

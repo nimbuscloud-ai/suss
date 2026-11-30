@@ -6538,6 +6538,7 @@ describe("subUnits plumbing", () => {
     expect(readHttpMetadata(parent as BehavioralSummary)).toEqual({
       statusAccessors: ["status"],
       redirectDelivery: "followed",
+      handsResponseToCaller: true,
     });
     // Internal code with nothing to pair on, like a reachable function.
     expect(timeout?.identity.boundaryBinding).toEqual({

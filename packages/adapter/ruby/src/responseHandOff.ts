@@ -98,16 +98,14 @@ function helperBranchesAt(
     return null;
   }
   const args = readCallArgs(field(call, "arguments"));
-  const handedAt = args.positional.flatMap((argument, position) =>
-    argument.type === "identifier" && refersToResponse(argument, options)
-      ? [{ position, variable: argument.text }]
-      : [],
-  );
-  const handedAs = Object.entries(args.keyword).flatMap(([name, argument]) =>
-    readAsType(argument) === "identifier" && refersToResponse(argument, options)
-      ? [{ name, variable: argument.text }]
-      : [],
-  );
+  const handedAt = args.positional.flatMap((argument, position) => {
+    const variable = responseNameOf(argument, options);
+    return variable === null ? [] : [{ position, variable }];
+  });
+  const handedAs = Object.entries(args.keyword).flatMap(([name, argument]) => {
+    const variable = responseNameOf(argument, options);
+    return variable === null ? [] : [{ name, variable }];
+  });
   if (handedAt.length === 0 && handedAs.length === 0) {
     return null;
   }
@@ -136,6 +134,31 @@ function helperBranchesAt(
   return passed.size === 0
     ? null
     : helperPathsOnVariables(options.readHelper(helper), passed);
+}
+
+/**
+ * What the caller's tests call the value an argument hands over, when it
+ * is the response or its parsed body. The request call written as the
+ * argument, `check(Faraday.get(url))`, has no variable, so its tests
+ * refer to it by its callee, the way the TypeScript adapter refers to a
+ * call's result.
+ */
+function responseNameOf(
+  argument: RbNode,
+  options: HandOffOptions,
+): string | null {
+  if (readAsType(argument) === "identifier") {
+    return refersToResponse(argument, options) ? argument.text : null;
+  }
+  if (!sameNode(argument, options.request)) {
+    return null;
+  }
+  const receiver = field(argument, "receiver");
+  const method = field(argument, "method");
+  if (method === null) {
+    return null;
+  }
+  return receiver === null ? method.text : `${receiver.text}.${method.text}`;
 }
 
 /** Whether a variable refers to the response, or to the body one of the pack's members parsed from it. */

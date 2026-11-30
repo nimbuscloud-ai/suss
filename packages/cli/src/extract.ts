@@ -274,6 +274,8 @@ export const BUILTIN_FRAMEWORKS: Record<string, string> = {
   vitest: "@suss/packs/vitest",
   fetch: "@suss/packs/fetch",
   axios: "@suss/packs/axios",
+  "hey-api": "@suss/packs/hey-api",
+  "openapi-fetch": "@suss/packs/openapi-fetch",
   "apollo-client": "@suss/packs/apollo-client",
   node: "@suss/packs/node",
   "package-exports": "@suss/packs/package-exports",

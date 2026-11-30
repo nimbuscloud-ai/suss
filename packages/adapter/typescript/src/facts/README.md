@@ -276,6 +276,12 @@ something of its own. It is `isWrittenAs` asked of what the function
 returns. A result written into a name first gives the same answer, and a
 result handed to a function the rules cannot follow does not.
 
+`copiesReturned(func, call)` asks about a function that returns a copy
+of the result instead, `{ ...result, data }`. It returns the properties
+each copy writes in place, `data` here, so the adapter can check them
+against what its pack says a copy may replace. The spread's own facts are stated during the
+question, since a spread's key comes with none (see below).
+
 The callers are in files that import the parameter's own file, so those
 get read first. `ModuleGraph.filesReachingFile` returns the files in a
 candidate set that reach a given file, directly or through a barrel. It

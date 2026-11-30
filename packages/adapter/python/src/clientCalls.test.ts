@@ -673,6 +673,43 @@ describe("a function that calls a request function", () => {
     expect(units[0]?.branches).toHaveLength(2);
   });
 
+  it("reads the status test in a helper handed the request call itself, awaited or not", async () => {
+    const units = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def check_response(resp):",
+        "    if resp.status_code >= 400:",
+        '        raise RuntimeError("request failed")',
+        "    return resp.json()",
+        "",
+        "def load():",
+        '    return check_response(httpclient.get("/orders"))',
+        "",
+        "async def load_later():",
+        '    return check_response(await httpclient.get("/orders"))',
+      ].join("\n"),
+    );
+
+    for (const unit of units) {
+      const thrown = unit.branches.find(
+        (branch) => branch.terminal.kind === "throw",
+      );
+      expect(thrown?.conditions[0]?.structured).toEqual({
+        type: "comparison",
+        left: {
+          type: "dependency",
+          name: "httpclient.get",
+          accessChain: ["status_code"],
+        },
+        op: "gte",
+        right: { type: "literal", value: 400 },
+      });
+      expect(unit.branches).toHaveLength(2);
+    }
+    expect(units).toHaveLength(2);
+  });
+
   it("follows a helper handed the response by keyword, or its parsed body", async () => {
     const units = await unitsIn(
       [

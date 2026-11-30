@@ -19,11 +19,13 @@ import {
   sharedGatingConditions,
 } from "@suss/extractor";
 import { factCallOps } from "@suss/recognize/ops";
+import { answersFor, askResolution } from "@suss/resolution";
 import { writtenLiteralOf } from "@suss/values";
 
 import { children, field, rangeOf, spanOf } from "./ast.js";
 import { callsUnder, claimedIn, claimsNamedAfter } from "./claims.js";
 import { factSourceOf } from "./factSource.js";
+import { RUBY_PROGRAM } from "./facts/resolve.js";
 import { nodeId } from "./facts/values.js";
 import { invocationSites, pathsToCall } from "./paths/effects.js";
 import { operandsOf, predicateOf } from "./paths/predicates.js";
@@ -151,6 +153,13 @@ export function clientCallUnits(
         : [],
     ),
     facts,
+  );
+  // What each caller returns, asked once for the file.
+  askResolution(
+    facts,
+    found.map(({ caller }) => nodeId(factsPath, caller)),
+    "wanted",
+    RUBY_PROGRAM,
   );
   return found.map((one) =>
     clientUnit(one.caller, one.name, one.request, one.response, one.pack, {
@@ -340,11 +349,33 @@ function clientUnit(
     ...(claim.redirectDelivery === undefined
       ? {}
       : { redirectDelivery: claim.redirectDelivery }),
+    ...(claim.failureDelivery === undefined
+      ? {}
+      : { failureDelivery: claim.failureDelivery }),
     ...(claim.urlPartUnread === true ? { urlPartUnread: true } : {}),
+    ...(handsResponseBack(method, request.call, options)
+      ? { handsResponseToCaller: true }
+      : {}),
     bodyContent: "statements",
     dependencyCalls: [],
     declaredContract: null,
   };
+}
+
+/**
+ * Whether the method returns what its request call produced, as its
+ * last expression or through a local, so its caller handles the status.
+ */
+function handsResponseBack(
+  method: RbNode,
+  call: RbNode,
+  options: ClientCallOptions & { facts: Database },
+): boolean {
+  const factsPath = options.factsPath ?? options.filePath;
+  const func = nodeId(factsPath, method);
+  return answersFor(options.facts, "wantedReturnsCall", func).includes(
+    nodeId(factsPath, call),
+  );
 }
 
 /**

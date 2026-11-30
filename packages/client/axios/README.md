@@ -10,6 +10,7 @@ Client pack for the [axios](https://axios-http.com/) HTTP client. It finds `axio
 - **Binding**: the HTTP method comes from the method called, or from the `method` property of a config object (GET when there is none, or when suss cannot settle it). `maxRedirects` on the call's config, or else on the instance's, says whether the call follows a redirect. The URL path comes from the first argument, or from the `url` property of a config object, under the `baseURL` of the instance the call is made on. The argument is evaluated, so a name, a concatenation, or a spread from an object the evaluator can follow all come out with a path.
 - **Terminals**: `returnStatement` and `throwExpression`.
 - **Response semantics**: `response.data` → body, `response.status` → status code, `response.headers` → headers.
+- **A function that returns the response**, the call itself or a copy with only `data` written over, `{ ...res, data: res.data.items }`, hands it to its caller, so the coverage and contract checks do not ask it to handle a status. axios builds the response as a plain object, so the copy keeps `status`.
 
 axios is a third-party HTTP client used at the call sites of a consumer, so this is a client pack. It plays the same role for axios that `@suss/client-web` plays for native `fetch`.
 

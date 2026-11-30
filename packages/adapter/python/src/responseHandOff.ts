@@ -59,11 +59,10 @@ function helperBranchesAt(
   call: PyNode,
   options: HandOffOptions,
 ): RawBranch[] | null {
-  const handed = callArguments(call).filter(
-    (argument) =>
-      argument.node.type === "identifier" &&
-      refersToResponse(argument.node, options),
-  );
+  const handed = callArguments(call).flatMap((argument) => {
+    const variable = responseNameOf(argument.node, options);
+    return variable === null ? [] : [{ ...argument, variable }];
+  });
   if (handed.length === 0) {
     return null;
   }
@@ -82,12 +81,33 @@ function helperBranchesAt(
         : one.name === argument.name,
     );
     if (parameter !== undefined) {
-      passed.set(parameter.name, argument.node.text);
+      passed.set(parameter.name, argument.variable);
     }
   }
   return passed.size === 0
     ? null
     : helperPathsOnVariables(options.readHelper(helper), passed);
+}
+
+/**
+ * What the caller's tests call the value an argument hands over, when it
+ * is the response or its parsed body. The request call written as the
+ * argument, `check(requests.get(url))`, has no variable, so its tests
+ * refer to it by its callee, the way the TypeScript adapter refers to a
+ * call's result.
+ */
+function responseNameOf(
+  argument: PyNode,
+  options: HandOffOptions,
+): string | null {
+  if (argument.type === "identifier") {
+    return refersToResponse(argument, options) ? argument.text : null;
+  }
+  const value = awaited(argument);
+  if (value === null || !sameNode(value, options.request)) {
+    return null;
+  }
+  return field(value, "function")?.text ?? null;
 }
 
 /** Whether a variable refers to the response, or to the body one of the pack's methods parsed from it. */
