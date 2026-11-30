@@ -115,6 +115,19 @@ function firstParameterType(fn: PyNode): PyNode | null {
   return first === undefined ? null : field(first, "type");
 }
 
+/** The shape `probe(value: <annotation>)` reads as, in a main.py that starts with `source`. */
+export async function shapeOf(
+  source: string,
+  annotation: string,
+  files: Record<string, string> = {},
+): Promise<TypeShape> {
+  const project = await typingProject({
+    ...files,
+    "main.py": `${source}\n\ndef probe(value: ${annotation}):\n    pass\n`,
+  });
+  return project.probe().shape;
+}
+
 /** The union of these literals, the way an enum or a `Literal` of them reads. */
 export function literals(...values: (string | number | boolean)[]): TypeShape {
   const variants = values.map(

@@ -18,6 +18,7 @@ import {
 import { enumReadingOf } from "./enumMembers.js";
 import { resolveName } from "./scope.js";
 import { moduleOf } from "./values/evaluator.js";
+import { literalArguments } from "./values/literalType.js";
 import { originOf } from "./values/origin.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
@@ -26,6 +27,7 @@ import type { Origin } from "@suss/values";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
 import type { PyNode } from "./parser.js";
 import type { Scope } from "./scope.js";
+import type { LiteralArgument } from "./values/literalType.js";
 
 /**
  * `definitions` stores each converted class shape once, however many
@@ -388,6 +390,7 @@ const GENERIC_SHAPERS: Record<string, GenericShaper> = {
     variants: form.args.map((arg) => shapeFromExpression(arg, scope, ctx)),
   }),
   Annotated: firstArgument,
+  Literal: literalTypeShape,
   ...sharedBy(LIST_NAMES, arrayOfFirst),
   ...sharedBy(DICT_NAMES, dictionaryOfValues),
   ...sharedBy(TUPLE_SET_NAMES, arrayOfFirst),
@@ -407,6 +410,72 @@ function shapeFromGeneric(
   const written =
     form.base?.type === "identifier" ? form.base.text : form.node.text;
   return { type: "ref", name: written };
+}
+
+/** `Literal["a", 1]` is the union of the values it lists. */
+function literalTypeShape(
+  form: GenericForm,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  const listed = literalArguments(form.node);
+  return listed === null
+    ? { type: "unknown" }
+    : unionOf(listed.map((each) => literalArgumentShape(each, scope, ctx)));
+}
+
+function literalArgumentShape(
+  argument: LiteralArgument,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  if (argument.kind === "written") {
+    return argument.value === null
+      ? { type: "null" }
+      : { type: "literal", value: argument.value };
+  }
+  return argument.node.type === "attribute"
+    ? enumMemberShape(argument.node, scope, ctx)
+    : shapeFromExpression(argument.node, scope, ctx);
+}
+
+/** `ParcelStatus.sent` inside a `Literal`, read as the value that member serializes to. */
+function enumMemberShape(
+  node: PyNode,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  const owner = field(node, "object");
+  const member = field(node, "attribute");
+  const cls =
+    owner?.type === "identifier"
+      ? projectClassNamed(owner.text, scope, ctx)
+      : null;
+  const reading =
+    cls === null ? null : enumReadingOf(lineageOf(cls, ctx), ctx.facts);
+  return (
+    (member === null ? null : reading?.member(member.text)) ?? {
+      type: "unknown",
+    }
+  );
+}
+
+/** One variant per distinct shape, with a nested union's variants taken into this one. */
+function unionOf(shapes: readonly TypeShape[]): TypeShape {
+  const distinct = new Map<string, TypeShape>();
+  for (const shape of shapes) {
+    const variants = shape.type === "union" ? shape.variants : [shape];
+    for (const variant of variants) {
+      distinct.set(JSON.stringify(variant), variant);
+    }
+  }
+  const variants = [...distinct.values()];
+  if (variants.length === 0) {
+    return { type: "unknown" };
+  }
+  return variants.length === 1
+    ? (variants[0] as TypeShape)
+    : { type: "union", variants };
 }
 
 /** The modules whose generics the table reads when an annotation writes one through the module. */

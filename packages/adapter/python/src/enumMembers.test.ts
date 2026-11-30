@@ -1,21 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { literals, typingProject } from "./__fixtures__/typingShapes.js";
-
-import type { TypeShape } from "@suss/behavioral-ir";
-
-/** The shape `probe(value: <annotation>)` reads as, in a main.py that starts with `source`. */
-async function shapeOf(
-  source: string,
-  annotation: string,
-  files: Record<string, string> = {},
-): Promise<TypeShape> {
-  const project = await typingProject({
-    ...files,
-    "main.py": `${source}\n\ndef probe(value: ${annotation}):\n    pass\n`,
-  });
-  return project.probe().shape;
-}
+import {
+  literals,
+  shapeOf,
+  typingProject,
+} from "./__fixtures__/typingShapes.js";
 
 describe("an enum class reads as the values its members serialize to", () => {
   it("reads a StrEnum as its members' strings", async () => {
