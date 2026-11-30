@@ -173,8 +173,6 @@ Compared 1 of 2 boundaries.
 7 findings: 1 error, 5 warning, 1 info
 
 Not shown: 1 unhandledProviderCase (info). Run the same command with --all to see it.
-
-suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
 ```
 
 The 500 is an error, five findings are warnings, and the one at info says the handler returns 200 in two different situations that the panel treats the same. The difference comes from what each side of the comparison is: a specification, an observation or a derivation.
