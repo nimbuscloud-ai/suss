@@ -48,6 +48,7 @@ import { coveringTestLookup } from "./coveringTests.js";
 import { readExtractNote } from "./extractNote.js";
 import { behaviorDiffText } from "./inspect.js";
 import { languageOfFile } from "./language.js";
+import { recordsUnfollowedCall } from "./map/mapReach.js";
 import {
   readEntryIndex,
   readProjectFile,
@@ -738,7 +739,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
         allSummaries,
       ) +
       renderRuntimeNamedCrossings(runtimeNamedCrossings) +
-      renderGapCoverage(summariesWithGaps, allSummaries.length) +
+      renderGapCoverage(allSummaries) +
       renderCollisions(collisions) +
       renderUnreadArtifacts(sourceFile, result.unmatched) +
       renderIntentSection(intent) +
@@ -1895,10 +1896,8 @@ function renderRuntimeNamedCrossings(count: number): string {
 }
 
 /**
- * How many summaries describe a unit suss could not read all of. A run
- * with no findings agreed on everything it compared, and the report
- * prints this count so the reader knows how much of that code suss saw
- * only in part.
+ * How many summaries describe a unit suss could not read all of, for any
+ * reason a gap records. `--json` gives it as `summariesWithGaps`.
  */
 function countSummariesWithGaps(
   summaries: ReadonlyArray<BehavioralSummary>,
@@ -1906,12 +1905,20 @@ function countSummariesWithGaps(
   return summaries.filter((summary) => summary.gaps.length > 0).length;
 }
 
-function renderGapCoverage(withGaps: number, total: number): string {
-  if (withGaps === 0) {
+/**
+ * A run with no findings agreed on everything it compared, so the report
+ * says how much of that code suss saw only in part. The sentence is about
+ * calls, so it counts the units that stopped at one, as `suss map` does.
+ */
+function renderGapCoverage(
+  summaries: ReadonlyArray<BehavioralSummary>,
+): string {
+  const stopped = summaries.filter(recordsUnfollowedCall).length;
+  if (stopped === 0) {
     return "";
   }
-  const units = withGaps === 1 ? "one unit" : `${withGaps} units`;
-  return `\nsuss met a call it could not follow in ${units}, of ${total}, so ${withGaps === 1 ? "that one is" : "those are"} described in part. \`suss inspect\` says which calls.\n`;
+  const units = stopped === 1 ? "one unit" : `${stopped} units`;
+  return `\nsuss met a call it could not follow in ${units}, of ${summaries.length}, so ${stopped === 1 ? "that one is" : "those are"} described in part. \`suss inspect\` says which calls.\n`;
 }
 
 /**

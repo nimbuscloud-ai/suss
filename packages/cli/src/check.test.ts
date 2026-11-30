@@ -1978,6 +1978,54 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
     expect(output).toContain("suss inspect");
   });
 
+  it("counts only the units that stopped at a call in the sentence about calls", () => {
+    const stopped = storageReader({
+      name: "listOrders",
+      container: "orders",
+      fields: ["id", "customerId"],
+    });
+    stopped.gaps = [
+      {
+        type: "unfollowedCall",
+        conditions: [],
+        consequence: "unknown",
+        description: "suss could not settle which function load is.",
+        callee: "load",
+      },
+    ];
+    const unread = storageReader({
+      name: "countOrders",
+      container: "orders",
+      fields: ["id"],
+    });
+    unread.gaps = [
+      {
+        type: "unreadOutcome",
+        conditions: [],
+        consequence: "unknown",
+        description: "No pack terminal matched what this branch produces.",
+      },
+    ];
+    fs.writeFileSync(
+      path.join(tmpDir, "all.json"),
+      JSON.stringify([
+        storageTable({ container: "orders", fields: ["id", "customerId"] }),
+        stopped,
+        unread,
+      ]),
+    );
+
+    const { output } = captureQuietly(() => checkDir({ dir: tmpDir }));
+    const { output: json } = captureQuietly(() =>
+      checkDir({ dir: tmpDir, json: true }),
+    );
+
+    expect(output).toContain(
+      "suss met a call it could not follow in one unit, of 3, so that one is described in part.",
+    );
+    expect(JSON.parse(json).summariesWithGaps).toBe(2);
+  });
+
   it("says nothing about coverage when no summary records a gap", () => {
     fs.writeFileSync(path.join(tmpDir, "all.json"), JSON.stringify(monorepo()));
     const { output } = captureQuietly(() => checkDir({ dir: tmpDir }));
