@@ -781,3 +781,41 @@ describe("flask-restx wrappers", () => {
     ]);
   });
 });
+
+describe("a FastAPI error handler", () => {
+  it("sends nothing of its own where it returns None", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        "from fastapi import FastAPI, Request",
+        "from fastapi.responses import JSONResponse",
+        "",
+        "app = FastAPI()",
+        "",
+        "",
+        "class Busy(Exception):",
+        "    pass",
+        "",
+        "",
+        "@app.exception_handler(Busy)",
+        "async def on_busy(request: Request, exc: Busy):",
+        "    if request.url.path.startswith('/socket'):",
+        "        return None",
+        "    return JSONResponse(status_code=503, content={})",
+        "",
+        "",
+        "@app.get('/orchards')",
+        "def orchards():",
+        "    raise Busy()",
+        "",
+      ].join("\n"),
+    });
+
+    const handler = summaries.find((one) => one.identity.name === "on_busy");
+    expect(handler?.transitions.map((one) => one.output.type)).toEqual([
+      "delegate",
+      "response",
+    ]);
+    expect(statusesOf(handler as BehavioralSummary)).toEqual([503]);
+  });
+});

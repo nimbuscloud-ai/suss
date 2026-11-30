@@ -587,7 +587,7 @@ How the adapter reads a wrapper's body depends on the form:
 - A `dependency` runs to completion before the handler. Each `raise` of a response status is a response of its own, and every `return` passes control on to the route.
 - A `decoratedWrapper` with `continuationParam` (FastAPI middleware) passes control on at the statement that calls that parameter, and anything after the call is not read. A `return` that does not call it responds on its own.
 - A `decoratedWrapper` with `returnedValueResponds` (Flask's `before_request`) responds with whatever it returns, and passes control on only where it returns nothing.
-- A `decoratedWrapper` with `throwParam` (an exception handler) runs only for a request that raised. Its responses replace each of the route's paths that end in a `raise` the pack does not read as a response. A raised `HTTPException` or `abort` already has a status, so no handler applies to it.
+- A `decoratedWrapper` with `throwParam` (an exception handler) runs only for a request that raised. Its responses replace each of the route's paths that end in a `raise` the pack does not read as a response. A raised `HTTPException` or `abort` already has a status, so no handler applies to it. A `return None`, a bare `return`, or running off the end sends nothing of the handler's own, so each passes control on instead of responding. Starlette sends nothing for it, and Flask fails the request.
 
 Wrappers run in the order the library runs them: middleware first, then dependencies from the app, the mounts and routers outermost first, and the route, then exception handlers over whatever raised. Two registrations of the same function are one wrapper.
 
