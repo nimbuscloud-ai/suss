@@ -151,8 +151,8 @@ describe("a raise in a method a Rails action calls", () => {
   it("follows a service the action calls, and leaves out a raise the service rescues", async () => {
     expect(outcomesOf(await extract(), "destroy")).toEqual([
       [204, null],
-      ["throw", null],
       [404, null],
+      ["throw", null],
       [409, "too_many"],
     ]);
   });

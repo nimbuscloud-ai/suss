@@ -212,7 +212,11 @@ function withCalleeThrows(
     : { ...unit, transitions };
 }
 
-/** What each outcome is at the call, each different one once. */
+/**
+ * What each outcome is at the call, each different one once, by status
+ * and then by spelling, so the order does not depend on which summary
+ * the run read first.
+ */
 function outputsAtCall(
   outcomes: readonly Output[],
   unit: BehavioralSummary,
@@ -225,7 +229,22 @@ function outputsAtCall(
       byKey.set(JSON.stringify(output), output);
     }
   }
-  return [...byKey.values()];
+  return [...byKey]
+    .sort(
+      ([keyA, a], [keyB, b]) =>
+        statusOf(a) - statusOf(b) || keyA.localeCompare(keyB),
+    )
+    .map(([, output]) => output);
+}
+
+/** The status an outcome sends, now or when nothing catches it, with one that has none last. */
+function statusOf(output: Output): number {
+  if (output.type === "response" && output.statusCode?.type === "literal") {
+    return Number(output.statusCode.value);
+  }
+  return output.type === "throw" && output.statusWhenUncaught !== undefined
+    ? output.statusWhenUncaught
+    : Number.POSITIVE_INFINITY;
 }
 
 /**

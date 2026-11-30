@@ -945,7 +945,7 @@ describe("a raise in a function a FastAPI route calls", () => {
 
     expect(
       statusesOf(routeFor(summaries, "POST", "/orchards/{orchard_id}/prune")),
-    ).toEqual([200, 410, 409]);
+    ).toEqual([200, 409, 410]);
   });
 
   it("sends both the route's own raise and the helper's", async () => {

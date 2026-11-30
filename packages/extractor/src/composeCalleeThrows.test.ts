@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { withWrapperMetadata } from "@suss/behavioral-ir";
+import { withHttpMetadata, withWrapperMetadata } from "@suss/behavioral-ir";
 
 import { composeCalleeThrows } from "./composeCalleeThrows.js";
 import { composeUnits } from "./composeUnits.js";
+import { contractStatusGaps } from "./contractStatusGaps.js";
 
 import type {
   BehavioralSummary,
@@ -121,6 +122,16 @@ const outputsOf = (summary: BehavioralSummary | undefined): unknown[] =>
       ? transition.output.statusCode
       : transition.output.type,
   );
+
+/** A response's status, or the class a throw raises. */
+function statusOrClass(transition: Transition): unknown {
+  if (transition.output.type === "throw") {
+    return transition.output.exceptionType;
+  }
+  return transition.output.type === "response"
+    ? transition.output.statusCode
+    : transition.output.type;
+}
 
 const ON_BUSY: WrapperReference = {
   file: "app.py",
@@ -268,5 +279,107 @@ describe("composeCalleeThrows", () => {
 
     expect(outputsOf(composedWrapper)).toEqual(["delegate", "throw"]);
     expect(composedCaller).toBe(caller);
+  });
+
+  it("lists a call's outcomes by the status each sends, whichever helper was read first", () => {
+    const thrown = (
+      exceptionType: string,
+      statusWhenUncaught?: number,
+    ): Transition["output"] => ({
+      type: "throw",
+      exceptionType,
+      message: null,
+      exceptionAncestors: ["StandardError"],
+      ...(statusWhenUncaught === undefined ? {} : { statusWhenUncaught }),
+    });
+    const late = unit("late", "library", [
+      ending("late:throw:busy", thrown("Busy")),
+      ending("late:throw:410", respondsWith(410)),
+    ]);
+    const early = unit("early", "library", [
+      ending("early:return", returns, [calls("late", "app.py::late", 3)]),
+      ending("early:throw:missing", thrown("Missing", 404)),
+      ending("early:throw:stale", thrown("Stale")),
+    ]);
+    const handlers: WrapperReference[] = [
+      { ...ON_BUSY, catches: ["Busy", "Stale"] },
+    ];
+
+    const [composed] = composeCalleeThrows([
+      route("early", handlers),
+      late,
+      early,
+    ]);
+
+    expect(composed?.transitions.map(statusOrClass)).toEqual([
+      { type: "literal", value: 200 },
+      "Missing",
+      { type: "literal", value: 410 },
+      "Busy",
+      "Stale",
+    ]);
+  });
+
+  it("leaves every summary as it was when no helper ends a request", () => {
+    const own = route("find_orchard");
+    const helper = unit("find_orchard", "library", [
+      ending("find_orchard:return", returns),
+    ]);
+
+    const [composed, same] = composeCalleeThrows([own, helper]);
+
+    expect(composed).toBe(own);
+    expect(same).toBe(helper);
+  });
+
+  it("adds a call's outcomes once, however many of the unit's transitions the call is on", () => {
+    const helper = unit("find_orchard", "library", [
+      ending("find_orchard:throw:404", respondsWith(404)),
+    ]);
+    const call = calls("find_orchard", "app.py::find_orchard", 5);
+    const write: Effect = {
+      type: "mutation",
+      target: "orchards",
+      operation: "update",
+    };
+    const twice = unit("read_orchard", "handler", [
+      ending("ok", respondsWith(200), [write, call]),
+      ending("accepted", respondsWith(202), [write, call]),
+    ]);
+
+    const [composed] = composeCalleeThrows([twice, helper]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 202 },
+      { type: "literal", value: 404 },
+    ]);
+    expect(composed?.transitions[2]?.effects).toEqual([write, call]);
+  });
+
+  it("counts a status the contract declares that only a helper sends as produced", () => {
+    const helper = unit("find_orchard", "library", [
+      ending("find_orchard:throw:404", respondsWith(404)),
+    ]);
+    const contract = {
+      framework: "fastapi",
+      provenance: "derived" as const,
+      responses: [{ statusCode: 200 }, { statusCode: 404 }],
+    };
+    const declared = {
+      ...route("find_orchard"),
+      metadata: withHttpMetadata(undefined, { declaredContract: contract }),
+    };
+    const unproduced = contractStatusGaps(contract, declared.transitions);
+    const withGaps = { ...declared, gaps: unproduced };
+
+    const [composed] = composeCalleeThrows([withGaps, helper]);
+    const [silent] = composeCalleeThrows([withGaps, helper], {
+      gapHandling: "silent",
+    });
+
+    expect(unproduced).toHaveLength(1);
+    expect(composed?.gaps).toEqual([]);
+    expect(silent?.gaps).toBe(unproduced);
   });
 });
