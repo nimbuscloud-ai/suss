@@ -76,6 +76,7 @@ import {
   type RequestClaim,
   type RequestRead,
   type ResponsePropertyMapping,
+  type ResponsePropertyMeaning,
   type RootRecord,
   requestBindingFrom,
   runDigest,
@@ -591,7 +592,10 @@ function extractDependencyCalls(
 
 const DECLARATIONS_AND_STOPS = withDescentStops(SyntaxKind.VariableDeclaration);
 
-/** A truthiness check on fetch's `.ok` becomes a status range comparison. */
+/**
+ * A test of a member that tells a status range, fetch's `.ok` or
+ * openapi-fetch's `error`, becomes a comparison of the status.
+ */
 function resolveResponseProperties(
   branches: RawBranch[],
   calleeText: string,
@@ -614,9 +618,21 @@ function resolveResponsePredicate(
   semantics: ResponsePropertyMapping[],
 ): Predicate {
   if (pred.type === "truthinessCheck") {
-    const resolved = tryResolveStatusRange(pred.subject, calleeText, semantics);
-    if (resolved !== null) {
+    const member = statusRangeMemberOf(pred.subject, calleeText, semantics);
+    if (member !== null) {
+      const resolved = statusRangePredicate(member);
       return pred.negated ? { type: "negation", operand: resolved } : resolved;
+    }
+  }
+
+  // `error !== undefined` asks what `if (error)` does of a member that is
+  // there only outside the range. fetch's `ok` is there on every
+  // response, so a null check on it says nothing about the status.
+  if (pred.type === "nullCheck") {
+    const member = statusRangeMemberOf(pred.subject, calleeText, semantics);
+    if (member !== null && member.range.outside === true) {
+      const present = statusRangePredicate(member);
+      return pred.negated ? present : { type: "negation", operand: present };
     }
   }
 
@@ -639,11 +655,17 @@ function resolveResponsePredicate(
   return pred;
 }
 
-function tryResolveStatusRange(
+/** A read of a response member the pack says tells a status range, and the response it was read off. */
+interface StatusRangeMember {
+  response: ValueRef;
+  range: Extract<ResponsePropertyMeaning, { type: "statusRange" }>;
+}
+
+function statusRangeMemberOf(
   ref: ValueRef,
   calleeText: string,
   semantics: ResponsePropertyMapping[],
-): Predicate | null {
+): StatusRangeMember | null {
   const propName = memberReadOff(ref);
   if (propName === null || ref.type !== "derived") {
     return null;
@@ -667,10 +689,17 @@ function tryResolveStatusRange(
   if (mapping === undefined || mapping.semantics.type !== "statusRange") {
     return null;
   }
+  return { response: baseRef, range: mapping.semantics };
+}
 
+/** The status test a member is true under: in the range, or outside it. */
+function statusRangePredicate({
+  response,
+  range,
+}: StatusRangeMember): Predicate {
   const statusRef: ValueRef = {
     type: "derived",
-    from: baseRef,
+    from: response,
     derivation: { type: "propertyAccess", property: "status" },
   };
 
@@ -682,17 +711,17 @@ function tryResolveStatusRange(
         type: "comparison",
         left: statusRef,
         op: "gte",
-        right: { type: "literal", value: mapping.semantics.min },
+        right: { type: "literal", value: range.min },
       },
       {
         type: "comparison",
         left: statusRef,
         op: "lte",
-        right: { type: "literal", value: mapping.semantics.max },
+        right: { type: "literal", value: range.max },
       },
     ],
   };
-  return mapping.semantics.outside === true
+  return range.outside === true
     ? { type: "negation", operand: inRange }
     : inRange;
 }

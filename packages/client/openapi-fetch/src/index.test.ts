@@ -22,6 +22,25 @@ async function extract(
   return adapter.extractAll();
 }
 
+/** A status test that the status is outside 200 to 299. */
+const OUTSIDE_TWO_HUNDREDS = {
+  type: "negation",
+  operand: {
+    type: "compound",
+    op: "and",
+    operands: [
+      expect.objectContaining({
+        op: "gte",
+        right: { type: "literal", value: 200 },
+      }),
+      expect.objectContaining({
+        op: "lte",
+        right: { type: "literal", value: 299 },
+      }),
+    ],
+  },
+};
+
 function requestsByName(
   summaries: readonly BehavioralSummary[],
 ): Record<string, string> {
@@ -136,34 +155,84 @@ describe("openapiFetchPack", () => {
         }
       `,
     });
-    const notOk = {
-      type: "negation",
-      operand: {
-        type: "compound",
-        op: "and",
-        operands: [
-          expect.objectContaining({
-            op: "gte",
-            right: { type: "literal", value: 200 },
-          }),
-          expect.objectContaining({
-            op: "lte",
-            right: { type: "literal", value: 299 },
-          }),
-        ],
-      },
-    };
     const firstGuard = (name: string) =>
       summaries.find((one) => one.identity.name === name)?.transitions[0]
         ?.conditions[0];
-    expect(firstGuard("countJars")).toMatchObject(notOk);
+    expect(firstGuard("countJars")).toMatchObject(OUTSIDE_TWO_HUNDREDS);
     expect(firstGuard("countLids")).toMatchObject({
       type: "negation",
-      operand: notOk,
+      operand: OUTSIDE_TWO_HUNDREDS,
     });
     expect(
       readHttpMetadata(summaries[0] as BehavioralSummary)?.successAccessors,
     ).toBeUndefined();
+  });
+
+  it("reads a null check of error, written either way round, as a test of the status", async () => {
+    const summaries = await extract({
+      "consumer.ts": `
+        import createClient from "openapi-fetch";
+        const pantry = createClient({ baseUrl: "/pantry" });
+        export async function countPots() {
+          const result = await pantry.GET("/pots");
+          if (result.error !== undefined) {
+            throw new Error("no pots");
+          }
+          return result.data;
+        }
+        export async function countPans() {
+          const { data, error } = await pantry.GET("/pans");
+          if (null == error) {
+            return data;
+          }
+          return null;
+        }
+      `,
+    });
+    const firstGuard = (name: string) =>
+      summaries.find((one) => one.identity.name === name)?.transitions[0]
+        ?.conditions[0];
+    expect(firstGuard("countPots")).toMatchObject(OUTSIDE_TWO_HUNDREDS);
+    expect(firstGuard("countPans")).toMatchObject({
+      type: "negation",
+      operand: OUTSIDE_TWO_HUNDREDS,
+    });
+  });
+
+  it("reads a helper's test of error or response.ok as the caller's own, handed the call or a name for it", async () => {
+    const summaries = await extract({
+      "consumer.ts": `
+        import createClient from "openapi-fetch";
+        type Result<T> = { data?: T; error?: unknown; response: Response };
+        const cellar = createClient({ baseUrl: "/cellar" });
+        function uncork<T>(result: Result<T>): T {
+          if (result.error !== undefined || !result.response.ok) {
+            throw new Error("corked");
+          }
+          return result.data as T;
+        }
+        export const readCask = async (id: string) =>
+          uncork(await cellar.GET("/casks/{id}", { params: { path: { id } } }));
+        export async function readBarrel(id: string) {
+          const result = await cellar.GET("/barrels/{id}", { params: { path: { id } } });
+          return uncork(result);
+        }
+      `,
+    });
+    const thrown = (name: string) =>
+      summaries
+        .find((one) => one.identity.name === name)
+        ?.transitions.find((t) => t.output.type === "throw")?.conditions[0];
+    const eitherFailed = {
+      type: "compound",
+      op: "or",
+      operands: [
+        OUTSIDE_TWO_HUNDREDS,
+        expect.objectContaining({ type: "truthinessCheck", negated: true }),
+      ],
+    };
+    expect(thrown("readCask")).toMatchObject(eitherFailed);
+    expect(thrown("readBarrel")).toMatchObject(eitherFailed);
   });
 
   it("says a function that returns the call hands the response to its caller, and one that reads it does not", async () => {
