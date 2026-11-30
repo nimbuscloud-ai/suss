@@ -187,6 +187,29 @@ describe("mount prefix composition, end to end", () => {
     expect(pathsOf(summaries)).toEqual(["/_health"]);
   });
 
+  it("composes the default a mount's prefix takes over a value that does not read", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app.ts",
+      `
+        import express, { Router } from "express";
+        const app = express();
+        const ordersRouter = Router();
+        ordersRouter.get("/_health", (req, res) => { res.json({ ok: true }); });
+        app.use(process.env.SHOP_BASE ?? "/shop", ordersRouter);
+      `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [expressLikePack],
+      cacheDir: null,
+    });
+    const summaries = await adapter.extractAll();
+
+    expect(pathsOf(summaries)).toEqual(["/shop/_health"]);
+  });
+
   it("leaves the path untouched when the mounted router can't be resolved", async () => {
     const project = createTestProject();
     project.createSourceFile(

@@ -517,6 +517,39 @@ describe("what a router framework's mounts serve beside its routes", () => {
       ["mount", null, null],
     ]);
   });
+
+  it("covers every path for a router mounted under a default the deployment may replace, or under a value with no type", async () => {
+    const entries = await statedFor(
+      {
+        "src/server.ts": `
+          import express, { Router } from "express";
+
+          declare const settings: any;
+          const app = express();
+          const carts = Router();
+          carts.get("/:id", (req, res) => res.json({}));
+
+          function audit(req, res, next) { next(); }
+
+          app.use(process.env.SHOP_BASE ?? "", carts);
+          app.use(settings.basePath, carts);
+          app.use(audit, carts);
+          app.use([audit], carts);
+          app.use(carts, carts);
+          app.use(settings.limiter);
+          app.listen(3000);
+        `,
+      },
+      expressLike,
+    );
+
+    expect(
+      entries?.map((entry) => [entry.by, entry.path ?? null, entry.written]),
+    ).toEqual([
+      ["mount", null, 'app.use(process.env.SHOP_BASE ?? "", carts)'],
+      ["mount", null, "app.use(settings.basePath, carts)"],
+    ]);
+  });
 });
 
 describe("where an app the pack builds goes", () => {
