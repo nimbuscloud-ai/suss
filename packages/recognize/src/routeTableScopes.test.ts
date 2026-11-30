@@ -1,8 +1,9 @@
 /**
  * The route table composer over routers whose scopes are calls made on
- * them, as gin and chi write them, with the declarations their packs
- * will state, by hand. The shapes are the ones four public gin and chi
- * apps write.
+ * them, as gin and chi write them, and over Go's ServeMux, whose routes
+ * write their method in front of the path, with the declarations their
+ * packs will state, by hand. The shapes are the ones four public gin and
+ * chi apps write.
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
@@ -558,6 +559,63 @@ describe("a chi router whose routes are calls made on a callback's parameter", (
     expect(said(chi())).toEqual([
       "GET /api/song index",
       "GET /api/album index",
+    ]);
+  });
+});
+
+/** Go's ServeMux, whose routes write their method in front of the path. */
+const SERVE_MUX: RouteTableDeclaration = {
+  roots: {
+    kinds: { NewServeMux: 0 },
+    children: { in: "receiver" },
+    in: "file",
+  },
+  from: ["net/http"],
+  joins: "asWritten",
+  loops: [],
+  roles: {
+    HandleFunc: {
+      role: "serves",
+      methods: { inPath: { unstated: ["*"] } },
+      path: [{ at: 0 }],
+      handler: { value: [{ at: 1 }] },
+    },
+  },
+};
+
+describe("a ServeMux whose routes write their method in front of the path", () => {
+  it("serves the method a path writes, and every method for a path written without one", () => {
+    const mux = call({ name: "http.NewServeMux" });
+    for (const [word, handlerName] of [
+      ["GET /items/{id}", "show"],
+      ["POST\t/items", "create"],
+      ["/static/", "files"],
+      ["/a b", "spaced"],
+    ] as const) {
+      call({
+        name: "HandleFunc",
+        on: mux,
+        args: [path(word), name(handlerName)],
+      });
+    }
+    call({
+      name: "HandleFunc",
+      on: mux,
+      args: [name("pattern"), name("unread")],
+    });
+
+    expect(
+      said(
+        composeAppRoutes(SERVE_MUX, [
+          module({ "http.NewServeMux": "NewServeMux" }),
+        ]),
+      ),
+    ).toEqual([
+      "GET /items/{id} show",
+      "POST /items create",
+      "* /static/ files",
+      "* /a b spaced",
+      "pathUnread unread",
     ]);
   });
 });

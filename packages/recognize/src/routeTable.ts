@@ -2843,6 +2843,22 @@ function handlerPicked(
   return { wrappers: [] };
 }
 
+/** A method word and the space or tab after it, at the front of a path, as Go's `ServeMux` writes `"GET /items/{id}"`. A path's first character is never a method's. */
+const METHOD_IN_PATH = /^([^\s/]+)[ \t]+(.*)$/s;
+
+/** The method written at the front of a path, or null for none, and the path after it. */
+function methodWritten(word: string): { method: string | null; path: string } {
+  const match = METHOD_IN_PATH.exec(word);
+  return match === null
+    ? { method: null, path: word }
+    : { method: match[1] ?? null, path: match[2] ?? "" };
+}
+
+/** The path a serves role reads from a word: the word, or for a role whose methods are in the path, what comes after the method. */
+function pathWritten(role: ServesRole, word: string): string {
+  return "inPath" in role.methods ? methodWritten(word).path : word;
+}
+
 /** The first position after every one a serves role reads a path, its methods, or a flag at. */
 function firstUnpicked(role: ServesRole): number {
   const picks: EntryPick[] = [
@@ -2862,8 +2878,10 @@ function ownPathOf(role: ServesRole, args: EntryArgs, scope: Scope): OwnPath {
   }
   const value = firstPicked(args, role.path);
   if (value !== undefined) {
-    const segment = wordOf(value, scope);
-    return segment === null ? { kind: "unread" } : { kind: "segment", segment };
+    const word = wordOf(value, scope);
+    return word === null
+      ? { kind: "unread" }
+      : { kind: "segment", segment: pathWritten(role, word) };
   }
   if (role.index !== undefined && picked(args, role.index)?.flag() === true) {
     return { kind: "index" };
@@ -2938,6 +2956,14 @@ function methodsOf(
   >;
   if ("members" in methods) {
     return [];
+  }
+  if ("inPath" in methods) {
+    const word =
+      "fixed" in role.path ? null : wordOf(firstPicked(args, role.path), scope);
+    const written = word === null ? null : methodWritten(word).method;
+    return written === null
+      ? methods.inPath.unstated
+      : aliased(walk.table, written);
   }
   const { pick, all, unstated } = methods;
   if (unstated !== undefined && picked(args, pick) === undefined) {
@@ -3014,7 +3040,7 @@ function serveAt(
   const served =
     handler === null
       ? bareRoute(role, handlerPicks, args, scope, walk)
-      : stated(handler, role.path, args, scope, walk);
+      : stated(handler, role, args, scope, walk);
   if (served === null) {
     return;
   }
@@ -3037,18 +3063,18 @@ interface ServedAt {
 /** The handler the entry states, at the first path its picks read. */
 function stated(
   handler: { controllerKey: string; action: string },
-  paths: readonly EntryPick[],
+  role: ServesRole,
   args: EntryArgs,
   scope: Scope,
   walk: Walk,
 ): ServedAt | null {
-  const path = firstWord(args, paths, scope);
-  return path === null
+  const word = "fixed" in role.path ? null : firstWord(args, role.path, scope);
+  return word === null
     ? null
     : {
         controllerKey: joinKey(walk, scope.namespace, handler.controllerKey),
         action: handler.action,
-        path,
+        path: pathWritten(role, word),
       };
 }
 

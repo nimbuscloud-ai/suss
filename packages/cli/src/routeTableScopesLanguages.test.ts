@@ -5,8 +5,8 @@
  * are the calls made on its parameter, and a router handed to a project
  * function has what that function registers on its parameter read at
  * each call, with the function's path parameter read as the call's
- * argument. A handler is the last argument, and the ones before it are
- * its wrappers.
+ * argument. A handler is the last argument, the ones before it are its
+ * wrappers, and a route can write its method in front of its path.
  *
  * The table lists no modules, so a call matches by the word it is
  * written with. Python hands a callback by name, and Ruby as a lambda,
@@ -72,6 +72,12 @@ const SCOPES: RouteTableDeclaration = {
     get: lastHandler("GET"),
     post: lastHandler("POST"),
     options: lastHandler("OPTIONS"),
+    handle: {
+      role: "serves",
+      methods: { inPath: { unstated: ["*"] } },
+      path: [{ at: 0 }],
+      handler: { value: [{ at: 1 }] },
+    },
   },
 };
 
@@ -117,6 +123,8 @@ nested(app, "/nested");
 one(app, "/one", first);
 solo(app, "/solo");
 app.group(PREFIX).get("/x", hidden);
+app.handle("GET /items/{id}", show);
+app.handle("/any", anything);
 `;
 
 const PYTHON = `
@@ -158,6 +166,8 @@ nested(app, "/nested")
 one(app, "/one", first)
 solo(app, "/solo")
 app.group(PREFIX).get("/x", hidden)
+app.handle("GET /items/{id}", show)
+app.handle("/any", anything)
 `;
 
 const RUBY = `
@@ -197,6 +207,8 @@ nested(app, "/nested")
 one(app, "/one", first)
 solo(app, "/solo")
 app.group(PREFIX).get("/x", hidden)
+app.handle("GET /items/{id}", show)
+app.handle("/any", anything)
 `;
 
 let root: string;
@@ -274,6 +286,8 @@ const EXPECTED = [
   "POST /nested create [auth]",
   "GET /one first",
   "prefixUnread hidden",
+  "GET /items/{id} show",
+  "* /any anything",
 ];
 
 describe("scopes made on a router, callbacks and project functions it is handed to, read from three languages", () => {

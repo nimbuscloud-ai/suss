@@ -240,7 +240,8 @@ export interface ServesRole {
         readonly all?: string;
         readonly unstated?: readonly string[];
       }
-    | { readonly members: readonly string[] };
+    | { readonly members: readonly string[] }
+    | MethodInPath;
   /** Where the path is, tried in order, or the scope's own path for an entry such as `root`. */
   readonly path: readonly EntryPick[] | { readonly fixed: "scope" };
   /**
@@ -289,6 +290,15 @@ export interface ServesRole {
   };
   /** A flag that turns the format suffix off, when the pick reads `when`. */
   readonly formatless?: { readonly pick: EntryPick; readonly when: boolean };
+}
+
+/**
+ * Methods written at the front of the path, as Go's `ServeMux` reads
+ * `"GET /items/{id}"`: a word and a space before the path are its method,
+ * and a path written without one serves the `unstated` methods.
+ */
+export interface MethodInPath {
+  readonly inPath: { readonly unstated: readonly string[] };
 }
 
 /**
