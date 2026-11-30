@@ -819,3 +819,39 @@ describe("a FastAPI error handler", () => {
     expect(statusesOf(handler as BehavioralSummary)).toEqual([503]);
   });
 });
+
+describe("a response a FastAPI project function builds", () => {
+  it("reads its status where the route raises it or returns it", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        "from fastapi import FastAPI, HTTPException",
+        "from fastapi.responses import JSONResponse",
+        "",
+        "app = FastAPI()",
+        "",
+        "",
+        "def gone() -> HTTPException:",
+        "    return HTTPException(410, 'gone')",
+        "",
+        "",
+        "def with_policy(response):",
+        "    response.headers['Cache-Control'] = 'no-store'",
+        "    return response",
+        "",
+        "",
+        "@app.get('/orchards/{orchard_id}')",
+        "def read_orchard(orchard_id: str):",
+        "    if orchard_id == '':",
+        "        raise gone()",
+        "    accepted = JSONResponse(status_code=202, content={})",
+        "    return with_policy(accepted)",
+        "",
+      ].join("\n"),
+    });
+
+    expect(
+      statusesOf(routeFor(summaries, "GET", "/orchards/{orchard_id}")),
+    ).toEqual([410, 202]);
+  });
+});

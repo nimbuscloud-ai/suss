@@ -188,6 +188,8 @@ def show(item_id: int):
 
 comes out as a 404 under `item_id > 10` and a 200 under its negation.
 
+A `raise` of a value built somewhere else reads the status the call that built it was given. That covers a name assigned `HTTPException(401)` at the top of a module, and a call to a project function that returns one, as in `raise unavailable()` where `unavailable` returns `HTTPException(410)`. A `return` of a name or a project call whose value is one of the library's response objects, such as a helper that sets a header on a `JSONResponse(status_code=503)` and hands it back, reads that response's status the same way.
+
 When the adapter cannot resolve a status to a number, it reports the status as the text it was written as. The transition then records that a status was set without claiming which one. A `raise` of anything the pack does not list still becomes a transition, with the exception type on it and no status, because only the framework decides what response that exception turns into.
 
 ### Keying anything on a node
