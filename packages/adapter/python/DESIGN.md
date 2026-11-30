@@ -188,6 +188,8 @@ def show(item_id: int):
 
 comes out as a 404 under `item_id > 10` and a 200 under its negation.
 
+A `raise` of a value built somewhere else reads the status the call that built it was given. That covers a name assigned `HTTPException(401)` at the top of a module, and a call to a project function that returns one, as in `raise unavailable()` where `unavailable` returns `HTTPException(410)`. A `return` of a name or a project call whose value is one of the library's response objects, such as a helper that sets a header on a `JSONResponse(status_code=503)` and hands it back, reads that response's status the same way.
+
 When the adapter cannot resolve a status to a number, it reports the status as the text it was written as. The transition then records that a status was set without claiming which one. A `raise` of anything the pack does not list still becomes a transition, with the exception type on it and no status, because only the framework decides what response that exception turns into.
 
 ### Keying anything on a node
@@ -505,7 +507,7 @@ These are the standard library, so the adapter reads them the way it reads `os.e
 
 The spellings are two stream-write chains declared with `@suss/recognize`, in `stdlib/streams.ts`, which the same dispatch as the environment chain hands every call in a body. A stream is read the way the facts spell it, so `from sys import stderr as err` writes through `err` too, and a stream kept in a local or passed to a helper's parameter writes to that stream wherever the helper writes to it.
 
-`sys.exit(n)`, the builtins `exit(n)` and `quit(n)`, and `raise SystemExit(n)` end the process. A reached function has one transition, because nothing tells its paths apart. One that ends the process has its paths read one at a time instead, through the same lowering a route uses, so each exit is an `exit` transition with the conditions that lead to it. No code exits 0 and a message exits 1, as Python does. `sys.exit(main())` makes `main`'s return the exit code: the value each exit hands over seeds the shared `wantedExitSink` question over the run's facts, and every function it reaches gets `metadata.process.exitCodeFrom: "return"`.
+`sys.exit(n)`, the builtins `exit(n)` and `quit(n)`, and `raise SystemExit(n)` end the process. A reached function has one transition, because nothing tells its paths apart. One that ends the process, or raises a call some pack in the run lists under `responseStatusCalls`, has its paths read one at a time instead, through the same lowering a route uses. Each exit is then an `exit` transition, and each such raise the response it sends, with the conditions that lead to it. Any other raise in it is left out. A route that calls the function sends that status too, as the extractor's DESIGN.md describes under "The throws of the functions a unit calls". No code exits 0 and a message exits 1, as Python does. `sys.exit(main())` makes `main`'s return the exit code: the value each exit hands over seeds the shared `wantedExitSink` question over the run's facts, and every function it reaches gets `metadata.process.exitCodeFrom: "return"`.
 
 `parser.add_argument("--dir")` followed by `parser.parse_args(argv)` records an input read of `--dir` off `argv`, the parameter the parser is handed, and a positional argument becomes a read of its position.
 
@@ -587,7 +589,7 @@ How the adapter reads a wrapper's body depends on the form:
 - A `dependency` runs to completion before the handler. Each `raise` of a response status is a response of its own, and every `return` passes control on to the route.
 - A `decoratedWrapper` with `continuationParam` (FastAPI middleware) passes control on at the statement that calls that parameter, and anything after the call is not read. A `return` that does not call it responds on its own.
 - A `decoratedWrapper` with `returnedValueResponds` (Flask's `before_request`) responds with whatever it returns, and passes control on only where it returns nothing.
-- A `decoratedWrapper` with `throwParam` (an exception handler) runs only for a request that raised. Its responses replace each of the route's paths that end in a `raise` the pack does not read as a response. A raised `HTTPException` or `abort` already has a status, so no handler applies to it.
+- A `decoratedWrapper` with `throwParam` (an exception handler) runs only for a request that raised. Its responses replace each of the route's paths that end in a `raise` the pack does not read as a response. A raised `HTTPException` or `abort` already has a status, so no handler applies to it. A `return None`, a bare `return`, or running off the end sends nothing of the handler's own, so each passes control on instead of responding. Starlette sends nothing for it, and Flask fails the request.
 
 Wrappers run in the order the library runs them: middleware first, then dependencies from the app, the mounts and routers outermost first, and the route, then exception handlers over whatever raised. Two registrations of the same function are one wrapper.
 

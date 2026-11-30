@@ -121,25 +121,26 @@ function exitCodeOf(
 }
 
 /**
- * One branch per path through a reached method that ends the process,
- * the returns and the end of the body included. Null when the method
- * never ends the process, and then it keeps its one transition.
+ * One branch per path through a reached method that ends the process or
+ * makes one of `raises`, the returns and the end of the body included.
+ * Null when it does neither, and then it keeps its one transition.
  */
 export function exitingBranches(
   method: RbNode,
   effects: readonly PlacedEffect<RawEffect>[],
   facts?: Database,
+  raises: readonly EndingCall[] = [],
 ): RawBranch[] | null {
   const body = field(method, "body");
   const sites = body === null ? [] : exitSites(body);
-  if (sites.length === 0) {
+  if (sites.length === 0 && raises.length === 0) {
     return null;
   }
   const exits: EndingCall[] = sites.map((site) => ({
     call: site.call,
     terminal: exitTerminal(site, facts),
   }));
-  return returnPathBranches(method, effects, exits, facts);
+  return returnPathBranches(method, effects, exits, facts, undefined, raises);
 }
 
 /** The places each file ends the process, for the run to ask about once. */

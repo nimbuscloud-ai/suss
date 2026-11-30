@@ -491,6 +491,7 @@ export const FIXTURE_INPUTS = [
     "nestjs-rest-app",
     "nestjs-rest-bootstrap",
     "nestjs-rest-declared",
+    "nestjs-rest-helpers",
     "nestjs-rest-versioned/header",
     "nestjs-rest-versioned/off",
     "nestjs-rest-versioned/unread",

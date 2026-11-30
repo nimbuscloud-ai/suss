@@ -30,7 +30,7 @@ import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
 import {
   assembleSummary,
-  composeWrappers,
+  composeUnits,
   createCacheLayer,
   createTimer,
   effectToIR,
@@ -82,6 +82,7 @@ import { bindJobQueues, jobConsumerUnits } from "./jobQueues.js";
 import { moduleExportUnits, settlePythonModules } from "./moduleSurface.js";
 import { parsePython } from "./parser.js";
 import { moduleLoadInvocationEffects } from "./paths/effects.js";
+import { statusCallsOfRun } from "./paths/raisedResponses.js";
 import { bindRequestObjects } from "./provenance.js";
 import { ReplayFailed, reachedFunctions } from "./reach/closure.js";
 import {
@@ -430,7 +431,7 @@ export async function extractPythonProject(
   // The cache stores summaries before their wrappers are composed, so a
   // stored route stays its own, and every path composes on the way out.
   const composed = (stored: readonly BehavioralSummary[]) =>
-    composeWrappers(stored, {
+    composeUnits(stored, {
       gapHandling: options.gapHandling ?? "permissive",
     });
   if (lookup.kind === "hit") {
@@ -886,6 +887,9 @@ async function runPython(
       storageFor,
       facts: db,
       definitions,
+      statusCalls: statusCallsOfRun(
+        options.packs.flatMap((pack) => pack.discovery),
+      ),
       ...(reuse === null
         ? {}
         : { replay: new WalkReplay(reuse, definitions, filesByPath) }),
@@ -1041,7 +1045,7 @@ async function runPython(
     // Before the cache write and over every summary, reused ones included:
     // only a run with every file unchanged serves the stored marks.
     markExitCodeFunctions(summaries, exits, db, options.workspaceRoot);
-    return composeWrappers(summaries, { gapHandling });
+    return composeUnits(summaries, { gapHandling });
   });
 
   const walkedFiles = new Map(

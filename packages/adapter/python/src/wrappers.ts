@@ -1078,7 +1078,7 @@ function firstWithin<T>(
  * The unit for one wrapper. What a return means depends on the form: a
  * dependency hands on by returning, a middleware hands on by calling its
  * continuation and responds by returning, an error handler responds by
- * returning. A raise is the same outcome it is in a route.
+ * returning a value. A raise is the same outcome it is in a route.
  */
 function wrapperUnit(
   target: ReachedFunction,
@@ -1239,21 +1239,30 @@ function unitAround(
   };
 }
 
-/** Whether a `return` hands the request on rather than ending it, per the form. */
+/**
+ * Whether a `return` hands the request on rather than ending it, per the
+ * form. An error handler that returns None sends nothing of its own,
+ * the same as one that runs off its end, so the library or the server
+ * decides what goes back.
+ */
 function returnHandsOn(statement: PyNode, form: PyWrapperForm): boolean {
   if (form.type === "dependency") {
     return true;
   }
-  if (form.continuationParam !== undefined || form.throwParam !== undefined) {
+  if (form.continuationParam !== undefined) {
     return false;
   }
-  if (form.returnedValueResponds === true) {
-    const returned = statement.namedChild(0);
-    return (
-      returned === undefined || returned === null || returned.type === "none"
-    );
+  if (form.throwParam !== undefined || form.returnedValueResponds === true) {
+    return returnsNothing(statement);
   }
   return true;
+}
+
+function returnsNothing(statement: PyNode): boolean {
+  const returned = statement.namedChild(0);
+  return (
+    returned === undefined || returned === null || returned.type === "none"
+  );
 }
 
 /**

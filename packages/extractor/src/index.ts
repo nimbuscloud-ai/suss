@@ -73,6 +73,8 @@ export {
 } from "./callSiteGroup.js";
 export { claimBinding } from "./claimBinding.js";
 export { clientResponseOf } from "./clientResponse.js";
+export { composeCalleeThrows } from "./composeCalleeThrows.js";
+export { composeUnits } from "./composeUnits.js";
 export { composeWrappers } from "./composeWrappers.js";
 export {
   type DeclaredModule,

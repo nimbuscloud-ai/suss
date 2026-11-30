@@ -140,26 +140,31 @@ function exitCodeOf(
 }
 
 /**
- * One branch per path through a reached function that ends the process,
- * the returns and the end of the body included. Null when the function
- * never ends the process, and then it keeps its one transition.
+ * One branch per path through a reached function that ends the process
+ * or raises one of `responses`, the returns and the end of the body
+ * included. Null when it does neither, and then it keeps its one
+ * transition.
  */
 export function exitingBranches(
   definition: PyNode,
   module: ModuleBinding,
   effects: readonly PlacedEffect<InvocationEffect>[],
   facts?: Database,
+  responses: readonly RaisedResponse[] = [],
 ): RawBranch[] | null {
   const body = field(definition, "body");
   const sites = body === null ? [] : exitSites(definition, module);
-  if (sites.length === 0) {
+  if (sites.length === 0 && responses.length === 0) {
     return null;
   }
-  const raised: RaisedResponse[] = sites.map((site) => ({
-    statement: site.statement,
-    thrownByCall: !site.raised,
-    terminal: exitTerminal(site, facts),
-  }));
+  const raised: RaisedResponse[] = [
+    ...sites.map((site) => ({
+      statement: site.statement,
+      thrownByCall: !site.raised,
+      terminal: exitTerminal(site, facts),
+    })),
+    ...responses,
+  ];
   const range = rangeOf(definition);
   return enumerateBodyBranches({
     body,
