@@ -63,6 +63,11 @@ export async function runMap(args: string[]): Promise<number> {
     );
   }
 
+  const format: MapFormat = values.json === true ? "json" : "page";
+  if (values.out !== undefined) {
+    refuseOutOfTheOtherFormat(values.out, format);
+  }
+
   const root = path.resolve(positionals[0] ?? process.cwd());
   const folder = mapFolderFor(root);
   const summariesDir =
@@ -91,16 +96,16 @@ export async function runMap(args: string[]): Promise<number> {
   });
   const cards = pickCards(model);
   const shown = LINK_TARGETS[links].model(model);
-  const asJson = values.json === true;
   const out = path.resolve(
-    values.out ?? path.join(folder, asJson ? "map.json" : "map.html"),
+    values.out ?? path.join(folder, MAP_FORMATS[format].defaultFile),
   );
-  const written = asJson
-    ? `${JSON.stringify(mapJson(shown, cards), null, 2)}\n`
-    : renderMapPage(shown, cards, {
-        summariesDir: LINK_TARGETS[links].folder(summariesDir, root),
-        sourceLines: sourceReader(model),
-      });
+  const written =
+    format === "json"
+      ? `${JSON.stringify(mapJson(shown, cards), null, 2)}\n`
+      : renderMapPage(shown, cards, {
+          summariesDir: LINK_TARGETS[links].folder(summariesDir, root),
+          sourceLines: sourceReader(model),
+        });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, written);
 
@@ -108,6 +113,52 @@ export async function runMap(args: string[]): Promise<number> {
     `${[`suss map wrote ${shownPath(out)}`, ...terminalSummary(model), ...failedReadLines(checked.readsFailed)].join("\n")}\n`,
   );
   return 0;
+}
+
+type MapFormat = "page" | "json";
+
+const MAP_FORMATS: Record<
+  MapFormat,
+  {
+    defaultFile: string;
+    /** Lowercased, as `path.extname` gives them. */
+    extensions: readonly string[];
+    flagSays: string;
+    /** What to change when `-o` ends in this format's extension but the flags ask for the other. */
+    toWriteThisFormat: string;
+  }
+> = {
+  page: {
+    defaultFile: "map.html",
+    extensions: [".html", ".htm"],
+    flagSays: "without --json map writes an HTML page",
+    toWriteThisFormat:
+      "Drop --json to write the page, or end the -o path in .json",
+  },
+  json: {
+    defaultFile: "map.json",
+    extensions: [".json"],
+    flagSays: "--json writes JSON",
+    toWriteThisFormat: "Add --json to write JSON, or end the -o path in .html",
+  },
+};
+
+/**
+ * JSON written to `map.html` opens in a browser as text, and the terminal
+ * line still says the page was written, so an `-o` whose extension says
+ * the other format is a usage error, raised before the project is read.
+ */
+function refuseOutOfTheOtherFormat(out: string, format: MapFormat): void {
+  const extension = path.extname(out).toLowerCase();
+  const outFormat = (Object.keys(MAP_FORMATS) as MapFormat[]).find((each) =>
+    MAP_FORMATS[each].extensions.includes(extension),
+  );
+  if (outFormat === undefined || outFormat === format) {
+    return;
+  }
+  throw new UsageError(
+    `-o says to write ${out}, which ends in ${extension}, but ${MAP_FORMATS[format].flagSays}. ${MAP_FORMATS[outFormat].toWriteThisFormat}.`,
+  );
 }
 
 /** Raised when a field of the JSON changes meaning or goes away. */
