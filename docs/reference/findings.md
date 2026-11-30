@@ -1076,13 +1076,13 @@ It is a warning, so a run that paired the other reads passes with this beside it
 
 ### `contractUnpaired`
 
-**Severity:** info. Emitted by `suss check --dir`, by a bare `suss check`, and by the MCP `suss_check` tool, once for each contract document that nothing in the code serves or calls.
+**Severity:** info. Emitted by `suss check --dir`, by a bare `suss check`, and by the MCP `suss_check` tool, once for each contract document that nothing suss read serves or calls.
 
 suss read the document and compared nothing with it. No handler suss read serves any of its operations, and no consumer calls one. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read. Its operations are not reported as [`contractOperationUnimplemented`](#contractoperationunimplemented), and `unchecked.contracts` in the JSON lists the document.
 
 ```
 info: contractUnpaired
-  openapi/ledger.json declares 3 operations, and nothing in the code serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.
+  openapi/ledger.json declares 3 operations, and nothing suss read serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.
   If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.
 ```
 

@@ -410,7 +410,7 @@ function unpairedContractFindings(
     return {
       kind: "contractUnpaired",
       severity: "info",
-      description: `${file} declares ${operations}, and nothing in the code serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
+      description: `${file} declares ${operations}, and nothing suss read serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
       remedy:
         "If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. " +
         "If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.",
