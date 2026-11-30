@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { crashOfferFor } from "./feedback.mjs";
 import { findExecutable } from "./suss.mjs";
 
 const pluginRoot =
@@ -35,9 +36,12 @@ for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM"])) {
 child.on("exit", (code) => {
   process.exit(code ?? 1);
 });
-child.on("error", (error) => {
+// A server that stops after it starts prints its own crash link. One
+// that never started cannot, so the launcher asks the CLI for it.
+child.on("error", async (error) => {
+  const offer = await crashOfferFor(projectDir, pluginRoot);
   process.stderr.write(
-    `[suss] could not start the MCP server: ${error.message}\n`,
+    `[suss] could not start the MCP server: ${error.message}${offer}\n`,
   );
   process.exit(1);
 });
