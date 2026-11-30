@@ -1,6 +1,6 @@
 # How the extractor assembles a summary
 
-This document covers four parts of `@suss/extractor`: how wrappers fold into a unit, how the throws of the functions a unit calls fold into it, which branch an effect belongs to, and how the extraction cache decides what to reuse. The [README](./README.md) says what the package is for.
+This document covers five parts of `@suss/extractor`: how wrappers fold into a unit, how the throws of the functions a unit calls fold into it, which branch an effect belongs to, how the extraction cache decides what to reuse, and how an adapter loads a tree-sitter grammar. The [README](./README.md) says what the package is for.
 
 ## Composing the wrappers around a unit
 
@@ -252,7 +252,7 @@ A write drops the folder of a checkout whose root is gone, as after `git worktre
 
 A type read more than one import hop away, through a chain that no recorded mechanism followed, can change a summary's printed types without invalidating it. The middle file of a deep re-export chain has the same gap when the compiler resolved the chain and the store did not. A dependency upgrade under `node_modules` invalidates nothing, because the pack and adapter hashes stand in for knowledge of the libraries. Stage two of #422 closes these gaps by recording what each answer read, per answer.
 
-The code hash follows imports only into `@suss` packages. A new TypeScript compiler or tree-sitter runtime changes no key, and neither does replacing a grammar file the Python or Ruby adapter reads off disk, until the adapter's own code or version changes with it. A pack from outside suss is hashed through its own files and the `@suss` packages it imports, and the other packages it imports count as libraries here.
+The code hash follows imports only into `@suss` packages. A new TypeScript compiler or tree-sitter runtime changes no key, and neither does replacing a grammar file an adapter reads off disk, until the adapter's own code or version changes with it. A pack from outside suss is hashed through its own files and the `@suss` packages it imports, and the other packages it imports count as libraries here.
 
 Two checkouts writing one entry at the same moment can race. One's cleanup can delete a shard or record that the other's new manifest lists when nothing else listed it, and the other's next run then cannot read it and misses. The race costs a cold run and never serves stale summaries. A project directory that exists in a worktree and not in the main checkout, such as a package added on a branch, gets that directory created in the main checkout, containing only the ignored `.suss`.
 
@@ -269,3 +269,25 @@ A cache directory keeps 1 GiB unless `SUSS_CACHE_MAX_MB` sets another budget. Af
 A checkout's folder time says when it was last used: a write renames its manifest into it, and a hit touches it. An entry an older layout wrote, with no checkout folders, counts as one checkout of its whole size. An entry that lost a checkout deletes the shards and records none of its remaining checkouts lists, waiting `SHARED_GRACE_MS` on new ones in case another process is writing to it, and an entry left with no checkout is deleted.
 
 Counting each checkout on its own lets many worktrees of one repository share an entry, each keeping the shards it reads, and lets a pair of builds alternate without either losing its entry, as long as both fit.
+
+## Loading a tree-sitter grammar
+
+An adapter that parses through web-tree-sitter loads its grammar with `treeSitterGrammar`, which parses straight into the tree `copyAndFree` makes:
+
+```ts
+import { treeSitterGrammar } from "@suss/extractor";
+
+const GO = treeSitterGrammar({
+  language: "Go",
+  file: "tree-sitter-go.wasm",
+  from: import.meta.url,
+});
+
+const tree = await GO.parse(source);
+```
+
+The `.wasm` file goes in a `grammar` directory at the adapter package's root, with a `README.md` that says where the file came from and gives its SHA-256, and a `NOTICE` with the grammar's license. The package's `files` field lists `grammar`, so the file ships beside `dist`. The loader looks one directory above the module whose `import.meta.url` it was given. That module has to be directly under `src`, as the Python adapter's `src/parser.ts` is. tsup bundles it into `dist/index.js`, which is also one directory below the package root, so the same path works once the package is installed. A package that also builds CommonJS sets `shims: true` in its tsup config, because `import.meta.url` is empty in a CommonJS bundle without it.
+
+The grammar is compiled the first time something parses with it and kept for the rest of the process, keyed by the file's path, so two modules that name one file compile it once. `preload` compiles it ahead of time for a caller that parses later in synchronous code, through `parseSync`, which throws if nothing has loaded the file yet. A missing file fails the first parse with the path the loader looked in, and every later parse fails the same way. Each parse makes its own parser and deletes it after, so parses running at the same time never share one.
+
+web-tree-sitter is a dependency of this package for the loader, so an adapter that parses through it does not import web-tree-sitter itself. The Python and Ruby adapters still load their grammars with their own copy of the same code, in each one's `src/parser.ts`, and behave the same way.
