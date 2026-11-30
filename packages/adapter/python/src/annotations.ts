@@ -17,9 +17,10 @@ import {
 } from "./ast.js";
 import { enumReadingOf } from "./enumMembers.js";
 import { resolveName } from "./scope.js";
-import { moduleOf } from "./values/evaluator.js";
+import { evaluatedValue, moduleOf } from "./values/evaluator.js";
 import { literalArguments } from "./values/literalType.js";
 import { originOf } from "./values/origin.js";
+import { pythonTruthiness } from "./values/truthiness.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -166,8 +167,8 @@ type ExpressionShaper = (
 const EXPRESSION_SHAPERS: Record<string, ExpressionShaper> = {
   identifier: (node, scope, ctx) => shapeFromName(node.text, scope, ctx),
   none: () => ({ type: "null" }),
-  generic_type: shapeFromGenericType,
-  subscript: shapeFromSubscript,
+  generic_type: shapeFromGenericNode,
+  subscript: shapeFromGenericNode,
   binary_operator: shapeFromBinaryOperator,
 };
 
@@ -253,20 +254,6 @@ function shapeFromAliasValue(
   }
 }
 
-/** `list[Item]` written as a value, or through a module as `typing.Optional[int]`, where the grammar calls it a subscript. */
-function shapeFromSubscript(
-  node: PyNode,
-  scope: Scope,
-  ctx: AnnotationContext,
-): TypeShape {
-  const base = field(node, "value");
-  return shapeFromGeneric(
-    { node, base, args: fields(node, "subscript") },
-    scope,
-    ctx,
-  );
-}
-
 /**
  * The node an annotation writes its class at, past the wrappers that
  * do not change which class it is: the grammar's `type` node, the first
@@ -319,24 +306,46 @@ export function genericTypeArgs(node: PyNode): PyNode[] {
   return children(typeParameter).filter((child) => child.type === "type");
 }
 
-function shapeFromGenericType(
-  node: PyNode,
-  scope: Scope,
-  ctx: AnnotationContext,
-): TypeShape {
-  const args = genericTypeArgs(node).flatMap((arg) => {
-    const inner = arg.namedChild(0);
-    return inner === null ? [] : [inner];
-  });
-  return shapeFromGeneric({ node, base: node.namedChild(0), args }, scope, ctx);
-}
-
 /** `Outer[A, B]`, however the grammar parsed the brackets. */
 interface GenericForm {
   node: PyNode;
   base: PyNode | null;
   /** The expressions inside the brackets, with the grammar's `type` wrapper taken off each. */
   args: PyNode[];
+}
+
+/**
+ * The grammar writes `list[Item]` as a generic type in annotation
+ * position, and as a subscript when it is written as a value or through
+ * a module, as in `typing.Optional[int]`. Null for any other node.
+ */
+function genericFormOf(node: PyNode): GenericForm | null {
+  if (node.type === "subscript") {
+    return {
+      node,
+      base: field(node, "value"),
+      args: fields(node, "subscript"),
+    };
+  }
+  if (node.type !== "generic_type") {
+    return null;
+  }
+  const args = genericTypeArgs(node).flatMap((arg) => {
+    const inner = arg.namedChild(0);
+    return inner === null ? [] : [inner];
+  });
+  return { node, base: node.namedChild(0), args };
+}
+
+function shapeFromGenericNode(
+  node: PyNode,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  const form = genericFormOf(node);
+  return form === null
+    ? { type: "unknown" }
+    : shapeFromGeneric(form, scope, ctx);
 }
 
 type GenericShaper = (
@@ -391,6 +400,10 @@ const GENERIC_SHAPERS: Record<string, GenericShaper> = {
   }),
   Annotated: firstArgument,
   Literal: literalTypeShape,
+  // A TypedDict key's qualifiers; whether the key may be left out is read apart.
+  Required: firstArgument,
+  NotRequired: firstArgument,
+  ReadOnly: firstArgument,
   ...sharedBy(LIST_NAMES, arrayOfFirst),
   ...sharedBy(DICT_NAMES, dictionaryOfValues),
   ...sharedBy(TUPLE_SET_NAMES, arrayOfFirst),
@@ -541,14 +554,28 @@ function recordShapeRef(
 
 /** An enum class is the values its members serialize to, and any other class is a record of its fields. */
 function classDefinition(classNode: PyNode, ctx: AnnotationContext): TypeShape {
-  const enumReading = enumReadingOf(lineageOf(classNode, ctx), ctx.facts);
+  const lineage = lineageOf(classNode, ctx);
+  const enumReading = enumReadingOf(lineage, ctx.facts);
   if (enumReading !== null) {
     return enumReading.shape;
   }
+  const ownFields = lineage.outside.some(isTypedDict)
+    ? typedDictKeys
+    : annotatedFields;
   return {
     type: "record",
-    properties: classFields(classNode, ctx, new Set()),
+    properties: classFields(classNode, ctx, new Set(), ownFields),
   };
+}
+
+const TYPING_SOURCES = new Set(["typing", "typing_extensions"]);
+
+function isTypedDict(origin: Origin | null): boolean {
+  return (
+    origin !== null &&
+    TYPING_SOURCES.has(origin.module) &&
+    origin.name === "TypedDict"
+  );
 }
 
 /**
@@ -605,6 +632,7 @@ function classFields(
   classNode: PyNode,
   ctx: AnnotationContext,
   visiting: Set<number>,
+  ownFields: OwnFields,
 ): Record<string, TypeShape> {
   const bodyNode = field(classNode, "body");
   const classScope = scopeOfNode(ctx, classNode);
@@ -618,14 +646,84 @@ function classFields(
   visiting.add(classNode.id);
   const inherited = baseClassNames(classNode).flatMap((name) => {
     const base = projectClassNamed(name, classScope, ctx);
-    return base === null ? [] : [classFields(base, ctx, visiting)];
+    return base === null ? [] : [classFields(base, ctx, visiting, ownFields)];
   });
-  const own = recordShapeOf(bodyNode, classScope, ctx);
   return Object.assign(
     {},
     ...inherited.reverse(),
-    own.type === "record" ? own.properties : {},
+    ownFields(classNode, bodyNode, classScope, ctx),
   );
+}
+
+/** The fields one class's own body declares, before its bases' are added. */
+type OwnFields = (
+  classNode: PyNode,
+  bodyNode: PyNode,
+  classScope: Scope,
+  ctx: AnnotationContext,
+) => Record<string, TypeShape>;
+
+function annotatedFields(
+  _classNode: PyNode,
+  bodyNode: PyNode,
+  classScope: Scope,
+  ctx: AnnotationContext,
+): Record<string, TypeShape> {
+  const own = recordShapeOf(bodyNode, classScope, ctx);
+  return own.type === "record" ? own.properties : {};
+}
+
+/**
+ * A TypedDict key may be left out when its class says `total=False`, and
+ * `Required[...]` or `NotRequired[...]` on the key overrides that. Each
+ * class applies its own `total` to the keys it declares, so a base's keys
+ * keep the base's.
+ */
+function typedDictKeys(
+  classNode: PyNode,
+  bodyNode: PyNode,
+  classScope: Scope,
+  ctx: AnnotationContext,
+): Record<string, TypeShape> {
+  const total = isTotal(classNode, ctx.facts);
+  const keys: Record<string, TypeShape> = {};
+  for (const { name, typeNode } of declaredFields(bodyNode)) {
+    const shape = annotationToShape(typeNode, classScope, ctx);
+    keys[name] =
+      (statedRequired(typeNode) ?? total) ? shape : mayBeAbsent(shape);
+  }
+  return keys;
+}
+
+/** `total` is true unless the class statement sets it; a value that does not settle may be false. */
+function isTotal(classNode: PyNode, facts: Database | undefined): boolean {
+  const keyword = classBases(classNode).find(
+    (base) =>
+      base.type === "keyword_argument" && field(base, "name")?.text === "total",
+  );
+  const value = keyword === undefined ? null : field(keyword, "value");
+  return (
+    value === null || pythonTruthiness(evaluatedValue(value, facts)) === true
+  );
+}
+
+/** What `Required[...]` or `NotRequired[...]` says about a key, past `Annotated` and `ReadOnly`; null when the key says neither. */
+function statedRequired(annotation: PyNode): boolean | null {
+  const expression =
+    annotation.type === "type" ? annotation.namedChild(0) : annotation;
+  const form = expression === null ? null : genericFormOf(expression);
+  const name = form === null ? null : genericName(form.base);
+  const [first] = form?.args ?? [];
+  if (name === "Required" || name === "NotRequired") {
+    return name === "Required";
+  }
+  const wraps = name === "Annotated" || name === "ReadOnly";
+  return wraps && first !== undefined ? statedRequired(first) : null;
+}
+
+/** A key that may be left out reads as its value or `undefined`, as an optional property does in the TypeScript adapter. */
+function mayBeAbsent(shape: TypeShape): TypeShape {
+  return unionOf([shape, { type: "undefined" }]);
 }
 
 /**
@@ -646,6 +744,17 @@ export function recordShapeOf(
   ctx: AnnotationContext,
 ): TypeShape {
   const properties: Record<string, TypeShape> = {};
+  for (const { name, typeNode } of declaredFields(bodyNode)) {
+    properties[name] = annotationToShape(typeNode, classScope, ctx);
+  }
+  return { type: "record", properties };
+}
+
+/** Each annotated assignment in a class body, with its annotation. */
+function declaredFields(
+  bodyNode: PyNode,
+): { name: string; typeNode: PyNode }[] {
+  const found: { name: string; typeNode: PyNode }[] = [];
   for (const stmt of children(bodyNode)) {
     if (stmt === null || stmt.type !== "expression_statement") {
       continue;
@@ -665,9 +774,9 @@ export function recordShapeOf(
     if (typeNameOf(typeNode) === "ClassVar") {
       continue;
     }
-    properties[left.text] = annotationToShape(typeNode, classScope, ctx);
+    found.push({ name: left.text, typeNode });
   }
-  return { type: "record", properties };
+  return found;
 }
 
 function shortHash(text: string): string {

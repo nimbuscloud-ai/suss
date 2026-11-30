@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { literals, shapeOf } from "./__fixtures__/typingShapes.js";
 
+import type { TypeShape } from "@suss/behavioral-ir";
+
 const PARCEL_STATUS = `from enum import StrEnum
 from typing import Literal, Optional
 
@@ -59,5 +61,115 @@ describe("a Literal annotation reads as the values it lists", () => {
     expect(await shapeOf(PARCEL_STATUS, "Literal[1.5]")).toEqual({
       type: "unknown",
     });
+  });
+});
+
+const optional = (shape: TypeShape): TypeShape => ({
+  type: "union",
+  variants: [shape, { type: "undefined" }],
+});
+
+const INTEGER: TypeShape = { type: "integer" };
+const TEXT: TypeShape = { type: "text" };
+
+describe("a TypedDict reads with the keys a value may leave out", () => {
+  it("makes every key optional under total=False", async () => {
+    expect(
+      await shapeOf(
+        `from typing import TypedDict
+
+class ParcelSummary(TypedDict, total=False):
+    id: int
+    note: str`,
+        "ParcelSummary",
+      ),
+    ).toEqual({
+      type: "record",
+      properties: { id: optional(INTEGER), note: optional(TEXT) },
+    });
+  });
+
+  it("lets NotRequired and Required override the class's total, past Annotated and ReadOnly", async () => {
+    expect(
+      await shapeOf(
+        `from typing import Annotated, NotRequired, TypedDict
+from typing_extensions import ReadOnly
+
+class ParcelSummary(TypedDict):
+    id: int
+    note: NotRequired[str]
+    label: Annotated[NotRequired[str], "shown"]
+    code: ReadOnly[NotRequired[str]]`,
+        "ParcelSummary",
+      ),
+    ).toEqual({
+      type: "record",
+      properties: {
+        id: INTEGER,
+        note: optional(TEXT),
+        label: optional(TEXT),
+        code: optional(TEXT),
+      },
+    });
+    expect(
+      await shapeOf(
+        `from typing import Required, TypedDict
+
+class ParcelPatch(TypedDict, total=False):
+    id: Required[int]
+    note: str`,
+        "ParcelPatch",
+      ),
+    ).toEqual({
+      type: "record",
+      properties: { id: INTEGER, note: optional(TEXT) },
+    });
+  });
+
+  it("keeps each base's own total for the keys it declares", async () => {
+    expect(
+      await shapeOf(
+        `from typing import TypedDict
+
+class ParcelNotes(TypedDict, total=False):
+    note: str
+
+class ParcelRead(ParcelNotes):
+    id: int`,
+        "ParcelRead",
+      ),
+    ).toEqual({
+      type: "record",
+      properties: { note: optional(TEXT), id: INTEGER },
+    });
+    expect(
+      await shapeOf(
+        `from parcels import ParcelBase
+
+class ParcelPatch(ParcelBase, total=False):
+    note: str`,
+        "ParcelPatch",
+        {
+          "parcels.py":
+            "import typing_extensions\n\nclass ParcelBase(typing_extensions.TypedDict):\n    id: int\n",
+        },
+      ),
+    ).toEqual({
+      type: "record",
+      properties: { id: INTEGER, note: optional(TEXT) },
+    });
+  });
+
+  it("reads a project class called TypedDict as a plain record", async () => {
+    expect(
+      await shapeOf(
+        `class TypedDict:
+    pass
+
+class ParcelSummary(TypedDict, total=False):
+    id: int`,
+        "ParcelSummary",
+      ),
+    ).toEqual({ type: "record", properties: { id: INTEGER } });
   });
 });
