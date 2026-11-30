@@ -114,6 +114,56 @@ describe("validateRule", () => {
 // applySuppressions: matching
 // ---------------------------------------------------------------------------
 
+describe("rules for a cause", () => {
+  const cause = {
+    kind: "store" as const,
+    key: "store mysql:Session",
+    description: "no query here reads 3 of the fields Session declares",
+  };
+
+  it("accepts every finding the cause explains, and no other", () => {
+    const explained = finding({ causes: [cause] });
+    const other = finding({
+      causes: [{ ...cause, key: "store mysql:Token" }],
+    });
+    const out = applySuppressions(
+      [explained, other, finding()],
+      [
+        rule({
+          boundary: undefined,
+          cause: "store mysql:Session",
+        }),
+      ],
+    );
+    expect(out.map((f) => f.suppressed !== undefined)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("accepts a body finding only when every place it differs at is accepted", () => {
+    const place = (key: string) => ({
+      kind: "shape" as const,
+      key,
+      description: key,
+    });
+    const both = finding({ causes: [place("courier"), place("depot")] });
+    const one = finding({ causes: [place("courier")] });
+    const out = applySuppressions(
+      [both, one],
+      [rule({ boundary: undefined, cause: ["courier"] })],
+    );
+    expect(out.map((f) => f.suppressed !== undefined)).toEqual([false, true]);
+  });
+
+  it("is narrow enough with a kind beside it", () => {
+    expect(
+      validateRule(rule({ boundary: undefined, cause: "store mysql:Session" })),
+    ).toBeNull();
+  });
+});
+
 describe("applySuppressions", () => {
   it("never matches a behavioural finding with a rule for a PRD scenario", () => {
     const out = applySuppressions(

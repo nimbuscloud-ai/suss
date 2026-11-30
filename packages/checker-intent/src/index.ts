@@ -659,7 +659,11 @@ export function applyIntentSuppressions(
     findings,
     rules,
     (rule, finding) => {
-      if (rule.consumer !== undefined || rule.provider !== undefined) {
+      if (
+        rule.consumer !== undefined ||
+        rule.provider !== undefined ||
+        rule.cause !== undefined
+      ) {
         return false;
       }
 
