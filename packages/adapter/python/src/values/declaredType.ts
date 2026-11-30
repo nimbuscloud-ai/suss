@@ -15,10 +15,9 @@ import {
   children,
   enclosingFunction,
   field,
-  fields,
   parameterNameAndType,
-  stringLiteralValue,
 } from "../ast.js";
+import { literalArguments } from "./literalType.js";
 
 import type { PyNode } from "../parser.js";
 
@@ -75,42 +74,18 @@ function parameterAnnotation(name: PyNode): PyNode | null {
   return null;
 }
 
-/**
- * The strings a `Literal[...]` annotation lists. The grammar writes it
- * as a generic type inside an annotation and as a subscript anywhere
- * else, which is where an alias's right side ends up.
- */
+/** The strings a `Literal[...]` lists, or null when it lists anything but strings. */
 function literalStrings(node: PyNode): string[] | null {
-  if (node.type === "generic_type") {
-    const [name, parameters] = children(node);
-    return name !== undefined && isLiteral(name) && parameters !== undefined
-      ? stringsIn(children(parameters).map((each) => children(each)[0]))
-      : null;
+  const listed = literalArguments(node);
+  if (listed === null) {
+    return null;
   }
-  if (node.type === "subscript") {
-    const name = field(node, "value");
-    return name !== null && isLiteral(name)
-      ? stringsIn(fields(node, "subscript"))
-      : null;
-  }
-  return null;
-}
-
-/** `Literal` or `typing.Literal`, written under whatever module name the file imported. */
-function isLiteral(name: PyNode): boolean {
-  const last = name.type === "attribute" ? field(name, "attribute") : name;
-  return last?.type === "identifier" && last.text === "Literal";
-}
-
-/** The text of each string, or null when one of them is anything else. */
-function stringsIn(nodes: readonly (PyNode | undefined)[]): string[] | null {
   const strings: string[] = [];
-  for (const node of nodes) {
-    const text = node === undefined ? null : stringLiteralValue(node);
-    if (text === null) {
+  for (const each of listed) {
+    if (each.kind !== "written" || typeof each.value !== "string") {
       return null;
     }
-    strings.push(text);
+    strings.push(each.value);
   }
-  return strings.length === 0 ? null : strings;
+  return strings;
 }
