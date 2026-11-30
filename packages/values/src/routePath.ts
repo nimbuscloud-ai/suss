@@ -233,19 +233,27 @@ export function isLocalUrl(value: Value): boolean {
 }
 
 /**
- * Where a request with this URL goes: its path, its host, and whether
- * part of it is a fallback's default taken over a value that did not
- * read. Every adapter's client reader reads a URL through this.
+ * Where a request with this URL goes: its path, its host, whether part
+ * of it is a fallback's default taken over a value that did not read,
+ * and whether it is the empty string. Every adapter's client reader
+ * reads a URL through this.
+ *
+ * The empty string and a value suss could not read both give no path
+ * and no host. A reader tells them apart here, from the value that gave
+ * the path, because a second reading can follow a name to its
+ * definition and find a string where this one found nothing.
  */
 export function requestUrlOf(value: Value): {
   path: string | undefined;
   host: string | undefined;
   tookDefault?: true;
+  empty?: true;
 } {
   return {
     path: pathOf(value),
     host: hostOf(value),
     ...(takenOverUnread(value) ? { tookDefault: true as const } : {}),
+    ...(literalOf(value) === "" ? { empty: true as const } : {}),
   };
 }
 

@@ -247,6 +247,8 @@ export interface UrlTarget {
   readonly local?: boolean;
   /** True when part of the URL is a fallback's default taken over a value that did not read. */
   readonly tookDefault?: boolean;
+  /** True for the empty string. It gives no path or host, the same as a URL suss could not read. */
+  readonly empty?: boolean;
 }
 
 /**

@@ -443,7 +443,7 @@ function hostStated(
 interface Sent {
   readonly method: string | null;
   readonly url: UrlReading;
-  /** The URL argument when it comes to one string, which is how an empty URL shows. */
+  /** The URL argument when it comes to one string, which shows a URL that starts with `//`. */
   readonly written: () => string | null;
   readonly read: Pick<RequestRead, "url" | "method">;
   /** The values the call states the method and a URL with a host in it as. */
@@ -719,17 +719,18 @@ function baseOf(
       link,
       stated,
     },
-    unread: guessed || url.tookDefault === true || nothingRead(url, stated),
+    unread: guessed || url.tookDefault === true || nothingRead(url),
   };
 }
 
-/** Whether a base gave neither a path nor a host, and is not the empty string, which gives neither too. */
-function nothingRead(url: UrlTarget, stated: ValueOps): boolean {
-  return (
-    url.path === undefined &&
-    url.host === undefined &&
-    stated.evaluated?.() !== ""
-  );
+/**
+ * Whether a base gave neither a path nor a host, and is not the empty
+ * string, which gives neither too. The reading that gave the path
+ * decides which. Reading the value again at its definition can find the
+ * empty string where this reading found nothing.
+ */
+function nothingRead(url: UrlTarget): boolean {
+  return url.path === undefined && url.host === undefined && url.empty !== true;
 }
 
 /** The base a construction gives its client, and whether suss left part of it out of the call's path. */
@@ -799,7 +800,7 @@ function underBase(
         : null;
     return kept ?? ownPlace(own);
   }
-  if (written() === "") {
+  if (own.empty === true) {
     return { path: emptyPathUnder(base), host: base.url.host };
   }
   const ownPath =
