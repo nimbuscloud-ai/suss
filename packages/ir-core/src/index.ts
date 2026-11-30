@@ -21,18 +21,22 @@ import type {
   SourceLocationSchema,
 } from "./schemas.js";
 import type { MessageBusTechnology } from "./semantics/messageBus.js";
+import type { RpcTransport } from "./semantics/rpc.js";
 
 export {
   type BusIdentityKey,
   busIdentityKey,
   type FnIdentityKey,
   fnIdentityKey,
+  foldedRpcName,
   type GqlIdentityKey,
   gqlIdentityKey,
   type IoIdentityKey,
   ioIdentityKey,
   type MetricIdentityKey,
   metricIdentityKey,
+  type RpcIdentityKey,
+  rpcIdentityKey,
   type UnitIdentityKey,
   unitIdentityKey,
 } from "./identityKeys.js";
@@ -64,6 +68,11 @@ export {
 export { MetricSemanticsSchema } from "./semantics/metric.js";
 export { SemanticsSchema } from "./semantics/registry.js";
 export { RestSemanticsSchema } from "./semantics/rest.js";
+export {
+  RPC_TRANSPORTS,
+  RpcSemanticsSchema,
+  rpcNamesMeet,
+} from "./semantics/rpc.js";
 export { RuntimeConfigSemanticsSchema } from "./semantics/runtimeConfig.js";
 export {
   EVERY_FIELD,
@@ -119,6 +128,7 @@ export type {
 export type { MetricSemantics } from "./semantics/metric.js";
 export type { Semantics } from "./semantics/registry.js";
 export type { RestSemantics } from "./semantics/rest.js";
+export type { RpcSemantics, RpcTransport } from "./semantics/rpc.js";
 export type { RuntimeConfigSemantics } from "./semantics/runtimeConfig.js";
 export type { StorageSemantics } from "./semantics/storage.js";
 export type { UnitInvocationSemantics } from "./semantics/unitInvocation.js";
@@ -546,6 +556,33 @@ export function metricBinding(opts: {
       name: "metric",
       metricSystem: opts.metricSystem,
       metricType: namedOrNull(opts.metricType, "metric type"),
+    },
+    recognition: opts.recognition,
+  };
+}
+
+/**
+ * Build an rpc binding, for a method a server implements, a client calls
+ * or a `.proto` declares. The transport is the wire the library speaks,
+ * which stays out of pairing.
+ */
+export function rpcBinding(opts: {
+  transport: RpcTransport;
+  recognition: string;
+  /** Null when the source never says the proto package. */
+  package: string | null;
+  /** Null when the source never says which service. */
+  service: string | null;
+  /** The method as the `.proto` spells it when known, else as the code spells it. */
+  method: string | null;
+}): BoundaryBinding {
+  return {
+    transport: opts.transport,
+    semantics: {
+      name: "rpc",
+      package: namedOrNull(opts.package, "rpc package"),
+      service: namedOrNull(opts.service, "rpc service"),
+      method: namedOrNull(opts.method, "rpc method"),
     },
     recognition: opts.recognition,
   };

@@ -17,6 +17,7 @@ import { ioSemantics } from "./io.js";
 import { messageBusSemantics } from "./messageBus.js";
 import { metricSemantics } from "./metric.js";
 import { restSemantics } from "./rest.js";
+import { rpcSemantics } from "./rpc.js";
 import { runtimeConfigSemantics } from "./runtimeConfig.js";
 import { storageSemantics } from "./storage.js";
 import { unitInvocationSemantics } from "./unitInvocation.js";
@@ -38,6 +39,7 @@ export const SemanticsSchema = z.discriminatedUnion("name", [
   metricSemantics.schema,
   unitInvocationSemantics.schema,
   ioSemantics.schema,
+  rpcSemantics.schema,
 ]);
 
 export type Semantics = z.infer<typeof SemanticsSchema>;
@@ -53,6 +55,7 @@ const DEFINITIONS = [
   metricSemantics,
   unitInvocationSemantics,
   ioSemantics,
+  rpcSemantics,
 ] as const;
 
 const BY_NAME = new Map<string, (typeof DEFINITIONS)[number]>(
