@@ -102,6 +102,51 @@ describe("heyApiPack", () => {
     expect(metadata?.bodyAccessors).toEqual(["data"]);
   });
 
+  it("reads a test of error, truthy or not undefined, as a test that the status is outside 2xx", async () => {
+    const summaries = await extract("package-client", {
+      "lanterns.ts": [
+        'import { createClient } from "@hey-api/client-fetch";',
+        'const lanterns = createClient({ baseUrl: "/lanterns" });',
+        "export async function lightLantern() {",
+        '  const { data, error } = await lanterns.post({ url: "/lit" });',
+        "  if (error) {",
+        '    throw new Error("unlit");',
+        "  }",
+        "  return data;",
+        "}",
+        "export async function trimWick() {",
+        '  const result = await lanterns.put({ url: "/wicks" });',
+        "  if (result.error !== undefined) {",
+        '    throw new Error("untrimmed");',
+        "  }",
+        "  return result.data;",
+        "}",
+      ].join("\n"),
+    });
+    const outsideTwoHundreds = {
+      type: "negation",
+      operand: {
+        type: "compound",
+        op: "and",
+        operands: [
+          expect.objectContaining({
+            op: "gte",
+            right: { type: "literal", value: 200 },
+          }),
+          expect.objectContaining({
+            op: "lte",
+            right: { type: "literal", value: 299 },
+          }),
+        ],
+      },
+    };
+    const firstGuard = (name: string) =>
+      summaries.find((one) => one.identity.name === name)?.transitions[0]
+        ?.conditions[0];
+    expect(firstGuard("lightLantern")).toMatchObject(outsideTwoHundreds);
+    expect(firstGuard("trimWick")).toMatchObject(outsideTwoHundreds);
+  });
+
   it("says a client whose config sets throwOnError throws on a refused request", async () => {
     const deliveries = (await extract("bundled"))
       .filter((one) => one.kind === "client")

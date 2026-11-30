@@ -8,10 +8,12 @@
   "url": "@hey-api/openapi-ts: request option with the path template",
   "method": "@hey-api/openapi-ts: request option with the HTTP method",
   "data": "@hey-api/openapi-ts: result field holding the parsed body",
+  "error": "@hey-api/openapi-ts: result field set when the response is not ok, unless the client throws",
   "TRACE": "@hey-api/openapi-ts: the method the client's trace method sends",
   "CONNECT": "@hey-api/openapi-ts: the method the client's connect method sends",
   "OpenAPI": "@hey-api/openapi-ts: the older SDK's config object, passed first to every request",
   "BASE": "@hey-api/openapi-ts: the older SDK's config field every path is sent under",
   "appended": "suss: the base URL join the generated client makes, the path written after the base",
-  "body": "suss: response field the binding carries"
+  "body": "suss: response field the binding carries",
+  "statusRange": "suss: response field the binding carries"
 }

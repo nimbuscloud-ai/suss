@@ -185,6 +185,13 @@ export function heyApiPack(): PatternPack {
 
     responseSemantics: [
       { name: "data", access: "property", semantics: { type: "body" } },
+      // A client that hands a refused request back sets `error` exactly
+      // when the response is not ok, as openapi-fetch does.
+      {
+        name: "error",
+        access: "property",
+        semantics: { type: "statusRange", min: 200, max: 299, outside: true },
+      },
     ],
     failureDelivery: "response",
     redirectDelivery: "followed",
