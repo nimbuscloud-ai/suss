@@ -307,8 +307,9 @@ A REST `path` is the route as the pack read it. A path the route declares outrig
 | `/files/{rest+}` | one or more segments |
 | `/files/{rest*}` | zero or more segments, the same as a bare `*` segment |
 | `(/api\|/api/v2)/orders` | one of the options, and an option may contain a slash |
+| `{RootPath}/api/repos` | a base path the deployment sets in front of the route, which pairing reads as the origin |
 
-A hole's name is what the code called it, or a placeholder such as `value` where the expression had no name. Two paths pair when some request satisfies both, so `/api/orders/{rest*}` pairs with a consumer of `/api/orders`, and `(/api|/api/v2)/orders` pairs with a consumer of either option.
+A hole's name is what the code called it, or a placeholder such as `value` where the expression had no name. Two paths pair when some request satisfies both, so `/api/orders/{rest*}` pairs with a consumer of `/api/orders`, and `(/api|/api/v2)/orders` pairs with a consumer of either option. A hole at the very front, with no slash before it, is a base: a client's base URL the code leaves open, or a route's base path that the deployment sets. Pairing reads it as the origin on either side, so `{RootPath}/api/repos` pairs with a consumer of `/api/repos` or `{API_URL}/api/repos`.
 
 ## Versions
 

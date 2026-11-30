@@ -12,7 +12,7 @@
  * the route does not count as serving the operation.
  */
 
-import { normalizePath, operationKey } from "@suss/ir-core";
+import { operationKey, pathAfterBase } from "@suss/ir-core";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
@@ -86,6 +86,11 @@ interface RestRoute {
   path: string;
 }
 
+/**
+ * The route's method and its path after any base the deployment sets in
+ * front of it, since a document's path has no such base and parameters
+ * are compared by position.
+ */
 function restRoute(summary: BehavioralSummary): RestRoute | null {
   const semantics = summary.identity.boundaryBinding?.semantics;
   if (
@@ -97,7 +102,7 @@ function restRoute(summary: BehavioralSummary): RestRoute | null {
   }
   return {
     method: semantics.method.toUpperCase(),
-    path: normalizePath(semantics.path),
+    path: pathAfterBase(semantics.path),
   };
 }
 

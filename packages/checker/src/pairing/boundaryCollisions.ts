@@ -1,19 +1,20 @@
 /**
  * Boundaries that two different summary files both claim to provide.
  *
- * suss keys an HTTP boundary by method and path, without the service
- * that serves it, so two services that both expose `GET /users` share one
- * key. When the summaries say which service each came from, pairing
- * tells them apart for a caller inside one and skips any other caller.
- * When they do not, a caller of either is compared with both. Projects
- * usually write one file per service, so two files providing one key
- * most likely means this happened. A spec read with `suss contract`
- * describes a route without serving it, and the handler a deployment
- * template points at serves its route, so neither is a second claim.
+ * suss pairs an HTTP boundary by method and path, without the service
+ * that serves it, so `GET /users/:id` in one service and
+ * `GET /users/{userId}` in another share one operation key. When the
+ * summaries say which service each came from, pairing tells them apart
+ * for a caller inside one and skips any other caller. When they do not,
+ * a caller of either is compared with both. Projects usually write one
+ * file per service, so two files providing one key most likely means
+ * this happened. A spec read with `suss contract` describes a route
+ * without serving it, and the handler a deployment template points at
+ * serves its route, so neither is a second claim.
  */
 
 import { BOUNDARY_ROLE, readHttpMetadata } from "@suss/behavioral-ir";
-import { boundaryKey } from "@suss/ir-core";
+import { operationKey } from "@suss/ir-core";
 
 import { readDeclaredContract } from "../contract/declaredContract.js";
 import { readGraphqlDeclaredContract } from "../contract/graphqlContract.js";
@@ -79,7 +80,7 @@ function providedKey(summary: BehavioralSummary): string | null {
   ) {
     return null;
   }
-  return boundaryKey(binding);
+  return operationKey(binding);
 }
 
 type HandlerPointer = NonNullable<HttpMetadata["implementingHandler"]>;

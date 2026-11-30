@@ -215,6 +215,8 @@ export {
 export {
   methodsAgree,
   normalizePath,
+  opensWithBase,
+  pathAfterBase,
   pathShape,
   routePathAdmits,
   routePathsMeet,

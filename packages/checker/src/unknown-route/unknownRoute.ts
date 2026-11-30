@@ -28,6 +28,7 @@ import {
   methodsAgree,
   nameReference,
   normalizePath,
+  opensWithBase,
   originHost,
 } from "@suss/ir-core";
 
@@ -285,6 +286,10 @@ function baseServedBy(services: number, prefix: string): string {
   return `${services} services in this run serve routes under ${under}, where the deployment's base URL points, and nothing says which one the call reaches`;
 }
 
+/**
+ * Whether the route is served under the path a base URL gives. A route
+ * below a base the deployment sets may be served under any path.
+ */
 function servesUnder(route: BehavioralSummary, prefix: string): boolean {
   const path = routePath(route);
   if (path === null) {
@@ -294,6 +299,7 @@ function servesUnder(route: BehavioralSummary, prefix: string): boolean {
   return (
     prefix === "" ||
     prefix === "/" ||
+    opensWithBase(normalized) ||
     normalized === prefix ||
     normalized.startsWith(`${prefix}/`)
   );
@@ -370,7 +376,9 @@ function missingRouteSentence(
 /**
  * Whether "no route matches" means the route is not there: every route
  * has a method and a path, none takes every path, and each has its
- * pack's statement of what else serves requests in this service.
+ * pack's statement of what else serves requests in this service. A
+ * route below a base the deployment sets leaves the table incomplete,
+ * since the base may be any path and nothing in the run says which.
  */
 function tableIsComplete(service: Service): boolean {
   return service.routes.every((route) => {
@@ -378,6 +386,7 @@ function tableIsComplete(service: Service): boolean {
     const pack = route.identity.boundaryBinding?.recognition;
     return (
       path !== null &&
+      !opensWithBase(path) &&
       routeMethod(route) !== null &&
       pack !== undefined &&
       readServedBesideMetadata(route)?.pack === pack &&
