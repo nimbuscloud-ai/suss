@@ -3185,6 +3185,95 @@ describe("returnsCall", () => {
   });
 });
 
+describe("copiesReturned", () => {
+  /** The properties each copy of the call written as `text` that `outer` in /mod.ts returns writes in place. */
+  function copies(source: string, text: string): (string | null)[][] {
+    const project = projectOf({ "/mod.ts": source });
+    const sourceFile = project.getSourceFileOrThrow("/mod.ts");
+    const outer = sourceFile.getFunctionOrThrow("outer");
+    const call = outer
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((one) => one.getText() === text);
+    if (call === undefined) {
+      throw new Error(`No call written as ${text}`);
+    }
+    return new ResolutionStore().copiesReturned(outer, call);
+  }
+
+  const HARVEST =
+    "declare function harvest(): Promise<{ crop: number; yield: number }>;";
+
+  it("gives the properties a spread copy of the awaited result writes over", () => {
+    expect(
+      copies(
+        `${HARVEST}
+         export async function outer() {
+           const result = await harvest();
+           return { ...result, crop: result.crop + 1 };
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([["crop"]]);
+    expect(
+      copies(
+        `${HARVEST}
+         export async function outer() {
+           return { ...(await harvest()), crop: 0 };
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([["crop"]]);
+  });
+
+  it("gives no properties for a copy that writes none, kept in a name first", () => {
+    expect(
+      copies(
+        `${HARVEST}
+         export async function outer() {
+           const result = await harvest();
+           const copy = { ...result };
+           return copy;
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([[]]);
+  });
+
+  it("gives a computed property as null, and reads each arm of a conditional", () => {
+    const found = copies(
+      `${HARVEST}
+       export async function outer(key: string, ripe: boolean) {
+         const result = await harvest();
+         return ripe ? { ...result, [key]: 0 } : { ...result, yield: 0 };
+       }`,
+      "harvest()",
+    );
+    expect(found).toHaveLength(2);
+    expect(found).toEqual(expect.arrayContaining([[null], ["yield"]]));
+  });
+
+  it("gives nothing for an object that spreads something else, or returns the call itself", () => {
+    expect(
+      copies(
+        `${HARVEST}
+         declare const stored: { crop: number };
+         export async function outer() {
+           await harvest();
+           return { ...stored, crop: 1 };
+         }`,
+        "harvest()",
+      ),
+    ).toEqual([]);
+    expect(
+      copies(
+        `${HARVEST}
+         export function outer() { return harvest(); }`,
+        "harvest()",
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("a method read off what a declared return type names", () => {
   it("resolves to the method that class declares", () => {
     const project = projectOf({

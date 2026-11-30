@@ -1206,6 +1206,34 @@ function stampClientBinding(
 }
 
 /**
+ * Whether the function returns what its request produced, so its caller
+ * and not the function reads the status. Returning the call counts. So
+ * does returning a copy of a plain object result that writes over the
+ * body alone, `{ ...result, data }`, which keeps every member the status
+ * is read from.
+ */
+function handsResponseBack(
+  func: FunctionRoot,
+  callSite: ClientCallSite,
+  resolution: ResolutionStore,
+): boolean {
+  const call = callSite.callExpression;
+  if (resolution.returnsCall(func, call)) {
+    return true;
+  }
+  const response = callSite.response;
+  if (response?.plainObject !== true) {
+    return false;
+  }
+  const body = new Set(response.body ?? []);
+  return resolution
+    .copiesReturned(func, call)
+    .some((written) =>
+      written.every((name) => name !== null && body.has(name)),
+    );
+}
+
+/**
  * Where the client's method and host came from, when the function takes
  * one from its own parameters. `bindingFrom` points at parameters by
  * name, so the unit then lists every parameter.
@@ -1737,8 +1765,8 @@ function extractFromSourceFile(
         }
         if (
           unit.func !== null &&
-          resolution?.returnsCall(unit.func, unit.callSite.callExpression) ===
-            true
+          resolution !== undefined &&
+          handsResponseBack(unit.func, unit.callSite, resolution)
         ) {
           raw.handsResponseToCaller = true;
         }

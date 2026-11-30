@@ -23,6 +23,7 @@ import type {
   WrapperReference,
 } from "@suss/behavioral-ir";
 import type {
+  ClientResponse,
   DiscoveredCustomUnit,
   DiscoveryPattern,
   HandedInParameter,
@@ -40,6 +41,8 @@ export interface ClientCallSite {
   methodName: string | null;
   /** The request a pack's request hook read at the call, which the unit's binding is. */
   request?: RequestClaim;
+  /** What the hook's chain says the call resolves to, set with `request`. */
+  response?: ClientResponse;
 }
 
 export interface DiscoveredUnit {

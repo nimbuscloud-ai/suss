@@ -59,6 +59,7 @@ import {
   RESOLUTION_RULES as SHARED_RULES,
   type SourceLeaf,
   type SourceQuestion,
+  SPREAD_ENTRY,
   sourceLeavesOf,
   stateHandedIn,
   type ValueUses,
@@ -1700,6 +1701,51 @@ export class ResolutionStore {
         handedBack,
       );
     });
+  }
+
+  /**
+   * For each copy of that call's result the function hands back, an
+   * object written with a spread of the result, the properties it writes
+   * in place: `{ ...result, data }` gives `["data"]`. A property whose
+   * name the program computes comes back as null.
+   */
+  copiesReturned(func: Node, call: Node): (string | null)[][] {
+    const target = factKeyOf(func);
+    const handedBack = nodeId(factKeyOf(call));
+    return this.askAbout(target, "wanted", () => {
+      this.derive();
+      this.stateSpreadsOf(this.answersFor("wantedReturnsCall", nodeId(target)));
+      this.derive();
+      return this.db
+        .lookup("wantedReturnsCopy", 0, nodeId(target))
+        .filter((row) => String(row[1]) === handedBack)
+        .map((row) => this.namesWrittenIn(String(row[2])));
+    });
+  }
+
+  /** A spread's key comes with no facts, so the spreads of these objects get theirs here, where a question reached them. */
+  private stateSpreadsOf(objects: readonly string[]): void {
+    for (const object of objects) {
+      for (const row of this.db.lookup("writtenEntryAt", 0, object)) {
+        const spread =
+          String(row[3]) === SPREAD_ENTRY
+            ? this.table.byId.get(String(row[2]))
+            : undefined;
+        if (spread !== undefined) {
+          this.seedValue(spread);
+        }
+      }
+    }
+  }
+
+  /** The names an object is written with in place, a computed one as null. */
+  private namesWrittenIn(object: string): (string | null)[] {
+    return [
+      ...this.db
+        .lookup("holdsProperty", 0, object)
+        .map((row) => String(row[1])),
+      ...this.db.lookup("holdsUnderKey", 0, object).map(() => null),
+    ];
   }
 
   /**

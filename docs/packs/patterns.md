@@ -1086,6 +1086,8 @@ failureDelivery?: "response" | "exception";
 
 A client declared with `httpRequests` states the same things on its chain's `.response(...)`: which members give the status, the success flag, the body and the headers, and the two deliveries. A TypeScript pack builds that from its pack fields with `clientResponseOf`, and a Python or Ruby client pack writes it out, as the requests pack writes `{ statusCode: ["status_code"], success: ["ok"], body: ["json", "text", "content"] }`.
 
+`plainObject: true` on the chain's response says the call resolves to a plain object, as axios's response and openapi-fetch's `{ data, error, response }` do. A function that returns a copy of it with only the body written over, `return { ...res, data: res.data.items }`, then hands the response to its caller, as one that returns the call does. Leave it off for a library whose response is a class instance: a spread copy of a fetch `Response` has no `ok` or `status`, since those are getters on the class.
+
 ## Contract reading
 
 ```typescript

@@ -2315,6 +2315,14 @@ export interface ClientResponse {
   readonly redirectOption?: RedirectOption;
   /** The option a call or its client passes to change `failureDelivery`. */
   readonly failureOption?: FailureOption;
+  /**
+   * Set when a call resolves to a plain object, as openapi-fetch's
+   * `{ data, error, response }` is. A copy written with a spread of it,
+   * `{ ...result, data }`, then keeps every member it does not write
+   * over. A fetch `Response` keeps none, since `ok` and `status` are
+   * getters on its class.
+   */
+  readonly plainObject?: true;
 }
 
 /**

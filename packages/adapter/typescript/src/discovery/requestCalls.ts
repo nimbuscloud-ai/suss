@@ -80,7 +80,12 @@ export function requestUnitsIn(
             func,
             kind,
             name: clientUnitName(func, methodName),
-            callSite: { callExpression: call, methodName, request },
+            callSite: {
+              callExpression: call,
+              methodName,
+              request,
+              response: hook.response,
+            },
           },
         });
       }

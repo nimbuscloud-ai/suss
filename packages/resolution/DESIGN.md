@@ -1200,6 +1200,8 @@ comesFrom(x, m, n)          following x arrives at m's export n
 callsInto(f, m, n)          calling f ends up calling m's n
 passesArgument(r, p, a)     the call r writes a at the parameter p
 returnsCall(f, c)           running f hands back the expression c
+returnsCopyOf(f, c, o)      running f hands back the object o, written
+                            with a spread of what c produced
 ```
 
 `resolves` is the question most callers ask. `comesTo` is the one
@@ -1311,6 +1313,14 @@ uses it to tell a wrapper that returns the library's call directly from
 one that returns something of its own. A result assigned to a name
 first and then returned gives the same answer. A call whose own callee
 the rules cannot follow does not count.
+
+`returnsCopyOf` covers a function that returns `{ ...result, data }`
+instead of `result`. The rules say only that the object spreads the
+call's result. Whether the copy keeps the members a caller reads
+depends on the library: a spread copies the members of a plain object,
+and none of the getters on a class, such as a fetch `Response`'s `ok`
+and `status`. So the caller of the store checks what its pack says
+about the result before it counts the copy as the result.
 
 `callsInto` combines that with the calls a function makes. A project
 can write its own decorator that calls `Resolver()` and apply that
