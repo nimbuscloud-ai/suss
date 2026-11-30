@@ -1,0 +1,60 @@
+{
+  "app": "orders",
+  "bugs": [
+    {
+      "language": "python",
+      "row": { "kind": "route", "method": "POST" },
+      "removes": { "bodyRequired": ["quantity"] },
+      "bug": "The body parameter `order: NewOrder` comes out as a ref to NewOrder with no `def` key, though the summary has NewOrder's fields under definitions, so nothing reading the summary can find which body fields FastAPI requires."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "route", "method": "POST", "path": "/orders/express" },
+      "removes": { "requestRead": { "body": ["quantity"] } },
+      "bug": "create_express_order reads order.quantity only in a call's argument and in the dict it returns, and its summary records no read of the body. create_order reads the same field in an if and records it."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "route" },
+      "removes": { "responds": { "400": ["error"], "404": ["error"] } },
+      "bug": "A JSONResponse(status_code=..., content={...}) is read for its status and not for its content, so the 400 and 404 responses have no body."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "route", "method": "GET", "path": "/orders/{}" },
+      "removes": {
+        "statuses": [200],
+        "responds": { "200": ["id", "quantity"] }
+      },
+      "adds": {
+        "statuses": ["unread"],
+        "responds": { "unread": ["id", "quantity"] }
+      },
+      "bug": "get_order returns a dict on one branch and a JSONResponse on the other, and the route has no status_code, so FastAPI sends the dict with its default 200. The pack claims no status for that branch."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "route", "method": "GET", "path": "/orders/{}" },
+      "adds": { "statuses": [422] },
+      "bug": "The pack says GET /orders/{order_id} returns 422 when its input fails validation. Its only input is a str path parameter, which FastAPI accepts for any path segment, so the route never returns 422."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "route", "method": "POST" },
+      "removes": { "requestRead": { "params": ["quantity"] } },
+      "bug": "boundaryInputReads in @suss/behavioral-ir says a Rails action reads nothing, because the action is handed no parameter and its reads go through params. boundaryInputPathOf spells the same read as params.quantity."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "env", "name": "DATABASE_URL" },
+      "missing": true,
+      "bug": "ENV.fetch(\"DATABASE_URL\") is inside the private method connection, which the actions call as connection.exec_params(...). That call is not followed into the method, connection gets no summary, and the read is recorded nowhere."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "ask", "question": "what reads runtime-config" },
+      "instead": { "units": 1 },
+      "bug": "The same missing DATABASE_URL read: only the client's module reads the runtime."
+    }
+  ]
+}

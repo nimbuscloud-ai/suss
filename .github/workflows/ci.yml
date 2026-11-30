@@ -28,8 +28,8 @@ concurrency:
 #   test       the unit suite, then the badges it writes and the
 #              coverage floor read from them
 #   behaviour  dogfood and the self check that reads its output, the
-#              fuzzers, and the acceptance journeys, which run the CLI
-#              over fixtures
+#              fuzzers, the acceptance journeys and the conformance
+#              suite, which run the CLI over fixtures
 #
 # `ci` is the required check. It stays a job of its own, needing the
 # other three, so the name a branch ruleset asks for keeps reporting.
@@ -338,6 +338,13 @@ jobs:
       - name: Acceptance journeys
         if: steps.prepare.outputs.docs_only != 'true'
         run: npm run test:acceptance
+
+      # One app written in every language suss reads, extracted and
+      # checked through the built CLI, so it runs here beside the
+      # journeys rather than in the unit suite.
+      - name: Conformance across languages
+        if: steps.prepare.outputs.docs_only != 'true'
+        run: npm run test:conformance
 
       # The count check reads what the dogfood run wrote, so the two
       # stay in order in the one job.

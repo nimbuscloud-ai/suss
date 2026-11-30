@@ -1,0 +1,25 @@
+{
+  "name": "@suss/conformance",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Reads one small app written in every language suss reads, and checks that each adapter describes it the same way and that check reports the same findings. Internal; never published.",
+  "license": "Apache-2.0",
+  "author": "Nimbus Cloud AI LLC",
+  "scripts": {
+    "test": "vitest run",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@suss/behavioral-ir": "*",
+    "@suss/checker": "*",
+    "@suss/cli": "*",
+    "@suss/ir-core": "*"
+  },
+  "devDependencies": {
+    "typescript": "*",
+    "vitest": "*"
+  }
+}

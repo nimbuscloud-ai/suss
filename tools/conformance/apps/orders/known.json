@@ -1,0 +1,27 @@
+{
+  "app": "orders",
+  "differences": [
+    {
+      "language": "python",
+      "row": { "kind": "route", "method": "POST" },
+      "adds": { "statuses": [422] },
+      "reason": "Both POST routes declare the body as NewOrder. FastAPI checks the body against it before the handler runs, and its default handler for a body that fails the check returns 422.",
+      "source": "https://github.com/fastapi/fastapi/blob/master/fastapi/exception_handlers.py, request_validation_exception_handler"
+    },
+    {
+      "language": "python",
+      "row": { "kind": "route", "method": "POST" },
+      "adds": { "bodyRequired": ["quantity"] },
+      "reason": "NewOrder declares quantity with no default, and FastAPI requires every model field that has no default. Express and Rails require nothing the handler does not check itself.",
+      "source": "https://fastapi.tiangolo.com/tutorial/body/#create-your-data-model"
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "route", "method": "POST" },
+      "removes": { "requestRead": { "body": ["quantity"] } },
+      "adds": { "requestRead": { "params": ["quantity"] } },
+      "reason": "Rails puts the path parameters, the query string and a JSON body into one params hash, so params[:quantity] does not say which part of the request it came from. The rails pack spells every read of params that way.",
+      "source": "https://guides.rubyonrails.org/action_controller_overview.html#json-parameters"
+    }
+  ]
+}

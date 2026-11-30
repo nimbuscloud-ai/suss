@@ -1,0 +1,121 @@
+{
+  "app": "orders",
+  "rows": [
+    {
+      "kind": "route",
+      "method": "POST",
+      "path": "/orders",
+      "statuses": [201, 400],
+      "bodyRequired": [],
+      "requestRead": { "body": ["quantity"] },
+      "responds": { "201": ["id", "quantity"], "400": ["error"] }
+    },
+    {
+      "kind": "route",
+      "method": "POST",
+      "path": "/orders/express",
+      "statuses": [201],
+      "bodyRequired": [],
+      "requestRead": { "body": ["quantity"] },
+      "responds": { "201": ["id", "quantity"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/orders/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["id", "quantity"], "404": ["error"] }
+    },
+    {
+      "kind": "client",
+      "unit": "createOrder",
+      "method": "POST",
+      "path": "/orders",
+      "handles": [201, 400],
+      "reads": ["quantity"],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "fetchOrder",
+      "method": "GET",
+      "path": "/orders/{}",
+      "handles": [404],
+      "reads": ["quantity"],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "placeOrder",
+      "method": "POST",
+      "path": "/orders",
+      "handles": [201],
+      "reads": ["id"],
+      "when": "branch"
+    },
+    {
+      "kind": "client",
+      "unit": "placeOrder",
+      "method": "POST",
+      "path": "/orders/express",
+      "handles": [201],
+      "reads": ["id"],
+      "when": "branch"
+    },
+    {
+      "kind": "store",
+      "system": "postgresql",
+      "table": "orders",
+      "access": "write",
+      "columns": ["id", "quantity"]
+    },
+    {
+      "kind": "store",
+      "system": "postgresql",
+      "table": "orders",
+      "access": "read",
+      "columns": ["id", "quantity"]
+    },
+    { "kind": "env", "name": "DATABASE_URL", "read": "required" },
+    {
+      "kind": "env",
+      "name": "ORDERS_URL",
+      "read": "defaulted",
+      "default": "http://localhost:8080"
+    },
+    {
+      "kind": "finding",
+      "from": "mismatch",
+      "finding": "misreadProviderResponse",
+      "boundary": "POST /orders",
+      "severity": "error",
+      "field": "qty"
+    },
+    {
+      "kind": "ask",
+      "question": "what writes postgresql:orders",
+      "units": 1,
+      "kinds": ["library"]
+    },
+    {
+      "kind": "ask",
+      "question": "what reads postgresql:orders",
+      "units": 1,
+      "kinds": ["handler"]
+    },
+    {
+      "kind": "ask",
+      "question": "what calls POST /orders",
+      "units": 2,
+      "kinds": ["client"]
+    },
+    {
+      "kind": "ask",
+      "question": "what reads runtime-config",
+      "units": 2,
+      "kinds": ["module-init"]
+    }
+  ]
+}
