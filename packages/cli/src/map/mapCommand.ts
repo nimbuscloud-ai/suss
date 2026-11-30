@@ -16,6 +16,7 @@ import { parseArgs } from "node:util";
 import { mapFolderFor } from "@suss/extractor";
 
 import { checkDirectory } from "../check.js";
+import { atConfidence, parseConfidenceFlag } from "../confidenceFilter.js";
 import { languageOfFile } from "../language.js";
 import { loadedSummaries } from "../loadedSummaries.js";
 import { readEntryIndex, readProjectFile } from "../projectFile.js";
@@ -46,10 +47,12 @@ export async function runMap(args: string[]): Promise<number> {
       out: { type: "string", short: "o" },
       links: { type: "string" },
       json: { type: "boolean" },
+      confidence: { type: "string" },
       ...READ_LIMIT_OPTIONS,
     },
     allowPositionals: true,
   });
+  const confidence = parseConfidenceFlag(values.confidence);
   const limits = readLimitsFrom(values);
   const links = values.links ?? "editor";
   if (!isLinkTarget(links)) {
@@ -90,7 +93,10 @@ export async function runMap(args: string[]): Promise<number> {
   const model = buildMapModel({
     projectName: projectNameOf(root, checked.summaries),
     loaded: loadedSummaries(checked.summaries),
-    check: checked.result,
+    check: {
+      ...checked.result,
+      findings: atConfidence(checked.result.findings, confidence),
+    },
     reads,
     readOf,
   });

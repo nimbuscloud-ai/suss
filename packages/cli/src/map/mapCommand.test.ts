@@ -181,7 +181,7 @@ describe("suss map", () => {
     const run = await quietly(["map", project, "-o", out]);
 
     expect(run.exit).toBe(0);
-    expect(run.stdout).toContain("0 pairs");
+    expect(run.stdout).toContain("0 of 1 boundary");
     expect(routesOf(dataOf(out))).toEqual(["GET /orders/{order_id}"]);
     expectOffline(out);
   });

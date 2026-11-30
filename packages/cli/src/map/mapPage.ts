@@ -313,15 +313,20 @@ function tiles(model: MapModel): string {
     ),
   );
 
+  const { compared, counts } = model.check;
   parts.push(
-    tile("routes:caller=has", model.check.pairs, "Pairs checked", [
-      ...(model.check.pairs === 0 ? [note("No caller found here")] : []),
-      ...(model.findings.length > 0
+    tile("routes:caller=has", compared.compared, "Boundaries checked", [
+      ...(compared.compared === 0
+        ? [note("No caller found here")]
+        : [note(`of ${plural(compared.total, "boundary", "boundaries")}`)]),
+      ...(counts.total > 0
         ? [
             fact(
               "findings:",
               icon("clash", "i-clash"),
-              plural(model.findings.length, "finding", "findings"),
+              counts.low > 0
+                ? `${plural(counts.total, "finding", "findings")}, ${count(counts.low)} low confidence`
+                : plural(counts.total, "finding", "findings"),
             ),
           ]
         : []),
@@ -396,10 +401,10 @@ function tabs(model: MapModel): string {
     ["env", true, icon("env", "i-env"), "Env vars", envVariables(model).all],
     [
       "findings",
-      model.findings.length > 0,
+      model.check.counts.total > 0,
       icon("clash", "i-clash"),
       "Findings",
-      model.findings.length,
+      model.check.counts.total,
     ],
   ];
   const first = fields > rest ? "graphql" : "routes";
@@ -516,8 +521,10 @@ function entryLabel(entry: MapEntry): string {
 function checkBlock(model: MapModel, ctx: CardContext): string {
   const rest = model.entries.filter((entry) => entry.kind === "rest");
   const fields = model.entries.filter((entry) => entry.kind === "graphql");
+  const { compared } = model.check;
   const lines = [
-    `<li><span class="num">${count(model.check.pairs)}</span><span>pairs checked</span></li>`,
+    `<li><span class="num">${count(compared.compared)}</span><span>of ${plural(compared.total, "boundary", "boundaries")} compared</span></li>`,
+    `<li><span class="num">${count(compared.pairs)}</span><span>pairs checked</span></li>`,
     ...(rest.length > 0
       ? [
           `<li><span class="num">${count(rest.filter((e) => e.callers.length > 0).length)}</span><span>of ${plural(rest.length, "route", "routes")} with a caller here</span></li>`,
@@ -542,7 +549,7 @@ function checkBlock(model: MapModel, ctx: CardContext): string {
   const kinds = model.check.byKind
     .map(
       (row) =>
-        `<li><span class="num">${count(row.count)}</span><span><code>${esc(row.kind)}</code> <span class="muted">${esc(row.severity)}</span></span></li>`,
+        `<li><span class="num">${count(row.count)}</span><span><code>${esc(row.kind)}</code> <span class="muted">${esc(row.severity)}${row.low > 0 ? `, ${count(row.low)} low confidence` : ""}</span></span></li>`,
     )
     .join("");
   return `<div class="trust-block">

@@ -8,6 +8,7 @@
  */
 
 import { bindingIs, summaryIdentifier, summaryRef } from "@suss/behavioral-ir";
+import { confidenceOf, countCompared, countFindings } from "@suss/checker";
 
 import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
 import type { CheckAllResult } from "@suss/checker";
@@ -73,11 +74,17 @@ export function gatherCallers(
     return placed;
   });
 
+  const compared = countCompared(check);
   return {
     operations,
     clients,
     findings,
-    check: { pairs: check.pairs.length, byKind: countByKind(check.findings) },
+    check: {
+      pairs: compared.pairs,
+      compared,
+      counts: countFindings(check.findings),
+      byKind: countByKind(check.findings),
+    },
   };
 }
 
@@ -98,6 +105,7 @@ function placeFinding(
   return {
     kind: finding.kind,
     severity: finding.severity,
+    confidence: confidenceOf(finding),
     description: finding.description,
     entry: entry ?? null,
     provider: sidePlace(provider, finding.provider.transitionId, units),
@@ -212,20 +220,18 @@ function addOnce(list: number[], value: number): void {
   }
 }
 
+/** The findings by kind and severity, each with how many are low confidence, as `countFindings` counts them. */
 function countByKind(findings: readonly Finding[]): MapCheck["byKind"] {
-  const counts = new Map<string, MapCheck["byKind"][number]>();
+  const byKey = new Map<string, Finding[]>();
   for (const finding of findings) {
     const key = `${finding.kind} ${finding.severity}`;
-    const seen = counts.get(key);
-    if (seen === undefined) {
-      counts.set(key, {
-        kind: finding.kind,
-        severity: finding.severity,
-        count: 1,
-      });
-      continue;
-    }
-    seen.count += 1;
+    byKey.set(key, [...(byKey.get(key) ?? []), finding]);
   }
-  return [...counts.values()].sort((a, b) => b.count - a.count);
+  return [...byKey.values()]
+    .map((same) => {
+      const first = same[0] as Finding;
+      const { total, low } = countFindings(same);
+      return { kind: first.kind, severity: first.severity, count: total, low };
+    })
+    .sort((a, b) => b.count - a.count);
 }

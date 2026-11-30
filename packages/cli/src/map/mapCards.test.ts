@@ -83,6 +83,7 @@ describe("the cards", () => {
     const finding = {
       kind: "unhandledProviderCase" as const,
       severity: "warning" as const,
+      confidence: { level: "high" as const, reasons: [] },
       description:
         "Provider produces status 404 but no consumer branch handles it",
       entry: 0,
@@ -217,6 +218,7 @@ describe("the cards", () => {
     model.findings = [0, 1, 2].map((entry) => ({
       kind: "unhandledProviderCase" as const,
       severity: "warning" as const,
+      confidence: { level: "high" as const, reasons: [] },
       description: "no branch",
       entry,
       provider: { unit: entry, line: 1 },
