@@ -237,6 +237,77 @@ describe("a method that calls Faraday", () => {
   });
 });
 
+describe("a connection built on a URL the deployment sets", () => {
+  // A predicate on the constant counts as a call that may change it, so
+  // suss reads the constant where the connection is built as unknown.
+  const SOURCE = [
+    "class RelayService",
+    '  RELAY_URL = ENV.fetch("RELAY_URL", "")',
+    "",
+    "  def self.enabled?",
+    '    RELAY_URL.start_with?("http")',
+    "  end",
+    "",
+    "  def self.subscribe(name)",
+    "    return unless enabled?",
+    "",
+    '    connection.post("/api/members") do |request|',
+    "      request.body = name",
+    "    end",
+    "  end",
+    "",
+    "  def self.connection",
+    "    @connection ||= Faraday.new(url: RELAY_URL) do |faraday|",
+    "      faraday.adapter Faraday.default_adapter",
+    "    end",
+    "  end",
+    "end",
+    "",
+    "module LedgerApi",
+    '  LEDGER_URL = ENV.fetch("LEDGER_URL", "")',
+    "",
+    "  def self.entries",
+    "    return if LEDGER_URL.empty?",
+    "",
+    '    Faraday.new(LEDGER_URL).get("/api/entries")',
+    "  end",
+    "end",
+    "",
+    "class DraftStore",
+    '  DRAFTS_URL = ENV.fetch("DRAFTS_URL", "")',
+    "",
+    "  def list",
+    '    http.get("/api/drafts") if DRAFTS_URL.present?',
+    "  end",
+    "",
+    "  private",
+    "",
+    "  def http",
+    "    Faraday.new(url: DRAFTS_URL)",
+    "  end",
+    "end",
+  ].join("\n");
+
+  it("says part of the URL did not read, however the method that builds the connection is written", async () => {
+    const units = await unitsIn(SOURCE);
+
+    expect(
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return {
+          name: unit.identity.name,
+          path: semantics?.name === "rest" ? semantics.path : null,
+          urlPartUnread: unit.urlPartUnread === true,
+        };
+      }),
+    ).toEqual([
+      { name: "subscribe", path: "/api/members", urlPartUnread: true },
+      { name: "entries", path: "/api/entries", urlPartUnread: true },
+      { name: "list", path: "/api/drafts", urlPartUnread: true },
+    ]);
+  });
+});
+
 describe("what a caller does with the response", () => {
   it("says which statuses it handles, so a check can compare them", async () => {
     const units = await unitsIn(

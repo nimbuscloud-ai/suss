@@ -5,6 +5,7 @@ import {
   isLocalUrl,
   pathIsOnlyHoles,
   pathOf,
+  requestUrlOf,
   routePatternOf,
   statedRequestPath,
 } from "./routePath.js";
@@ -263,6 +264,24 @@ describe("statedRequestPath", () => {
 
   it("has no path to keep when the URL had none", () => {
     expect(statedRequestPath(undefined, "keys.example.com")).toBeUndefined();
+  });
+});
+
+describe("requestUrlOf", () => {
+  it("tells the empty string from a value suss could not read, though neither has a path or a host", () => {
+    expect(requestUrlOf(text(""))).toEqual({
+      path: undefined,
+      host: undefined,
+      empty: true,
+    });
+    expect(requestUrlOf(hole("RELAY_URL"))).toEqual({
+      path: undefined,
+      host: undefined,
+    });
+    expect(requestUrlOf(text("/orders"))).toEqual({
+      path: "/orders",
+      host: undefined,
+    });
   });
 });
 

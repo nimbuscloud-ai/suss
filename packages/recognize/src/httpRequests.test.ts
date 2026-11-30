@@ -182,6 +182,12 @@ function at(path: string | undefined, host?: string): Stated {
   return { url: { path, host } };
 }
 
+/** The empty string, which gives no path or host, as an adapter reads it. */
+const EMPTY: Stated = {
+  url: { path: undefined, host: undefined, empty: true },
+  evaluated: "",
+};
+
 const URL_FIRST = { at: 0, keyword: "url" };
 
 const CLIENT = anyOf(
@@ -884,7 +890,7 @@ describe("a base URL the client was built with", () => {
       return claimsOf(chain, {
         method: "get",
         from: ["httplib"],
-        args: [{ url: { path: "", host: undefined }, evaluated: "" }],
+        args: [EMPTY],
         receiver: built({ path: base, host: "api.example.com" }),
       });
     };
@@ -901,6 +907,20 @@ describe("a base URL the client was built with", () => {
     expect(sent(undefined)).toEqual([
       { method: "GET", path: null, host: "api.example.com" },
     ]);
+  });
+
+  it("sends a URL its reading could not read to no path, though the value comes to the empty string at its definition", () => {
+    const chain = httpRequests({ client: imported({ from: ["httplib"] }) })
+      .methods(verbs({ get: "GET" }, { at: 0 }))
+      .baseUrl({ at: 0, joins: "appended" });
+    expect(
+      claimsOf(chain, {
+        method: "get",
+        from: ["httplib"],
+        args: [{ ...at(undefined), evaluated: "" }],
+        receiver: built({ path: "/v1", host: "api.example.com" }),
+      }),
+    ).toEqual([{ method: "GET", path: null, host: "api.example.com" }]);
   });
 
   it("keeps a hole at the front of a path appended under a base with no path", () => {
@@ -1406,10 +1426,15 @@ describe("a request chain over options objects", () => {
         madeBy: callOps({ method: "create", args: [{ object: false }] }),
       }),
     ).toEqual(unread);
-    // The empty string gives no path or host either, and is read in full.
+    // A base the reading could not read, though its definition comes to
+    // the empty string, as a name a nested method may write to does.
     expect(
       under(builtWith({ baseURL: { ...at(undefined), evaluated: "" } })),
-    ).toEqual([{ method: "GET", path: "/orders", host: undefined }]);
+    ).toEqual(unread);
+    // The empty string gives no path or host either, and is read in full.
+    expect(under(builtWith({ baseURL: EMPTY }))).toEqual([
+      { method: "GET", path: "/orders", host: undefined },
+    ]);
     // So is a client built with no base at all.
     expect(under(builtWith({}))).toEqual([
       { method: "GET", path: "/orders", host: undefined },
