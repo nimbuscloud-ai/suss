@@ -17,6 +17,7 @@ import { Project } from "ts-morph";
 import {
   findNearestTsconfig,
   moduleOpsFor,
+  projectOptionsFor,
   projectPlaceOf,
   ResolutionStore,
 } from "@suss/adapter-typescript";
@@ -139,10 +140,16 @@ const COMPILER_OPTIONS = {
 function projectFor(tsconfig: string | null): Project {
   if (tsconfig !== null) {
     try {
+      const fromTsconfig = projectOptionsFor(tsconfig);
       return new Project({
         tsConfigFilePath: tsconfig,
         skipAddingFilesFromTsConfig: true,
-        compilerOptions: { allowJs: true, jsx: 4, types: [] },
+        compilerOptions: {
+          ...fromTsconfig.compilerOptions,
+          allowJs: true,
+          jsx: 4,
+          types: [],
+        },
       });
     } catch {
       // A tsconfig that does not parse leaves the defaults below, which

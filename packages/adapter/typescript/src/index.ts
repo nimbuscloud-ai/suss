@@ -5,7 +5,10 @@ export {
   extractCodeStructure,
 } from "./adapter.js";
 export { extractRawBranches } from "./assembly.js";
-export { readTsconfigFileList } from "./bootstrap/lazyProjectInit.js";
+export {
+  readTsconfigFileList,
+  tsconfigProblemsOf,
+} from "./bootstrap/lazyProjectInit.js";
 export {
   createProjectWithoutTsconfig,
   findNearestTsconfig,
@@ -14,6 +17,7 @@ export {
   SOURCE_SUFFIXES,
   TSCONFIG_NAMES,
 } from "./bootstrap/noTsconfigProject.js";
+export { projectOptionsFor } from "./bootstrap/tsconfigFile.js";
 export { collectAncestorBranches } from "./conditions.js";
 export { readContract, readContractForClientCall } from "./contract.js";
 // One file as the module ops a declared reader asks, for a test that

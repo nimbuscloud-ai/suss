@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { Project } from "ts-morph";
 
+import { projectOptionsFor } from "./bootstrap/tsconfigFile.js";
 import { attributedCalls } from "./discovery/packageImport.js";
 import { ResolutionStore } from "./facts/store.js";
 import { effectArgOf } from "./resolve/invocationEffects.js";
@@ -73,7 +74,7 @@ export interface StubEvidenceOptions {
 export function stubEvidence(options: StubEvidenceOptions): StubCallEvidence[] {
   const project = new Project(
     options.tsConfigFilePath !== undefined
-      ? { tsConfigFilePath: options.tsConfigFilePath }
+      ? projectOptionsFor(options.tsConfigFilePath)
       : { compilerOptions: { allowJs: true } },
   );
   const root =

@@ -614,9 +614,11 @@ interface RunFinding {
     | "mostlyUnpaired"
     | "packNeedsConfig"
     | "packPathMissing"
+    | "tsconfigPartlyRead"
     | "noPackMatched"
     | "notCovered"
-    | "readFailed";
+    | "readFailed"
+    | "contractUnpaired";
   severity: "error" | "warning" | "info";
   description: string;
   remedy: string;

@@ -1,0 +1,255 @@
+/**
+ * Reads one tsconfig the way the compiler does, except that an `extends`
+ * that gives a workspace package's name resolves in a checkout nobody
+ * installed.
+ *
+ * A read that reports a missing file is read again with each workspace
+ * package shown at the workspace root's `node_modules`, where an install
+ * would link it, and only where nothing is installed there. TypeScript's
+ * own resolver then reads the package's `exports` and files. A tsconfig
+ * that reads without that error is read once, as it always was. The
+ * errors that remain come back with the read, so the run can say which
+ * tsconfig it read with TypeScript's defaults. The README says why.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+import { ts } from "ts-morph";
+
+import { workspaceAt } from "../workspacePatterns.js";
+
+import type { TsconfigProblem } from "@suss/extractor";
+
+export interface TsconfigFileRead {
+  /** Null when TypeScript could not read the file as JSON. */
+  parsed: ts.ParsedCommandLine | null;
+  /**
+   * True when an `extends` resolved only through a linked workspace
+   * package. ts-morph reads the tsconfig again on its own without the
+   * links, so a project built from this file needs these options given.
+   */
+  throughWorkspaceLink: boolean;
+  problems: TsconfigProblem[];
+}
+
+/** TypeScript's "File '{0}' not found.", which an `extends` that resolves to nothing reports. */
+const FILE_NOT_FOUND = 6053;
+
+/** "No inputs were found", which a run already reports as a tsconfig that matched no files. */
+const NO_INPUTS = 18003;
+
+export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
+  const { error } = ts.readConfigFile(tsConfigFilePath, ts.sys.readFile);
+  if (error !== undefined) {
+    return {
+      parsed: null,
+      throughWorkspaceLink: false,
+      problems: problemsOf([error], tsConfigFilePath),
+    };
+  }
+
+  // Parsed from the source file, so each error says where in it TypeScript found it.
+  const plain = parseTsconfigWith(
+    ts.readJsonConfigFile(tsConfigFilePath, ts.sys.readFile),
+    ts.sys,
+    tsConfigFilePath,
+  );
+  const linked =
+    missingFiles(plain).size > 0 ? linkedRead(tsConfigFilePath) : null;
+  if (linked === null || !resolvesMore(linked, plain)) {
+    return {
+      parsed: plain,
+      throughWorkspaceLink: false,
+      problems: problemsOf(plain.errors, tsConfigFilePath),
+    };
+  }
+
+  return {
+    parsed: linked,
+    throughWorkspaceLink: true,
+    problems: problemsOf(linked.errors, tsConfigFilePath),
+  };
+}
+
+/**
+ * What to give ts-morph to build a project from this tsconfig. A read
+ * that resolved through no workspace link gives ts-morph nothing beyond
+ * the path, so it reads the file exactly as it would on its own.
+ */
+export function projectOptionsFor(tsConfigFilePath: string): {
+  tsConfigFilePath: string;
+  compilerOptions?: ts.CompilerOptions;
+} {
+  const { parsed, throughWorkspaceLink } = readTsconfigFile(tsConfigFilePath);
+  return throughWorkspaceLink && parsed !== null
+    ? { tsConfigFilePath, compilerOptions: parsed.options }
+    : { tsConfigFilePath };
+}
+
+function parseTsconfigWith(
+  source: ts.TsConfigSourceFile,
+  host: ts.ParseConfigHost,
+  tsConfigFilePath: string,
+): ts.ParsedCommandLine {
+  return ts.parseJsonSourceFileConfigFileContent(
+    source,
+    host,
+    path.dirname(tsConfigFilePath),
+    /*existingOptions*/ undefined,
+    tsConfigFilePath,
+  );
+}
+
+/** Each missing file by the config that asked for it and what it asked for. */
+function missingFiles(parsed: ts.ParsedCommandLine): Set<string> {
+  return new Set(
+    parsed.errors
+      .filter((error) => error.code === FILE_NOT_FOUND)
+      .map(
+        (error) =>
+          `${error.file?.fileName ?? ""}\n${ts.flattenDiagnosticMessageText(error.messageText, " ")}`,
+      ),
+  );
+}
+
+/**
+ * A config the link let TypeScript read can itself extend something
+ * missing, so the linked read can report as many missing files as the
+ * plain one, only different ones.
+ */
+function resolvesMore(
+  linked: ts.ParsedCommandLine,
+  plain: ts.ParsedCommandLine,
+): boolean {
+  const stillMissing = missingFiles(linked);
+  return [...missingFiles(plain)].some((missing) => !stillMissing.has(missing));
+}
+
+/** The parse records what it read on the source file, so this read takes a fresh one. */
+function linkedRead(tsConfigFilePath: string): ts.ParsedCommandLine | null {
+  const links = workspaceLinksFor(path.dirname(tsConfigFilePath));
+  if (links === null) {
+    return null;
+  }
+
+  const host = linkingHost(links);
+  return parseTsconfigWith(
+    ts.readJsonConfigFile(tsConfigFilePath, host.readFile),
+    host,
+    tsConfigFilePath,
+  );
+}
+
+function problemsOf(
+  errors: readonly ts.Diagnostic[],
+  tsConfigFilePath: string,
+): TsconfigProblem[] {
+  return errors
+    .filter((error) => error.code !== NO_INPUTS)
+    .map((error) => {
+      const message = ts.flattenDiagnosticMessageText(error.messageText, " ");
+      const file = path.resolve(error.file?.fileName ?? tsConfigFilePath);
+      const written = extendsValueAt(error);
+      return written === null
+        ? { file, message }
+        : { file, extends: written, message };
+    });
+}
+
+/** The `extends` value as the tsconfig wrote it, from where TypeScript placed its error. */
+function extendsValueAt(error: ts.Diagnostic): string | null {
+  if (
+    error.code !== FILE_NOT_FOUND ||
+    error.file === undefined ||
+    error.start === undefined ||
+    error.length === undefined
+  ) {
+    return null;
+  }
+
+  try {
+    const value: unknown = JSON.parse(
+      error.file.text.slice(error.start, error.start + error.length),
+    );
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+interface WorkspaceLinks {
+  /** The workspace root's `node_modules`, with forward slashes as the compiler writes paths. */
+  nodeModules: string;
+  /** Each workspace package's directory, by the name in its package.json. */
+  directories: ReadonlyMap<string, string>;
+}
+
+function workspaceLinksFor(anchor: string): WorkspaceLinks | null {
+  const workspace = workspaceAt(anchor);
+  if (workspace === null || workspace.packages.length === 0) {
+    return null;
+  }
+
+  return {
+    nodeModules: withForwardSlashes(path.join(workspace.root, "node_modules")),
+    directories: new Map(
+      workspace.packages.map((pkg) => [
+        pkg.name,
+        withForwardSlashes(path.dirname(pkg.packageJsonPath)),
+      ]),
+    ),
+  };
+}
+
+function withForwardSlashes(filePath: string): string {
+  return filePath.split(path.sep).join("/");
+}
+
+/** TypeScript's own host, except that each workspace package is found at its link. */
+function linkingHost(
+  links: WorkspaceLinks,
+): ts.ParseConfigHost & ts.ModuleResolutionHost {
+  const onDisk = (requested: string): string =>
+    linkedPath(links, requested) ?? requested;
+  return {
+    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+    readDirectory: (...args) => ts.sys.readDirectory(...args),
+    fileExists: (requested) => ts.sys.fileExists(onDisk(requested)),
+    readFile: (requested) => ts.sys.readFile(onDisk(requested)),
+    directoryExists: (requested) =>
+      requested === links.nodeModules ||
+      ts.sys.directoryExists(onDisk(requested)),
+    realpath: (requested) =>
+      ts.sys.realpath?.(onDisk(requested)) ?? onDisk(requested),
+    getCurrentDirectory: () => ts.sys.getCurrentDirectory(),
+  };
+}
+
+/**
+ * Where a path under the workspace root's `node_modules` would lead once
+ * an install linked its workspace package, or null when there is no such
+ * package or the install already put something there.
+ */
+function linkedPath(links: WorkspaceLinks, requested: string): string | null {
+  const prefix = `${links.nodeModules}/`;
+  if (!requested.startsWith(prefix)) {
+    return null;
+  }
+
+  const rest = requested.slice(prefix.length);
+  const name = packageNameAt(rest);
+  const directory = links.directories.get(name);
+  if (directory === undefined || fs.existsSync(`${prefix}${name}`)) {
+    return null;
+  }
+  return `${directory}${rest.slice(name.length)}`;
+}
+
+/** A scoped package's name is two segments long. */
+function packageNameAt(rest: string): string {
+  const segments = rest.split("/");
+  return rest.startsWith("@")
+    ? segments.slice(0, 2).join("/")
+    : (segments[0] ?? "");
+}

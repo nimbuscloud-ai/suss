@@ -1465,11 +1465,14 @@ export { KeptParses } from "./keptParses.js";
 export { byOrigin, lastValueWins } from "./ops.js";
 export {
   describeMissingPath,
+  describeTsconfigProblem,
+  distinctTsconfigProblems,
   evaluatePackHealth,
   formatPackHealth,
   packConfigCheck,
   packGradients,
   packPathCheck,
+  tsconfigCheck,
 } from "./packHealth.js";
 export {
   type SettledCondition,
@@ -1573,5 +1576,6 @@ export type {
   PackConfigNeed,
   PackGradient,
   PackPathMissing,
+  TsconfigProblem,
 } from "./packHealth.js";
 export type { Timer, TimingReport } from "./timing.js";

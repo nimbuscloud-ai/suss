@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   describeMissingPath,
+  describeTsconfigProblem,
   evaluatePackHealth,
   formatPackHealth,
   packConfigCheck,
   packGradients,
   packPathCheck,
+  tsconfigCheck,
 } from "./packHealth.js";
 
 import type { PackFunnel } from "./extractionReport.js";
@@ -525,5 +527,40 @@ describe("the pack path check", () => {
         "root is /gone/app/graphql in /configs/suss.graphql-ruby.json, and nothing exists there.",
       fix: "Set root to a path that exists.",
     });
+  });
+});
+
+describe("the tsconfig check", () => {
+  const unresolved = {
+    file: "/work/shop/packages/ui/tsconfig.json",
+    extends: "@shop/tsconfig/library.json",
+    message: "File '@shop/tsconfig/library.json' not found.",
+  };
+
+  it("says which tsconfig extends what, and that the project was read with TypeScript's defaults", () => {
+    const text = formatPackHealth([tsconfigCheck([unresolved])], ["run"]);
+
+    expect(text).toContain(
+      "tsconfig  typescript  /work/shop/packages/ui/tsconfig.json extends @shop/tsconfig/library.json, which resolves to nothing here, so suss read the project with TypeScript's default options in place of the ones that file sets. Install the project's dependencies, or point extends at a file that exists.",
+    );
+  });
+
+  it("gives TypeScript's own message for any other error", () => {
+    expect(
+      describeTsconfigProblem({
+        file: "/work/shop/tsconfig.json",
+        message: "Unknown compiler option 'futureOption'.",
+      }).problem,
+    ).toBe(
+      "TypeScript could not read all of /work/shop/tsconfig.json: Unknown compiler option 'futureOption'. suss read the project with TypeScript's defaults in place of what it could not read.",
+    );
+  });
+
+  it("reports a broken config once however many tsconfigs extend it", () => {
+    const shared = { ...unresolved, file: "/work/shop/packages/base.json" };
+
+    expect(tsconfigCheck([shared, shared, unresolved]).violations).toHaveLength(
+      2,
+    );
   });
 });
