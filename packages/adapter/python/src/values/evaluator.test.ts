@@ -723,6 +723,20 @@ describe("a parameter annotated as a few strings", () => {
     ).toEqual(["account.CLOSED", "account.OPENED"]);
   });
 
+  it("reads a Literal nested in another one as one list of strings", async () => {
+    expect(
+      await subjectsIn(
+        [
+          "from typing import Literal",
+          "",
+          'def publish(kind: Literal[Literal["opened"], "closed"]):',
+          '    subject = "account." + kind',
+          "",
+        ].join("\n"),
+      ),
+    ).toEqual(["account.closed", "account.opened"]);
+  });
+
   it("reads a Literal alias declared in another file", async () => {
     const { db, parsed } = await projectValues({
       "periods.py":
