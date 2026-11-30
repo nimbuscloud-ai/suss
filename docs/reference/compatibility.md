@@ -49,7 +49,7 @@ A Python or Ruby handler that AWS Lambda runs gets no route binding, since neith
 | `moduleResolution: "node"`, `"node16"`, `"nodenext"` | Yes |
 | `moduleResolution: "bundler"` | Yes |
 | `paths` aliases (`~/*`, `@app/*`) | Yes |
-| A tsconfig that `extends` a base | Yes |
+| A tsconfig that `extends` a base | Yes. A base in another package of the same workspace is found before the install links it. An `extends` that still resolves to nothing is reported as `tsconfigPartlyRead`, since TypeScript then reads with its defaults. |
 | Project references (`composite`) | Yes. A tsconfig with no files of its own takes its file list from the union of its references. |
 
 ## Type declarations

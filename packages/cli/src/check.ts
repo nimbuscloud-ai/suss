@@ -32,7 +32,11 @@ import {
   checkIntentAgreement,
 } from "@suss/checker-intent";
 import { loadIntentDirectory } from "@suss/contract-intent";
-import { describeMissingPath } from "@suss/extractor";
+import {
+  describeMissingPath,
+  describeTsconfigProblem,
+  distinctTsconfigProblems,
+} from "@suss/extractor";
 import { labelWithDetail } from "@suss/ir-core";
 
 import {
@@ -75,7 +79,11 @@ import type {
   UncheckedRoute,
 } from "@suss/checker";
 import type { CheckIntentResult, IntentFinding } from "@suss/checker-intent";
-import type { PackConfigNeed, PackPathMissing } from "@suss/extractor";
+import type {
+  PackConfigNeed,
+  PackPathMissing,
+  TsconfigProblem,
+} from "@suss/extractor";
 import type { BaseRevision } from "./checkBase.js";
 import type { CheckOutcome } from "./checkOutcome.js";
 import type { ExtractNote } from "./extractNote.js";
@@ -319,6 +327,8 @@ export interface CheckedDirectory {
   packsNeedingConfig: PackConfigNeed[];
   /** Paths in a pack config, used by an extract into this directory, where nothing exists. */
   packPathsMissing: PackPathMissing[];
+  /** Tsconfigs an extract into this directory could not read in full. */
+  tsconfigProblems: TsconfigProblem[];
   /** Reads of the project that failed, so their summaries are missing here. */
   readsFailed: ReadFailure[];
 }
@@ -343,6 +353,23 @@ function packPathFindings(missing: readonly PackPathMissing[]): RunFinding[] {
       kind: "packPathMissing",
       severity: "warning",
       description: `The ${one.pack} pack's ${problem} Whatever the pack would have read there is missing from these summaries.`,
+      remedy: `${fix} Then run the extract and the check again.`,
+    };
+  });
+}
+
+/**
+ * A `tsconfigPartlyRead` finding for each tsconfig TypeScript could not
+ * read in full. It is a warning, like `packPathMissing`, since the rest
+ * of the project was read.
+ */
+function tsconfigFindings(problems: readonly TsconfigProblem[]): RunFinding[] {
+  return distinctTsconfigProblems(problems).map((one) => {
+    const { problem, fix } = describeTsconfigProblem(one);
+    return {
+      kind: "tsconfigPartlyRead",
+      severity: "warning",
+      description: `${problem} Code can read differently under those defaults, so summaries can be missing.`,
       remedy: `${fix} Then run the extract and the check again.`,
     };
   });
@@ -478,6 +505,9 @@ export function checkDirectory(options: {
     ),
     packPathsMissing: packConfigNotes.flatMap(
       (note) => note.packPathsMissing ?? [],
+    ),
+    tsconfigProblems: packConfigNotes.flatMap(
+      (note) => note.tsconfigProblems ?? [],
     ),
     readsFailed: packConfigNotes.flatMap((note) =>
       note.readFailed === undefined ? [] : [note.readFailed],
@@ -630,6 +660,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
     confidence,
     packsNeedingConfig,
     packPathsMissing,
+    tsconfigProblems,
     readsFailed,
   } = checkDirectory(options);
 
@@ -666,6 +697,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
     ...readFailedFindings(readsFailed),
     ...packConfigFindings(packsNeedingConfig),
     ...packPathFindings(packPathsMissing),
+    ...tsconfigFindings(tsconfigProblems),
     ...unreadableFindings(options.failOnUnreadable === true, skipped),
     ...unpairedFindings(options.failOnUnpaired, result),
     ...unpairedContractFindings(result.unchecked.contracts),

@@ -8,12 +8,17 @@
 
 import fs from "node:fs";
 
-import type { PackConfigNeed, PackPathMissing } from "@suss/extractor";
+import type {
+  PackConfigNeed,
+  PackPathMissing,
+  TsconfigProblem,
+} from "@suss/extractor";
 import type { ReadFailure } from "./projectFile.js";
 
 export interface ExtractNote {
   packsNeedingConfig?: PackConfigNeed[];
   packPathsMissing?: PackPathMissing[];
+  tsconfigProblems?: TsconfigProblem[];
   readFailed?: ReadFailure;
 }
 

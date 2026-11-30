@@ -157,6 +157,8 @@ export const RunFindingKindSchema = z.enum([
   "packNeedsConfig",
   /** A path in a pack's config file points where nothing exists, so the pack read nothing there. */
   "packPathMissing",
+  /** TypeScript could not read all of a tsconfig, so the extract read the project with its defaults in place of what it could not read. */
+  "tsconfigPartlyRead",
   /** The project has source suss reads, and no pack recognized anything in it. */
   "noPackMatched",
   /** The project has no source file in a language suss reads. */

@@ -17,6 +17,7 @@ import {
   formatPackHealth,
   packConfigCheck,
   packPathCheck,
+  tsconfigCheck,
 } from "@suss/extractor";
 
 import { contract } from "./contract.js";
@@ -42,7 +43,11 @@ import { errorLineOf, readInChild } from "./readInChild.js";
 import { durationText } from "./readLimits.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { PackConfigNeed, PackPathMissing } from "@suss/extractor";
+import type {
+  PackConfigNeed,
+  PackPathMissing,
+  TsconfigProblem,
+} from "@suss/extractor";
 import type { ContractSource } from "./contract.js";
 import type { InitReport } from "./init.js";
 import type { KeptAdapters } from "./keptAdapters.js";
@@ -85,6 +90,8 @@ export interface ProjectReadReport {
   readonly packsNeedingConfig: PackConfigNeed[];
   /** Paths in a pack's config where nothing exists, from the same note. */
   readonly packPathsMissing: PackPathMissing[];
+  /** Tsconfigs TypeScript could not read in full, from the same note. */
+  readonly tsconfigProblems: TsconfigProblem[];
 }
 
 /**
@@ -303,12 +310,16 @@ export function packFlags(packs: readonly string[]): string {
  * stderr nobody reads repeats it in its status. Empty when nothing fired.
  */
 export function packHealthOf(
-  report: Pick<ProjectReadReport, "packsNeedingConfig" | "packPathsMissing">,
+  report: Pick<
+    ProjectReadReport,
+    "packsNeedingConfig" | "packPathsMissing" | "tsconfigProblems"
+  >,
 ): string {
   return formatPackHealth(
     [
       packConfigCheck(report.packsNeedingConfig),
       packPathCheck(report.packPathsMissing),
+      tsconfigCheck(report.tsconfigProblems),
     ],
     ["run"],
   );
@@ -444,6 +455,7 @@ function reportOf(
     declared: reads.declared,
     packsNeedingConfig: [],
     packPathsMissing: [],
+    tsconfigProblems: [],
   };
   for (const [index, entry] of reads.reads.entries()) {
     const result = results[index] as EntryResult;
@@ -460,6 +472,7 @@ function reportOf(
     );
     report.packsNeedingConfig.push(...(note.packsNeedingConfig ?? []));
     report.packPathsMissing.push(...(note.packPathsMissing ?? []));
+    report.tsconfigProblems.push(...(note.tsconfigProblems ?? []));
     report.ran.push(command);
     report.counts.push(result.summaries);
     if (entry.kind === "extract" && result.summaries === 0) {
