@@ -147,6 +147,23 @@ describe("heyApiPack", () => {
     expect(firstGuard("trimWick")).toMatchObject(outsideTwoHundreds);
   });
 
+  it("says a function that returns a copy of the result with its own data hands the response to its caller", async () => {
+    const summaries = await extract("package-client", {
+      "kilns.ts": [
+        'import { createClient } from "@hey-api/client-fetch";',
+        'const kilns = createClient({ baseUrl: "/kilns" });',
+        "export async function fireKiln() {",
+        '  const result = await kilns.post({ url: "/fired" });',
+        "  return { ...result, data: result.data ?? [] };",
+        "}",
+      ].join("\n"),
+    });
+    const kiln = summaries.find((one) => one.identity.name === "fireKiln");
+    expect(
+      readHttpMetadata(kiln as BehavioralSummary)?.handsResponseToCaller,
+    ).toBe(true);
+  });
+
   it("says a client whose config sets throwOnError throws on a refused request", async () => {
     const deliveries = (await extract("bundled"))
       .filter((one) => one.kind === "client")

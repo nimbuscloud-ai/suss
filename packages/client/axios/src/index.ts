@@ -88,10 +88,15 @@ const RESPONSE = {
   "responseSemantics" | "failureDelivery" | "redirectDelivery"
 >;
 
-/** The response every chain declares: the pack's members and deliveries, and the option that hands a redirect back. */
+/**
+ * The response every chain declares: the pack's members and deliveries,
+ * and the option that hands a redirect back. axios builds the response
+ * as an object literal, so a spread copy of it keeps `status`.
+ */
 const CHAIN_RESPONSE: ClientResponse = {
   ...clientResponseOf(RESPONSE),
   redirectOption: { name: "maxRedirects", handsBack: [0] },
+  plainObject: true,
 };
 
 /** A verb that takes its config after the URL, and one that takes it after the body. */

@@ -51,13 +51,15 @@ const CLIENT_MARKERS = ["utils.gen.ts", "ApiRequestOptions.ts"];
 /**
  * What a caller reads off the `{ data, error, response }` a call
  * resolves to. Unless a call or the client sets `throwOnError`, a
- * refused request comes back with `error` set.
+ * refused request comes back with `error` set. The clients build the
+ * result as an object literal, so a spread copy of it keeps its members.
  */
 const RESPONSE: ClientResponse = {
   body: ["data"],
   failureDelivery: "response",
   failureOption: { name: "throwOnError", throwsOn: [true] },
   redirectDelivery: "followed",
+  plainObject: true,
 };
 
 /**

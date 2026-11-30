@@ -26,11 +26,12 @@ export async function readItem(id: string) {
 - **The base URL**: the `baseUrl` the client is made with goes in front of every path, with one trailing slash removed, as openapi-fetch does. A base computed at run time leaves the path as the call writes it and marks part of the URL as unread.
 - **The result**: `data` is the body, and `error` is set exactly when the response is not ok, so `if (error)` and `error !== undefined` read as a test that the status is outside 2xx, whether the caller destructures it or reads it off the result. `response.ok` and `response.status` read as the status, the way fetch's do. A refused request comes back as a result, not as an exception. A redirect is followed, unless the init sets `redirect` to `manual` or `error`.
 - **A helper handed the result**, `unwrap(await api.GET(path))` or `unwrap(result)`, is read as part of the caller, so a helper that throws on `result.error !== undefined || !result.response.ok` handles every failure.
-- **A function that returns the call**, outright or as one arm of a conditional, hands the response to its caller, so the coverage and contract checks do not ask it to handle a status.
+- **A function that returns the call**, outright or as one arm of a conditional, hands the response to its caller, so the coverage and contract checks do not ask it to handle a status. So does one that returns a copy of the result with only `data` written over, `return { ...result, data: normalize(result.data) }`. The result is a plain object, so the copy keeps `error` and `response`.
 
 ## Where it stops
 
-- **A function that returns a copy of the result**, `return { ...result, data }`, is not read as handing the response to its caller, so the checks still ask it to handle each status.
+- **A copy of the result read in the same function**, `const copy = { ...result, data }; if (copy.error)`, is not read as a test of the result, and a copy handed to a helper is not followed into it.
+- **A copy that writes over anything but `data`**, such as `{ ...result, error: undefined }`, is not read as handing the response back.
 - **`createPathBasedClient`**, which writes `client["/items/{id}"].GET()`, is not read.
 - **openapi-react-query** and other wrappers that take the method as a string, `$api.useQuery("get", "/items")`, are not read.
 

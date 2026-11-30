@@ -26,13 +26,15 @@ const PACK_VERSION = "1";
 /**
  * What a caller reads off the `{ data, error, response }` a call
  * resolves to. openapi-fetch hands a refused request back with `error`
- * set, and follows a redirect because fetch does.
+ * set, and follows a redirect because fetch does. The result is an
+ * object literal, so a spread copy of it keeps `error` and `response`.
  */
 const RESPONSE: ClientResponse = {
   body: ["data"],
   failureDelivery: "response",
   redirectDelivery: "followed",
   redirectOption: { name: "redirect", handsBack: ["manual", "error"] },
+  plainObject: true,
 };
 
 /** A verb method, which takes the path first and the request init after it. */

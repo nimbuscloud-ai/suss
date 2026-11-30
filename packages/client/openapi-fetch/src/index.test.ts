@@ -259,6 +259,42 @@ describe("openapiFetchPack", () => {
     expect(handsBack("bottleCount")).toBeUndefined();
   });
 
+  it("says a function that returns a copy of the result with its own body hands the response to its caller", async () => {
+    const summaries = await extract({
+      "consumer.ts": `
+        import createClient from "openapi-fetch";
+        type Result<T> = { data?: T; error?: unknown; response: Response };
+        const cellar = createClient({ baseUrl: "/cellar" });
+        async function pour<T>(send: () => Promise<Result<T>>): Promise<T> {
+          const result = await send();
+          if (!result.response.ok) {
+            throw new Error("corked");
+          }
+          return result.data as T;
+        }
+        export const emptyVat = (id: string) =>
+          pour(async () => {
+            const result = await cellar.DELETE("/vats/{id}", { params: { path: { id } } });
+            return { ...result, data: result.response.status === 204 ? null : result.data };
+          });
+        export async function sealVat(id: string) {
+          const result = await cellar.PUT("/vats/{id}/seal", { params: { path: { id } } });
+          return { ...result, error: undefined };
+        }
+      `,
+    });
+    const handsBackAt = (method: string) =>
+      readHttpMetadata(
+        summaries.find(
+          (one) =>
+            one.identity.boundaryBinding?.semantics.name === "rest" &&
+            one.identity.boundaryBinding.semantics.method === method,
+        ) as BehavioralSummary,
+      )?.handsResponseToCaller;
+    expect(handsBackAt("DELETE")).toBe(true);
+    expect(handsBackAt("PUT")).toBeUndefined();
+  });
+
   it("leaves a call on a client some other library made alone", async () => {
     const summaries = await extract({
       "consumer.ts": `
