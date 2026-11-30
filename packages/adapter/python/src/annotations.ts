@@ -164,6 +164,7 @@ const EXPRESSION_SHAPERS: Record<string, ExpressionShaper> = {
   generic_type: shapeFromGenericNode,
   subscript: shapeFromGenericNode,
   binary_operator: shapeFromBinaryOperator,
+  union_type: shapeFromUnionType,
   call: shapeFromCall,
 };
 
@@ -562,6 +563,24 @@ function shapeFromBinaryOperator(
       shapeFromExpression(left, scope, ctx),
       shapeFromExpression(right, scope, ctx),
     ],
+  };
+}
+
+/**
+ * `list[int] | None`. The grammar parses a union with a generic on either
+ * side as a union of two types rather than as an operator, since a
+ * generic is a type and not an expression.
+ */
+function shapeFromUnionType(
+  node: PyNode,
+  scope: Scope,
+  ctx: AnnotationContext,
+): TypeShape {
+  return {
+    type: "union",
+    variants: children(node)
+      .filter((side) => side.type === "type")
+      .map((side) => annotationToShape(side, scope, ctx)),
   };
 }
 

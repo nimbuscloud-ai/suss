@@ -133,6 +133,35 @@ describe("annotationToShape: generics", () => {
     });
   });
 
+  it("reads PEP 604 `list[int] | None`, where a generic makes it a union of types", async () => {
+    const { typeNode, scope, ctx } = await firstParamType(
+      "def f(x: list[int] | None):\n    pass\n",
+    );
+    expect(annotationToShape(typeNode, scope, ctx)).toEqual({
+      type: "union",
+      variants: [
+        { type: "array", items: { type: "integer" } },
+        { type: "null" },
+      ],
+    });
+  });
+
+  it("reads a three-way union with a generic in the middle", async () => {
+    const { typeNode, scope, ctx } = await firstParamType(
+      'def f(x: str | Literal["all"] | None):\n    pass\n',
+    );
+    expect(annotationToShape(typeNode, scope, ctx)).toEqual({
+      type: "union",
+      variants: [
+        {
+          type: "union",
+          variants: [{ type: "text" }, { type: "literal", value: "all" }],
+        },
+        { type: "null" },
+      ],
+    });
+  });
+
   it("reads an unrecognized generic as an opaque ref by its base name", async () => {
     const { typeNode, scope, ctx } = await firstParamType(
       "def f(x: Page[Todo]):\n    pass\n",
