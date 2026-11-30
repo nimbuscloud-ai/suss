@@ -34,6 +34,7 @@ import type { ModuleOps } from "@suss/extractor";
 import type {
   RouteOutcome,
   RouteTableDeclaration,
+  ScopesRole,
   ServesRole,
 } from "@suss/recognize";
 
@@ -301,5 +302,46 @@ describe("scopes made on a router, callbacks and project functions it is handed 
 
   it("does the same in Ruby", () => {
     expect(said(rubyModule(RUBY))).toEqual(EXPECTED);
+  });
+});
+
+/** The same routers, with routes written as decorators made on a router, as FastAPI writes them. */
+const DECORATED: RouteTableDeclaration = {
+  ...SCOPES,
+  roles: {
+    group: SCOPES.roles.group as ScopesRole,
+    get: {
+      role: "serves",
+      methods: ["GET"],
+      path: [{ at: 0 }],
+      handler: { decorated: true },
+    },
+  },
+};
+
+const DECORATED_PYTHON = `
+def register(r):
+    @r.get("/ping")
+    def ping():
+        pass
+
+app = router()
+admin = app.group("/admin")
+register(app)
+register(admin)
+`;
+
+describe("a route decorated on a function's parameter, read in Python", () => {
+  it("serves the route under each router a call hands the function", async () => {
+    const set = composeAppRoutes(DECORATED, [
+      { module: await pythonModule(DECORATED_PYTHON), displayPath: "main" },
+    ]);
+    expect(
+      set.outcomes.map((outcome) =>
+        outcome.kind === "route"
+          ? `${outcome.method} ${outcome.path}`
+          : outcome.reason,
+      ),
+    ).toEqual(["GET /admin/ping", "GET /ping"]);
   });
 });
