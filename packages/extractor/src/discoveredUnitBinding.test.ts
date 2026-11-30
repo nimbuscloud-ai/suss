@@ -53,6 +53,31 @@ describe("bindingOfDiscoveredUnit", () => {
     expect(bindingOfDiscoveredUnit({}, PACK)).toBeNull();
   });
 
+  it("binds an rpc method on the wire the unit states, keeping a part the source left out as null", () => {
+    expect(
+      bindingOfDiscoveredUnit(
+        {
+          rpcInfo: {
+            transport: "connect",
+            package: null,
+            service: "CartService",
+            method: "addItem",
+          },
+        },
+        PACK,
+      ),
+    ).toEqual({
+      transport: "connect",
+      recognition: "lambda",
+      semantics: {
+        name: "rpc",
+        package: null,
+        service: "CartService",
+        method: "addItem",
+      },
+    });
+  });
+
   it("makes a unit that states no boundary a function call, keyed by its module when the pack says which", () => {
     expect(functionCallBindingOfDiscoveredUnit({}, PACK).semantics).toEqual({
       name: "function-call",
