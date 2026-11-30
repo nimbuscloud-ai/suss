@@ -7,6 +7,277 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.41.0 (2026-11-30)
+
+0.41.0 finds more of the places where a client and a server disagree: a call to a route its service no longer serves, a response field the client reads that the route never sends, requests that used to be folded into another request or made through a generated client, and statuses a route sends from the helpers it calls.
+
+### Background
+
+suss reads each side of an HTTP boundary on its own. On the server it records each route and the responses it can return. On the client it records each request, with its method, host and path, and the fields the code reads from the response. `suss check` then pairs each request with the route that serves it and compares the two. A request suss cannot pair, or one it recorded wrongly, is never compared with anything, so a mistake on either side of it goes unreported.
+
+This release adds a finding for a request that pairs with nothing because the route it calls is gone. It reads response fields in the ways TypeScript, Python and Ruby code usually reads a body, where before it read only two of them. And it gives each request a function makes a client of its own, so more requests pair and get checked.
+
+### Breaking changes
+
+#### Ids of clients in a function that makes more than one request
+
+A function that makes more than one request used to give one client, and now gives one per request, whether a branch picks the request or the function sends two in a row ([#1659](https://github.com/nimbuscloud-ai/suss/pull/1659), [#1661](https://github.com/nimbuscloud-ai/suss/pull/1661)). Each of those clients has the request after its name, after the workspace and file as before (`app::lib/sprocket.ts::saveSprocket#POST /api/sprockets`):
+
+```
+0.40.1  saveSprocket
+0.41.0  saveSprocket#PATCH /api/sprockets/{id}
+        saveSprocket#POST /api/sprockets
+```
+
+A script that passes the old id to `suss ask` or `suss inspect` needs the new spelling, and a run directory saved for `check --since` shows those clients as changed once. A finding still gives the consumer as `file::name`, so a `.sussignore` rule on `consumer.summary` keeps matching.
+
+#### For pack authors
+
+A pack config's `readFromProject` now returns `{ values, from }`, where `from` says which file each value came from, so `suss init` can tell the user where it found the database ([#1651](https://github.com/nimbuscloud-ai/suss/pull/1651)). A pack outside this repo that implements it needs the same change.
+
+### Highlights
+
+#### A call to a route its service does not serve
+
+Rename a route and leave a client on the old path, and every call gets a 404. suss used to list that client as unpaired and say nothing else. Now `check` reports it as an error when it can be sure nothing in the service takes the call ([#1660](https://github.com/nimbuscloud-ai/suss/pull/1660)):
+
+```ts
+// app/api/orders/[id]/totals/route.ts, renamed from summary
+export async function GET(_request: Request, context: { params: { id: string } }) {
+  return NextResponse.json({ id: context.params.id, total: 42 });
+}
+
+// lib/panel.ts, still calling the old path
+export async function loadSummary(id: string) {
+  const res = await fetch(`/api/orders/${id}/summary`);
+  return (await res.json()).total;
+}
+```
+
+```
+[ERROR] restMethodOnUnknownPath
+  loadSummary calls GET /api/orders/{id}/summary, and shop, the service it calls, does not serve that path. Every call gets a 404. Routes nearby: GET /api/orders/{id}/totals.
+  consumer: lib/panel.ts::loadSummary (lib/panel.ts:1)
+  service: shop, 1 route read
+  boundary: fetch (http) GET /api/orders/{id}/summary
+```
+
+A wrong error here would fail a run on working code, so suss reports a call only when it settled which service the call goes to, read the whole URL, and read everything in that service that can respond to a request. That last part covers more than the route table. The Next.js, Express, Rails, FastAPI and flask-restx packs now record what else their framework serves: pages, public and static files, rewrites and redirects, mounts, proxies, and middleware that responds on its own. Anything a pack cannot read counts as serving every path, and the call is not reported.
+
+Today that leaves most services unchecked:
+
+- **Rails apps are not checked.** Nearly every Rails app calls `Bundler.require`, which lets any gem add routes or middleware, and the gems are not in the code suss reads.
+- **Most Next.js apps are not checked.** A `next.config` wrapped in a plugin call such as `withSentryConfig`, or built by a function, can add rewrites suss does not see.
+- **A host written out is not checked.** suss settles the service only for a relative URL, which goes to the service whose own code makes the call, or for a base URL a deployment file sets, such as a Worker's `wrangler.toml` or a Lambda's `serverless.yml`. A call to `http://api:4000` is left alone.
+- **An app kept on an object is not checked**, such as `this.app = express()` or `self.app = FastAPI()`, and neither is one handed to a library call the pack does not know, such as `Instrumentator().expose(app)`.
+- **A service whose route paths read from configuration is not checked**, such as `` app.get(`${process.env.ROOT}/health`, h) ``, `app.use(settings.basePath, orders)` or a Rails `scope ENV.fetch("BASE_PATH")`. suss cannot know the deployed base, so it cannot say a call to `/shop/health` misses ([#1672](https://github.com/nimbuscloud-ai/suss/pull/1672), [#1673](https://github.com/nimbuscloud-ai/suss/pull/1673)). One form still slips through: a path that falls back to a default when the setting is missing, such as `` `${process.env.ROOT ?? ""}/health` `` or `ENV.fetch("ROOT", "")`, reads as the default, so a call through the deployed base can be reported. If you hit it, `.sussignore` takes the finding until a later release reads the base.
+
+On the 24 public apps we test first runs against, 35 services serve REST routes, suss reads 2 of them in full, and it reports nothing, which is right, since none of their calls goes to a missing route. When we renamed a route in four public Next.js apps and left the client on the old path, suss reported none of the four, for the reasons above. `check --json` lists every call it could not check under `unchecked.routes`, with the reason, and the text report lists them too, so you can see which calls were checked and which were left alone.
+
+#### Reading a field the response does not have
+
+`misreadProviderResponse` reports a client that reads a field the route never sends. It used to see reads only through a TypeScript `.then` chain and axios's `{ data }`, which left out most code ([#1656](https://github.com/nimbuscloud-ai/suss/pull/1656)). Now it follows the body through whatever names the code gives it, in all three languages:
+
+```ts
+const res = await fetch(`/orders/${id}`);
+const order = await res.json();
+return order.customerName;            // the route no longer returns customerName
+```
+
+```python
+order = requests.get(f"{BASE}/orders/{order_id}").json()
+return order["customer_name"]
+```
+
+```ruby
+JSON.parse(Faraday.get("#{BASE}/orders/#{id}").body)["customer_name"]
+```
+
+```
+[ERROR] misreadProviderResponse
+  The consumer's fall-through path reads "customerName", but the 200 body the provider sends does not include it, and neither does any other response.
+  provider: src/api.ts::get (src/api.ts:13)
+  consumer: src/orderPanel.ts::loadOrder (src/orderPanel.ts:1)
+  boundary: express (http) GET /orders/:id
+```
+
+TypeScript also counts a destructured body and a project helper that returns `res.json()`, Python counts `.get("customer_name")`, and Ruby counts `fetch` and `dig`. This finding is an error, so suss reads each status test the way round it is written: a read in the `else` of `res.status === 200`, or after `if (res.ok) return`, never runs on a 200 and is not judged against the 200 body. A field the code tests before reading, such as `if (body.error)`, is never reported.
+
+#### Each request a function makes is checked
+
+A function that picks its request with a branch came out as one client with no method or path, so it paired with nothing ([#1659](https://github.com/nimbuscloud-ai/suss/pull/1659)):
+
+```ts
+export async function saveSprocket(sprocket: { id?: string; name: string }) {
+  const target = sprocket.id
+    ? { method: "PATCH", url: `/api/sprockets/${sprocket.id}` }
+    : { method: "POST", url: "/api/sprockets" };
+  const res = await fetch(target.url, { method: target.method });
+  return res.json();
+}
+```
+
+```
+0.40.1  saveSprocket                            GET null, pairs with nothing
+0.41.0  saveSprocket#PATCH /api/sprockets/{id}  when sprocket.id
+        saveSprocket#POST /api/sprockets        when !sprocket.id
+```
+
+The same works for Python and Ruby, where a method picked in a branch used to make no client at all. On a public Next.js app this took REST pairs from 149 to 160, and every new pair was checked against the source. `suss ask "what calls POST /api/links"` there now lists the form that submits it, where before it said nothing calls the route.
+
+A TypeScript function that sends two requests one after the other used to give one client, so the second request was never paired or checked ([#1661](https://github.com/nimbuscloud-ai/suss/pull/1661)):
+
+```ts
+export async function saveOrder(order: Order) {
+  await fetch("/api/orders", { method: "POST", body: JSON.stringify(order) });
+  await fetch(`/api/orders/${order.id}/notify`, { method: "POST" });
+}
+```
+
+Now it gives `saveOrder#POST /api/orders` and `saveOrder#POST /api/orders/{id}/notify`. Python and Ruby already gave two clients here. On a public Next.js app 11 functions were read as one client while making more than one request, and on a public Next.js monorepo 7. Each now gives a client per request, which added 1 REST pair on the first app and 4 on the second, each checked against the source.
+
+#### Ask how a helper is used
+
+`suss ask "how is <unit> used"` is a new question ([#1648](https://github.com/nimbuscloud-ai/suss/pull/1648)). It takes a helper, a class, a file or a boundary, and lists every call into it, grouped by what each call passes, with the callers and the routes and jobs that reach each one. For an HTTP helper that sends whatever method it is given, each call lands with the request it makes, read from its argument or from the parameter's default ([#1650](https://github.com/nimbuscloud-ai/suss/pull/1650), [#1657](https://github.com/nimbuscloud-ai/suss/pull/1657)):
+
+```ruby
+def fetch(url, body = nil, verb: :get)
+  uri = URI.parse(url)
+  host = Net::HTTP.new(uri.host, uri.port)
+  if verb == :get
+    host.get(uri.path)
+  elsif verb == :delete
+    host.request(Net::HTTP::Delete.new(uri.path))
+  else
+    host.post(uri.path, body)
+  end
+end
+```
+
+```
+$ suss ask "how is HttpClient.fetch used"
+app/http_client.rb::HttpClient.fetch (app/http_client.rb:9) makes service calls (net-http). 4 calls from 1 file go into it.
+
+  Through  sends                         calls  passes
+  fetch    could be GET, DELETE or POST  1      verb
+  fetch    DELETE                        1      "delete"
+  fetch    GET                           1      "get" by default
+  fetch    POST                          1      "post"
+```
+
+To make this work, summaries now record a parameter's default, and a client records which of its function's parameters its method and host came from, under a new optional `bindingFrom` field. The summary format stays at version 7.
+
+#### `suss init` sets up the database packs
+
+A Rails app that checks in only `config/database.yml.sample`, or a FastAPI app with `psycopg` in `pyproject.toml`, used to get no database pack from `suss init`, so `map` showed no tables. init now works out the database from the library's settings, then a `DATABASE_URL` in an environment file, then the driver in the manifest, and says which it used ([#1651](https://github.com/nimbuscloud-ai/suss/pull/1651)). On a public Rails app `map` went from 0 tables to 31, and on the FastAPI template from 0 to 2.
+
+init also says what no command it printed will read, and prints the setup steps once for a monorepo, so the report on a public Next.js monorepo went from 272 lines to 31:
+
+```
+  ! Source suss does not read
+    <the Vue client, four folders down>
+      init does not look for projects this deep, and axios would read it; run `suss init <that folder>`
+      428 Vue single-file components, a format suss does not read
+```
+
+#### Clients that OpenAPI generators write
+
+A frontend that calls its backend through a client generated from the backend's OpenAPI document paired with nothing, because suss did not know the generated code made requests. Now it reads clients written by hey-api and openapi-fetch, and orval's axios output already read through the axios pack ([#1671](https://github.com/nimbuscloud-ai/suss/pull/1671)):
+
+```ts
+// src/client/sdk.gen.ts, as @hey-api/openapi-ts writes it
+export class HarvestService {
+  public static recordHarvest(options: Options<RecordHarvestData>) {
+    return (options.client ?? client).put({
+      url: "/orchards/{orchardId}/harvests/{season}",
+      ...options,
+    });
+  }
+}
+```
+
+`recordHarvest` is now a client of `PUT /orchards/{orchardId}/harvests/{season}`, and pairs with the FastAPI route that serves it. On public apps that use these generators:
+
+| App | Generator | Client pairs, 0.40.1 | 0.41.0 |
+|---|---|---:|---:|
+| a FastAPI and React template | hey-api | 0 | 23 |
+| a FastAPI app with a Vite frontend | hey-api | 47 | 112 |
+| a FastAPI flashcards app | hey-api, older SDK | 0 | 40 |
+| a FastAPI and Next.js template | hey-api, older SDK | 0 | 19 |
+| an agent platform | openapi-fetch | 4 | 192 |
+
+Every new pair was checked against the source. A generated function returns the response to its caller, so suss now asks the caller, not the generated function, to handle each status. A copy of the result such as `{ ...result, data }` counts as handing it back for openapi-fetch, hey-api and axios, whose results are plain objects. Still not read: hey-api's class SDK that keeps its client on `this`, `response.ok` on an openapi-fetch result, and orval's fetch output, whose query string makes the path unreadable.
+
+#### A status a helper raises reaches the route that calls it
+
+suss used to read a route's own body and nothing it called, so a FastAPI route whose helper raises `HTTPException(404)` looked as if it never sent 404 ([#1670](https://github.com/nimbuscloud-ai/suss/pull/1670)):
+
+```python
+def _find_orchard(orchard_id: str):
+    orchard = ORCHARDS.get(orchard_id)
+    if orchard is None:
+        raise HTTPException(404, "no orchard")
+    return orchard
+
+@app.get("/orchards/{orchard_id}")
+async def read_orchard(orchard_id: str):
+    return _find_orchard(orchard_id)
+```
+
+A client that tests for that 404 was reported as a `deadConsumerBranch`, a branch the server never takes. Now the route sends the 404 its helper raises, and so does a NestJS route whose service throws `NotFoundException`, and a Rails action whose helper raises `ActiveRecord::RecordNotFound` or an exception a `rescue_from` handler catches. On a public agent platform 13 false `deadConsumerBranch` warnings are gone.
+
+On a public NestJS app, `providerContractViolation` errors went from 52 to 211. Its services throw `BadRequestException`, `UnauthorizedException` and the like, and the OpenAPI document it generates lists none of them, which is the same finding the app already got for exceptions its controllers throw. One of the new errors is wrong: the route catches everything around the service call and returns a redirect. A call inside a `try` that catches is still read as if the helper's raise reaches the route. Reading these raises costs Ruby some memory: a public Rails app's peak went from 2.71 GB to 2.98 GB.
+
+#### suss in the MCP registry, and an Agent Skill
+
+Using suss from a coding agent meant copying setup from the docs. Now each release lists it where agents look for tools ([#1662](https://github.com/nimbuscloud-ai/suss/pull/1662)):
+
+- The MCP server `@suss/mcp` is in the official MCP registry as `io.github.nimbuscloud-ai/suss`, so a host that reads the registry can install it by name.
+- A suss Agent Skill, in `skills/suss/SKILL.md` and inside the Claude Code plugin, tells an agent when to ask suss (before changing something other code depends on, after an edit that crosses a boundary, before opening a pull request) and what to run, through the MCP tools or the CLI.
+- suss.sh/setup.md is a prompt you can hand an agent to set suss up in a repository. Each agent's prompt now ends with a CI step and a report of what it set up, and the setup page has a Windsurf tab.
+
+#### Performance
+
+0.41.0 reads most projects as fast as 0.40.1, and a NestJS server and a Rails app about 6 to 8% slower:
+
+| Project | 0.40.1 | 0.41.0 |
+|---|---:|---:|
+| cal.com (TypeScript) | 101.8 s | 98.8 s |
+| dub (TypeScript) | 124.5 s | 120.9 s |
+| tooljet (TypeScript, NestJS) | 46.3 s | 50.1 s |
+| hoppscotch (TypeScript) | 10.4 s | 10.8 s |
+| twenty's server (TypeScript, NestJS) | 352.9 s | 378.9 s |
+| mastodon (Ruby) | 26.8 s | 28.7 s |
+| dispatch (Python) | 16.4 s | 16.6 s |
+
+CPU time, the faster of two rounds on one quiet machine, so a difference under about 5% is noise. twenty swings more than that between rounds: whichever build ran second was slower each time, and the two builds average 392 s and 408 s.
+
+Timing each merge in between on tooljet put most of its 8% on giving each request its own client ([#1661](https://github.com/nimbuscloud-ai/suss/pull/1661)), which summarizes more clients, and a little more on the TypeScript fixes after it. mastodon's 6% came in small steps over several of the fixes that read more of each function, none large enough to tell apart from noise. Following a helper's raises ([#1670](https://github.com/nimbuscloud-ai/suss/pull/1670)) took no measurable time on either.
+
+### Fixes and improvements
+
+- `ask` with a route written in full, such as `POST /api/links`, matches that route alone, where it also matched `POST /api/partners/links`. `what calls` lists every client `check` pairs with the route, including one that names the path parameter differently, and `ask` with no summaries reads the project first, as `check` does ([#1655](https://github.com/nimbuscloud-ai/suss/pull/1655)).
+- `inspect` prints each filter, dependency and middleware's outcomes under its own tests, before the route's. A Rails login redirect used to print under a test the route makes ([#1649](https://github.com/nimbuscloud-ai/suss/pull/1649)).
+- Ruby `case`/`when` and `case`/`in` and Python `match` read as one branch per arm, each with its own condition. Methods with a `case` used to be one path suss gave up on: 9 such units on one public Rails app and 50 on another, now none ([#1654](https://github.com/nimbuscloud-ai/suss/pull/1654)).
+- The arms of a switch, a `case` or a `match` rejoin after it, as an else-if chain's do, so a response after one has one outcome instead of one per arm. A TypeScript `switch (res.status)` keeps its cases apart ([#1658](https://github.com/nimbuscloud-ai/suss/pull/1658)).
+- Ruby: a model method that writes with no receiver, such as `update_column :total_cents, ...` in an `after_save`, records the write. The ActiveRecord pack adds `update_column`, `update_columns`, `update_attribute`, the counter writes, `touch_all` and `toggle!` ([#1652](https://github.com/nimbuscloud-ai/suss/pull/1652)).
+- Rails: a route written without `to:` or `action:`, such as `post "/orders/refresh-totals"`, serves `orders#refresh_totals` ([#1652](https://github.com/nimbuscloud-ai/suss/pull/1652)).
+- SQLAlchemy and SQLModel: a session made from a `sessionmaker` or `scoped_session` factory is read as a session ([#1652](https://github.com/nimbuscloud-ai/suss/pull/1652)).
+- `inspect` no longer draws a call arrow by method name alone, which linked `cookies.delete` to a controller action named `delete` ([#1652](https://github.com/nimbuscloud-ai/suss/pull/1652)).
+- Python and Ruby calls record keyword arguments by name, so a keyword fills the parameter of that name ([#1657](https://github.com/nimbuscloud-ai/suss/pull/1657)).
+- Python: two `for` loops over the same name in one function no longer lose what each loop body does, which left a flask-restx app with neither namespace mounted. Asking about the same value twice, after more files were read, no longer misses those files. The nightly fuzz found both ([#1653](https://github.com/nimbuscloud-ai/suss/pull/1653)).
+- FastAPI and Flask: a `{rest:path}` or `<path:rest>` route matches deeper paths, where it was read as one segment ([#1660](https://github.com/nimbuscloud-ai/suss/pull/1660)).
+- TypeScript: a ts-rest router whose handlers are written as shorthand properties, a spread, a computed key or an object passed by name, such as `s.router(contract, { getUser, createUser })`, reads each handler and its contract, where before none of them became a route and every client of those routes went unpaired. A Fastify route with an options object before its handler, `app.get(path, { schema }, handler)`, keeps its handler, and a zod-openapi handler passed by name gets its declared responses ([#1665](https://github.com/nimbuscloud-ai/suss/pull/1665)).
+- `check --base HEAD` on a tree with no changes reports no change. It used to report changed boundaries because a type's members came out in a different order when the base was read from the temp folder, because the base read used the working tree's pack config paths, and because it counted untracked files such as the summaries `init` writes. Now only a file one of the run's reads covers counts as changed ([#1668](https://github.com/nimbuscloud-ai/suss/pull/1668)).
+- `suss ask "what calls <function>"` for a function that serves a route or a GraphQL field lists the clients across that boundary, the same ones `check` pairs, where it used to say nothing calls it. That covers a bare `Query.<field>`, a resolver's own name and a route handler's function name ([#1669](https://github.com/nimbuscloud-ai/suss/pull/1669)).
+- `suss map -o map.html --json` refuses before reading anything and says which flag to change, where it used to write JSON into the HTML file ([#1669](https://github.com/nimbuscloud-ai/suss/pull/1669)).
+- `check`'s line about calls suss could not follow counts only units that stopped at a call, the same count `suss map` shows, and the note about two reads claiming one route lists the commands of those reads from `suss.json` instead of their numbered output files ([#1669](https://github.com/nimbuscloud-ai/suss/pull/1669)).
+- Python: a field typed by an enum reads as the values its members serialize to, following Python's own rules for `auto()`, mixins such as `StrEnum`, and `Flag`. Before, it read as an empty record and failed against an OpenAPI document that lists the enum's values. `Literal[...]`, `TypedDict` keys a value may leave out, mixed tuples, `NewType`, inline `Annotated[...]` and `list[X] | None` also read as Python means them ([#1674](https://github.com/nimbuscloud-ai/suss/pull/1674)).
+- Two routes that differ only in their parameter names, such as `/users/:id` and `/users/{userId}` in two files, now count as one route when `check` looks for two reads claiming the same route ([#1672](https://github.com/nimbuscloud-ai/suss/pull/1672)).
+- For contributors: a conformance suite reads one orders app written in TypeScript, Python and Ruby and checks that every language gives the same routes, clients, store access and findings, and that a client reading a field the server does not send is reported the same way in each. It runs on every pull request, and a new language adds its copy of the app ([#1667](https://github.com/nimbuscloud-ai/suss/pull/1667)).
+- The MCP server's `suss_status` prints the pack health block, which used to go only to stderr ([#1651](https://github.com/nimbuscloud-ai/suss/pull/1651)).
+- TypeScript: in a monorepo nobody has installed yet, a package whose tsconfig extends a workspace config package, such as `"extends": "@acme/tsconfig/library.json"`, reads with that config's options, as it would after an install. Before, TypeScript fell back to its defaults and the ES5 library without saying so, and some components went missing. When a tsconfig still cannot be read in full, the extract says so in its pack health block and `check --json` reports a `tsconfigPartlyRead` warning ([#1666](https://github.com/nimbuscloud-ai/suss/pull/1666)).
+
 ## 0.40.1 (2026-11-22)
 
 0.40.1 wins back part of the time 0.40.0 added on TypeScript projects, records the URL each HTTP client actually sends, and stops reporting the operations of a service the code calls as unimplemented.
