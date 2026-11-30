@@ -115,7 +115,7 @@ export {
 
 export {
   type BodyPlacements,
-  callTargetsOf,
+  CallTargets,
   type DeclaredAt,
   declarationKey,
   linkCallsToSummaries,

@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CallTargets,
   declarationKey,
   linkCallsToSummaries,
   placeArgTargets,
@@ -91,6 +92,54 @@ const callsOf = (summary: BehavioralSummary) =>
 
 const argEffectOf = (summary: BehavioralSummary) =>
   summary.transitions[0]?.effects[0];
+
+describe("CallTargets", () => {
+  it("finds the summary a call reaches before calls are linked and after", () => {
+    const called = summary({
+      name: "read",
+      file: "src/store.py",
+      id: "svc::src/store.py::read",
+      start: 30,
+    });
+    const caller = summary({
+      name: "handler",
+      file: "src/h.py",
+      calls: [
+        { callee: "store.read", declaredAt: declaredAt(called) },
+        "elsewhere",
+      ],
+    });
+    const [placed, unplaced] = caller.transitions[0]?.effects ?? [];
+    const before = new CallTargets([caller, called]);
+
+    expect(
+      placed?.type === "invocation" && before.reachedBy(placed, caller),
+    ).toBe(called);
+    expect(
+      unplaced?.type === "invocation" && before.reachedBy(unplaced, caller),
+    ).toBe(null);
+
+    linkCallsToSummaries([caller, called]);
+    const after = new CallTargets([caller, called]);
+    const linked = caller.transitions[0]?.effects[0];
+
+    expect(
+      linked?.type === "invocation" && after.reachedBy(linked, caller),
+    ).toBe(called);
+    expect(
+      after.reachedBy(
+        {
+          type: "invocation",
+          callee: "x",
+          summary: "gone",
+          args: [],
+          async: false,
+        },
+        caller,
+      ),
+    ).toBe(null);
+  });
+});
 
 describe("linkCallsToSummaries", () => {
   it("links a placed call to the summary declared there", () => {

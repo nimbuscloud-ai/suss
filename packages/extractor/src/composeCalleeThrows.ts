@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 
 import {
   BOUNDARY_ROLE,
-  callTargetsOf,
+  CallTargets,
   exchangesHttpResponses,
   readWrapperMetadata,
 } from "@suss/behavioral-ir";
@@ -39,7 +39,6 @@ import type { ComposeOptions } from "./composeWrappers.js";
 
 type Invocation = Extract<Effect, { type: "invocation" }>;
 type Output = Transition["output"];
-type CallTargets = ReturnType<typeof callTargetsOf>;
 
 /** A helper raises what it ends with, and what any helper it calls raises. */
 const RAISES_RULES = [
@@ -59,7 +58,7 @@ export function composeCalleeThrows(
   summaries: readonly BehavioralSummary[],
   options: ComposeOptions = {},
 ): BehavioralSummary[] {
-  const targets = callTargetsOf(summaries);
+  const targets = new CallTargets(summaries);
   const raised = raisedByHelper(summaries, targets);
   if (raised.size === 0) {
     return [...summaries];
@@ -102,7 +101,7 @@ function raisedByHelper(
       db.add("endsWith", [at, index]);
     }
     for (const effect of invocationsOf(helper)) {
-      const callee = targets(effect, helper);
+      const callee = targets.reachedBy(effect, helper);
       const calleeAt = callee === null ? undefined : numberOf.get(callee);
       if (calleeAt !== undefined) {
         db.add("calls", [at, calleeAt]);
@@ -180,7 +179,7 @@ function withCalleeThrows(
         return;
       }
       const site = `${effect.callee}@${effect.location?.start ?? ""}`;
-      const callee = targets(effect, unit);
+      const callee = targets.reachedBy(effect, unit);
       const reached = callee === null ? undefined : raised.get(callee);
       if (reached === undefined || seen.has(site)) {
         return;

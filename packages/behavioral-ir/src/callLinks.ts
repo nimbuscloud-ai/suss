@@ -634,30 +634,33 @@ function callIndexesOf(summaries: readonly BehavioralSummary[]): CallIndexes {
   return { byLocation, byFileAndName };
 }
 
-/**
- * The summary a call in `caller` reaches, the one the link step points
- * it at: through `summary` once calls are linked, and the way linking
- * finds it before then.
- */
-export function callTargetsOf(
-  summaries: readonly BehavioralSummary[],
-): (
-  effect: InvocationEffect,
-  caller: BehavioralSummary,
-) => BehavioralSummary | null {
-  const { byLocation, byFileAndName } = callIndexesOf(summaries);
-  const byId = new Map(
-    summaries.map((summary) => [summaryIdentifier(summary), summary]),
-  );
-  return (effect, caller) =>
-    effect.summary === undefined
-      ? summaryReachedBy(
-          effect,
-          caller.location.file,
-          byLocation,
-          byFileAndName,
-        )
-      : (byId.get(effect.summary) ?? null);
+/** The summary each call in a run reaches, the one the link step points it at. */
+export class CallTargets {
+  private readonly indexes: CallIndexes;
+  private readonly byId: ReadonlyMap<string, BehavioralSummary>;
+
+  constructor(summaries: readonly BehavioralSummary[]) {
+    this.indexes = callIndexesOf(summaries);
+    this.byId = new Map(
+      summaries.map((summary) => [summaryIdentifier(summary), summary]),
+    );
+  }
+
+  /** Through `summary` once calls are linked, and the way linking finds it before then. */
+  reachedBy(
+    effect: InvocationEffect,
+    caller: BehavioralSummary,
+  ): BehavioralSummary | null {
+    if (effect.summary !== undefined) {
+      return this.byId.get(effect.summary) ?? null;
+    }
+    return summaryReachedBy(
+      effect,
+      caller.location.file,
+      this.indexes.byLocation,
+      this.indexes.byFileAndName,
+    );
+  }
 }
 
 function remember(
