@@ -217,6 +217,7 @@ import {
   type ClosureFacts,
   expandReachableClosure,
   recognizerOnlyRoots,
+  thrownStatusesOf,
 } from "./resolve/reachableClosure.js";
 import { enrichRethrows } from "./resolve/rethrowEnrichment.js";
 import { sourceDeclarationsBehind } from "./resolve/sourceDeclaration.js";
@@ -3454,6 +3455,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
           closureFacts,
           {
             ...bodyRecognizersOf(frameworks, tallies, projectHelpers),
+            thrownStatuses: thrownStatusesOf(frameworks),
             resolution,
             resolveCallableSources: (value, alsoFrom) =>
               resolution.resolveCallableSources(value, alsoFrom),

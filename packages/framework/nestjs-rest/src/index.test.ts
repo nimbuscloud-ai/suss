@@ -23,7 +23,11 @@ const appFixturesDir = path.resolve(
 
 async function runAdapter(
   dir = fixturesDir,
-  { declaresHttpStatus = true, declaresVersioningType = true } = {},
+  {
+    declaresHttpStatus = true,
+    declaresVersioningType = true,
+    includeReachable = false,
+  } = {},
 ): Promise<BehavioralSummary[]> {
   const project = createDecoratorFixtureProject(dir, "*.ts");
   // Stub `@nestjs/common` so ts-morph import resolution succeeds.
@@ -60,7 +64,9 @@ async function runAdapter(
      export const Response: (...args: unknown[]) => ParameterDecorator;
      export const Next: (...args: unknown[]) => ParameterDecorator;
      export class HttpException { constructor(...args: unknown[]); }
-     export class BadRequestException extends HttpException {}`,
+     export class BadRequestException extends HttpException {}
+     export class NotFoundException extends HttpException {}
+     export class ConflictException extends HttpException {}`,
   );
   project.createSourceFile(
     path.join(dir, "node_modules/@nestjs/swagger/index.d.ts"),
@@ -85,7 +91,7 @@ async function runAdapter(
   const adapter = createTypeScriptAdapter({
     project,
     frameworks: [nestjsRestFramework()],
-    includeReachable: false,
+    includeReachable,
   });
 
   return await adapter.extractAll();
@@ -362,6 +368,36 @@ describe("nestjsRestFramework: the status a route sends", () => {
       ),
     ).toEqual([{ type: "literal", value: 204 }]);
   }, 60_000);
+});
+
+describe("nestjsRestFramework: a Nest exception a service the route calls throws", () => {
+  let summaries: BehavioralSummary[];
+  beforeAll(async () => {
+    summaries = await runAdapter(
+      path.resolve(__dirname, "../../../../fixtures/nestjs-rest-helpers"),
+      { includeReachable: true },
+    );
+  }, 60_000);
+
+  const outputsOf = (name: string): unknown[] =>
+    (summaries.find((s) => s.identity.name === name)?.transitions ?? []).map(
+      (t) =>
+        t.output.type === "response"
+          ? t.output.statusCode?.type === "literal" && t.output.statusCode.value
+          : t.output.type,
+    );
+
+  it("keeps the status Nest sends for it on the service's throw", () => {
+    const find = summaries.find((s) => s.identity.name === "find");
+    expect(find?.transitions.map((t) => t.output)).toContainEqual(
+      expect.objectContaining({ type: "throw", statusWhenUncaught: 404 }),
+    );
+  });
+
+  it("sends that status from the route, through every method between them", () => {
+    expect(outputsOf("OrchardController.read")).toEqual([200, 404]);
+    expect(outputsOf("OrchardController.prune")).toEqual([201, 404, 409]);
+  });
 });
 
 describe("nestjsRestFramework: a bootstrap that imports only @nestjs/core", () => {
