@@ -30,6 +30,23 @@ function route(
   };
 }
 
+/** A route served at `path`, written by a framework pack. */
+function at(path: string): BehavioralSummary {
+  const summary = route("listOrders");
+  return {
+    ...summary,
+    identity: {
+      ...summary.identity,
+      boundaryBinding: restBinding({
+        transport: "http",
+        recognition: "express",
+        method: "GET",
+        path,
+      }),
+    },
+  };
+}
+
 function pointingAt(
   summary: BehavioralSummary,
   pointer: {
@@ -81,6 +98,36 @@ describe("boundaryCollisions", () => {
         key: "GET /orders",
         files: ["billing.json", "orders.json"],
         services: ["billing", "orders"],
+      },
+    ]);
+  });
+
+  it("lists two routes at one path below different bases under the path after the base", () => {
+    expect(
+      boundaryCollisions([
+        { summary: at("{AdminBase}/orders"), file: "admin.json" },
+        { summary: at("{PublicBase}/orders"), file: "public.json" },
+      ]),
+    ).toEqual([
+      {
+        key: "GET /orders",
+        files: ["admin.json", "public.json"],
+        services: [],
+      },
+    ]);
+  });
+
+  it("lists two routes whose parameter names differ under one key", () => {
+    expect(
+      boundaryCollisions([
+        { summary: at("/orders/:id"), file: "orders.json" },
+        { summary: at("/orders/{orderId}"), file: "billing.json" },
+      ]),
+    ).toEqual([
+      {
+        key: "GET /orders/{}",
+        files: ["billing.json", "orders.json"],
+        services: [],
       },
     ]);
   });
