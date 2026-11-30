@@ -315,13 +315,13 @@ describe("the suss MCP server", () => {
       arguments: {},
     });
     const payload = result.structuredContent as {
-      findings: unknown[];
+      groups: unknown[];
       run?: Array<{ kind: string }>;
     };
-    expect(Array.isArray(payload.findings)).toBe(true);
+    expect(Array.isArray(payload.groups)).toBe(true);
     // The handler and the caller are both here and they pair, so no
-    // nothingPaired. An empty findings list with one of those present
-    // would mean the run compared nothing, which is a different answer.
+    // nothingPaired. An empty list with one of those present would mean
+    // the run compared nothing, which is a different answer.
     expect(payload.run).toBeUndefined();
   });
 

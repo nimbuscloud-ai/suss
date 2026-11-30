@@ -38,7 +38,7 @@ In a host that reads a config file:
 | Tool | What to use it for |
 |---|---|
 | `suss_ask` | One question about one boundary. The question forms are in the tool description. |
-| `suss_check` | Compare both sides of every boundary and report where they disagree. Takes a boundary to narrow to, or a git `base` such as `origin/main` to keep the findings the change since that branch introduced. |
+| `suss_check` | Compare both sides of every boundary and report where they disagree. Takes a boundary to narrow to, or a git `base` such as `origin/main` to keep the findings the change since that branch introduced, and `confidence: "high"` to leave out the findings suss marked low confidence. |
 | `suss_boundaries` | The boundaries, split into the ones with both sides and the ones with only one. |
 | `suss_stub_draft` | A draft stub for a package suss cannot read into, built from how this project calls it. |
 | `suss_intent_outcomes` | Every outcome the boundary intent documents declare, as the `link` a PRD scenario writes. |
@@ -47,10 +47,10 @@ In a host that reads a config file:
 Every tool only reads. None of them change a file, and each is marked
 read-only, so a host never has to ask a person before calling one.
 
-Each answer is trimmed to leave the model room to act on it. On a
-repository of any size, `suss_check` produces hundreds of findings. It
-shows the first twenty, counts every kind in `findingCounts`, and tells
-the model to ask again about one boundary for the rest. When two
+Each answer is trimmed to leave the model room to act on it. `suss_check`
+lists the first twenty groups `suss check` prints, counts every finding
+in `counts` and `findingCounts`, and tells the model to ask again about
+one boundary for the rest. When two
 summaries files both provide one boundary, it lists them under
 `collisions`, as `suss check` does. `suss_boundaries` does the same
 trimming with its three lists and keeps the totals in `counts`.

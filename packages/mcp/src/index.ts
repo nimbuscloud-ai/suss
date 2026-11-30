@@ -110,6 +110,12 @@ export function createServer(options: ServerOptions): {
           .describe(
             'A git ref the change branched from, such as "origin/main". The result keeps the findings this change introduced and lists the ones it resolved. Does not run with boundary.',
           ),
+        confidence: z
+          .enum(["high", "low"])
+          .optional()
+          .describe(
+            '"high" leaves out the findings suss marked low confidence, each of which says why. "low", the default, keeps every finding.',
+          ),
       },
     },
     (args) =>
@@ -117,6 +123,9 @@ export function createServer(options: ServerOptions): {
         checkTool(project, {
           ...(args.boundary === undefined ? {} : { boundary: args.boundary }),
           ...(args.base === undefined ? {} : { base: args.base }),
+          ...(args.confidence === undefined
+            ? {}
+            : { confidence: args.confidence }),
         }),
       ),
   );
