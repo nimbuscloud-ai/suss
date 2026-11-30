@@ -375,6 +375,12 @@ export interface RawCondition {
   source: ConditionSource;
   /** Set when the condition can never be true on this branch; `withSettledTruth` sets it. */
   neverHolds?: Omit<Unreachable, "condition">;
+  /**
+   * Set when a pack wrote the condition for a test the framework makes
+   * before the unit runs, such as request validation. suss knows what it
+   * is, so it does not count as code suss could not read.
+   */
+  testedByFramework?: true;
 }
 
 export interface RawTerminal {
@@ -1241,35 +1247,68 @@ function describeUnreadBody(raw: RawCodeStructure): string | null {
   return "Nothing this unit's body does matches a shape this pack looks for, so what it does is not described here";
 }
 
+/**
+ * How much of the unit suss read, and when that is less than all of it,
+ * why. A finding about the unit repeats the reason, so it is written
+ * for a reader checking the code.
+ */
 export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
   // The condition ratio further down cannot catch either of these cases. A
   // function whose returns all went unread has no conditions either, and zero
   // opaque out of zero would come out as high confidence.
-  if ((raw.unmatchedReturns ?? 0) > 0) {
-    return { source: "inferred_static", level: "low" };
+  const unmatched = raw.unmatchedReturns ?? 0;
+  if (unmatched > 0) {
+    return {
+      source: "inferred_static",
+      level: "low",
+      reason:
+        unmatched === 1
+          ? "one of its returns matches nothing its pack reads"
+          : `${unmatched} of its returns match nothing its pack reads`,
+    };
   }
 
   if (bodyWentUnread(raw)) {
-    return { source: "inferred_static", level: "low" };
+    return {
+      source: "inferred_static",
+      level: "low",
+      reason: unreadBodyReason(raw),
+    };
   }
 
-  let total = 0;
-  let opaque = 0;
-
-  for (const branch of raw.branches) {
-    for (const condition of branch.conditions) {
-      total++;
-      if (!condition.structured || condition.structured.type === "opaque") {
-        opaque++;
-      }
-    }
+  const written = raw.branches.flatMap((branch) =>
+    branch.conditions.filter((c) => c.testedByFramework !== true),
+  );
+  const opaque = written.filter(
+    (c) => !c.structured || c.structured.type === "opaque",
+  );
+  const ratio = written.length === 0 ? 0 : opaque.length / written.length;
+  if (ratio === 0) {
+    return { source: "inferred_static", level: "high" };
   }
+  return {
+    source: "inferred_static",
+    level: ratio < 0.5 ? "medium" : "low",
+    reason: `suss could not read ${opaque.length} of the ${written.length} conditions it tests, such as \`${firstLine((opaque[0] as RawCondition).sourceText)}\``,
+  };
+}
 
-  const ratio = total === 0 ? 0 : opaque / total;
-  const level: "high" | "medium" | "low" =
-    ratio === 0 ? "high" : ratio < 0.5 ? "medium" : "low";
+function unreadBodyReason(raw: RawCodeStructure): string {
+  if (raw.readFailure !== undefined) {
+    return `reading its body failed with "${firstLine(raw.readFailure)}"`;
+  }
+  if (raw.bodyContent === "absent") {
+    return "it is a declaration with no body to read";
+  }
+  if (raw.bodyContent === "elsewhere") {
+    return "its body is outside the code that was read";
+  }
+  return "nothing its body does matches what its pack reads";
+}
 
-  return { source: "inferred_static", level };
+function firstLine(text: string): string {
+  const line = text.split("\n")[0]?.trim() ?? "";
+  return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 }
 
 // =============================================================================

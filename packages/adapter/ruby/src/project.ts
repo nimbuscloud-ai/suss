@@ -1100,7 +1100,12 @@ async function runRuby(
       );
       // This unit reports routes the adapter could not read. Its one
       // empty branch would otherwise score high.
-      summary.confidence = { source: "inferred_static", level: "low" };
+      summary.confidence = {
+        source: "inferred_static",
+        level: "low",
+        reason:
+          "it lists routes the routes file declares in a way suss could not read",
+      };
       found.push({ summary });
     }
   }

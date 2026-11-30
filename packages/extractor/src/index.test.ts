@@ -1546,6 +1546,7 @@ describe("assessConfidence", () => {
     expect(assessConfidence({ ...baseRaw, unmatchedReturns: 1 })).toEqual({
       source: "inferred_static",
       level: "low",
+      reason: "one of its returns matches nothing its pack reads",
     });
   });
 
@@ -1560,6 +1561,7 @@ describe("assessConfidence", () => {
     expect(assessConfidence({ ...baseRaw, bodyContent: "absent" })).toEqual({
       source: "inferred_static",
       level: "low",
+      reason: "it is a declaration with no body to read",
     });
   });
 
@@ -1567,12 +1569,17 @@ describe("assessConfidence", () => {
     expect(assessConfidence({ ...baseRaw, bodyContent: "elsewhere" })).toEqual({
       source: "inferred_static",
       level: "low",
+      reason: "its body is outside the code that was read",
     });
   });
 
   it("returns 'low' when a body full of work produced no transition", () => {
     expect(assessConfidence({ ...baseRaw, bodyContent: "statements" })).toEqual(
-      { source: "inferred_static", level: "low" },
+      {
+        source: "inferred_static",
+        level: "low",
+        reason: "nothing its body does matches what its pack reads",
+      },
     );
   });
 
@@ -1625,7 +1632,12 @@ describe("assessConfidence", () => {
         },
       ],
     };
-    expect(assessConfidence(raw).level).toBe("medium");
+    expect(assessConfidence(raw)).toEqual({
+      source: "inferred_static",
+      level: "medium",
+      reason:
+        "suss could not read 1 of the 3 conditions it tests, such as `complex()`",
+    });
   });
 
   it("counts a null-structured condition as opaque", () => {
@@ -1649,6 +1661,33 @@ describe("assessConfidence", () => {
       ],
     };
     expect(assessConfidence(raw).level).toBe("low");
+  });
+
+  it("leaves out a condition the framework tests before the unit runs", () => {
+    const raw: RawCodeStructure = {
+      ...baseRaw,
+      branches: [
+        {
+          conditions: [
+            {
+              sourceText: "request input fails validation",
+              structured: null,
+              polarity: "positive",
+              source: "earlyThrow",
+              testedByFramework: true,
+            },
+          ],
+          terminal: makeTerminal({ kind: "response" }),
+          effects: [],
+          location: { start: 0, end: 0 },
+          isDefault: false,
+        },
+      ],
+    };
+    expect(assessConfidence(raw)).toEqual({
+      source: "inferred_static",
+      level: "high",
+    });
   });
 });
 

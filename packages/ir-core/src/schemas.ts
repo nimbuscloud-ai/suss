@@ -67,6 +67,8 @@ export const CorroborationSchema = z.object({
 export const ConfidenceInfoSchema = z.object({
   source: ConfidenceSourceSchema,
   level: ConfidenceLevelSchema,
+  /** Why the level is below high, as a sentence a reader can check against the code. */
+  reason: z.string().optional(),
   corroboration: CorroborationSchema.optional(),
 });
 

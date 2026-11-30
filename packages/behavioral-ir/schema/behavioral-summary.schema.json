@@ -1929,6 +1929,9 @@
                   "type": "string",
                   "enum": ["high", "medium", "low"]
                 },
+                "reason": {
+                  "type": "string"
+                },
                 "corroboration": {
                   "type": "object",
                   "properties": {
@@ -2098,6 +2101,9 @@
           "level": {
             "type": "string",
             "enum": ["high", "medium", "low"]
+          },
+          "reason": {
+            "type": "string"
           },
           "corroboration": {
             "type": "object",
