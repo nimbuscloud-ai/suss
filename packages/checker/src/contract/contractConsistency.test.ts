@@ -92,8 +92,7 @@ describe("checkContractConsistency", () => {
     expect(unhandled(returning({}))).toHaveLength(1);
   });
 
-  it("calls no declared status unhandled by a consumer suss could not read", () => {
-    const p = withContract(
+  it("reports a declared status unhandled by a consumer suss could not read at its own severity, marked low", () => {    const p = withContract(
       provider("getUser", [
         transition("t-404", { output: response(404) }),
         transition("t-200", { output: response(200), isDefault: true }),
@@ -105,10 +104,14 @@ describe("checkContractConsistency", () => {
       gaps: [unreadOutcomeGap("Reading this unit threw: boom")],
     };
     const findings = checkContractConsistency(p, crashed);
-    expect(
-      findings.filter((f) => f.kind === "consumerContractViolation"),
-    ).toEqual([]);
-    expect(findings.filter((f) => f.kind === "lowConfidence")).toHaveLength(1);
+    const unhandled = findings.filter(
+      (f) => f.kind === "consumerContractViolation",
+    );
+    expect(unhandled.map((f) => [f.severity, f.confidence?.level])).toEqual([
+      ["warning", "low"],
+      ["warning", "low"],
+    ]);
+    expect(findings.filter((f) => f.kind === "lowConfidence")).toEqual([]);
   });
 
   it("surfaces each provider summary.gaps entry as a providerContractViolation finding", () => {

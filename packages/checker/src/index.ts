@@ -10,6 +10,8 @@ import {
 } from "@suss/ir-core";
 
 import { checkBodyCompatibility } from "./body/bodyCompatibility.js";
+import { withRunCauses } from "./causes.js";
+import { withSideConfidence } from "./confidence.js";
 import { checkConsumerContract } from "./consumer/consumerContract.js";
 import { checkConsumerSatisfaction } from "./consumer/consumerSatisfaction.js";
 import { checkContractAgreement } from "./contract/contractAgreement.js";
@@ -80,7 +82,8 @@ function reportedByItsOwnPass(summary: BehavioralSummary): boolean {
 }
 
 export { checkBodyCompatibility } from "./body/bodyCompatibility.js";
-export { bodyShapesMatch } from "./body/bodyMatch.js";
+export { bodyShapesMatch, compareBodyShapes } from "./body/bodyMatch.js";
+export { describeShape } from "./body/shapeDifferences.js";
 export { calledMethod, methodName } from "./calls/calledName.js";
 export {
   type CallEdge,
@@ -98,6 +101,18 @@ export {
   readCallFacts,
   writtenFunctionOf,
 } from "./calls/callFacts.js";
+export {
+  type CauseGroup,
+  groupBySharedCause,
+  withRunCauses,
+} from "./causes.js";
+export {
+  type ConfidenceLevel,
+  confidenceOf,
+  HIGH_CONFIDENCE,
+  markedLow,
+  withSideConfidence,
+} from "./confidence.js";
 export {
   type ConstructSubject,
   type ConstructUsage,
@@ -132,13 +147,7 @@ export {
 export { checkGraphqlContractAgreement } from "./contract/graphqlContractAgreement.js";
 export { checkProviderCoverage } from "./coverage/providerCoverage.js";
 export { checkResponseMisread } from "./coverage/responseMisread.js";
-export {
-  type CauseGroup,
-  dedupeFindings,
-  groupBySharedCause,
-  mergedSideOf,
-  type OutcomeOrigin,
-} from "./dedupe.js";
+export { dedupeFindings, mergedSideOf } from "./dedupe.js";
 export {
   buildFlowChains,
   type FlowCertainty,
@@ -268,6 +277,15 @@ export {
   findingIdentity,
   normalizedDescription,
 } from "./since/findingIdentity.js";
+export {
+  type ComparedCounts,
+  type CountedFinding,
+  countCompared,
+  countFindings,
+  type FindingCounts,
+  SEVERITIES,
+  type SeverityCount,
+} from "./tally.js";
 
 export type { UncheckedContract } from "./contract/contractCompleteness.js";
 export type { ComparedPair } from "./pairing/comparedPair.js";
@@ -429,6 +447,20 @@ function routesTieDescription(
 }
 
 /**
+ * The findings of a run as every surface reads them: each with its
+ * confidence, including the low confidence of either side it cites, and
+ * with the causes only the whole run can tell. `checkAll` returns its
+ * findings this way. A caller that runs `checkPair` itself passes them
+ * through here with the summaries it compared.
+ */
+export function settleFindings(
+  findings: readonly Finding[],
+  summaries: readonly BehavioralSummary[],
+): Finding[] {
+  return withRunCauses(withSideConfidence(findings, summaries), summaries);
+}
+
+/**
  * Pairs every provider with every consumer and checks each pair. Two
  * providers describing one boundary produce one finding between them,
  * with `sources` set; `checkPair` on its own does no such collapsing.
@@ -560,9 +592,12 @@ export function checkAll(summaries: BehavioralSummary[]): CheckAllResult {
   };
 
   return {
-    findings: dedupeFindings(
-      findings,
-      new Set(production.filter(isContractDocument).map(summaryRef)),
+    findings: settleFindings(
+      dedupeFindings(
+        findings,
+        new Set(production.filter(isContractDocument).map(summaryRef)),
+      ),
+      summaries,
     ),
     pairs: pairInfo,
     unmatched: {

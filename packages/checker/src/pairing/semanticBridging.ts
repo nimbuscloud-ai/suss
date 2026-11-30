@@ -10,6 +10,7 @@
  */
 
 import { statusAccessorsFor } from "../contract/declaredContract.js";
+import { allMarkedLow } from "../contract/partlyRead.js";
 import {
   findDistinguishingFields,
   findDistinguishingLiterals,
@@ -30,6 +31,9 @@ import type {
   Transition,
   ValueRef,
 } from "@suss/behavioral-ir";
+
+const CONDITION_UNREAD =
+  "one of the consumer's conditions could not be read, so it may test for this there";
 
 type ConsumerFieldTest =
   | {
@@ -276,18 +280,11 @@ export function checkSemanticBridging(
         if (!anyLiteralMatched) {
           const lit = distinguishing[0];
           // A condition the extractor could not decompose may test this
-          // value, so the finding drops to low confidence (#126).
+          // value, so the finding is low confidence (#126).
           findings.push(
-            sawOpaqueCondition
-              ? {
-                  kind: "lowConfidence",
-                  boundary,
-                  provider: makeSide(provider, pt.id),
-                  consumer: makeSide(consumer),
-                  description: `Provider transition ${pt.id} for status ${status} produces body with ${formatPath(lit.path)} = ${JSON.stringify(lit.value)}, and no decomposed consumer branch tests for it. One consumer condition could not be read, so the consumer may test for it there.`,
-                  severity: "info",
-                }
-              : {
+            ...allMarkedLow(
+              [
+                {
                   kind: "unhandledProviderCase",
                   boundary,
                   provider: makeSide(provider, pt.id),
@@ -295,6 +292,9 @@ export function checkSemanticBridging(
                   description: `Provider transition ${pt.id} for status ${status} produces body with ${formatPath(lit.path)} = ${JSON.stringify(lit.value)}, but no consumer branch tests for this value`,
                   severity: "warning",
                 },
+              ],
+              sawOpaqueCondition ? CONDITION_UNREAD : null,
+            ),
           );
         }
         continue;
@@ -314,16 +314,9 @@ export function checkSemanticBridging(
         if (!anyPresenceMatched) {
           const field = presenceFields[0];
           findings.push(
-            sawOpaqueCondition
-              ? {
-                  kind: "lowConfidence",
-                  boundary,
-                  provider: makeSide(provider, pt.id),
-                  consumer: makeSide(consumer),
-                  description: `Provider transition ${pt.id} for status ${status} has body field ${formatPath(field.path)} that other transitions lack, and no decomposed consumer branch tests for it. One consumer condition could not be read, so the consumer may test for it there.`,
-                  severity: "info",
-                }
-              : {
+            ...allMarkedLow(
+              [
+                {
                   kind: "unhandledProviderCase",
                   boundary,
                   provider: makeSide(provider, pt.id),
@@ -331,6 +324,9 @@ export function checkSemanticBridging(
                   description: `Provider transition ${pt.id} for status ${status} has body field ${formatPath(field.path)} that other transitions lack, but no consumer branch tests for this field`,
                   severity: "warning",
                 },
+              ],
+              sawOpaqueCondition ? CONDITION_UNREAD : null,
+            ),
           );
         }
       }

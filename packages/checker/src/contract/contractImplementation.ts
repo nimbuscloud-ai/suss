@@ -23,8 +23,9 @@ import {
 } from "./declaredContract.js";
 import { handlersServing } from "./operationMatch.js";
 import {
-  lowestStatusSentUnread,
-  reachedThroughUnreadCondition,
+  allMarkedLow,
+  statusesSentUnread,
+  unreadConditionReason,
 } from "./partlyRead.js";
 
 import type {
@@ -177,19 +178,6 @@ function checkHandlerAgainstDocument(
 ): Judged[] {
   const boundary = handler.identity.boundaryBinding as BoundaryBinding;
   const source = document.identity.boundaryBinding?.recognition ?? "contract";
-  if (nothingWasRead(handler)) {
-    return [
-      judged({
-        kind: "lowConfidence",
-        boundary,
-        provider: makeSide(handler),
-        consumer: makeSide(document),
-        description: `The handler could not be read, so it was not compared with the ${source} document`,
-        severity: "info",
-      }),
-    ];
-  }
-
   const findings: Judged[] = [];
 
   const produced = new Set<number>();
@@ -200,38 +188,42 @@ function checkHandlerAgainstDocument(
       continue;
     }
     produced.add(status);
-    // Only a path suss read in full shows the handler can send it.
-    if (
-      contractDeclaresStatus(contract, status) ||
-      reachedThroughUnreadCondition(handler, transition)
-    ) {
+    if (contractDeclaresStatus(contract, status)) {
       continue;
     }
     undeclared.set(status, [...(undeclared.get(status) ?? []), transition]);
   }
 
-  // One finding per status, however many paths send it.
+  // One finding per status, however many paths send it. Only a path
+  // suss read in full shows the handler surely sends it.
   for (const [status, transitions] of undeclared) {
     const claim = `Handler produces status ${status} which the ${source} document does not declare`;
-    findings.push(
-      judged(
-        {
-          kind: "providerContractViolation",
-          boundary,
-          provider: makeSideOfEach(
-            handler,
-            transitions.map((t) => t.id),
-          ),
-          consumer: makeSide(document),
-          description: `${claim}${sentByEach(transitions)}`,
-          severity: "error",
-        },
-        claim,
+    const doubts = transitions.map((t) => unreadConditionReason(handler, t));
+    const finding: Finding = {
+      kind: "providerContractViolation",
+      boundary,
+      provider: makeSideOfEach(
+        handler,
+        transitions.map((t) => t.id),
       ),
+      consumer: makeSide(document),
+      description: `${claim}${sentByEach(transitions)}`,
+      severity: "error",
+    };
+    findings.push(
+      ...allMarkedLow(
+        [finding],
+        doubts.every((doubt) => doubt !== null) ? (doubts[0] ?? null) : null,
+      ).map((one) => judged(one, claim)),
     );
   }
 
-  const unreadFrom = lowestStatusSentUnread(handler, wrappers);
+  const sentUnread = nothingWasRead(handler)
+    ? {
+        from: 0,
+        reason: "suss read nothing of the handler, so it may send this status",
+      }
+    : statusesSentUnread(handler, wrappers);
   // A status the handler's own code declares is in a generated document
   // because of that declaration, which says nothing about a path.
   const declaredInCode = new Set(readHttpMetadata(handler)?.declaredStatuses);
@@ -239,20 +231,24 @@ function checkHandlerAgainstDocument(
     if (
       produced.has(declared.statusCode) ||
       declared.statusCode >= 500 ||
-      declaredInCode.has(declared.statusCode) ||
-      declared.statusCode >= unreadFrom
+      declaredInCode.has(declared.statusCode)
     ) {
       continue;
     }
+    const finding: Finding = {
+      kind: "providerContractViolation",
+      boundary,
+      provider: makeSide(handler),
+      consumer: makeSide(document),
+      description: `The ${source} document declares response ${declared.statusCode}, and no path in the handler produces it`,
+      severity: "warning",
+    };
+    const mayBeSent =
+      sentUnread !== null && declared.statusCode >= sentUnread.from
+        ? sentUnread.reason
+        : null;
     findings.push(
-      judged({
-        kind: "providerContractViolation",
-        boundary,
-        provider: makeSide(handler),
-        consumer: makeSide(document),
-        description: `The ${source} document declares response ${declared.statusCode}, and no path in the handler produces it`,
-        severity: "warning",
-      }),
+      ...allMarkedLow([finding], mayBeSent).map((one) => judged(one)),
     );
   }
 

@@ -118,7 +118,7 @@ describe("checkSemanticBridging", () => {
     expect(deletedFinding?.description).toContain("status");
   });
 
-  it("hedges instead of asserting when a consumer condition could not be read", () => {
+  it("reports the sub-case at low confidence when a consumer condition could not be read", () => {
     const p = provider("getUser", [
       transition("t-200-deleted", {
         output: response(200, record({ status: literal("deleted") })),
@@ -146,11 +146,15 @@ describe("checkSemanticBridging", () => {
     ]);
 
     const findings = checkSemanticBridging(p, c);
-    expect(findings.map((f) => f.kind)).toContain("lowConfidence");
-    expect(findings.map((f) => f.kind)).not.toContain("unhandledProviderCase");
-    const hedged = findings.find((f) => f.kind === "lowConfidence");
-    expect(hedged?.severity).toBe("info");
-    expect(hedged?.description).toContain("could not be read");
+    expect(findings.map((f) => f.kind)).not.toContain("lowConfidence");
+    const low = findings.find((f) => f.kind === "unhandledProviderCase");
+    expect(low?.severity).toBe("warning");
+    expect(low?.confidence).toEqual({
+      level: "low",
+      reasons: [
+        "one of the consumer's conditions could not be read, so it may test for this there",
+      ],
+    });
   });
 
   it("asks nothing of a consumer that hands the response to its caller, which is where the body is read", () => {

@@ -13,7 +13,8 @@
 import { summaryRef } from "@suss/behavioral-ir";
 import { operationKey } from "@suss/ir-core";
 
-import { bodyShapesMatch } from "../body/bodyMatch.js";
+import { compareBodyShapes } from "../body/bodyMatch.js";
+import { differencesText } from "../body/shapeDifferences.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import { boundaryKey } from "../pairing/pairing.js";
 import {
@@ -157,19 +158,26 @@ function compareSources(
     }
 
     for (const other of withBody.slice(1)) {
-      const result = bodyShapesMatch(baseline.body, other.body);
-      if (result === "match") {
+      const { verdict, differences } = compareBodyShapes(
+        baseline.body,
+        other.body,
+      );
+      if (verdict === "match") {
         continue;
       }
-      if (result === "unknown") {
+      if (verdict === "unknown") {
         continue; // a comparison that cannot be settled is not a disagreement
       }
+      const where = differencesText(differences, {
+        actual: baseline.summary.identity.name,
+        declared: other.summary.identity.name,
+      });
       findings.push({
         kind: "contractDisagreement",
         boundary,
         provider: makeSide(baseline.summary),
         consumer: makeSide(other.summary),
-        description: `Sources disagree on body shape for status ${status} at ${boundaryKey(boundary) ?? "this boundary"}: ${baseline.summary.identity.name} and ${other.summary.identity.name} declare incompatible schemas`,
+        description: `Sources disagree on body shape for status ${status} at ${boundaryKey(boundary) ?? "this boundary"}: ${baseline.summary.identity.name} and ${other.summary.identity.name} declare incompatible schemas. ${where}`,
         severity: "warning",
         sources: [
           summaryRef(baseline.summary),
