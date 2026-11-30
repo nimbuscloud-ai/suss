@@ -1359,6 +1359,32 @@ function firstWord(
   return null;
 }
 
+/**
+ * Whether the entry writes a value at the picks and none of them reads as
+ * a word, such as a path the deployment sets. The language's literal for
+ * no value states no word.
+ */
+function wordUnread(
+  args: EntryArgs,
+  picks: readonly EntryPick[],
+  scope: Scope,
+): boolean {
+  const value = firstPicked(args, picks);
+  return (
+    value !== undefined &&
+    value.nothing?.() !== true &&
+    firstWord(args, picks, scope) === null
+  );
+}
+
+/**
+ * Records an entry that may serve any path, since what it serves under
+ * did not read. A pack lists it as covering every path.
+ */
+function pushUnread(entry: Entry, walk: Walk): void {
+  walk.gaps.push({ kind: "unread", file: walk.file, name: entry.name });
+}
+
 /** Whether the source writes the value out as a list here. */
 function writtenAsList(value: ValueOps): boolean {
   return value.shape?.()?.type === "array";
@@ -1801,6 +1827,13 @@ function readServes(
   }
   if ("value" in role.handler) {
     readServesValue(role, role.handler.value, entry, scope, walk);
+    return;
+  }
+  if (
+    scope.unread !== null ||
+    (!("fixed" in role.path) && wordUnread(entry.args, role.path, scope))
+  ) {
+    pushUnread(entry, walk);
     return;
   }
   for (const method of methodsOf(role, entry.args, scope, walk)) {
@@ -2256,6 +2289,14 @@ function readExpands(
   walk: Walk,
 ): void {
   const { args } = entry;
+  if (
+    scope.unread !== null ||
+    wordUnread(args, [role.name], scope) ||
+    wordUnread(args, role.path === undefined ? [] : [role.path], scope)
+  ) {
+    pushUnread(entry, walk);
+    return;
+  }
   const name = pickedWord(args, role.name, scope);
   if (name === null) {
     return;
@@ -2386,9 +2427,15 @@ function readScopes(
     return;
   }
   const segments = scopeSegments(role, entry.args, scope);
-  if (segments !== null) {
-    walkChildren(children, enterScope(scope, segments, role, walk), walk);
-  }
+  const inside =
+    segments === null ? scope : enterScope(scope, segments, role, walk);
+  walkChildren(
+    children,
+    segments === null || wordUnread(entry.args, role.path ?? [], scope)
+      ? withUnread(inside, { reason: "prefixUnread" })
+      : inside,
+    walk,
+  );
 }
 
 /**
@@ -2597,6 +2644,7 @@ function readMount(
   const owner = written === null ? null : walk.sources.ownerOf(written);
   const mountPath = firstValueWord(entry.args, role.at, scope);
   if (
+    scope.unread !== null ||
     owner === null ||
     owner.table !== "mounted" ||
     mountPath === null ||
@@ -2606,7 +2654,7 @@ function readMount(
       kind: "unread",
       file: walk.file,
       name: entry.name,
-      ...(owner === null && mountPath !== null
+      ...(owner === null && mountPath !== null && scope.unread === null
         ? { at: joinRoutePath(scope.pathPrefix, mountPath) }
         : {}),
     });

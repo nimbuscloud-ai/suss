@@ -23,6 +23,7 @@ interface ValueSpec {
   readonly flag?: boolean;
   readonly body?: readonly CallOps[];
   readonly call?: CallOps;
+  readonly nothing?: boolean;
 }
 
 function value(spec: ValueSpec): ValueOps {
@@ -39,10 +40,13 @@ function value(spec: ValueSpec): ValueOps {
         : (spec.word ?? null),
     bodyCalls: () => spec.body ?? [],
     asCall: () => spec.call ?? null,
+    nothing: () => spec.nothing === true,
   } as unknown as ValueOps;
 }
 
 const word = (text: string) => value({ word: text });
+/** A value written as `source` that reads as no word, such as a read of the environment. */
+const unreadWord = (source: string) => value({ source });
 const ref = (name: string) => value({ source: name, name: true });
 const list = (...items: ValueOps[]) => value({ list: items });
 const flag = (set: boolean) => value({ flag: set });
@@ -813,6 +817,57 @@ describe("composeRoutes", () => {
     expect(set.gaps).toEqual([
       { kind: "unread", file: "routes0.rb", name: "mount" },
     ]);
+  });
+
+  it("records an entry whose path does not read, and every entry under a scope whose path does not read, as unread", () => {
+    const set = compose(
+      call("get", {
+        args: [unreadWord('"#{ENV.fetch("ROOT")}/x"')],
+        keywords: { to: word("a#x") },
+      }),
+      call("scope", {
+        args: [unreadWord('ENV.fetch("BASE")')],
+        block: [
+          call("get", { args: [word("/y")], keywords: { to: word("a#y") } }),
+          call("resources", { args: [word("carts")] }),
+          call("root", { keywords: { to: word("a#home") } }),
+          call("mount", { pairs: [[word("Sidekiq::Web"), word("/jobs")]] }),
+        ],
+      }),
+      call("namespace", {
+        args: [unreadWord("area")],
+        block: [call("resources", { args: [word("orders")] })],
+      }),
+      call("resources", {
+        args: [word("reports")],
+        keywords: { path: unreadWord('ENV.fetch("REPORTS")') },
+      }),
+      call("scope", {
+        keywords: { path: value({ nothing: true }) },
+        block: [
+          call("get", { args: [word("/z")], keywords: { to: word("a#z") } }),
+        ],
+      }),
+    );
+    expect(set.routesFor("a", "x")).toEqual([]);
+    expect(set.routesFor("a", "y")).toEqual([]);
+    expect(set.routesFor("carts", "index")).toEqual([]);
+    expect(set.routesFor("a", "home")).toEqual([]);
+    expect(set.routesFor("orders", "index")).toEqual([]);
+    expect(set.routesFor("reports", "index")).toEqual([]);
+    // The language's literal for no value states no path, so `/z` reads.
+    expect(set.routesFor("a", "z")).toEqual([{ method: "GET", path: "/z" }]);
+    expect(set.gaps).toEqual(
+      [
+        "get",
+        "get",
+        "resources",
+        "root",
+        "mount",
+        "resources",
+        "resources",
+      ].map((name) => ({ kind: "unread", file: "routes0.rb", name })),
+    );
   });
 });
 

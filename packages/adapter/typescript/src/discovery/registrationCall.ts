@@ -37,6 +37,7 @@ import {
   heldFunctionsOf,
   objectLiteralOf,
   stringPropertyOf,
+  stringReadOf,
   stringValueOf,
   writtenNodeOf,
 } from "./resolveValue.js";
@@ -923,12 +924,17 @@ export function discoverMountEdges(
 
     const args = node.getArguments();
     const prefixArg = args[mount.prefixPosition] as Node | undefined;
-    const prefix =
-      prefixArg === undefined ? null : stringValueOf(prefixArg, resolution);
+    const read =
+      prefixArg === undefined ? null : stringReadOf(prefixArg, resolution);
+    const prefix = read?.text ?? null;
+    // A default taken over an unread prefix still places the routes, as a
+    // client's default places its call, but the base may be anything.
+    if (beside !== undefined && (prefix === null || read?.defaulted === true)) {
+      noteUnprefixedMount(node, prefixArg, args, beside, resolution, () =>
+        mountsRouterAfter(args, mount, knownSubjectIds, resolution),
+      );
+    }
     if (prefix === null) {
-      if (beside !== undefined) {
-        noteUnprefixedMount(node, prefixArg, args, beside, resolution);
-      }
       return;
     }
 
@@ -1059,6 +1065,25 @@ function mountTargetsAmong(
     }
   }
   return targets;
+}
+
+/**
+ * Whether a router this run tracks comes after a mount's prefix, with no
+ * router in the prefix's own place, so that whatever is written there is
+ * the path the router goes under.
+ */
+function mountsRouterAfter(
+  args: readonly Node[],
+  mount: NonNullable<DiscoveryPattern["mount"]>,
+  knownSubjectIds: ReadonlySet<string>,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  const inPlace = args.slice(mount.prefixPosition, mount.prefixPosition + 1);
+  return (
+    mountTargetsAmong(args, mount.targetPosition, knownSubjectIds, resolution)
+      .length > 0 &&
+    mountTargetsAmong(inPlace, 0, knownSubjectIds, resolution).length === 0
+  );
 }
 
 /** The string a property of an object literal holds, or null. */
