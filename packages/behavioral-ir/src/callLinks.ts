@@ -522,35 +522,7 @@ export function recordParameterGaps(
  * a wrong one.
  */
 export function linkCallsToSummaries(summaries: BehavioralSummary[]): void {
-  const byLocation = new Map<string, BehavioralSummary[]>();
-  const byFileAndName = new Map<string, BehavioralSummary[]>();
-
-  for (const summary of summaries) {
-    // A label is there for the reader and nothing in the code can call
-    // it, so a callee segment that matches one is a coincidence.
-    if (summary.identity.nameKind === "label") {
-      continue;
-    }
-
-    if (summary.location.span !== undefined) {
-      remember(
-        byLocation,
-        declarationKey(summary.location.file, summary.location.span),
-        summary,
-      );
-    }
-    // A call reaches a method on a subclass only through a placement
-    // that says which subclass.
-    if (summary.receiverClass !== undefined) {
-      continue;
-    }
-    remember(
-      byFileAndName,
-      `${summary.location.file}::${summary.identity.name}`,
-      summary,
-    );
-  }
-
+  const { byLocation, byFileAndName } = callIndexesOf(summaries);
   for (const summary of summaries) {
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
@@ -623,6 +595,71 @@ function linkPossible(
   delete effect.possibleDeclaredAt;
   if (reached.size > 0) {
     effect.possibleSummaries = [...reached].sort();
+  }
+}
+
+interface CallIndexes {
+  byLocation: Map<string, BehavioralSummary[]>;
+  byFileAndName: Map<string, BehavioralSummary[]>;
+}
+
+function callIndexesOf(summaries: readonly BehavioralSummary[]): CallIndexes {
+  const byLocation = new Map<string, BehavioralSummary[]>();
+  const byFileAndName = new Map<string, BehavioralSummary[]>();
+  for (const summary of summaries) {
+    // A label is there for the reader and nothing in the code can call
+    // it, so a callee segment that matches one is a coincidence.
+    if (summary.identity.nameKind === "label") {
+      continue;
+    }
+
+    if (summary.location.span !== undefined) {
+      remember(
+        byLocation,
+        declarationKey(summary.location.file, summary.location.span),
+        summary,
+      );
+    }
+    // A call reaches a method on a subclass only through a placement
+    // that says which subclass.
+    if (summary.receiverClass !== undefined) {
+      continue;
+    }
+    remember(
+      byFileAndName,
+      `${summary.location.file}::${summary.identity.name}`,
+      summary,
+    );
+  }
+  return { byLocation, byFileAndName };
+}
+
+/** The summary each call in a run reaches, the one the link step points it at. */
+export class CallTargets {
+  private readonly indexes: CallIndexes;
+  private readonly byId: ReadonlyMap<string, BehavioralSummary>;
+
+  constructor(summaries: readonly BehavioralSummary[]) {
+    this.indexes = callIndexesOf(summaries);
+    this.byId = new Map(
+      summaries.map((summary) => [summaryIdentifier(summary), summary]),
+    );
+  }
+
+  /** Through `summary` once calls are linked, and the way linking finds it before then. */
+  reachedBy(
+    effect: InvocationEffect,
+    caller: BehavioralSummary,
+  ): BehavioralSummary | null {
+    if (effect.summary !== undefined) {
+      return this.byId.get(effect.summary) ?? null;
+    }
+    return summaryReachedBy(
+      effect,
+      caller.location.file,
+      this.indexes.byLocation,
+      this.indexes.byFileAndName,
+    );
   }
 }
 

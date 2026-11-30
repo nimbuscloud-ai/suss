@@ -42,6 +42,8 @@ A pack can declare a call whose block responds once per request format, in `form
 
 A project method that responds on every path counts as a response at the call, one hop deep. When its status is a parameter, the status the call passes is read in, so `respond_with_error(404)` sends 404 even though the method itself writes `status: code`.
 
+A `raise` in a method the action calls, or in one that method calls, is read the same way when the run has a controller pack. The reached method's summary has a throw for each raise that leaves it, with the class's ancestry and the status the library sends for it, and the action gets that throw at its call. Composition then settles it against the action's own handlers: Rails' status where none catches it, and the handler's response where one does. The extractor's DESIGN.md describes that step under "The throws of the functions a unit calls". A raise of a class with no status the library sends counts only on an action with a handler for that class or one it inherits from.
+
 ## The method behind a field
 
 Most fields in a graphql-ruby schema get their value from a method. A summary should report that a field has no method behind it only when the adapter looked for one and found none.
@@ -564,7 +566,7 @@ The spellings are two stream-write chains declared with `@suss/recognize`, in `s
 
 `$stdout << line` is a write too. Ruby runs it as the method `<<` called on `$stdout`, so the facts state every `a << b` as that call, keyed on the operator and read off `a`, with `b` its one argument, and the dispatch hands it to the stream chain beside the calls. No body's list of calls includes it, so the walk that follows calls and the packs' hooks see no new call. In `$stdout << a << b` only the first append is a write: the outer one is called on what the inner one returns, and the rules do not take `<<` to return its receiver, since Integer's `<<` is a shift that returns a new number.
 
-`exit`, `exit!` and `abort` end the process. A reached method has one transition, because nothing tells its paths apart. One that ends the process has its paths read one at a time instead, so each exit is an `exit` transition with the conditions that lead to it. `exit` with no code exits 0, `exit false` and a bare `exit!` exit 1, and `abort` exits 1 after its message, which is recorded as a write to stderr. `exit(main(ARGV))` makes `main`'s return the exit code, through the same `wantedExitSink` question the other adapters ask.
+`exit`, `exit!` and `abort` end the process. A reached method has one transition, because nothing tells its paths apart. One that ends the process, or raises in a run with a controller pack, has its paths read one at a time instead, so each exit is an `exit` transition and each raise a throw, with the conditions that lead to it. `exit` with no code exits 0, `exit false` and a bare `exit!` exit 1, and `abort` exits 1 after its message, which is recorded as a write to stderr. `exit(main(ARGV))` makes `main`'s return the exit code, through the same `wantedExitSink` question the other adapters ask.
 
 `opts.on("--dir DIR")` in the block of `OptionParser.new`, followed by `parse!(argv)`, records an input read of `--dir` off `argv`. `--[no-]json` declares `--json`.
 

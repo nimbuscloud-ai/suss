@@ -48,7 +48,7 @@ import {
   type CacheLayer,
   claimBinding,
   commonDirectoryOf,
-  composeWrappers,
+  composeUnits,
   createCacheLayer,
   type DeclaredModule,
   type DiscoveredSubUnit,
@@ -217,6 +217,7 @@ import {
   type ClosureFacts,
   expandReachableClosure,
   recognizerOnlyRoots,
+  thrownStatusesOf,
 } from "./resolve/reachableClosure.js";
 import { enrichRethrows } from "./resolve/rethrowEnrichment.js";
 import { sourceDeclarationsBehind } from "./resolve/sourceDeclaration.js";
@@ -2827,7 +2828,7 @@ export function createTypeScriptAdapter(
   const withWrappersComposed = (
     summaries: readonly BehavioralSummary[],
   ): BehavioralSummary[] =>
-    composeWrappers(summaries, config.extractorOptions ?? {});
+    composeUnits(summaries, config.extractorOptions ?? {});
 
   const readingOf = (
     sourceFiles: SourceFile[],
@@ -3454,6 +3455,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
           closureFacts,
           {
             ...bodyRecognizersOf(frameworks, tallies, projectHelpers),
+            thrownStatuses: thrownStatusesOf(frameworks),
             resolution,
             resolveCallableSources: (value, alsoFrom) =>
               resolution.resolveCallableSources(value, alsoFrom),

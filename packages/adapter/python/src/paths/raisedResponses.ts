@@ -1,5 +1,6 @@
 /**
- * The places a route body ends the request by raising.
+ * The places a route body, or a function a route calls, ends the request
+ * by raising.
  *
  * A pack lists the library callables that end a request with a status. A
  * `raise` of one of them, or a bare call to one written as a statement on
@@ -24,7 +25,7 @@ import { originOf } from "../values/origin.js";
 
 import type { Database } from "@suss/datalog";
 import type { RawTerminal } from "@suss/extractor";
-import type { PyStatusCall } from "../pack.js";
+import type { PyStatusCall, PythonDiscoveryPattern } from "../pack.js";
 import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
 
@@ -79,6 +80,42 @@ export function raisedResponses(
     return [];
   }
   return raisesIn(body, options);
+}
+
+/** The status calls every pack in the run declares, with the constants a status may be written as. */
+export interface StatusCallsOfRun {
+  readonly calls: readonly PyStatusCall[];
+  readonly constants: Readonly<Record<string, number>>;
+}
+
+export function statusCallsOfRun(
+  patterns: readonly PythonDiscoveryPattern[],
+): StatusCallsOfRun {
+  return {
+    calls: patterns.flatMap((pattern) => pattern.responseStatusCalls ?? []),
+    constants: Object.assign(
+      {},
+      ...patterns.map((pattern) => pattern.statusCodeConstants ?? {}),
+    ),
+  };
+}
+
+/**
+ * The raises in a function no pack discovered that end the request with
+ * a status some pack in the run declares. Any other raise is left out.
+ */
+export function declaredRaisesIn(
+  body: PyNode | null,
+  module: ModuleBinding,
+  facts: Database | undefined,
+  run: StatusCallsOfRun,
+): RaisedResponse[] {
+  return raisedResponses(body, {
+    calls: run.calls,
+    module,
+    facts,
+    constants: run.constants,
+  }).filter((response) => response.terminal.producesResponse === true);
 }
 
 /**
@@ -163,8 +200,9 @@ function raisedResponseOf(
 
 /**
  * `raise CredentialsError` where the name was assigned `HTTPException(401)`
- * once, at the top of some module: the call that built it, read in the
- * scope of the file it is written in. Null for anything else.
+ * once, at the top of some module, or `raise gone()` where the project
+ * function returns `HTTPException(410)`: the call that built it, read in
+ * the scope of the file it is written in. Null for anything else.
  */
 function prebuiltCallOf(
   expression: PyNode,
@@ -174,7 +212,7 @@ function prebuiltCallOf(
   declared: PyStatusCall;
   options: RaisedResponseOptions;
 } | null {
-  if (expression.type !== "identifier" && expression.type !== "attribute") {
+  if (!buildsElsewhere(expression, options)) {
     return null;
   }
   const written = writtenNodeOf(expression, options.facts);
@@ -188,11 +226,23 @@ function prebuiltCallOf(
     : { call: written, declared, options: inItsFile };
 }
 
+/** A name, or a call to something the pack does not declare, whose value was built somewhere else. */
+function buildsElsewhere(
+  expression: PyNode,
+  options: RaisedResponseOptions,
+): boolean {
+  if (expression.type === "identifier" || expression.type === "attribute") {
+    return true;
+  }
+  return (
+    expression.type === "call" &&
+    declaredCallFor(calleeOf(expression, expression), options) === undefined
+  );
+}
+
 /**
- * The status a `return` states by building one of the library's own
- * response objects, `return JSONResponse(status_code=404, ...)`. Null
- * when the returned expression is no such call, and then the return
- * says nothing about the status on its own.
+ * The status a `return` states by returning one of the library's own
+ * response objects, built in place or through a name or a project call.
  */
 export function returnedResponseStatus(
   statement: PyNode,
@@ -202,12 +252,15 @@ export function returnedResponseStatus(
   if (
     options.calls.length === 0 ||
     returned === undefined ||
-    returned === null ||
-    returned.type !== "call"
+    returned === null
   ) {
     return null;
   }
-  const callee = field(returned, "function");
+  const prebuilt = prebuiltCallOf(returned, options);
+  if (prebuilt !== null) {
+    return statusOf(prebuilt.declared, prebuilt.call, prebuilt.options);
+  }
+  const callee = returned.type === "call" ? field(returned, "function") : null;
   if (callee === null) {
     return null;
   }
