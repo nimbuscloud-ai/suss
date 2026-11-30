@@ -136,6 +136,11 @@ export {
 } from "./paths/enumeratePaths.js";
 export { sharedGatingConditions } from "./paths/gatingConditions.js";
 export {
+  type Grammar,
+  type GrammarFile,
+  treeSitterGrammar,
+} from "./paths/grammar.js";
+export {
   copyAndFree,
   MirroredNode,
   MirroredTree,
