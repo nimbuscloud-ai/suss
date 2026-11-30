@@ -1393,6 +1393,82 @@ describe("railsFramework", () => {
     });
   });
 
+  describe("a path the deployment sets", () => {
+    let dir: string;
+
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    function drawnFrom(body: string): ControllerActions {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-routes-"));
+      const file = path.join(dir, "routes.rb");
+      fs.writeFileSync(
+        file,
+        `Rails.application.routes.draw do\n${body}\nend\n`,
+      );
+      return pattern(railsFramework({ root: dir, routesFile: file }));
+    }
+
+    /** What each declaration the routing left unread may serve, with what the routes file writes there. */
+    const elsewhere = (p: ControllerActions) =>
+      (p.routedElsewhere?.() ?? []).map((entry) => [
+        entry.by,
+        entry.path ?? null,
+        entry.written,
+      ]);
+
+    it("says a route whose own path does not read may serve any path", () => {
+      const p = drawnFrom(
+        '  get "#{ENV.fetch("SHOP_ROOT")}/reports", to: "reports#index"',
+      );
+
+      expect(firstRoute(p, "ReportsController", "index")).toBeNull();
+      expect(elsewhere(p)).toEqual([["unread", null, "get"]]);
+    });
+
+    it("says every route under a scope whose path does not read may serve any path, and reads the routes outside it", () => {
+      const p = drawnFrom(
+        '  scope ENV.fetch("SHOP_BASE") do\n' +
+          '    get "/carts", to: "carts#index"\n' +
+          "    resources :reports, only: [:index]\n" +
+          '    root to: "home#show"\n' +
+          '    mount Ledger::Web => "/ledger"\n' +
+          "  end\n" +
+          '  get "/status", to: "status#show"',
+      );
+
+      expect(firstRoute(p, "CartsController", "index")).toBeNull();
+      expect(firstRoute(p, "ReportsController", "index")).toBeNull();
+      expect(firstRoute(p, "HomeController", "show")).toBeNull();
+      expect(firstRoute(p, "StatusController", "show")).toEqual({
+        method: "GET",
+        path: "/status",
+      });
+      expect(elsewhere(p)).toEqual([
+        ["unread", null, "get"],
+        ["unread", null, "resources"],
+        ["unread", null, "root"],
+        ["unread", null, "mount"],
+      ]);
+    });
+
+    it("says the same of a namespace and a resource path that do not read", () => {
+      const p = drawnFrom(
+        '  namespace ENV.fetch("SHOP_AREA") do\n' +
+          "    resources :carts, only: [:index]\n" +
+          "  end\n" +
+          '  resources :reports, only: [:index], path: ENV.fetch("SHOP_REPORTS")',
+      );
+
+      expect(firstRoute(p, "ReportsController", "index")).toBeNull();
+      expect(elsewhere(p)).toEqual([
+        ["unread", null, "resources"],
+        ["unread", null, "resources"],
+      ]);
+    });
+  });
+
   describe("engines the project keeps in its own tree", () => {
     let dir: string;
 
