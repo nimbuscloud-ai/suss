@@ -1,13 +1,15 @@
 /**
  * `what calls <unit>`: the direct callers of one function.
  *
- * The callers come from the one-hop call facts. A call the run resolved
- * and a call recorded on the caller's binding count the same, and the
- * question finds the same function however it spells the name. A call
- * suss could not follow can still hide a caller when it uses the
- * function's name, so the answer says when the run recorded one. Without
- * that caveat an empty list would look like "nothing calls this" even
- * when a caller was missed.
+ * The callers come from the one-hop call facts, however the question
+ * spells the function. A call suss could not follow can still hide a
+ * caller when it uses the function's name, so the answer says when the
+ * run recorded one, since an empty list would otherwise look like
+ * "nothing calls this" even when a caller was missed.
+ *
+ * A function that serves a route or a GraphQL field is called by the
+ * clients across it, which no call fact records, so for one the answer
+ * is the boundary's, the same one `check` pairs.
  */
 
 import { summaryIdentifier } from "@suss/behavioral-ir";
@@ -20,19 +22,18 @@ import {
   writtenFunctionOf,
 } from "@suss/checker";
 
-import { hiddenBehindLine, unfollowedCalls } from "./ask.js";
+import { answerAtBoundary, hiddenBehindLine, unfollowedCalls } from "./ask.js";
 import { gapCaveats } from "./askCaveats.js";
 import { functionsSpelled } from "./reachTarget.js";
+import { resolveTarget } from "./target.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
 import type { CallFacts, DirectCall, ReachTarget } from "@suss/checker";
 import type { Answer, AnswerItem } from "./ask.js";
 import type { LoadedSummaries } from "./loadedSummaries.js";
 
-export function answerCalls(
-  subject: string,
-  { summaries, callFacts: facts }: LoadedSummaries,
-): Answer {
+export function answerCalls(subject: string, loaded: LoadedSummaries): Answer {
+  const { summaries, callFacts: facts } = loaded;
   const spelled = functionsSpelled(subject, summaries, facts);
   if (!spelled.found) {
     return {
@@ -47,7 +48,18 @@ export function answerCalls(
   }
 
   const { label } = spelled;
-  const { items, callers, calls } = directCalls(facts, spelled.target, label);
+  const direct = directCalls(facts, spelled.target, label);
+  const across = callersAcross(
+    subject,
+    loaded,
+    spelled.servesFromOutside,
+    direct,
+  );
+  if (across !== null) {
+    return across;
+  }
+
+  const { items, callers, calls } = direct;
   const needs = alsoDeclaredLines(spelled.units, spelled.alsoDeclaredBy);
   const names = calledAs(spelled.units, label);
   if (items.length === 0) {
@@ -91,11 +103,32 @@ function calledAs(
 }
 
 /**
- * What to say when the name also matched a spec's entry for the boundary
- * the code serves: which entry, and the question that lists the clients
- * across that boundary, since a client calls the boundary and not the
- * function.
+ * The answer `what calls <boundary>` gives, for code that serves a
+ * boundary clients reach from outside: the clients across it, such as
+ * the operations that select a resolver's field, then any code that
+ * calls the function. Its line on what provides the boundary lists any
+ * spec entry the name also matched. Null when that question would not
+ * take the boundary's spelling as this one boundary.
  */
+function callersAcross(
+  subject: string,
+  loaded: LoadedSummaries,
+  binding: BoundaryBinding | undefined,
+  direct: ReturnType<typeof directCalls>,
+): Answer | null {
+  if (binding === undefined) {
+    return null;
+  }
+  const boundary = boundarySpelling(binding);
+  const resolution = resolveTarget(boundary, loaded.summaries);
+  if (!resolution.matched || resolution.target.kind !== "boundary") {
+    return null;
+  }
+  const answer = answerAtBoundary("calls", boundary, loaded, direct);
+  return answer.found ? { ...answer, subject } : null;
+}
+
+/** Which spec entries the name also matched, and so left out, for the boundary the code serves. */
 function alsoDeclaredLines(
   code: ReadonlyArray<BehavioralSummary>,
   specs: ReadonlyArray<BehavioralSummary> | undefined,
@@ -104,9 +137,8 @@ function alsoDeclaredLines(
   if (specs === undefined || binding === null || binding === undefined) {
     return [];
   }
-  const boundary = boundarySpelling(binding);
   return [
-    `${specs.map(summaryIdentifier).join(", ")} declares ${boundary}, which this code serves. suss ask 'what calls ${boundary}' lists the clients across it.`,
+    `${specs.map(summaryIdentifier).join(", ")} declares ${boundarySpelling(binding)}, which this code serves.`,
   ];
 }
 
