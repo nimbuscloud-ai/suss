@@ -159,15 +159,15 @@ export interface CarrierRule {
 
 /**
  * Where an entry's children are written: in its block, in the body of the
- * function it is handed at a position, as the entries of a list it is
- * handed, the elements written inside it, or the links of a chain.
+ * function it is handed at a position, bare or made on its first
+ * parameter, as the entries of a list it is handed, the elements written
+ * inside it, or the links of a chain.
  *
  * `receiver` is for an entry that builds a value, such as `APIRouter()`:
  * its children are the calls made on that value anywhere in the files
- * read, each whose receiver comes to the call the entry is and whose
- * method a role has. A serves role whose handler is decorated takes only
- * the decorators written as such a call, so a dictionary's `.get(...)`
- * is never an entry.
+ * read whose method a role has, and the calls that hand the value to a
+ * project function. A decorated serves role takes only decorators, so a
+ * dictionary's `.get(...)` is never an entry.
  */
 export type ChildrenIn =
   | { readonly in: "block" }
@@ -194,14 +194,21 @@ export interface ChainChildren {
 
 /**
  * One value an entry states: by position, by keyword, as the key or the
- * value of a pair argument, or under a key: an element's attribute or an
- * object's own property.
+ * value of a pair argument, under a key, which is an element's attribute
+ * or an object's own property, or as the last positional argument.
+ *
+ * A serves role's handler picked `last` is read only when it comes after
+ * every position the role's other picks read, and the arguments between
+ * those and the handler are the route's wrappers, as gin writes
+ * `GET("/x", auth, h)`. An entry with nothing there, gin's
+ * `OPTIONS("/*any")`, has no handler.
  */
 export type EntryPick =
   | { readonly at: number }
   | { readonly keyword: string }
   | { readonly pair: "key" | "value" }
-  | { readonly key: string };
+  | { readonly key: string }
+  | { readonly last: true };
 
 export type RouteRole =
   | ServesRole
@@ -352,6 +359,12 @@ export interface ScopesRole {
   readonly trailingSlash?: "kept" | "trimmed";
   /** Whether the library makes up a path of its own where none is stated, so a route under a scope that states none is unread. */
   readonly prefixRequired?: boolean;
+  /**
+   * The positional arguments, from this one on, that run around every
+   * route under the scope, as gin's `Group("/v1", auth)` and chi's
+   * `With(auth)` write them. They go in front of each route's own.
+   */
+  readonly wrappers?: { readonly from: number };
   readonly children: ChildrenIn;
 }
 
@@ -551,12 +564,16 @@ export type RouteOutcome =
       readonly prefix?: string;
       /** For a decorator written as a call to a project wrapper, the library call the wrapper returns. */
       readonly made?: CallOps;
+      /** What runs around the handler, outermost first: each scope's wrappers, then the entry's own. */
+      readonly wrappers?: readonly ValueOps[];
     }
   | {
       readonly kind: "unread";
       readonly reason: "pathUnread" | "prefixUnread" | ReceiverUnread;
       readonly handler: ValueOps;
       readonly entry: EntrySource;
+      /** What runs around the handler, outermost first, as a route's `wrappers` says. */
+      readonly wrappers?: readonly ValueOps[];
       /** For a decorated entry, the method it would serve, one outcome for each. */
       readonly method?: string;
       /** For a route a decorated class's method serves, the class. */
