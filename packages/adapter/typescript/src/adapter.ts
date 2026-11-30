@@ -48,7 +48,7 @@ import {
   type CacheLayer,
   claimBinding,
   commonDirectoryOf,
-  composeWrappers,
+  composeUnits,
   createCacheLayer,
   type DeclaredModule,
   type DiscoveredSubUnit,
@@ -2827,7 +2827,7 @@ export function createTypeScriptAdapter(
   const withWrappersComposed = (
     summaries: readonly BehavioralSummary[],
   ): BehavioralSummary[] =>
-    composeWrappers(summaries, config.extractorOptions ?? {});
+    composeUnits(summaries, config.extractorOptions ?? {});
 
   const readingOf = (
     sourceFiles: SourceFile[],

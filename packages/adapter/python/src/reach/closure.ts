@@ -65,6 +65,7 @@ import {
   calleeText,
   invocationSites,
 } from "../paths/effects.js";
+import { declaredRaisesIn } from "../paths/raisedResponses.js";
 import { askFileSources } from "../provenance.js";
 import {
   askWrittenValues,
@@ -105,6 +106,7 @@ import type {
 import type { CalleeOutcome } from "@suss/resolution";
 import type { BoundPythonFile } from "../boundFiles.js";
 import type { PyNode } from "../parser.js";
+import type { StatusCallsOfRun } from "../paths/raisedResponses.js";
 import type { WalkReplay } from "../reuse.js";
 import type { Scope } from "../scope.js";
 import type { StorageLookup } from "../storage.js";
@@ -135,6 +137,8 @@ export interface ReachOptions {
   readonly ledger?: DependencyLedger;
   /** Where the calls a test runner makes on a function's behalf come from, when a pack describes one. */
   readonly tests?: PythonTestIndex;
+  /** The calls the run's packs say end a request, so a reached function that raises one says so. */
+  readonly statusCalls?: StatusCallsOfRun;
 }
 
 /**
@@ -1089,7 +1093,7 @@ function identifiersUnder(node: PyNode, found: string[] = []): string[] {
  */
 export function libraryUnit(
   target: ReachedFunction,
-  options: Pick<ReachOptions, "storageFor" | "facts" | "tests">,
+  options: Pick<ReachOptions, "storageFor" | "facts" | "tests" | "statusCalls">,
   binding: BoundaryBinding = functionCallBinding({
     transport: "in-process",
     recognition: "reachable",
@@ -1114,7 +1118,17 @@ export function libraryUnit(
     parameters.map((parameter) => parameter.name),
   );
   const calls = invocationSites(node, options.facts);
-  const branches = exitingBranches(node, file.module, calls, options.facts) ?? [
+  const responses =
+    options.statusCalls === undefined
+      ? []
+      : declaredRaisesIn(body, file.module, options.facts, options.statusCalls);
+  const branches = exitingBranches(
+    node,
+    file.module,
+    calls,
+    options.facts,
+    responses,
+  ) ?? [
     {
       conditions: [],
       terminal: {

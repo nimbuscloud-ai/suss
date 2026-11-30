@@ -855,3 +855,105 @@ describe("a response a FastAPI project function builds", () => {
     ).toEqual([410, 202]);
   });
 });
+
+describe("a raise in a function a FastAPI route calls", () => {
+  const ORCHARD = {
+    "app/__init__.py": "",
+    "app/service.py": [
+      "from fastapi import HTTPException",
+      "",
+      "",
+      "def unavailable() -> HTTPException:",
+      "    return HTTPException(410, 'unavailable')",
+      "",
+      "",
+      "def ripe_orchard(orchard_id: str):",
+      "    if orchard_id == '':",
+      "        raise unavailable()",
+      "    return {'id': orchard_id}",
+      "",
+      "",
+      "def count_branches(orchard):",
+      "    if orchard.get('count', 0) > 32:",
+      "        raise HTTPException(status_code=409, detail='too many')",
+      "",
+      "",
+      "def prune(orchard_id: str):",
+      "    orchard = ripe_orchard(orchard_id)",
+      "    count_branches(orchard)",
+      "    return {'pruned': orchard_id}",
+      "",
+    ].join("\n"),
+    "app/main.py": [
+      "from fastapi import FastAPI, HTTPException",
+      "from app import service",
+      "",
+      "app = FastAPI()",
+      "ORCHARDS = {}",
+      "",
+      "",
+      "def find_orchard(orchard_id: str):",
+      "    orchard = ORCHARDS.get(orchard_id)",
+      "    if orchard is None:",
+      "        raise HTTPException(404, 'no orchard')",
+      "    return orchard",
+      "",
+      "",
+      "@app.get('/orchards/{orchard_id}')",
+      "def read_orchard(orchard_id: str):",
+      "    return find_orchard(orchard_id)",
+      "",
+      "",
+      "@app.post('/orchards/{orchard_id}/pick')",
+      "def pick_orchard(orchard_id: str):",
+      "    orchard = service.ripe_orchard(orchard_id)",
+      "    if orchard.get('picked'):",
+      "        raise service.unavailable()",
+      "    return {'ok': True}",
+      "",
+      "",
+      "@app.post('/orchards/{orchard_id}/prune')",
+      "def prune_orchard(orchard_id: str):",
+      "    return service.prune(orchard_id)",
+      "",
+    ].join("\n"),
+  };
+
+  it("sends the status a helper the route calls raises, under the call", async () => {
+    const summaries = await extractWritten(ORCHARD);
+
+    const read = routeFor(summaries, "GET", "/orchards/{orchard_id}");
+    expect(statusesOf(read)).toEqual([200, 404]);
+    expect(read.transitions[1]?.conditions).toEqual([
+      {
+        type: "opaque",
+        sourceText: "find_orchard throws",
+        reason: "complexExpression",
+      },
+    ]);
+    const helper = summaries.find(
+      (one) => one.identity.name === "find_orchard",
+    );
+    expect(helper?.transitions.map((one) => one.output.type)).toEqual([
+      "response",
+      "return",
+    ]);
+  });
+
+  it("follows the raise through every helper between the route and it", async () => {
+    const summaries = await extractWritten(ORCHARD);
+
+    expect(
+      statusesOf(routeFor(summaries, "POST", "/orchards/{orchard_id}/prune")),
+    ).toEqual([200, 410, 409]);
+  });
+
+  it("sends both the route's own raise and the helper's", async () => {
+    const summaries = await extractWritten(ORCHARD);
+
+    // The first 410 is the route's own raise, the second the helper's.
+    expect(
+      statusesOf(routeFor(summaries, "POST", "/orchards/{orchard_id}/pick")),
+    ).toEqual([410, 200, 410]);
+  });
+});

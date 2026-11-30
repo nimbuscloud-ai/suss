@@ -1,6 +1,6 @@
 # How the extractor assembles a summary
 
-This document covers three parts of `@suss/extractor`: how wrappers fold into a unit, which branch an effect belongs to, and how the extraction cache decides what to reuse. The [README](./README.md) says what the package is for.
+This document covers four parts of `@suss/extractor`: how wrappers fold into a unit, how the throws of the functions a unit calls fold into it, which branch an effect belongs to, and how the extraction cache decides what to reuse. The [README](./README.md) says what the package is for.
 
 ## Composing the wrappers around a unit
 
@@ -39,6 +39,39 @@ Composition does not read the following:
 `assembleSummary` compares a route's declared responses with its own body. It records a gap for each status that is declared but never produced, or produced but never declared. That comparison runs before anything around the route is read. So when a contract declared the 401 that the auth middleware returns, it used to be reported once per route as declaring a status nothing produces.
 
 `composeWrappers` runs the same comparison over the composed transitions and replaces those gaps. A status a wrapper produces counts as produced. A status the contract leaves out is reported against the wrapper by name: "requireCaller, registered around this handler, produces status 429 which is not declared in the hono contract". An error handler's responses count as produced on every route it covers, whether or not a path through the route was seen to throw, because anything the route calls can throw at runtime. A run with `gapHandling: "silent"` gets no gaps from this step either.
+
+## The throws of the functions a unit calls
+
+A route that calls a helper which raises `HTTPException(404)` sends a 404, although nothing the route writes says so:
+
+```python
+def find_orchard(orchard_id):
+    if orchard_id not in ORCHARDS:
+        raise HTTPException(404)
+    return ORCHARDS[orchard_id]
+
+@app.get("/orchards/{orchard_id}")
+def read_orchard(orchard_id):
+    return find_orchard(orchard_id)
+```
+
+Each adapter records the raise on the helper's own summary, the one the walk that follows a route's calls gives every function it reaches. A raise the framework sends as the response whatever error handlers the route has, such as FastAPI's `HTTPException`, is a `response` transition there. Any other raise is a `throw`, with the status the framework sends for it in `statusWhenUncaught` when it has one, as NestJS has for `NotFoundException`.
+
+`composeCalleeThrows` runs before the wrappers are composed, and `composeUnits` runs the two in that order, which is what every adapter calls. It asks two rules what each helper can end with: what it ends with itself, and what any helper it calls can end with. The facts come from the summaries, so the answer is the same on a cache hit. Each route and each wrapper then gets a transition for every outcome at each call it makes to a helper. The transition's conditions are the guards the call is written under, followed by an opaque condition that quotes the call, `find_orchard throws`. Two raises of a helper that end the same way are one outcome at the call. A call reaches the same summary the link step points it at, whether or not calls have been linked yet.
+
+What becomes of a throw depends on the unit:
+
+- A route with no error handler gets the status the framework sends for it straight away.
+- A route with error handlers, and a wrapper, keep the throw, and composing the wrappers settles it on each route, the same as a throw the route writes itself.
+- A throw with no status the framework sends counts only on a route with an error handler that lists its class, or one it inherits from, so the handler surely catches it. Any other such throw stays on the helper. What the route sends for it is not known, and a throw no handler surely catches would put every status from 400 up in doubt on the route.
+
+A status the route's contract declares that only a helper sends counts as produced, by the same comparison composing the wrappers runs.
+
+This step does not read the following:
+
+- **A call inside a `try` that catches.** The route gets the helper's outcome even where an `except` or a `catch` around the call would catch it, the same as a raise the route writes inside a `try`.
+- **A call whose body runs later.** Calling a generator function, or handing a coroutine to a task, runs none of its body at the call, and a raise in it is read as though it did.
+- **A call the link step cannot place.** A helper reached only through a table of functions, or one the walk stopped at, adds nothing.
 
 ## Which branch an effect belongs to
 

@@ -1,5 +1,6 @@
 /**
- * The places a route body ends the request by raising.
+ * The places a route body, or a function a route calls, ends the request
+ * by raising.
  *
  * A pack lists the library callables that end a request with a status. A
  * `raise` of one of them, or a bare call to one written as a statement on
@@ -24,7 +25,7 @@ import { originOf } from "../values/origin.js";
 
 import type { Database } from "@suss/datalog";
 import type { RawTerminal } from "@suss/extractor";
-import type { PyStatusCall } from "../pack.js";
+import type { PyStatusCall, PythonDiscoveryPattern } from "../pack.js";
 import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
 
@@ -79,6 +80,42 @@ export function raisedResponses(
     return [];
   }
   return raisesIn(body, options);
+}
+
+/** The status calls every pack in the run declares, with the constants a status may be written as. */
+export interface StatusCallsOfRun {
+  readonly calls: readonly PyStatusCall[];
+  readonly constants: Readonly<Record<string, number>>;
+}
+
+export function statusCallsOfRun(
+  patterns: readonly PythonDiscoveryPattern[],
+): StatusCallsOfRun {
+  return {
+    calls: patterns.flatMap((pattern) => pattern.responseStatusCalls ?? []),
+    constants: Object.assign(
+      {},
+      ...patterns.map((pattern) => pattern.statusCodeConstants ?? {}),
+    ),
+  };
+}
+
+/**
+ * The raises in a function no pack discovered that end the request with
+ * a status some pack in the run declares. Any other raise is left out.
+ */
+export function declaredRaisesIn(
+  body: PyNode | null,
+  module: ModuleBinding,
+  facts: Database | undefined,
+  run: StatusCallsOfRun,
+): RaisedResponse[] {
+  return raisedResponses(body, {
+    calls: run.calls,
+    module,
+    facts,
+    constants: run.constants,
+  }).filter((response) => response.terminal.producesResponse === true);
 }
 
 /**

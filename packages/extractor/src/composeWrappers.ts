@@ -168,16 +168,21 @@ function settledUncaught(
     changed = true;
     const response: Transition = {
       ...transition,
-      output: {
-        type: "response",
-        statusCode: { type: "literal", value: output.statusWhenUncaught },
-        body: null,
-        headers: {},
-      },
+      output: uncaughtResponse(output.statusWhenUncaught),
     };
     return caught === "uncertain" ? [transition, response] : [response];
   });
   return changed ? settled : transitions;
+}
+
+/** The response the framework sends for a throw nothing catches. */
+export function uncaughtResponse(status: number): Transition["output"] {
+  return {
+    type: "response",
+    statusCode: { type: "literal", value: status },
+    body: null,
+    headers: {},
+  };
 }
 
 function markedCaught(transition: Transition): Transition {
@@ -349,7 +354,7 @@ function catchersOf(
 }
 
 /** Whether a handler registered for some classes catches this throw. */
-function catchMatch(
+export function catchMatch(
   reference: WrapperReference,
   thrown: Thrown,
 ): "yes" | "maybe" | "no" {
@@ -379,7 +384,7 @@ function catchMatch(
  * through the handler was seen to throw, since anything the handler
  * calls can throw at runtime and the error handler responds for it.
  */
-function withContractStatusGaps(
+export function withContractStatusGaps(
   summary: BehavioralSummary,
   composed: readonly Transition[],
   handled: readonly Transition[],
@@ -450,7 +455,9 @@ function attribute(
  * keying on one would otherwise lose all but the last. Ids repeat when
  * two wrappers in different files share a name.
  */
-function withDistinctIds(transitions: readonly Transition[]): Transition[] {
+export function withDistinctIds(
+  transitions: readonly Transition[],
+): Transition[] {
   const seen = new Map<string, number>();
   return transitions.map((transition) => {
     const taken = seen.get(transition.id);

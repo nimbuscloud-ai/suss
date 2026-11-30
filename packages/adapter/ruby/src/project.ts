@@ -32,7 +32,7 @@ import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
 import {
   assembleSummary,
-  composeWrappers,
+  composeUnits,
   createCacheLayer,
   createTimer,
   extractionCacheDirFor,
@@ -658,7 +658,7 @@ export async function extractRubyProject(
   // The cache stores summaries before their wrappers are composed, so a
   // stored route stays its own, and every path composes on the way out.
   const composed = (stored: readonly BehavioralSummary[]) =>
-    composeWrappers(stored, {
+    composeUnits(stored, {
       gapHandling: options.gapHandling ?? "permissive",
     });
   if (lookup.kind === "hit") {
@@ -1250,7 +1250,7 @@ async function runRuby(
       db,
       options.workspaceRoot,
     );
-    return composeWrappers(summaries, { gapHandling });
+    return composeUnits(summaries, { gapHandling });
   });
 
   const walkedFiles = new Map(
