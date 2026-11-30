@@ -309,6 +309,23 @@ describe("a call to a route its service does not serve", () => {
     expect(findings).toEqual([]);
   });
 
+  it("is not reported when a route of the service is below a base the deployment sets", () => {
+    // `{BASE}/orders` is served at `/shop/orders` when the deployment
+    // sets BASE to `/shop`, and nothing in the run says it does not.
+    const based = (): BehavioralSummary[] => [
+      route("GET", "{BASE}/orders", { pack: "express", file: "server.ts" }),
+      route("GET", "/health", { pack: "express", file: "server.ts" }),
+      statement("express"),
+    ];
+
+    expect(
+      findingsOf([...based(), client("loadOrders", "GET", "/shop/orders")]),
+    ).toEqual([]);
+    expect(
+      findingsOf([...based(), client("loadOrders", "GET", "/shop/ordres")]),
+    ).toEqual([]);
+  });
+
   it("is not reported for a path with a piece suss did not read in full", () => {
     for (const path of [
       "/api/orders/{id}.json",
@@ -484,6 +501,35 @@ describe("a call whose base URL the deployment fills in", () => {
 
     expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
       "2 services in this run serve routes under /, where the deployment's base URL points, and nothing says which one the call reaches",
+    ]);
+  });
+
+  it("is listed as unchecked when another service's routes are below a base the deployment may set to the same path", () => {
+    const result = checked([
+      route("GET", "/api/orders/{id}/totals", {
+        workspace: "orders-api",
+        pack: "express",
+        file: "server.ts",
+      }),
+      statement("express", [], "orders-api"),
+      route("GET", "{ADMIN_BASE}/stats", {
+        workspace: "admin",
+        pack: "express",
+        file: "admin.ts",
+      }),
+      statement("express", [], "admin"),
+      client("loadSummary", "GET", "{API_URL}/orders/{id}/summary", {
+        workspace: "storefront",
+        file: "web/summary.ts",
+      }),
+      runtime({ API_URL: "http://localhost:4000/api" }),
+    ]);
+
+    expect(
+      result.findings.filter((f) => f.kind === "restMethodOnUnknownPath"),
+    ).toEqual([]);
+    expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
+      "2 services in this run serve routes under /api, where the deployment's base URL points, and nothing says which one the call reaches",
     ]);
   });
 
