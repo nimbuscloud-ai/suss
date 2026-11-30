@@ -40,6 +40,19 @@ class BaseStatus(StrEnum):
     expect(shape).toEqual(literals("packed", "shipped"));
   });
 
+  it("follows a stdlib base that a project module re-exports", async () => {
+    const shape = await shapeOf(
+      `from compat import StrEnum
+
+class Stage(StrEnum):
+    packed = "packed"`,
+      "Stage",
+      { "compat.py": "from enum import StrEnum  # noqa: F401\n" },
+    );
+
+    expect(shape).toEqual(literals("packed"));
+  });
+
   it("reads a str mixin over Enum, written through the module too", async () => {
     expect(
       await shapeOf(

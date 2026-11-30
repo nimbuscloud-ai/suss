@@ -160,6 +160,19 @@ class ParcelPatch(ParcelBase, total=False):
     });
   });
 
+  it("follows TypedDict through a project module that re-exports it", async () => {
+    expect(
+      await shapeOf(
+        `from compat import TypedDict
+
+class ParcelSummary(TypedDict, total=False):
+    id: int`,
+        "ParcelSummary",
+        { "compat.py": "from typing_extensions import TypedDict\n" },
+      ),
+    ).toEqual({ type: "record", properties: { id: optional(INTEGER) } });
+  });
+
   it("reads a project class called TypedDict as a plain record", async () => {
     expect(
       await shapeOf(

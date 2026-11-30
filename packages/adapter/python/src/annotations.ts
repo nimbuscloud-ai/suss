@@ -667,11 +667,24 @@ function lineageOf(classNode: PyNode, ctx: AnnotationContext): ClassLineage {
         visit(project);
         continue;
       }
-      lineage.outside.push(originOf(base, moduleOf(base)));
+      lineage.outside.push(outsideOrigin(base, classScope, ctx));
     }
   };
   visit(classNode);
   return lineage;
+}
+
+/** Where a base the project does not define comes from, past a project module that only re-exports it. */
+function outsideOrigin(
+  base: PyNode,
+  classScope: Scope | undefined,
+  ctx: AnnotationContext,
+): Origin | null {
+  const followed =
+    base.type === "identifier" && classScope !== undefined
+      ? ctx.importedDefinition?.outsideOrigin?.(classScope, base.text)
+      : null;
+  return followed ?? originOf(base, moduleOf(base));
 }
 
 /**
