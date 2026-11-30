@@ -10,7 +10,12 @@
 // object has the route's method and path on it, both go to the fact
 // layer.
 
-import { type CallExpression, Node, type SourceFile } from "ts-morph";
+import {
+  type CallExpression,
+  Node,
+  type ObjectLiteralElementLike,
+  type SourceFile,
+} from "ts-morph";
 
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 
@@ -29,6 +34,8 @@ import {
 import { importedReferenceSpellings } from "./resolveImport.js";
 import {
   functionValueOf,
+  heldFunctionsOf,
+  objectLiteralOf,
   stringPropertyOf,
   stringValueOf,
   writtenNodeOf,
@@ -178,126 +185,83 @@ export function discoverRegistrationCalls(
     // Step 4: Extract handlers from the call
     const args = node.getArguments();
     const registrationSubjectId = nodeId(subjectNode);
-
-    // ts-rest style: second arg is object literal with handler methods
-    let foundObjectArg = false;
-    for (const arg of args) {
-      if (!Node.isObjectLiteralExpression(arg)) {
-        continue;
-      }
-
-      foundObjectArg = true;
-      for (const prop of arg.getProperties()) {
-        // Method shorthand: { async getUser() { ... } }
-        if (Node.isMethodDeclaration(prop)) {
-          results.push({
-            func: prop,
-            kind,
-            name: memberNameOf(prop),
-            registrationSubjectId,
-          });
-          continue;
-        }
-
-        if (!Node.isPropertyAssignment(prop)) {
-          continue;
-        }
-
-        const propInit = prop.getInitializer();
-        if (propInit === undefined) {
-          continue;
-        }
-
-        const held = functionValueOf(propInit, resolution);
-        if (held !== null) {
-          results.push({
-            func: held,
-            kind,
-            name: memberNameOf(prop),
-            registrationSubjectId,
-          });
-        }
-      }
+    const lastArg = args[args.length - 1] as Node | undefined;
+    const handler =
+      lastArg === undefined ? null : functionValueOf(lastArg, resolution);
+    const mapped =
+      handler === null
+        ? handlersHandedOver(node, kind, registrationSubjectId, resolution)
+        : null;
+    if (mapped !== null) {
+      results.push(...mapped);
+      return;
     }
 
-    if (!foundObjectArg) {
-      // Last-arg-function style: works for any pack whose registration
-      // shape is `subject.<method>(arg0, ..., handler)`. The pack's
-      // own `bindingExtraction` decides whether the surrounding call
-      // has a (method, path) pair the adapter can lift into a routed
-      // boundary binding: HTTP packs declare this (their `method`
-      // and `path` extractors point at the registration call); a
-      // non-HTTP pack like a future `bus.on("event", handler)` would
-      // simply omit those extractors, and the adapter falls back to
-      // function-call binding.
-      const lastArg = args[args.length - 1] as Node | undefined;
-      const handler =
-        lastArg === undefined ? null : functionValueOf(lastArg, resolution);
-      const routeInfo = withMountPrefix(
-        bindingExtraction !== undefined
-          ? extractRouteInfoFromBinding(
-              node,
+    // The pack's `bindingExtraction` says whether the call gives a method
+    // and a path. A pack that declares neither, such as a message bus's
+    // `bus.on(event, handler)`, gets a function-call binding.
+    const routeInfo = withMountPrefix(
+      bindingExtraction !== undefined
+        ? extractRouteInfoFromBinding(
+            node,
+            methodName,
+            bindingExtraction,
+            resolution,
+          )
+        : null,
+      subjectNode,
+      mountPrefixes,
+    );
+    if (handler !== null) {
+      const chain =
+        routeWrapperPattern === undefined
+          ? null
+          : routeChainOf(
+              args.slice(0, -1),
+              routeWrapperPattern,
               methodName,
-              bindingExtraction,
+              routeInfo,
               resolution,
-            )
-          : null,
-        subjectNode,
-        mountPrefixes,
-      );
-      if (handler !== null) {
-        const chain =
-          routeWrapperPattern === undefined
-            ? null
-            : routeChainOf(
-                args.slice(0, -1),
-                routeWrapperPattern,
-                methodName,
-                routeInfo,
-                resolution,
-                anonymousLabels,
-              );
-        results.push({
-          func: handler,
-          kind,
-          // The verb is there to label the unit for the reader; nothing calls it.
-          name: methodName,
-          nameKind: "label",
-          registrationSubjectId,
-          ...(routeInfo !== null ? { routeInfo } : {}),
-          ...(chain === null || chain.references.length === 0
-            ? {}
-            : { routeWrappers: chain.references }),
-          ...(chain === null || chain.unfollowed.length === 0
-            ? {}
-            : { routeUnfollowed: chain.unfollowed }),
-        });
-        if (chain !== null) {
-          results.push(...chain.units);
-        }
-        return;
+              anonymousLabels,
+            );
+      results.push({
+        func: handler,
+        kind,
+        // The verb is there to label the unit for the reader; nothing calls it.
+        name: methodName,
+        nameKind: "label",
+        registrationSubjectId,
+        registeredBy: { call: node, as: "lastArgument" },
+        ...(routeInfo !== null ? { routeInfo } : {}),
+        ...(chain === null || chain.references.length === 0
+          ? {}
+          : { routeWrappers: chain.references }),
+        ...(chain === null || chain.unfollowed.length === 0
+          ? {}
+          : { routeUnfollowed: chain.unfollowed }),
+      });
+      if (chain !== null) {
+        results.push(...chain.units);
       }
-      // A route this call gives, registered with a handler its own
-      // caller supplies. The route is a fact about the code, and the
-      // handler is something we could not read, so report the boundary
-      // and record what was missed. Every other unresolved argument is a
-      // chain that could still be followed, and reporting those the same
-      // way would present a missing rule as a fact about the code.
-      if (
-        routeInfo !== null &&
-        lastArg !== undefined &&
-        namesAParameter(lastArg)
-      ) {
-        results.push({
-          func: null,
-          announcedAt: node,
-          kind,
-          name: methodName,
-          nameKind: "label",
-          registrationSubjectId,
-          routeInfo,
-        });
-      }
+      return;
+    }
+    // The caller of this function supplies the handler, so the route is
+    // reported with nothing behind it. Any other unread argument may
+    // still be followed by a rule, so it is not reported as unreadable.
+    if (
+      routeInfo !== null &&
+      lastArg !== undefined &&
+      namesAParameter(lastArg)
+    ) {
+      results.push({
+        func: null,
+        announcedAt: node,
+        kind,
+        name: methodName,
+        nameKind: "label",
+        registrationSubjectId,
+        routeInfo,
+      });
     }
   });
 
@@ -330,6 +294,47 @@ export function expandedAtCallSites(
 }
 
 /**
+ * The handlers a registration hands over in an object rather than as its
+ * last argument, as ts-rest's `s.router(contract, { getUser })` does.
+ * The object may be written in the call or passed by name, and a handler
+ * in it may be a method, a property, a shorthand property, or come in
+ * through a spread. Each unit is named by the key its handler is set
+ * under, since that key is how the contract lists the route. Null when
+ * no argument is an object, so the caller reads the call the other way.
+ */
+function handlersHandedOver(
+  call: CallExpression,
+  kind: string,
+  registrationSubjectId: string,
+  resolution: ResolutionStore | undefined,
+): DiscoveredUnit[] | null {
+  const objects = call.getArguments().flatMap((arg) => {
+    const object = objectLiteralOf(arg, resolution);
+    return object === null ? [] : [object];
+  });
+  if (objects.length === 0) {
+    return null;
+  }
+  return objects.flatMap((object) =>
+    heldFunctionsOf(object, resolution).map((held) => ({
+      func: held.func,
+      kind,
+      name: held.key ?? keyAsWritten(held.property),
+      registrationSubjectId,
+      registeredBy: { call, as: "property" as const },
+    })),
+  );
+}
+
+/** A computed key that does not settle keeps the text in its brackets, the name there is to show for it. */
+function keyAsWritten(property: ObjectLiteralElementLike): string {
+  return Node.isMethodDeclaration(property) ||
+    Node.isPropertyAssignment(property)
+    ? memberNameOf(property)
+    : property.getText();
+}
+
+/**
  * The registration whose receiver the store declined, said out loud.
  *
  * No route is claimed, since naming the app the walk happened to see
@@ -358,6 +363,7 @@ function declinedRegistration(
       kind,
       name: methodName,
       nameKind: "label",
+      registeredBy: { call, as: "lastArgument" },
       unfollowed: {
         callee: callee.getText(),
         reason: "multipleReceivers",

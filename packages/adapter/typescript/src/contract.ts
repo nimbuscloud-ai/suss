@@ -60,72 +60,22 @@ function extractDeclaredBody(node: Node | undefined): TypeShape | null {
 }
 
 /**
- * Walk up one step from the handler function to find the property
- * node that lives on the handlers object. Two shapes:
- *   - Arrow/function expr: `func` is a value assigned to a
- *     PropertyAssignment → return the PropertyAssignment.
- *   - Method shorthand: `func` IS a MethodDeclaration → return it.
- * Anything else (a standalone top-level function, an expression
- * statement, a function-declaration not in a router) returns null.
- */
-function resolveHandlerPropNode(func: Node): Node | null {
-  const parent = func.getParent();
-  if (parent === undefined) {
-    return null;
-  }
-  if (Node.isPropertyAssignment(parent)) {
-    return parent;
-  }
-  if (Node.isMethodDeclaration(func)) {
-    return func;
-  }
-  return null;
-}
-
-/**
- * Walk up from the handler function node to find the enclosing .router() call.
- *
- * Expected parent chain:
- *   ArrowFunction/FunctionExpression → PropertyAssignment → ObjectLiteralExpression → CallExpression
- *
- * Or for method shorthand:
- *   MethodDeclaration → ObjectLiteralExpression → CallExpression
+ * The contract a handler was registered against, `contract` in
+ * `s.router(contract, { getUser })`, and the key the handler was set
+ * under there. Discovery keeps the call on the unit, since a handler
+ * passed by shorthand, through a spread or in a named object is not
+ * written inside the call.
  */
 function findRouterCall(unit: DiscoveredUnit): {
   contractArg: Node;
   handlerName: string;
 } | null {
-  const func = unit.func;
-  const propNode = func === null ? null : resolveHandlerPropNode(func);
-  if (propNode === null) {
-    return null;
-  }
-
-  // The property's parent should be the handlers ObjectLiteralExpression
-  const handlersObj = propNode.getParent();
-  if (
-    handlersObj === undefined ||
-    !Node.isObjectLiteralExpression(handlersObj)
-  ) {
-    return null;
-  }
-
-  // The handlers object's parent should be the .router() CallExpression
-  const routerCall = handlersObj.getParent();
-  if (routerCall === undefined || !Node.isCallExpression(routerCall)) {
-    return null;
-  }
-
-  // The first argument to .router() is the contract reference
-  const args = routerCall.getArguments();
-  if (args.length === 0) {
-    return null;
-  }
-
-  return {
-    contractArg: args[0],
-    handlerName: unit.name,
-  };
+  const registered = unit.registeredBy;
+  const contractArg =
+    registered?.as === "property" ? registered.call.getArguments()[0] : null;
+  return contractArg === undefined || contractArg === null
+    ? null
+    : { contractArg, handlerName: unit.name };
 }
 
 /**
@@ -362,27 +312,21 @@ export function readContract(
  * The zod-openapi shape: `app.openapi(route, handler)`. The endpoint's
  * contract is the handler's sibling argument, usually a
  * `createRoute({...})` call, a variable bound to one, or a property on
- * a shared contract object, possibly behind a cast.
+ * a shared contract object, possibly behind a cast. The handler may be
+ * written in the call or passed by name.
  */
 function endpointFromRegistrationArgument(
   unit: DiscoveredUnit,
   position: number,
   resolution?: ResolutionStore,
 ): Node | null {
-  const func = unit.func;
-  if (func === null) {
+  const registered = unit.registeredBy;
+  if (unit.func === null || registered?.as !== "lastArgument") {
     return null;
   }
-  const call = func.getParent();
-  if (call === undefined || !Node.isCallExpression(call)) {
-    return null;
-  }
-  const args = call.getArguments();
-  if (!args.includes(func)) {
-    return null;
-  }
+  const args = registered.call.getArguments();
   const arg = args[position];
-  if (arg === undefined || arg === func) {
+  if (arg === undefined || arg === args[args.length - 1]) {
     return null;
   }
 

@@ -11,6 +11,7 @@
 import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 
 import { functionOf } from "../calls/callFacts.js";
+import { extractResponseStatus } from "../coverage/responseMatch.js";
 
 import type {
   BehavioralSummary,
@@ -169,11 +170,8 @@ function failureOf(
   if (output.type === "return") {
     return returnsNothing(output.value) ? { kind: "returnsNothing" } : null;
   }
-  if (output.type !== "response" || output.statusCode?.type !== "literal") {
-    return null;
-  }
-  const status = Number(output.statusCode.value);
-  return status >= 300
+  const status = extractResponseStatus(transition);
+  return status !== null && status >= 300
     ? { kind: "responds", status, conditions: transition.conditions }
     : null;
 }

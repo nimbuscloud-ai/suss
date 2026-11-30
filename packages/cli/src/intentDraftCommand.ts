@@ -41,6 +41,7 @@ import { EVERY_FIELD } from "@suss/ir-core";
 import { readSummariesFromDir } from "./inspect.js";
 import { draftedReceives } from "./intentReceives.js";
 import { draftedWhen } from "./intentWhen.js";
+import { statusOf } from "./map/mapEntries.js";
 import { readSummaries } from "./summaryFile.js";
 import { UsageError } from "./usageError.js";
 
@@ -276,11 +277,13 @@ function toDraftedOutcome(
   const did = results.length > 0 ? { results } : {};
 
   if (output.type === "response") {
-    const status =
-      output.statusCode !== null && output.statusCode.type === "literal"
-        ? Number(output.statusCode.value)
-        : Number.NaN;
-    if (!Number.isInteger(status) || status < 100 || status > 599) {
+    const status = statusOf(transition);
+    if (
+      status === null ||
+      !Number.isInteger(status) ||
+      status < 100 ||
+      status > 599
+    ) {
       return effectOnlyOutcome(when, results);
     }
     const body = declaredBody(output.body);
