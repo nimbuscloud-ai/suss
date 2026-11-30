@@ -15,9 +15,14 @@ import {
   fields,
   stringLiteralValue,
 } from "./ast.js";
+import { enumReadingOf } from "./enumMembers.js";
 import { resolveName } from "./scope.js";
+import { moduleOf } from "./values/evaluator.js";
+import { originOf } from "./values/origin.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
+import type { Database } from "@suss/datalog";
+import type { Origin } from "@suss/values";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
 import type { PyNode } from "./parser.js";
 import type { Scope } from "./scope.js";
@@ -28,12 +33,14 @@ import type { Scope } from "./scope.js";
  * referenced class's body resolve as well as one at the annotation, and a
  * class read from another file adds that file's scopes. `importedDefinition`
  * is null when a caller reads one file on its own, and an imported name is
- * then a ref by name and nothing more.
+ * then a ref by name and nothing more. Without `facts`, a value written in
+ * a class body, such as an enum member's, is read within its own file.
  */
 export interface AnnotationContext {
   scopeMaps: Map<number, Scope>[];
   definitions: Map<string, TypeShape | null>;
   importedDefinition: ImportedDefinitionLookup | null;
+  facts: Database | undefined;
   /** The alias values being expanded, so `A = B` and `B = A` end rather than recurse. */
   expanding: Set<number>;
 }
@@ -41,11 +48,13 @@ export interface AnnotationContext {
 export function createAnnotationContext(
   scopeFor: Map<number, Scope>,
   importedDefinition: ImportedDefinitionLookup | null = null,
+  facts?: Database,
 ): AnnotationContext {
   return {
     scopeMaps: [scopeFor],
     definitions: new Map(),
     importedDefinition,
+    facts,
     expanding: new Set(),
   };
 }
@@ -396,11 +405,65 @@ function recordShapeRef(
   // itself finds its own key already there and stops instead of recursing
   // forever.
   ctx.definitions.set(key, null);
-  ctx.definitions.set(key, {
+  ctx.definitions.set(key, classDefinition(classNode, ctx));
+  return ref;
+}
+
+/** An enum class is the values its members serialize to, and any other class is a record of its fields. */
+function classDefinition(classNode: PyNode, ctx: AnnotationContext): TypeShape {
+  const enumReading = enumReadingOf(lineageOf(classNode, ctx), ctx.facts);
+  if (enumReading !== null) {
+    return enumReading.shape;
+  }
+  return {
     type: "record",
     properties: classFields(classNode, ctx, new Set()),
-  });
-  return ref;
+  };
+}
+
+/**
+ * A class and the project classes it extends, depth first and each once,
+ * with each base outside the project that any of them lists, in the order
+ * Python looks through them. A base outside the project is known by where
+ * the file imported it from, so a project class that happens to be called
+ * `Enum` is not the stdlib one.
+ */
+export interface ClassLineage {
+  classes: PyNode[];
+  /** Null for a base the file's imports do not account for. */
+  outside: (Origin | null)[];
+}
+
+/** What a class statement lists beside its bases, which makes none of them. */
+const NOT_A_BASE = new Set(["keyword_argument", "dictionary_splat", "comment"]);
+
+function lineageOf(classNode: PyNode, ctx: AnnotationContext): ClassLineage {
+  const lineage: ClassLineage = { classes: [], outside: [] };
+  const visited = new Set<number>();
+  const visit = (cls: PyNode): void => {
+    if (visited.has(cls.id)) {
+      return;
+    }
+    visited.add(cls.id);
+    lineage.classes.push(cls);
+    const classScope = scopeOfNode(ctx, cls);
+    for (const base of classBases(cls)) {
+      if (NOT_A_BASE.has(base.type)) {
+        continue;
+      }
+      const project =
+        base.type === "identifier" && classScope !== undefined
+          ? projectClassNamed(base.text, classScope, ctx)
+          : null;
+      if (project !== null) {
+        visit(project);
+        continue;
+      }
+      lineage.outside.push(originOf(base, moduleOf(base)));
+    }
+  };
+  visit(classNode);
+  return lineage;
 }
 
 /**
