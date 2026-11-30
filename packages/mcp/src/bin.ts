@@ -96,12 +96,27 @@ function startupNotes(
 }
 
 function serve(): Promise<void> {
-  return main().catch((error: unknown) => {
+  return main().catch(async (error: unknown) => {
     process.stderr.write(
       `[suss] ${error instanceof Error ? error.message : String(error)}\n`,
     );
+    process.stderr.write(await crashOffer(error));
     process.exit(1);
   });
+}
+
+/**
+ * A server that has stopped cannot take a suss_feedback call, so it
+ * prints the crash report link itself. A failure here must not hide the
+ * error above it.
+ */
+async function crashOffer(error: unknown): Promise<string> {
+  try {
+    const { feedbackFor } = await import("@suss/cli");
+    return `[suss] ${feedbackFor("crash", { error }).offer}\n`;
+  } catch {
+    return "";
+  }
 }
 
 const USAGE = `Usage: suss-mcp [project-dir] [--cache-dir <path>]
