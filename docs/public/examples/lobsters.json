@@ -12399,6 +12399,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 48,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -12421,6 +12434,32 @@
           ],
           "unit": 48,
           "line": 24,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 48,
+          "line": 15,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 48,
+          "line": 16,
           "wrapper": null,
           "onThrow": false
         }
@@ -12537,6 +12576,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 49,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -12559,6 +12611,32 @@
           ],
           "unit": 49,
           "line": 24,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 49,
+          "line": 15,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 49,
+          "line": 16,
           "wrapper": null,
           "onThrow": false
         }
@@ -12675,6 +12753,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 50,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 302,
           "output": "response",
           "exception": null,
@@ -12695,6 +12786,32 @@
           "conditions": [],
           "unit": 50,
           "line": 36,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 50,
+          "line": 29,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 50,
+          "line": 30,
           "wrapper": null,
           "onThrow": false
         }
@@ -12798,6 +12915,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 51,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 302,
           "output": "response",
           "exception": null,
@@ -12818,6 +12948,32 @@
           "conditions": [],
           "unit": 51,
           "line": 36,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 51,
+          "line": 29,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 51,
+          "line": 30,
           "wrapper": null,
           "onThrow": false
         }
@@ -12921,6 +13077,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 52,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -12971,6 +13140,32 @@
           ],
           "unit": 52,
           "line": 77,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 52,
+          "line": 40,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 52,
+          "line": 41,
           "wrapper": null,
           "onThrow": false
         }
@@ -13074,6 +13269,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 53,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -13124,6 +13332,32 @@
           ],
           "unit": 53,
           "line": 77,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 53,
+          "line": 40,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 53,
+          "line": 41,
           "wrapper": null,
           "onThrow": false
         }
@@ -13227,6 +13461,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 54,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -13277,6 +13524,32 @@
           ],
           "unit": 54,
           "line": 77,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 54,
+          "line": 40,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 54,
+          "line": 41,
           "wrapper": null,
           "onThrow": false
         }
@@ -13380,6 +13653,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 55,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -13430,6 +13716,32 @@
           ],
           "unit": 55,
           "line": 77,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 55,
+          "line": 40,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 55,
+          "line": 41,
           "wrapper": null,
           "onThrow": false
         }
@@ -13533,6 +13845,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 56,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -13568,6 +13893,32 @@
           ],
           "unit": 56,
           "line": 116,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 56,
+          "line": 82,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 56,
+          "line": 83,
           "wrapper": null,
           "onThrow": false
         }
@@ -13681,6 +14032,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 57,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -13716,6 +14080,32 @@
           ],
           "unit": 57,
           "line": 116,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 57,
+          "line": 82,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 57,
+          "line": 83,
           "wrapper": null,
           "onThrow": false
         }
@@ -13829,6 +14219,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 58,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -13877,6 +14280,19 @@
           ],
           "unit": 58,
           "line": 120,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 58,
+          "line": 123,
           "wrapper": null,
           "onThrow": false
         }
@@ -13975,6 +14391,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 59,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -13982,6 +14411,32 @@
           "conditions": [],
           "unit": 59,
           "line": 149,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 59,
+          "line": 138,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 59,
+          "line": 139,
           "wrapper": null,
           "onThrow": false
         }
@@ -14085,6 +14540,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 60,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -14092,6 +14560,32 @@
           "conditions": [],
           "unit": 60,
           "line": 149,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 60,
+          "line": 138,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 60,
+          "line": 139,
           "wrapper": null,
           "onThrow": false
         }
@@ -14195,6 +14689,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 61,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 302,
           "output": "response",
           "exception": null,
@@ -14243,6 +14750,32 @@
           ],
           "unit": 61,
           "line": 173,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 61,
+          "line": 153,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 61,
+          "line": 154,
           "wrapper": null,
           "onThrow": false
         }
@@ -14346,6 +14879,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 62,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 302,
           "output": "response",
           "exception": null,
@@ -14394,6 +14940,32 @@
           ],
           "unit": 62,
           "line": 173,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 62,
+          "line": 153,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 62,
+          "line": 154,
           "wrapper": null,
           "onThrow": false
         }
@@ -14497,6 +15069,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 63,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -14548,6 +15133,33 @@
           ],
           "unit": 63,
           "line": 181,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "categories.length == category_params.length",
+            "get_from_cache throws"
+          ],
+          "unit": 63,
+          "line": 183,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 63,
+          "line": 184,
           "wrapper": null,
           "onThrow": false
         }
@@ -14696,6 +15308,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 64,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -14745,6 +15370,45 @@
           "unit": 64,
           "line": 202,
           "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 64,
+          "line": 205,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 64,
+          "line": 206,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 66,
+          "line": 10,
+          "wrapper": "before_action#0",
           "onThrow": false
         },
         {
@@ -14799,6 +15463,33 @@
           ],
           "unit": 66,
           "line": 231,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "@tags.length == tag_params.length",
+            "get_from_cache throws"
+          ],
+          "unit": 66,
+          "line": 233,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 66,
+          "line": 234,
           "wrapper": null,
           "onThrow": false
         }
@@ -14958,6 +15649,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 65,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -15007,6 +15711,45 @@
           "unit": 65,
           "line": 202,
           "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 65,
+          "line": 205,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 65,
+          "line": 206,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 67,
+          "line": 10,
+          "wrapper": "before_action#0",
           "onThrow": false
         },
         {
@@ -15061,6 +15804,33 @@
           ],
           "unit": 67,
           "line": 231,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "@tags.length == tag_params.length",
+            "get_from_cache throws"
+          ],
+          "unit": 67,
+          "line": 233,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 67,
+          "line": 234,
           "wrapper": null,
           "onThrow": false
         }
@@ -15219,6 +15989,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 68,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -15267,6 +16050,32 @@
           ],
           "unit": 68,
           "line": 254,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 68,
+          "line": 257,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 68,
+          "line": 258,
           "wrapper": null,
           "onThrow": false
         }
@@ -15378,6 +16187,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 69,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -15426,6 +16248,32 @@
           ],
           "unit": 69,
           "line": 254,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 69,
+          "line": 257,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 69,
+          "line": 258,
           "wrapper": null,
           "onThrow": false
         }
@@ -15537,6 +16385,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 70,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 200,
           "output": "response",
           "exception": null,
@@ -15585,6 +16446,32 @@
           ],
           "unit": 70,
           "line": 276,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 70,
+          "line": 279,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 70,
+          "line": 280,
           "wrapper": null,
           "onThrow": false
         }
@@ -15696,6 +16583,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 71,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 302,
           "output": "response",
           "exception": null,
@@ -15748,6 +16648,33 @@
           ],
           "unit": 71,
           "line": 323,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "!(length[:placeholder])",
+            "get_from_cache throws"
+          ],
+          "unit": 71,
+          "line": 308,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 71,
+          "line": 309,
           "wrapper": null,
           "onThrow": false
         }
@@ -15852,6 +16779,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 72,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 302,
           "output": "response",
           "exception": null,
@@ -15900,6 +16840,32 @@
           ],
           "unit": 72,
           "line": 349,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 72,
+          "line": 328,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 72,
+          "line": 329,
           "wrapper": null,
           "onThrow": false
         }
@@ -16001,6 +16967,19 @@
       "specs": [],
       "outcomes": [
         {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "page throws"
+          ],
+          "unit": 73,
+          "line": 10,
+          "wrapper": "before_action#0",
+          "onThrow": false
+        },
+        {
           "status": 302,
           "output": "response",
           "exception": null,
@@ -16049,6 +17028,32 @@
           ],
           "unit": 73,
           "line": 349,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "get_from_cache throws"
+          ],
+          "unit": 73,
+          "line": 328,
+          "wrapper": null,
+          "onThrow": false
+        },
+        {
+          "status": 404,
+          "output": "response",
+          "exception": null,
+          "returns": null,
+          "conditions": [
+            "paginate throws"
+          ],
+          "unit": 73,
+          "line": 329,
           "wrapper": null,
           "onThrow": false
         }

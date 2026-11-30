@@ -13,12 +13,13 @@
   "reads": [
     {
       "file": "0-extract.json",
-      "label": "suss extract --lang typescript --dir frontend -p frontend/tsconfig.json -f react-query -f axios -f react -f fetch -f node",
+      "label": "suss extract --lang typescript --dir frontend -p frontend/tsconfig.json -f react-query -f axios -f react -f hey-api -f fetch -f node",
       "root": null,
       "packs": [
         "react-query",
         "axios",
         "react",
+        "hey-api",
         "fetch",
         "node"
       ],
@@ -387,6 +388,282 @@
       "repository": 0
     },
     {
+      "id": "frontend::src/client/sdk.gen.ts::loginAccessToken",
+      "name": "loginAccessToken",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 27,
+      "endLine": 38,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::testToken",
+      "name": "testToken",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 45,
+      "endLine": 52,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::recoverPassword",
+      "name": "recoverPassword",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 59,
+      "endLine": 65,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::resetPassword",
+      "name": "resetPassword",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 72,
+      "endLine": 82,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::recoverPasswordHtmlContent",
+      "name": "recoverPasswordHtmlContent",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 89,
+      "endLine": 96,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::readUsers",
+      "name": "readUsers",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 105,
+      "endLine": 112,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::createUser#POST /api/v1/users",
+      "name": "createUser",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 119,
+      "endLine": 130,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::deleteUserMe",
+      "name": "deleteUserMe",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 137,
+      "endLine": 144,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::readUserMe",
+      "name": "readUserMe",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 151,
+      "endLine": 158,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::updateUserMe",
+      "name": "updateUserMe",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 165,
+      "endLine": 176,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::updatePasswordMe",
+      "name": "updatePasswordMe",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 183,
+      "endLine": 194,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::registerUser",
+      "name": "registerUser",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 201,
+      "endLine": 211,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::deleteUser",
+      "name": "deleteUser",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 218,
+      "endLine": 225,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::readUserById",
+      "name": "readUserById",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 232,
+      "endLine": 239,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::updateUser",
+      "name": "updateUser",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 246,
+      "endLine": 257,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::testEmail",
+      "name": "testEmail",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 266,
+      "endLine": 273,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::healthCheck",
+      "name": "healthCheck",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 278,
+      "endLine": 284,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::readItems",
+      "name": "readItems",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 293,
+      "endLine": 300,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::createItem",
+      "name": "createItem",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 307,
+      "endLine": 318,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::deleteItem",
+      "name": "deleteItem",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 325,
+      "endLine": 332,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::readItem",
+      "name": "readItem",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 339,
+      "endLine": 346,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::updateItem",
+      "name": "updateItem",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 353,
+      "endLine": 364,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
+      "id": "frontend::src/client/sdk.gen.ts::createUser#POST /api/v1/private/users",
+      "name": "createUser",
+      "kind": "client",
+      "file": "src/client/sdk.gen.ts",
+      "line": 373,
+      "endLine": 383,
+      "read": 0,
+      "spec": false,
+      "document": null,
+      "repository": 1
+    },
+    {
       "id": "frontend::playwright.config.ts::playwright.config.ts",
       "name": "playwright.config.ts",
       "kind": "module-init",
@@ -704,7 +981,9 @@
           "line": 36
         }
       ],
-      "callers": [],
+      "callers": [
+        44
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -839,7 +1118,9 @@
           "line": 53
         }
       ],
-      "callers": [],
+      "callers": [
+        47
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -964,7 +1245,9 @@
           "line": 71
         }
       ],
-      "callers": [],
+      "callers": [
+        45
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1129,7 +1412,9 @@
           "line": 95
         }
       ],
-      "callers": [],
+      "callers": [
+        48
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1284,7 +1569,9 @@
           "line": 112
         }
       ],
-      "callers": [],
+      "callers": [
+        46
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1382,7 +1669,9 @@
           "line": 59
         }
       ],
-      "callers": [],
+      "callers": [
+        27
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1464,7 +1753,9 @@
           "line": 41
         }
       ],
-      "callers": [],
+      "callers": [
+        28
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1521,7 +1812,9 @@
           "line": 35
         }
       ],
-      "callers": [],
+      "callers": [
+        29
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1648,7 +1941,9 @@
           "line": 29
         }
       ],
-      "callers": [],
+      "callers": [
+        30
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1733,7 +2028,9 @@
           "line": 35
         }
       ],
-      "callers": [],
+      "callers": [
+        31
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1798,7 +2095,9 @@
           "line": 36
         }
       ],
-      "callers": [],
+      "callers": [
+        49
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1876,7 +2175,9 @@
           "line": 46
         }
       ],
-      "callers": [],
+      "callers": [
+        32
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -1985,7 +2286,9 @@
           "line": 16
         }
       ],
-      "callers": [],
+      "callers": [
+        33
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -2140,7 +2443,9 @@
           "line": 99
         }
       ],
-      "callers": [],
+      "callers": [
+        36
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -2285,7 +2590,9 @@
           "line": 120
         }
       ],
-      "callers": [],
+      "callers": [
+        37
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -2367,7 +2674,9 @@
           "line": 41
         }
       ],
-      "callers": [],
+      "callers": [
+        35
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -2484,7 +2793,9 @@
           "line": 142
         }
       ],
-      "callers": [],
+      "callers": [
+        34
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -2580,7 +2891,9 @@
           "line": 16
         }
       ],
-      "callers": [],
+      "callers": [
+        38
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -2721,7 +3034,9 @@
           "line": 41
         }
       ],
-      "callers": [],
+      "callers": [
+        40
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -2859,7 +3174,9 @@
           "line": 29
         }
       ],
-      "callers": [],
+      "callers": [
+        41
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -3027,7 +3344,9 @@
           "line": 231
         }
       ],
-      "callers": [],
+      "callers": [
+        39
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -3084,7 +3403,9 @@
         }
       ],
       "reach": [],
-      "callers": [],
+      "callers": [
+        42
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -3115,7 +3436,9 @@
         }
       ],
       "reach": [],
-      "callers": [],
+      "callers": [
+        43
+      ],
       "findings": [],
       "unfollowed": [],
       "unread": false,
@@ -3214,7 +3537,7 @@
           "relations": [
             "reads"
           ],
-          "unit": 32,
+          "unit": 55,
           "via": "session.get",
           "through": [],
           "line": null
@@ -3404,7 +3727,7 @@
           "relations": [
             "reads"
           ],
-          "unit": 33,
+          "unit": 56,
           "via": "select(User).where",
           "through": [],
           "line": null
@@ -3512,93 +3835,278 @@
   "envReads": [
     {
       "boundary": 3,
-      "unit": 27,
+      "unit": 50,
       "defaulted": true,
       "value": "http://localhost:5173"
     },
     {
       "boundary": 4,
-      "unit": 27,
+      "unit": 50,
       "defaulted": true
     },
     {
       "boundary": 3,
-      "unit": 27,
+      "unit": 50,
       "defaulted": true
     },
     {
       "boundary": 5,
-      "unit": 28,
+      "unit": 51,
       "defaulted": true,
       "value": ""
     },
     {
       "boundary": 6,
-      "unit": 29,
+      "unit": 52,
       "defaulted": false
     },
     {
       "boundary": 7,
-      "unit": 29,
+      "unit": 52,
       "defaulted": false
     },
     {
       "boundary": 8,
-      "unit": 30,
+      "unit": 53,
       "defaulted": false
     },
     {
       "boundary": 5,
-      "unit": 31,
+      "unit": 54,
       "defaulted": false
     }
   ],
   "operations": [],
-  "clients": [],
+  "clients": [
+    {
+      "unit": 27,
+      "method": "POST",
+      "path": "/api/v1/login/access-token",
+      "entries": [
+        5
+      ]
+    },
+    {
+      "unit": 28,
+      "method": "POST",
+      "path": "/api/v1/login/test-token",
+      "entries": [
+        6
+      ]
+    },
+    {
+      "unit": 29,
+      "method": "POST",
+      "path": "/api/v1/password-recovery/{email}",
+      "entries": [
+        7
+      ]
+    },
+    {
+      "unit": 30,
+      "method": "POST",
+      "path": "/api/v1/reset-password/",
+      "entries": [
+        8
+      ]
+    },
+    {
+      "unit": 31,
+      "method": "POST",
+      "path": "/api/v1/password-recovery-html-content/{email}",
+      "entries": [
+        9
+      ]
+    },
+    {
+      "unit": 32,
+      "method": "GET",
+      "path": "/api/v1/users/",
+      "entries": [
+        11
+      ]
+    },
+    {
+      "unit": 33,
+      "method": "POST",
+      "path": "/api/v1/users/",
+      "entries": [
+        12
+      ]
+    },
+    {
+      "unit": 34,
+      "method": "DELETE",
+      "path": "/api/v1/users/me",
+      "entries": [
+        16
+      ]
+    },
+    {
+      "unit": 35,
+      "method": "GET",
+      "path": "/api/v1/users/me",
+      "entries": [
+        15
+      ]
+    },
+    {
+      "unit": 36,
+      "method": "PATCH",
+      "path": "/api/v1/users/me",
+      "entries": [
+        13
+      ]
+    },
+    {
+      "unit": 37,
+      "method": "PATCH",
+      "path": "/api/v1/users/me/password",
+      "entries": [
+        14
+      ]
+    },
+    {
+      "unit": 38,
+      "method": "POST",
+      "path": "/api/v1/users/signup",
+      "entries": [
+        17
+      ]
+    },
+    {
+      "unit": 39,
+      "method": "DELETE",
+      "path": "/api/v1/users/{user_id}",
+      "entries": [
+        20
+      ]
+    },
+    {
+      "unit": 40,
+      "method": "GET",
+      "path": "/api/v1/users/{user_id}",
+      "entries": [
+        18
+      ]
+    },
+    {
+      "unit": 41,
+      "method": "PATCH",
+      "path": "/api/v1/users/{user_id}",
+      "entries": [
+        19
+      ]
+    },
+    {
+      "unit": 42,
+      "method": "POST",
+      "path": "/api/v1/utils/test-email/",
+      "entries": [
+        21
+      ]
+    },
+    {
+      "unit": 43,
+      "method": "GET",
+      "path": "/api/v1/utils/health-check/",
+      "entries": [
+        22
+      ]
+    },
+    {
+      "unit": 44,
+      "method": "GET",
+      "path": "/api/v1/items/",
+      "entries": [
+        0
+      ]
+    },
+    {
+      "unit": 45,
+      "method": "POST",
+      "path": "/api/v1/items/",
+      "entries": [
+        2
+      ]
+    },
+    {
+      "unit": 46,
+      "method": "DELETE",
+      "path": "/api/v1/items/{id}",
+      "entries": [
+        4
+      ]
+    },
+    {
+      "unit": 47,
+      "method": "GET",
+      "path": "/api/v1/items/{id}",
+      "entries": [
+        1
+      ]
+    },
+    {
+      "unit": 48,
+      "method": "PUT",
+      "path": "/api/v1/items/{id}",
+      "entries": [
+        3
+      ]
+    },
+    {
+      "unit": 49,
+      "method": "POST",
+      "path": "/api/v1/private/users/",
+      "entries": [
+        10
+      ]
+    }
+  ],
   "pages": [],
   "findings": [],
   "graphqlTypes": [],
   "coverage": {
-    "functions": 346,
+    "functions": 356,
     "withUnfollowed": 62,
     "unfollowedCalls": 98,
     "topUnfollowed": [
       {
         "callee": "setIsOpen",
         "count": 10,
-        "unit": 34
+        "unit": 57
       },
       {
         "callee": "Comp",
         "count": 9,
-        "unit": 35
+        "unit": 58
       },
       {
         "callee": "setTheme",
         "count": 7,
-        "unit": 36
+        "unit": 59
       },
       {
         "callee": "Form",
         "count": 6,
-        "unit": 34
+        "unit": 57
       },
       {
         "callee": "onSuccess",
         "count": 4,
-        "unit": 37
+        "unit": 60
       }
     ],
     "entriesAffected": 0,
     "withUnreadOutcome": 0,
     "unitsPerRead": [
-      288,
+      298,
       9,
       49
     ]
   },
   "check": {
-    "pairs": 0,
+    "pairs": 23,
     "byKind": []
   },
   "cards": [
