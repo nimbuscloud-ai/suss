@@ -250,14 +250,39 @@ describe("runCli top-level dispatch", () => {
     expect(io.stdout).toContain("extract");
   });
 
-  it("prints USAGE when any command is asked for help", async () => {
+  it("prints that command's own help when a command is asked for help", async () => {
     // `check --help` used to come back as an unknown option, and
     // `init --help` ignored the flag and started scanning the repo.
     for (const command of ["check", "extract", "inspect", "init"]) {
       const { exit, io } = await capture(() => runCli([command, "--help"]));
       expect(exit).toBe(0);
-      expect(io.stdout).toContain("Commands:");
+      expect(io.stdout).toContain(`suss ${command} `);
+      expect(io.stdout).toContain("Options (");
+      expect(io.stdout).not.toContain("Commands:");
     }
+  });
+
+  it("keeps one command's flags out of another's help", async () => {
+    const { io } = await capture(() => runCli(["inspect", "--help"]));
+    expect(io.stdout).toContain("--at");
+    expect(io.stdout).not.toContain("--fail-on-unpaired");
+  });
+
+  it("refuses inspect --at with --diff or --flow, and says what goes together", async () => {
+    for (const argv of [
+      ["inspect", "--at", "GET /a", "--diff", "a.json", "b.json"],
+      ["inspect", "--at", "GET /a", "--flow", "GET https://x.test/a"],
+    ]) {
+      const { exit, io } = await capture(() => runCli(argv));
+      expect(exit, argv.join(" ")).toBe(1);
+      expect(io.stderr).toContain("Use --at alone, or with a summaries file");
+    }
+  });
+
+  it("prints everything for a word that is not a command", async () => {
+    const { exit, io } = await capture(() => runCli(["nope", "--help"]));
+    expect(exit).toBe(0);
+    expect(io.stdout).toContain("Commands:");
   });
 
   it("leaves a help flag after the separator to the command", async () => {

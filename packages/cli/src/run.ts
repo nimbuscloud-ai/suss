@@ -35,6 +35,7 @@ import {
 import { checkAt } from "./checkAt.js";
 import { readBase, repositoryOf } from "./checkBase.js";
 import { exitCodeOf } from "./checkOutcome.js";
+import { commandHelp } from "./commandHelp.js";
 import { parseConfidenceFlag } from "./confidenceFilter.js";
 import { contract } from "./contract.js";
 import { corroborate } from "./corroborateCommand.js";
@@ -200,6 +201,9 @@ Options (extract):
                    in the summary, strict does the same and then fails the
                    run if it recorded any, silent skips gap detection
   --timing         Print how long each phase of the run took, to stderr
+  --datalog-profile  Print what the rule evaluator spent its time on, rule
+                   by rule. Use it when --timing shows the rules are slow.
+  --no-cache       Read every file again instead of reusing the cache
   --explain        Show where the summaries came from, file by file and pack by
                    pack. Shown automatically when a run finds nothing.
   --allow-empty    A run that finds nothing exits non-zero by default;
@@ -478,7 +482,8 @@ async function dispatch(args: string[]): Promise<number> {
   // parsing would reject it, and `init` would take it for a directory.
   const flags = args.slice(0, endOfFlags(args));
   if (args.length === 0 || flags.some((a) => a === "--help" || a === "-h")) {
-    process.stdout.write(`${USAGE}\n`);
+    const own = args[0] === undefined ? null : commandHelp(USAGE, args[0]);
+    process.stdout.write(`${own ?? USAGE}\n`);
     return 0;
   }
 
