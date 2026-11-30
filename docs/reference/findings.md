@@ -284,8 +284,8 @@ The provider produces a status or a body its declared contract does not include.
 ```
 [ERROR] providerContractViolation
   Handler produces status 422 which the openapi document does not declare
-  provider: src/api.ts::post (src/api.ts:14)
-  consumer: openapi:openapi.yaml::POST /orders (openapi:openapi.yaml:0)
+  provider: src/api.ts::post (src/api.ts:13)
+  consumer: openapi:openapi.yaml::POST /orders (openapi:openapi.yaml:7)
   boundary: express (http) POST /orders
 ```
 
@@ -315,7 +315,7 @@ The consumer's expected statuses or body reads disagree with the contract. It ha
 ```
 [WARNING] consumerContractViolation
   Contract declares response 404 but consumer does not handle it
-  provider: openapi:openapi.yaml::GET /orders/{id} (openapi:openapi.yaml:0)
+  provider: openapi:openapi.yaml::GET /orders/{id} (openapi:openapi.yaml:12)
   consumer: src/client.ts::loadOrder (src/client.ts:1)
   boundary: openapi (http) GET /orders/{id}
 ```

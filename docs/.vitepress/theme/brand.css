@@ -1,0 +1,103 @@
+/* The site's colors, type and code blocks, on top of the default theme.
+
+   The brand blues are the two strokes of the logo mark. The button blue
+   is a step darker than the mark's light stroke, so white text on it
+   passes WCAG AA at the button's font size. Every color here is a
+   VitePress custom property, so the diagrams and components that read
+   those properties follow without edits. */
+
+:root {
+  --vp-c-brand-1: #1f4fb8;
+  --vp-c-brand-2: #2558cc;
+  --vp-c-brand-3: #2563eb;
+  --vp-c-brand-soft: rgba(60, 130, 246, 0.14);
+
+  --suss-terminal-bg: #f3f5f9;
+  --suss-terminal-border: #dde3ee;
+  --suss-terminal-header: #e9edf4;
+  --suss-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.dark {
+  --vp-c-brand-1: #8ab4ff;
+  --vp-c-brand-2: #6d9eff;
+  --vp-c-brand-3: #2563eb;
+  --vp-c-brand-soft: rgba(60, 130, 246, 0.18);
+
+  --suss-terminal-bg: #15171c;
+  --suss-terminal-border: #2a2e37;
+  --suss-terminal-header: #1c1f26;
+  --suss-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+/* A border on every code and output block, so you can see where a block
+   ends in both themes. */
+.vp-doc div[class*="language-"] {
+  border: 1px solid var(--suss-terminal-border);
+  background-color: var(--suss-terminal-bg);
+}
+
+@media (max-width: 639px) {
+  .vp-doc div[class*="language-"] {
+    border-left: 0;
+    border-right: 0;
+  }
+}
+
+/* A command followed straight away by what it printed renders as one
+   block: the command on a header strip, the output below it. */
+.vp-doc div.language-bash:has(+ div.language-) {
+  margin-bottom: 0;
+  border-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  background-color: var(--suss-terminal-header);
+}
+
+.vp-doc div.language-bash + div.language- {
+  margin-top: 0;
+  border-top: 1px dashed var(--suss-terminal-border);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.vp-doc div.language-bash + div.language- > span.lang::before {
+  content: "output";
+}
+
+/* Figures that show a page suss writes, such as the map. Each theme gets
+   its own screenshot, since an image cannot follow the theme toggle. */
+.vp-doc .suss-shot {
+  margin: 24px 0;
+}
+
+.vp-doc .suss-shot > a {
+  display: block;
+  border: 1px solid var(--suss-terminal-border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--suss-shadow);
+  transition: border-color 0.25s;
+}
+
+.vp-doc .suss-shot > a:hover {
+  border-color: var(--vp-c-brand-2);
+}
+
+.vp-doc .suss-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.vp-doc .suss-shot figcaption {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--vp-c-text-2);
+}
+
+.dark .suss-light-only,
+html:not(.dark) .suss-dark-only {
+  display: none !important;
+}

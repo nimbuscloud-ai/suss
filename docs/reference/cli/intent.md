@@ -89,7 +89,7 @@ suss intent outcomes --from intent/ --json
   },
 ```
 
-MCP hosts get the same rows from the `suss_intent_outcomes` tool. [Give your agent suss](/start/give-your-agent-suss) sets that up.
+MCP hosts get the same rows from the `suss_intent_outcomes` tool. [Use suss with your coding agent](/start/use-with-your-agent) sets that up.
 
 ## Outcomes an uncurated draft declares
 

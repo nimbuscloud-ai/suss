@@ -27,7 +27,7 @@ suss map wrote .suss/map.html
 |---|---|---|
 | `<directory>` | the working directory | The project to read. |
 | `--dir <path>` | none | Map summaries already in this folder, instead of reading the project. The summaries can come from several repositories. |
-| `-o`, `--out <path>` | `.suss/map.html` | Where to write the page. |
+| `-o`, `--out <path>` | `.suss/map.html`, or a folder for the project under `map` in the cache directory when `--cache-dir` or `SUSS_CACHE_DIR` moves it | Where to write the page. |
 | `--json` | off | Write the map as JSON instead of a page, to `.suss/map.json` unless `-o` says where. An `-o` path ending in `.html` or `.htm` with `--json`, or in `.json` without it, is a usage error, so a file never contains the other format. See [The map as JSON](#the-map-as-json). |
 | `--links <target>` | `editor` | `editor` links each line to the file on disk, in VS Code, Cursor or the browser, which the page lets you pick. `github` links to the file on GitHub at the commit that was read, and leaves this machine's folders out of the page. Use `github` for a page you publish. |
 | `--cache-dir <path>` | `.suss` in the project | Where the page, the summaries and the extraction cache go. See [Where suss writes](/reference/cli/#where-suss-writes). |

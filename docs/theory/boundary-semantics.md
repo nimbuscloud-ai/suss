@@ -1,6 +1,6 @@
 ---
 title: Boundary semantics
-description: The transport, semantics and recognition layers of a boundary binding, and the nine kinds of boundary that ship today.
+description: The transport, semantics and recognition layers of a boundary binding, and the ten kinds of boundary that ship today.
 ---
 
 # Boundary semantics
@@ -119,7 +119,7 @@ interface BoundaryBinding {
 }
 ```
 
-`Semantics` is a discriminated union of nine variants today:
+`Semantics` is a discriminated union of ten variants today:
 
 ```ts
 type Semantics =
@@ -127,9 +127,9 @@ type Semantics =
   | { name: "function-call"; module?: string; exportName?: string; package?: string; exportPath?: string[] }
   | { name: "graphql-resolver"; typeName: string | null; fieldName: string }
   | { name: "graphql-operation"; operationType: "query" | "mutation" | "subscription"; operationName?: string }
-  | { name: "runtime-config"; deploymentTarget: "lambda" | "ecs-task" | "container" | "k8s-deployment"; instanceName: string }
+  | { name: "runtime-config"; deploymentTarget?: "lambda" | "ecs-task" | "container" | "k8s-deployment" | "worker"; instanceName?: string }
   | { name: "storage"; storageSystem: string | null; scope: string; container: string | null; accessPath: string | null }
-  | { name: "message-bus"; messageBus: "aws_sqs" | "aws.sns" | "s3" | "eventbridge" | "bullmq" | "kafka" | "nats"; channel: string | null }
+  | { name: "message-bus"; messageBus: "aws_sqs" | "aws.sns" | "s3" | "eventbridge" | "aws_kinesis" | "aws_firehose" | "gcp_pubsub" | "bullmq" | "activejob" | "sidekiq" | "celery" | "kafka" | "nats" | "cloudflare-queues" | "cloudflare-cron" | "cloudflare-tail"; channel: string | null }
   | { name: "metric"; metricSystem: string; metricType: string | null }
   | { name: "unit-invocation"; deploymentTarget: "lambda" | "ecs-task" | "container" | "k8s-deployment" | "worker"; instanceName: string | null }
   | { name: "io"; target: string | null };
@@ -229,7 +229,7 @@ compared. `origin` says whether a declaration is a dump of the database or a
 schema with its own migrations, which decides the side that speaks for the
 database.
 
-**`message-bus`** covers SQS, SNS, S3, EventBridge, BullMQ, Kafka, and NATS.
+**`message-bus`** covers SQS, SNS, S3, EventBridge, Kinesis, Firehose, Google Pub/Sub, Kafka, NATS and the Cloudflare queue, cron and tail triggers, and the job queues of BullMQ, ActiveJob, Sidekiq and Celery.
 Producer-side `interaction(class: "message-send")` effects pair against it, and
 consumer-side handlers get the same binding from the deployment-manifest
 contract source (CFN event-source mappings and similar). Pairing key:

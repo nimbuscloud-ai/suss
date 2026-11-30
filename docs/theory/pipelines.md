@@ -127,8 +127,10 @@ src/handler.ts
      Contract: 200, 404, 500
        if  !findInvoice()
          -> 404 { error }
+           + src/db.findInvoice →
        elif  findInvoice().voidedAt
          -> 200 { id, total, state }
+           + src/db.findInvoice →
        else
          -> 200 { id, total, state }
            + src/db.findInvoice →
@@ -138,7 +140,7 @@ src/handler.ts
 
 Three things in that block are notation, and they appear in every rendering.
 
-A line starting `+` is an **effect**: something the branch does besides producing its output. `+ src/db.findInvoice →` says this branch calls `findInvoice`, and the arrow says that callee has a summary of its own in the same run, so you can go and read it. The name has a path in front when the callee is in another file, so this one reads `src/db.findInvoice` instead of plain `findInvoice`. A query the branch runs itself prints the same way, as `+ reads postgresql:invoices`.
+A line starting `+` is an **effect**: something the branch does besides producing its output. `+ src/db.findInvoice →` says each branch calls `findInvoice`, since the call runs before the handler decides which one to take, and the arrow says that callee has a summary of its own in the same run, so you can go and read it. The name has a path in front when the callee is in another file, so this one reads `src/db.findInvoice` instead of plain `findInvoice`. A query the branch runs itself prints the same way, as `+ reads postgresql:invoices`.
 
 A **Reaches** block appears under a handler when something it calls touches a store, a bus or another service. `reads postgresql:invoices  through findInvoice` says the read happens inside `findInvoice`, so you can see what a request touches without reading down the chain of calls.
 
@@ -157,7 +159,7 @@ suss inspect --diff before/api.json after/api.json
 ```
 1 boundary changed: 2 outcomes.
 
-~ serves GET /users/{id}  src/routes/users.ts::getUser  (2 outcomes)
+~ serves GET /users/{id}  src/routes/users.ts::get  (2 outcomes)
   outcomes
     + responds 200 { id, name, role, admin }  when  db.findById() && db.findById().role === "admin"
     ~ was  responds 200 { id, name, role }  when  db.findById()
@@ -166,7 +168,7 @@ suss inspect --diff before/api.json after/api.json
 Changes by file
 
 src/routes/users.ts
-  ~ getUser
+  ~ get
 ```
 
 One added `if` made two changes. The admin case is new, and the plain 200 is the same response under a narrower condition: it is now the case where the user exists and is not an admin. A `~` line is a path that moved. When the status and the test stayed the same, it prints as one line with a marker on each field of the body that moved: a `-` on a field that went, a `+` and its type on one that arrived, and a `~` with both types on one whose type changed. Anything else prints as a `was` line and a `now` line, so a reader can tell a narrowed branch from a branch that went away.
@@ -339,8 +341,8 @@ suss inspect out/provider.json
 The first two of the nineteen, with the rest cut:
 
 ```
-openapi:openapi.json
-├─ PUT /pet  (openapi handler | line 0)
+openapi:examples/petstore-axios-openapi/openapi.json
+├─ PUT /api/v3/pet  (openapi handler | line 40)
 │    Contract: 200, 400, 404, 422, default
 │      -> 200 { id, name, category, photoUrls, ... }
 │      -> 400
@@ -348,7 +350,7 @@ openapi:openapi.json
 │      -> 422
 │      -> default
 │
-├─ POST /pet  (openapi handler | line 0)
+├─ POST /api/v3/pet  (openapi handler | line 79)
 │    Contract: 200, 400, 422, default
 │      -> 200 { id, name, category, photoUrls, ... }
 │      -> 400
@@ -358,7 +360,7 @@ openapi:openapi.json
 
 The run ends with `19 summaries.` When a route goes missing, compare that number against the operation count in your own document.
 
-The lines with no shape after the status are the responses Petstore declares with no schema. They still become transitions, because a caller has to handle a 400 whether or not anybody wrote down what is in it. These summaries came out of a document rather than out of source, so there is no line in a source file to point at and the location reads `line 0`.
+The lines with no shape after the status are the responses Petstore declares with no schema. They still become transitions, because a caller has to handle a 400 whether or not anybody wrote down what is in it. Each path starts with `/api/v3`, the path of the document's `servers` URL, because a client calls the operation under that prefix. The summaries came out of a document rather than out of source, so the line is the line in `openapi.json` where the operation is declared, and the label in front gives the document's path from the top of the repository.
 
 The CLI writes the result to disk after round-tripping it through `safeParseSummaries`, to catch any drift in the structure.
 

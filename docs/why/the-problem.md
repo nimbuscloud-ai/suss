@@ -9,7 +9,7 @@ Code arrives faster than anyone can read it. Once a team is working with coding 
 
 A reviewer falls back on the diff and on the tests, and neither one closes that gap. A diff shows you which lines of text changed, and you still have to work out what the service does now. A field dropped from one response object looks like a single edited line among all the rest. A test only checks what its author thought to check, so when the model that wrote the change also wrote the tests, all they confirm is that the change does what the model meant.
 
-The reviewer needs a description of what the change does that did not come from whoever wrote it. suss reads the source and writes that description. There is no model in it, so the same source gives the same description every time.
+The reviewer needs a description of what the change does that did not come from whoever wrote it. suss reads the source and writes that description. It doesn't use AI, so the same source gives the same description every time.
 
 ## A change that breaks a caller
 
@@ -56,6 +56,15 @@ suss inspect summaries/all.json
 ```
 
 ```
+src/receiptLink.ts
+└─ GET /orders/{id}  (axios client | line 5)
+       if  client.get().status === 200
+         -> return
+           + client.get
+       else
+         -> throw Error
+           + client.get
+
 src/routes.ts
 └─ GET /orders/{id}  (express handler | line 5)
        if  db.findOrder().status === "pending"
@@ -67,15 +76,6 @@ src/routes.ts
 
      Could not follow:
        The call to db.findOrder lands on a declaration with no body, so whatever runs there is missing from this summary
-
-src/receiptLink.ts
-└─ GET /orders/{id}  (axios client | line 5)
-       if  client.get().status === 200
-         -> return
-           + client.get
-       else
-         -> throw Error
-           + client.get
 
 2 summaries.
 ```
@@ -92,19 +92,40 @@ suss check --dir summaries/ --all
   provider: src/routes.ts::get (src/routes.ts:5)
   consumer: src/receiptLink.ts::receiptLink (src/receiptLink.ts:5)
   boundary: express (http) GET /orders/:id
+  to silence this one, add to the rules in .sussignore.yml:
+    - kind: unhandledProviderCase
+      boundary: "GET /orders/{id}"
+      provider: { transitionId: "get:response:200:667e122" }
+      reason: TODO say why you accept this
 ```
 
-The same run produces two more warnings. Those are about `status`, the field that tells the two 200s apart, which the caller never reads.
+The same run reports one more finding, at info: the route returns 200 in two different situations, and the caller treats them the same, since it never reads `status`, the field that tells them apart.
 
 ## Beyond a route
 
 A route is one kind of boundary. suss reads the same sort of description from a queue consumer or from a table a query selects from, then compares it against whatever is on the other side, such as the deploy template that wires up the queue or the schema that declares the table. [Cross-boundary checking](/why/cross-boundary-checking) explains how that comparison works.
 
+## Why you can leave it running
+
+suss reads the code without running it and without using AI. The same source gives the same answer on every run, and every claim points at a file you can open. Your code stays on your machine. The one network call suss makes on its own is a check for a newer release, only in an interactive terminal, and `SUSS_NO_UPDATE_NOTICE` turns it off.
+
+suss caches what it read for each file, so after the first read it reads again only what changed. The MCP server does the same whenever a file changes, so an answer describes the tree as it is now. Reading lobsters, a public Rails app with a JavaScript front end, with suss 0.40 on an Apple M2 Max:
+
+<div class="suss-facts">
+  <div><b>7.5 s</b><span>First read: 200 routes, Ruby and TypeScript</span></div>
+  <div><b>1.9 s</b><span>Read again with nothing changed</span></div>
+  <div><b>3.1 s</b><span>Read again after editing one controller</span></div>
+</div>
+
+Large TypeScript projects take longer. A first read of a large public NestJS server takes about three minutes of CPU time and 12 GB of memory, and the [changelog](/reference/changelog) has the numbers for each release.
+
 ## Where suss stops
 
-- TypeScript is the furthest along. In Python and Ruby, suss reads routes and a smaller set of ORMs. See [Read Python or Ruby](/guides/python-and-ruby).
+- TypeScript is the furthest along. In Python and Ruby, suss reads routes, database calls, outbound HTTP, background jobs and tests, with fewer packs than TypeScript has. See [Read Python or Ruby](/guides/python-and-ruby).
 - One run reads one repository. To check across two repositories, you publish one side's summaries and hand them to the other side's run; see [Work across services](/guides/work-across-services). Tracking a boundary over time and alerting on a regression are up to whatever you build on top of the summaries.
 - suss describes what the code does, and it does not decide whether that is correct. If a handler returns 200 on every path where it should return 404, suss produces a summary that its caller agrees with. To state what should happen, your team writes an intent document; see [Check against your intent](/guides/check-against-intent).
 - Some code is too dynamic to read statically. suss marks a condition it could not take apart as opaque, and it lists the calls it could not follow, so the gap shows up in the output.
+- suss reads code. It cannot see a deploy's runtime configuration or the data in your database.
+- suss reads a library only through a pack for it, and a library with no pack is a gap until someone [writes one](/packs/write-a-pack). The [pack catalog](/packs/catalog) lists the packs that ship today, and [Compatibility](/reference/compatibility) has the rest of the limits.
 
 [Compared to other tools](/why/compared) goes through what your type checker, linter, specs and contract tests each see, and what suss adds.

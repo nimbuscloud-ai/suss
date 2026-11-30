@@ -1,0 +1,96 @@
+/* The filter box above a page of tables, and the coverage page's tables.
+   On a phone each row of the coverage page stacks into a short block, so
+   the page never scrolls sideways. */
+
+.vp-doc .table-filter {
+  margin: 24px 0 8px;
+}
+
+.vp-doc .table-filter label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.vp-doc .table-filter input {
+  width: 100%;
+  max-width: 420px;
+  padding: 8px 12px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background-color: var(--vp-c-bg-alt);
+  font-size: 15px;
+  color: var(--vp-c-text-1);
+}
+
+.vp-doc .table-filter input:focus {
+  border-color: var(--vp-c-brand-1);
+  outline: none;
+}
+
+.vp-doc .table-filter p {
+  min-height: 1.5em;
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--vp-c-text-2);
+}
+
+.coverage-page .vp-doc td:nth-child(3) {
+  white-space: nowrap;
+}
+
+.coverage-page .vp-doc td:nth-child(4) {
+  min-width: 300px;
+}
+
+@media (max-width: 767px) {
+  .coverage-page .vp-doc table,
+  .coverage-page .vp-doc tbody,
+  .coverage-page .vp-doc tr,
+  .coverage-page .vp-doc td {
+    display: block;
+  }
+
+  .coverage-page .vp-doc thead {
+    display: none;
+  }
+
+  .coverage-page .vp-doc tr {
+    padding: 10px 0;
+    border-top: 1px solid var(--vp-c-divider);
+    background-color: transparent;
+  }
+
+  .coverage-page .vp-doc td {
+    padding: 2px 0;
+    border: none;
+    white-space: normal;
+  }
+
+  .coverage-page .vp-doc td:first-child {
+    font-weight: 600;
+  }
+
+  .coverage-page .vp-doc td:nth-child(2),
+  .coverage-page .vp-doc td:nth-child(3) {
+    display: inline;
+    font-size: 13px;
+    color: var(--vp-c-text-2);
+  }
+
+  .coverage-page .vp-doc td:nth-child(2)::after {
+    content: " · ";
+  }
+
+  .coverage-page .vp-doc td:nth-child(4) {
+    min-width: 0;
+    margin-top: 4px;
+    font-size: 14px;
+  }
+
+  .coverage-page .vp-doc td:nth-child(5):empty {
+    display: none;
+  }
+}

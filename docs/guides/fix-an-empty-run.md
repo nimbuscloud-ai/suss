@@ -121,12 +121,20 @@ The `prisma` pack matches a call by the type of the thing it is called on, so it
 
 - **A cast on the receiver.** `(db as any).user.findUnique(...)` is a call on an opaque value, so the pack has nothing to match even with the client generated.
 
-Check separately for a client generated somewhere else, because that goes wrong more quietly. The pack treats a type as Prisma's when the file declaring it is under `@prisma/client/` or `.prisma/client/`, and it only looks at files that import `@prisma/client` in the first place. A generator block with an `output` of its own, imported by relative path, satisfies neither of those. In that case there is no health line at all. The run succeeds, and the calls come back as plain calls with no table under them.
+Check separately for a client generated somewhere else, because that goes wrong more quietly. The pack treats a type as Prisma's when the file declaring it is under `@prisma/client/` or `.prisma/client/`, and it only looks at files that import `@prisma/client` in the first place. A generated client imported by a bare path through `baseUrl` or `paths` in the tsconfig counts as `@prisma/client`. A generator block with an `output` of its own, imported by relative path, does not. In that case the pack reports `no-files`:
 
 ```
-       -> 200 { id, email }
-           + c.req.param
-           + db.user.findUnique
+Pack health (1):
+  no-files  prisma  @prisma/client, .prisma/client is installed and no file in this run imports it, directly or through a module of the project's own. Either this code does not use the library, or it reaches it some way the import gate does not follow.
+```
+
+The run succeeds, and the calls come back as plain calls with no table under them:
+
+```
+       -> 200 { user }
+         + c.req.param
+         + Number
+         + db.user.findUnique
 ```
 
 When the pack does match, it adds `+ reads postgresql:User` under that call, so that is the line to look for.
@@ -148,11 +156,11 @@ Seven codes describe the run in front of you and always print. The other four ar
 |---|---|---|
 | `threw` | always | A pack's hook threw on a file, and suss skipped that file. Every count for the pack is a lower bound. |
 | `no-output` | always | A pack got as far as one stage and produced nothing at the next. |
-| `double-match` | always | Two of a pack's own patterns claimed the same unit. suss kept the first. |
 | `no-files` | always | The pack's library is installed and no file in the run imports it, through the project's own modules included. |
 | `no-units` | always | A recognizer pack had nothing to look inside, because no pack in the run discovers units. |
 | `no-helper` | always | A registration helper the pack read matched no call in the run, so whatever it registers is missing. |
 | `no-config` | always | A pack was left out because an option it cannot read without was not given. The line has the option and an example value. |
+| `no-path` | always | A path in a pack's config file points at nothing. The line has the path suss looked at, and the one to use when it exists under the project. |
 | `no-version` | `--explain` | The pack declares no version, so a cache entry cannot tell two builds of it apart. |
 | `fn-link` | `--explain` | A declared pack wrote a link as a function instead of data, so only the TypeScript adapter can run it. |
 | `ast-link` | `--explain` | A declared pack reaches into the syntax tree, with the same consequence. |
@@ -167,7 +175,7 @@ Seven codes describe the run in front of you and always print. The other four ar
 | `N units -> 0 summaries` | It recognized units and bound none of them to a boundary. |
 | `N summaries -> 0 transitions` | It wrote summaries and recorded nothing in any of them. |
 
-Usually a `no-output` means your code uses the library in a way the pack does not cover, or in a version the pack predates. `threw`, `double-match` and `no-helper` point at bugs in the pack. Open an issue with the code that triggered them.
+Usually a `no-output` means your code uses the library in a way the pack does not cover, or in a version the pack predates. `threw` and `no-helper` point at bugs in the pack. Open an issue with the code that triggered them.
 
 suss leaves a pack whose library is not installed out of this block. The empty run already says the dependencies are missing, and a second message would look like a second problem.
 

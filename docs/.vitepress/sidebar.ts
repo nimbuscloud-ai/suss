@@ -25,8 +25,8 @@ export const sidebar: SidebarItem[] = [
         link: "/start/read-a-pull-request",
       },
       {
-        text: "Give your agent suss",
-        link: "/start/give-your-agent-suss",
+        text: "Use suss with your coding agent",
+        link: "/start/use-with-your-agent",
       },
       { text: "Four ideas", link: "/start/four-ideas" },
     ],
@@ -108,6 +108,7 @@ export const sidebar: SidebarItem[] = [
       { text: "Summary format", link: "/reference/summary-format" },
       { text: "Intent format", link: "/reference/intent-format" },
       { text: "IR types", link: "/reference/ir" },
+      { text: "What suss reads", link: "/reference/coverage" },
       { text: "Compatibility", link: "/reference/compatibility" },
       { text: "Glossary", link: "/reference/glossary" },
       { text: "FAQ", link: "/reference/faq" },

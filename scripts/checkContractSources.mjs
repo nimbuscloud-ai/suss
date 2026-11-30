@@ -6,21 +6,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { declaredContractSources } from "./contractSources.mjs";
+
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 function read(relative) {
   return fs.readFileSync(path.join(ROOT, relative), "utf8");
-}
-
-/** The members of the `ContractSource` string union. */
-function declaredSources() {
-  const source = read("packages/cli/src/contract.ts");
-  const start = source.indexOf("export type ContractSource =");
-  if (start < 0) {
-    throw new Error("ContractSource is not a string union any more.");
-  }
-  const body = source.slice(start, source.indexOf(";", start));
-  return [...body.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
 }
 
 /** Each place that spells the list, and how to pull the names out of it. */
@@ -74,7 +65,7 @@ const LISTINGS = [
   },
 ];
 
-const declared = declaredSources();
+const declared = declaredContractSources();
 let failed = false;
 
 for (const listing of LISTINGS) {

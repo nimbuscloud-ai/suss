@@ -220,13 +220,14 @@ Static analysis of production code is always imperfect, and suss records where i
 
 ## Boundary semantics today
 
-The IR types are mostly protocol-agnostic. Every `Output` is a typed structure and every `Predicate` operates on `ValueRef`s. Nine semantics variants ship, each its own module under `packages/ir-core/src/semantics/`, composed by a registry:
+The IR types are mostly protocol-agnostic. Every `Output` is a typed structure and every `Predicate` operates on `ValueRef`s. Ten semantics variants ship, each its own module under `packages/ir-core/src/semantics/`, composed by a registry:
 
 - **`rest`**: `(method, normalizedPath)` as the identity, `"*"` as the method wildcard. Two sides pair when their paths bucket together and their methods agree. Metadata under `metadata.http.*`.
 - **`graphql-resolver`**: the parent type name plus the field (`Query.user`, and also `User.posts`), with contract derivation from inline SDL. Metadata under `metadata.graphql.*`. **`graphql-operation`** describes the client side, and the contract checker pairs it rather than the key engine.
 - **`message-bus`**: the key is built from the channel's subject, so a template that writes `default#order.placed` and a handler that writes `order.placed` land in one bucket, and the buses have to agree inside it.
 - **`function-call`**: keyed by package and export path where both are known.
 - **`storage`**, **`runtime-config`**, **`metric`** and **`unit-invocation`**: each with its own identity. `storage` and `runtime-config` don't declare an identity key, and their checkers pair by container and by deployable unit instead.
+- **`io`**: a stream the process writes to, keyed `io:stdout` or `io:stderr`. Only the writing side is ever in a run, so an `io` boundary never pairs and never reports itself unpaired. The key lets a question, an intent document and a review diff all spell the stream the same way.
 
 Each variant declares its identity key, its pairing key, and how two sides agree. The pairing engine in `@suss/checker` dispatches through the registry, so a new boundary type adds a variant. [Boundary semantics](/theory/boundary-semantics) describes what a variant looks like and what adding one involves.
 

@@ -5,7 +5,9 @@ description: Work out which packs a project needs, read its source, and print wh
 
 # Quickstart
 
-Three commands read a project and print what it does on every path.
+Three commands read a project and print what each route does on every
+path: the condition that picks the path, the status and body it returns,
+and the tables it reads and writes.
 
 ```bash
 npx @suss/cli init
@@ -14,7 +16,8 @@ npx @suss/cli inspect summaries/code.json
 ```
 
 A fourth, `npx @suss/cli map`, writes the whole project as one page you
-can open in a browser.
+can open in a browser. At the end of the page, `check` compares each
+route with the code that calls it.
 
 suss does not run your code, and you do not have to annotate anything
 first. The output below comes from a small Hono API with a Prisma schema
@@ -317,7 +320,7 @@ open, and a rule you can paste if you decide to live with it. The
   not match a pack, or `extract` came back empty.
 - [Read a pull request](/start/read-a-pull-request) diffs two of these
   runs and posts what changed as a comment.
-- [Give your agent suss](/start/give-your-agent-suss) lets a coding agent
-  ask the same questions over MCP.
+- [Use suss with your coding agent](/start/use-with-your-agent) lets a
+  coding agent ask the same questions over MCP.
 - [Four ideas](/start/four-ideas) explains the four words the rest of the
   documentation leans on.

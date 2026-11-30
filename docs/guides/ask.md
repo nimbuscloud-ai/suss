@@ -86,6 +86,10 @@ warning: 3 calls here resolved to no unit, so a boundary reaching readRow throug
 
 `what calls` follows one hop and `what reaches` follows every hop, so this answer gives you routes and queues instead of the functions in between. Read the warning at the end. The answer is complete as far as suss could follow the calls, and the warning says how many calls it could not follow.
 
+A background job counts as a boundary too, since it runs on each message that arrives on its queue. When a Sidekiq worker, an ActiveJob job, a Celery task or a BullMQ processor calls the function, the answer lists the job's channel, such as `bus:sidekiq AccountRawDistributionWorker`. A route that enqueues the job is listed with the hop in between: `PATCH /exports/{id}, by calling AccountRawDistributionWorker.perform_async, which AccountRawDistributionWorker#perform runs later, then targets`.
+
+For a GraphQL field, `what calls gql:Query.listing` lists each client operation that selects the field, the same operations `check` pairs with it.
+
 ## What can I ask this table for?
 
 ```bash
@@ -163,4 +167,4 @@ A long answer stops after ten items and prints how many are left:
 
 ## From an agent
 
-Your agent can ask the same questions over MCP before it edits a table or changes a signature. [Give your agent suss](/start/give-your-agent-suss) sets that up. The server keeps its summaries current as files change, so every answer describes your working tree as it is now.
+Your agent can ask the same questions over MCP before it edits a table or changes a signature. [Use suss with your coding agent](/start/use-with-your-agent) sets that up. The server keeps its summaries current as files change, so every answer describes your working tree as it is now.

@@ -23,7 +23,7 @@ npx @suss/cli init services/shop --plain
 For a Python project it reads `requirements.txt` and the other requirements files beside it, `pyproject.toml` (the standard table and Poetry's two), `Pipfile`, `setup.cfg` and a literal `install_requires` list in `setup.py`. For a Ruby project it reads `Gemfile.lock`. Over this repo's `fixtures/python-webapp`:
 
 ```
-✓ Found 2 things to read
+✓ Found 2 things to read in /home/you/suss/fixtures/python-webapp
 
   Your code
     fastapi          fastapi in requirements.txt
@@ -46,6 +46,8 @@ The [pack catalog](/packs/catalog) lists every pack and what it reads. In short:
 
 - **In Python**, suss reads routes with `fastapi` or `flask-restx`, database calls with `sqlalchemy`, `sqlmodel` or `bigquery-python`, outbound HTTP with `requests`, `httpx` or `aiohttp`, Celery tasks with `celery`, Lambda handlers with `aws-lambda-python`, and tests with `pytest`.
 - **In Ruby**, suss reads Rails controller actions with `rails`, GraphQL fields with `graphql-ruby`, database calls with `activerecord`, `pg-ruby` or `bigquery-ruby`, outbound HTTP with `faraday` or `net-http`, jobs with `activejob` or `sidekiq`, Lambda handlers with `aws-lambda-ruby`, and tests with `rspec` or `minitest`, alongside `factory-bot` or `fabrication`.
+
+A client built with a base URL sends its requests under that base, joined the way the library joins them. httpx appends the path to `base_url`. aiohttp resolves the path against the base, and refuses a base whose path does not end in `/`, so suss leaves such a base out. Faraday resolves the path the way a browser resolves a link, so a path that starts with `/` replaces the base's path.
 
 A pack for one language cannot run alongside a pack for another in the same command. Within one language you can combine them freely: `-f rails -f activerecord=suss.activerecord.json` gives you the controller actions and the tables each one touches.
 
@@ -77,25 +79,35 @@ shop/routers/items.py
 ├─ current_user  (line 24)
 │      -> delegate -> unknown
 │
-├─ GET /api/items/{item_id}  (fastapi handler | line 32)
-│      -> 200 ItemResponse
+├─ GET /api/items/{item_id}  (fastapi handler | line 32 | confidence: low)
+│      if  request input fails validation
+│        -> 422
+│      else
+│        -> 200 ItemResponse
 │
-├─ POST /api/items  (fastapi handler | line 37 | wrapped by current_user (shop/routers/items.py))
-│      -> 201 ItemResponse
+├─ POST /api/items  (fastapi handler | line 37 | wrapped by current_user (shop/routers/items.py) | confidence: low)
+│      if  request input fails validation
+│        -> 422
+│      else
+│        -> 201 ItemResponse
 │
-└─ GET /api/items/{item_id}/stock  (fastapi handler | line 42)
-       if  item_id > 10
+└─ GET /api/items/{item_id}/stock  (fastapi handler | line 42 | confidence: medium)
+       if  request input fails validation
+         -> 422
+       elif  item_id > 10
          -> 404
            + HTTPException
        else
          -> 200 { count }
 ```
 
-Three things in that output need a word of explanation.
+Four things in that output need a word of explanation.
 
 suss prints `/api/items/{item_id}` as one path, even though no single file writes it out. The router declares `prefix="/items"`, and `app.include_router(items_router, prefix="/api")` mounts it under a second prefix. The pack joins every prefix on the way from the app, through as many routers mounted onto one another as the project writes, whenever each one settles to a string.
 
 `read_stock` shows what the adapter does with a body. Each return becomes a branch with its status and the conditions that lead to it, and `raise HTTPException(status_code=404, ...)` becomes the 404. FastAPI resolves `Depends(current_user)` on `create_item` itself, and the caller never sends it, so suss leaves it out of the request.
+
+FastAPI itself returns the `422`. When a route reads a path parameter, a query value or a body and that input fails validation, FastAPI responds before the route's body runs, so suss gives every such route that branch with no effects on it. The source does not say when validation fails, so suss cannot read the condition, and the route's `confidence` drops to `medium` or `low`.
 
 The two `GET ?` lines are routes whose path the source does not state. One reads its path from settings, and the other is mounted under a prefix that comes from the environment. suss keeps their names, gives them no path, and prints why. A route with no path pairs with nothing, and a guessed path would pair it with somebody else's handler, so every finding about it would be about the wrong route.
 
@@ -163,7 +175,18 @@ app/controllers/profiles_controller.rb
 │    Reaches:
 │      reads postgresql:Order  through OrderService.new.find_order
 │
-└─ PATCH /profile  (rails handler | line 8 | wrapped by require_login (app/controllers/application_controller.rb), not_found (app/controllers/application_controller.rb) on a throw)
+├─ PATCH /profile  (rails handler | line 8 | wrapped by require_login (app/controllers/application_controller.rb), not_found (app/controllers/application_controller.rb) on a throw)
+│      from require_login, before the handler
+│        if  session[:user_id] == null
+│          -> 401
+│      from the handler
+│        -> 200
+│          + app/services/order_service.cancel_order →
+│
+│    Reaches:
+│      writes postgresql:Order  through OrderService.new.cancel_order
+│
+└─ PUT /profile  (rails handler | line 8 | wrapped by require_login (app/controllers/application_controller.rb), not_found (app/controllers/application_controller.rb) on a throw)
        from require_login, before the handler
          if  session[:user_id] == null
            -> 401
@@ -181,13 +204,16 @@ config/routes.rb
        !! config/routes.rb also declares mount, which this pack does not read; whatever those declarations route is missing from what suss reports
 ```
 
-Every instance method that a controller extending `ApplicationController` defines directly is one of its actions, and suss takes the method and path from `config/routes.rb`. `before_action` filters come through as wrappers, so the summary records that the 401 on both actions comes from `require_login`. `inspect` prints each filter's tests apart from the action's, in the order a request meets them, because a filter's test is about what the filter reads and says nothing about the action's branches. Under `Reaches:`, suss follows the call into the service object and prints the table at the other end, with the chain of calls that leads there.
+Every public instance method that a controller extending `ApplicationController` defines directly is one of its actions, and suss takes the method and path from `config/routes.rb`. `resource :profile` routes `update` under both PATCH and PUT, as Rails does, so the one action serves two routes. `before_action` filters come through as wrappers, so the summary records that the 401 on every action comes from `require_login`. `inspect` prints each filter's tests apart from the action's, in the order a request meets them, because a filter's test is about what the filter reads and says nothing about the action's branches. Under `Reaches:`, suss follows the call into the service object and prints the table at the other end, with the chain of calls that leads there.
 
 The pack reads most of the routes grammar:
 
 - `resources` and `resource`, with `only:`, `except:`, `controller:`, `path:` and `module:`
+- `param:`, which renames the member segment and the parameter a nested resource gets, so `resources :people, param: :slug` serves `/people/{slug}` and nests under `{person_slug}`
+- `shallow: true`, which serves the member routes from the top, as Rails does
 - `member` and `collection` blocks, and the `on: :member` keyword form
-- nested resources to any depth
+- nested resources to any depth, each nested parameter spelled from its parent's singular, the way ActiveSupport spells it
+- `with_options`, and `.each` over a literal list
 - `namespace`, and `scope` with a positional path, `path:` or `module:`
 - the bare `get`/`post`/`patch`/`put`/`delete` calls, with `to:`, with `controller:` and `action:`, or in the `"path" => "controller#action"` spelling
 - `root`, both spellings
@@ -196,8 +222,9 @@ The pack reads most of the routes grammar:
 - `concern` and `concerns`, in both spellings
 - `draw(:name)`, read from `config/routes/name.rb` under the scope the draw was written in
 - `mount`, for an engine the project keeps in its own tree, which the `engineRoots` option points at
+- a gem's block that wraps ordinary routing calls, such as Devise's `devise_scope :user do ... end`, walked like `constraints`
 
-When the pack cannot read a declaration, it records the gap instead of guessing. The `mount` line above is one of these: the `mount Sidekiq::Web` in the routes file points at a gem's engine outside `engineRoots`, and the gap records which call went unread. `direct`, `param:` on a resource and a gem routing call like `devise_for` go the same way.
+When the pack cannot read a declaration, it records the gap instead of guessing. The `mount` line above is one of these: the `mount Sidekiq::Web` in the routes file points at a gem's engine outside `engineRoots`, and the gap records which call went unread. `direct`, the `shallow do ... end` block and a gem routing call like `devise_for` go the same way.
 
 An action the routes file does not reach is still discovered, with its calls followed, only with no boundary. When the routes file is missing altogether, every action named for one of Rails' seven conventional actions is bound at the path Rails' own naming convention gives it, and the run records that it did so.
 
@@ -314,18 +341,24 @@ shop/main.py
          + shop/config.setting →
          + reads runtime-config SHOP_REGION
          + reads runtime-config SHOP_TIER
+
+     Reaches:
+       reads runtime-config:python-env  through setting
 ```
 
-suss reports the variable names on the route that reads them, and not on the helper. suss reads Ruby the same way, through `ENV["X"]`, `ENV.fetch("X")` and a helper in front of either:
+suss reports the variable names on the route that reads them, and not on the helper. The helper's own summary records a read of the environment with no name, since its argument is whatever a caller passes, and `Reaches:` shows the route going through it. suss reads Ruby the same way, through `ENV["X"]`, `ENV.fetch("X")` and a helper in front of either:
 
 ```
 app/controllers/health_controller.rb
 ├─ GET /health  (rails handler | line 2)
-│      -> 200
+│      -> 200 { region, tier }
 │        + setting →
 │        + setting →
 │        + reads runtime-config SHOP_REGION
 │        + reads runtime-config SHOP_TIER
+│
+│    Reaches:
+│      reads runtime-config:ruby-env  through setting
 ```
 
 `suss ask "what does app/controllers/health_controller.rb reach"` lists them for a file.

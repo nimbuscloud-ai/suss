@@ -17,7 +17,7 @@ Set up suss in this repository. suss reads the code and reports where the two si
 <!-- #endregion setup -->
 
 <!-- #region claude-code -->
-4. Install the suss plugin for Claude Code, which adds the suss MCP server, hooks that check each edit you make, and its skills. The plugin needs a suss release that has `suss check --since` and `suss extract --out-dir`, so look for both in `npx @suss/cli --help` first. If either is missing, skip the plugin and tell me it needs a newer suss than the one on npm. Otherwise run `claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugins && claude plugin install suss@suss`, and tell me to run `/reload-plugins` so the plugin loads.
+4. Install the suss plugin for Claude Code, which adds the suss MCP server, hooks that check each edit you make, and its skills. Run `claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugins && claude plugin install suss@suss`, and tell me to run `/reload-plugins` so the plugin loads.
 <!-- #endregion claude-code -->
 
 <!-- #region cursor -->
