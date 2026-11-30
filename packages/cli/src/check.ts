@@ -48,11 +48,14 @@ import { coveringTestLookup } from "./coveringTests.js";
 import { readExtractNote } from "./extractNote.js";
 import { behaviorDiffText } from "./inspect.js";
 import { languageOfFile } from "./language.js";
+import { recordsUnfollowedCall } from "./map/mapReach.js";
 import {
   readEntryIndex,
+  readOutputName,
   readProjectFile,
   unreadArtifacts,
 } from "./projectFile.js";
+import { commandFor } from "./projectRead.js";
 import { readSummaries } from "./summaryFile.js";
 import { isExtractNote, summaryFilesAmong } from "./summaryFolder.js";
 import { loadSuppressionsOrEmpty } from "./suppressionsLoader.js";
@@ -409,7 +412,7 @@ function unpairedContractFindings(
     return {
       kind: "contractUnpaired",
       severity: "info",
-      description: `${file} declares ${operations}, and nothing in the code serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
+      description: `${file} declares ${operations}, and nothing suss read serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
       remedy:
         "If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. " +
         "If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.",
@@ -738,7 +741,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
         allSummaries,
       ) +
       renderRuntimeNamedCrossings(runtimeNamedCrossings) +
-      renderGapCoverage(summariesWithGaps, allSummaries.length) +
+      renderGapCoverage(allSummaries) +
       renderCollisions(collisions) +
       renderUnreadArtifacts(sourceFile, result.unmatched) +
       renderIntentSection(intent) +
@@ -1160,10 +1163,15 @@ function collisionKind(collision: BoundaryCollision): CollisionKind {
 function renderCollisions(
   collisions: ReadonlyArray<BoundaryCollision>,
 ): string {
+  if (collisions.length === 0) {
+    return "";
+  }
+  const readsOf = readsInProjectFile();
   const blocks = (["namedServices", "unnamedServices"] as const).map((kind) =>
     collisionBlock(
       collisions.filter((collision) => collisionKind(collision) === kind),
       COLLISION_NOTE[kind],
+      readsOf,
     ),
   );
   return blocks.join("");
@@ -1172,6 +1180,7 @@ function renderCollisions(
 function collisionBlock(
   collisions: ReadonlyArray<BoundaryCollision>,
   note: readonly string[],
+  readsOf: (file: string) => string | null,
 ): string {
   if (collisions.length === 0) {
     return "";
@@ -1182,10 +1191,45 @@ function collisionBlock(
     `${collisions.length} ${collisions.length === 1 ? "boundary is" : "boundaries are"} claimed by more than one file:`,
   ];
   for (const collision of collisions) {
-    lines.push(`  ${collision.key}  in ${collision.files.join(" and ")}`);
+    lines.push(...claimLines(collision, readsOf));
   }
   lines.push("", ...note);
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * A numbered file that a bare `check` or `extract --out-dir` wrote is one
+ * the user never saw, while they saw the command of the read that wrote
+ * it, so the claim is listed by the commands when `suss.json` gives them.
+ */
+function claimLines(
+  collision: BoundaryCollision,
+  readsOf: (file: string) => string | null,
+): string[] {
+  const commands = collision.files.map(readsOf);
+  if (commands.some((command) => command === null)) {
+    return [`  ${collision.key}  in ${collision.files.join(" and ")}`];
+  }
+  return [
+    `  ${collision.key}  in what each of these reads wrote:`,
+    ...commands.map((command) => `    ${command}`),
+  ];
+}
+
+/** The command of the `suss.json` read that wrote a numbered summaries file, or null for any other file. */
+function readsInProjectFile(): (file: string) => string | null {
+  const project = readProjectFile(process.cwd());
+  return (file) => {
+    const index = readEntryIndex(file);
+    if (index === null) {
+      return null;
+    }
+    const entry = project?.read[index];
+    if (entry === undefined || readOutputName(index, entry) !== file) {
+      return null;
+    }
+    return commandFor(entry);
+  };
 }
 
 /** Rethrows any error as a UsageError, so the CLI prints its message without a stack trace. */
@@ -1895,10 +1939,8 @@ function renderRuntimeNamedCrossings(count: number): string {
 }
 
 /**
- * How many summaries describe a unit suss could not read all of. A run
- * with no findings agreed on everything it compared, and the report
- * prints this count so the reader knows how much of that code suss saw
- * only in part.
+ * How many summaries describe a unit suss could not read all of, for any
+ * reason a gap records. `--json` gives it as `summariesWithGaps`.
  */
 function countSummariesWithGaps(
   summaries: ReadonlyArray<BehavioralSummary>,
@@ -1906,12 +1948,20 @@ function countSummariesWithGaps(
   return summaries.filter((summary) => summary.gaps.length > 0).length;
 }
 
-function renderGapCoverage(withGaps: number, total: number): string {
-  if (withGaps === 0) {
+/**
+ * A run with no findings agreed on everything it compared, so the report
+ * says how much of that code suss saw only in part. The sentence is about
+ * calls, so it counts the units that stopped at one, as `suss map` does.
+ */
+function renderGapCoverage(
+  summaries: ReadonlyArray<BehavioralSummary>,
+): string {
+  const stopped = summaries.filter(recordsUnfollowedCall).length;
+  if (stopped === 0) {
     return "";
   }
-  const units = withGaps === 1 ? "one unit" : `${withGaps} units`;
-  return `\nsuss met a call it could not follow in ${units}, of ${total}, so ${withGaps === 1 ? "that one is" : "those are"} described in part. \`suss inspect\` says which calls.\n`;
+  const units = stopped === 1 ? "one unit" : `${stopped} units`;
+  return `\nsuss met a call it could not follow in ${units}, of ${summaries.length}, so ${stopped === 1 ? "that one is" : "those are"} described in part. \`suss inspect\` says which calls.\n`;
 }
 
 /**

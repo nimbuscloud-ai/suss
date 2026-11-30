@@ -220,6 +220,33 @@ describe("suss map", () => {
     expect(two.stderr).toContain("map reads one project");
   });
 
+  it("refuses an -o whose extension says the other format, before reading anything", async () => {
+    const page = path.join(work, "map.html");
+    const json = path.join(work, "map.JSON");
+
+    const pageAsJson = await quietly(["map", work, "-o", page, "--json"]);
+    const htmAsJson = await quietly([
+      "map",
+      work,
+      "-o",
+      path.join(work, "map.htm"),
+      "--json",
+    ]);
+    const jsonAsPage = await quietly(["map", work, "-o", json]);
+
+    expect(pageAsJson.exit).toBe(1);
+    expect(pageAsJson.stderr).toContain(
+      `-o says to write ${page}, which ends in .html, but --json writes JSON. Drop --json to write the page, or end the -o path in .json.`,
+    );
+    expect(htmAsJson.exit).toBe(1);
+    expect(htmAsJson.stderr).toContain("Drop --json");
+    expect(jsonAsPage.exit).toBe(1);
+    expect(jsonAsPage.stderr).toContain(
+      `-o says to write ${json}, which ends in .json, but without --json map writes an HTML page. Add --json to write JSON, or end the -o path in .html.`,
+    );
+    expect(fs.readdirSync(work)).toEqual([]);
+  });
+
   it("says no pack matched, and exits 1, for a folder with nothing to read", async () => {
     const project = path.join(work, "notes");
     write(path.join(project, "README.md"), "# notes\n");

@@ -1291,6 +1291,24 @@ describe("suss ask what calls", () => {
     ]);
   });
 
+  it("answers for the route when asked about the handler that serves it, by name or by id", () => {
+    const summaries = [route, nestedRoute, routeClient];
+    const byRoute = JSON.parse(
+      askCalls("what calls GET /editions", summaries, { json: true }).output,
+    );
+
+    for (const spelled of ["listEditions", summaryIdentifier(route)]) {
+      const answer = JSON.parse(
+        askCalls(`what calls ${spelled}`, summaries, { json: true }).output,
+      );
+      expect(answer).toMatchObject({
+        found: true,
+        headline: "1 unit calls GET /editions:",
+      });
+      expect(answer.items).toEqual(byRoute.items);
+    }
+  });
+
   it("says nothing calls a route no client reaches, and what serves it", () => {
     const { output, code } = askCalls("what calls GET /editions", [route], {
       json: true,
