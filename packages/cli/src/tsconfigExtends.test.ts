@@ -130,7 +130,7 @@ describe("a package whose extends names a package that exists nowhere", () => {
       .filter((line) => /^\s+tsconfig\s/.test(line));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(
-      `typescript  ${tsconfig} extends @acme/missing/library.json, which resolves to nothing here, so suss read the project with TypeScript's default options`,
+      `typescript  ${tsconfig} extends @acme/missing/library.json, which doesn't resolve to anything here, so suss read the project with TypeScript's default options`,
     );
     expect(noteOf(output)?.tsconfigProblems).toEqual([
       {

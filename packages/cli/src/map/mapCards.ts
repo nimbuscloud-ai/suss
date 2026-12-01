@@ -204,8 +204,8 @@ export const CARD_RULES: Record<CardKind, CardRule> = {
     },
   },
   uncalledFields: {
-    name: "Fields with no caller here",
-    rule: "Query and Mutation fields no operation here uses.",
+    name: "Fields without a caller here",
+    rule: "Query and Mutation fields that no operation here uses.",
     pick: (model) => {
       const fields = model.entries
         .map((entry, at) => ({ entry, at }))

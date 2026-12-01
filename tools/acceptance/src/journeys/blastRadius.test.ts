@@ -44,6 +44,6 @@ describe("what reaches a store", () => {
   it("says a caller may be missing when a call resolved to no unit", () => {
     const run = ask("what reaches aws.dynamodb:Invoices");
 
-    expect(run.stdout).toContain("resolved to no unit");
+    expect(run.stdout).toContain("didn't resolve to any unit");
   });
 });

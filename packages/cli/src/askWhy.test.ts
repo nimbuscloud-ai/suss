@@ -224,7 +224,7 @@ describe("askWhy", () => {
       });
 
       expect(answer.found).toBe(false);
-      expect(answer.headline).toContain("Nothing written as nope");
+      expect(answer.headline).toContain("nope isn't written anywhere");
     });
   });
 

@@ -1330,7 +1330,7 @@ A scenario in a PRD has neither a `link` to a boundary outcome nor a test under 
 A scenario lists a test under `coveredBy`, and the summaries don't have a test unit with that file and that title path. The message lists the titles the file does have. A renamed test shows up there.
 
 ```
-[warning] prd:Cancel an order: Scenario "cancelled twice" in PRD "Cancel an order" lists the test "src/orders.test.ts > cancel > changes nothing the second time", and no test in src/orders.test.ts has that title. Tests there: cancel > marks the order cancelled; cancel > refunds the payment.
+[warning] prd:Cancel an order: Scenario "cancelled twice" in PRD "Cancel an order" lists the test "src/orders.test.ts > cancel > changes nothing the second time", and there is no test in src/orders.test.ts with that title. Tests there: cancel > marks the order cancelled; cancel > refunds the payment.
 ```
 
 **Legitimate when:** the test file wasn't read. Extract it with a test pack, such as `suss extract -f vitest --intent <dir>`. A title a runner builds per row, like `it.each`, is read once under its pattern. A spelling of one expanded row is reported here too.
@@ -1449,7 +1449,7 @@ The run didn't pair anything. Every boundary was missing either a provider or a 
 
 ```
 error: nothingPaired
-  Read 6 summaries and paired nothing. No boundary in this run had both a provider and a consumer, so nothing was compared.
+  Read 6 summaries and didn't pair anything. Every boundary in this run was missing a provider or a consumer. suss didn't compare anything.
   Check that both sides of at least one boundary are in the directory. A provider extracted from code needs its consumer extracted too, or its contract read with `suss contract`. `suss inspect --dir` over the same files lists the boundaries each side claims, and two spellings of one boundary is the usual cause.
 ```
 
@@ -1469,7 +1469,7 @@ More boundaries went unpaired than the floor allows. A run that pairs three boun
 
 ```
 error: mostlyUnpaired
-  4 of 5 boundaries had nothing to pair with, over the --fail-on-unpaired floor of 1. 1 paired.
+  4 of 5 boundaries didn't have anything to pair with, over the --fail-on-unpaired floor of 1. 1 paired.
   The unmatched lists in this report say which side each boundary is missing. Extract the missing side, read its contract with `suss contract`, or raise the floor if this share is expected.
 ```
 
@@ -1489,7 +1489,7 @@ The summaries are missing whatever that pack would have found, and a check over 
 
 ```
 warning: packNeedsConfig
-  The graphql-ruby pack reads nothing until root is set, for example {"root":"app/graphql"}, so its boundaries are missing from these summaries.
+  The graphql-ruby pack doesn't read anything until root is set, for example {"root":"app/graphql"}, so its boundaries are missing from these summaries.
   Write that to a JSON file, pass it as -f graphql-ruby=<config.json> to the extract, and run the check again.
 ```
 
@@ -1509,7 +1509,7 @@ A relative path is read against the folder the config file is in. A config kept 
 
 ```
 warning: packPathMissing
-  The graphql-ruby pack's root is app/graphql in /configs/suss.graphql-ruby.json, and nothing exists at /configs/app/graphql. A relative path is read against the config file, not the project. Whatever the pack would have read there is missing from these summaries.
+  The graphql-ruby pack's root is app/graphql in /configs/suss.graphql-ruby.json, and there is nothing at /configs/app/graphql. A relative path is read against the config file, not the project. Whatever the pack would have read there is missing from these summaries.
   Set root to /work/shop/app/graphql in the config file, or move the config file into the project. Then run the extract and the check again.
 ```
 
@@ -1531,7 +1531,7 @@ For example, `export const Panel = Object.assign(PanelRoot, { Heading })` isn't 
 
 ```
 warning: tsconfigPartlyRead
-  /work/shop/packages/ui/tsconfig.json extends @shop/tsconfig/library.json, which resolves to nothing here, so suss read the project with TypeScript's default options in place of the ones that file sets. Code can read differently under those defaults, so summaries can be missing.
+  /work/shop/packages/ui/tsconfig.json extends @shop/tsconfig/library.json, which doesn't resolve to anything here, so suss read the project with TypeScript's default options in place of the ones that file sets. Code can read differently under those defaults, so summaries can be missing.
   Install the project's dependencies, or point extends at a file that exists. Then run the extract and the check again.
 ```
 
@@ -1577,7 +1577,7 @@ Its operations aren't reported as [`contractOperationUnimplemented`](#contractop
 
 ```
 info: contractUnpaired
-  openapi/ledger.json declares 3 operations, and nothing suss read serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.
+  openapi/ledger.json declares 3 operations, and suss didn't read anything that serves or calls any of them. suss didn't compare anything with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.
   If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.
 ```
 
@@ -1595,7 +1595,7 @@ suss didn't extract or compare anything. The run exits `4`. `--allow-empty` does
 
 ```
 error: noPackMatched
-  Nothing in /work/orders matched a pack, so there is nothing to read or compare.
+  suss didn't find anything in /work/orders that matches a pack. There is nothing to read or compare.
   Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.
 ```
 

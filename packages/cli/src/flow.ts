@@ -152,7 +152,7 @@ function namedEntry(
         : `\nThese summaries can be asked about:\n${listEntries(known)}`;
     return {
       ok: false,
-      message: `Nothing in these summaries is called "${name}".${suggestion}`,
+      message: `There is nothing in these summaries called "${name}".${suggestion}`,
     };
   }
 
@@ -160,7 +160,7 @@ function namedEntry(
     if (!scopes.includes(scope)) {
       return {
         ok: false,
-        message: `No document called "${scope}" declares "${name}". These do:\n${scopes.map((s) => `  ${s}`).join("\n")}`,
+        message: `There is no document called "${scope}" that declares "${name}". These do:\n${scopes.map((s) => `  ${s}`).join("\n")}`,
       };
     }
 
@@ -195,7 +195,7 @@ function chooseEntry(
     return {
       ok: false,
       message:
-        "These summaries declare no routing edges, so there is no flow to walk. Read a deploy template first, for example: suss contract --from cloudformation template.yaml -o summaries/infra.json",
+        "These summaries don't declare any routing edges, so there is no flow to walk. Read a deploy template first, for example: suss contract --from cloudformation template.yaml -o summaries/infra.json",
     };
   }
 
@@ -215,7 +215,7 @@ function chooseEntry(
 
 /** A condition's field, the values it compares against, and whether suss evaluated it. */
 function conditionText(condition: RoutingMatchCondition): string {
-  const field = condition.field ?? "a condition with no field";
+  const field = condition.field ?? "a condition without a field";
   const values = condition.values.join(", ");
   const stated = values === "" ? field : `${field} ${values}`;
   return condition.evaluated ? stated : `${stated} (not evaluated here)`;
@@ -290,7 +290,7 @@ function unfollowedLines(node: string, edges: UnfollowedEdge[]): string {
           ? ""
           : ` to ${edge.reference}`;
       const why =
-        edge.reason === null ? "nothing here answers to it" : edge.reason;
+        edge.reason === null ? "it doesn't match anything here" : edge.reason;
       return `      ${who} sends it on${to}: ${why}`;
     })
     .join("\n");
@@ -339,7 +339,7 @@ function renderEnd(end: FlowEnd, context: EndContext): string {
       ].join("\n"),
     answers: (answered) => `  ${responseText(answered, context.certainty)}`,
     unserved: (unserved) =>
-      `  ${unserved.unit} ${settled ? "takes it" : "may take it"}, and nothing suss can read inside it answers ${context.request.method} ${context.request.path}`,
+      `  ${unserved.unit} ${settled ? "takes it" : "may take it"}, and there is nothing suss can read inside it that handles ${context.request.method} ${context.request.path}`,
     unfollowed: (lost) =>
       [
         `  ${lost.node} ${settled ? "sends it on" : "may send it on"}, and suss cannot follow where:`,
@@ -347,10 +347,10 @@ function renderEnd(end: FlowEnd, context: EndContext): string {
       ].join("\n"),
     stops: (stopped) => {
       const reached = settled
-        ? `Nothing below ${stopped.node} takes it`
-        : `If the request gets to ${stopped.node}, nothing below it takes it`;
+        ? `There is nothing below ${stopped.node} that takes it`
+        : `If the request gets to ${stopped.node}, there is nothing below it that takes it`;
       if (stopped.refused.length === 0) {
-        return `  ${reached}: nothing below it is declared`;
+        return `  ${reached}: there is nothing declared below it`;
       }
 
       return [
@@ -382,18 +382,18 @@ function heading(certainty: FlowCertainty, chains: FlowChain[]): string {
       ? ", once something the declarations leave open is decided at run time"
       : ", as the declarations settle it";
   if (chains.some((chain) => chain.end.type === "serves")) {
-    return `What serves it${openEnded}:`;
+    return `Served by${openEnded}:`;
   }
 
   if (chains.some((chain) => chain.end.type === "answers")) {
-    return `Nothing serves it. What answers it instead${openEnded}:`;
+    return `It isn't served by anything. Handled instead by${openEnded}:`;
   }
 
   if (chains.some((chain) => chain.end.type === "unfollowed")) {
-    return "Nothing suss can name serves it. Where the trail ends:";
+    return "It isn't served by anything suss can identify. Last stop:";
   }
 
-  return `Nothing serves it. Where the request stops${openEnded}:`;
+  return `It isn't served by anything. Stops at${openEnded}:`;
 }
 
 /**
@@ -423,7 +423,7 @@ function renderFlow(
   if (view.chains.length === 0) {
     lines.push(
       "",
-      `Nothing serves it: ${entry.name} hands ${request.method} ${request.path} to nothing at all.`,
+      `It isn't served by anything: ${entry.name} passes ${request.method} ${request.path} on without a target.`,
     );
     return `${lines.join("\n")}\n`;
   }

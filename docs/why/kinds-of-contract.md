@@ -129,7 +129,7 @@ suss check --dir summaries/
 ```
 Compared 1 of 2 boundaries.
 
-  1 boundary had nothing to pair with, so nothing was checked across it.
+  1 boundary didn't have anything to pair with. suss didn't check anything across it.
   Run the same command with --all to list them.
 
 ────────────────────────────────────────────────────────────

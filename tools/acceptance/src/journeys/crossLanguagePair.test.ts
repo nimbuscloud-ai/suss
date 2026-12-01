@@ -43,11 +43,11 @@ describe("pair a TypeScript client against a Python provider", () => {
     const check = runSuss(["check", "--dir", summaries, "--all"]);
 
     expect(check.stdout).toContain(
-      "Providers with no client to compare against",
+      "Providers without a client to compare against",
     );
     expect(check.stdout).toContain("POST /orders");
     expect(check.stdout).toContain(
-      "Clients with no provider to compare against",
+      "Clients without a provider to compare against",
     );
     expect(check.stdout).toContain("GET /users/{id}");
   });

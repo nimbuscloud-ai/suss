@@ -369,7 +369,7 @@ runs:
         fi
 
         if [ "$CHANGED" = "0" ]; then
-          heading="No unit changes behavior in this pull request"
+          heading="This pull request doesn't change any unit's behavior"
         elif [ "$CHANGED" = "1" ]; then
           heading="1 unit changes behavior in this pull request"
         else

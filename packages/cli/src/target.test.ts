@@ -176,7 +176,9 @@ describe("resolveTarget", () => {
     if (result.matched) {
       return;
     }
-    expect(result.message).toContain("Nothing here covers line 5");
+    expect(result.message).toContain(
+      "There is nothing here that covers line 5",
+    );
     expect(result.message).toContain("30-60, 70-90");
   });
 
@@ -187,7 +189,9 @@ describe("resolveTarget", () => {
     if (result.matched) {
       return;
     }
-    expect(result.message).toContain("Nothing here is at kafka:orders");
+    expect(result.message).toContain(
+      "There is nothing at kafka:orders in these summaries",
+    );
     expect(result.message).toContain("aws.dynamodb:editions#by-publication");
   });
 

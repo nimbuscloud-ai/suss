@@ -464,7 +464,9 @@ describe("runCli extract", () => {
       runCli(["extract", "--dir", tmpDir]),
     );
     expect(exit).toBe(1);
-    expect(io.stderr).toContain(`nothing in ${tmpDir} matched one`);
+    expect(io.stderr).toContain(
+      `suss didn't find anything in ${tmpDir} that matches one`,
+    );
     expect(io.stderr).toContain("Try: suss extract -f fastapi");
   });
 
@@ -999,7 +1001,7 @@ describe("runCli extract", () => {
       ]),
     );
     expect(exit).toBe(1);
-    expect(io.stderr).toContain("reads nothing until root is set");
+    expect(io.stderr).toContain("doesn't read anything until root is set");
     expect(io.stderr).not.toContain("    at ");
   });
 });
@@ -1028,7 +1030,9 @@ describe("runCli inspect", () => {
       capture(() => runCli(["inspect"])),
     );
     expect(exit).toBe(1);
-    expect(io.stderr).toContain(`Nothing in ${tmpDir} matched a pack`);
+    expect(io.stderr).toContain(
+      `suss didn't find anything in ${tmpDir} that matches a pack`,
+    );
   });
 
   it("reports a contract it could not read and goes on with the rest", async () => {
@@ -1244,7 +1248,9 @@ describe("runCli check", () => {
       capture(() => runCli(["check"])),
     );
     expect(exit).toBe(CHECK_EXIT_CODES.noPackMatched);
-    expect(io.stdout).toContain(`Nothing in ${tmpDir} matched a pack`);
+    expect(io.stdout).toContain(
+      `suss didn't find anything in ${tmpDir} that matches a pack`,
+    );
   });
 
   it("fails when the project's extract writes no summaries, and says why in the JSON", async () => {
@@ -1425,7 +1431,7 @@ describe("runCli check --at", () => {
       runCli(["check", "--at", "src/x.ts", "p.json", "c.json"]),
     );
     expect(exit).toBe(1);
-    expect(io.stderr).toContain("takes --dir or no files at all");
+    expect(io.stderr).toContain("give it --dir or leave out the files");
   });
 
   it("refuses to run alongside --intent", async () => {
@@ -1453,7 +1459,9 @@ describe("runCli check --at", () => {
       runCli(["check", "--dir", tmpDir, "--at", "src/nowhere.ts"]),
     );
     expect(exit).toBe(1);
-    expect(io.stdout).toContain("Nothing here is at src/nowhere.ts");
+    expect(io.stdout).toContain(
+      "There is nothing at src/nowhere.ts in these summaries",
+    );
   });
 });
 
@@ -1821,7 +1829,9 @@ describe("runCli check floors", () => {
     );
     expect(over.exit).toBe(1);
     expect(over.io.stdout).toContain("Compared 1 of 2 boundaries");
-    expect(over.io.stdout).toContain("1 of 2 boundaries had nothing to pair");
+    expect(over.io.stdout).toContain(
+      "1 of 2 boundaries didn't have anything to pair",
+    );
     expect(over.io.stdout).toContain("1 paired.");
   });
 

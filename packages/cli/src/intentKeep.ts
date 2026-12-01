@@ -97,7 +97,7 @@ export function changeTransitions(change: IntentChange): KeptTransition[] {
     return [];
   }
   const when =
-    change.note ?? change.asked ?? "the change list gives no condition";
+    change.note ?? change.asked ?? "the change list doesn't give a condition";
   if (change.subject.kind === "effect") {
     return [effectTransition(change.subject.effect, when)];
   }
@@ -160,14 +160,14 @@ export function keptDocuments(
     const block = binding === null ? null : boundaryBlock(binding);
     if (server === undefined || binding === null || block === null) {
       result.skipped.push(
-        `${place}: nothing in these summaries serves it, so there is no boundary block to write.`,
+        `${place}: there is nothing in these summaries that serves it, so there is no boundary block to write.`,
       );
       continue;
     }
     const asked = [...new Set(changes.flatMap((change) => change.asked ?? []))];
     if (asked.length === 0) {
       result.skipped.push(
-        `${place}: no entry about it quotes the request, so the document would have no purpose.`,
+        `${place}: the entries about it don't quote the request, so the document would have no purpose.`,
       );
       continue;
     }
@@ -227,7 +227,7 @@ function byBoundary(
       change.subject.kind === "boundary" ? change.subject.names : change.at;
     if (place === null) {
       skipped.push(
-        `${change.subject.kind === "effect" ? `${change.subject.effect.does} ${change.subject.effect.names}` : "an entry"}: it gives no at, so no one boundary's document can take it.`,
+        `${change.subject.kind === "effect" ? `${change.subject.effect.does} ${change.subject.effect.names}` : "an entry"}: it doesn't give an at, so it doesn't belong in any one boundary's document.`,
       );
       continue;
     }
@@ -327,7 +327,7 @@ export function intentKeep(options: IntentKeepOptions): number {
 
   const lines = [
     written.length === 0
-      ? "Kept no intent documents."
+      ? "Didn't keep any intent documents."
       : `Kept ${written.length} intent document${written.length === 1 ? "" : "s"}:`,
     ...written.map((file) => `  ${file}`),
     ...(result.skipped.length === 0 ? [] : ["", "Left out:"]),

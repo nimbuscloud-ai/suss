@@ -79,7 +79,7 @@ export async function runMap(args: string[]): Promise<number> {
       : path.resolve(values.dir);
   if (summariesDir === null) {
     process.stderr.write(
-      `Nothing in ${root} matched a pack, so there is nothing to map. Run \`suss init\` to see what suss looked for, or pass --dir with summaries you wrote.\n`,
+      `suss didn't find anything in ${root} that matches a pack. There is nothing to map. Run \`suss init\` to see what suss looked for, or pass --dir with summaries you wrote.\n`,
     );
     return 1;
   }

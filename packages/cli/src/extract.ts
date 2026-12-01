@@ -1606,7 +1606,7 @@ export async function extract(
   if (options.failOnPackError === true && packPathsMissing.length > 0) {
     const packs = [...new Set(packPathsMissing.map((one) => one.pack))];
     process.stderr.write(
-      `Failing because a path in the config for ${listOf(packs)} points at nothing (--fail-on-pack-error).\n`,
+      `Failing because a path in the config for ${listOf(packs)} doesn't point at anything (--fail-on-pack-error).\n`,
     );
     process.exitCode = 1;
   }
@@ -1624,7 +1624,7 @@ export async function extract(
 
   if (options.allowEmpty !== true && summaries.length === 0) {
     process.stderr.write(
-      "Failing because the extract produced no summaries. Pass --allow-empty when that is expected.\n",
+      "Failing because the extract didn't produce any summaries. Pass --allow-empty when that is expected.\n",
     );
     process.exitCode = 1;
   }
@@ -1729,7 +1729,7 @@ const EMPTY_STAGE_COPY: Record<
   (report: ExtractionReport) => Diagnosis
 > = {
   tsconfig: () => ({
-    problem: "That tsconfig matched no source files.",
+    problem: "That tsconfig doesn't match any source files.",
     fix: {
       advice:
         "Check its `include` and `files` patterns against where your source actually lives.",
@@ -1749,18 +1749,18 @@ const EMPTY_STAGE_COPY: Record<
     };
   },
   candidateFiles: (report) => ({
-    problem: `No file imports anything ${listOf(report.packs.map((p) => p.pack))} looks for.`,
+    problem: `The project's files don't import anything ${listOf(report.packs.map((p) => p.pack))} looks for.`,
     cause:
-      "suss follows the project's own imports to get there, through a barrel or a module that builds the client, and into a directory the library's generator wrote. So either this project does not use it, or the code reaches it some way no import shows.",
+      "suss follows the project's own imports to get there, through a barrel or a module that builds the client, and into a directory the library's generator wrote. So either this project does not use it, or the code reaches it in a way an import doesn't show.",
   }),
   discovery: (report) => ({
-    problem: `suss read ${report.filesWalked} ${report.filesWalked === 1 ? "file" : "files"} but recognized no boundaries in them.`,
+    problem: `suss read ${report.filesWalked} ${report.filesWalked === 1 ? "file" : "files"} but didn't recognize any boundaries in them.`,
     cause:
       "Your code probably declares its boundaries in a shape this pack does not describe yet.",
     fix: { advice: "Worth opening an issue with an example." },
   }),
   assembly: (report) => ({
-    problem: `suss recognized ${totalUnits(report)} boundaries but built no summaries from them.`,
+    problem: `suss recognized ${totalUnits(report)} boundaries but didn't build any summaries from them.`,
     cause: "That is a bug in suss.",
     fix: {
       advice: "Please open an issue with the code shape that triggered it.",
@@ -1782,7 +1782,7 @@ function recognizersOnlyDiagnosis(
   const kept = packSpecs.map((s) => `-f ${s}`).join(" ");
   const names = packSpecs.map((s) => s.split("=")[0]);
   return {
-    problem: "No discovery pack is loaded.",
+    problem: "There is no discovery pack loaded.",
     cause: `${listOf(names)} ${names.length === 1 ? "labels" : "label"} calls inside boundaries, and a discovery pack finds the boundaries.`,
     fix: {
       command: `suss extract -f ${example} ${kept}`,
@@ -1824,7 +1824,7 @@ function emptyLanguageRunDiagnosis(
 ): Diagnosis {
   if (filesRead === 0) {
     return {
-      problem: `suss found no ${label} files to read.`,
+      problem: `suss didn't find any ${label} files to read.`,
       fix: {
         advice:
           "Point it at the directory holding the source with --dir, or name the files with --files.",
@@ -1844,7 +1844,7 @@ function emptyLanguageRunDiagnosis(
   }
 
   return {
-    problem: `suss read ${filesRead} ${label} ${filesRead === 1 ? "file" : "files"} and recognized no boundaries in them.`,
+    problem: `suss read ${filesRead} ${label} ${filesRead === 1 ? "file" : "files"} and didn't recognize any boundaries in them.`,
     cause: `Either this project declares its boundaries in a shape ${listOf([...packs])} does not describe yet, or the code that does declare them sits somewhere the run did not read.`,
   };
 }
@@ -1925,7 +1925,7 @@ export function formatExtractionReport(
   if (unreadable.length > 0) {
     lines.push("");
     lines.push(
-      `  Warning: suss could not follow the re-exports of ${unreadable.length} ${unreadable.length === 1 ? "file" : "files"}, so it read them as exporting nothing. Anything reachable only through them is missing from the counts above.`,
+      `  Warning: suss could not follow the re-exports of ${unreadable.length} ${unreadable.length === 1 ? "file" : "files"}, so it read them as files without exports. Anything reachable only through them is missing from the counts above.`,
     );
     for (const file of unreadable.slice(0, UNREADABLE_FILES_SHOWN)) {
       lines.push(`    ${file}`);

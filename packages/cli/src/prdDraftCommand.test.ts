@@ -275,7 +275,7 @@ describe("the infer prd command", () => {
     const { exit, io } = await capture(async () => prdDraft({ from: dir }));
 
     expect(exit).toBe(1);
-    expect(io.stderr).toContain("needs a PRD");
+    expect(io.stderr).toContain("doesn't need a PRD");
     expect(io.stderr).toContain("already have a scenario pointing at them");
     expect(io.stderr).toContain("  - one");
   });

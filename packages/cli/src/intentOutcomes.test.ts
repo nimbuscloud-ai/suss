@@ -253,9 +253,9 @@ describe("intentOutcomesCommand", () => {
 
     const { exit, io } = capture(() => intentOutcomesCommand({ from: dir }));
     expect(exit).toBe(1);
-    expect(io.stdout).toContain("These ids are not settled");
+    expect(io.stdout).toContain("These ids aren't settled");
     expect(io.stdout).toContain("get-report.200-ok");
-    expect(io.stderr).toContain("No curated boundary intent in");
+    expect(io.stderr).toContain("doesn't have any curated boundary intent");
   });
 
   it("exits non-zero with one line when the folder has no boundary intent", () => {

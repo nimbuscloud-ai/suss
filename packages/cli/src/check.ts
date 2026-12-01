@@ -279,7 +279,7 @@ function twoFileRunFindings(
     {
       kind: "nothingPaired",
       severity: "error",
-      description: `${empty.map((side) => side.file).join(" and ")} ${empty.length === 1 ? "has" : "have"} no summaries in it, so nothing was compared.`,
+      description: `${empty.map((side) => side.file).join(" and ")} ${empty.length === 1 ? "has" : "have"} no summaries in it. suss didn't compare anything.`,
       remedy:
         "Check that the extract or contract that wrote the file found what you expected. " +
         "Run `suss extract --explain` with the same packs to see how far each pack got. " +
@@ -397,7 +397,7 @@ function unpairedContractFindings(
     return {
       kind: "contractUnpaired",
       severity: "info",
-      description: `${file} declares ${operations}, and nothing suss read serves or calls any of them, so suss compared nothing with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
+      description: `${file} declares ${operations}, and suss didn't read anything that serves or calls any of them. suss didn't compare anything with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
       remedy:
         "If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. " +
         "If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.",
@@ -414,7 +414,7 @@ function packConfigFindings(needs: readonly PackConfigNeed[]): RunFinding[] {
   return needs.map((need) => ({
     kind: "packNeedsConfig",
     severity: "warning",
-    description: `The ${need.pack} pack reads nothing until ${need.option} is set, for example ${need.example}, so its boundaries are missing from these summaries.`,
+    description: `The ${need.pack} pack doesn't read anything until ${need.option} is set, for example ${need.example}, so its boundaries are missing from these summaries.`,
     remedy: `Write that to a JSON file, pass it as -f ${need.pack}=<config.json> to the extract, and run the check again.`,
   }));
 }
@@ -467,7 +467,7 @@ export function checkDirectory(options: {
 
   if (skipped.length === files.length) {
     throw new UsageError(
-      `Nothing in ${resolved} is a summaries file:\n${listOfSkipped(skipped)}`,
+      `None of the JSON files in ${resolved} is a summaries file:\n${listOfSkipped(skipped)}`,
     );
   }
 
@@ -898,7 +898,7 @@ function renderSince(since: SinceReport, scope: ReportScope): string[] {
   const lines = [
     ...sinceHeading(since),
     changed.length === 0
-      ? "  No boundary changed."
+      ? "  The boundaries didn't change."
       : `  ${changed.length} boundar${changed.length === 1 ? "y" : "ies"} changed: ${changed.map((b) => b.key).join(", ")}`,
     `  ${newFindingsCount(countFindings(since.added))}, ${since.resolved.length} resolved.`,
     ...sinceLeftOutLine(since.leftOut).map((line) => `  ${line}`),
@@ -1018,9 +1018,17 @@ function unitChangeLines(
 ): string[] {
   const diff = behaviorDiffText(before, after, change.files);
   if (diff === null) {
-    return ["", "Nothing paired, and no unit behaves differently."];
+    return [
+      "",
+      "suss didn't pair any boundaries, and every unit behaves the same.",
+    ];
   }
-  return ["", "Nothing paired, so these are the units that changed:", "", diff];
+  return [
+    "",
+    "suss didn't pair any boundaries, so these are the units that changed:",
+    "",
+    diff,
+  ];
 }
 
 function sinceHeading(since: SinceReport): string[] {
@@ -1052,7 +1060,7 @@ function elsewhereLines(change: ChangeReport | undefined): string[] {
     return [];
   }
   return [
-    `  Left out ${added} new and ${resolved} resolved finding${added + resolved === 1 ? "" : "s"} that touch nothing the change edited. --json lists them under addedElsewhere and resolvedElsewhere.`,
+    `  Left out ${added} new and ${resolved} resolved finding${added + resolved === 1 ? "" : "s"} that don't touch anything the change edited. --json lists them under addedElsewhere and resolvedElsewhere.`,
   ];
 }
 
@@ -1081,8 +1089,8 @@ function runFindings(
           kind: "nothingPaired",
           severity: "error",
           description:
-            `Read ${summaries.length} ${summaries.length === 1 ? "summary" : "summaries"} and paired nothing. ` +
-            "No boundary in this run had both a provider and a consumer, so nothing was compared.",
+            `Read ${summaries.length} ${summaries.length === 1 ? "summary" : "summaries"} and didn't pair anything. ` +
+            "Every boundary in this run was missing a provider or a consumer. suss didn't compare anything.",
           remedy:
             "Check that both sides of at least one boundary are in the directory. " +
             "A provider extracted from code needs its consumer extracted too, or its contract read with `suss contract`. " +
@@ -1159,7 +1167,7 @@ function unpairedFindings(
       kind: "mostlyUnpaired",
       severity: "error",
       description:
-        `${unpaired} of ${total} boundaries had nothing to pair with, over the --fail-on-unpaired floor of ${threshold}. ` +
+        `${unpaired} of ${total} boundaries didn't have anything to pair with, over the --fail-on-unpaired floor of ${threshold}. ` +
         `${coverage.compared} paired.`,
       remedy:
         "The unmatched lists in this report say which side each boundary is missing. " +
@@ -1305,7 +1313,7 @@ function runIntentPass(
     // An empty intent directory is a usage error, the same as an empty
     // --dir, so it cannot pass as a run with nothing wrong.
     throw new UsageError(
-      `${intentDir} holds no intent docs. suss looks for *.intent.yaml, *.intent.yml, *.intent.json, and the same three for *.prd.`,
+      `There are no intent docs in ${intentDir}. suss looks for *.intent.yaml, *.intent.yml, *.intent.json, and the same three for *.prd.`,
     );
   }
   const result = checkIntentAgreement(intents, code, coveringTestLookup(code));
@@ -2175,7 +2183,7 @@ function renderRuntimeNamedCrossings(count: number): string {
   if (count === 0) {
     return "";
   }
-  return `\n${count} send${count === 1 ? "" : "s"} name${count === 1 ? "s" : ""} ${count === 1 ? "its" : "their"} queue or bus at runtime. Each is recorded; none can be checked from source.\n`;
+  return `\n${count} send${count === 1 ? "" : "s"} name${count === 1 ? "s" : ""} ${count === 1 ? "its" : "their"} queue or bus at runtime. Each is recorded, but suss can't check any of them from source.\n`;
 }
 
 /**
@@ -2345,7 +2353,7 @@ function renderDirHuman(
       }
     }
   } else {
-    lines.push("Nothing was compared.");
+    lines.push("suss didn't compare anything.");
     lines.push("");
     // Count by boundary, the way the lists below group them, so two
     // summaries of one route count as one route missing a client.
@@ -2364,13 +2372,13 @@ function renderDirHuman(
   if (all) {
     if (providers.length > 0) {
       lines.push("");
-      lines.push("Providers with no client to compare against:");
+      lines.push("Providers without a client to compare against:");
       lines.push(...listed(groupByKey(providers)));
     }
 
     if (consumers.length > 0) {
       lines.push("");
-      lines.push("Clients with no provider to compare against:");
+      lines.push("Clients without a provider to compare against:");
       lines.push(...listed(groupByKey(consumers)));
     }
 
@@ -2380,7 +2388,7 @@ function renderDirHuman(
       const many = nothingToCompare.length !== 1;
       lines.push("");
       lines.push(
-        `Nothing in this run paired with ${many ? `these ${nothingToCompare.length} boundaries` : "this boundary"}, so nothing was checked across ${many ? "them" : "it"}:`,
+        `This run didn't pair anything with ${many ? `these ${nothingToCompare.length} boundaries` : "this boundary"}. suss didn't check anything across ${many ? "them" : "it"}:`,
       );
       lines.push(...listed(groupByKey(nothingToCompare)));
     }
@@ -2391,7 +2399,7 @@ function renderDirHuman(
   const internal =
     noBoundary.length === 0
       ? null
-      : `${noBoundary.length} other summar${noBoundary.length === 1 ? "y is" : "ies are"} internal code with no boundary, so nothing pairs with ${noBoundary.length === 1 ? "it" : "them"}.`;
+      : `${noBoundary.length} other summar${noBoundary.length === 1 ? "y is" : "ies are"} internal code without a boundary. ${noBoundary.length === 1 ? "It doesn't" : "They don't"} pair with anything.`;
 
   if (!all) {
     // When one side is empty, the block above already gave this count.
@@ -2553,7 +2561,7 @@ function noFindingsLine(coverage: PairingCoverage): string {
 
   const compared = `${coverage.compared} ${boundaries(coverage.compared)}`;
   const rest = unpaired === 1 ? "other boundary" : `${unpaired} others`;
-  return `No findings on the ${compared} that paired. The ${rest} had nothing to pair with, so nothing was checked across ${unpaired === 1 ? "it" : "them"}.`;
+  return `No findings on the ${compared} that paired. The ${rest} didn't have anything to pair with. suss didn't check anything across ${unpaired === 1 ? "it" : "them"}.`;
 }
 
 function boundaries(count: number): string {
@@ -2602,7 +2610,7 @@ function unpairedCounts(
   if (nothingToCompare.length > 0) {
     const n = nothingToCompare.length;
     counts.push(
-      `${n} boundar${n === 1 ? "y" : "ies"} had nothing to pair with, so nothing was checked across ${n === 1 ? "it" : "them"}.`,
+      `${n} boundar${n === 1 ? "y" : "ies"} didn't have anything to pair with. suss didn't check anything across ${n === 1 ? "it" : "them"}.`,
     );
   }
   return counts;
@@ -2674,7 +2682,7 @@ function nothingComparedReason(
     return `These summaries cover ${consumerCount} boundar${consumerCount === 1 ? "y" : "ies"} on the client side and none on the provider side, so there was no other side to compare against.`;
   }
   if (providerCount > 0 && consumerCount > 0) {
-    return "No provider and client shared a boundary, so none of them line up. Check that the paths match, including any prefix your router adds.";
+    return "Providers and clients in this run don't share a boundary. They don't line up. Check that the paths match, including any prefix your router adds.";
   }
-  return "None of these summaries describe a boundary, so there was nothing to pair.";
+  return "These summaries don't describe any boundary, so there was nothing to pair.";
 }

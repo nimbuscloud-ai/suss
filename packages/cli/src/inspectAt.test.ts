@@ -108,7 +108,9 @@ describe("inspect --at on a folder", () => {
 
   it("says nothing is there and fails for a target no file has", () => {
     expect(inspectFolderAt({ dir, at: "GET /refunds" })).toBe(1);
-    expect(output()).toContain("Nothing here is at GET /refunds");
+    expect(output()).toContain(
+      "There is nothing at GET /refunds in these summaries",
+    );
   });
 });
 

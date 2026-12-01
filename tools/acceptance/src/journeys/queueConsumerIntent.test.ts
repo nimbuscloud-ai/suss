@@ -304,7 +304,7 @@ describe("infer intent for a queue consumer that writes a table", () => {
     );
     expect(reported).toHaveLength(1);
     expect(reported[0].severity).toBe("info");
-    expect(reported[0].message).toContain("no PRD scenario says why");
+    expect(reported[0].message).toContain("no PRD scenario that says why");
   });
 
   it("reports a renamed table as one finding", () => {

@@ -578,7 +578,7 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
         type: "unfollowedCall",
         callee: "render_unauthorized",
         description: expect.stringContaining(
-          "could land in an ancestor this run did not read",
+          "could land in an ancestor this run didn't read",
         ),
       }),
     );

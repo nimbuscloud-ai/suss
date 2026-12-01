@@ -46,7 +46,7 @@ describe("unfollowed calls", () => {
         "registers middleware suss couldn't follow to one function",
       definedAtLoadTime:
         "lands on a method the project defines with define_method",
-      behindUnreadAncestor: "could land in an ancestor this run did not read",
+      behindUnreadAncestor: "could land in an ancestor this run didn't read",
       selfCallInMixin: "runs whatever the class that mixes it in provides",
       unsettledJob: "couldn't work out which job",
       handedBlock: "decides whether the block runs",

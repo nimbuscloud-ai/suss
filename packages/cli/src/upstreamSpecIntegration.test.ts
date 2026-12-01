@@ -86,7 +86,7 @@ describe.each(["rails", "fastapi"])(
       expect(notes).toHaveLength(1);
       expect(notes[0]?.severity).toBe("info");
       expect(notes[0]?.description).toMatch(
-        /^openapi\/ledger\.json declares 3 operations, and nothing suss read serves or calls any of them/,
+        /^openapi\/ledger\.json declares 3 operations, and suss didn't read anything that serves or calls any of them/,
       );
     });
   },

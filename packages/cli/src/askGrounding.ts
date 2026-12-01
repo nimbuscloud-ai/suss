@@ -317,11 +317,11 @@ function ungroundedHints(
     const doing = `${summaryIdentifier(record.summary)} ${touch.relation} ${touch.label}`;
     if (record.ungrounded.variable !== null) {
       hints.push(
-        `${doing}, and nothing here says what ${record.ungrounded.variable} is set to. Read the deployment that sets it in, suss contract --from wrangler <wrangler.toml> -o summaries/infra.json, then ask again.`,
+        `${doing}, and there is nothing here that says what ${record.ungrounded.variable} is set to. Read the deployment that sets it in, suss contract --from wrangler <wrangler.toml> -o summaries/infra.json, then ask again.`,
       );
     } else {
       hints.push(
-        `${doing}, and the name is whatever its caller passes. No caller in these summaries settles it; extract the callers too, then ask again.`,
+        `${doing}, and the name is whatever its caller passes. The callers in these summaries don't say what it is; extract the callers too, then ask again.`,
       );
     }
   }

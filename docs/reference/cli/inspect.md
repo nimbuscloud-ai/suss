@@ -392,7 +392,7 @@ $ suss inspect --flow "GET https://shop.example.com/api/orders/123" --dir summar
 GET https://shop.example.com/api/orders/123
 in by ShopAlb, declared in cloudformation:fixtures/aws-alb/template.yaml
 
-What serves it, as the declarations settle it:
+Served by, as the declarations settle it:
 
   ShopAlb
     -> ShopHttpsListener   ShopHttpsListener belongs to ShopAlb

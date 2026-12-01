@@ -156,7 +156,7 @@ function effectsOf(outcome: IntentOutcome): string {
 
 /** Printed above the drafts, so nobody links to an id that will change. */
 export const DRAFT_HEADING =
-  "These ids are not settled. Curation renames the outcomes of an inferred draft, so a link to one of these can break:";
+  "These ids aren't settled. Curation renames the outcomes of an inferred draft. A link to one of these can break:";
 
 /** The rows as aligned text, grouped under the file each came from. */
 export function renderOutcomes(rows: IntentOutcomeRow[]): string {
@@ -253,7 +253,7 @@ function writeListing(listing: IntentOutcomeListing, json: boolean): void {
 
 function whyNothingSettled(listing: IntentOutcomeListing, dir: string): string {
   if (listing.drafts.length > 0) {
-    return `No curated boundary intent in ${dir}, so no outcome id there is settled yet. Fill in each document's purpose and audience, rename its outcome ids, and set source to "inferred, curated".`;
+    return `${dir} doesn't have any curated boundary intent, so its outcome ids aren't settled yet. Fill in each document's purpose and audience, rename its outcome ids, and set source to "inferred, curated".`;
   }
   return `No boundary intent in ${dir}. Write one, or draft one per boundary with \`suss infer intent\`.`;
 }

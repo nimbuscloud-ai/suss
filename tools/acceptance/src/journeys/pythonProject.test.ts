@@ -109,7 +109,7 @@ describe("read a flask-restx service through its own wrapper", () => {
       { cwd: project },
     );
 
-    expect(extract.output).toContain("recognized no boundaries");
+    expect(extract.output).toContain("didn't recognize any boundaries");
   });
 
   it("finds the routes declared on a namespace, with no config, since that half imports flask-restx itself", () => {

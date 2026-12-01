@@ -265,7 +265,7 @@ Compared 2 of 3 boundaries:
     prisma/schema.prisma::Order <-> orders-api::src/api.ts::get#GET /orders/{reference}
     prisma/schema.prisma::Order <-> orders-api::src/api.ts::post#POST /orders
 
-Providers with no client to compare against:
+Providers without a client to compare against:
   POST /orders
     orders-api::src/api.ts::post#POST /orders
 

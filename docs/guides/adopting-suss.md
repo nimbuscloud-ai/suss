@@ -32,7 +32,7 @@ npx @suss/cli inspect summaries/code.json
 ```
 src/handlers/paidProducer.ts
 └─ unit:lambda PaidProducerFunction  (aws-lambda handler | line 12)
-     Nothing in the template routes an event here and no call in this run
+     The template doesn't route an event here and no call in this run
      names it, so whatever invokes it is outside what suss read.
        -> return { ok }
          + JSON.stringify
@@ -90,7 +90,7 @@ An agent that asks before it edits a table or changes a signature knows what it'
 **What a wrong answer looks like.** An answer that ends like this:
 
 ```
-warning: 3 calls here resolved to no unit, so a boundary reaching readRow through one of them is missing from this answer.
+warning: 3 calls here didn't resolve to any unit, so a boundary reaching readRow through one of them is missing from this answer.
 ```
 
 That answer is complete as far as suss could read, and it tells you where it stopped.

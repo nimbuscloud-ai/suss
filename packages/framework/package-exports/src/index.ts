@@ -51,7 +51,7 @@ export const declares: PackDeclaration = {
   package: "@suss/framework-package-exports",
   dependencies: [],
   reads:
-    "The boundary between packages in one workspace: public exports on the provider side, and imports of them on the consumer side. The pack reads the workspace manifest, so nobody has to list the packages for each project.",
+    "The boundary between packages in one workspace: public exports on the provider side, and imports of them on the consumer side. The pack reads the workspace manifest, so you don't have to list the packages for each project.",
 };
 
 export default packageExportsFramework;

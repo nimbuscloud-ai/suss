@@ -115,13 +115,13 @@ describe("suss intent check", () => {
         "done        + POST /orders/{id}/cancel responds 200, 404  src/cancel.ts::cancel",
         "            + POST /orders/{id}/cancel writes postgresql:orders [cancelled_at]  src/cancel.ts::cancel",
         'unchecked   ~ Order.status gains the value "cancelled"',
-        "              suss has no boundary spelled Order.status, so it cannot check this entry.",
+        "              suss has no boundary spelled Order.status. It can't check this entry.",
         "",
       ].join("\n"),
     );
   });
 
-  it("exits 1 when a boundary changed where nobody asked, and lists it", async () => {
+  it("exits 1 when a boundary changed without being asked for, and lists it", async () => {
     const dir = project(
       [CREATE_BEFORE],
       [CREATE_WITH_409, cancelRoute([WRITES_CANCELLED])],
@@ -132,7 +132,7 @@ describe("suss intent check", () => {
 
     expect(run.exit).toBe(1);
     expect(run.stdout).toContain(
-      "2 done, 1 unchecked and 1 boundary changed where nobody asked.",
+      "2 done, 1 unchecked and 1 boundary changed without being asked for.",
     );
     expect(run.stdout).toContain(
       "not asked   serves POST /orders  src/create.ts::create\n              + responds 409  when  open\n",
@@ -170,7 +170,7 @@ describe("suss intent check", () => {
       json.entries.map((entry: { requested: boolean }) => entry.requested),
     ).toEqual([false, false, false]);
     expect(json.text).toContain(
-      'unrequested + POST /orders/{id}/cancel responds 200, 404  src/cancel.ts::cancel\n              Done. No message the developer sent contains "Add POST /orders/:id/cancel ... 404 when the order does not exist."',
+      "unrequested + POST /orders/{id}/cancel responds 200, 404  src/cancel.ts::cancel\n              Done. The developer's messages don't contain \"Add POST /orders/:id/cancel ... 404 when the order does not exist.\"",
     );
   });
 
@@ -425,13 +425,13 @@ describe("suss intent keep", () => {
 
     expect(run.exit).toBe(1);
     expect(run.stdout).toContain(
-      "POST /refunds: nothing in these summaries serves it",
+      "POST /refunds: there is nothing in these summaries that serves it",
     );
     expect(run.stdout).toContain(
-      "POST /orders: no entry about it quotes the request",
+      "POST /orders: the entries about it don't quote the request",
     );
     expect(run.stdout).toContain(
-      "writes postgresql:audit_log: it gives no at, so no one boundary's document can take it.",
+      "writes postgresql:audit_log: it doesn't give an at, so it doesn't belong in any one boundary's document.",
     );
   });
 

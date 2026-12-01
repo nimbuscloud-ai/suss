@@ -256,7 +256,7 @@ function gapMessages(
     ),
     ...[...namesByFile(gaps, "walkedBlock")].map(
       ([file, names]) =>
-        `${file} wraps routes in ${names}, which this pack does not know; it read the routes inside as though the wrapper changed nothing about their path or controller`,
+        `${file} wraps routes in ${names}, which this pack does not know; it read the routes inside as though the wrapper didn't change their path or controller`,
     ),
     ...gaps.flatMap((gap) =>
       gap.kind === "missingInclude"

@@ -307,7 +307,7 @@ export async function contract(
     if (options.quiet !== true || summaries.length === 0) {
       process.stderr.write(
         summaries.length === 0
-          ? `${options.spec} declares no boundaries suss could read.\n`
+          ? `${options.spec} doesn't declare any boundaries suss could read.\n`
           : `Wrote ${summaries.length} summar${summaries.length === 1 ? "y" : "ies"} to ${outPath}\n`,
       );
     }

@@ -1752,7 +1752,7 @@ describe("railsFramework", () => {
       });
       expect(p.routingGaps?.()).toEqual([
         expect.stringContaining("also declares direct"),
-        "config/routes.rb wraps routes in devise_scope, which this pack does not know; it read the routes inside as though the wrapper changed nothing about their path or controller",
+        "config/routes.rb wraps routes in devise_scope, which this pack does not know; it read the routes inside as though the wrapper didn't change their path or controller",
       ]);
     });
 

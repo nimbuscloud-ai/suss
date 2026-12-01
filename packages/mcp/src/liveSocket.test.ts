@@ -389,7 +389,7 @@ describe("LiveSocket", () => {
     });
 
     expect(reply).toMatchObject({ code: 1 });
-    expect(String(reply.stderr)).toContain("matched a pack");
+    expect(String(reply.stderr)).toContain("that matches a pack");
   });
 
   it("leaves the socket to a server that accepts and is too busy to reply", async () => {

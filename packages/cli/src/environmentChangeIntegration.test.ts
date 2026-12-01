@@ -199,7 +199,7 @@ describe("intent check against a change to the environment", () => {
     );
 
     expect(said).toContain(
-      "1 unchecked and 2 boundaries changed where nobody asked.",
+      "1 unchecked and 2 boundaries changed without being asked for.",
     );
     expect(said).toContain(
       "serves runtime-config:GetAccountFunction  cloudformation:template.yaml::GetAccountFunction",
@@ -238,7 +238,7 @@ describe("intent check against a change to the environment", () => {
     expect(said).toContain(
       "not done    + reads runtime-config [ACCOUNTS_TABLE]",
     );
-    expect(said).toContain("2 boundaries changed where nobody asked");
+    expect(said).toContain("2 boundaries changed without being asked for");
   });
 });
 

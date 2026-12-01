@@ -479,7 +479,9 @@ describe("the pack config check", () => {
       ["run"],
     );
 
-    expect(text).toContain("no-config  graphql-ruby  reads nothing until root");
+    expect(text).toContain(
+      "no-config  graphql-ruby  doesn't read anything until root",
+    );
     expect(text).toContain('{"root":"app/graphql"}');
     expect(text).toContain("-f graphql-ruby=<config.json>");
   });
@@ -505,7 +507,7 @@ describe("the pack path check", () => {
     );
 
     expect(text).toContain(
-      "no-path  graphql-ruby  root is app/graphql in /configs/suss.graphql-ruby.json, and nothing exists at /configs/app/graphql. A relative path is read against the config file, not the project. Set root to /work/shop/app/graphql in the config file, or move the config file into the project.",
+      "no-path  graphql-ruby  root is app/graphql in /configs/suss.graphql-ruby.json, and there is nothing at /configs/app/graphql. A relative path is read against the config file, not the project. Set root to /work/shop/app/graphql in the config file, or move the config file into the project.",
     );
   });
 
@@ -524,7 +526,7 @@ describe("the pack path check", () => {
       }),
     ).toEqual({
       problem:
-        "root is /gone/app/graphql in /configs/suss.graphql-ruby.json, and nothing exists there.",
+        "root is /gone/app/graphql in /configs/suss.graphql-ruby.json, and there is nothing there.",
       fix: "Set root to a path that exists.",
     });
   });
@@ -541,7 +543,7 @@ describe("the tsconfig check", () => {
     const text = formatPackHealth([tsconfigCheck([unresolved])], ["run"]);
 
     expect(text).toContain(
-      "tsconfig  typescript  /work/shop/packages/ui/tsconfig.json extends @shop/tsconfig/library.json, which resolves to nothing here, so suss read the project with TypeScript's default options in place of the ones that file sets. Install the project's dependencies, or point extends at a file that exists.",
+      "tsconfig  typescript  /work/shop/packages/ui/tsconfig.json extends @shop/tsconfig/library.json, which doesn't resolve to anything here, so suss read the project with TypeScript's default options in place of the ones that file sets. Install the project's dependencies, or point extends at a file that exists.",
     );
   });
 

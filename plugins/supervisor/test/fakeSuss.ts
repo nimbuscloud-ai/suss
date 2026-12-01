@@ -43,7 +43,7 @@ const commands = {
   extract: async () => {
     await new Promise((resolve) => setTimeout(resolve, script.extractMs ?? 0));
     if (script.extractFails === true) {
-      process.stderr.write("Nothing in this project matched a pack, so there is nothing to read.\\n");
+      process.stderr.write("suss didn't find anything in this project that matches a pack. There is nothing to read.\\n");
       return 1;
     }
     const dir = args[args.indexOf("--out-dir") + 1];

@@ -158,7 +158,9 @@ describe("a shared repository method, read per construction", () => {
 
     expect(answer?.caveats).toEqual([
       expect.stringMatching(
-        new RegExp(`^warning: ${unresolved} calls here resolved to no unit`),
+        new RegExp(
+          `^warning: ${unresolved} calls here didn't resolve to any unit`,
+        ),
       ),
     ]);
   });

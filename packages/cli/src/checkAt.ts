@@ -221,7 +221,7 @@ function asJson(target: ResolvedTarget, view: ScopedView): unknown {
 }
 
 const WHY_UNPAIRED: Record<string, string> = {
-  noBoundary: "internal code, so nothing pairs with it",
+  noBoundary: "internal code, so it doesn't pair with anything",
   unnamedBoundary: "its boundary has no name to pair on",
   unknownKind: "its kind is one this version does not know",
   testCode: "it is test code, which is left out of pairing",
@@ -239,7 +239,9 @@ function renderScoped(target: ResolvedTarget, view: ScopedView): string {
   const compared = renderCompared(view.pairs);
   lines.push(
     "",
-    ...(compared.length > 0 ? compared : ["Nothing was compared here."]),
+    ...(compared.length > 0
+      ? compared
+      : ["suss didn't compare anything here."]),
   );
 
   const unpaired = renderUnpaired(view);
@@ -315,7 +317,7 @@ function renderUnpaired(view: ScopedView): string[] {
   }
   for (const entry of view.unmatched.unpairable) {
     lines.push(
-      `  ${entry.id}: ${entry.detail ?? WHY_UNPAIRED[entry.reason] ?? "nothing pairs with it"}`,
+      `  ${entry.id}: ${entry.detail ?? WHY_UNPAIRED[entry.reason] ?? "it doesn't pair with anything"}`,
     );
   }
   if (lines.length === 0) {

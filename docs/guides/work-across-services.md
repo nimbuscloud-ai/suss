@@ -130,7 +130,7 @@ At a repo root, `init` reads the workspace declaration, from `package.json` work
 
    suss check --dir summaries/
 
-   It exits non-zero on an error, so these commands work as a CI step.
+   It exits non-zero on an error. These commands work as a CI step.
    A finding you accept goes in .sussignore, and check prints the rule to paste.
 ```
 

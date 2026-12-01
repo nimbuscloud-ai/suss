@@ -30,7 +30,7 @@ export class UserResolver {
 
 Until v0.9.1, suss read the class argument as the type for every member. It filed `findUser` under `User`, so a client asking for `Query.findUser` paired with nothing, and the summary got a `boundaryFieldUnknown` finding against it.
 
-A `@ResolveField` on a class with no argument has nowhere else to get its type from. The binding then has no type, the summary gets a gap saying so, and nothing pairs with it. NestJS rejects that class at startup. suss reports what it could not read, and does not pick a root operation type and claim a field the schema does not have.
+A `@ResolveField` on a class with no argument has nowhere else to get its type from. The binding then has no type, the summary gets a gap saying so, and it doesn't pair with anything. NestJS rejects that class at startup. suss reports what it could not read, and does not pick a root operation type and claim a field the schema does not have.
 
 ## Field naming
 

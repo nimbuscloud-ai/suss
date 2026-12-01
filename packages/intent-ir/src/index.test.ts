@@ -1306,7 +1306,7 @@ describe("a PRD scenario covered by a test", () => {
         ]),
       ),
     ).toEqual([
-      'scenarios.0.about: scenario "cancelled twice" lists a covering test, and no scenario in this PRD links to an outcome, so there is nothing to check the test reaches; say what it has to reach under about',
+      'scenarios.0.about: scenario "cancelled twice" lists a covering test, and the scenarios in this PRD don\'t link to an outcome, so there is nothing to check the test reaches; say what it has to reach under about',
     ]);
   });
 
@@ -1338,7 +1338,7 @@ describe("a PRD scenario covered by a test", () => {
         ]),
       ),
     ).toEqual([
-      'scenarios.0.about: scenario "cancelled twice" says what a covering test has to reach, and lists no test under coveredBy',
+      'scenarios.0.about: scenario "cancelled twice" says what a covering test has to reach, and doesn\'t list a test under coveredBy',
     ]);
   });
 });

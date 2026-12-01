@@ -139,7 +139,7 @@ export function languageOfProject(
   const first = found[0];
   if (first === undefined) {
     return {
-      cannotTell: `suss could not tell what language ${root} is written in: nothing there names a project, and it holds no TypeScript, Python, or Ruby source. Pass --lang to say which it is.`,
+      cannotTell: `suss could not tell what language ${root} is written in: there is no project file there, and no TypeScript, Python or Ruby source. Pass --lang to say which it is.`,
     };
   }
   return { language: first };

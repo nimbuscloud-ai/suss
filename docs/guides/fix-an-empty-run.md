@@ -9,13 +9,13 @@ Read the message first. A command that comes up empty prints the stage where it 
 
 | What the run prints | What to do |
 |---|---|
-| `That tsconfig matched no source files.` | [Pass the tsconfig that covers your source.](#wrong-tsconfig) |
+| `That tsconfig doesn't match any source files.` | [Pass the tsconfig that covers your source.](#wrong-tsconfig) |
 | `... but that package is not installed here.` | [Install the project's dependencies.](#missing-dependency) |
-| `No file imports anything <pack> looks for.` | [Run `init` to see which packs match.](#wrong-pack) |
+| `The project's files don't import anything <pack> looks for.` | [Run `init` to see which packs match.](#wrong-pack) |
 | `no-config` under Pack health | [Write the option the pack needs to a JSON file.](#missing-pack-option) |
 | `no-path` under Pack health | [Use an absolute path, or keep the config file in the project.](#broken-path-in-a-pack-config) |
 | `no-output`, `no-files` or `no-units` under Pack health | [Find out what the pack couldn't match.](#pack-health) |
-| `Nothing was compared.`, exit `3` | [Extract the other side into the same folder.](#unpaired-boundaries) |
+| `suss didn't compare anything.`, exit `3` | [Extract the other side into the same folder.](#unpaired-boundaries) |
 | `noPackMatched`, exit `4` | [Run `init`, then name the pack with `-f`.](#no-matching-pack) |
 | `suss does not cover ...`, exit `0` | [Nothing. suss doesn't read any language the repository is written in.](#unsupported-language) |
 
@@ -29,7 +29,7 @@ npx @suss/cli extract -p tsconfig.json -f hono --explain
 
 ```
 No summaries to write in 0.00s.
-  That tsconfig matched no source files.
+  That tsconfig doesn't match any source files.
   Check its `include` and `files` patterns against where your source actually lives.
 
   Where it stopped:
@@ -66,7 +66,7 @@ Packs that read a file instead of a symbol work without an install, including th
 
 ```
 No summaries to write in 0.02s.
-  No file imports anything hono looks for.
+  The project's files don't import anything hono looks for.
 
   Where it stopped:
     1  files in the tsconfig
@@ -88,7 +88,7 @@ When the framework import is inside a package suss can't read at all, write a [d
 
 ```
 Pack health (1):
-  no-config  graphql-ruby  reads nothing until root is set, for example {"root":"app/graphql"}. Write that to a JSON file and pass -f graphql-ruby=<config.json>.
+  no-config  graphql-ruby  doesn't read anything until root is set, for example {"root":"app/graphql"}. Write that to a JSON file and pass -f graphql-ruby=<config.json>.
 ```
 
 Four packs can't find anything until the project says one thing about itself:
@@ -117,7 +117,7 @@ The same warning reaches `suss check --json` as a `packNeedsConfig` entry under 
 
 ```
 Pack health (1):
-  no-path  graphql-ruby  root is app/graphql in /configs/suss.graphql-ruby.json, and nothing exists at /configs/app/graphql. A relative path is read against the config file, not the project. Set root to /work/shop/app/graphql in the config file, or move the config file into the project.
+  no-path  graphql-ruby  root is app/graphql in /configs/suss.graphql-ruby.json, and there is nothing at /configs/app/graphql. A relative path is read against the config file, not the project. Set root to /work/shop/app/graphql in the config file, or move the config file into the project.
 ```
 
 A relative path in a pack config is read against the folder the config file is in. That keeps a run working from any directory. A config kept outside the project, as when the checkout is read-only, then points the pack at a folder that doesn't exist.
@@ -160,7 +160,7 @@ A generated client imported by a bare path through `baseUrl` or `paths` in the t
 
 ```
 Pack health (1):
-  no-files  prisma  @prisma/client, .prisma/client is installed and no file in this run imports it, directly or through a module of the project's own. Either this code does not use the library, or it reaches it some way the import gate does not follow.
+  no-files  prisma  @prisma/client, .prisma/client is installed and this run has no file that imports it, directly or through a module of the project's own. Either this code does not use the library, or it reaches it some way the import gate does not follow.
 ```
 
 The run succeeds, and the calls come back as plain calls without a table under them:
@@ -180,7 +180,7 @@ The other line you'll often see comes from running a recognizer pack without a f
 
 ```
 Pack health (1):
-  no-units  prisma  1 gated files, and no pack in this run discovered a unit in them. prisma reads calls inside units another pack finds, so add the pack that finds this project's handlers (-f express, -f fastify, ...), or run suss init to work out which.
+  no-units  prisma  1 gated files, and this run has no pack that discovered a unit in them. prisma reads calls inside units another pack finds, so add the pack that finds this project's handlers (-f express, -f fastify, ...), or run suss init to work out which.
 ```
 
 A recognizer pack labels the calls inside boundaries that another pack discovers. Without that pack it has nothing to look at. Add the framework pack for this project.
@@ -219,7 +219,7 @@ suss leaves a pack whose library isn't installed out of this block. The empty ru
 ## Unpaired boundaries
 
 ```
-Nothing was compared.
+suss didn't compare anything.
 
   These summaries cover 1 boundary on the provider side and none on the client side, so there was no other side to compare against.
   Extract both sides of the boundary into the same folder, then check them together:
@@ -227,7 +227,7 @@ Nothing was compared.
     suss check --dir summaries/
 
 error: nothingPaired
-  Read 1 summary and paired nothing. No boundary in this run had both a provider and a consumer, so nothing was compared.
+  Read 1 summary and didn't pair anything. Every boundary in this run was missing a provider or a consumer. suss didn't compare anything.
   Check that both sides of at least one boundary are in the directory. A provider extracted from code needs its consumer extracted too, or its contract read with `suss contract`. `suss inspect --dir` over the same files lists the boundaries each side claims, and two spellings of one boundary is the usual cause.
 ```
 
@@ -255,7 +255,7 @@ If the other side is in another repository, extract it there and copy its summar
 
 ```
 error: noPackMatched
-  Nothing in /work/orders matched a pack, so there is nothing to read or compare.
+  suss didn't find anything in /work/orders that matches a pack. There is nothing to read or compare.
   Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.
 ```
 

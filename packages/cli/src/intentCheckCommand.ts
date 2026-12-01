@@ -204,11 +204,11 @@ function headline(result: IntentCheckResult): string {
   const unasked = result.notAsked.length;
   if (unasked > 0) {
     counts.push(
-      `${unasked} boundar${unasked === 1 ? "y" : "ies"} changed where nobody asked`,
+      `${unasked} boundar${unasked === 1 ? "y" : "ies"} changed without being asked for`,
     );
   }
   if (counts.length === 0) {
-    return "The change list has no entries and nothing changed.";
+    return "The change list has no entries and there were no changes.";
   }
   return `${sentenceList(counts)}.`;
 }
@@ -233,8 +233,8 @@ function detailOf(entry: CheckedChange, label: string): string[] {
   const verdict = `${VERDICT_LABELS[entry.verdict]}.`;
   const why =
     entry.asked === null
-      ? "The entry quotes no message from the developer."
-      : `No message the developer sent contains "${entry.asked}".`;
+      ? "The entry doesn't quote a message from the developer."
+      : `The developer's messages don't contain "${entry.asked}".`;
   return [`${verdict[0]?.toUpperCase()}${verdict.slice(1)} ${why}`, ...lines];
 }
 

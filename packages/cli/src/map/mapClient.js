@@ -933,7 +933,7 @@
     pages: "No client-side pages found.",
     tables: "No tables found. A pack for your ORM finds them. See Coverage.",
     env: "No environment variable reads found.",
-    findings: "check reported no findings.",
+    findings: "check didn't report any findings.",
   };
 
   function renderList() {
@@ -957,7 +957,7 @@
     }
     if (shown.length === 0) {
       $("#panel").innerHTML =
-        `<div class="empty"><p class="empty">No ${many} match these filters.</p><button type="button" class="action" data-clear>Clear the filters</button></div>`;
+        `<div class="empty"><p class="empty">These filters don't match any ${many}.</p><button type="button" class="action" data-clear>Clear the filters</button></div>`;
       return;
     }
     $("#panel").innerHTML = LIST_RENDERERS[tab](shown);
@@ -1233,7 +1233,7 @@
       return section(
         isField ? "Operations" : "Callers",
         0,
-        `<p class="empty-line">${icon("partial", "i-partial")}<span>No code in this repo calls it. Another client may.</span></p>`,
+        `<p class="empty-line">${icon("partial", "i-partial")}<span>The code in this repo doesn't call it. Another client may.</span></p>`,
         { from: ["check", `suss check --dir ${D.askDir} --json`] },
       );
     }
@@ -1276,8 +1276,8 @@
       return "This run read only specs.";
     }
     return raw.k === "q"
-      ? `No resolver in the code it read is bound to ${esc(S[raw.m])}.${esc(S[raw.p])}.`
-      : `No handler in the code it read serves ${esc(S[raw.m])} ${esc(S[raw.p])}.`;
+      ? `The code it read has no resolver bound to ${esc(S[raw.m])}.${esc(S[raw.p])}.`
+      : `The code it read has no handler that serves ${esc(S[raw.m])} ${esc(S[raw.p])}.`;
   }
 
   function specSection(raw, e) {
@@ -1392,7 +1392,7 @@
       `${icon("table", "i-table")}Table${tb.system ? ` · ${esc(tb.system)}` : ""}`,
       `<header><h2 class="d-title" id="drawer-title">${esc(tb.name)}</h2><p class="d-sub">${esc(label)}</p></header>
       <div class="d-stats">${stat(n(tb.writers.length), "routes write it", tb.writers.length ? "w" : "")}${stat(n(tb.readers.length), "routes read it")}${stat(n(tb.writePlaces.length), "places write it")}${stat(n(tb.readPlaces.length), "places read it")}</div>
-      ${section("Places that write it", tb.writePlaces.length, tb.writePlaces.length ? limited(placeRows(tb.writePlaces, "w"), 6) : `<p class="empty-line">${icon("partial", "i-partial")}<span>No code suss read writes it.</span></p>`, { from: ["ask", `suss ask "what writes ${label}" --dir ${D.askDir}`] })}
+      ${section("Places that write it", tb.writePlaces.length, tb.writePlaces.length ? limited(placeRows(tb.writePlaces, "w"), 6) : `<p class="empty-line">${icon("partial", "i-partial")}<span>suss didn't read any code that writes it.</span></p>`, { from: ["ask", `suss ask "what writes ${label}" --dir ${D.askDir}`] })}
       ${section("Places that read it", tb.readPlaces.length, tb.readPlaces.length ? limited(placeRows(tb.readPlaces, "r"), 6) : "", { closed: true, from: ["ask", `suss ask "what reads ${label}" --dir ${D.askDir}`] })}
       ${section("Routes that read it", tb.readers.length, tb.readers.length ? chips(tb.readers) : "", { closed: tb.readers.length > 24 })}
       ${askLine(`what writes ${label}`)}`,
@@ -1505,7 +1505,10 @@
     default: ["Default", "Used when the variable isn't set."],
     early: ["Early return", "Middleware returns this before the handler runs."],
     fnline: ["Function start", "Links to the function, not the exact line."],
-    speconly: ["Spec only", "A spec declares it. No code serves it."],
+    speconly: [
+      "Spec only",
+      "A spec declares it, but suss didn't read any code that serves it.",
+    ],
   };
   const STATUS_WORDS = {
     200: "OK",
@@ -1740,7 +1743,7 @@
       .join("");
     results.innerHTML = hits.length
       ? `${rows}<div class="res-hint"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div>`
-      : `<div class="res-empty">Nothing matches “${esc(q.value)}”.</div>`;
+      : `<div class="res-empty">There are no matches for “${esc(q.value)}”.</div>`;
     results.hidden = false;
     q.setAttribute("aria-expanded", "true");
     if (hits.length) {

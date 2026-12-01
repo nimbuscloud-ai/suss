@@ -90,7 +90,7 @@ describe("check a frontend whose own hook picks one of two GraphQL services", ()
       const check = runSuss(["check", "--dir", summaries]);
 
       expect(check.stdout).toContain(
-        "1 GraphQL operation was not checked, because suss could not tell which service its client talks to:\n  graphql-two-endpoints::src/featurePanel.tsx::FeaturePanel.FeaturePanel: the client it passes, nextGen ? appSyncClient : railsClient, can be any of 2 clients, and nothing the call passes settles which",
+        "1 GraphQL operation was not checked, because suss could not tell which service its client talks to:\n  graphql-two-endpoints::src/featurePanel.tsx::FeaturePanel.FeaturePanel: the client it passes, nextGen ? appSyncClient : railsClient, can be any of 2 clients, and what the call passes doesn't say which",
       );
     });
   });

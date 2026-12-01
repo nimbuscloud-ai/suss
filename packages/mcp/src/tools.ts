@@ -61,16 +61,16 @@ A boundary is spelled the way reports spell it: "GET /users/:id", "aws.dynamodb:
 
 When an item is about a unit that itself provides a boundary, such as an exported function or a route, it says so in a "provides" field, whether or not the unit's own id happens to say the same thing.
 
-Read "found" first. When it is false, "needs" says which input would let suss answer, and that is usually the thing to act on rather than concluding nothing is there. An empty "items" with found true means suss looked and there genuinely is nothing.`;
+Read "found" first. When it is false, "needs" says which input would let suss answer, and that is usually the thing to act on rather than concluding there is nothing there. An empty "items" with found true means suss looked and there genuinely is nothing.`;
 
-export const CHECK_DESCRIPTION = `Compare both sides of every boundary in this codebase and report where they disagree: a caller reading a field the provider never returns, a status nothing handles, a queue nobody consumes.
+export const CHECK_DESCRIPTION = `Compare both sides of every boundary in this codebase and report where they disagree: a caller reading a field the provider never returns, a status that isn't handled, a queue that isn't consumed.
 
 Reach for this after writing code that crosses a boundary, before opening a pull request.
 
 Three lists come back and they mean different things.
   groups    two sides of a boundary disagree. Each group is the findings one cause explains, printed once: "cause" says the fact, "count" how many findings it covers, "at" the first few boundaries, and "rule" the .sussignore rule that accepts the group. A group with no cause is one finding.
   intent    the code and a document the team wrote disagree. Only present when the project has intent docs.
-  run       the run could not get far enough to compare anything. A "nothingPaired" entry here means no boundary had both sides in this project, so an empty "groups" proves nothing. "noPackMatched" means no pack recognized anything in the source, and "notCovered" means the project has no source in a language suss reads, so there is nothing to check.
+  run       the run could not get far enough to compare anything. A "nothingPaired" entry here means every boundary in this project was missing a side, so an empty "groups" doesn't prove anything. "noPackMatched" means no pack recognized anything in the source, and "notCovered" means the project has no source in a language suss reads, so there is nothing to check.
 
 "counts" has every finding by severity, each with how many are low confidence. A low-confidence finding keeps its severity and gives its reasons, such as a part of the code suss could not read. Pass confidence "high" to leave those out.
 
@@ -82,17 +82,17 @@ Pass base, a git ref such as "origin/main", to review a change: suss reads the c
 
 export const INSPECT_DESCRIPTION = `List the boundaries in this codebase, split into the ones with both sides and the ones with only one.
 
-Reach for this to get oriented in an unfamiliar project, or when suss_check reports no findings and you want to know whether that means the two sides agreed or means nothing was compared.
+Reach for this to get oriented in an unfamiliar project, or when suss_check comes back without findings and you want to know whether the two sides agreed or suss didn't compare anything.
 
   paired        both sides are here, and suss_check compared them.
-  providerOnly  something serves it and nothing suss can see calls it. Often correct: a public API's callers are in somebody else's repository.
+  providerOnly  something serves it and suss can't see anything that calls it. Often correct: a public API's callers are in somebody else's repository.
   consumerOnly  something calls it and suss cannot see what serves it. Often another service, and sometimes the two sides spelling one boundary differently, which is worth checking before assuming the first.
 
 Each list shows the first few; counts has the totals.
 
 To read what one boundary does, use suss_ask with "what can I project from <boundary>".`;
 
-export const STATUS_DESCRIPTION = `What this server is answering from: which extract and contract commands ran, which failed, and whether a suss.json chose them or suss picked them the way \`suss init\` would. It also repeats the pack health block the extracts printed, such as a pack that reads nothing until an option is set.
+export const STATUS_DESCRIPTION = `What this server is answering from: which extract and contract commands ran, which failed, and whether a suss.json chose them or suss picked them the way \`suss init\` would. It also repeats the pack health block the extracts printed, such as a pack that doesn't read anything until an option is set.
 
 Reach for this when an answer looks thinner than the code suggests it should be. A project nothing matched has nothing extracted, a contract that failed to read means one side of every boundary it declares is missing from every answer, and a pack listed under pack health has left its boundaries out.`;
 
@@ -255,7 +255,7 @@ async function sinceBase(
     leftOut: {
       added: change?.addedElsewhere.length ?? 0,
       resolved: change?.resolvedElsewhere.length ?? 0,
-      note: "Findings that are new or gone since the base but touch no file the change edited, no unit whose behavior moved, and no boundary that changed. They usually come from reading the two revisions differently.",
+      note: "Findings that are new or gone since the base but don't touch a file the change edited, a unit whose behavior moved, or a boundary that changed. They usually come from reading the two revisions differently.",
     },
     ...(result.run !== undefined ? { run: result.run } : {}),
   };
@@ -306,7 +306,7 @@ function oneBoundary(
     ...(result.matched
       ? {}
       : {
-          note: `Nothing in this project is at "${at}". A shorter spelling covers more: "GET /users" picks out every route under it.`,
+          note: `There is nothing at "${at}" in this project. A shorter spelling covers more: "GET /users" picks out every route under it.`,
         }),
   };
 }
@@ -333,7 +333,7 @@ export async function inspectTool(project: Project): Promise<ToolResult> {
       consumerOnly: consumerOnly.length,
     },
     guide:
-      "paired means both sides are here and suss_check compared them. providerOnly means nothing suss can see calls it. consumerOnly means it calls something suss cannot see, which is usually another service or a spelling the two sides disagree on.",
+      "paired means both sides are here and suss_check compared them. providerOnly means suss can't see anything that calls it. consumerOnly means it calls something suss cannot see, which is usually another service or a spelling the two sides disagree on.",
     ...(paired.length + providerOnly.length + consumerOnly.length > SHOWN * 3
       ? {
           note: `Each list shows the first ${SHOWN}. counts has the totals. Ask suss_ask "what does <file> reach" for one file rather than reading the whole list.`,
@@ -390,7 +390,7 @@ function nothingMatched(report: BuildReport): boolean {
 function reportLines(root: string, report: BuildReport): string[] {
   if (nothingMatched(report)) {
     return [
-      `Nothing in ${root} matched a pack, so nothing was extracted and every answer will be empty. Run \`suss init\` in that directory to see what suss looked for.`,
+      `suss didn't find anything in ${root} that matches a pack. It didn't extract anything, and every answer will be empty. Run \`suss init\` in that directory to see what suss looked for.`,
     ];
   }
   return [
@@ -447,7 +447,7 @@ export async function attempt(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return failure(
-      `${what} failed: ${message}\n\nCall suss_status to see whether this project extracted at all. A project with no suss.json has nothing to read.`,
+      `${what} failed: ${message}\n\nCall suss_status to see whether this project extracted at all. A project without a suss.json doesn't have anything to read.`,
     );
   }
 }
