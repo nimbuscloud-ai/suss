@@ -37,7 +37,7 @@ Compared 2 of 3 boundaries.
 
 That run is over the [quickstart](/start/quickstart) project. Run `check` in CI, and while you edit a file, to see whether a call lines up with what it reaches.
 
-## Which form to run
+## Usage
 
 | You want | Run |
 |---|---|
@@ -77,15 +77,15 @@ suss check [--at <target>] [--since <earlier-directory>] [--intent <intent-dir>]
 
 :::
 
-### A folder or two files
+### Folder and file forms
 
 `--dir` reads every `.json` file in a folder, except a `.incomplete.json` note, and pairs the summaries by boundary key. A provider and its consumer meet whichever file each arrived in.
 
-Two positional files skip the pairing. `check` compares every provider in the first file against every consumer in the second. Nothing goes unpaired in that form, so a two-file run doesn't report an unpaired count.
+Two positional files skip the pairing. `check` compares every provider in the first file against every consumer in the second. A two-file run doesn't report an unpaired count, because every summary in it gets compared.
 
-When either file has no summaries in it, nothing was compared, and the run fails the same way an empty `--dir` run does.
+When either file has no summaries in it, the run fails the same way an empty `--dir` run does.
 
-Given no files and no `--dir`, `check` reads the project it is run in first. See [Reading every read of a project](#reading-every-read-of-a-project).
+Without files or `--dir`, `check` reads the project it's run in first. See [Reading the whole project](#reading-every-read-of-a-project).
 
 ## Flags
 
@@ -97,66 +97,66 @@ Given no files and no `--dir`, `check` reads the project it is run in first. See
 | `--since <path>` | Report what changed since the summaries in this earlier folder, and fail only on new findings. See [Comparing with an earlier run](#comparing-with-an-earlier-run). | none |
 | `--changed-files <file>` | With `--since`, keep the findings the change touched. The file lists one path per line, the way `git diff --name-only` writes them. See [Checking a pull request](#checking-a-pull-request). | none |
 | `--base <git ref>` | Report the findings this branch introduced since it left the ref. See [Checking a pull request](#checking-a-pull-request). | none |
-| `--all` | Write out every finding and every list. See [What a run prints](#what-a-run-prints). | off |
+| `--all` | Write out every finding and every list. See [Output](#output). | off |
 | `--json` | Write the report as JSON. See [JSON output](#json-output). | off |
 | `-o`, `--output <path>` | Write the report to a file. | stdout |
-| `--fail-on <severity>` | Fail on a finding at this severity: `error`, `warning`, `info`, or `none` so that no finding fails the run. | `error` |
+| `--fail-on <severity>` | Fail on a finding at this severity: `error`, `warning`, `info`, or `none` so that findings never fail the run. | `error` |
 | `--confidence <level>` | `high` leaves out the findings marked low confidence, and `low` keeps every finding. See [Low-confidence findings](#low-confidence-findings). | `low` |
-| `--allow-empty` | Exit `0` from a run that compared nothing. See [Exit codes](#exit-codes). | off |
+| `--allow-empty` | Exit `0` from a run that didn't compare anything. See [Exit codes](#exit-codes). | off |
 | `--fail-on-unpaired <N\|N%>` | Fail when more boundaries went unpaired than a count (`25`) or a share of all boundaries (`50%`). | off |
-| `--fail-on-unreadable` | Fail when a file in `--dir` could not be read as summaries, instead of skipping it with a warning. | off |
+| `--fail-on-unreadable` | Fail when a file in `--dir` couldn't be read as summaries, instead of skipping it with a warning. | off |
 | `--sussignore <path>` | Read this suppressions file instead of searching for one. | the nearest `.sussignore` |
 | `--no-suppressions` | Report every finding, ignoring any `.sussignore`. | off |
 | `--cache-dir <path>` | Where the extraction cache goes when `check` reads the project itself. See [Where suss writes](/reference/cli/#where-suss-writes). | `.suss/cache` under the project, or `SUSS_CACHE_DIR` |
 | `--jobs <n>` | How many reads run at once when `check` reads the project itself. | up to 4 |
-| `--read-timeout <minutes>` | How long one read may run before it is stopped, when `check` reads the project itself. `0` turns the limit off. | `20` |
+| `--read-timeout <minutes>` | How long one read may run before it's stopped, when `check` reads the project itself. `0` turns the limit off. | `20` |
 | `--read-memory <MB>` | The heap one read may grow to, when `check` reads the project itself. | the heap one `suss` run gets, at most 8192 |
 
-### Which flags go together
+### Flag combinations
 
-- `--at`, `--intent`, `--since`, `--changed-files` and `--base` take `--dir` or no files at all.
-- `--at` does not run with `--intent`, `--since`, `--changed-files` or `--base`.
-- `--since` does not run with `--intent`.
-- `--base` does not run with `--since`, `--changed-files` or `--intent`.
+- `--at`, `--intent`, `--since`, `--changed-files` and `--base` take `--dir`, or run without positional files.
+- `--at` doesn't run with `--intent`, `--since`, `--changed-files` or `--base`.
+- `--since` doesn't run with `--intent`.
+- `--base` doesn't run with `--since`, `--changed-files` or `--intent`.
 - `--dir` together with positional files stops with a usage error, since the files would go unread.
-- `--fail-on-unpaired` applies to a run over `--dir` and to a bare `check`. The two-file form pairs nothing, so it ignores the flag.
+- `--fail-on-unpaired` applies to a run over `--dir` and to a bare `check`. The two-file form ignores it, because that form skips the pairing.
 
 ## Exit codes
 
 | Code | What happened | Under `run` in the JSON |
 |---|---|---|
-| `0` | Nothing reached `--fail-on`, or the project has no source suss reads. | nothing, or `notCovered` |
-| `1` | A finding reached `--fail-on`, `--fail-on-unpaired` or `--fail-on-unreadable` fired, `--at` matched nothing, or the command line was wrong. | nothing, `mostlyUnpaired` or `unreadableInput` |
-| `3` | Nothing was compared. | `nothingPaired` |
-| `4` | A bare `check` found source and no pack matched it. | `noPackMatched` |
+| `0` | Every finding stayed under `--fail-on`, or the project has no source suss reads. | empty, or `notCovered` |
+| `1` | A finding reached `--fail-on`, `--fail-on-unpaired` or `--fail-on-unreadable` fired, `--at` didn't match anything, or the command line was wrong. | empty, `mostlyUnpaired` or `unreadableInput` |
+| `3` | The run didn't compare anything. | `nothingPaired` |
+| `4` | A bare `check` found source that the packs didn't match. | `noPackMatched` |
 
 [Exit codes](/reference/cli/exit-codes) has the full table, and says how a suppression changes the count.
 
-### When nothing was compared
+### Empty runs
 
-A run that compared nothing fails by default, because a report with nothing in it looks exactly like a report where both sides agreed. That covers a folder whose summary files paired nothing or have no summaries in them, and two files where one has no summaries.
+A run that didn't compare anything fails by default, because an empty report looks exactly like a report where both sides agreed. That covers a folder whose summary files don't pair with each other or have no summaries in them, and two files where one has no summaries.
 
-The run gets a `nothingPaired` run finding and exits `3`, which no finding uses. Pass `--allow-empty` when you expect it, and the run exits `0`.
+The run gets a `nothingPaired` run finding and exits `3`, a code that findings don't use. Pass `--allow-empty` when you expect it, and the run exits `0`.
 
-`--fail-on none` does not change this. `--fail-on` applies to findings, and `nothingPaired` is in the `run` list.
+`--fail-on none` doesn't change this. `--fail-on` applies to findings, and `nothingPaired` is in the `run` list.
 
-A folder with no `.json` files, or with none that read as summaries, fails with a usage error, with or without `--allow-empty`.
+A folder without `.json` files, or without any that read as summaries, fails with a usage error, with or without `--allow-empty`.
 
-`--fail-on-empty` is gone. A run that pairs nothing now fails by default, and passing the old flag stops the run and points you at `--allow-empty`.
+`--fail-on-empty` is gone. A run that doesn't pair anything now fails by default. Passing the old flag stops the run and points you at `--allow-empty`.
 
-### When no pack matches
+### Projects without a matching pack
 
-When no pack matches anything in the project, a bare `check` has nothing to read. If the project has TypeScript, JavaScript, Python or Ruby source, the run gets a `noPackMatched` run finding and exits `4`.
+When the packs don't match anything in the project, a bare `check` has nothing to read. If the project has TypeScript, JavaScript, Python or Ruby source, the run gets a `noPackMatched` run finding and exits `4`.
 
-If it has none, as in a dbt project of SQL and YAML, `check` prints one line saying suss does not cover the project and exits `0`. `--json` writes a `notCovered` run finding.
+If it doesn't, as in a dbt project of SQL and YAML, `check` prints one line saying suss doesn't cover the project and exits `0`. `--json` writes a `notCovered` run finding.
 
 ### `--fail-on-unpaired` and `--fail-on-unreadable`
 
-`--fail-on-unpaired` counts boundaries the way the report's first line does, so a route that two summaries serve counts once. A run over the floor gets a `mostlyUnpaired` run finding with the numbers.
+`--fail-on-unpaired` counts boundaries the way the report's first line does. A route that two summaries serve counts once. A run over the floor gets a `mostlyUnpaired` run finding with the numbers.
 
 `--fail-on-unreadable` gives the run an `unreadableInput` run finding. `--json` lists the skipped files either way.
 
-## What a run prints
+## Output
 
 The run at the top of this page is the default report. It opens with how many boundaries paired, out of every boundary it read, and counts the ones that went unpaired on each side.
 
@@ -164,12 +164,12 @@ Then it prints every error and warning in full, errors first and the high-confid
 
 The last line counts every finding by severity, with how many of each are low confidence. `map`, the MCP server and `--json` give the same numbers.
 
-A run with no findings says "Every compared boundary agreed" only when every boundary it read paired. When some went unpaired, it says how many were left unchecked instead, because an empty finding list says nothing about a boundary nobody compared.
+A run without findings says "Every compared boundary agreed" only when every boundary it read paired. When some went unpaired, it says how many were left unchecked instead, because an empty finding list doesn't tell you anything about a boundary that wasn't compared.
 
-`--all` lists every pair and every unpaired boundary, and writes the info findings out in full. Three things do not change with the flag:
+`--all` lists every pair and every unpaired boundary, and writes the info findings out in full. Three things don't change with the flag:
 
 - `--json` always includes every finding and every list.
-- `--at` always prints in full, because it is already narrowed to one thing.
+- `--at` always prints in full, because it's already narrowed to one thing.
 - The exit code comes from `--fail-on`, not from what got printed.
 
 Without the collapse, a first run over a repository of any size prints thousands of lines before the first error. Over five public repositories and suss's own packages, the unpaired lists alone were between 66% and 99% of the report.
@@ -225,9 +225,9 @@ The block says the cause, lists the first three boundaries, and counts the rest.
 5 of them come from 1 shared cause, each printed once with the boundaries it reaches.
 ```
 
-#### A group of body findings
+#### Body finding groups
 
-Each member prints its own description under its boundary, since each says which of its own fields differ. The cause line says what they share:
+Each member prints its own description under its boundary, since each says which of its fields differ. The cause line says what they share:
 
 ```
 [ERROR] providerContractViolation at 4 boundaries
@@ -243,15 +243,15 @@ Each member prints its own description under its boundary, since each says which
       reason: TODO say why you accept this
 ```
 
-#### When two findings share an outcome
+#### Shared outcomes
 
 Two findings share an outcome when they are the same kind with the same description, severity and confidence, and each provider transition they cite was written at the same file and line.
 
 suss knows where an outcome was written because composition records which wrapper added it to the route: a Rails filter or `rescue_from` handler, Express or Hono middleware, or a FastAPI dependency. A transition from a handler's own body counts as written in that handler.
 
-A finding that cites a consumer path keeps a block of its own, because that path is part of what it says.
+A finding that cites a consumer path keeps a separate block, because that path is part of what it says.
 
-#### The rule under a group
+#### Group rules
 
 The rule printed under a group accepts every finding in it, by the transition the outcome comes from or by the cause's key.
 
@@ -259,15 +259,15 @@ A body group's rule lists every place, since a body finding is accepted only whe
 
 When a transition rule would also accept a finding outside the group, the report prints the rule for the first boundary instead, and says how many others the shorter rule would reach.
 
-The report groups findings the same way under `--at`, `--since`, `--base` and `--changed-files`. The finding count, `--fail-on` and `.sussignore` still see each finding, so a rule written for one boundary accepts that finding alone.
+The report groups findings the same way under `--at`, `--since`, `--base` and `--changed-files`. The finding count, `--fail-on` and `.sussignore` still see each finding. A rule written for one boundary accepts that finding alone.
 
-## Reading every read of a project
+## Reading the whole project {#reading-every-read-of-a-project}
 
-Given no files and no `--dir`, `check` reads the project it is run in. It reads every entry in `suss.json`, or what `init` would pick when there is no file, into a temporary folder. Then it runs the `--dir` form over that.
+Without files or `--dir`, `check` reads the project it's run in. It reads every entry in `suss.json`, or what `init` would pick when there is no file, into a temporary folder. Then it runs the `--dir` form over that.
 
 In a workspace, `init` picks one read for each package.
 
-A bare `check`, a bare [`suss map`](/reference/cli/map) and [`suss extract --out-dir`](/reference/cli/extract#the-whole-project-into-a-folder) all run every read the project has. Each extract runs as its own `suss` process, up to `--jobs` at once, and stderr gets a line as each one starts and as each one ends:
+A bare `check`, a bare [`suss map`](/reference/cli/map) and [`suss extract --out-dir`](/reference/cli/extract#the-whole-project-into-a-folder) all run every read the project has. Each extract runs as a separate `suss` process, up to `--jobs` at once, and stderr gets a line as each one starts and as each one ends:
 
 ```
 No suss.json in /work/shop, so this reads what `suss init` would pick. Run `suss init` to write that down.
@@ -283,15 +283,15 @@ No suss.json in /work/shop, so this reads what `suss init` would pick. Run `suss
 
 `--jobs` defaults to 4, or fewer when the machine has fewer cores or not enough memory for that many reads at `--read-memory`.
 
-With no `suss.json`, a pack whose config `suss init` can work out on its own gets it in the command, the way `init` would have written it to a file. A Rails app's ActiveRecord read shows `-f activerecord={"storageSystem":"postgresql"}` when `config/database.yml` gives that adapter.
+Without a `suss.json`, a pack whose config `suss init` can work out by itself gets it in the command, the way `init` would have written it to a file. A Rails app's ActiveRecord read shows `-f activerecord={"storageSystem":"postgresql"}` when `config/database.yml` gives that adapter.
 
-### When a read fails
+### Failed reads
 
-A read that runs past `--read-timeout` is stopped, and one that grows past its `--read-memory` heap dies on its own. Either one, or one that exits with an error, is left out while the others carry on.
+A read that runs past `--read-timeout` is stopped, and one that grows past its `--read-memory` heap dies. Either one, or one that exits with an error, is left out while the others carry on.
 
-The check compares what the finished reads wrote. The report gets a `readFailed` run finding for each read that did not finish, so a run that left part of the project out says so. It is a warning, so it fails the run only under `--fail-on warning`.
+The check compares what the finished reads wrote. The report gets a `readFailed` run finding for each read that didn't finish. It's a warning. It fails the run only under `--fail-on warning`.
 
-The same note is left in an `--out-dir` folder, beside the file the read would have written, so a later `check --dir` over that folder reports it too.
+The same note is left in an `--out-dir` folder, beside the file the read would have written. A later `check --dir` over that folder reports it too.
 
 ## Reporting on one thing
 
@@ -320,16 +320,16 @@ A target is one of four spellings, resolved in this order:
 |---|---|---|
 | Summary id | `app::src/editions/dao.ts::byPublication` | That one summary. A tail of the id works too, so the workspace in front is optional. |
 | File and line | `src/editions/dao.ts:43` | The units covering line 43, and the branches that line falls in. Findings about other branches of the same function are left out. |
-| File | `src/editions/dao.ts` | Every unit in that file. Matching is on whole path segments, so `dao.ts` finds it and `ao.ts` does not. |
+| File | `src/editions/dao.ts` | Every unit in that file. Matching is on whole path segments. `dao.ts` finds it and `ao.ts` doesn't. |
 | Boundary | `dynamodb:editions#by-publication` | Everything either side of that boundary, whichever file it is in. |
 
-A file wins over a boundary, so a path is never read as a boundary whose words happen to line up.
+A file wins over a boundary. A path is never read as a boundary whose words happen to line up.
 
 A boundary is spelled the way reports spell it, and a shorter spelling covers more. `dynamodb:editions` covers the table and every index on it, and `/editions` covers `GET /editions`.
 
-When suss could not fully read the unit a target covers, the report ends with a paragraph telling you so, whether or not it found anything. Otherwise you would take "no findings here" at face value while part of the unit was missing from the summary.
+When suss couldn't fully read the unit a target covers, the report ends with a paragraph saying the unit was read only in part, whether or not it found anything. Otherwise you'd take "no findings here" at face value while part of the unit was missing from the summary.
 
-A target that matches nothing prints what it could not find and exits `1`, so you don't mistake it for a target where both sides agreed.
+A target that doesn't match anything prints what it couldn't find and exits `1`.
 
 ## Comparing with an earlier run
 
@@ -355,7 +355,7 @@ The exit code counts only the new findings. A CI job can pass `--since` with the
 
 A boundary changed when a unit on it was added, removed, or now behaves differently, or when a changed path of any unit reads, writes or calls across it.
 
-A unit whose lines moved and whose behavior did not is not a change, so a comment added above a handler changes nothing.
+A unit whose lines moved but whose behavior stayed the same isn't a change. A comment added above a handler doesn't count as one.
 
 A finding is the same finding in both runs when these match:
 
@@ -364,7 +364,7 @@ A finding is the same finding in both runs when these match:
 - the summary and transition on each side,
 - its description, with whitespace collapsed.
 
-Line numbers are left out. A transition id is built from the function name, the terminal, the status and the guards, so an edit elsewhere in the file leaves a finding alone.
+Line numbers are left out. A transition id is built from the function name, the terminal, the status and the guards. An edit elsewhere in the file leaves a finding alone.
 
 ## Checking a pull request
 
@@ -393,22 +393,22 @@ Compared with 9020c28, where this branch left origin/main. 1 file changed:
 
 The run fails only on new findings at the `--fail-on` severity.
 
-`--since` with `--changed-files` gives the same report when you already have both folders of summaries. That is how the [pull request action](/guides/ci-integration) runs it:
+`--since` with `--changed-files` gives the same report when you already have both folders of summaries. That's how the [pull request action](/guides/ci-integration) runs it:
 
 ```
 suss check --dir .suss/after --since .suss/before --changed-files changed.txt
 ```
 
-### How suss reads the base
+### Reading the base
 
-- The base is the commit `git merge-base origin/main HEAD` gives, so commits that landed on `origin/main` after the branch left it are not counted as the branch's. In a shallow clone git cannot find that commit, and the run compares with the ref itself and says so.
-- `git archive` writes the base into a temporary folder, so your checkout, its index and its list of worktrees are left alone.
-- The base shares the working tree's `node_modules` folders. It gets a copy of the working tree's `suss.json` and pack config files, even when those are not committed yet.
-- Each copy goes where the file is in your checkout, so a path in a pack config, such as the `root` in `suss.rails.json`, points into the base. A pack config outside the repository is read where it is.
-- The base is read with the same reads as the working tree: what `suss.json` lists, or what `init` would pick. A read whose folder did not exist at the base is skipped, and when none of them existed, everything in the working tree counts as new.
+- The base is the commit `git merge-base origin/main HEAD` gives. Commits that landed on `origin/main` after the branch left it aren't counted as the branch's. In a shallow clone git can't find that commit. The run compares with the ref itself, and warns that commits on the ref after the branch point count as part of the change.
+- `git archive` writes the base into a temporary folder. Your checkout, its index and its list of worktrees are left alone.
+- The base shares the working tree's `node_modules` folders. It gets a copy of the working tree's `suss.json` and pack config files, even when those aren't committed yet.
+- Each copy goes where the file is in your checkout. A path in a pack config, such as the `root` in `suss.rails.json`, points into the base. A pack config outside the repository is read where it is.
+- The base is read with the same reads as the working tree: what `suss.json` lists, or what `init` would pick. A read whose folder didn't exist at the base is skipped. When none of them existed, everything in the working tree counts as new.
 - A read that fails at the base stops the run, because every unit it covers would otherwise look new.
 
-### Where `--dir` points
+### `--dir` with `--base`
 
 `--dir` can point at the project or at a folder of summaries.
 
@@ -418,13 +418,13 @@ When `--dir` points at a folder of summaries, those are the working tree's side,
 
 Without `--dir`, the working tree is read the way a bare `check` reads it.
 
-### Which files count as changed
+### Changed files
 
-The changed files are what `git diff --name-only` lists against the base, plus untracked files, so an edit you have not committed counts.
+The changed files are what `git diff --name-only` lists against the base, plus untracked files. An edit you haven't committed counts.
 
 Of those, a file counts only when a read covers it: a source file in an extract's language under the folder the extract reads, or the file or folder a contract reads. A new or deleted source file counts the same as an edited one.
 
-A summaries file you wrote with `-o`, a README, `suss.json` and the pack config files do not count.
+A summaries file you wrote with `-o`, a README, `suss.json` and the pack config files don't count.
 
 Neither does a file a contract reader opens from the one it was given, such as a nested stack's template. A new finding there is still reported when its unit or its boundary changed.
 
@@ -436,21 +436,21 @@ A new finding is reported when any of these is true:
 
 The same test applies to the resolved findings.
 
-### What the report leaves out
+### Findings left out
 
 The rest of what moved is counted on a `Left out` line and listed under `addedElsewhere` and `resolvedElsewhere` in the JSON.
 
-Those findings touch nothing the change edited. They usually come from reading the two revisions differently, such as a generated file the working tree has and the base does not.
+Those findings don't touch anything the change edited. They usually come from reading the two revisions differently, such as a generated file the working tree has and the base doesn't.
 
-A finding keeps its identity when only its lines moved, so lines added above a route leave its findings alone.
+A finding keeps its identity when only its lines moved. Lines added above a route leave its findings alone.
 
 A finding about a deployed resource also keeps it when the resource moves to another template or into a nested stack, since suss identifies the resource by its logical id alone.
 
-The report prints the errors and warnings in full, counts the info findings, and lists each resolved finding in one line with the file and line on both sides. The pairing counts and unpaired lists describe the whole repository, so they are left out.
+The report prints the errors and warnings in full, counts the info findings, and lists each resolved finding in one line with the file and line on both sides. The pairing counts and unpaired lists are left out, because they describe the whole repository.
 
-When nothing paired, no finding can be new. The report then lists the units that changed and their outcomes, the way `inspect --diff` prints them.
+When the run didn't pair anything, a finding can't be new. The report lists the units that changed and their outcomes instead, the way `inspect --diff` prints them.
 
-### Reading the same base twice
+### Base cache
 
 The first read of a base commit costs as much as a full extract.
 
@@ -463,13 +463,13 @@ Without either, the base's cache is inside the temporary copy and is removed wit
 | Form | Writes |
 |---|---|
 | `--dir --json` | `{ findings, counts, run, pairs, unmatched, unchecked, skipped, runtimeNamedCrossings, summariesWithGaps, collisions }`, with `intent` added when `--intent` was passed |
-| Two positional files | The bare `findings` array. When one of the two files was empty and the run failed for it, `{ findings, run }`, so the `nothingPaired` finding has a place in the report. |
-| `--at --json` | `{ at, matched, target, touches, findings, pairs, unmatched, gaps }`. A target that matched nothing writes `{ at, matched: false, message }`. |
+| Two positional files | The bare `findings` array. When one of the two files was empty and the run failed for it, `{ findings, run }`. The `nothingPaired` finding goes in `run`. |
+| `--at --json` | `{ at, matched, target, touches, findings, pairs, unmatched, gaps }`. A target that didn't match anything writes `{ at, matched: false, message }`. |
 | `--since --json` | The `--dir` object with `findings` narrowed to the new ones, and `since`, `resolved` and `changedBoundaries` added |
 | `--changed-files --json`, `--base --json` | The `--since` object with `changedFiles`, `addedElsewhere`, `resolvedElsewhere`, and `touchedByChange` on each finding |
-| A bare `check` that found nothing to read | `{ findings: [], run }`, with one `noPackMatched` or `notCovered` entry in `run` |
+| A bare `check` that didn't find anything to read | `{ findings: [], run }`, with one `noPackMatched` or `notCovered` entry in `run` |
 
-### What `counts` says
+### `counts`
 
 `counts` has the numbers every surface prints.
 
@@ -479,9 +479,9 @@ Without either, the base's cache is inside the temporary copy and is removed wit
 | `counts.compared` | the boundaries the run compared, out of every one it read | `{ pairs, compared, providersOnly, clientsOnly, nothingToPair, total }` |
 | `counts.leftOut` | the findings `--confidence high` left out, which with `--since` or `--base` are the new ones | a number |
 
-### What a grouped finding adds
+### `group`
 
-Each finding has its `confidence` and its `causes`, as [the findings catalog](/reference/findings#what-a-finding-looks-like) describes. One the printed report groups with others also has `group`:
+Each finding has its `confidence` and its `causes`, as [the findings catalog](/reference/findings#fields) describes. One the printed report groups with others also has `group`:
 
 | Key | What it is |
 |---|---|
@@ -491,33 +491,33 @@ Each finding has its `confidence` and its `causes`, as [the findings catalog](/r
 | `rule` | The `.sussignore` rule the report prints under the group. Absent when none can be that narrow. |
 | `ruleAccepts` | `group` when the rule accepts every finding in the group, and `first` when it accepts only the first. |
 
-### What `unchecked` lists
+### `unchecked`
 
 | Key | One entry for each | Fields |
 |---|---|---|
-| `unchecked.runtimeConfig` | environment read the check did not judge | `{ runtime, reader, variable, reason }` |
-| `unchecked.contracts` | contract document that nothing in the code serves or calls | `{ document, source, operations, reason }` |
-| `unchecked.routes` | REST call suss read in full and could not tie to a service | `{ consumer, name, call, reason }` |
+| `unchecked.runtimeConfig` | environment read the check didn't judge | `{ runtime, reader, variable, reason }` |
+| `unchecked.contracts` | contract document the code doesn't serve or call | `{ document, source, operations, reason }` |
+| `unchecked.routes` | REST call suss read in full and couldn't tie to a service | `{ consumer, name, call, reason }` |
 
-An environment read is listed when it is in a file the runtime loads and no call from its handler reaches it (`notReached`), or when only a call through a table reaches it (`possibleCall`).
+An environment read is listed when it's in a file the runtime loads and its handler's calls don't reach it (`notReached`), or when only a call through a table reaches it (`possibleCall`).
 
 Only a read that would otherwise have been a finding is listed. The text report prints one line for each runtime that has any.
 
-A contract document is listed when nothing in the code serves or calls it, such as an OpenAPI document for another team's service. None of its operations is reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings#contractunpaired) note about it.
+A contract document is listed when the code doesn't serve or call it, such as an OpenAPI document for another team's service. Its operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings#contractunpaired) note about it.
 
-A REST call is listed when suss could not tie it to a service, so whether the route it calls exists went unjudged. [`restMethodOnUnknownPath`](/reference/findings#restmethodonunknownpath) says when a call is judged.
+A REST call is listed when suss couldn't tie it to a service. Without a service, suss doesn't judge whether the route it calls exists. [`restMethodOnUnknownPath`](/reference/findings#restmethodonunknownpath) says when a call is judged.
 
-### What `--at` adds
+### `--at` fields
 
 `touches` has one entry for each unit and boundary, as `{ boundary, relations, unit, via }`.
 
-### What `--since` adds
+### `--since` fields
 
 `since` is the earlier folder, and `resolved` lists the findings that went away. `changedBoundaries` has one `{ key, label, units }` for each boundary the code changed at.
 
 `label` is what to show a person: the boundary's own label, followed by any variable whose read or declaration came or went, as in `runtime-config ACCOUNTS_REGION` or `runtime-config:GetAccountFunction ACCOUNTS_REGION`.
 
-`label` is null for a boundary with no name of its own and no name moving on it, such as a call from one function in the project to another. `units` says which functions moved. A deployable counts as changed when the variables its template declares change.
+`label` is null for a boundary that doesn't have a name and didn't have a variable come or go, such as a call from one function in the project to another. `units` says which functions moved. A deployable counts as changed when the variables its template declares change.
 
 Each finding in `findings` and `resolved` also has:
 
@@ -526,12 +526,12 @@ Each finding in `findings` and `resolved` also has:
 | `identity` | A string that is equal for the same finding in both runs. |
 | `boundaryKey` | The boundary's key, the one `.sussignore` rules and `changedBoundaries` use. A finding about one environment read is at `runtime-config` and the variable, as in `runtime-config ACCOUNTS_REGION`, the key its changed read has. |
 | `atChangedBoundary` | Whether that boundary is in `changedBoundaries`. |
-| `rule` | The `.sussignore` rule that accepts this finding and no other, without its `reason`. Absent when the finding points at no transition, since a rule without one would accept more. |
+| `rule` | The `.sussignore` rule that accepts this finding alone, without its `reason`. Absent when the finding doesn't point at a transition, since a rule without one would accept more. |
 
-### What `--changed-files` and `--base` add
+### `--changed-files` and `--base` fields
 
 `changedFiles` is the list the report narrowed to. `addedElsewhere` and `resolvedElsewhere` are the findings it left out, described the same way. Each finding gets `touchedByChange`, the parts of it the change touched: any of `provider`, `consumer` and `boundary`.
 
-`--base` writes `base`, as `{ ref, commit, branchPoint }`, in place of `since`, because the folder it read is gone by the time the report is read. `branchPoint` is false when git could not find where the branch left the ref.
+`--base` writes `base`, as `{ ref, commit, branchPoint }`, in place of `since`, because the folder it read is gone by the time the report is read. `branchPoint` is false when git couldn't find where the branch left the ref.
 
 `findingIdentity`, `findingsSince`, `changedBoundaries` and `changesWithin` in `@suss/checker` compute the same things from a program.
