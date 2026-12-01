@@ -5,25 +5,13 @@ description: Work out which packs a project needs, read its source, and print wh
 
 # Quickstart
 
-Three commands read a project and print what each route does on every
-path: the condition that picks the path, the status and body it returns,
-and the tables it reads and writes.
-
-```bash
-npx @suss/cli init
-npx @suss/cli extract -o summaries/code.json
-npx @suss/cli inspect summaries/code.json
-```
-
-A fourth, `npx @suss/cli map`, writes the whole project as one page you
-can open in a browser. At the end of the page, `check` compares each
-route with the code that calls it.
-
-suss does not run your code, and you do not have to annotate anything
-first. The output below comes from a small Hono API with a Prisma schema
-behind it, on Prisma 5.22.0, which is what `^5.0.0` installs.
+suss reads a project's source and prints what each route does on every path. It does not run your code, and you do not annotate anything first.
 
 <!-- suss:example install -->
+
+::: details The example project: a small Hono API with a Prisma schema
+
+The output on this page comes from this project, on Prisma 5.22.0, which is what `^5.0.0` installs.
 
 `package.json`:
 
@@ -107,79 +95,20 @@ app.post("/orders", async (c) => {
 export default app;
 ```
 
-## Install the project
+Install it, and generate the Prisma client:
 
 ```bash
 npm install
 npx prisma generate
 ```
 
-The Prisma pack knows a query by the type of the client it runs on, so it
-needs the client that `prisma generate` writes. Without it, `extract`
-lists `prisma` under Pack health as having read nothing, and nothing
-pairs with the schema.
+:::
 
-## Work out which packs the project needs
+Run three commands in the project:
 
 ```bash
 npx @suss/cli init
-```
-
-suss reads code through one pack per library. `init` looks at your
-dependency manifest and at the schemas and deploy templates on disk, then
-lists what it can read:
-
-<!-- suss:excerpt -->
-
-```
-  Your code
-    hono             hono in dependencies
-    fetch            TypeScript sources, and fetch reads what the language itself ships
-
-  What your code reaches
-    prisma           @prisma/client in dependencies
-    node             TypeScript sources, and node reads what the language itself ships
-
-  Declared contracts
-    prisma           a Prisma schema at prisma/schema.prisma
-```
-
-Then it prints the commands for what it found. If you are sitting at a
-terminal, it offers to set them up for you. If the output is piped
-somewhere or the run is in CI, it prints the commands and stops.
-
-<!-- suss:excerpt -->
-
-```
-   suss extract -f hono -f fetch -f prisma -f node -o summaries/code.json
-   suss contract --from prisma prisma/schema.prisma -o summaries/prisma.json
-```
-
-## Read the code
-
-```bash
-npx @suss/cli extract -f hono -f fetch -f prisma -f node -o summaries/code.json
-```
-
-```
-Wrote 2 summaries to summaries/code.json in 0.24s
-```
-
-Each summary describes one unit of code that suss read. Here each unit is
-a route handler. In another project it might be a queue consumer or a
-Lambda. The
-file is JSON, and `inspect` prints it in a form you can read.
-
-Those `-f` flags are the ones `init` printed. If you leave them off,
-`extract` reads the packs from `suss.json`, and when there is no such file
-it picks the same ones `init` would have. When `suss.json` lists more than
-one read, such as a Python API and a TypeScript client, a bare `extract` runs
-all of them and prints one array. Add `-o summaries/code.json` to write that
-array to a file, or `--out-dir summaries` to get one file per read.
-
-## Print what it found
-
-```bash
+npx @suss/cli extract -o summaries/code.json
 npx @suss/cli inspect summaries/code.json
 ```
 
@@ -207,14 +136,79 @@ src/api.ts
            + db.order.create
            + writes postgresql:Order
 
-2 summaries.
+prisma/schema.prisma
+└─ postgresql:Order  (prisma library | line 1)
+     Serves: id (Int), reference (String), total (Int), placedAt (DateTime)
+
+3 summaries.
 ```
 
-Under each route you get the branches it takes, the condition that leads
-to each one, and the status and body it returns there. The `+` lines are
-the calls that branch makes, and the tables it reads and writes. The 200
-body lists the three columns the query selects, and `POST /orders` only
-writes the `Order` table on the branch that returns 201.
+Under each route you get the branches it takes, the condition that leads to each one, and the status and body it returns there. The `+` lines are the calls that branch makes, and the tables it reads and writes.
+
+The 200 body lists the three columns the query selects. `POST /orders` writes the `Order` table only on the branch that returns 201. The last entry is the `Order` table as `schema.prisma` declares it.
+
+Two more commands go further:
+
+- `npx @suss/cli check` compares each route with the code that calls it. See [Compare it against the schema](#compare-it-against-the-schema).
+- `npx @suss/cli map` writes the whole project as one page you can open in a browser. See [See the whole project on one page](#see-the-whole-project-on-one-page).
+
+## Work out which packs the project needs
+
+suss reads code through one pack per library. `init` looks at your dependency manifest and at the schemas and deploy templates on disk, then lists what it can read:
+
+```bash
+npx @suss/cli init
+```
+
+<!-- suss:excerpt -->
+
+```
+  Your code
+    hono             hono in dependencies
+    fetch            TypeScript sources, and fetch reads what the language itself ships
+
+  What your code reaches
+    prisma           @prisma/client in dependencies
+    node             TypeScript sources, and node reads what the language itself ships
+
+  Declared contracts
+    prisma           a Prisma schema at prisma/schema.prisma
+```
+
+Then it prints the commands for what it found. At a terminal, it offers to set them up for you. When the output is piped somewhere or the run is in CI, it prints the commands and stops.
+
+<!-- suss:excerpt -->
+
+```
+   suss extract -f hono -f fetch -f prisma -f node -o summaries/code.json
+   suss contract --from prisma prisma/schema.prisma -o summaries/prisma.json
+```
+
+## Read the code
+
+```bash
+npx @suss/cli extract -f hono -f fetch -f prisma -f node -o summaries/code.json
+```
+
+```
+Wrote 2 summaries to summaries/code.json in 0.24s
+```
+
+Each summary describes one unit of code that suss read. Here each unit is a route handler. In another project it might be a queue consumer or a Lambda.
+
+The file is JSON, and `inspect` prints it in a form you can read.
+
+Those `-f` flags are the ones `init` printed. If you leave them off, `extract` reads the packs from `suss.json`. When there is no such file, it picks the same ones `init` would have.
+
+When `suss.json` lists more than one read, such as a Python API and a TypeScript client, a bare `extract` runs all of them and prints one array.
+
+Add `-o summaries/code.json` to write that array to a file, or `--out-dir summaries` to get one file per read.
+
+That is why the run at the top of this page wrote 3 summaries. With no `suss.json`, the bare `extract` there also ran the contract read `init` found, so its output lists `prisma/schema.prisma`. The command above passes the packs with `-f`, so it reads only the code.
+
+On a Prisma project, run `npx prisma generate` before `extract`. The Prisma pack knows a query by the type of the client it runs on, so it needs the client that command writes.
+
+Without the generated client, `extract` lists `prisma` under Pack health as having read nothing, and nothing pairs with the schema.
 
 ## See the whole project on one page
 
@@ -233,19 +227,15 @@ suss map wrote .suss/map.html
   Not followed  0 calls in 0 functions · 0 routes affected
 ```
 
-`map` reads the project, runs `check` over it, and writes one HTML page
-with what it found: the routes and the tables they touch, the env vars,
-what `check` compared, and any calls suss could not follow. Open
-`.suss/map.html` in a browser. It loads nothing from the network, so it
-works from disk and you can send it to someone as a file. The
-[lobsters example](https://suss.sh/examples/lobsters.html) is the same
-page for a bigger project. [`suss map`](/reference/cli/map) lists the flags.
+`map` reads the project, runs `check` over it, and writes one HTML page with what it found. The page shows the routes and the tables they touch, the env vars, what `check` compared, and any calls suss could not follow.
+
+Open `.suss/map.html` in a browser. It loads nothing from the network, so it works from disk and you can send it to someone as a file.
+
+The [lobsters example](https://suss.sh/examples/lobsters.html) is the same page for a bigger project, and [`suss map`](/reference/cli/map) lists the flags.
 
 ## Compare it against the schema
 
-`check` needs both sides of a boundary in the same folder. `init` already
-printed the command that turns `schema.prisma` into the other side of
-every Prisma query, and this project has a caller of its own too.
+`check` needs both sides of a boundary in the same folder. `init` already printed the command that turns `schema.prisma` into the other side of every Prisma query, and this project has a caller of its own too.
 
 `src/client.ts`:
 
@@ -300,17 +290,14 @@ Providers with no client to compare against:
 2 findings: 0 error, 2 warning, 0 info
 ```
 
-Two boundaries had both sides in this run. At the route, `loadOrder`
-treats every status other than 200 the same way, so a missing order and a
-failed request both end up on the screen as one generic error. At the
-table, both handlers are compared against the schema, and nothing in the
-project selects or filters on `placedAt` after `POST /orders` writes it. `POST /orders`
-has no caller here, so suss compared nothing across that route. An empty
-finding list on its own does not mean the two sides agreed.
+Two boundaries had both sides in this run:
 
-Every finding gives you the boundary, both sides, a file and line to
-open, and a rule you can paste if you decide to live with it. The
-[findings catalog](/reference/findings) explains what each kind means.
+- At the route, `loadOrder` treats every status other than 200 the same way. A missing order and a failed request both end up on the screen as one generic error.
+- At the table, both handlers are compared against the schema. Nothing in the project selects or filters on `placedAt` after `POST /orders` writes it.
+
+`POST /orders` has no caller here, so suss compared nothing across that route. An empty finding list on its own does not mean the two sides agreed.
+
+Every finding gives you the boundary, both sides, a file and line to open, and a rule you can paste if you decide to live with it. The [findings catalog](/reference/findings) explains what each kind means.
 
 ## Next
 

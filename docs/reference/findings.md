@@ -5,11 +5,87 @@ description: Every finding suss can report, what it means, and what to do about 
 
 # Findings catalog
 
-A run produces up to three lists of findings, and they have different shapes.
+Look up the kind a run reported, then open its entry to decide whether it is a bug. A run puts each finding in one of three lists, and a parser that reads only `findings` misses the other two.
 
-The behavioral findings go under `findings` in the JSON, and each one reports that two sides of a boundary disagree. Most of the kinds below are these. [Intent findings](#intent-findings) go under `intent`, where code disagrees with a document your team wrote. [Run findings](#run-findings) go under `run`, for a run that could not get far enough to compare anything. A parser that reads only `findings` misses the other two.
+## Every kind
 
-`FindingKindSchema` in [`packages/behavioral-ir/src/schemas.ts`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/behavioral-ir/src/schemas.ts) and `IntentFindingKindSchema` in [`packages/intent-ir/src/findings.ts`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/intent-ir/src/findings.ts) are the authoritative lists, and `npm run check:findings` fails when this page and those enums disagree.
+### Two sides disagree, under `findings`
+
+| Kind | Severity | What it means |
+|---|---|---|
+| [`boundaryFieldUnknown`](#boundaryfieldunknown) | error or warning | Code reads or writes a field the other side does not declare. |
+| [`boundaryFieldUnused`](#boundaryfieldunused) | warning or info | A side declares a field nothing reads. |
+| [`boundaryShapeMismatch`](#boundaryshapemismatch) | error or warning | Both sides declare a value and disagree about its type or form. |
+| [`boundarySelectorMismatch`](#boundaryselectormismatch) | error | A query picks items by something the store does not key on. |
+| [`unhandledProviderCase`](#unhandledprovidercase) | warning or info | The provider sends a status no consumer branch tells apart. |
+| [`misreadProviderResponse`](#misreadproviderresponse) | error | A consumer reads a field the response it runs on does not include. |
+| [`deadConsumerBranch`](#deadconsumerbranch) | warning | The consumer handles a status the provider never sends. |
+| [`providerContractViolation`](#providercontractviolation) | error or warning | The handler sends a status or body its contract does not declare. |
+| [`consumerContractViolation`](#consumercontractviolation) | warning or info | The consumer's statuses or body reads disagree with the contract. |
+| [`contractDisagreement`](#contractdisagreement) | warning | Two contract sources for one boundary declare different things. |
+| [`contractOperationUnimplemented`](#contractoperationunimplemented) | warning | A contract declares an operation no handler serves. |
+| [`restMethodOnUnknownPath`](#restmethodonunknownpath) | error | A client calls a path its own service does not serve. |
+| [`graphqlUnknownFragment`](#graphqlunknownfragment) | error | An operation spreads a fragment nothing defines, so the query throws. |
+| [`scenarioCoverageGap`](#scenariocoveragegap) | warning | A component branches on a prop no story supplies. |
+| [`messageBusProducerOrphan`](#messagebusproducerorphan) | warning | Code sends to a queue or topic nothing in the run declares. |
+| [`messageBusConsumerOrphan`](#messagebusconsumerorphan) | warning | A consumer receives from a channel no code sends to. |
+| [`messageBusUnused`](#messagebusunused) | warning | A declared queue or topic that nothing sends to or receives from. |
+| [`messageBusConsumerDisabled`](#messagebusconsumerdisabled) | info | A rule or subscription deploys switched off. |
+| [`repeatUnsafeConsumer`](#repeatunsafeconsumer) | warning | A queue that can deliver a message twice feeds a handler that makes a `POST`. |
+| [`unitInvocationTargetUnknown`](#unitinvocationtargetunknown) | warning | Code invokes a deployed unit by a name nothing in the run deploys. |
+| [`runtimeScopeUnknown`](#runtimescopeunknown) | info | suss could not tell which code a runtime runs. |
+| [`lowConfidence`](#lowconfidence) | info | suss could not finish reading one side. |
+| [`unsupportedSemantics`](#unsupportedsemantics) | info | A pack found a boundary and cannot work out its other side. |
+| [`ambiguousProvider`](#ambiguousprovider) | warning | One consumer matched two providers, and at most one is right. |
+| [`authPolicyMismatch`](#reserved-kinds) | error | Reserved, not reported yet. |
+| [`boundaryFieldRequired`](#reserved-kinds) | error | Reserved, not reported yet. |
+| [`boundaryConstraintViolation`](#reserved-kinds) | error | Reserved, not reported yet. |
+| [`envVarRequiredButUnmarked`](#reserved-kinds) | warning | Reserved, not reported yet. |
+| [`opaquePredicateBlocking`](#reserved-kinds) | info | Reserved, not reported yet. |
+| [`rpcMethodUnknown`](#reserved-kinds) | error | Reserved, not reported yet. |
+
+### Code and an intent doc disagree, under `intent`
+
+These appear when you pass `--intent`. See [Intent findings](#intent-findings).
+
+| Kind | Severity | What it means |
+|---|---|---|
+| [`unimplementedBoundary`](#unimplementedboundary) | error | An intent doc declares a boundary no code produces. |
+| [`uncoveredOutcome`](#uncoveredoutcome) | error | The code never produces an outcome the intent declares. |
+| [`outcomeShapeMismatch`](#outcomeshapemismatch) | error | A branch returns a body that disagrees with the one the intent declares. |
+| [`undeclaredOutcome`](#undeclaredoutcome) | info | The code returns a status, or reaches a boundary, the intent never mentions. |
+| [`renamedBoundary`](#renamedboundary) | error | The code uses a different store of the same system than the intent declares. |
+| [`pathWithoutEffect`](#pathwithouteffect) | error | One path lacks an effect the intent says every outcome has. |
+| [`valueFromElsewhere`](#valuefromelsewhere) | error | The code takes a column's value from somewhere other than the intent says. |
+| [`unreadInputField`](#unreadinputfield) | warning or info | The unit never reads a field the intent says it receives. |
+| [`undeclaredInputRead`](#undeclaredinputread) | info | The unit reads a field the intent's `receives` block does not list. |
+| [`unkeyableBoundary`](#unkeyableboundary) | warning | The intent's boundary cannot be keyed, so nothing was checked against it. |
+| [`unlinkedScenario`](#unlinkedscenario) | warning | A PRD scenario has neither a link nor a covering test. |
+| [`missingCoveringTest`](#missingcoveringtest) | warning | A scenario lists a test that is not in the summaries. |
+| [`testMissesSubject`](#testmissessubject) | warning | A scenario's test never reaches what the scenario is about, or reaches it only through a mock. |
+| [`coveringTestSkipped`](#coveringtestskipped) | warning | A scenario's test is marked to be skipped. |
+| [`danglingScenarioLink`](#danglingscenariolink) | warning | A scenario links to an intent or outcome nothing declares. |
+| [`ambiguousScenarioLink`](#ambiguousscenariolink) | warning | A scenario links to a name two boundary intents share. |
+| [`undescribedOutcome`](#undescribedoutcome) | info | A declared outcome that no PRD scenario links to. |
+
+### The run itself, under `run`
+
+See [Run findings](#run-findings).
+
+| Kind | Severity | What it means |
+|---|---|---|
+| [`nothingPaired`](#nothingpaired) | error | No boundary had both sides, so nothing was compared. |
+| [`mostlyUnpaired`](#mostlyunpaired) | error | More boundaries went unpaired than `--fail-on-unpaired` allows. |
+| [`packNeedsConfig`](#packneedsconfig) | warning | An extract left a pack out because it needs an option. |
+| [`packPathMissing`](#packpathmissing) | warning | A path in a pack config points where nothing exists. |
+| [`tsconfigPartlyRead`](#tsconfigpartlyread) | warning | TypeScript could not read all of a tsconfig. |
+| [`readFailed`](#readfailed) | warning | One of the project's reads did not finish. |
+| [`contractUnpaired`](#contractunpaired) | info | Nothing suss read serves or calls a contract document. |
+| [`noPackMatched`](#nopackmatched) | error | The project has source and no pack matched it. |
+| [`notCovered`](#notcovered) | info | The project has no source in a language suss reads. |
+| [`unreadableInput`](#unreadableinput) | error | A file in the summaries folder could not be read as summaries. |
+
+`FindingKindSchema` and `RunFindingKindSchema` in [`packages/behavioral-ir/src/schemas.ts`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/behavioral-ir/src/schemas.ts), and `IntentFindingKindSchema` in [`packages/intent-ir/src/findings.ts`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/intent-ir/src/findings.ts), are the authoritative lists. `npm run check:findings` fails when these tables, the entries below and those enums disagree.
 
 ## What a finding looks like
 
@@ -37,7 +113,9 @@ A kind with no such input and result is a warning. A kind at error whose measure
 
 ## Generic boundary findings
 
-These four kinds are not tied to one protocol. The first three come out of every per-domain checker, and the fourth so far only out of the storage one. Read `binding.semantics.name` to see which domain you are in (`storage`, `runtime-config`, `graphql-operation`, `message-bus`), and `aspect` to see which direction the failure runs in.
+These four kinds are not tied to one protocol. The first three come out of every per-domain checker, and the fourth so far only out of the storage one.
+
+Read `binding.semantics.name` to see which domain you are in (`storage`, `runtime-config`, `graphql-operation`, `message-bus`), and `aspect` to see which direction the failure runs in.
 
 They replaced the per-domain enums earlier versions had, where `storageReadFieldUnknown`, `envVarUnprovided` and `graphqlSelectionFieldUnknown` were three names for one thing.
 
@@ -45,9 +123,15 @@ They replaced the per-domain enums earlier versions had, where `storageReadField
 
 **Severity:** error for a read or a write against a contract in the run, and for a column that a copy of a table and the database disagree on having. Warning for a construct or send aspect, where suss never extracted the provider, and where two declarations of a table disagree and neither is known to match the database.
 
-The consumer references a field the provider's contract does not declare. A read of a missing field comes back undefined, nothing raises an error, and the code goes on to branch on a value that was never there. The construct and send aspects and the missing-provider case cannot state that outcome, so they stay warnings.
+The consumer references a field the provider's contract does not declare. A read of a missing field comes back undefined, nothing raises an error, and the code goes on to branch on a value that was never there.
 
-Runtime config:
+The construct and send aspects and the missing-provider case cannot state that outcome, so they stay warnings.
+
+**Legitimate when:** the provider is in a service or a contract source you have not extracted. Suppress with `.sussignore` and `effect: mark`.
+
+**A bug when:** a typo, a rename nobody finished, or stale code reading a field that was removed. Fix the consumer, or restore the contract.
+
+#### Runtime config
 
 ```
 [ERROR] boundaryFieldUnknown
@@ -63,7 +147,13 @@ Runtime config:
       reason: TODO say why you accept this
 ```
 
-One finding covers one read, however many deployments run it without the variable. The rule it prints accepts the variable in the deployments the finding lists, and keeps matching when the code that reads it moves to another file. A deployment the rule leaves out, including one added later, is still reported. A deployment runs a read when a call from its handler reaches the function that makes it, so a client file every handler imports is charged only to the handlers that call into it. A read in a file a deployment loads that no call reaches is listed under `unchecked.runtimeConfig` instead.
+One finding covers one read, however many deployments run it without the variable.
+
+The rule it prints accepts the variable in the deployments the finding lists, and keeps matching when the code that reads it moves to another file. A deployment the rule leaves out, including one added later, is still reported.
+
+A deployment runs a read when a call from its handler reaches the function that makes it. So a client file every handler imports is charged only to the handlers that call into it.
+
+A read in a file a deployment loads that no call reaches is listed under `unchecked.runtimeConfig` instead.
 
 A read the code already copes with is not reported. That is a read with a fallback, as in `process.env.STRIPE_API_KEY ?? ""`, or one whose value is used only after a presence test, when the path a missing value takes returns instead of throwing:
 
@@ -74,9 +164,11 @@ if (!key) {
 }
 ```
 
-The summary marks such a read `defaulted: true` on its `config-read` effect, and the check leaves it out, since the code says what happens when the variable is missing. To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
+The summary marks such a read `defaulted: true` on its `config-read` effect, and the check leaves it out, since the code says what happens when the variable is missing.
 
-GraphQL:
+To see the finding, read the variable where the code uses it without a test, as `chargeCard` does above.
+
+#### GraphQL
 
 ```
 [ERROR] boundaryFieldUnknown
@@ -85,27 +177,38 @@ GraphQL:
 
 The server rejects the whole operation at validation, so every operation using that selection fails outright. A selection kept in a shared fragment breaks every operation that spreads it.
 
-A message bus, where the consumer reads a field off the message body:
+#### Message bus
+
+The consumer reads a field off the message body:
 
 ```
 [WARNING] boundaryFieldUnknown
   OrderConsumer.handler reads "totalAmount" off a message on aws_sqs channel "OrdersQueue" but no producer in this run sends "totalAmount". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
 ```
 
-A queue takes a string, so nothing on either side type-checks the payload and the consumer throws on every message. A producer whose body suss cannot read takes the channel out of the comparison, so a missing finding here does not mean the two sides agree.
+A queue takes a string, so nothing on either side type-checks the payload and the consumer throws on every message.
 
-Storage, where a project declares a table twice, such as a Drizzle copy of the tables a Rails schema owns:
+A producer whose body suss cannot read takes the channel out of the comparison, so a missing finding here does not mean the two sides agree.
+
+#### Storage
+
+A project declares a table twice, such as a Drizzle copy of the tables a Rails schema owns:
 
 ```
 [ERROR] boundaryFieldUnknown
   orders.producttype: src/db/schema.ts declares the column and db/schema.rb has no such column. Every query through the copy that selects it fails.
 ```
 
-A dump of the database, such as Rails' `db/schema.rb`, is the provider, and the other declaration is the copy. Two cases are errors: the copy declares a column the database lacks, or it leaves out a NOT NULL column with no default, so the database refuses every insert through it. A copy that leaves out a nullable or defaulted column is how Drizzle and Prisma are meant to be used, and is not reported. When neither declaration is known to match the database, a column on one side only is a warning, since either side could be out of date. Two declarations are compared only when their primary keys agree, as described under `boundaryShapeMismatch`. The rule suss prints for one of these keys on the store and the field, such as `boundary: "postgresql:orders"` with `consumer: { field: "productType" }`.
+A dump of the database, such as Rails' `db/schema.rb`, is the provider, and the other declaration is the copy.
 
-**Legitimate when:** the provider is in a service or a contract source you have not extracted. Suppress with `.sussignore` and `effect: mark`.
+| Case | Reported as |
+|---|---|
+| The copy declares a column the database lacks. | error |
+| The copy leaves out a NOT NULL column with no default, so the database refuses every insert through it. | error |
+| The copy leaves out a nullable or defaulted column, which is how Drizzle and Prisma are meant to be used. | not reported |
+| A column is on one side only, and neither declaration is known to match the database. | warning, since either side could be out of date |
 
-**A bug when:** a typo, a rename nobody finished, or stale code reading a field that was removed. Fix the consumer, or restore the contract.
+Two declarations are compared only when their primary keys agree, as described under `boundaryShapeMismatch`. The rule suss prints for one of these keys on the store and the field, such as `boundary: "postgresql:orders"` with `consumer: { field: "productType" }`.
 
 ### `boundaryFieldUnused`
 
@@ -118,6 +221,12 @@ The provider declares a field no consumer references. No input produces a wrong 
   Checkout declares environment variable STRIPE_KEY but no code in its codeScope reads process.env.STRIPE_KEY.
 ```
 
+**Legitimate when:** the field is reserved for something that has not landed, or read by code outside the extracted scope. Suppress.
+
+**A bug when:** it is dead config from a removed feature, or a renamed field the contract still declares. Take it out of the contract, or restore the consumer.
+
+#### The info form
+
 The info form means the run could not run the check at all:
 
 ```
@@ -125,19 +234,29 @@ The info form means the run could not run the check at all:
   cloudformation:template.yaml declares environment variables and these summaries record no environment read anywhere, so whether code reads them was not checked. If the code reads process.env, extract with the node pack in the framework list (-f node) so the reads are in the summaries.
 ```
 
-For storage, suss stays quiet when any caller reads the table with a default shape (`["*"]`), because then it cannot tell whether those callers use the column. A query that asks for some columns is not default-shape, so a Prisma call with a `select` or an `include` still leaves the check running over the columns it did not ask for. A column a query filters on counts as read, whether the query reads the rows it picks or writes them, so `deleteMany({ where: { expires: { lt: cutoff } } })` reads `expires`. An `aspect` of `read` means the field has writers but nothing reads it.
+#### Storage
 
-**Legitimate when:** the field is reserved for something that has not landed, or read by code outside the extracted scope. Suppress.
+suss stays quiet when any caller reads the table with a default shape (`["*"]`), because then it cannot tell whether those callers use the column.
 
-**A bug when:** it is dead config from a removed feature, or a renamed field the contract still declares. Take it out of the contract, or restore the consumer.
+A query that asks for some columns is not default-shape. So a Prisma call with a `select` or an `include` still leaves the check running over the columns it did not ask for.
+
+A column a query filters on counts as read, whether the query reads the rows it picks or writes them, so `deleteMany({ where: { expires: { lt: cutoff } } })` reads `expires`. An `aspect` of `read` means the field has writers but nothing reads it.
 
 ### `boundaryShapeMismatch`
 
-**Severity:** per emitter.
+**Severity:** error or warning, depending on the emitter and the case.
 
-Both sides declare the value and disagree about its form: its type, its nullability, its content type. The `aspect` says which side found the disagreement.
+Both sides declare the value and disagree about its form: its type, its nullability, its content type. The `aspect` says which side found the disagreement. The metric checker and the storage checker emit it.
 
-The metric checker and the storage checker emit it. A monitoring alert compares a series against a single number, and the resource declaring that series says its measurements are a histogram of buckets, so the comparison has nothing to run against:
+**Legitimate when:** the consumer coerces the value before using it, so the difference never reaches anything that cares. For two declarations of a table, when the copy only ever reads the column and handles both forms.
+
+**A bug when:** it does not. The side that reads the value will act on something other than what arrives. For two declarations of a table, change the copy to match the database, or regenerate it from the database.
+
+This kind is where the message-bus body-shape pairing will report, along with the type-aware runtime-config and GraphQL checks. It takes the place of the per-domain shape kinds earlier versions reserved: `storageTypeMismatch`, `graphqlVariableTypeMismatch`, `requestBodyShapeMismatch` and the rest.
+
+#### Metrics
+
+A monitoring alert compares a series against a single number, and the resource declaring that series says its measurements are a histogram of buckets, so the comparison has nothing to run against:
 
 ```
 [ERROR] boundaryShapeMismatch
@@ -146,7 +265,9 @@ The metric checker and the storage checker emit it. A monitoring alert compares 
 
 Both sides have to say what the value is. When a metric's summary has no `metadata.metricContract.values`, or a reading has no `metadata.metricReading.comparesTo`, nothing is compared.
 
-Storage, where a project declares a table twice and the two declarations of a column disagree:
+#### Storage
+
+A project declares a table twice, and the two declarations of a column disagree:
 
 ```
 [ERROR] boundaryShapeMismatch
@@ -156,15 +277,29 @@ Storage, where a project declares a table twice and the two declarations of a co
   attachments.created_at: src/db/schema.ts declares a database default and db/schema.rb declares none on a NOT NULL column. An insert through the copy that leaves it out is refused.
 ```
 
-Two declared stores are one table when the storage pass would pair them with one query: the engines agree, the scopes are equal, and a name of one agrees with a name of the other, such as a Prisma model's `@@map`. Each column is compared under the name the database stores it by, so `blobId: bigint("blob_id")` is the column `blob_id`. Relations and other derived fields are left out. A dump of the database is the provider, then a schema with its own migrations beside it, then the file whose path sorts first. A declaration the project marks as the source outranks all three.
+| Difference | Reported as |
+|---|---|
+| The type family differs. Lengths, precisions and enum values are ignored, so `varchar` and `text` are one family, and so are `timestamp` and `timestamptz`, and `json` and `jsonb`. | error |
+| Nullability differs, in either direction. | error |
+| The copy declares a database default the database lacks, on a NOT NULL column, where an insert that leaves it out is refused. | error |
+| The copy declares a database default the database lacks, on a nullable column, where NULL is stored and nothing says so. | warning |
+| The database has a default the copy lacks. | not reported, since the copy supplies a value every time |
+| A foreign key points at a different table on each side. | warning |
+| A default is on one side only, and neither declaration is known to match the database. | warning, since either side could be out of date |
 
-- A type family that differs is an error. Lengths, precisions and enum values are ignored, so `varchar` and `text` are one family, and so are `timestamp` and `timestamptz`, and `json` and `jsonb`. A type suss has no family for leaves the column unchecked.
-- Nullability that differs is an error in either direction.
-- A database default the copy declares and the database lacks is an error on a NOT NULL column, where an insert that leaves it out is refused, and a warning on a nullable one, where NULL is stored and nothing says so. A default the database has and the copy lacks is not reported, since the copy supplies a value every time.
-- A foreign key that points at a different table on each side is a warning.
-- When neither declaration is known to match the database, a default on one side only is a warning, since either side could be out of date.
+A type suss has no family for leaves the column unchecked.
 
-Columns are compared only when the two primary keys agree on their columns and families. Two databases can each have a `users` table, such as an auth library's beside an application's own, so keys that differ give one warning for the table in place of every column finding:
+Two declared stores are one table when the storage pass would pair them with one query: the engines agree, the scopes are equal, and a name of one agrees with a name of the other, such as a Prisma model's `@@map`.
+
+Each column is compared under the name the database stores it by, so `blobId: bigint("blob_id")` is the column `blob_id`. Relations and other derived fields are left out.
+
+A dump of the database is the provider, then a schema with its own migrations beside it, then the file whose path sorts first. A declaration the project marks as the source outranks all three.
+
+#### When the primary keys differ
+
+Columns are compared only when the two primary keys agree on their columns and families.
+
+Two databases can each have a `users` table, such as an auth library's beside an application's own. So keys that differ give one warning for the table in place of every column finding:
 
 ```
 [WARNING] boundaryShapeMismatch
@@ -172,12 +307,6 @@ Columns are compared only when the two primary keys agree on their columns and f
 ```
 
 A side that declares no primary key leaves the table unchecked.
-
-This kind is where the message-bus body-shape pairing will report, along with the type-aware runtime-config and GraphQL checks. It takes the place of the per-domain shape kinds earlier versions reserved: `storageTypeMismatch`, `graphqlVariableTypeMismatch`, `requestBodyShapeMismatch` and the rest.
-
-**Legitimate when:** the consumer coerces the value before using it, so the difference never reaches anything that cares. For two declarations of a table, when the copy only ever reads the column and handles both forms.
-
-**A bug when:** it does not. The side that reads the value will act on something other than what arrives. For two declarations of a table, change the copy to match the database, or regenerate it from the database.
 
 ### `boundarySelectorMismatch`
 
@@ -190,11 +319,13 @@ The consumer picks items by something the provider does not key on. A store that
   InvoiceListFunction.handler picks items on InvoicesTable by "customerId", which is not one of its key attributes (invoiceId). aws.dynamodb refuses a request keyed on anything else, so this fails when it runs.
 ```
 
-A contract with no `metadata.storageContract.identifies` is not checked, and neither is an access with no selector. A query through a secondary index pairs against that index's own summary, so it is checked against the index's key rather than the table's.
-
 **Legitimate when:** never. The store refuses the query outright.
 
 **A bug when:** always. Query by an attribute the store keys on, or add an index for the one you want.
+
+A contract with no `metadata.storageContract.identifies` is not checked, and neither is an access with no selector.
+
+A query through a secondary index pairs against that index's own summary, so it is checked against the index's key rather than the table's.
 
 ## REST findings
 
@@ -212,19 +343,38 @@ The provider produces a status, or a body case within a status, that no consumer
   boundary: express (http) GET /orders/:id
 ```
 
-You cannot name an input and a wrong result here. The fall-through may be exactly what the author intended, and over the pinned corpus this kind was wrong far more often than right. The narrower case, a path that will misread a response, is `misreadProviderResponse` below, and that one is an error.
+You cannot name an input and a wrong result here. The fall-through may be exactly what the author intended, and over the pinned corpus this kind was wrong far more often than right.
 
-A consumer can handle a failure by what the body says instead of by its status. `if (res.error) showError(res.error)` handles a 404 that sends `{ error }` when no 2xx body has an `error`. The `else` of `if (data.exists) { ... } else { showError() }` handles a 400 whose body has no `exists`, or sends it as `false`, when a 2xx body has one. That `else` has to do something: with no `else` written, the 400 is still reported.
-
-A provider response declared as a range, such as an OpenAPI `4XX`, is one declared response that may arrive with any status in it. It counts as covered when the consumer covers any member, whether that is a branch on 404, a `!res.ok` guard, or a catch on a throwing client. When nothing covers any member it reports once, saying `Provider produces statuses in the 4XX range but no consumer branch handles any of them`.
-
-When the provider returns one status under several conditions and the consumer has a single branch for it, the finding says `Provider returns status 200 in 3 different situations, and the consumer treats them all the same`, at info. It appears only when suss read every one of those bodies and they differ in a field or a literal, because that difference is the only thing a client could tell them apart by. Bodies that match, or one suss could not read, give nothing to tell apart, and no finding.
-
-A consumer suss read only in part, where no pack terminal matched some of what it does, gets one `lowConfidence` finding at info instead, since the part it did not read may be where it handles the status. That includes a consumer whose read threw.
+The narrower case, a path that will misread a response, is `misreadProviderResponse` below, and that one is an error.
 
 **Legitimate when:** the consumer does not care, because it has a `try`/`catch` or because the throw path is right.
 
 **A bug when:** the consumer ignores the status. Add a branch, such as `if (res.status === 404) return null`.
+
+#### What counts as handling a status
+
+A consumer can handle a failure by what the body says instead of by its status:
+
+- `if (res.error) showError(res.error)` handles a 404 that sends `{ error }` when no 2xx body has an `error`.
+- The `else` of `if (data.exists) { ... } else { showError() }` handles a 400 whose body has no `exists`, or sends it as `false`, when a 2xx body has one. That `else` has to do something: with no `else` written, the 400 is still reported.
+
+A provider response declared as a range, such as an OpenAPI `4XX`, is one declared response that may arrive with any status in it.
+
+It counts as covered when the consumer covers any member, whether that is a branch on 404, a `!res.ok` guard, or a catch on a throwing client.
+
+When nothing covers any member of a range, the finding is reported once, saying `Provider produces statuses in the 4XX range but no consumer branch handles any of them`.
+
+#### One status in several situations
+
+When the provider returns one status under several conditions and the consumer has a single branch for it, the finding says `Provider returns status 200 in 3 different situations, and the consumer treats them all the same`, at info.
+
+It appears only when suss read every one of those bodies and they differ in a field or a literal, because that difference is the only thing a client could tell them apart by.
+
+Bodies that match, or one suss could not read, give nothing to tell apart, and no finding.
+
+#### A consumer suss read in part
+
+A consumer suss read only in part, where no pack terminal matched some of what it does, gets one `lowConfidence` finding at info instead. The part it did not read may be where it handles the status. That includes a consumer whose read threw.
 
 ### `misreadProviderResponse`
 
@@ -240,18 +390,64 @@ The path runs on a response the provider sends, reads a field that response's bo
   boundary: express (http) GET /orders/:id
 ```
 
-`unhandledProviderCase` is about coverage. This kind is about behavior: whether the code reads something the other side never supplies, the same test the storage and GraphQL read checks make. It is narrow on purpose.
+`unhandledProviderCase` is about coverage. This kind is about behavior: whether the code reads something the other side never supplies, the same test the storage and GraphQL read checks make.
+
+**Legitimate when:** the provider sends the field through a path suss could not read, a wrapper or a spread it flattened away. Suppress.
+
+**A bug when:** a rename or a copy-paste left the consumer reading a field this endpoint never sends. Fix the read, or fix the provider.
+
+#### When it is not reported
+
+It is narrow on purpose.
 
 - A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart, so `error` coming back undefined on the 200 is what the consumer was testing for.
 - A body with spreads or an opaque shape is not checked, and a status the provider returns with several bodies fires only when every one of them lacks the field.
 - The branch has to run on the response: a status guard, a range such as `!res.ok`, or the fall-through over the 2xx class. A guard is read the way round it is written, so the `else` of `res.status === 200` and the code after `if (res.ok) return` never run on a 200. A branch guarded on a body field never runs on a response whose body cannot satisfy the guard.
 - A response declared as a range is one response that may arrive with any status in it, so a branch on 404 is judged against the `4XX` body and the finding says which.
 
-A read counts whatever name the consumer gave the body on the way. In TypeScript that is `const order = await res.json()` and then `order.customerName`, a destructured `{ customerName }`, a `.then((order) => order.customerName)`, axios's `data`, or the value a project helper returns from `res.json()`. In Python it is `resp.json()["customer_name"]` or `.get("customer_name")`, directly or through a name, and in Ruby `JSON.parse(response.body)["customer_name"]`, `fetch` or `dig`. A method called on a field, such as `order.lines.map(...)`, reads `lines` and nothing more.
+#### What counts as a read
 
-**Legitimate when:** the provider sends the field through a path suss could not read, a wrapper or a spread it flattened away. Suppress.
+A read counts whatever name the consumer gave the body on the way. Each of these reads `customerName` off the body:
 
-**A bug when:** a rename or a copy-paste left the consumer reading a field this endpoint never sends. Fix the read, or fix the provider.
+::: code-group
+
+```ts [TypeScript]
+const order = await res.json();
+order.customerName;
+
+const { customerName } = await res.json();
+
+res.json().then((order) => order.customerName);
+
+// axios's data
+const { data } = await axios.get(`/orders/${id}`);
+data.customerName;
+
+// the value a project helper returns from res.json()
+const body = await readBody(res);
+body.customerName;
+```
+
+```py [Python]
+# directly
+resp.json()["customer_name"]
+resp.json().get("customer_name")
+
+# through a name
+body = resp.json()
+body["customer_name"]
+body.get("customer_name")
+```
+
+```rb [Ruby]
+JSON.parse(response.body)["customer_name"]
+JSON.parse(response.body).fetch("customer_name")
+JSON.parse(response.body).dig("customer_name")
+```
+
+:::
+
+A method called on a field, such as `order.lines.map(...)`, reads `lines` and nothing more.
 
 ### `deadConsumerBranch`
 
@@ -269,11 +465,16 @@ The consumer has a branch for a status the provider never produces. It usually c
 
 The branch never runs and nothing misreads because of it, so there is no wrong result to name. Whether to delete the branch or fix the provider is a judgement.
 
+**Fix:** delete the branch, or add the missing status to the provider's contract.
+
+#### When a branch is not dead
+
 A status inside a range the provider declares (404 against an OpenAPI `4XX`) is produced, and a provider with a `default` response produces any status, so neither makes a branch dead.
 
-A provider suss read only in part may send a status no path shows. A route behind a wrapper suss could not read, such as one a library factory built, can send a redirect or a failure from it, and a route that throws something no error handler catches gets a status from the framework. A branch on one of those statuses is reported as `lowConfidence`.
+A provider suss read only in part may send a status no path shows. A branch on one of those statuses is reported as `lowConfidence`:
 
-**Fix:** delete the branch, or add the missing status to the provider's contract.
+- A route behind a wrapper suss could not read, such as one a library factory built, can send a redirect or a failure from it.
+- A route that throws something no error handler catches gets a status from the framework.
 
 ### `providerContractViolation`
 
@@ -296,15 +497,30 @@ The other direction is a warning, because a document routinely declares the 401 
   The openapi document declares response 410, and no path in the handler produces it
 ```
 
-Where the contract is written in the handler's own code, as with ts-rest or hono-openapi, the provider and consumer fields point at one summary, and the checker skips the comparison when the contract source is derived from the implementation. Where the contract is a separate document read with `suss contract`, the document is the consumer side. A declared 5XX is not reported at all. A status that several paths send, such as two filters that each refuse with 403, is reported once, and the description says which code sends it.
+**Fix:** add the status to the contract, or take it out of the handler. For a declared status the handler never produces, suppress it when something in front of the handler sends it.
 
-A handler suss could not read at all is not compared with the document, and gets one `lowConfidence` finding at info instead. A handler suss read in part, where part of what it returns or one of its statuses could not be read, is never said to leave out a declared status of any class. Behind a filter suss could not fully read, it is never said to leave out a declared redirect or failure. A handler that throws something no error handler on the route surely catches is never said to leave out a declared 4xx.
+#### Which side is the contract
 
-When two functions serve one operation's route, such as two API versions a header picks between, an operation named after one of them, the way a generator writes `OrdersController_2024_06_11_getOrder`, is compared with that one. Otherwise each function is compared, and only a finding every one of them shows is reported.
+Where the contract is written in the handler's own code, as with ts-rest or hono-openapi, the provider and consumer fields point at one summary. The checker skips the comparison when the contract source is derived from the implementation.
+
+Where the contract is a separate document read with `suss contract`, the document is the consumer side.
+
+A declared 5XX is not reported at all. A status that several paths send, such as two filters that each refuse with 403, is reported once, and the description says which code sends it.
+
+#### A handler suss read in part
+
+- A handler suss could not read at all is not compared with the document, and gets one `lowConfidence` finding at info instead.
+- A handler suss read in part, where part of what it returns or one of its statuses could not be read, is never said to leave out a declared status of any class.
+- Behind a filter suss could not fully read, it is never said to leave out a declared redirect or failure.
+- A handler that throws something no error handler on the route surely catches is never said to leave out a declared 4xx.
 
 Every `unhandledCase` gap on the provider is reported here. An `unreadOutcome` gap is not. It comes out as `lowConfidence` at info, because the pack has no pattern for what the handler returns.
 
-**Fix:** add the status to the contract, or take it out of the handler. For a declared status the handler never produces, suppress it when something in front of the handler sends it.
+#### Two functions serving one route
+
+When two functions serve one operation's route, such as two API versions a header picks between, an operation named after one of them is compared with that one. A generator writes such a name as `OrdersController_2024_06_11_getOrder`.
+
+Otherwise each function is compared, and only a finding every one of them shows is reported.
 
 ### `consumerContractViolation`
 
@@ -320,11 +536,13 @@ The consumer's expected statuses or body reads disagree with the contract. It ha
   boundary: openapi (http) GET /orders/{id}
 ```
 
-No outcome can be stated against a contract alone: a branch for an undeclared status never runs, and a missing branch may be the intended fall-through. A contract's range and `default` entries widen what is declared, so a branch on 404 agrees with a declared `4XX`, and nothing is undeclared against a contract with a `default`. A declared range the consumer handles no member of reports once.
+No outcome can be stated against a contract alone: a branch for an undeclared status never runs, and a missing branch may be the intended fall-through.
 
 **Legitimate when:** the consumer does not care, because a wrapper throws on the status and something above catches, or because the declared response never arrives on this caller's path.
 
 **A bug when:** the consumer falls through to a path written for a different answer. Handle the status, or take it out of the contract if nothing serves it.
+
+A contract's range and `default` entries widen what is declared, so a branch on 404 agrees with a declared `4XX`, and nothing is undeclared against a contract with a `default`. A declared range the consumer handles no member of is reported once.
 
 ### `contractDisagreement`
 
@@ -357,13 +575,23 @@ A contract source declares an operation and no extracted provider implements it.
   boundary: openapi (http) POST /orders/{id}/refunds
 ```
 
-Each document is judged on its own. The finding fires only for a document the code serves at least one operation of, because a served operation is the evidence that the document describes this code. When nothing in the code serves any operation of a document, its operations are not reported. The document may be the contract of a service this code calls, or of a server suss could not read, and when nothing in the code calls it either, the run gets one [`contractUnpaired`](#contractunpaired) note about it.
-
-An operation meets a route of the same shape however each side spells the parameter, so `/orders/{order_id}` is served by `/orders/:pk`. The exception is a route that describes a different resource: when the parameter names disagree and the code serves the document's other methods for that path only at a longer path below the route, as `/relations/:collection/:field` does for a document's `/relations/{id}`, the operation is reported.
-
 **Legitimate when:** the document describes this code and also operations another service serves, such as one spec for two services behind a gateway, or the handler is registered through a framework or a route table suss does not read. Suppress the operations the other service serves.
 
 **A bug when:** the operation was removed from the code and the contract still declares it. Take it out of the contract.
+
+#### Which documents are judged
+
+Each document is judged on its own. The finding fires only for a document the code serves at least one operation of, because a served operation is the evidence that the document describes this code.
+
+When nothing in the code serves any operation of a document, its operations are not reported.
+
+The document may be the contract of a service this code calls, or of a server suss could not read. When nothing in the code calls it either, the run gets one [`contractUnpaired`](#contractunpaired) note about it.
+
+#### How an operation meets a route
+
+An operation meets a route of the same shape however each side spells the parameter, so `/orders/{order_id}` is served by `/orders/:pk`.
+
+The exception is a route that describes a different resource. When the parameter names disagree, and the code serves the document's other methods for that path only at a longer path below the route, the operation is reported. `/relations/:collection/:field` does that for a document's `/relations/{id}`.
 
 ### `restMethodOnUnknownPath`
 
@@ -386,10 +614,14 @@ export async function loadSummary(id: string) {
 }
 ```
 
+<!-- suss:example fixture=missing-route-nextjs -->
+
 ```bash
 suss extract -p tsconfig.json -f nextjs -f fetch -o .suss/code.json
 suss check --dir .suss
 ```
+
+<!-- suss:excerpt -->
 
 ```
 [ERROR] restMethodOnUnknownPath
@@ -404,22 +636,95 @@ suss check --dir .suss
       reason: TODO say why you accept this
 ```
 
-In the JSON, `provider` repeats the consumer, since there is no route to point at, and `target` gives the service, how many routes suss read for it, and the routes nearby: the ones at the same path with another method, and the ones whose path differs from the call's in one written segment, which is usually where the route moved.
-
-A call that pairs with nothing is reported only when suss read enough to say the route is not there:
-
-- **It knows which service the call goes to.** A relative URL goes to the workspace whose code makes the call. A base URL the deployment sets, such as `${process.env.API_URL}/orders` with `API_URL` in a `wrangler.toml`, goes to the one service that serves routes under the path the base gives, unless the deployment sets it to a public host, which may be another company's API. A service with a route below a base of its own, described under the route table below, may serve under any path, so it counts as serving under the call's. A call to a host the code writes out is not reported: it may be another company's API, or a service of this run that nothing ties to a workspace.
-- **It read the whole call.** The method is known, and every segment of the path is text or a whole-segment parameter. A path with a piece suss could not read in full, such as `{slug}.json`, a base URL nothing sets, or a default taken over an environment variable suss could not read, as `${process.env.API_URL ?? ""}/orders`, is not reported. The same goes when that default reaches the call through a name, an import, a field or the value a client is built with, and for a call on a client built on a base suss could not read, as `axios.create({ baseURL: process.env.API_URL })`, `httpx.Client(base_url=os.environ["API_URL"])` or `Faraday.new(url: ENV["API_URL"])`. A write to a library's default base anywhere in the run, as `axios.defaults.baseURL = process.env.API_URL`, does the same for every relative call on a client of that library built without a base of its own. Such a client has `urlPartUnread` on its http metadata.
-- **It read the service's whole route table.** Every route has a method and a path, and none opens with a base the deployment sets. A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/health`, and a call to `/shop/health` reaches it when the deployment sets `ROOT` to `/shop`, which nothing in the run says, so a service with such a route is not checked. No route takes every path, and the framework pack that read each route states what else in the framework serves requests, and none of those covers the call. The Next.js pack reads pages and metadata files, the files under `public`, the rewrites and redirects `next.config` exports, and the matcher `middleware.ts` or `proxy.ts` exports, in TypeScript or JavaScript. A rule a host, a header or a cookie decides still covers its path. A config it cannot read, such as one wrapped in a plugin call, written with `module.exports`, or spreading an object it cannot follow into the config or into a rule, or one that sets `basePath`, `i18n`, `pageExtensions` or `exportPathMap`, covers every path. A route file suss did not read a route from, such as a `pages/api` file whose default export is re-exported from another module, covers its own path for every method, and so does a `.js` route file beside the others that the TypeScript program leaves out. The Express pack reads `express.static` and the proxy libraries it lists, and a mount of anything it cannot follow covers the mount's prefix. A mount whose prefix does not read, such as `app.use(settings.basePath, orders)`, or reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)`, covers every path. The Rails pack reads the files under `public`, and an engine `mount` puts under a path covers that path, while any other declaration in `config/routes.rb` it does not read covers every path. That includes a route, and every route under a `scope`, whose path does not read, such as `scope ENV.fetch("BASE_PATH") do`. A route whose controller suss does not recognize, such as one built on `ActionController::Metal`, covers its own path. A service whose pack states none of this, such as one Hono serves, is not checked.
-
-  The FastAPI pack reads the docs pages and the OpenAPI document the app serves, each `mount` under its path, a route added by `add_api_route` or `add_route`, middleware added by `add_middleware`, and an error handler added for the not-found error. The flask-restx pack reads Flask's static folder, Flask's own routes and the blueprints the app registers, and the Swagger UI and `swagger.json` flask-restx serves. A route added on a router, a blueprint or a namespace whose prefix suss cannot put together covers every path, and so does middleware the library does not ship, and an `include_router` or `add_namespace` of something the route table does not read covers its prefix. Middleware, a `before_request` hook or an error handler registered on the app by a decorator covers every path when it responds with anything but an error status. A Python run gives its routes no workspace, so a relative call from a frontend package goes under `unchecked.routes`; a client whose base URL a deployment sets, such as a Worker's `wrangler.toml` or a Lambda's `serverless.yml`, reaches them.
-- **No route in the service can take the call, whatever its parameters are.** A call to `/workspaces/{id}/{kind}` may reach `/workspaces/{id}/invites`, so it is not reported.
-
-A call that meets everything but the first goes under `unchecked.routes` in the JSON, with the reason, and the text report lists it. That keeps "suss checked and found nothing" apart from "suss could not tell which service the call goes to", such as a relative call from a frontend package that serves no routes of its own and reaches the API through a proxy.
-
 **Legitimate when:** something suss does not read serves the path: a reverse proxy or a load balancer rule in front of the app, a route a plugin adds, or a file the build copies in. Suppress the call with the rule it prints.
 
 **A bug when:** the route was renamed or removed and the client was not updated, or the client has a typo in its path. Point the client at the route that serves it now, which is usually among the routes nearby.
+
+In the JSON, `provider` repeats the consumer, since there is no route to point at.
+
+`target` gives the service, how many routes suss read for it, and the routes nearby. Those are the ones at the same path with another method, and the ones whose path differs from the call's in one written segment, which is usually where the route moved.
+
+#### When a call is reported
+
+A call that pairs with nothing is reported only when suss read enough to say the route is not there. All four of these have to be true:
+
+1. suss knows which service the call goes to.
+2. It read the whole call.
+3. It read the service's whole route table.
+4. No route in the service can take the call, whatever its parameters are. A call to `/workspaces/{id}/{kind}` may reach `/workspaces/{id}/invites`, so it is not reported.
+
+A call that meets everything but the first goes under `unchecked.routes` in the JSON, with the reason, and the text report lists it.
+
+That keeps "suss checked and found nothing" apart from "suss could not tell which service the call goes to". A relative call from a frontend package that serves no routes of its own, and reaches the API through a proxy, is the usual case.
+
+#### Which service a call goes to
+
+- A relative URL goes to the workspace whose code makes the call.
+- A base URL the deployment sets, such as `${process.env.API_URL}/orders` with `API_URL` in a `wrangler.toml`, goes to the one service that serves routes under the path the base gives. The exception is a deployment that sets it to a public host, which may be another company's API.
+- A service with a route below a base of its own, described under [the route table](#when-suss-read-the-whole-route-table) below, may serve under any path, so it counts as serving under the call's.
+- A call to a host the code writes out is not reported. It may be another company's API, or a service of this run that nothing ties to a workspace.
+- A Python run gives its routes no workspace, so a relative call from a frontend package goes under `unchecked.routes`. A client whose base URL a deployment sets, such as a Worker's `wrangler.toml` or a Lambda's `serverless.yml`, reaches them.
+
+#### When suss read the whole call
+
+The method is known, and every segment of the path is text or a whole-segment parameter. These calls are not reported:
+
+- a path with a piece suss could not read in full, such as `{slug}.json`,
+- a base URL nothing sets,
+- a default taken over an environment variable suss could not read, as `${process.env.API_URL ?? ""}/orders`, including when that default reaches the call through a name, an import, a field or the value a client is built with.
+
+A call on a client built on a base suss could not read is not reported either:
+
+::: code-group
+
+```ts [TypeScript]
+axios.create({ baseURL: process.env.API_URL })
+```
+
+```py [Python]
+httpx.Client(base_url=os.environ["API_URL"])
+```
+
+```rb [Ruby]
+Faraday.new(url: ENV["API_URL"])
+```
+
+:::
+
+A write to a library's default base anywhere in the run, as `axios.defaults.baseURL = process.env.API_URL`, does the same for every relative call on a client of that library built without a base of its own. Such a client has `urlPartUnread` on its http metadata.
+
+#### When suss read the whole route table
+
+Every route has a method and a path, and none opens with a base the deployment sets.
+
+A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/health`. A call to `/shop/health` reaches it when the deployment sets `ROOT` to `/shop`, which nothing in the run says. So a service with such a route is not checked.
+
+No route takes every path. The framework pack that read each route states what else in the framework serves requests, and none of those covers the call. A service whose pack states none of this, such as one Hono serves, is not checked.
+
+| Pack | What else it reads as serving requests |
+|---|---|
+| Next.js | Pages and metadata files, the files under `public`, the rewrites and redirects `next.config` exports, and the matcher `middleware.ts` or `proxy.ts` exports, in TypeScript or JavaScript. A rule a host, a header or a cookie decides still covers its path. |
+| Express | `express.static` and the proxy libraries it lists. |
+| Rails | The files under `public`. An engine `mount` covers the path it puts the engine under. |
+| FastAPI | The docs pages and the OpenAPI document the app serves, each `mount` under its path, a route added by `add_api_route` or `add_route`, middleware added by `add_middleware`, and an error handler added for the not-found error. |
+| flask-restx | Flask's static folder, Flask's own routes and the blueprints the app registers, and the Swagger UI and `swagger.json` flask-restx serves. |
+
+What a pack cannot read covers part of the route table, and a call to that part is not reported:
+
+| Pack | What it cannot read | What that covers |
+|---|---|---|
+| Next.js | A `next.config` wrapped in a plugin call, written with `module.exports`, or spreading an object it cannot follow into the config or into a rule | every path |
+| Next.js | A `next.config` that sets `basePath`, `i18n`, `pageExtensions` or `exportPathMap` | every path |
+| Next.js | A route file suss did not read a route from, such as a `pages/api` file whose default export is re-exported from another module | its own path, for every method |
+| Next.js | A `.js` route file beside the others that the TypeScript program leaves out | its own path, for every method |
+| Express | A mount of anything the pack cannot follow | the mount's prefix |
+| Express | A mount whose prefix does not read, such as `app.use(settings.basePath, orders)`, or reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)` | every path |
+| Rails | Any other declaration in `config/routes.rb` the pack does not read. That includes a route, and every route under a `scope`, whose path does not read, such as `scope ENV.fetch("BASE_PATH") do`. | every path |
+| Rails | A route whose controller suss does not recognize, such as one built on `ActionController::Metal` | its own path |
+| FastAPI, flask-restx | A route added on a router, a blueprint or a namespace whose prefix suss cannot put together | every path |
+| FastAPI, flask-restx | Middleware the library does not ship | every path |
+| FastAPI, flask-restx | An `include_router` or `add_namespace` of something the route table does not read | its prefix |
+| FastAPI, flask-restx | Middleware, a `before_request` hook or an error handler registered on the app by a decorator, when it responds with anything but an error status | every path |
 
 ## GraphQL findings
 
@@ -438,11 +743,15 @@ The operation ships a document spreading a fragment nothing defines, and no frag
   boundary: apollo-client (http)
 ```
 
-Three things have to be true before it fires. The document that reaches the call site is the one with the dangling spread, so a codegen-composed version that defines the fragment never fires it. Every client construction in the project was read and none installs a fragment registry, which is the one runtime mechanism that could supply the definition. A client whose construction the pack cannot see counts as unknown, and an unknown client gives the info-level `lowConfidence` finding instead. And the spread has no definition anywhere in the shipped document.
-
 **Legitimate when:** the call site never runs, as with dead code behind a disabled flag. Suppress, or delete the code.
 
 **A bug when:** the import points at the raw source document instead of the codegen output. Import the composed document, or register the fragment on the cache.
+
+Three things have to be true before it fires:
+
+1. The document that reaches the call site is the one with the dangling spread, so a codegen-composed version that defines the fragment never fires it.
+2. Every client construction in the project was read and none installs a fragment registry, which is the one runtime mechanism that could supply the definition. A client whose construction the pack cannot see counts as unknown, and an unknown client gives the info-level `lowConfidence` finding instead.
+3. The spread has no definition anywhere in the shipped document.
 
 ## React and Storybook findings
 
@@ -478,11 +787,13 @@ Code sends to a queue or a topic that no provider in the analyzed scope declares
 
 The queue may be declared in a stack suss did not read, so the provider side is not in the run and no outcome can be stated.
 
-An EventBridge send reaches a rule when the rule's pattern lets it through, so a send whose literal `Source` the pattern does not list is an orphan even when a rule routes its detail-type. A send whose source is not a literal, or a rule that filters with a prefix, may match, and then no finding is reported.
+**Fix:** add the contract source that declares the queue, or suppress.
+
+An EventBridge send reaches a rule when the rule's pattern lets it through. So a send whose literal `Source` the pattern does not list is an orphan even when a rule routes its detail-type.
+
+A send whose source is not a literal, or a rule that filters with a prefix, may match, and then no finding is reported.
 
 A background job is never reported here. A job sent by its name, such as Celery's `send_task`, usually runs in another service, and one sent through its code always has that code in the run.
-
-**Fix:** add the contract source that declares the queue, or suppress.
 
 ### `messageBusConsumerOrphan`
 
@@ -496,13 +807,17 @@ A consumer is wired to receive from a channel that no code in the project sends 
   boundary: cloudformation (aws_sqs)
 ```
 
-A delivery the template declares counts as a producer: a queue's redrive policy fills its dead-letter queue, and a rule target or an SNS subscription fills its queue. So a consumer of a dead-letter queue, or of a queue a rule delivers to, is not reported. Neither is a rule whose pattern matches events AWS services send, such as `source: [aws.s3]`, or a rule that lists no detail-type.
-
 **Legitimate when:** the producer is in another repository, which one run cannot see.
 
 **A bug when:** the producer was meant to be here. Nothing sends on the channel, so the consumer never runs and nothing says so at deploy time.
 
-A background job on ActiveJob, Sidekiq, Celery or BullMQ never gets this finding. A scheduler such as `sidekiq.yml`, Solid Queue's `recurring.yml` or Celery beat can enqueue a job by its name from a config file, and suss does not read those files. A job is also often enqueued by another service, or through code suss cannot follow to the queue. So a job no code in the run enqueues may still run.
+A delivery the template declares counts as a producer: a queue's redrive policy fills its dead-letter queue, and a rule target or an SNS subscription fills its queue. So a consumer of a dead-letter queue, or of a queue a rule delivers to, is not reported.
+
+Neither is a rule whose pattern matches events AWS services send, such as `source: [aws.s3]`, or a rule that lists no detail-type.
+
+A background job on ActiveJob, Sidekiq, Celery or BullMQ never gets this finding. A scheduler such as `sidekiq.yml`, Solid Queue's `recurring.yml` or Celery beat can enqueue a job by its name from a config file, and suss does not read those files.
+
+A job is also often enqueued by another service, or through code suss cannot follow to the queue. So a job no code in the run enqueues may still run.
 
 ### `messageBusUnused`
 
@@ -518,11 +833,13 @@ A queue or a topic is declared in infrastructure and neither produced to nor con
 
 Nothing breaks at runtime, so removing it is a judgement.
 
-A queue that another queue redrives into, that a rule or a subscription delivers to, or that a function uses as its dead-letter queue or destination has a producer, so it is not reported. A rule's channel is not reported when the rule has any target, even one suss does not read, such as a state machine.
-
 **Legitimate when:** something outside the project uses it, or it is kept on purpose for a consumer that has not landed.
 
 **A bug when:** the feature it belonged to is gone. This is cleanup.
+
+A queue that another queue redrives into, that a rule or a subscription delivers to, or that a function uses as its dead-letter queue or destination has a producer, so it is not reported.
+
+A rule's channel is not reported when the rule has any target, even one suss does not read, such as a state machine.
 
 ### `messageBusConsumerDisabled`
 
@@ -536,11 +853,15 @@ A rule or a subscription deploys switched off, so its target receives nothing un
   boundary: cloudformation (eventbridge)
 ```
 
-The subscription counts as a consumer nowhere in this pass. A producer whose only subscriber is disabled comes out as `messageBusProducerOrphan`, the disabled rule is never reported as a waiting `messageBusConsumerOrphan`, and its channel is not reported as `messageBusUnused`, because a rule somebody switched off on purpose is not an orphan resource.
-
 **Legitimate when:** somebody switched it off deliberately. That is the common case, so this kind is info.
 
 **A bug when:** somebody meant to enable it and did not. No other finding will say so.
+
+The subscription counts as a consumer nowhere in this pass:
+
+- A producer whose only subscriber is disabled comes out as `messageBusProducerOrphan`.
+- The disabled rule is never reported as a waiting `messageBusConsumerOrphan`.
+- Its channel is not reported as `messageBusUnused`, because a rule somebody switched off on purpose is not an orphan resource.
 
 ### `repeatUnsafeConsumer`
 
@@ -555,7 +876,13 @@ An SQS queue that is not FIFO can deliver one message more than once, and the ha
   boundary: cloudformation (aws_sqs)
 ```
 
-A call that sends an idempotency key is safe and still reported, because a summary does not record the headers a call sends. Suppress those. A FIFO queue is left alone, and so are `GET`, `PUT`, `PATCH` and `DELETE`, which land on the same resource twice. A storage write is left alone as well: whether a repeat overwrites the same row or appends a new one turns on where the key's value came from, and a summary does not say that today.
+A call that sends an idempotency key is safe and still reported, because a summary does not record the headers a call sends. Suppress those.
+
+These are left alone:
+
+- a FIFO queue,
+- `GET`, `PUT`, `PATCH` and `DELETE`, which land on the same resource twice,
+- a storage write, since whether a repeat overwrites the same row or appends a new one turns on where the key's value came from, and a summary does not say that today.
 
 Both gaps come down to the same missing piece: a summary cannot yet state that a call is idempotent, and on what. Issue #516 describes what that would take.
 
@@ -590,9 +917,14 @@ suss could not tell which code a runtime runs, so it paired that runtime's envir
   boundary: cloudformation (os)
 ```
 
-There are two ways to get here. The provider declares no `codeScope`, or declares one that resolved to no source files. Raw CloudFormation with an S3-built artifact is the usual case. **Fix:** add `Metadata: { SussCodeScope: { CodeUri: "src/handlers/x" } }` to the resource, or wire `CodeUri` through.
+There are two ways to get here:
 
-Or several providers declare a directory containing the same source file, and nothing in that file says which deployed unit it belongs to. A service that builds every function from the service root gives them all one directory, and attributing a shared helper to all of them would report one `process.env` read once per function. **Fix:** let a pack discover the code under a template entry so it comes with a deployed unit, or give each function a `CodeUri` covering only its own sources.
+| Cause | Fix |
+|---|---|
+| The provider declares no `codeScope`, or declares one that resolved to no source files. Raw CloudFormation with an S3-built artifact is the usual case. | Add `Metadata: { SussCodeScope: { CodeUri: "src/handlers/x" } }` to the resource, or wire `CodeUri` through. |
+| Several providers declare a directory containing the same source file, and nothing in that file says which deployed unit it belongs to. | Let a pack discover the code under a template entry so it comes with a deployed unit, or give each function a `CodeUri` covering only its own sources. |
+
+A service that builds every function from the service root gives them all one directory. Attributing a shared helper to all of them would report one `process.env` read once per function.
 
 ## Meta findings
 
@@ -624,11 +956,14 @@ A pack found a boundary but cannot work out its other side. The finding records 
   boundary: cloudformation (aws.sns)
 ```
 
-It is also reported for an EventBridge rule whose pattern filters `source` or `detail-type` with something other than a list of strings, such as a prefix. Every send on the bus may reach that rule, so neither side is reported as an orphan, and nothing sent to it is compared. It is also reported for a boundary no pack can summarise, such as a WebSocket subscription handler or a gRPC streaming method.
-
 **Legitimate when:** the channel is decided outside the code, by a deploy-time value or a change somebody made in a console, so the source does not state it.
 
 **A bug when:** the source does state it and the pack could not follow it. That is a gap in suss, and the reason on the finding tells you where.
+
+It is also reported for:
+
+- an EventBridge rule whose pattern filters `source` or `detail-type` with something other than a list of strings, such as a prefix. Every send on the bus may reach that rule, so neither side is reported as an orphan, and nothing sent to it is compared.
+- a boundary no pack can summarise, such as a WebSocket subscription handler or a gRPC streaming method.
 
 ### `ambiguousProvider`
 
@@ -642,15 +977,31 @@ One consumer matched two providers where at most one of them can be right.
   boundary: graphql-documents (http-graphql)
 ```
 
-REST pairing reports it when routes in two different functions match one call equally well, such as two catch-all routes `/:username/:view` and `/:feed_type/:timeframe` for a call to `/admin/stats`. The framework picks one by the order the routes are declared, which suss does not read, so the call pairs with neither. A call that picks its URL, `fetch(isInvite ? "/invites" : "/users")`, reaches each route on requests of its own, so it pairs with both and nothing is reported.
-
-GraphQL pairing reports it when one root field is served by resolvers from two workspaces. It also reports it for a project that sets the Apollo pack's `unboundClients` to `pairWithAll`, where an operation whose client suss cannot tie to one service pairs with every schema that has the field. There each schema file counts as its own service. Under the default setting that operation is listed as not checked instead.
-
-Storage reports it for a container. A table declared as `{StageName}-orders-blue` and one declared as `prod-orders-{Colour}` both cover `prod-orders-blue`, and each states as much of its own name as the other, so nothing in the run says which one the code reaches. The access pairs with neither and the finding says which two were in the way. Where one states more of its name, that one takes the access and no finding is emitted.
-
 **Legitimate when:** the two providers are the same route in two documents, so whichever the consumer reaches behaves the same.
 
 **A bug when:** they are different services that happen to share a method and a path. The consumer is being checked against an API it never calls, so every finding on that pair is suspect until the collision is resolved.
+
+#### REST
+
+REST pairing reports it when routes in two different functions match one call equally well, such as two catch-all routes `/:username/:view` and `/:feed_type/:timeframe` for a call to `/admin/stats`.
+
+The framework picks one by the order the routes are declared, which suss does not read, so the call pairs with neither.
+
+A call that picks its URL, `fetch(isInvite ? "/invites" : "/users")`, reaches each route on requests of its own, so it pairs with both and nothing is reported.
+
+#### GraphQL
+
+GraphQL pairing reports it when one root field is served by resolvers from two workspaces.
+
+It also reports it for a project that sets the Apollo pack's `unboundClients` to `pairWithAll`. There an operation whose client suss cannot tie to one service pairs with every schema that has the field, and each schema file counts as its own service.
+
+Under the default setting that operation is listed as not checked instead.
+
+#### Storage
+
+Storage reports it for a container. A table declared as `{StageName}-orders-blue` and one declared as `prod-orders-{Colour}` both cover `prod-orders-blue`. Each states as much of its own name as the other, so nothing in the run says which one the code reaches.
+
+The access pairs with neither, and the finding says which two were in the way. Where one states more of its name, that one takes the access and no finding is emitted.
 
 ## Reserved kinds
 
@@ -680,9 +1031,13 @@ They have a different shape, because one side is a document rather than code, so
 | `message` | string | One line of human-readable text. |
 | `suppressed` | `IntentFindingSuppression?` | Set only when a `.sussignore` rule matched. |
 
-One rule applies to all of them: **a finding against intent suss inferred rather than a person wrote is downgraded one level.** An intent doc has a `source` field, and `inferred` means suss guessed the declaration from the code. Curating the document restores the full severity, so an `error` you see at `warning` may mean nobody has confirmed the intent yet.
+One rule applies to all of them: **a finding against intent suss inferred rather than a person wrote is downgraded one level.**
 
-The severity split follows from what an intent doc is. A person wrote it deliberately, so code that fails to satisfy it is a defect, and those kinds are errors. An intent nothing can check, or a scenario pointing at nothing, is a gap in the documents, and those are warnings. Code that does more than the document claims is info.
+An intent doc has a `source` field, and `inferred` means suss guessed the declaration from the code. Curating the document restores the full severity, so an `error` you see at `warning` may mean nobody has confirmed the intent yet.
+
+The severity split follows from what an intent doc is. A person wrote it deliberately, so code that fails to satisfy it is a defect, and those kinds are errors.
+
+An intent nothing can check, or a scenario pointing at nothing, is a gap in the documents, and those are warnings. Code that does more than the document claims is info.
 
 ### `unimplementedBoundary`
 
@@ -708,11 +1063,13 @@ The code implements the boundary and none of its transitions produce one of the 
 [error] GET /users/{id}: Intent "get-users-id" declares status 410 at GET /users/{id}; get has no transition that produces it.
 ```
 
-An outcome can also declare the effects it results in, and the same finding covers those: a queue consumer whose intent says an outcome results in a write to `aws.dynamodb:Invoices`, where no transition of it writes that table.
-
-**Legitimate when:** the outcome is produced somewhere suss cannot follow, in a shared error handler or a framework layer the pack does not read. Check the summary's gaps before treating it as missing. For a declared effect, an access whose container the code receives as an argument is one the storage pass can resolve and this pass cannot, so it matches nothing here.
+**Legitimate when:** the outcome is produced somewhere suss cannot follow, in a shared error handler or a framework layer the pack does not read. Check the summary's gaps before treating it as missing.
 
 **A bug when:** the branch is absent, meaning nobody implemented the behavior the document declares.
+
+An outcome can also declare the effects it results in, and the same finding covers those: a queue consumer whose intent says an outcome results in a write to `aws.dynamodb:Invoices`, where no transition of it writes that table.
+
+For a declared effect, an access whose container the code receives as an argument is one the storage pass can resolve and this pass cannot, so it matches nothing here.
 
 ### `outcomeShapeMismatch`
 
@@ -724,11 +1081,11 @@ A branch produces the declared outcome and the body it returns disagrees with th
 [error] GET /users/{id}: Body shape for status 200 at GET /users/{id} disagrees with intent "get-users-id": get produces an incompatible shape.
 ```
 
-Several branches can produce one status with different bodies, so the check is satisfied when any matching branch produces a conforming shape. This fires only when none of them does.
-
 **Legitimate when:** the intent doc describes the body loosely and the code is right. Fix the document.
 
 **A bug when:** a caller reading the field the intent promised gets something else. This is the same failure as `boundaryShapeMismatch`, with a written declaration on one side instead of a second piece of code.
+
+Several branches can produce one status with different bodies, so the check is satisfied when any matching branch produces a conforming shape. This fires only when none of them does.
 
 ### `undeclaredOutcome`
 
@@ -740,11 +1097,13 @@ The code returns a REST status the intent never mentions, or it reaches a bounda
 [info] GET /users/{id}: get produces status 404 at GET /users/{id}; intent "get-users-id" does not declare it.
 ```
 
-One finding per status, so two catch arms both returning 500 produce one, and one per verb and boundary, so a unit writing the same table twice produces one. Statuses are limited to REST on purpose, because function-call returns are too numerous for every undeclared one to mean something.
-
 **Legitimate when:** the status is a framework default or an infrastructure response nobody intended to write down. A 500 from an unhandled throw is not a promise anybody made. For a boundary, the intent may be scoped to one part of what the unit does.
 
 **A bug when:** the status is part of the contract callers depend on and the document does not say so, or the unit writes a store the document never mentions. Add it, since a person reading the document will not know about it.
+
+There is one finding per status, so two catch arms both returning 500 produce one. There is one per verb and boundary, so a unit writing the same table twice produces one.
+
+Statuses are limited to REST on purpose, because function-call returns are too numerous for every undeclared one to mean something.
 
 ### `renamedBoundary`
 
@@ -756,11 +1115,18 @@ The intent declares a store the unit never touches, and the unit touches an unde
 [error] bus:aws_sqs InvoicesQueue: Intent "bus-aws-sqs-invoices-queue" declares aws.dynamodb:PaidInvoices; InvoiceWorkerFunction.handler writes aws.dynamodb:Invoices instead, with the same outcomes. If the store was renamed, update the intent.
 ```
 
-Renaming a store without updating the intent doc would otherwise produce an `uncoveredOutcome` for every verb and outcome declared against the old store, plus an `undeclaredOutcome` for every verb the code touches the new one with. This replaces that whole set with one finding. Pairing requires the two boundaries to share a system prefix, their verbs to match exactly, the new one to satisfy every declared use the old one had, and each side to have exactly one candidate on the other.
-
 **Legitimate when:** never. The pairing is a guess about the cause, and the document and the code disagree either way.
 
 **A bug when:** always. Update the intent if the store was renamed, and fix the code if it was not.
+
+Renaming a store without updating the intent doc would otherwise produce an `uncoveredOutcome` for every verb and outcome declared against the old store, plus an `undeclaredOutcome` for every verb the code touches the new one with. This replaces that whole set with one finding.
+
+The two boundaries pair only when:
+
+- they share a system prefix,
+- their verbs match exactly,
+- the new one satisfies every declared use the old one had,
+- each side has exactly one candidate on the other.
 
 ### `pathWithoutEffect`
 
@@ -772,11 +1138,13 @@ The intent's `always` block says every outcome has an effect, and one transition
 [error] DELETE /admin/users/{id}: Intent "admin-users-delete" says every outcome results in a write to postgresql:audit_log of actor_id, action at DELETE /admin/users/{id}; the transition of delete at line 22, which produces not-found (status 404), does not. Add the effect on that path, or list not-found under except.
 ```
 
-A `results` line on an outcome is satisfied when one transition producing that outcome has the effect. An `always` line has to be true of each transition, so there is one finding per transition, with the line it starts on and the outcome it produces. A throw counts as an outcome like any other. The checker skips a transition whose outcome is listed under `except`, and one that does not produce any declared outcome, which `undeclaredOutcome` reports instead.
-
 **Legitimate when:** the outcome should not have the effect, as a request turned away before anything happened usually should not write an audit row. List its id under `except`. It is also legitimate when the effect happens somewhere the transition's summary cannot see, such as middleware that writes the row after the handler returns.
 
 **A bug when:** the branch was supposed to have the effect and nobody wrote it, usually because somebody added an early return above the audit write. Add the effect on that path.
+
+A `results` line on an outcome is satisfied when one transition producing that outcome has the effect. An `always` line has to be true of each transition, so there is one finding per transition, with the line it starts on and the outcome it produces.
+
+A throw counts as an outcome like any other. The checker skips a transition whose outcome is listed under `except`, and one that does not produce any declared outcome, which `undeclaredOutcome` reports instead.
 
 ### `valueFromElsewhere`
 
@@ -788,11 +1156,15 @@ A `results` line says where a column's value comes from with `from`, and the cod
 [error] GET /orders: Intent "orders-list" says listed reads postgresql:orders with tenant_id taken from input.auth.tenantId; get takes it from input.body.tenantId (in the transition at line 21). Take the value from the source the intent gives, or correct the document.
 ```
 
-The summary records, for each column an access writes or picks rows by, where the walk from its value ended. The finding fires when none of the effects the line matched takes the column from the source the line gives, and at least one takes it from a source suss can name: a path off the unit's input, or a literal. When every walk stopped at something it cannot follow, the claim goes under `unchecked` as `unreadValue` instead, since the value might still come from the source the document gives.
-
 **Legitimate when:** the document is out of date, as when a route that took the tenant from a header now takes it from a verified token. Correct the `from` line.
 
 **A bug when:** the code takes a value from the caller that should have come from somewhere the caller cannot choose, such as a tenant id read from the request body instead of the token. Take the value from the source the intent gives.
+
+The summary records, for each column an access writes or picks rows by, where the walk from its value ended.
+
+The finding fires when none of the effects the line matched takes the column from the source the line gives, and at least one takes it from a source suss can name: a path off the unit's input, or a literal.
+
+When every walk stopped at something it cannot follow, the claim goes under `unchecked` as `unreadValue` instead, since the value might still come from the source the document gives.
 
 ### `unreadInputField`
 
@@ -804,13 +1176,19 @@ The intent's `receives` block declares a field, and no transition of the unit re
 [warning] fn:@suss/checker::checkPair: Intent "checker-check-pair" says fn:@suss/checker::checkPair receives consumer and needs it; checkPair never reads it.
 ```
 
-A read that goes deeper satisfies the declaration, and so does a read of the object the field belongs to: declaring `pair.provider` is satisfied by a unit that reads `pair` whole. The comparison is skipped altogether when the read set could be shorter than what the unit really reads, which is a rest parameter, a payload used whole, or a summary that recorded nothing.
-
-On a REST route, what every wrapper registered around the route reads counts as what the route reads, so a header checked in middleware satisfies the declaration. A handler that passes the body to a validator has used it whole, and no declared body field is reported against it. Storage and unit-invocation boundaries accept a block and compare nothing against it yet.
-
 **Legitimate when:** the field was written ahead of the code that will read it.
 
 **A bug when:** the field was renamed on one side. The declaration says the caller must supply it and nothing uses it, so either the code stopped reading it or the document has the old name.
+
+A read that goes deeper satisfies the declaration, and so does a read of the object the field belongs to: declaring `pair.provider` is satisfied by a unit that reads `pair` whole.
+
+The comparison is skipped altogether when the read set could be shorter than what the unit really reads. That is a rest parameter, a payload used whole, or a summary that recorded nothing.
+
+On a REST route, what every wrapper registered around the route reads counts as what the route reads, so a header checked in middleware satisfies the declaration.
+
+A handler that passes the body to a validator has used it whole, and no declared body field is reported against it.
+
+Storage and unit-invocation boundaries accept a block and compare nothing against it yet.
 
 ### `undeclaredInputRead`
 
@@ -822,15 +1200,15 @@ The unit reads a path off what it was handed that the `receives` block does not 
 [info] fn:@suss/checker::checkPair: checkPair reads options.stream off what it was handed at fn:@suss/checker::checkPair; intent "checker-check-pair" does not declare it under receives.
 ```
 
-suss reports it only when the doc has a `receives` block. A doc without one says nothing about the input, the same way a doc without `results` says nothing about effects. One finding per path, so a field read in three branches is one.
-
-On a REST route, a read under `body` is never reported when the block declares a body, since the shape is where the body gets described. Header names compare case-insensitively.
-
 It is at info because a block lists only the fields the author wanted checked. It does not describe the whole input. A handler often reads a header for logging or tracing that no author would write down.
 
 **Legitimate when:** the field is one the document deliberately leaves out. Treat the list as what the code asks for beyond what anybody wrote down.
 
 **A bug when:** the code reads a field callers were never told to send. Add it to the block, or stop reading it.
+
+suss reports it only when the doc has a `receives` block. A doc without one says nothing about the input, the same way a doc without `results` says nothing about effects. There is one finding per path, so a field read in three branches is one.
+
+On a REST route, a read under `body` is never reported when the block declares a body, since the shape is where the body gets described. Header names compare case-insensitively.
 
 ### `unkeyableBoundary`
 
@@ -842,13 +1220,15 @@ The intent doc is well-formed and its boundary cannot be keyed for pairing, so n
 [warning] function-call:intent: Intent "user-cache" has a function-call boundary that can't be keyed for pairing (a function-call boundary needs package + exportPath, or module + exportName where the module is one suss.json lists); it was not checked against code.
 ```
 
-A function-call boundary needs a package and an export path, or a module `suss.json` lists and an export name. A message-bus boundary needs a channel, and without those there is nothing to match the code against. The message says what the boundary's own protocol would need.
-
-A store is the one case where filling the fields in does not help. Storage has no identity key by design, because a container name can be a pattern that only a caller or the deployment resolves, and the storage pass resolves it before pairing. Say what the store is for by putting `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches it, and the checker compares that instead.
-
 **Legitimate when:** the boundary is a store, or the intent was written ahead of the keying suss can do. Read the finding either way, because the author declared coverage they are not getting.
 
 **A bug when:** the missing part is a field the author could write. Add it and the boundary starts being checked.
+
+A function-call boundary needs a package and an export path, or a module `suss.json` lists and an export name. A message-bus boundary needs a channel, and without those there is nothing to match the code against. The message says what the boundary's own protocol would need.
+
+A store is the one case where filling the fields in does not help. Storage has no identity key by design, because a container name can be a pattern that only a caller or the deployment resolves, and the storage pass resolves it before pairing.
+
+Say what the store is for by putting `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches it, and the checker compares that instead.
 
 ### `unlinkedScenario`
 
@@ -882,25 +1262,40 @@ A scenario lists a test under `coveredBy`, and no test unit in the summaries has
 
 **Severity:** warning.
 
-The test exists and runs, and either suss followed every call it makes and none reaches what the scenario is about, or it reaches the subject only through something the test replaced with a mock. What it has to reach is the scenario's `about`, or, without one, one of the boundaries the PRD's other scenarios link to.
+The test exists and runs, and one of two things is true. Either suss followed every call it makes and none reaches what the scenario is about, or it reaches the subject only through something the test replaced with a mock.
+
+What it has to reach is the scenario's `about`, or, without one, one of the boundaries the PRD's other scenarios link to.
 
 ```
 [warning] prd:Cancel an order: Scenario "cancelled" in PRD "Cancel an order" lists the test "src/checkout.test.ts > cancels on a failed checkout", which reaches cancelOrder only through a call its mocks replace (vi.mock("./orders")), by checkout -> cancelOrder.
 ```
 
-When the subject is a class, or a file a class is written in, a call the test sends to that class or an instance of it reaches it wherever the method is written: in a module the class includes, as `account.reviewed?` is when `Reviewable` defines `reviewed?`, or in the library, as `Account.find(1)` and a column read are.
-
-A test that doesn't reach its subject through the calls suss followed, and makes a call suss could not follow, on the way or in its own body, might still reach it through that call. suss doesn't report it as this finding. It goes under `unchecked` as `unfollowedCall`, with the calls it could not follow, and its scenario is not counted as covered. A test that reaches its subject only through a call that takes its function from a table, or picks a method by a name it computes, goes under `unchecked` as `possibleCall` for the same reason: that call may run another function instead.
-
 **Legitimate when:** the test reaches the subject through something suss doesn't follow and doesn't record a gap for, such as a child process. Accept it with a rule for that scenario, saying why.
 
 **A bug when:** the test was changed to call something else, or a mock was added in front of the subject. The scenario no longer rests on a test that exercises it.
+
+When the subject is a class, or a file a class is written in, a call the test sends to that class or an instance of it reaches it wherever the method is written.
+
+That can be in a module the class includes, as `account.reviewed?` is when `Reviewable` defines `reviewed?`, or in the library, as `Account.find(1)` and a column read are.
+
+A test that doesn't reach its subject through the calls suss followed, and makes a call suss could not follow, on the way or in its own body, might still reach it through that call.
+
+suss doesn't report it as this finding. It goes under `unchecked` as `unfollowedCall`, with the calls it could not follow, and its scenario is not counted as covered.
+
+A test that reaches its subject only through a call that takes its function from a table, or picks a method by a name it computes, goes under `unchecked` as `possibleCall` for the same reason: that call may run another function instead.
 
 ### `coveringTestSkipped`
 
 **Severity:** warning.
 
-A scenario lists a test that is marked to not run: `it.skip` or `it.todo` in vitest, `@pytest.mark.skip`, `skipif` or `xfail` in pytest, `xit`, `skip` or `pending` in RSpec, or a test under a skipped suite, class or group.
+A scenario lists a test that is marked to not run:
+
+| Runner | Marks a test to not run |
+|---|---|
+| vitest | `it.skip` or `it.todo` |
+| pytest | `@pytest.mark.skip`, `skipif` or `xfail` |
+| RSpec | `xit`, `skip` or `pending` |
+| any of them | a skipped suite, class or group the test is under |
 
 ```
 [warning] prd:Cancel an order: Scenario "skipped" in PRD "Cancel an order" lists the test "src/orders.test.ts > cancel > cancels twice without harm", which is marked to be skipped, so it does not run.
@@ -948,11 +1343,13 @@ A boundary intent declares an outcome and no PRD scenario links to it.
 [info] DELETE /users/{id}: Intent "delete-users-id" declares 204-deleted and no PRD scenario says why it is there.
 ```
 
-The other three scenario kinds ask whether a scenario points at something that exists. This one asks the question from the other end, the way a product reader would: which of these behaviors has nobody written down a reason for. It stays quiet until at least one PRD is loaded, since before that every outcome would be reported and the list would be useless. `suss infer prd` writes a scenario per outcome, so a fresh set of drafts starts with none of these.
+The other three scenario kinds ask whether a scenario points at something that exists. This one asks the question from the other end, the way a product reader would: which of these behaviors has nobody written down a reason for.
 
 **Legitimate when:** the outcome is one nobody needs a reason for, such as a 500 from an unhandled throw. Treat the count as a coverage number.
 
 **A bug when:** never on its own. It becomes one when you read the list and find an outcome nobody meant to ship.
+
+It stays quiet until at least one PRD is loaded, since before that every outcome would be reported and the list would be useless. `suss infer prd` writes a scenario per outcome, so a fresh set of drafts starts with none of these.
 
 ## Run findings
 
@@ -977,11 +1374,13 @@ error: nothingPaired
   Check that both sides of at least one boundary are in the directory. A provider extracted from code needs its consumer extracted too, or its contract read with `suss contract`. `suss inspect --dir` over the same files lists the boundaries each side claims, and two spellings of one boundary is the usual cause.
 ```
 
-A run that didn't read a single summary gets the same finding, and its description says so. A bare `suss check` reports it when the extract didn't recognize anything in the code. A run with `--intent` that checked at least one intent doc did compare something, so it doesn't get one.
-
 **Legitimate when:** you meant to extract one side. Checking a service against a contract you have not read yet pairs nothing, correctly.
 
 **A bug when:** both sides are in the directory and still nothing paired. The two sides are spelling the boundary differently, and `suss inspect --dir` over the same files shows both spellings side by side.
+
+A run that didn't read a single summary gets the same finding, and its description says so. A bare `suss check` reports it when the extract didn't recognize anything in the code.
+
+A run with `--intent` that checked at least one intent doc did compare something, so it doesn't get one.
 
 ### `mostlyUnpaired`
 
@@ -1005,7 +1404,9 @@ The floor takes a count (`25`) or a share (`50%`).
 
 **Severity:** warning. Emitted by `suss check` over a folder whose extract note (`<name>.incomplete.json`) lists a pack that was left out for want of an option.
 
-An extract named a pack that reads nothing until the project gives it an option, such as the directory `graphql-ruby` looks classes up under, and no option was given. The summaries are missing whatever that pack would have found, and an agreeing check over them says nothing about it.
+An extract named a pack that reads nothing until the project gives it an option, such as the directory `graphql-ruby` looks classes up under, and no option was given.
+
+The summaries are missing whatever that pack would have found, and an agreeing check over them says nothing about it.
 
 ```
 warning: packNeedsConfig
@@ -1023,7 +1424,9 @@ It is a warning because the check that follows fails on its own account when the
 
 **Severity:** warning. Emitted by `suss check` over a folder whose extract note (`<name>.incomplete.json`) lists a path in a pack config where nothing exists.
 
-A pack config gave a file or directory, and nothing is at the path it resolved to. A relative path is read against the folder the config file is in, so a config kept outside the project points somewhere else. The pack ran anyway, and every lookup under that path came back empty.
+A pack config gave a file or directory, and nothing is at the path it resolved to.
+
+A relative path is read against the folder the config file is in, so a config kept outside the project points somewhere else. The pack ran anyway, and every lookup under that path came back empty.
 
 ```
 warning: packPathMissing
@@ -1041,7 +1444,11 @@ It is a warning for the same reason as `packNeedsConfig`: the rest of the run wa
 
 **Severity:** warning. Emitted by `suss check` over a folder whose extract note (`<name>.incomplete.json`) lists a tsconfig TypeScript could not read in full.
 
-TypeScript reported an error reading the tsconfig of a TypeScript read, or a tsconfig it extends. The usual one is an `extends` that resolves to nothing. TypeScript then reads the project with its default options in place of the ones that file sets, which means the ES5 library, and code written against a later library reads as something else. For example, `export const Panel = Object.assign(PanelRoot, { Heading })` is not a component under ES5, because `Object.assign` has no type there.
+TypeScript reported an error reading the tsconfig of a TypeScript read, or a tsconfig it extends. The usual one is an `extends` that resolves to nothing.
+
+TypeScript then reads the project with its default options in place of the ones that file sets, which means the ES5 library, and code written against a later library reads as something else.
+
+For example, `export const Panel = Object.assign(PanelRoot, { Heading })` is not a component under ES5, because `Object.assign` has no type there.
 
 ```
 warning: tsconfigPartlyRead
@@ -1049,13 +1456,17 @@ warning: tsconfigPartlyRead
   Install the project's dependencies, or point extends at a file that exists. Then run the extract and the check again.
 ```
 
-An `extends` that gives the name of a package in the same workspace resolves without an install. suss finds the package from the `workspaces` list in `package.json` or from `pnpm-workspace.yaml`, the way the install would link it, and reads the config from the package's `exports` or its files. The extract prints the same problem as a `tsconfig` line in its pack health block.
-
 It is a warning, like `packPathMissing`, because the rest of the project was read.
 
 **Legitimate when:** the tsconfig sets an option that is newer than the TypeScript suss reads with. The option is left out, and it rarely changes what suss reads.
 
 **A bug when:** the extended config is in the repository and suss still did not find it, or the project's dependencies are installed and the warning stays.
+
+An `extends` that gives the name of a package in the same workspace resolves without an install.
+
+suss finds the package from the `workspaces` list in `package.json` or from `pnpm-workspace.yaml`, the way the install would link it. Then it reads the config from the package's `exports` or its files.
+
+The extract prints the same problem as a `tsconfig` line in its pack health block.
 
 ### `readFailed`
 
@@ -1079,7 +1490,11 @@ It is a warning, so a run that paired the other reads passes with this beside it
 
 **Severity:** info. Emitted by `suss check --dir`, by a bare `suss check`, and by the MCP `suss_check` tool, once for each contract document that nothing suss read serves or calls.
 
-suss read the document and compared nothing with it. No handler suss read serves any of its operations, and no consumer calls one. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read. Its operations are not reported as [`contractOperationUnimplemented`](#contractoperationunimplemented), and `unchecked.contracts` in the JSON lists the document.
+suss read the document and compared nothing with it. No handler suss read serves any of its operations, and no consumer calls one.
+
+It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read.
+
+Its operations are not reported as [`contractOperationUnimplemented`](#contractoperationunimplemented), and `unchecked.contracts` in the JSON lists the document.
 
 ```
 info: contractUnpaired
