@@ -13,11 +13,28 @@ suss contract --from openapi orders.yaml -o summaries/orders.json
 suss check --dir summaries/
 ```
 
-There are ten sources. `SPEC` is a file path or an `http(s)` URL, and a fetched document is parsed by its extension, `.json` as JSON and anything else as YAML.
+`SPEC` is a file path or an `http(s)` URL. A fetched document is parsed by its extension, `.json` as JSON and anything else as YAML.
+
+## Sources
+
+There are ten sources:
+
+| `--from` | Reads | Writes |
+|---|---|---|
+| [`openapi`](#openapi) | An OpenAPI 3.x or Swagger 2.0 document | One handler per operation |
+| [`graphql`](#graphql) | A GraphQL SDL file | One resolver per Query, Mutation and Subscription field |
+| [`graphql-documents`](#graphql-documents) | Committed `.graphql` and `.gql` operation documents | One client per operation |
+| [`cloudformation`](#cloudformation) | A CloudFormation or SAM template | Routes, queue consumers and each function's environment |
+| [`serverless`](#serverless) | A Serverless Framework service file | The same summaries as `cloudformation` |
+| [`terraform`](#terraform) | A `.tf` file, or a module's directory | One summary per store the configuration declares |
+| [`wrangler`](#wrangler) | A Worker's `wrangler.toml` or `wrangler.jsonc` | The Worker, and each store it is bound to |
+| [`appsync`](#appsync) | A template with `AWS::AppSync::*` resources | One resolver per AppSync resolver |
+| [`prisma`](#prisma) | A `schema.prisma` file | One storage provider per model |
+| [`storybook`](#storybook) | A CSF3 stories file, or a directory of them | One component summary per story |
 
 ## `openapi`
 
-An OpenAPI 3.x document, JSON or YAML. Every operation becomes one handler-kind summary with a transition per declared response.
+An OpenAPI 3.x or Swagger 2.0 document, JSON or YAML. Every operation becomes one handler-kind summary with a transition per declared response. The path of the first server URL, or Swagger's `basePath`, goes in front of each path.
 
 ```bash
 $ suss contract --from openapi orders.yaml -o openapi.json
@@ -30,7 +47,9 @@ openapi:orders.yaml
        -> 409
 ```
 
-The line is where the operation's method is written in the document. The `Contract:` line lists what the spec declares, and suss compares a handler against that list. A response with no schema comes out with no body.
+The line is where the operation's method is written in the document. The `Contract:` line lists what the spec declares, and suss compares a handler against that list.
+
+A response without a schema comes out without a body. A range such as `4XX` becomes a transition without a single status code, with the range under `http.statusRange`.
 
 ## `graphql`
 
@@ -50,11 +69,13 @@ schema.graphql:Mutation.refundOrder
          -> return Order
 ```
 
-The first summary is the schema file itself, with the SDL text under `metadata.graphql.schemaSdl` and no boundary. Each field's summary gives the line the field is declared on.
+The first summary is the schema file itself. It has the SDL text under `metadata.graphql.schemaSdl`, and it has no boundary. Each field's summary gives the line the field is declared on.
 
 ## `graphql-documents`
 
-Committed `.graphql` and `.gql` operation documents, one file or a directory walked recursively. Every query, mutation and subscription becomes a client-kind summary on the consumer side. Use this when your repo keeps its operations in files, since then nothing has to be traced through the code.
+Committed `.graphql` and `.gql` operation documents, one file or a directory walked recursively. Every query, mutation and subscription becomes a client-kind summary on the consumer side.
+
+Use this when your repo keeps its operations in files, since then suss does not have to trace anything through the code.
 
 ```bash
 $ suss contract --from graphql-documents src/queries -o operations.json
@@ -69,13 +90,21 @@ src/queries/productList.graphql
        !! Fragment spread "...ProductListItem" has no matching fragment definition in the read set; its selections are not part of this summary.
 ```
 
-The reader resolves each fragment spread against every fragment definition in the files it read, and inlines it into the stored document, so pairing sees the selected fields directly. A spread the reader cannot expand stays in the document as written and becomes a gap on that summary. The warning in the output above is one of these. Pass the whole directory and the reader finds the fragment.
+The reader resolves each fragment spread against every fragment definition in the files it read. It inlines the fragment into the stored document, so pairing sees the selected fields directly.
 
-Each operation summary stores its document text at `metadata.graphql.document`, the same place the TypeScript adapter puts documents it recovers from call sites, so moving an operation from a call site into a file changes no findings.
+A spread the reader cannot expand stays in the document as written and becomes a gap on that summary. The warning in the output above is one of these. Pass the whole directory and the reader finds the fragment.
+
+Each operation summary stores its document text at `metadata.graphql.document`. The TypeScript adapter puts the documents it recovers from call sites in the same place, so moving an operation from a call site into a file does not change any findings.
 
 ## `cloudformation`
 
-A CloudFormation or SAM template. API Gateway REST and HTTP API resources become route summaries, SQS event-source mappings become consumers, and a function's `Environment` becomes its runtime-config contract.
+A CloudFormation or SAM template.
+
+| In the template | Comes out as |
+|---|---|
+| API Gateway REST and HTTP API resources | Route summaries |
+| SQS event-source mappings | Consumers |
+| A function's `Environment` | Its runtime-config contract |
 
 ```bash
 $ suss contract --from cloudformation template.yaml -o cfn.json
@@ -89,11 +118,21 @@ cloudformation:template.yaml:WidgetItemFunction:Get
          -> 502  !! undeclared
 ```
 
-API Gateway produces those two itself, whatever the handler's code does: 504 on an integration timeout and 502 when the Lambda errors. A configured authorizer adds 401 and 403, a request validator adds 400, and throttling adds 429. `!! undeclared` marks the ones the handler's own code doesn't account for.
+API Gateway sends some statuses itself, whatever the handler's code does. Every route gets the first two, and the others come with the setting that adds them:
+
+| Status | Comes from |
+|---|---|
+| 504 | An integration timeout |
+| 502 | An error in the Lambda |
+| 401 and 403 | A configured authorizer |
+| 400 | A request validator |
+| 429 | Throttling |
+
+`!! undeclared` marks the ones the handler's own code does not account for.
 
 ## `serverless`
 
-A Serverless Framework service file, or the directory it is in. The reader rewrites the functions block in SAM's form and passes it to the CloudFormation reader, so a route, a queue consumer or an environment contract comes out the same whichever manifest language declared it.
+A Serverless Framework service file, or the directory it is in. The reader rewrites the functions block in SAM's form and passes it to the CloudFormation reader. So a route, a queue consumer or an environment contract comes out the same whichever manifest language declared it.
 
 ```bash
 $ suss contract --from serverless serverless.yml -o sls.json
@@ -160,7 +199,7 @@ wrangler:wrangler.toml
      Table: prod-ledger
 ```
 
-The binding name is what the Worker's code reads off its environment argument, and the store name is what the binding points at, so `-f cloudflare-workers` on the source pairs a read of `env.SESSIONS` against `prod-sessions` here.
+The binding name is what the Worker's code reads off its environment argument, and the store name is what the binding points at. So `-f cloudflare-workers` on the source pairs a read of `env.SESSIONS` against `prod-sessions` here.
 
 ## `appsync`
 
@@ -181,7 +220,9 @@ The schema can be inline in the template or in a `schema.graphql` next to it.
 
 ## `prisma`
 
-A `schema.prisma` file. Every model becomes a storage-provider summary with its fields, and those summaries pair against the storage-access effects the Prisma pack finds in code. A schema split over a folder is read whole, from the folder or from the file in it that has the datasource.
+A `schema.prisma` file. Every model becomes a storage-provider summary with its fields, and those summaries pair against the storage-access effects the Prisma pack finds in code.
+
+A schema split over a folder is read whole, from the folder or from the file in it that has the datasource.
 
 ```bash
 $ suss contract --from prisma schema.prisma -o prisma.json
@@ -211,11 +252,11 @@ src/components/Button.stories.tsx
        -> render <Button />
 ```
 
-The checker then has a set of prop combinations the component is expected to take. When the component starts requiring a prop that no story passes, that becomes a finding.
+The checker then has a set of prop combinations the component is expected to take. When the component starts requiring a prop that is missing from every story, that becomes a finding.
 
-## Intent is not a `--from` source
+## Intent documents
 
-`check` reads the intent documents your team writes directly:
+Intent is not a `--from` source. `check` reads the intent documents your team writes directly:
 
 ```bash
 suss check --dir summaries/ --intent intent/
@@ -223,39 +264,69 @@ suss check --dir summaries/ --intent intent/
 
 [Check against your intent](/guides/check-against-intent) shows how.
 
-## What a contract summary records
+## Confidence
 
-A transition a contract source emits is marked `confidence: { source: "derived", level }`. The readers that say a store, a queue, an environment or an operation document exists, such as the Prisma, Terraform and wrangler readers, mark theirs `declared` instead. With `derived`, inspect and diff can tell that the transition came from a declaration, and `level` says how precisely the source stated it. An OpenAPI `200` with a typed body schema is `high`. A `2XX` range expansion, or a body described with `additionalProperties: true`, is lower.
+A contract source marks what it writes with `confidence: { source: "derived", level }`. The readers that say a store, a queue, an environment or an operation document exists, such as the Prisma, Terraform and wrangler readers, mark theirs `declared` instead.
 
-Read `derived` as a note about where the summary came from. A well-formed OpenAPI document is often more precise than the TypeScript behind it, so a derived summary can be the better description of the two. The checker pairs by method and normalized path whatever the source, so `:id` on one side matches `{id}` on the other. `confidence.source` stays on both sides for anybody who wants to filter by it.
+With `derived`, inspect and diff can tell that the transition came from a declaration, and `level` says how precisely the source stated it. Every OpenAPI operation is `high`. A transition a reader adds that the source does not state is lower: the error a GraphQL resolver can throw is `low`, and the error path of an AppSync resolver is `medium`.
 
-There are four things a contract source deliberately does not do:
+Read `derived` as a note about where the summary came from. A well-formed OpenAPI document is often more precise than the TypeScript behind it, so a derived summary can be the better description of the two.
 
-- **Validate its own input.** A malformed template or a broken `$ref` produces best-effort output. Validation is a job for the format's own tooling.
-- **Predict runtime state.** A throttled endpoint can return 429, and whether it does depends on traffic. The summary covers every behavior that is possible.
-- **Model authorization per caller.** The reader records "an authorizer is attached, so 401 and 403 are possible". Whether user X is denied on resource Z is runtime state.
-- **Backfill a field the source left out.** An OpenAPI response with no body schema emits a null body.
+The checker pairs by method and normalized path whatever the source, so `:id` on one side matches `{id}` on the other. `confidence.source` stays on both sides for anybody who wants to filter by it.
+
+## Limitations
+
+A contract source leaves four things out on purpose:
+
+| Left out | What happens instead |
+|---|---|
+| Validating its own input | A malformed template or a broken `$ref` produces best-effort output. Validation is a job for the format's own tooling. |
+| Predicting runtime state | A throttled endpoint can return 429, and whether it does depends on traffic. The summary covers every behavior that is possible. |
+| Modeling authorization per caller | The reader records "an authorizer is attached, so 401 and 403 are possible". Whether user X is denied on resource Z is runtime state. |
+| Backfilling a field the source left out | An OpenAPI response without a body schema emits a null body. |
 
 ## Adding a source
 
-A new reader is one package, `@suss/contract-<format>`, plus a loader entry in `packages/cli/src/contract.ts`. Two decisions come first.
+A new reader is one package, `@suss/contract-<format>`, plus a loader entry in `packages/cli/src/contract.ts`. Two decisions come first: where the truth is, and whether the resource has more than one manifest language.
 
-**Where the truth is.** It can be a spec (OpenAPI, GraphQL SDL), a deploy manifest (CloudFormation, Terraform, wrangler), a vendor's documented behavior, or a file the team writes by hand. The answer decides the package's name and what it depends on.
+### Source of truth
 
-**Whether the resource has more than one manifest language.** An API Gateway route can be written in CloudFormation, in a Serverless service file, or in Terraform. So the resource semantics live in `@suss/contract-aws-apigateway`, and each manifest reader normalizes its own format and delegates to it. The Terraform reader does not reimplement API Gateway behavior. When there is no plausible second reader, as with a single OpenAPI document, one package is enough.
+The truth can be in a spec (OpenAPI, GraphQL SDL), a deploy manifest (CloudFormation, Terraform, wrangler), a vendor's documented behavior, or a file the team writes by hand. The answer decides the package's name and what it depends on.
 
-Then, for each setting in the format that changes behavior, decide what statuses, headers or bodies it can produce, whether it interacts with the handler's own transitions or is a transition of its own, and what attribution to record.
+### Manifest languages
+
+An API Gateway route can be written in CloudFormation, in a Serverless service file, or in Terraform. So the resource semantics live in `@suss/contract-aws-apigateway`, and each manifest reader normalizes its own format and delegates to it.
+
+The Terraform reader does not reimplement API Gateway behavior. When there is no plausible second reader, as with a single OpenAPI document, one package is enough.
+
+### Settings that change behavior
+
+For each setting in the format that changes behavior, decide three things:
+
+- What statuses, headers or bodies it can produce.
+- Whether it interacts with the handler's own transitions or is a transition of its own.
+- What attribution to record.
+
+### Opaque predicates
 
 A transition gated by something outside the reader's view, such as an authorizer's decision or a throttler's state, uses an opaque predicate named `<vendor>:<service>:<contract>`:
 
-```
-aws:apigateway:status-401      // platform-injected status from an authorizer
-aws:apigateway:status-429      // throttle-induced
-stripe:cards:card_declined     // vendor contract
-```
+| Predicate | What gates it |
+|---|---|
+| `aws:apigateway:status-401` | A status the platform adds for an authorizer |
+| `aws:apigateway:status-429` | Throttling |
+| `stripe:cards:card_declined` | A vendor's contract |
 
 With stable namespaces, inspect and diff can group related transitions across readers.
 
-When several settings produce the same status, emit one transition and list every contributor in `metadata.causes`. An authorizer and an API key requirement both produce 403, and a consumer has no way to tell which one fired. To the checker, several transitions for one status mean something different: sub-cases the consumer is expected to tell apart.
+### Several causes for one status
 
-When the platform creates a boundary instead of modifying one, emit a standalone summary and set `metadata.synthetic` to a short name for the platform behavior that created it. The API Gateway reader sets it to `"cors-preflight"`. API Gateway with CORS configured responds to OPTIONS on every CORS-enabled path with no handler code behind it, and a consumer calling `fetch(path, { method: "OPTIONS" })` pairs with that summary through the ordinary matching rules.
+When several settings produce the same status, emit one transition and list every contributor in `metadata.causes`. An authorizer and an API key requirement both produce 403, and a consumer has no way to tell which one fired.
+
+To the checker, several transitions for one status mean something different: sub-cases the consumer is expected to tell apart.
+
+### Synthetic boundaries
+
+When the platform creates a boundary instead of modifying one, emit a standalone summary. Set `metadata.synthetic` to a short name for the platform behavior that created it. The API Gateway reader sets it to `"cors-preflight"`.
+
+API Gateway with CORS configured responds to OPTIONS on every CORS-enabled path without any handler code behind it. A consumer calling `fetch(path, { method: "OPTIONS" })` pairs with that summary through the ordinary matching rules.

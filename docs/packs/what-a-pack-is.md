@@ -1,11 +1,15 @@
 ---
-title: What a pack is
+title: How packs work
 description: A pack is a data object that describes how one library is written, so the adapter can read a project's handlers, clients and effects through it.
 ---
 
-# What a pack is
+# How packs work
 
-A pack is a data object describing how one library is written: where it registers handlers, what returning a response looks like, which calls reach a database. The language adapter reads your source through the packs a run loads, so adding a new framework to suss means writing data.
+A pack is a data object that describes how one library is written. It says where the library registers handlers, what returning a response looks like, and which calls reach a database.
+
+The language adapter reads your source through the packs a run loads, so adding a new framework to suss means writing data.
+
+## Example
 
 Take a Hono route:
 
@@ -53,13 +57,19 @@ src/orders.ts
            + src/orders-store.refundOrder →
 ```
 
-The pack supplied three facts about Hono. Routes are registered as `app.post(path, handler)`, so the method comes from the registration and the path from its first argument. A handler responds by calling `c.json(body, status)` on its first parameter, and Hono sends 200 when the status is left off. The handler takes one parameter, the context.
+The pack supplied three facts about Hono:
+
+| Fact | What Hono does |
+|---|---|
+| How routes are registered | As `app.post(path, handler)`. The method comes from the registration and the path from its first argument. |
+| How a handler responds | It calls `c.json(body, status)` on its first parameter. Hono sends 200 when the status is left off. |
+| What the handler takes | One parameter, the context. |
 
 Everything else in that output came from reading the code: the two guards, the calls into `orders-store`, and what each branch returns.
 
-## What a pack declares
+## Required fields
 
-The three facts above are the three required fields of a `PatternPack`. Here they are as [`@suss/framework-hono`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/framework/hono/src/index.ts) writes them, shortened to one verb and one response method:
+The three facts above are the three pattern fields every `PatternPack` has to declare. Here they are as [`@suss/framework-hono`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/framework/hono/src/index.ts) writes them, shortened to one verb and one response method:
 
 ```ts
 export function honoFramework(): PatternPack {
@@ -99,11 +109,30 @@ export function honoFramework(): PatternPack {
 }
 ```
 
-`discovery` finds the units. `terminals` describes what producing an output looks like. `inputMapping` describes how the unit's arguments arrive. `protocol` gives the transport the boundary crosses, and `name` is what a summary records as the pack that recognized it. [Pack patterns](/packs/patterns) has every variant of each field.
+| Field | What it says |
+|---|---|
+| `name` | The pack that recognized a unit, as a summary records it |
+| `protocol` | The transport the boundary crosses |
+| `languages` | The languages the pack reads |
+| `discovery` | How to find the units |
+| `terminals` | What producing an output looks like |
+| `inputMapping` | How the unit's arguments arrive |
 
-A pack can also declare optional fields for things a library does that the three required ones do not cover: `contractReading` for a framework with declared response schemas, `requestRecognizers` for the requests a client sends, `invocationRecognizers` and `accessRecognizers` for calls that produce an effect, `subUnits` for callbacks the runtime schedules, `requiresImport` to skip files that never import the library.
+[Pack patterns](/packs/patterns) has every variant of each field.
 
-## Declaring the calls a library offers
+## Optional fields
+
+A pack can also declare optional fields for things a library does that the three pattern fields do not cover:
+
+| Field | What it covers |
+|---|---|
+| `contractReading` | A framework with declared response schemas |
+| `requestRecognizers` | The requests a client sends |
+| `invocationRecognizers`, `accessRecognizers` | Calls that produce an effect |
+| `subUnits` | Callbacks the runtime schedules |
+| `requiresImport` | Files that never import the library, which the pack skips |
+
+## Declared calls
 
 A pack fills the recognizer fields from declarations. It declares each kind of call with a builder from [`@suss/recognize`](https://github.com/nimbuscloud-ai/suss/tree/main/packages/recognize), and the builder compiles the declaration into those fields. Here is the Redis pack, cut down to two commands:
 
@@ -125,7 +154,22 @@ export function redisFramework() {
 }
 ```
 
-The declaration says where a match starts, here a receiver whose `get` one of those modules declared, which methods count, and what each one reads or writes. No part of it is TypeScript syntax. Each adapter states facts about its own language, and `@suss/recognize` works out what the declaration asks from those facts, so the SQLAlchemy and pg-ruby packs are declared the same way in Python and Ruby. Client packs declare their requests with `httpRequests`, test runner packs their cases with a `testCases` match, and React Router its routes with a `routeTable`. [Pack patterns](/packs/patterns#declared-calls) lists every builder.
+The declaration says where a match starts, here a receiver whose `get` one of those modules declared, which methods count, and what each one reads or writes.
+
+The declaration does not refer to any TypeScript syntax. Each adapter states facts about its own language, and `@suss/recognize` works out what the declaration asks from those facts. So the SQLAlchemy and pg-ruby packs are declared the same way in Python and Ruby.
+
+Other packs declare their calls the same way:
+
+| Pack | Declares | With |
+|---|---|---|
+| A storage pack, such as Redis | The commands that read or write | `storageCalls` |
+| A client pack | Its requests | `httpRequests` |
+| A test runner pack | Its cases | A `testCases` match |
+| React Router | Its routes | A `routeTable` |
+
+[Pack patterns](/packs/patterns#declared-calls) lists every builder.
+
+## Pack declaration
 
 Next to the pattern object, a pack exports a one-line description of itself:
 
@@ -140,19 +184,28 @@ export const declares: PackDeclaration = {
 
 `suss init` reads `dependencies` to work out which packs a project needs, and the tables in the [pack catalog](/packs/catalog) are generated from `reads`.
 
-## Kinds of pack
+## Pack kinds
 
-`kind` on the declaration puts a pack in one of three groups, and the catalog has a table per group.
+`kind` on the declaration puts a pack in one of three groups, and the catalog has a table per group. Contract readers are a fourth kind of thing, and they are not a `PatternPack` at all.
 
-**Framework packs** find the units a framework defines: a route handler, a React component, a GraphQL resolver, a queue consumer. Without a framework pack for your server, suss never finds your handlers at all.
+| Kind | What it reads | Examples |
+|---|---|---|
+| Framework | The units a framework defines | A route handler, a React component, a GraphQL resolver, a queue consumer |
+| Client | The call sites on the other side | `fetch`, axios, the Apollo hooks, Python's `requests`, Ruby's Net::HTTP |
+| Effects | Calls inside units another pack already found | A Prisma query inside a Hono handler |
+| Contract reader | Something the project declares, such as a spec | `suss contract --from openapi orders.yaml` |
 
-**Client packs** find the call sites on the other side: `fetch`, axios, the Apollo hooks, Python's `requests`, Ruby's Net::HTTP. They bind a call to the method and path it sends, so the checker can pair it against whoever serves that route.
+Without a framework pack for your server, suss never finds your handlers at all.
 
-**Effects packs** fire on calls inside units another pack already found. `-f prisma` alone comes back empty. Run with `-f hono`, it attaches a storage read to the query inside the handler. Because effects packs fire wherever the call is, they work across framework boundaries, and no pack has to be written with any other pack in mind.
+Client packs bind a call to the method and path it sends, so the checker can pair it against whoever serves that route.
 
-Contract readers are a fourth kind of thing, and they are not a `PatternPack` at all. They read something the project declares: `suss contract --from openapi orders.yaml` turns a spec into the same summaries the extractor writes. [Contract sources](/packs/contract-sources) lists all ten.
+Effects packs fire on calls inside units another pack already found. `-f prisma` alone comes back empty. Run with `-f hono` as well, and it attaches a storage read to the query inside the handler.
 
-## Which packs a run uses
+Because effects packs fire wherever the call is, they work across framework boundaries. Each pack can be written without any other pack in mind.
+
+A contract reader turns a spec into the same summaries the extractor writes. [Contract sources](/packs/contract-sources) lists all ten.
+
+## Configuration
 
 `suss init` reads a project's dependencies and says which packs match:
 
@@ -183,7 +236,7 @@ In a terminal, it then offers to write `suss.json` at the project root. When the
 }
 ```
 
-`suss extract` with no `-f` reads that file and prints the command it worked out:
+`suss extract` without `-f` reads that file and prints the command it worked out:
 
 ```
 $ suss extract -o summaries.json
@@ -192,11 +245,17 @@ Reading what suss.json says.
 Wrote 5 summaries to /projects/orders-api/summaries.json in 0.30s
 ```
 
-`-f` overrides the file for one run, and it is repeatable: `suss extract -f hono -f prisma`. A `-f` name the CLI does not ship resolves as a package, so a pack you wrote yourself is `-f @acme/suss-pack-itty-router`. Commit `suss.json`, since which packs the project needs is the same for everybody working on it.
+`-f` overrides the file for one run, and it is repeatable: `suss extract -f hono -f prisma`. A `-f` name the CLI does not ship resolves as a package, so a pack you wrote yourself is `-f @acme/suss-pack-itty-router`.
 
-## What a pack can see
+Commit `suss.json`, since which packs the project needs is the same for everybody working on it.
 
-A pack lists argument positions, and the adapter works out the value at each one. It follows a value through a property read, an array element, an alias, an import and a barrel, so `app.get(USERS, handler)` finds `/users` and `` app.get(`${BASE}/items/:id`, handler) `` finds `/api/items/:id` when `BASE` is `"/api"`. A pack does not read the syntax tree for any of this. `npm run check:readers` fails a pack that reaches for ts-morph, so `getInitializer`, `getSymbol` and `getLiteralValue` do not build.
+## Argument values
+
+A pack lists argument positions, and the adapter works out the value at each one. It follows a value through a property read, an array element, an alias, an import and a barrel. So `app.get(USERS, handler)` finds `/users`, and `` app.get(`${BASE}/items/:id`, handler) `` finds `/api/items/:id` when `BASE` is `"/api"`.
+
+A pack does not read the syntax tree for any of this. `npm run check:readers` fails a pack that reaches for ts-morph, so `getInitializer`, `getSymbol` and `getLiteralValue` do not build.
+
+## Limitations
 
 A pack cannot supply a value that the code only works out at run time. This handler passes the upstream response's status straight through:
 
@@ -221,12 +280,14 @@ src/webhooks.ts
        writes POST /inbound  through forward
 ```
 
-`any` here means the status is whatever `forward` returns, and the `Reaches` block shows the outbound call the fetch pack found behind it. A field the pack could not read stays null, and suss still records the crossing. That matters on the other side of the boundary. When a consumer is paired against `result.status any`, the checker can see that the provider never commits to a status code, and that is different from seeing that nothing happened.
+`any` here means the status is whatever `forward` returns, and the `Reaches` block shows the outbound call the fetch pack found behind it. A field the pack could not read stays null, and suss still records the crossing.
 
-A pack also covers only one library. The Hono pack contains nothing about Prisma, and the Prisma pack contains nothing about Hono. The run joins them, because every pack in a run fires on every unit any of them found.
+That matters on the other side of the boundary. When a consumer is paired against `result.status any`, the checker can see that the provider never commits to a status code. It can tell that apart from a provider that does not respond at all.
 
-## Next
+A pack also covers only one library. The Hono pack does not mention Prisma, and the Prisma pack does not mention Hono. The run joins them, because every pack in a run fires on every unit any of them found.
+
+## Next steps
 
 - [Pack catalog](/packs/catalog), every pack that ships and what each one reads
-- [Write a pack](/packs/write-a-pack), building one for a framework that has none
+- [Write a pack](/packs/write-a-pack), building one for a framework suss does not read yet
 - [Pack patterns](/packs/patterns), every pattern variant and the code it matches
