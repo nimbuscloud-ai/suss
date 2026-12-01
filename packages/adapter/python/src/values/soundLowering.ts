@@ -118,7 +118,7 @@ export function pythonSoundLowering(
         ? target
         : null;
     },
-    writtenOnce: (root, name) => {
+    followsWrites: (root, name) => {
       let names = writtenOnceByRoot.get(root.id);
       if (names === undefined) {
         names = namesWrittenOnce(root);

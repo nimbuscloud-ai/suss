@@ -82,6 +82,25 @@ function check() {
   });
 
   it.each([
+    ["null", "row ??= {};", "truthy"],
+    ["null", "row = row ?? {};", "truthy"],
+    ["{}", "row ??= null;", "truthy"],
+    ['""', "row ||= {};", "truthy"],
+    ["{}", "row = row || null;", "truthy"],
+    ["{}", "row &&= null;", "falsy"],
+    ["null", "row = row && {};", "falsy"],
+  ])("reads a name that starts as %s, after %s", (start, write, every) => {
+    expect(
+      settled(`
+function check() {
+  let row: any = ${start};
+  ${write}
+  if (row) {}
+}`),
+    ).toMatchObject({ truth: every === "truthy", every });
+  });
+
+  it.each([
     [
       "returns from each clause",
       `case "a": return {}; default: return { id: 1 };`,
@@ -171,16 +190,76 @@ function check() {
 }`);
   });
 
-  it("leaves a name written twice alone", () => {
+  it.each([
+    ["in a branch", "if (flag) { order = null; }"],
+    ["in an inline branch", "flag && (order = null);"],
+    ["in a pattern", "[order] = rows;"],
+    ["in an object pattern", "({ order } = rows[0]);"],
+    ["in a loop", "while (flag) { order = null; break; }"],
+    ["by a loop's head", "for (order of rows) {}"],
+    ["in a callback", "rows.forEach((row) => { order = row; });"],
+    [
+      "in a block a label breaks out of",
+      "out: { if (flag) break out; order = null; }",
+    ],
+    [
+      "in a try that catches",
+      "try { order = null; rows.pop(); order = {}; } catch {}",
+    ],
+    [
+      "in a try that cleans up",
+      "try { order = null; } finally { if (!order) {} }",
+    ],
+    ["in a catch", "try { rows.pop(); } catch { order = null; }"],
+    ["in a switch", "switch (flag) { case true: order = null; break; }"],
+    [
+      "in a clause that breaks early",
+      "switch (flag) { case true: if (rows) break; order = {}; break; default: order = {}; } if (flag) { order = null; }",
+    ],
+    ["by a second var", "{ var order: object | null = null; }"],
+  ])("leaves a name written again %s alone", (_, write) => {
     unsettled(`
-function check(flag: boolean) {
+function check(flag: boolean, rows: any[]) {
   let order: object | null = {};
-  if (flag) {
-    order = null;
-  }
+  ${write}
   if (!order) {}
 }`);
   });
+
+  describe.each([
+    ["row ??= other;", "other"],
+    ["row ||= other;", "other"],
+    ["row &&= other;", "other"],
+    ["row = row ?? other;", "other"],
+    ["row = row || other;", "other"],
+    ["row = row && other;", "other"],
+    ["row += other;", "other"],
+  ])(
+    "leaves a name given a new value from its old one alone, with %s",
+    (write, fallback) => {
+      it.each(["other", "{}", "null", '""'])("and %s", (value) => {
+        const written = write.replace(fallback, value);
+        unsettled(`
+function check(row: any, other: any) {
+  ${written}
+  if (!row) {}
+}`);
+        unsettled(`
+declare function load(): any;
+function check(other: any) {
+  let row = load();
+  ${written}
+  if (!row) {}
+}`);
+        unsettled(`
+function check(flag: boolean, other: any) {
+  let row: any = flag ? {} : null;
+  if (flag) { ${written} }
+  if (!row) {}
+}`);
+      });
+    },
+  );
 
   it("leaves a name an increment writes alone", () => {
     unsettled(`
