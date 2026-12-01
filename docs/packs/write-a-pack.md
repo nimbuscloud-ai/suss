@@ -154,7 +154,7 @@ db.ts
 2 summaries.
 ```
 
-You get both branches, both status codes, the fields of each body, and the call into `db.ts` that each branch makes. That is enough for the checker to pair this route against a client, an OpenAPI spec, or an intent doc.
+You get both branches, both status codes, the fields of each body, and the call into `db.ts` that each branch makes. That's enough for the checker to pair this route against a client, an OpenAPI spec, or an intent doc.
 
 ## Library calls
 
