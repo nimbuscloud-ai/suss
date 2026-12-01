@@ -94,7 +94,7 @@ Usage:
   suss check [--dir <directory>] --since <earlier-directory> [--changed-files <file>] [--json]
   suss check [--dir <directory>] --base <git ref> [--json]
   suss ask "<question>" [--dir <directory> | <summaries.json>] [--all] [--json]
-  suss map [directory] [--dir <summaries>] [-o <page.html>] [--json] [--links editor|github]
+  suss map [directory] [--dir <summaries>] [-o <page.html>] [--json] [--confidence high|low] [--links editor|github]
   suss contract --from <source> <spec> [-o <output.json>]
   suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <framework> ...] [-o <output.json>]
   suss infer stub <package> [-p <tsconfig> | --dir <directory>] [-o <file | ->]
@@ -321,6 +321,8 @@ Options (map):
                    of reading the project
   -o, --out        Where to write the page. Default: .suss/map.html, or
                    under --cache-dir when that is given
+  --confidence     high leaves the low-confidence findings off the page and
+                   out of its counts. low, the default, keeps every finding
   The summaries it reads stay in a summaries folder next to the default
   page, so the suss ask commands the page shows run as written. It exits
   0 when nothing paired, and 1 only when no pack matched the project.
