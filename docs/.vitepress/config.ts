@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
 
 import { glossary } from "./glossary.js";
+import { OG_IMAGE_ALT } from "./ogCard.js";
 import { glossaryLinkPlugin } from "./plugins/glossary-link.js";
 import { pageTitleLinkPlugin } from "./plugins/page-title-link.js";
 import { sourceFileLinkPlugin } from "./plugins/source-file-link.js";
@@ -20,6 +21,14 @@ const docsRoot = path.resolve(
 const SITE_ORIGIN = "https://suss.sh/";
 
 const OG_IMAGE = `${SITE_ORIGIN}og.png`;
+
+/** A PNG's width and height, from the IHDR chunk that every PNG opens with. */
+function pngSize(file: string): { width: number; height: number } {
+  const header = fs.readFileSync(file).subarray(16, 24);
+  return { width: header.readUInt32BE(0), height: header.readUInt32BE(4) };
+}
+
+const OG_IMAGE_SIZE = pngSize(path.join(docsRoot, "public", "og.png"));
 
 const REPOSITORY = "https://github.com/nimbuscloud-ai/suss";
 
@@ -44,8 +53,23 @@ function pageUrl(relativePath: string): string {
   return `${SITE_ORIGIN}${withoutIndex}`;
 }
 
-const SITE_DESCRIPTION =
-  "Runs beside your coding agent and tells you what each change does to your routes, tables and queues, with a file and a line for every answer. Reads TypeScript, Python and Ruby without using AI.";
+/**
+ * The landing page's description, which every page without its own falls
+ * back to, read from its front matter so there is one copy to keep short.
+ */
+function landingDescription(): string {
+  const source = fs.readFileSync(path.join(docsRoot, "index.md"), "utf8");
+  const frontMatter = source.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+  const description = frontMatter.match(/^description: (.+)$/m)?.[1];
+
+  if (description === undefined) {
+    throw new Error("The landing page's front matter has no description.");
+  }
+
+  return description.trim();
+}
+
+const SITE_DESCRIPTION = landingDescription();
 
 /** Question-and-answer pairs from the FAQ page's H2 headings. */
 function faqQuestions() {
@@ -155,10 +179,20 @@ export default defineConfig({
       ["meta", { property: "og:description", content: description }],
       ["meta", { property: "og:url", content: url }],
       ["meta", { property: "og:image", content: OG_IMAGE }],
+      [
+        "meta",
+        { property: "og:image:width", content: String(OG_IMAGE_SIZE.width) },
+      ],
+      [
+        "meta",
+        { property: "og:image:height", content: String(OG_IMAGE_SIZE.height) },
+      ],
+      ["meta", { property: "og:image:alt", content: OG_IMAGE_ALT }],
       ["meta", { name: "twitter:card", content: "summary_large_image" }],
       ["meta", { name: "twitter:title", content: title }],
       ["meta", { name: "twitter:description", content: description }],
       ["meta", { name: "twitter:image", content: OG_IMAGE }],
+      ["meta", { name: "twitter:image:alt", content: OG_IMAGE_ALT }],
       ...(data === null
         ? []
         : [

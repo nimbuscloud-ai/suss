@@ -1,7 +1,7 @@
 ---
 layout: home
-title: suss, see what each change does to your routes, tables and queues
-description: suss reads TypeScript, Python and Ruby and writes down what each route, job and query does on every path. Your coding agent asks it what calls a route or writes a table before it edits, and you see what each change did. It runs on your machine and gives the same answer for the same code every run.
+title: Your agent changed two lines. suss shows what they broke.
+description: See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python and Ruby without using AI.
 ---
 
 <div class="sh">
