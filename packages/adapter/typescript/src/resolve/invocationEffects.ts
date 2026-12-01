@@ -1156,8 +1156,8 @@ function mapCallbackReturn(call: CallExpression): Node | null {
  * file for a read that happens when the module loads.
  */
 function collectPreconditions(node: Node, root: Node): RawCondition[] {
-  return collectAncestorConditionInfosBelow(node, root).map(
-    conditionInfoToRawCondition,
+  return collectAncestorConditionInfosBelow(node, root).map((info) =>
+    conditionInfoToRawCondition(info, root),
   );
 }
 

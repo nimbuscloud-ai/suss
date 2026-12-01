@@ -1,13 +1,21 @@
 import path from "node:path";
 
-import { Project, SyntaxKind } from "ts-morph";
+import { Node, Project, SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTestProject, testCompilerOptions } from "@suss/test-project";
 
-import { parseConditionExpression } from "./predicates.js";
+import { parseConditionExpression as parseIn } from "./predicates.js";
 
 import type { Expression } from "ts-morph";
+
+/** The condition as the function it is written in reads it. */
+function parseConditionExpression(expr: Expression) {
+  return parseIn(
+    expr,
+    expr.getFirstAncestor(Node.isFunctionLikeDeclaration) ?? null,
+  );
+}
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../../fixtures/predicates");
 

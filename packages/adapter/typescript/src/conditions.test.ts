@@ -194,7 +194,9 @@ describe("fixture-switch-fallthrough.ts: classify fallthrough", () => {
     });
 
     expect(
-      info === undefined ? null : conditionInfoToRawCondition(info).structured,
+      info === undefined
+        ? null
+        : conditionInfoToRawCondition(info, func).structured,
     ).toEqual({
       type: "compound",
       op: "or",

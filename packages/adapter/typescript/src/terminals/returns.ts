@@ -364,7 +364,7 @@ export function tryMatchParameterMethodCall(
     },
     whenAlso: {
       sourceText: choice.conditionText,
-      structured: parseConditionExpression(choice.condition),
+      structured: parseConditionExpression(choice.condition, func),
       polarity: choice.whenTrue ? ("positive" as const) : ("negative" as const),
       source: "explicit" as const,
     },

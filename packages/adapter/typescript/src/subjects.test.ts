@@ -5,9 +5,15 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject, testCompilerOptions } from "@suss/test-project";
 
-import { resolveSubject } from "./subjects.js";
+import { resolveSubject as subjectIn } from "./subjects.js";
 
 import type { Expression } from "ts-morph";
+
+/** The subject of an expression in the body of the outermost function around it. */
+function resolveSubject(expr: Expression) {
+  const around = expr.getAncestors().filter(Node.isFunctionLikeDeclaration);
+  return subjectIn(expr, around.at(-1) ?? null);
+}
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../../fixtures/subjects");
 

@@ -72,7 +72,7 @@ export function forkArmCondition(
     return null;
   }
   if (Node.isSwitchStatement(fork)) {
-    return switchArmCondition(fork, arm);
+    return switchArmCondition(fork, arm, func);
   }
   const condition = conditionOf(fork);
   if (condition === null) {
@@ -80,7 +80,7 @@ export function forkArmCondition(
   }
   return {
     sourceText: condition.getText(),
-    structured: parseConditionExpression(condition),
+    structured: parseConditionExpression(condition, func),
     polarity: arm === 0 ? "positive" : "negative",
     source: "explicit",
   };
@@ -94,13 +94,14 @@ export function forkArmCondition(
 function switchArmCondition(
   fork: SwitchStatement,
   arm: number,
+  func: Node,
 ): RawCondition | null {
   const clause = switchArms(fork)[arm];
   if (clause === undefined || !Node.isCaseClause(clause)) {
     return null;
   }
   const caseArm = caseArmOf(clause);
-  const structured = predicateOfCondition(clause);
+  const structured = predicateOfCondition(clause, func);
   if (caseArm === null || structured === null) {
     return null;
   }

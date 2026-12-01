@@ -1072,7 +1072,7 @@ function readCodeStructure(
     resolution,
   );
   const terminals = terminalsFor(unit, pack, everyUnit.terminals);
-  const keepsArms =
+  const keepsArmsIn =
     unit.callSite === undefined
       ? undefined
       : keepsStatusArms(clientResponseFieldsOfPack(pack));
@@ -1080,6 +1080,7 @@ function readCodeStructure(
     unit.callSite === undefined || resolution === undefined
       ? undefined
       : {
+          caller: func,
           responseCall: unit.callSite.callExpression,
           responseCallee: unit.callSite.callExpression
             .getExpression()
@@ -1102,7 +1103,7 @@ function readCodeStructure(
     anchorCallsOf,
     resolveCallee,
     false,
-    keepsArms,
+    keepsArmsIn,
     handOff,
   );
   let branches = extracted.branches;
