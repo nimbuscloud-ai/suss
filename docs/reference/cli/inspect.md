@@ -8,47 +8,6 @@ description: Print what summaries say as text, diff two of them to see what a ch
 `suss inspect` renders a summary file as text you can read. Run it to see what suss made of your code, to compare two extractions and see what a change did, or to follow one request through your routing hop by hop.
 
 ```
-# The project in the working directory, read first
-suss inspect [--types]
-
-# One summary file
-suss inspect <summaries.json> [--types]
-
-# How the summaries in a folder pair up
-suss inspect --dir <directory> [--types]
-
-# One route, file, function or boundary instead of everything
-suss inspect --at "<target>" [<summaries.json> | --dir <directory>] [--types]
-
-# What moved between two summary files, or two folders of them
-suss inspect --diff <before> <after> [--json] [--changed-files <path>]
-             [--budget <n>] [--chain <n|full>]
-
-# Who serves one request, hop by hop
-suss inspect --flow "<METHOD> <url>" [<summaries.json> | --dir <directory>]
-             [--entry <name>] [--scope <document>] [--json]
-```
-
-Given nothing, `inspect` reads the project it is run in: every entry in `suss.json`, or what `init` would pick when there is no file, into a temporary folder, then renders each file it produced. It prints the commands it ran to stderr.
-
-| Flag | Default | What it does |
-|---|---|---|
-| `--dir <path>` | none | Report how the summaries in a folder pair up, boundary by boundary, and which ones found nothing to pair with. It does not render the summaries themselves. |
-| `--at <target>` | none | Print only the summaries the target points at. The target is spelled as in [`check --at`](/reference/cli/check): a route (`POST /orders`), a file (`src/dao.ts`), a file and a line (`src/dao.ts:43`), a function, a boundary such as a table or queue, or a summary id. Works with a summary file, with `--dir` (which then renders the summaries instead of listing pairs), and without a file. Exits non-zero and says what it couldn't find when the target doesn't match anything. It can't be combined with `--diff` or `--flow`. See [one route](#one-route). |
-| `--diff <before> <after>` | none | Compare two summary files and report what moved. Given two folders, such as two that `suss extract --out-dir` wrote, it pairs their files by name and compares all of them together. See [below](#reading-a-diff). |
-| `--types` | off | Spell out the named types a summary references instead of printing their names. Applies to one file and to `--dir`; a `--diff` run ignores it. |
-| `--json` | off | With `--diff` or `--flow`, write the answer as JSON. Every other form refuses it, because the file it reads is already JSON. |
-| `--changed-files <path>` | none | With `--diff`, a file listing the paths a change touched, one per line, the format `git diff --name-only` writes. Those files come last in the report and are marked, since the reader has their diff already. |
-| `--budget <n>` | unlimited | With `--diff`, how many characters the report may come to. Whole blocks are written until the next one does not fit, and what was left out is counted on the last line. |
-| `--chain <n\|full>` | a few hops | With `--diff`, how many calls to print between a boundary and something it reaches. A longer chain prints its first and last call and counts the rest, as `through loadOrder -> (2 intermediate units collapsed) -> readRow`. `full` prints every call, `0` prints none. |
-| `--flow "<METHOD> <url>"` | none | Work out who serves one request. See [`suss inspect --flow`](#suss-inspect-flow). |
-| `--entry <name>` | the only way in | With `--flow`, which node the request comes in by, when the summaries contain more than one. |
-| `--scope <document>` | none | With `--flow`, which document's node, when two documents declare that name. |
-| `--cache-dir <path>` | `.suss/cache` under the project, or `SUSS_CACHE_DIR` | Where the extraction cache goes when `inspect` reads the project itself. See [Where suss writes](/reference/cli/#where-suss-writes). |
-
-## Example
-
-```
 $ suss inspect summaries/api.json
 fixtures/express/handlers.ts
 ├─ GET /users/{id}  (express handler | line 17)
@@ -80,24 +39,145 @@ fixtures/express/handlers.ts
 4 summaries.
 ```
 
-## One route
+Each route lists its outcomes under the tests that lead to them, and the `+` lines under an outcome are the calls it makes on the way. [Reading the output](#reading-the-output) goes through every part.
 
-A project can print thousands of lines. A bare `inspect` that prints more than a few hundred ends with a line saying how many summaries it printed and how to ask for one.
+## Usage
+
+| You want | Run |
+|---|---|
+| What suss reads in the project here | `suss inspect` |
+| One summary file as text | `suss inspect <summaries.json>` |
+| One route, file, function or table | `suss inspect --at "<target>"` |
+| How the summaries in a folder pair up | `suss inspect --dir <directory>` |
+| What moved between two runs | `suss inspect --diff <before> <after>` |
+| Who serves one request | `suss inspect --flow "<METHOD> <url>" --dir <directory>` |
+
+::: details Every form, with the flags each one takes
 
 ```
-$ suss inspect --at "GET /users/{id}" summaries/api.json
-fixtures/express/handlers.ts
-└─ GET /users/{id}  (express handler | line 17)
-       if  !req.params.id
-         -> 400 { error }
-       ...
+# The project in the working directory, read first
+suss inspect [--types]
 
-1 summary.
+# One summary file
+suss inspect <summaries.json> [--types]
+
+# How the summaries in a folder pair up
+suss inspect --dir <directory> [--types]
+
+# One route, file, function or boundary instead of everything
+suss inspect --at "<target>" [<summaries.json> | --dir <directory>] [--types]
+
+# What moved between two summary files, or two folders of them
+suss inspect --diff <before> <after> [--json] [--changed-files <path>]
+             [--budget <n>] [--chain <n|full>]
+
+# Who serves one request, hop by hop
+suss inspect --flow "<METHOD> <url>" [<summaries.json> | --dir <directory>]
+             [--entry <name>] [--scope <document>] [--json]
 ```
 
-A route prints the handler that serves it, with the middleware, filters and dependencies in front of it, exactly as the full render prints that handler. Anything else at the same boundary prints too, such as a client that calls the route. A file or a line prints the units in it, and a table or a queue prints the units that read or write it. The tree characters in front of a block can differ from the full render, because they depend on which siblings print beside it.
+:::
 
-When middleware, a filter or a dependency runs in front of a route, each one's outcomes print under a `from <wrapper>, before the handler` line, with the tests that wrapper makes. The route's own outcomes follow under `from the handler`, and an error handler's come last, under `from <wrapper>, on a throw`. Each block tests only what its own code reads, so a filter's redirect never prints under a test the route makes.
+Run without arguments, `inspect` reads the project it is run in: every entry in `suss.json`, or what `init` would pick when there is no file. It reads them into a temporary folder, then renders each file it produced. It prints the commands it ran to stderr.
+
+## Flags
+
+| Flag | What it does | Default |
+|---|---|---|
+| `--dir <path>` | Report how the summaries in a folder pair up, boundary by boundary, and which ones didn't find anything to pair with. It doesn't render the summaries themselves, except the ones `--at` picks. | none |
+| `--at <target>` | Print only the summaries the target points at. The target is spelled as in [`check --at`](/reference/cli/check#reporting-on-one-thing): a route (`POST /orders`), a file (`src/dao.ts`), a file and a line (`src/dao.ts:43`), a function, a table or a queue, or a summary id. It works with a summary file, with `--dir`, and without either. When the target doesn't match anything, it prints what it couldn't find and exits `1`. It doesn't go with `--diff` or `--flow`. See [One route](#one-route). | none |
+| `--diff <before> <after>` | Compare two summary files and report what moved. Given two folders, such as two that `suss extract --out-dir` wrote, it pairs their files by name and compares all of them together. See [Reading a diff](#reading-a-diff). | none |
+| `--types` | Spell out the named types a summary references instead of printing their names. Applies to one file, to `--dir`, to `--at` and to a bare `inspect`; a `--diff` run ignores it. | off |
+| `--json` | With `--diff` or `--flow`, write the answer as JSON. Every other form refuses it, because the file it reads is already JSON. | off |
+| `--changed-files <path>` | With `--diff`, a file listing the paths a change touched, one per line, the format `git diff --name-only` writes. Those files come last in the report and are marked, since the reader has their diff already. | none |
+| `--budget <n>` | With `--diff`, how many characters the report may come to. Each block is written whole or left out, and what was left out is counted on the last line. | no limit |
+| `--chain <n\|full>` | With `--diff`, how many calls to print between a boundary and something it reaches. A longer chain prints its first and last call and counts the rest, as `through loadOrder -> (2 intermediate units collapsed) -> readRow`. `full` prints every call, and `0` doesn't print any. | `3` |
+| `--flow "<METHOD> <url>"` | Work out who serves one request. See [`suss inspect --flow`](#suss-inspect-flow). | none |
+| `--entry <name>` | With `--flow`, which node the request comes in by, when the summaries contain more than one. | the only way in |
+| `--scope <document>` | With `--flow`, which document's node, when two documents declare that name. | none |
+| `--cache-dir <path>` | Where the extraction cache goes when `inspect` reads the project itself. See [Cache and files](/reference/cli/#where-suss-writes). | `.suss/cache` under the project, or `SUSS_CACHE_DIR` |
+
+## Reading the output
+
+Summaries group by source file. Within each group they render in source order. Elbow and pipe decoration shows at a glance which summaries came out of the same file.
+
+Read the output in this order: the file path, the header line for each summary, the branch tree, the effect lines under each output, and the `→` markers pointing at other summaries.
+
+### Header line
+
+```
+├─ <name>  (<recognition> <kind> | line N [| <metadata>])
+```
+
+| Field | What it means |
+|---|---|
+| `<name>` | `METHOD /path` for a REST endpoint, `<package>::<exportPath>` for a package export, the bare function name otherwise. A generic or colliding name is path-qualified (`app/routes/_app.tsx.loader`). |
+| `<recognition>` | Which pack produced this summary: `react`, `react-router`, `ts-rest`, `reachable`, and so on. |
+| `<kind>` | The behavioral role: `handler`, `loader`, `action`, `component`, `library`, `caller`, `client`, `useEffect`. See [IR types](/reference/ir). |
+| `line N` | The source line the function starts on. |
+| `<metadata>` | Kind-specific, and optional. `useEffect` shows its dependency array (`[user, prefs]`, `(mount)`, `(every render)`). `confidence: medium` appears when confidence isn't high. |
+
+### Branch tree
+
+Each branch reads like an `if` in source:
+
+```
+    if  <predicate>
+      -> <output>
+    elif  <predicate>
+      -> <output>
+    else
+      -> <output>
+```
+
+`if`, `elif` and `else` mirror the source, and a nested branch indents further.
+
+Predicates render as JavaScript-like expressions (`!params.id`, `db.findById().status === 200`). A prefix shared across siblings is collapsed. That leaves each branch showing only the predicate that decides it.
+
+Outputs come after `-> `:
+
+| Output | What it is |
+|---|---|
+| `-> 200 { id, name, email }` | A REST response: the status, then the body shape. `{ ... }` records show their keys, `[...]` are arrays, primitives print as `string` / `int` / `bool` / `null`, and a union joins with `\|`. |
+| `-> return <shape>` | A function return, or `-> return` alone when it doesn't return anything. |
+| `-> throw <ExceptionType>` | A throw, with the constructor name when suss knows it. |
+| `-> render` | React component output, followed by an indented JSX-style subtree. A self-closing leaf (`<X />`) collapses inline; an element with children expands to open and close tags. |
+| `-> delegate -> <target>`, `-> emit "<event>"`, `-> void` | The other kinds of output. |
+
+An `elif` line without an output under it means the decision tree walked past that predicate and the leaf turned up deeper inside a nested `if`. The branch in your source does have something in it.
+
+### Effect lines
+
+Under each output, a line starting with `+ ` records what that branch also does on the way, such as a call or a state change.
+
+```
+        -> return { files }
+          + logger.info
+          + getFiles →
+          + + app/util/vcs.fetchFromVcs →
+```
+
+| Line | What it means |
+|---|---|
+| `+ <callee>` | A plain call. Without a marker, the callee isn't a separate summary to navigate to. |
+| `+ <callee> →` | A follow reference: the callee resolves to another summary in the same file. |
+| `+ <path/file>.<callee> →` | A cross-file follow reference, the path shown without its extension. |
+| `+ <Parent>.effect#N →` | A sub-unit reference. A React component with `useEffect(...)` calls splits into the component's own summary and one per effect body, and the parent's effect line points at `effect#0`, `effect#1` and so on. |
+
+A summary longer than about 50 body lines re-emits a compact `↳ <file> (cont.)` marker every 50 lines.
+
+### `!!` annotations
+
+| What you see | What it means |
+|---|---|
+| A top-level `!! <description>` | A gap: the declared contract says a status exists but the code doesn't have a branch that produces it, or a branch produces a status the contract doesn't declare. |
+| A trailing `!! undeclared` on an output | That output's status code isn't in the declared contract for this endpoint. |
+
+### Middleware and filters
+
+When middleware, a filter or a dependency runs in front of a route, each one's outcomes print under a `from <wrapper>, before the handler` line, with the tests that wrapper makes.
+
+The route's own outcomes follow under `from the handler`, and an error handler's come last, under `from <wrapper>, on a throw`. Each block tests only what its own code reads. A filter's redirect never prints under a test the route makes.
 
 ```
 └─ GET /notes/{id}  (rails handler | line 8 | wrapped by require_account (app/controllers/notes_controller.rb), require_editor (app/controllers/notes_controller.rb))
@@ -114,9 +194,38 @@ When middleware, a filter or a dependency runs in front of a route, each one's o
            -> 404
 ```
 
+## One route
+
+`--at` prints only what one target points at, instead of every summary:
+
+```
+$ suss inspect --at "GET /users/{id}" summaries/api.json
+fixtures/express/handlers.ts
+└─ GET /users/{id}  (express handler | line 17)
+       if  !req.params.id
+         -> 400 { error }
+       ...
+
+1 summary.
+```
+
+| Target | What prints |
+|---|---|
+| A route | The handler that serves it, with the middleware, filters and dependencies that run in front of it, line for line as the full render prints that handler. Anything else at the same boundary prints too, such as a client that calls the route. |
+| A file, or a file and a line | The units in it. |
+| A table or a queue | The units that read or write it. |
+
+The tree characters at the start of each line can differ from the full render. They depend on which other summaries print beside the block.
+
+A bare `inspect` on a large project prints thousands of lines. When it prints more than 300, it ends with a line like this one:
+
+```
+That is 1204 summaries. To see one, run suss inspect --at <route, file, file:line, function or table>, for example --at "GET /items".
+```
+
 ## Reading a diff
 
-`--diff` reports what the code now does differently. Add a comment to a file and the transitions come out at new offsets, but the diff prints nothing, because the line a handler starts on has nothing to do with how it behaves.
+`--diff` reports what the code now does differently. Add a comment to a file and the transitions come out at new offsets, but the diff doesn't print anything, because the line a handler starts on has nothing to do with how it behaves.
 
 ```
 $ suss inspect --diff before.json after.json
@@ -134,18 +243,31 @@ src/server.ts
   ~ get
 ```
 
-The first line counts what moved. Then comes a block per boundary, with up to two groups under it: `outcomes` for what the boundary returns and under what test, and `effects` for what a request now reaches, or stopped reaching, through the calls it makes.
+The first line counts what moved. Then comes a block per boundary, with up to two groups under it:
 
-A path whose body moved under the same status and the same test prints as one line with a marker on each field: `{ id, ~total: string -> number, +currency: string, -email }`. When the change is inside a field, the marker goes on the field inside it, written with its whole path: `{ ~meta.metric: any -> string, payload }`. A field in the records of a list prints as `~data[].metric`. After three changes inside one field, the line counts the rest, as in `and 2 more in meta`. A path whose line reads the same before and after, because what moved is deep inside it, prints the line once, and under it where the path differs, with the old and new values there:
+- `outcomes`, for what the boundary returns and under what test,
+- `effects`, for what a request now reaches, or stopped reaching, through the calls it makes.
+
+`otherwise` marks the path taken when the tests above it didn't match. The files whose units moved come last.
+
+### Changed bodies
+
+A path whose body moved under the same status and the same test prints as one line with a marker on each field: `{ id, ~total: string -> number, +currency: string, -email }`.
+
+When the change is inside a field, the marker goes on the field inside it, written with its whole path: `{ ~meta.metric: any -> string, payload }`. A field in the records of a list prints as `~data[].metric`. After three changes inside one field, the line counts the rest, as in `and 2 more in meta`.
+
+A path whose line reads the same before and after, because what moved is deep inside it, prints the line once. Under it goes where the path differs, with the old and new values there:
 
 ```
 ~ render <article />  otherwise
   output.root.children[1].children[0].sourceText: "data?.listing?.shortDesc" -> "data?.listing?.shortDescription"
 ```
 
-A key that went away while another came with the same value prints as `renamed to`, and a value too long for the line prints as what kind of value it is. Anything else prints as a `~ was` line and a `now` line. `otherwise` marks the path taken when none of the tests above it matched.
+A key that went away while another came with the same value prints as `renamed to`, and a value too long for the line prints as what kind of value it is. Anything else prints as a `~ was` line and a `now` line.
 
-A path whose test the change made impossible says so under its line, with the values that make it impossible. Here a helper that used to return `null` when it found nothing returns `{}` instead, and an object is always truthy:
+### Impossible paths
+
+A path whose test the change made impossible gets `can no longer happen` under its line, with the values that make it impossible. Here a helper that used to return `null` when it didn't find anything returns `{}` instead, and an object is always truthy:
 
 ```
 ~ serves GET /orders/{id}  src/orders.ts::get  (2 outcomes)
@@ -157,11 +279,23 @@ A path whose test the change made impossible says so under its line, with the va
       now  responds 200 Order (src/orders.ts)  when  loadOrder()
 ```
 
-A path the change made possible again prints `can happen again`. A new path that can never run prints `can never happen`, and so does a changed path that could not run before the change either. In the JSON, the outcome has `cannotHappen` with the same reason, or `canHappenAgain: true`. [A branch that can never run](/reference/summary-format#a-branch-that-can-never-run) says when suss decides a test is impossible.
+| The line says | When |
+|---|---|
+| `can no longer happen` | The change made the path's test impossible. |
+| `can happen again` | The change made the path possible again. |
+| `can never happen` | A new path can never run, or a changed path couldn't run before the change either. |
 
-When several boundaries got the same outcome from one wrapper, the report prints it once under a `From <wrapper>` heading, with how many of the boundaries that wrapper runs on have that outcome and which ones are missing it. The files whose units moved come last.
+In the JSON, the outcome has `cannotHappen` with the same reason, or `canHappenAgain: true`. [Unreachable branches](/reference/summary-format#a-branch-that-can-never-run) says when suss decides a test is impossible.
 
-A deployable's environment gets a block of its own when its template and its code are compared together, as they are across two folders. It lists each variable the template started or stopped declaring, and each variable the code the deployable runs started or stopped reading. That includes code that runs once at startup, which no request reaches through a call:
+### Wrapper outcomes
+
+When several boundaries got the same outcome from one wrapper, the report prints it once under a `From <wrapper>` heading. The heading says how many of the boundaries that wrapper runs on have that outcome, and which ones are missing it.
+
+### A deployable's environment
+
+A deployable's environment gets a separate block when its template and its code are compared together, as they are across two folders.
+
+It lists each variable the template started or stopped declaring, and each variable the code the deployable runs started or stopped reading. That includes code that runs once at startup, which a request doesn't reach through a call:
 
 ```
 ~ serves runtime-config:GetAccountFunction  cloudformation:template.yaml::GetAccountFunction  (2 effects)
@@ -170,7 +304,7 @@ A deployable's environment gets a block of its own when its template and its cod
     + reads runtime-config:GetAccountFunction ACCOUNTS_REGION  through getAccountService
 ```
 
-`from` gives the template parameter or resource the value comes from, when the template sets it with a reference. A read in code states no deployable, so under a route or a file it prints as `reads runtime-config ACCOUNTS_REGION`.
+`from` gives the template parameter or resource the value comes from, when the template sets it with a reference. A read in code doesn't state a deployable. Under a route or a file, it prints as `reads runtime-config ACCOUNTS_REGION`.
 
 ### Module lines
 
@@ -183,11 +317,25 @@ Module lines
   catalog now calls billing's saveInvoice (src/billing/invoiceStore.ts) from priceFor, and billing does not export it.
 ```
 
-The first kind is a store whose writing modules changed. A module writes a store when any of its code writes it, directly or through the calls it makes, so a module that starts calling another module's function that writes a table starts writing that table too. The second kind is a call written in one module's code that lands on a function of another module that is not one of its public exports. A test's calls are left out. Neither is a finding, and neither changes the exit code.
+| Line | When it prints |
+|---|---|
+| A store whose writing modules changed | A module writes a store when any of its code writes it, directly or through the calls it makes. A module that starts calling another module's function that writes a table starts writing that table too. |
+| A call across a module line | A call written in one module's code lands on a function of another module that isn't one of its public exports. A test's calls are left out. |
 
-`--diff --json` writes `{ version, changed, summaries, boundaries, causes }`. `summaries` has an entry for each summary that moved, marked `added`, `removed` or `changed`, and a changed one has its added, removed and changed transitions written out in full.
+Neither is a finding, and neither changes the exit code.
 
-`boundaries` and `causes` contain what the printed report lists. The text and the JSON come from the same comparison of the two files, so they list the same boundaries and put the same lines under a wrapper. `boundaries` has one entry for each boundary block, `{ change, does, boundary, unit, file, outcomes, effects }`:
+## The diff as JSON
+
+`--diff --json` writes `{ version, changed, summaries, boundaries, causes }`.
+
+| Key | What it has |
+|---|---|
+| `summaries` | An entry for each summary that moved, marked `added`, `removed` or `changed`. A changed one has its added, removed and changed transitions written out in full. |
+| `boundaries` | One entry for each boundary block, `{ change, does, boundary, unit, file, outcomes, effects }`. |
+| `causes` | One entry per line printed under a `From <wrapper>` heading. |
+| `modules` | There only when a module line moved. |
+
+`boundaries` and `causes` contain what the printed report lists. The text and the JSON come from the same comparison of the two files. They list the same boundaries and put the same lines under a wrapper.
 
 ```json
 {
@@ -209,21 +357,35 @@ The first kind is a store whose writing modules changed. A module writes a store
 }
 ```
 
-Each outcome is `{ change, outcome }`. When the text prints a changed outcome as a `was` line and a `now` line, the entry also has `was`. When the line reads the same before and after, the entry has `fields` in its place, the lines the text prints under it, each a path with its old and new values. An outcome that came from a wrapper also has `from`, the wrapper's `{ file, name }`.
+### Outcomes and effects
 
-Each effect is `{ change, effect, through }`. An effect at a boundary also has `relation` and `boundary`, and `detail` for the variable a config read takes. `through` lists every call between the boundary's unit and the unit that has the effect, and it is empty when the boundary's unit has the effect itself. The `outcome` and `effect` strings are the words the text prints, so a program should match on `relation` and `boundary` rather than parse them.
+Each outcome is `{ change, outcome }`. When the text prints a changed outcome as a `was` line and a `now` line, the entry also has `was`.
 
-`causes` has one entry per line printed under a `From <wrapper>` heading: `{ from, change, outcome, at, notAt, covered }`. `at` lists the boundaries that got the line, `notAt` the ones the wrapper runs on that did not, and `covered` how many it runs on. The line is left out of the `outcomes` of each boundary in `at`, and a boundary with nothing else left is left out of `boundaries`, as it is from the text.
+When the line reads the same before and after, the entry has `fields` in its place: the lines the text prints under it, each a path with its old and new values. An outcome that came from a wrapper also has `from`, the wrapper's `{ file, name }`.
 
-`modules` is there only when a module line moved: `{ writers, crossings: { gained, lost } }`. Each entry in `writers` is `{ store, before, after }`, with the writing modules on each side. Each crossing is `{ from, to, caller, callerFile, call, target, targetFile }`, where `call` is the call as the caller's source writes it.
+Each effect is `{ change, effect, through }`. An effect at a boundary also has `relation` and `boundary`, and `detail` for the variable a config read takes.
 
-The JSON ignores `--budget` and `--chain`, and it lists every outcome of a boundary that came or went, where the text lists the first few. A field added to this output keeps `version` at 1. Renaming or removing one would change it.
+`through` lists every call between the boundary's unit and the unit that has the effect, and it is empty when the boundary's unit has the effect itself.
+
+The `outcome` and `effect` strings are the words the text prints. A program should match on `relation` and `boundary` rather than parse them.
+
+### Causes and modules
+
+`causes` entries are `{ from, change, outcome, at, notAt, covered }`. `at` lists the boundaries that got the line, `notAt` the ones the wrapper runs on that didn't, and `covered` how many it runs on.
+
+The line is left out of the `outcomes` of each boundary in `at`. A boundary that doesn't have anything else left is left out of `boundaries`, as it is from the text.
+
+`modules` is `{ writers, crossings: { gained, lost } }`. Each entry in `writers` is `{ store, before, after }`, with the writing modules on each side. Each crossing is `{ from, to, caller, callerFile, call, target, targetFile }`, where `call` is the call as the caller's source writes it.
+
+### Extra detail in the JSON
+
+The JSON ignores `--budget` and `--chain`, and it lists every outcome of a boundary that came or went, where the text lists the first few.
+
+A field added to this output keeps `version` at 1. Renaming or removing one would change it.
 
 ## `suss inspect --flow`
 
 You give `--flow` a request, and it works out which code ends up serving it and prints the chain of hops that get it there.
-
-`--flow` walks the routing a set of summaries declares, hop by hop. It needs the wiring and the code, so point it at a folder containing both: a deploy template read with [`suss contract`](/reference/cli/contract) for the wiring, and [`suss extract`](/reference/cli/extract) over the code for the handlers that respond.
 
 ```
 $ suss inspect --flow "GET https://shop.example.com/api/orders/123" --dir summaries/
@@ -240,89 +402,38 @@ What serves it, as the declarations settle it:
     all answers it: * /api/orders/*   (src/orders-app/middleware/dispatch.ts)
 ```
 
-A bare path works too (`"GET /api/orders/123"`). With no host in the request, suss cannot evaluate a host-header rule, and the output shows where the walk stopped because of it.
+`--flow` walks the routing a set of summaries declares, hop by hop. Point it at a folder that contains both the wiring and the code:
 
-The answer marks how certain each hop is. A hop whose rule takes the request outright is certain. A hop gated on something the declarations leave open, such as an unevaluated condition field or a tie between two rules, is only possible. suss puts the chain containing that hop under its own heading and points at the hop it could not decide.
+- a deploy template read with [`suss contract`](/reference/cli/contract), for the wiring,
+- [`suss extract`](/reference/cli/extract) over the code, for the handlers that respond.
 
-When nothing serves the request, the answer tells you where the walk stopped. That might be the response a listener's own default action gives it, or the last node the walk reached together with the rules there that refused the request, or a rule that took the request and sent it somewhere suss could not resolve. In that last case the output shows the reference the document wrote and why the reader stopped, such as a target that another template declares.
+A bare path works too (`"GET /api/orders/123"`). Without a host in the request, suss can't evaluate a host-header rule, and the output shows where the walk stopped because of it.
+
+### Hop certainty
+
+A hop whose rule takes the request outright is certain.
+
+A hop gated on something the declarations leave open, such as an unevaluated condition field or a tie between two rules, is only possible. suss puts the chain containing that hop under its own heading and points at the hop it couldn't decide.
+
+### Unserved requests
+
+The answer tells you where the walk stopped. That is one of these:
+
+- the response a listener's own default action gives it,
+- the last node the walk reached, together with the rules there that refused the request,
+- a rule that took the request and sent it somewhere suss couldn't resolve. The output then shows the reference the document wrote and why the reader stopped, such as a target that another template declares.
 
 If the wiring branches wider than the answer prints, the output ends with how many chains were left out.
 
-Two documents that both declare a listener called `HttpListener` are two different listeners, and one listener's rules never apply to a request that came in through the other. Ask about a name they share and suss refuses, listing the documents it found. Add `--entry HttpListener --scope cloudformation:services/beta/template.yaml` to tell it which stack you meant.
+### Shared names
+
+Two documents that both declare a listener called `HttpListener` are two different listeners, and one listener's rules never apply to a request that came in through the other.
+
+Ask about a name they share and suss refuses, listing the documents it found. Add `--entry HttpListener --scope cloudformation:services/beta/template.yaml` to tell it which stack you meant.
+
+### The flow as JSON
 
 `--flow --json` writes `{ request, entry, chains, omitted }`. Each chain is `{ entry, hops, end, certainty }`, and each hop is `{ from, to, edge, certainty }` plus a `match` describing the rule that admitted it.
-
-## Reading the output
-
-Summaries group by source file, and within each group they render in source order with elbow and pipe decoration, so you can see at a glance that two summaries came out of the same file.
-
-Read the output in this order: the file path, the header line for each summary, the branch tree, the effect lines under each output, and the `→` markers pointing at other summaries.
-
-### Header line
-
-```
-├─ <name>  (<recognition> <kind> | line N [| <metadata>])
-```
-
-| Field | What it means |
-|---|---|
-| `<name>` | `METHOD /path` for a REST endpoint, `<package>::<exportPath>` for a package export, the bare function name otherwise. A generic or colliding name is path-qualified (`app/routes/_app.tsx.loader`). |
-| `<recognition>` | Which pack produced this summary: `react`, `react-router`, `ts-rest`, `reachable`, and so on. |
-| `<kind>` | The behavioral role: `handler`, `loader`, `action`, `component`, `library`, `caller`, `client`, `useEffect`. See [IR types](/reference/ir). |
-| `line N` | The source line the function starts on. |
-| `<metadata>` | Kind-specific, and optional. `useEffect` shows its dependency array (`[user, prefs]`, `(mount)`, `(every render)`). `confidence: medium` appears when confidence is not high. |
-
-### Branch tree
-
-Each branch reads like an `if` in source:
-
-```
-    if  <predicate>
-      -> <output>
-    elif  <predicate>
-      -> <output>
-    else
-      -> <output>
-```
-
-`if`, `elif` and `else` mirror the source, and a nested branch indents further. Predicates render as JavaScript-like expressions (`!params.id`, `db.findById().status === 200`), with a prefix shared across siblings collapsed so each branch shows only the predicate that decides it.
-
-Outputs come after `-> `:
-
-- `-> 200 { id, name, email }` for a REST response: the status, then the body shape. `{ ... }` records show their keys, `[...]` are arrays, primitives print as `string` / `int` / `bool` / `null`, and a union joins with `|`.
-- `-> return <shape>` for a function return, or `-> return` alone when it returns nothing.
-- `-> throw <ExceptionType>`, with the constructor name when suss knows it.
-- `-> render` followed by an indented JSX-style subtree, for React component output. A self-closing leaf (`<X />`) collapses inline; an element with children expands to open and close tags.
-- `-> delegate -> <target>`, `-> emit "<event>"`, and `-> void`.
-
-An `elif` line with nothing under it means the decision tree walked past that predicate and the leaf turned up deeper inside a nested `if`. The branch in your source does have something in it.
-
-### Effect lines
-
-Under each output, a line starting with `+ ` records what that branch also does on the way, such as a call or a state change.
-
-```
-        -> return { files }
-          + logger.info
-          + getFiles →
-          + + app/util/vcs.fetchFromVcs →
-```
-
-| Line | What it means |
-|---|---|
-| `+ <callee>` | A plain call. With no marker, the callee is not a separate summary to navigate to. |
-| `+ <callee> →` | A follow reference: the callee resolves to another summary in the same file. |
-| `+ <path/file>.<callee> →` | A cross-file follow reference, the path shown without its extension. |
-| `+ <Parent>.effect#N →` | A sub-unit reference. A React component with `useEffect(...)` calls splits into the component's own summary and one per effect body, and the parent's effect line points at `effect#0`, `effect#1` and so on. |
-
-A summary longer than about 50 body lines re-emits a compact `↳ <file> (cont.)` marker every 50 lines, so the file context stays in view.
-
-### Annotations starting with `!!`
-
-| What you see | What it means |
-|---|---|
-| A top-level `!! <description>` | A gap: the declared contract says a status exists but no branch produces it, or a branch produces a status the contract does not declare. |
-| A trailing `!! undeclared` on an output | That output's status code is not in the declared contract for this endpoint. |
 
 ## Format stability
 
@@ -337,6 +448,19 @@ Within v0, these parts of the rendering stay put across minor versions:
 - The effect prefix `+ ` for a call and `+ + ` for a cross-file reference.
 - The `→` follow marker, and the `!!` annotations.
 
-These change without warning: the tree-decoration characters (`├─`, `└─`, `│`), whitespace and column alignment, predicate rendering (operator precedence, parenthesization, identifier truncation), which `<metadata>` fields appear and in what order, the continuation marker text, line-wrap thresholds, and colour codes.
+These change without warning:
 
-[Exit codes](/reference/cli/exit-codes) lists what `inspect` returns to the shell.
+- the tree-decoration characters (`├─`, `└─`, `│`),
+- whitespace and column alignment,
+- predicate rendering (operator precedence, parenthesization, identifier truncation),
+- which `<metadata>` fields appear and in what order,
+- the continuation marker text, line-wrap thresholds, and colour codes.
+
+## Exit codes
+
+| Form | Exits `0` | Exits `1` |
+|---|---|---|
+| `inspect` | It rendered. | The file is missing or isn't valid summary JSON; a flag `inspect` doesn't take; `--changed-files`, `--budget` or `--chain` without `--diff`; `--diff` with fewer than two files; an `--at` target that doesn't match anything, or `--at` with `--diff` or `--flow`; or, run without arguments, a project that doesn't match any pack. |
+| `inspect --flow` | It worked out an answer, including when it can't find anything that serves the request. | The request wouldn't parse, there were no summaries to read, or the entry node is ambiguous. |
+
+[Exit codes](/reference/cli/exit-codes) lists what every command returns to the shell.

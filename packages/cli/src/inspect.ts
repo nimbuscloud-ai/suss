@@ -1407,8 +1407,8 @@ export interface DiffOptions {
    */
   changedFiles?: readonly string[];
   /**
-   * The most characters the report may use. Whole files are written until
-   * the next one does not fit, and the rest are counted at the end.
+   * The most characters the report may use. Each block is written whole
+   * or left out, and what was left out is counted at the end.
    * Without a budget the report prints everything.
    */
   budget?: number;

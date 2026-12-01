@@ -364,17 +364,54 @@ function documentedFlags(section: string): string[] {
   return flags;
 }
 
-/** Whether the command got past argument parsing with this flag. */
+/**
+ * Whether the command got past argument parsing with this flag. runCli
+ * turns an unknown option into a sentence on stderr, so that is where
+ * a refusal shows up.
+ */
 async function parserAccepts(argv: string[]): Promise<boolean> {
   try {
-    await capture(() => runCli(argv));
-    return true;
+    const { io } = await capture(() => runCli(argv));
+    return !io.stderr.includes("Unknown option");
   } catch (err) {
     return !/Unknown option/.test(String(err));
   }
 }
 
+/**
+ * For each help section, a command line that puts the flag through the
+ * parser and then stops early, so no section reads the working directory.
+ */
+const STOPS_EARLY: Record<string, (flag: string) => string[]> = {
+  ask: (flag) => ["ask", flag],
+  map: (flag) => ["map", flag, "--links", "nowhere"],
+  inspect: (flag) => ["inspect", flag, "/nope/summaries.json"],
+  "inspect --flow": (flag) => ["inspect", "--flow", "", flag],
+  contract: (flag) => ["contract", flag, "/nope/openapi.yaml"],
+  "infer stub": (flag) => ["infer", "stub", flag, "/nope"],
+  "infer intent": (flag) => ["infer", "intent", flag, "/nope"],
+  "infer prd": (flag) => ["infer", "prd", flag, "/nope"],
+  "intent outcomes": (flag) => ["intent", "outcomes", flag, "/nope"],
+  "intent check": (flag) => ["intent", "check", flag, "/nope"],
+  "intent keep": (flag) => ["intent", "keep", flag, "/nope"],
+};
+
 describe("runCli help text", () => {
+  it("notices a flag the parser refuses", async () => {
+    expect(await parserAccepts(["ask", "--bogus"])).toBe(false);
+  });
+
+  it("lists only flags each command's parser takes", async () => {
+    for (const [section, argvFor] of Object.entries(STOPS_EARLY)) {
+      const flags = documentedFlags(section);
+      expect(flags.length, section).toBeGreaterThan(0);
+      for (const flag of flags) {
+        const accepted = await parserAccepts(argvFor(flag));
+        expect(accepted, `${section} ${flag}`).toBe(true);
+      }
+    }
+  });
+
   it("lists only extract flags the extract parser takes", async () => {
     for (const flag of documentedFlags("extract")) {
       const accepted = await parserAccepts([
