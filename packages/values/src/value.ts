@@ -123,17 +123,18 @@ export function force(value: Value): Value {
 
 /**
  * Defaults a fallback took only because the value before it did not
- * read, such as `500` in `x || 500` when `x` is a hole. Every other
- * reader sees the default as the value, which is what a route path or a
- * config default wants. The mark is kept apart from the value, so a
- * summary never changes because of it.
+ * read, such as `500` in `x || 500` when `x` is a hole, each with the
+ * name of that hole when it has one. Every other reader sees the default
+ * as the value, which is what a route path or a config default wants.
+ * The mark is kept apart from the value, so a summary never changes
+ * because of it.
  */
-const TAKEN_OVER_UNREAD = new WeakSet<Value>();
+const TAKEN_OVER_UNREAD = new WeakMap<Value, string | undefined>();
 
-/** A copy of a fallback's default, marked as taken over an unread value. */
-export function overUnread(value: Value): Value {
+/** A copy of a fallback's default, marked as taken over an unread value, with `over` as that value's name when the source gives one. */
+export function overUnread(value: Value, over?: string): Value {
   const copy = { ...force(value) };
-  TAKEN_OVER_UNREAD.add(copy);
+  TAKEN_OVER_UNREAD.set(copy, over);
   return copy;
 }
 
@@ -144,6 +145,15 @@ export function overUnread(value: Value): Value {
  */
 export function takenOverUnread(value: Value): boolean {
   return TAKEN_OVER_UNREAD.has(force(value));
+}
+
+/**
+ * The name of the unread value a fallback's default was taken over,
+ * `BASE_PATH` for `process.env.BASE_PATH ?? ""`, or undefined when the
+ * value is no such default or the source gives no name for what it replaced.
+ */
+export function defaultTakenOver(value: Value): string | undefined {
+  return TAKEN_OVER_UNREAD.get(force(value));
 }
 
 function uniqueSorted(options: readonly string[]): readonly string[] {
@@ -196,11 +206,22 @@ export function piecesOf(value: Value): readonly Piece[] {
 /**
  * The values written one after another. A string built from a default
  * taken over an unread value keeps that mark, so a reader of the whole
- * string, such as a request's URL, can tell it was not read in full.
+ * string, such as a request's URL, can tell it was not read in full. It
+ * keeps the name too when only one of the values took a default.
  */
 export function concat(values: readonly Value[]): Value {
   const joined = string(values.flatMap((value) => piecesOf(value)));
-  return values.some(takenOverUnread) ? overUnread(joined) : joined;
+  const defaulted = values.filter(takenOverUnread);
+  if (defaulted.length === 0) {
+    return joined;
+  }
+  const [only] = defaulted;
+  return overUnread(
+    joined,
+    defaulted.length === 1 && only !== undefined
+      ? defaultTakenOver(only)
+      : undefined,
+  );
 }
 
 /** The one literal a value is, when it is exactly one. */

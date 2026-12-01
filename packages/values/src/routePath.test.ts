@@ -9,7 +9,15 @@ import {
   routePatternOf,
   statedRequestPath,
 } from "./routePath.js";
-import { constant, hole, holePiece, string, text, textPiece } from "./value.js";
+import {
+  constant,
+  hole,
+  holePiece,
+  overUnread,
+  string,
+  text,
+  textPiece,
+} from "./value.js";
 
 describe("routePatternOf", () => {
   it("keeps the ? that marks an optional parameter", () => {
@@ -277,10 +285,29 @@ describe("requestUrlOf", () => {
     expect(requestUrlOf(hole("RELAY_URL"))).toEqual({
       path: undefined,
       host: undefined,
+      unreadName: "RELAY_URL",
     });
     expect(requestUrlOf(text("/orders"))).toEqual({
       path: "/orders",
       host: undefined,
+    });
+  });
+
+  it("gives the name of a URL that is one unread value, or of the value a default was taken over, and none when the source gives none", () => {
+    expect(requestUrlOf(overUnread(text("/"), "BASE_PATH"))).toEqual({
+      path: "/",
+      host: undefined,
+      tookDefault: true,
+      unreadName: "BASE_PATH",
+    });
+    expect(requestUrlOf(string([holePiece("BASE_PATH")]))).toEqual({
+      path: "{BASE_PATH}",
+      host: undefined,
+    });
+    expect(requestUrlOf(overUnread(text("/api")))).toEqual({
+      path: "/api",
+      host: undefined,
+      tookDefault: true,
     });
   });
 });
