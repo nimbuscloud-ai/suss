@@ -47,6 +47,7 @@ Each route lists its outcomes under the tests that lead to them, and the `+` lin
 |---|---|
 | What suss reads in the project here | `suss inspect` |
 | One summary file as text | `suss inspect <summaries.json>` |
+| One route, file, function or table | `suss inspect --at "<target>"` |
 | How the summaries in a folder pair up | `suss inspect --dir <directory>` |
 | What moved between two runs | `suss inspect --diff <before> <after>` |
 | Who serves one request | `suss inspect --flow "<METHOD> <url>" --dir <directory>` |
@@ -62,6 +63,9 @@ suss inspect <summaries.json> [--types]
 
 # How the summaries in a folder pair up
 suss inspect --dir <directory> [--types]
+
+# One route, file, function or boundary instead of everything
+suss inspect --at "<target>" [<summaries.json> | --dir <directory>] [--types]
 
 # What moved between two summary files, or two folders of them
 suss inspect --diff <before> <after> [--json] [--changed-files <path>]
@@ -80,9 +84,10 @@ Run without arguments, `inspect` reads the project it is run in: every entry in 
 
 | Flag | What it does | Default |
 |---|---|---|
-| `--dir <path>` | Report how the summaries in a folder pair up, boundary by boundary, and which ones didn't find anything to pair with. It doesn't render the summaries themselves. | none |
+| `--dir <path>` | Report how the summaries in a folder pair up, boundary by boundary, and which ones didn't find anything to pair with. It doesn't render the summaries themselves, except the ones `--at` picks. | none |
+| `--at <target>` | Print only the summaries the target points at. The target is spelled as in [`check --at`](/reference/cli/check#reporting-on-one-thing): a route (`POST /orders`), a file (`src/dao.ts`), a file and a line (`src/dao.ts:43`), a function, a table or a queue, or a summary id. It works with a summary file, with `--dir`, and without either. When the target doesn't match anything, it prints what it couldn't find and exits `1`. It doesn't go with `--diff` or `--flow`. See [One route](#one-route). | none |
 | `--diff <before> <after>` | Compare two summary files and report what moved. Given two folders, such as two that `suss extract --out-dir` wrote, it pairs their files by name and compares all of them together. See [Reading a diff](#reading-a-diff). | none |
-| `--types` | Spell out the named types a summary references instead of printing their names. Applies to one file, to `--dir` and to a bare `inspect`; a `--diff` run ignores it. | off |
+| `--types` | Spell out the named types a summary references instead of printing their names. Applies to one file, to `--dir`, to `--at` and to a bare `inspect`; a `--diff` run ignores it. | off |
 | `--json` | With `--diff` or `--flow`, write the answer as JSON. Every other form refuses it, because the file it reads is already JSON. | off |
 | `--changed-files <path>` | With `--diff`, a file listing the paths a change touched, one per line, the format `git diff --name-only` writes. Those files come last in the report and are marked, since the reader has their diff already. | none |
 | `--budget <n>` | With `--diff`, how many characters the report may come to. Each block is written whole or left out, and what was left out is counted on the last line. | no limit |
@@ -187,6 +192,35 @@ The route's own outcomes follow under `from the handler`, and an error handler's
            -> 200
          else
            -> 404
+```
+
+## One route
+
+`--at` prints only what one target points at, instead of every summary:
+
+```
+$ suss inspect --at "GET /users/{id}" summaries/api.json
+fixtures/express/handlers.ts
+└─ GET /users/{id}  (express handler | line 17)
+       if  !req.params.id
+         -> 400 { error }
+       ...
+
+1 summary.
+```
+
+| Target | What prints |
+|---|---|
+| A route | The handler that serves it, with the middleware, filters and dependencies that run in front of it, line for line as the full render prints that handler. Anything else at the same boundary prints too, such as a client that calls the route. |
+| A file, or a file and a line | The units in it. |
+| A table or a queue | The units that read or write it. |
+
+The tree characters at the start of each line can differ from the full render. They depend on which other summaries print beside the block.
+
+A bare `inspect` on a large project prints thousands of lines. When it prints more than 300, it ends with a line like this one:
+
+```
+That is 1204 summaries. To see one, run suss inspect --at <route, file, file:line, function or table>, for example --at "GET /items".
 ```
 
 ## Reading a diff
@@ -426,7 +460,7 @@ These change without warning:
 
 | Form | Exits `0` | Exits `1` |
 |---|---|---|
-| `inspect` | It rendered. | The file is missing or isn't valid summary JSON; a flag `inspect` doesn't take; `--changed-files`, `--budget` or `--chain` without `--diff`; `--diff` with fewer than two files; or, run without arguments, a project that doesn't match any pack. |
+| `inspect` | It rendered. | The file is missing or isn't valid summary JSON; a flag `inspect` doesn't take; `--changed-files`, `--budget` or `--chain` without `--diff`; `--diff` with fewer than two files; an `--at` target that doesn't match anything, or `--at` with `--diff` or `--flow`; or, run without arguments, a project that doesn't match any pack. |
 | `inspect --flow` | It worked out an answer, including when it can't find anything that serves the request. | The request wouldn't parse, there were no summaries to read, or the entry node is ambiguous. |
 
 [Exit codes](/reference/cli/exit-codes) lists what every command returns to the shell.
