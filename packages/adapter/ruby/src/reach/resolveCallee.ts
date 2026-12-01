@@ -393,11 +393,9 @@ function outcomeFor(
 }
 
 /**
- * Whether to ask the rules about this no-argument call at all. Ask only
- * when the facts say something about its receiver. Most such calls in a
- * Rails body are reads like `config.host` on a name nothing in the run
- * built, and asking about each one makes later questions slower without
- * changing any answer.
+ * Whether to ask about this no-argument call or chain link at all. Most are
+ * reads like `config.host` on a name nothing in the run built, and asking
+ * the rules about each one makes later questions slower.
  */
 export function mightReadAsACall(
   call: RbNode,
@@ -405,6 +403,9 @@ export function mightReadAsACall(
   ctx: ReachContext,
 ): boolean {
   const spelling = spellingFor(call, site);
+  if (spelling.kind === "implicitSelf") {
+    return true;
+  }
   return (
     spelling.kind === "receiver" && couldBeSettled(ctx.facts, spelling.key)
   );
@@ -426,6 +427,11 @@ export function readsAsACall(
   read?: CalleeSpellings,
 ): boolean {
   const spelling = read?.spellingOf.get(call.id) ?? spellingFor(call, site);
+  // `self.title` in a module may be a column of the class that includes it,
+  // so it is a call only when the project writes the method.
+  if (spelling.kind === "implicitSelf") {
+    return resolveImplicitSelf(spelling.name, site, ctx).kind === "followed";
+  }
   if (spelling.kind !== "receiver") {
     return false;
   }

@@ -18,6 +18,7 @@ import {
   rangeOf,
   readAsType,
   runsInPlace,
+  spanOf,
 } from "../ast.js";
 import { claimedBodyOf, claimedIn, isClaimed } from "../claims.js";
 import { evaluatedValue } from "../values/evaluator.js";
@@ -65,42 +66,40 @@ function literalArgOf(
   return null;
 }
 
-/**
- * One invocation per chain. `Order.where(id: 1).limit(10).update(...)` is
- * one operation, and the outermost call's text already shows the whole
- * chain. Emitting the inner links too would count the same work three
- * times.
- */
-export function withoutChainLinks(calls: readonly RbNode[]): RbNode[] {
-  const isLink = new Set<number>();
+/** The calls another call's text already shows, so each counts on its own only when the walk follows it. */
+export function innerLinks(calls: readonly RbNode[]): ReadonlySet<number> {
+  const listed = new Set(calls.map((call) => call.id));
+  const links = new Set<number>();
   for (const call of calls) {
     const receiver = field(call, "receiver");
-    if (receiver !== null && receiver.type === "call") {
-      isLink.add(receiver.id);
+    // A call with no arguments keeps the rule for those calls, gaps and all.
+    if (
+      receiver === null ||
+      !listed.has(receiver.id) ||
+      isArglessReceiverCall(receiver)
+    ) {
+      continue;
+    }
+    if (readAsType(receiver) === "identifier" || !isArglessReceiverCall(call)) {
+      links.add(receiver.id);
     }
   }
-  return calls.filter((call) => !isLink.has(call.id));
+  return links;
 }
 
 /**
  * The calls to report out of everything a body writes: one per chain,
- * plus the calls with no arguments that `keeps` accepts as calls instead
- * of property reads. A call with no arguments does not replace the call
- * it is written on. `Filter.new(a, b).results` runs the class's
- * `initialize` and then its `results`, and reporting only the outer call
- * would lose the first.
+ * plus the calls only the walk can settle that `keeps` accepts. Those are
+ * a call with no arguments, which may be a property read, and a link of
+ * a chain, which may run a project method.
  */
 export function callsReported(
   written: readonly RbNode[],
   keeps: (call: RbNode) => boolean,
 ): RbNode[] {
-  const outermost = new Set(
-    withoutChainLinks(
-      written.filter((call) => !isArglessReceiverCall(call)),
-    ).map((call) => call.id),
-  );
+  const links = innerLinks(written);
   return written.filter((call) =>
-    isArglessReceiverCall(call) ? keeps(call) : outermost.has(call.id),
+    isArglessReceiverCall(call) || links.has(call.id) ? keeps(call) : true,
   );
 }
 
@@ -151,10 +150,10 @@ export type InheritedMethods = ReadonlySet<string>;
 
 const NO_INHERITED_METHODS: InheritedMethods = new Set<string>();
 
-/** For a reader with no reach walk behind it, no call without arguments counts. */
+/** For a reader with no reach walk behind it, no call without arguments counts, and no link of a chain. */
 const NO_ARGLESS_CALLS = (): boolean => false;
 
-/** For a reader whose list the reach walk finishes, every call without arguments counts until the walk removes the property reads. */
+/** For a reader whose list the reach walk finishes, every call without arguments and every link of a chain counts until the walk removes the ones that reach nothing. */
 export const EVERY_ARGLESS_CALL = (): boolean => true;
 
 /** Whether this is a receiverless call to a method the library defines. */
@@ -449,6 +448,8 @@ export function invocationSitesIn(
   const sites = sitesIn(read, calls);
   return calls.map((call) => {
     const conditions = sharedGatingConditions(sites.pathsTo(call));
+    const location = rangeOf(call);
+    placeByLocation.set(location, callPlace(call));
     return {
       call,
       effect: {
@@ -457,11 +458,27 @@ export function invocationSitesIn(
         args: argsOf(call, facts),
         async: false,
         ...(conditions.length > 0 ? { preconditions: conditions } : {}),
-        location: rangeOf(call),
+        location,
       },
       site: sites.siteOf(call, conditions),
     };
   });
+}
+
+/** An effect records only its lines, which two calls with the same text can share, so each call's offsets are kept by the location its effect has. */
+const placeByLocation = new WeakMap<object, string>();
+
+/** What tells one call in a file from every other call in it. */
+export function callPlace(call: RbNode): string {
+  const { start, end } = spanOf(call);
+  return `${calleeText(call)}\u0000${start}\u0000${end}`;
+}
+
+/** The `callPlace` of the call an effect was built from. */
+export function placeOfEffect(effect: InvocationEffect): string | undefined {
+  return effect.location === undefined
+    ? undefined
+    : placeByLocation.get(effect.location);
 }
 
 /** The paths to the statement each of these nodes is written in, and where each one is. */
