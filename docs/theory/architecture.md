@@ -216,7 +216,7 @@ A pack-declared sub-unit boundary is the one opt-out, where the walker stops so 
 
 | Field | Why it doesn't fit a client |
 |---|---|
-| `inputMapping` | It doesn't mean anything for a client, because a client doesn't receive framework-structured input. |
+| `inputMapping` | It doesn't apply to a client, because a client doesn't receive framework-structured input. |
 | `returnStatement` and `throwExpression` | They're boilerplate every client pack repeats. |
 | `contractReading` | It applies only to providers, and is at the top level anyway. |
 

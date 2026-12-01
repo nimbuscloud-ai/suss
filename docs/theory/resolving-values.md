@@ -48,7 +48,7 @@ Three layers do the work.
   <rect class="box" x="60" y="66" width="540" height="68" rx="6" />
   <text class="label" x="330" y="88" text-anchor="middle">1. The adapter reads each file into facts</text>
   <text class="note" x="330" y="106" text-anchor="middle">relations such as binds, call, callArg, paramOf, imports and exportsAs</text>
-  <text class="note" x="330" y="124" text-anchor="middle">this layer writes things down and doesn't resolve anything</text>
+  <text class="note" x="330" y="124" text-anchor="middle">this layer only writes things down</text>
 
   <line class="arrow" x1="330" y1="134" x2="330" y2="156" marker-end="url(#layers-arrow)" />
 
@@ -92,7 +92,7 @@ Three layers do the work.
 
 ## Layer 1: facts from the adapter
 
-`packages/adapter/typescript/src/facts/extract.ts` walks one file and records what it contains. It doesn't resolve anything.
+`packages/adapter/typescript/src/facts/extract.ts` walks one file and only records what it contains.
 
 A node is identified by `absolutePath:start-end`. The extractor keeps a side table from that id back to the ts-morph node. That lets an answer come back as something the rest of the adapter can use.
 
@@ -247,13 +247,13 @@ The rules track only one level of receiver. They don't read a condition either: 
 
 `askResolutionUnder` asks the question, and `isWrittenAsUnder`, `comesToUnder` and `objectOfUnder` read the results. A question asked without a site gets the same result as before, because the two closures share their hops and `reaches` is untouched.
 
-The three questions run on a separate program. A run that never mentions a context is rewritten without the second closure, and doesn't pay anything for it.
+The three questions run on a separate program. A run that never mentions a context is rewritten without the second closure, and doesn't pay for it.
 
 ### Running the rules to a fixpoint
 
 The engine applies the rules over and over until they stop producing new facts. That's all it does. It matches every rule against everything known so far, adds whatever comes out, and goes again.
 
-Eventually a pass doesn't add anything, because each rule can only produce facts from facts and there are finitely many values in the file. That point is the fixpoint, and the answer is whatever is in the database when the engine arrives at it.
+Eventually a pass comes back empty, because each rule can only produce facts from facts and there are finitely many values in the file. That point is the fixpoint, and the answer is whatever is in the database when the engine arrives at it.
 
 Every construct states its hops once. Adding a language construct means writing one `stepsTo` rule, and every question picks it up. Adding a question means writing a stopping condition, without any hop rules.
 
@@ -331,7 +331,7 @@ Evaluating the rules over those facts and asking about the declaration gives one
 wantedIsWrittenAs("prisma = global.prisma || new PrismaClie"@17, "new PrismaClient()"@17)
 ```
 
-Two branches, and one answer came out without anything having to rank them. The left branch doesn't make a claim, because `global` is declared and never written out as an object literal. `objectOf` doesn't find anything to look inside, and `contains` never fires.
+Two branches, and one answer came out without anything having to rank them. The left branch doesn't make a claim, because `global` is declared and never written out as an object literal. `objectOf` has nothing to look inside, and `contains` never fires.
 
 Two branches that both settled, on different things, would give two answers. A caller wanting one function back treats that the same as not finding one.
 
@@ -445,7 +445,7 @@ Under the witness algebra, a fact derived nine ways records one of those nine, a
 
 ### The `suss ask why` proof
 
-`suss ask why` is that walk. It re-reads the relevant files, evaluates the rules under the witness algebra, and rebuilds the proof of the one answer. A normal extraction run doesn't do any of it.
+`suss ask why` is that walk. It re-reads the relevant files, evaluates the rules under the witness algebra, and rebuilds the proof of the one answer. A normal extraction run skips all of it.
 
 The `createUser` question at the top of this page printed three reasons. Underneath, the proof is the whole derivation, seventeen nodes of it.
 

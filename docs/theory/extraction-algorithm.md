@@ -183,7 +183,7 @@ The callback's `return` never becomes one of the unit's terminals. In `fetch(u).
 
 ### Rejoined branches
 
-A branch that rejoins doesn't leave anything behind on the terminals after it. `if (a) { log() } return X` gives X one unconditional path, because X is reached either way. `mergeRejoined` does that, and it's also what stops a run of guards multiplying.
+A branch that rejoins leaves the terminals after it unchanged. `if (a) { log() } return X` gives X one unconditional path, because X is reached either way. `mergeRejoined` does that, and it's also what stops a run of guards multiplying.
 
 The paths a body hands back at the end are the exception. There's no statement after them to merge them, and `if (res.ok) { toast.success() } else { toast.error() }` at the end of a function leaves two fall-through branches. The checker needs both to see a consumer discriminating on a status when neither arm returns.
 
@@ -490,8 +490,8 @@ A construct with a documented soundness gap runs an inverted property that has t
 
 Three properties must hold for the algorithm to be trusted:
 
-1. **Exhaustiveness.** Every path through the function body maps to exactly one `RawBranch`. If it doesn't, the missing path becomes a gap, and it's never dropped silently.
-2. **Soundness.** A predicate that appears on a transition must actually gate that transition in the source code. Under-specifying is fine, because the condition falls back to opaque. Reporting a condition that isn't there is not.
+1. **No missing paths.** Every path through the function body maps to exactly one `RawBranch`. If it doesn't, the missing path becomes a gap, and it's never dropped silently.
+2. **No false conditions.** A predicate that appears on a transition must actually gate that transition in the source code. Under-specifying is fine, because the condition falls back to opaque. Reporting a condition that isn't there is not.
 3. **Stable subjects across renames.** `ValueRef`s should be structurally equal across mechanical renames. If a user renames `user` to `account`, the subject should still resolve to `dependency("db.findById")` plus the same property path, unchanged.
 
 Violations of #1 degrade confidence but don't invalidate the summary. Violations of #2 or #3 are bugs and must be fixed.

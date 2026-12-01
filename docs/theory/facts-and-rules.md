@@ -23,7 +23,7 @@ Value resolution is the largest rule set over this engine and has a separate pag
 
 ## Benefits of rules
 
-Every whole-program analysis in extraction works the same way underneath. It starts from some seed facts, applies a step repeatedly, and stops when a step doesn't add anything new. Reachability and re-throw resolution both do that. Writing it as rules states the pattern once and gives you four properties:
+Every whole-program analysis in extraction works the same way underneath. It starts from some seed facts and applies a step repeatedly until the step stops adding facts. Reachability and re-throw resolution both do that. Writing it as rules states the pattern once and gives you four properties:
 
 | Property | Where it comes from |
 |---|---|
@@ -123,7 +123,7 @@ contributes(u, s) :- rethrowSite(u, site), siteCalls(site, c), contributes(c, s)
 
 The chain resolves bottom-up, one round per level, and `A`'s re-throw transition ends up with the literal message that was thrown three frames away.
 
-The `siteCalls` relation scopes each hop to one rethrow site's try block. A call `A` makes outside that try doesn't contribute anything.
+The `siteCalls` relation scopes each hop to one rethrow site's try block. Only the calls inside that try contribute.
 
 ### Negation
 
@@ -135,7 +135,7 @@ untested(u) :- entry(u), not covered(u).
 
 Two requirements apply:
 
-1. A positive literal (`entry`) must bind the variable `u` before the negated literal uses it. Otherwise the rule would ask about units it hasn't found.
+1. A positive literal (`entry`) must bind the variable `u` before the negated literal uses it. That way the rule only asks about units it has already found.
 2. The rule set must stratify. Every rule that derives `covered` must run before any rule that reads its absence. The evaluator enforces that by running strata in order, and rejecting rule sets where negation forms a cycle.
 
 #### Negation in value resolution
@@ -205,7 +205,7 @@ Users see derived results as:
 
 Two kinds of work don't belong here:
 
-- Per-function local analysis stays in the path engine, which handles a single function's control flow directly. Because that work is local, the fixpoint machinery doesn't buy anything.
+- Per-function local analysis stays in the path engine, which handles a single function's control flow directly. Because that work is local, the fixpoint machinery doesn't help.
 - Anything that needs to ask the type checker a question part way through a derivation should resolve first and emit facts after.
 
 ## Future work

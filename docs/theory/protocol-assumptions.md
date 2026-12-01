@@ -14,7 +14,7 @@ Here are two examples:
 - An OpenAPI reader that takes whichever media type a document lists first will compare a JSON caller against an XML schema and report the two as agreeing.
 - Storage that treats a table name plus the scope `default` as enough to identify a table will check two services' `users` queries against each other's schema, at error severity.
 
-Each entry below gives the claim, where in the checker it matters, and what a finding means once the claim stops being true.
+Each entry below opens with the claim. It goes on to say where in the checker the claim matters, and what a finding means once the claim stops being true.
 
 ## Identity
 
@@ -22,7 +22,7 @@ These claims decide when two sides describe one boundary.
 
 ### REST endpoint identity
 
-**Claim:** a method and a normalized path identify one endpoint in the whole run.
+The checker treats a method and a normalized path as one endpoint across the whole run.
 
 `pairSummaries` buckets REST summaries on `rest <path>` and decides the method inside the bucket. `checkContractAgreement` groups declared contracts on `METHOD /normalized/path`. Neither key contains a host, a base URL, or the service the summary came from.
 
@@ -32,23 +32,23 @@ GraphQL and storage both filter by workspace to avoid this. REST doesn't, and [#
 
 ### Route templates
 
-**Claim:** both sides state the path as a route template.
+Both sides should state the path as a route template.
 
 `pathShape` reduces every parameter to its position. `/users/{id}` and `/users/:userId` both key as `/users/{}`. A parameter matches a parameter in the same place and never matches a literal segment. `/users/me` stays apart from `/users/{id}`.
 
-That leaves the claim on the consumer's side. A client summary that recorded the URL it built, `/users/123`, keys as itself and doesn't pair with any route, and suss doesn't report anything. The summary lands in the unmatched list, where a reader has to notice it.
+That leaves the claim on the consumer's side. A client summary that recorded the URL it built, `/users/123`, keys as itself and doesn't pair with any route, and suss stays quiet about it. The summary lands in the unmatched list, where a reader has to notice it.
 
 Whether a client pack should record the template it interpolated or the string it produced is up to the pack.
 
 ### Wildcard methods
 
-**Claim:** a wildcard route serves whichever method the caller sends.
+A wildcard route serves whatever method the caller sends.
 
 `methodsAgree` pairs `"*"` with any stated method, and doesn't pair a null method with anything, because a source that never stated a method didn't make a claim to agree with.
 
 ### Channel identity
 
-**Claim:** a subject identifies one channel, and a side that doesn't state its bus meets that subject on any bus.
+One subject means one channel. A side that doesn't say which bus it's on meets that subject on any bus.
 
 `busesAgree` returns true when either side is null. A send that states its queue but not its bus pairs with that subject wherever it's declared. Two accounts, or a staging bus and a production bus in one template, pair with each other on the subject alone.
 
@@ -56,7 +56,7 @@ The subject itself compares byte for byte, because AWS compares detail-types and
 
 ### The `#` separator
 
-**Claim:** a `#` in a channel string separates a bus from a subject.
+A `#` in a channel string separates a bus from a subject.
 
 `parseChannel` splits on the first `#` whatever the bus is, although only EventBridge writes two things into one channel string. SQS and Kafka don't allow `#` in a name. The split is harmless there.
 
@@ -64,7 +64,7 @@ BullMQ takes an arbitrary string, and a queue called `orders#priority` pairs wit
 
 ### Store identity
 
-**Claim:** a store is identified by its system, its scope, its container and its access path, inside one service.
+Inside one service, a store is identified by its system, its scope, its container and its access path.
 
 `nameCovering` makes these comparisons, in order:
 
@@ -78,7 +78,7 @@ Two databases behind one scope, a staging instance and a production instance, ar
 
 ### Metric identity
 
-**Claim:** a metric's system and its type string identify one series.
+A metric's system and its type string identify one series.
 
 `MetricSemantics` has three fields, and they don't include a tag, a dimension, a unit, or a region. An alert filtering on `service="a"` pairs with a declaration for `service="b"`.
 
@@ -86,7 +86,7 @@ The pass indexes providers into a `Map` keyed on the identity. A second declarat
 
 ### GraphQL root type names
 
-**Claim:** a GraphQL schema's root types are called Query, Mutation and Subscription.
+The checker expects a GraphQL schema's root types to be called Query, Mutation and Subscription.
 
 `rootTypeNameFor` maps an operation type to one of those three strings and looks it up in the SDL index. A schema that renames a root type with `schema { query: RootQuery }` has no `Query` for the walk to find. The walk returns without checking anything under the operation.
 
@@ -94,7 +94,7 @@ The pass indexes providers into a `Map` keyed on the identity. A second declarat
 
 ### Response status
 
-**Claim:** the status a handler returns is the status the caller sees.
+The status a handler returns is the status the caller sees.
 
 Every finding about a status assumes this. A middleware that maps an error, or an API gateway response mapping, can change the number between the two sides, and neither of them is in the pair.
 
@@ -104,7 +104,7 @@ Answering it needs the chain of hops `flow/` already builds for routing, with ea
 
 ### Response body
 
-**Claim:** the value a handler returns is the response body.
+The value a handler returns is the response body.
 
 `checkBodyCompatibility` and `checkResponseMisread` compare the consumer's reads against `transition.output.body`. For a framework handler that's the body.
 
@@ -114,13 +114,13 @@ When it fails, every body-field finding at that boundary describes a shape the c
 
 ### Computed status
 
-**Claim:** a status the code computes states one outcome, and that outcome is unknown.
+A status the code computes counts as one outcome, and its value is unknown.
 
-`hasOpaqueStatus` reports `lowConfidence` at info, and the transition doesn't take any further part. `return res.status(error.status ?? 500)` states two outcomes: whatever the caught error contains, and 500. One opaque record covers both. The 500 never gets covered, and it never gets reported.
+`hasOpaqueStatus` reports `lowConfidence` at info, and the transition drops out of the comparison. `return res.status(error.status ?? 500)` states two outcomes: whatever the caught error contains, and 500. One opaque record covers both. The 500 never gets covered, and it never gets reported.
 
 ### Field presence
 
-**Claim:** a field the consumer reads is present under that name, with whatever type the consumer wants.
+A field the consumer reads is there under that name, with whatever type the consumer wants.
 
 `providerCoversConsumerFields` walks field presence. The consumer's leaves are `unknown`, because the IR records which fields were read and not what was expected of them, and an unknown leaf matches anything. These all agree:
 
@@ -130,13 +130,13 @@ When it fails, every body-field finding at that boundary describes a shape the c
 
 ### Fall-through path
 
-**Claim:** a consumer's fall-through path runs on the 2xx class only.
+A consumer's fall-through path runs on 2xx responses only.
 
 A consumer branch without a guard on it is the success path. Widening it to the whole space would call a 404 handled by code that never mentions it.
 
 ### `catch` coverage
 
-**Claim:** a `catch` covers every failure only when the client rejects on a non-2xx.
+A `catch` covers every failure only when the client rejects on a non-2xx status.
 
 axios and ky reject. The caller never sees a response to guard on, and every failure arrives at the `catch`. `fetch` returns the response instead. There, the same `catch` doesn't cover any of them.
 
@@ -144,7 +144,7 @@ A pack declares which of the two its client does, in `metadata.http.failureDeliv
 
 ### Consumer independence
 
-**Claim:** a consumer is a statement made apart from the contract.
+A consumer counts as a statement made apart from the contract.
 
 `checkContractConsistency` skips comparing a provider against a contract marked `derived`, because both came from the same source. It never skips the consumer, on the grounds that a consumer is always an independent observation.
 
@@ -152,7 +152,7 @@ A client generated from the same OpenAPI document agrees with that document by c
 
 ### Provider completeness
 
-**Claim:** the provider's transitions are every response it can send.
+The provider's transitions are every response it can send.
 
 A framework's own 500 on an uncaught throw isn't one of them unless the pack recorded a gap for it. A `lowConfidence` from an `unreadOutcome` gap is how a missing branch reaches the reader.
 
@@ -160,21 +160,21 @@ A framework's own 500 on an uncaught throw isn't one of them unless the pack rec
 
 ### Field names
 
-**Claim:** a field the query selects is the field the store knows by that name.
+A field the query selects is the field the store knows by that name.
 
 `declaredFields.has(field)` compares strings. A Prisma `@map` or a SQL `AS` gives a name in the code that differs from the name in the schema. The comparison then reports an error-severity `boundaryFieldUnknown` about a column that exists.
 
 ### Exhaustive field sets
 
-**Claim:** a contract that calls its field set exhaustive saw the whole schema.
+A contract that calls its field set exhaustive has seen the whole schema.
 
 `fieldSetIsComplete` is `contract.fieldSet === "exhaustive"`, and only an exhaustive contract can call a selected field unknown. A reader that parsed part of a schema and still declared the set exhaustive turns every field it missed into an error.
 
 ### Secondary access paths
 
-**Claim:** a secondary access path copies part of an item.
+A secondary access path copies only part of an item.
 
-A read that doesn't state any fields asks for the whole item, and the rule says a secondary way in can't serve that. The behaviour it describes is a DynamoDB global secondary index with a `KEYS_ONLY` or `INCLUDE` projection.
+A read without a field list asks for the whole item, and the rule says a secondary way in can't serve that. The behaviour it describes is a DynamoDB global secondary index with a `KEYS_ONLY` or `INCLUDE` projection.
 
 The rule doesn't read the projection or limit itself to DynamoDB. A GSI projecting `ALL` or a PostgreSQL index would each report the same error.
 
@@ -182,7 +182,7 @@ Only the CloudFormation and Terraform DynamoDB readers emit an access path today
 
 ### Selectors outside the key
 
-**Claim:** the store refuses a request keyed on anything but its key fields.
+The store refuses a request keyed on anything but its key fields.
 
 The `boundarySelectorMismatch` description says the store refuses the request and the code fails when it runs. DynamoDB does. A SQL database runs `WHERE email = ?` against a table whose primary key is `id` without complaint.
 
@@ -190,7 +190,7 @@ The rule fires for any store whose contract declares `identifies`, and only the 
 
 ### Field reads
 
-**Claim:** a field is read when a query asks for it by name.
+A field counts as read when a query asks for it by name.
 
 The pass counts a read from what the query asked for and from the columns it picks rows by. A field the code takes off a record the query already returned is invisible to it.
 
@@ -200,7 +200,7 @@ The finding's own text warns you about this: "suss counts a column as read only 
 
 ### Closed world
 
-**Claim:** the run is the whole world.
+Every reader of a field is inside the run.
 
 Even with a read counted correctly, `boundaryFieldUnused` only sees code in the analysed repository. A migration and an analytics query are both outside the run, and either one turns the warning into a claim about a field that has readers.
 
@@ -208,37 +208,37 @@ Even with a read counted correctly, `boundaryFieldUnused` only sees code in the 
 
 ### At-least-once delivery
 
-**Claim:** a queue delivers each message at least once.
+A queue delivers each message at least once.
 
 SQS standard queues and SNS subscriptions both redeliver. The pass doesn't ask whether a consumer can take the same message twice. A handler that appends a row or charges a card per message has a bug that suss doesn't report. That's filed as [#516](https://github.com/nimbuscloud-ai/suss/issues/516).
 
 ### Shared channels
 
-**Claim:** any producer on a channel could have sent any message a consumer receives.
+Any producer on a channel could have sent any message a consumer receives.
 
 `collectProducerFields` unions the fields of every producer whose channel pairs, and compares the consumer's reads against that union. One channel that takes two message types is ordinary, and a field only the other producer sends hides a `boundaryFieldUnknown` that would have been correct.
 
 ### Receive scope
 
-**Claim:** every message-receive inside a consumer's code scope is on that consumer's channel.
+Every receive inside a consumer's code is on that consumer's channel.
 
 `collectReceives` filters by whether the summary runs in the scope, and never consults the receive effect's own channel. A function wired to two queues has both of its receives compared against each channel's producer union.
 
 ### Message envelopes
 
-**Claim:** the body compared is the top-level object a producer builds.
+The body the checker compares is the top-level object a producer builds.
 
 `readObjectBodyFields` reads the keys of an object literal. SQS wraps the payload in a JSON string under `body`, and EventBridge puts it under `detail`. Where a pack doesn't unwrap the envelope for both sides, the two field sets being compared are at different levels.
 
 ### Declared subscriptions
 
-**Claim:** a declared subscription means messages are consumed.
+A declared subscription means messages get consumed.
 
 A handler bound to a subject counts the channel as consumed. suss doesn't check the permission to send or receive, or whether the code behind the subscription is deployed. `metadata.messageBus.enabled` is treated as the deployed state of a rule.
 
 ### Rule patterns
 
-**Claim:** a rule whose pattern resolved exactly receives everything on the subject.
+A rule whose pattern resolved exactly receives everything on the subject.
 
 Prefix matching and content filtering come through as `unresolvable` and get reported as `unsupportedSemantics` at info. A filter that narrows delivery without stopping it never takes part in pairing.
 
@@ -246,7 +246,7 @@ Prefix matching and content filtering come through as `unresolvable` and get rep
 
 ### Config reads
 
-**Claim:** every config-read effect is an environment variable on that unit's runtime config channel.
+Every config read is an environment variable on that unit's runtime config channel.
 
 `lookupConfigReads` flattens every semantics bucket in the interaction index and casts the records, with a comment saying that in practice the semantics are always runtime-config. The pass doesn't check it, and the `instanceName` and `deploymentTarget` a finding prints come from a cast of the runtime's binding.
 
@@ -258,19 +258,19 @@ A read of the runtime itself, `__dirname` or `process.cwd`, used to be a config 
 
 ### Variable identity
 
-**Claim:** a variable is its name.
+A variable is identified by its name alone.
 
 The comparison is `providedSet.has(read.name)`. A runtime declaring `DATABASE_URL: ""` satisfies any read of `DATABASE_URL`, and the pass doesn't compare the value or its format against what the code does with it.
 
 ### Provided variables
 
-**Claim:** the provided set is everything the process receives.
+The provided set is everything the process receives.
 
 The stub layer that builds a runtime provider is responsible for folding in the variables the platform injects, `AWS_REGION` and its neighbours. The pass can't verify that it did, and a stub that missed them makes every `boundaryFieldUnknown` at that runtime a false one.
 
 ### Unclaimed reads
 
-**Claim:** a name read outside every closure was read by every runtime in the run.
+A name read outside every closure counts as read by every runtime in the run.
 
 A dynamic import and a `require` call are both absent from the module graph. A read that isn't claimed by any entry closure may still run somewhere.
 
@@ -280,7 +280,7 @@ A dynamic import and a `require` call are both absent from the module graph. A r
 
 ### Types outside the schema index
 
-**Claim:** a selection stops at a type the schema index doesn't contain.
+A selection stops at a type the schema index doesn't contain.
 
 `objectTypes` contains object types, object extensions and interfaces. A union field's type is absent from it, and so is a fragment condition whose type the SDL never declares. The walk returns without reporting anything about the selection under it.
 
@@ -288,13 +288,13 @@ A typo'd `... on Doge` and a correct selection through a union come out the same
 
 ### Operations per document
 
-**Claim:** a document defines one operation.
+A document defines one operation.
 
 `parseFirstOperation` reads the first operation definition and the rest of the document goes unexamined. A file that ships two named queries has one of them checked.
 
 ### Interface extensions
 
-**Claim:** an interface's fields are the ones its own definition declares.
+An interface's fields are the ones its own definition declares.
 
 `extend interface` is missing from the SDL kinds the index accepts, while `extend type` is there. A field added to an interface by extension gets reported as one the schema doesn't declare, at error severity, against a selection that's correct. This is filed as [#517](https://github.com/nimbuscloud-ai/suss/issues/517).
 
