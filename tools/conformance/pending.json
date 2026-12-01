@@ -19,6 +19,16 @@
       "app": "locals",
       "language": "go",
       "reason": "suss has no Go adapter yet. The Go track adds the net/http and net/http client copy with its adapter."
+    },
+    {
+      "app": "handlers",
+      "language": "rust",
+      "reason": "suss has no Rust adapter yet. The Rust track adds the axum and reqwest copy with its adapter, with a match on each Result where the others have a handler."
+    },
+    {
+      "app": "handlers",
+      "language": "go",
+      "reason": "suss has no Go adapter yet. The Go track adds the net/http copy with its adapter, with an error check where the others have a handler, and a deferred recover for the method-level ones."
     }
   ]
 }
