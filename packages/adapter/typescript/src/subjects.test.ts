@@ -538,6 +538,46 @@ describe("Promise .then parameter binding", () => {
     });
   });
 
+  it("reads a name a .then callback destructures by the property it takes", () => {
+    const source = `
+      interface Resp { status: { code: number }; data: { name: string } }
+      declare function fetchUser(): Promise<Resp>;
+      function consume() {
+        fetchUser().then(({ status: { code }, data: user }) => {
+          if (!user.name) {
+            return;
+          }
+          if (!code.toFixed) {
+            return;
+          }
+        });
+      }
+    `;
+    const fetched = { type: "dependency", name: "fetchUser", accessChain: [] };
+    expect(resolveSubject(propAccess(source, "user.name"))).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: fetched,
+        derivation: { type: "destructured", field: "data" },
+      },
+      derivation: { type: "propertyAccess", property: "name" },
+    });
+    expect(resolveSubject(propAccess(source, "code.toFixed"))).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: {
+          type: "derived",
+          from: fetched,
+          derivation: { type: "destructured", field: "status" },
+        },
+        derivation: { type: "destructured", field: "code" },
+      },
+      derivation: { type: "propertyAccess", property: "toFixed" },
+    });
+  });
+
   it("leaves a non-Promise `.then` receiver param as an input (strict gate)", () => {
     const source = `
       interface Builder { then(cb: (x: { ok: boolean }) => void): void; }
