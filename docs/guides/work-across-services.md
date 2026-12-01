@@ -13,7 +13,9 @@ npx @suss/cli extract -p apps/storefront/tsconfig.json -f fetch -o summaries/sto
 npx @suss/cli check --dir summaries/
 ```
 
-suss pairs summaries by boundary, so it compares a handler in one service with the client that calls it in another, whichever run wrote them. Order does not matter, because `check` reads whatever is in the folder. Each team writes the extract command for its own service. The pipeline runs all of them.
+suss pairs summaries by boundary, so it compares a handler in one service with the client that calls it in another, whichever run wrote them.
+
+Order does not matter, because `check` reads whatever is in the folder. Each team writes the extract command for its own service. The pipeline runs all of them.
 
 ## Two repos
 
@@ -132,7 +134,9 @@ At a repo root, `init` reads the workspace declaration, from `package.json` work
    A finding you accept goes in .sussignore, and check prints the rule to paste.
 ```
 
-You get one line per package with the packs it needs, and one set of steps with every package's extract command in it. Without `--plain`, `init` asks which packages to set up and then writes one `suss.json` for all of them. When the output is piped or the run is in CI, it prints the commands instead.
+You get one line per package with the packs it needs, and one set of steps with every package's extract command in it.
+
+Without `--plain`, `init` asks which packages to set up and then writes one `suss.json` for all of them. When the output is piped or the run is in CI, it prints the commands instead.
 
 ## Two services that serve the same path
 
@@ -156,7 +160,9 @@ npx @suss/cli check --dir auth/
 
 ## Two GraphQL services behind one frontend
 
-A frontend that sends some operations to one GraphQL service and some to another usually builds two Apollo clients and picks one per call. suss reads which client each call picks, through the project's own hook too. Tell it which service each client talks to, by the endpoint the client is built with, in the Apollo pack's options:
+A frontend that sends some operations to one GraphQL service and some to another usually builds two Apollo clients and picks one per call. suss reads which client each call picks, through the project's own hook too.
+
+Tell it which service each client talks to, by the endpoint the client is built with, in the Apollo pack's options:
 
 ```json
 {
@@ -167,7 +173,9 @@ A frontend that sends some operations to one GraphQL service and some to another
 }
 ```
 
-Each operation then pairs with its own service's schema. An operation whose client suss cannot tie to one service is listed as not checked, with the reason, instead of being compared with a schema it may never reach. Set `"unboundClients": "pairWithAll"` in the same options to compare such an operation with every schema that has its fields instead, with a warning that says the match is ambiguous. The [Apollo pack](https://github.com/nimbuscloud-ai/suss/blob/main/packages/client/apollo/README.md#which-service-an-operation-goes-to) shows the spellings it reads.
+Each operation then pairs with its own service's schema. An operation whose client suss cannot tie to one service is listed as not checked, with the reason, instead of being compared with a schema it may never reach.
+
+Set `"unboundClients": "pairWithAll"` in the same options to compare such an operation with every schema that has its fields instead, with a warning that says the match is ambiguous. The [Apollo pack](https://github.com/nimbuscloud-ai/suss/blob/main/packages/client/apollo/README.md#which-service-an-operation-goes-to) shows the spellings it reads.
 
 ## A spec instead of the other side's code
 

@@ -5,18 +5,13 @@ description: Paste one prompt into Claude Code, Cursor, Codex, Windsurf or anoth
 
 # Use suss with your coding agent
 
-With suss connected, your agent asks what calls a route, what writes a
-table or what a handler returns before it edits one, and gets each
-answer with a file and a line. suss works the answer out from your
-working tree as it is now, without using AI, so the agent gets the same
-answer you would get from the shell.
+With suss connected, your agent asks what calls a route, what writes a table or what a handler returns before it edits one, and gets each answer with a file and a line.
 
-Paste this prompt into your coding agent and it sets suss up in the
-repository. It installs the CLI, runs one check, connects suss to the
-agent, adds a workflow that comments on each pull request, and tells you
-which boundaries paired and which did not. Pick the tab for the agent
-you use. Only the step that connects suss to the agent changes from one
-tab to the next.
+suss works the answer out from your working tree as it is now, without using AI, so the agent gets the same answer you would get from the shell.
+
+Paste this prompt into your coding agent and it sets suss up in the repository. It installs the CLI, runs one check, connects suss to the agent, adds a workflow that comments on each pull request, and tells you which boundaries paired and which did not.
+
+Pick the tab for the agent you use. Only the step that connects suss to the agent changes from one tab to the next.
 
 <!-- suss:prompt fixture=supervisor-orders -->
 
@@ -94,39 +89,25 @@ tab to the next.
 
 </AgentPrompts>
 
-Every tab is also in one file at
-[suss.sh/setup.md](https://suss.sh/setup.md), with step 4 written out for
-each agent, so you can tell any agent "Set up suss in this repo by
-following suss.sh/setup.md" instead of pasting. Open it first if you
-want to read what the agent will do.
+## What the prompt does
 
-In Claude Code the prompt installs [the suss plugin](/guides/supervise-an-agent),
-which starts the MCP server described below and checks each edit the
-agent makes.
+Every tab is also in one file at [suss.sh/setup.md](https://suss.sh/setup.md), with step 4 written out for each agent. You can tell any agent "Set up suss in this repo by following suss.sh/setup.md" instead of pasting. Open it first if you want to read what the agent will do.
 
-In Cursor, Codex and Windsurf the prompt adds the MCP server to the
-project's config ([Cursor](https://cursor.com/docs/context/mcp),
-[Codex](https://learn.chatgpt.com/docs/extend/mcp),
-[Devin Desktop](https://docs.devin.ai/desktop/cascade/mcp), which is what
-Windsurf is called now) and a short suss section to the instructions the
-agent reads ([Cursor rules](https://cursor.com/docs/context/rules),
-[Codex `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
-The last tab is for any other agent that can start an MCP server.
+The step that connects suss to the agent depends on the agent:
 
-When the repository uses GitHub Actions, the prompt also adds the
-workflow from [Run suss in CI](/guides/ci-integration), which posts what
-each pull request changes about each boundary as a comment.
+| Agent | What the prompt adds |
+|---|---|
+| Claude Code | [The suss plugin](/guides/supervise-an-agent), which starts the MCP server described below and checks each edit the agent makes. |
+| Cursor | The MCP server in the project's config ([Cursor](https://cursor.com/docs/context/mcp)), and a short suss section in a project rule ([Cursor rules](https://cursor.com/docs/context/rules)). |
+| Codex | The MCP server in the project's config ([Codex](https://learn.chatgpt.com/docs/extend/mcp)), and a short suss section in [Codex `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md). |
+| Windsurf | The MCP server in the project's config ([Devin Desktop](https://docs.devin.ai/desktop/cascade/mcp), which is what Windsurf is called now), and a short suss section in `AGENTS.md`. |
+| Other agent | The MCP server, and a short suss section in the instructions the agent reads. This tab is for any other agent that can start an MCP server. |
 
-`suss init` asks before it writes `suss.json`, and an agent has no way
-to answer, so the prompt runs `suss init --write`. That prints what
-`init` found and writes `suss.json` without asking. If your repository
-already has a `suss.json`, `init` leaves it alone, and the agent tells
-you so.
+When the repository uses GitHub Actions, the prompt also adds the workflow from [Run suss in CI](/guides/ci-integration), which posts what each pull request changes about each boundary as a comment.
 
-When nothing pairs, the agent stops and says so. A report with no
-findings looks the same when both sides agreed and when nothing was
-compared, and [Fix an empty run](/guides/fix-an-empty-run) goes through
-the causes.
+`suss init` asks before it writes `suss.json`, and an agent has no way to answer, so the prompt runs `suss init --write`. That prints what `init` found and writes `suss.json` without asking. If your repository already has a `suss.json`, `init` leaves it alone, and the agent tells you so.
+
+When nothing pairs, the agent stops and says so. A report with no findings looks the same when both sides agreed and when nothing was compared, and [Fix an empty run](/guides/fix-an-empty-run) goes through the causes.
 
 ## Set it up by hand
 
@@ -143,27 +124,37 @@ Add this to the host's MCP config and point it at the project:
 }
 ```
 
-Claude Code reads `.mcp.json` at the repository root and Cursor reads
-`.cursor/mcp.json`, and both take that block unchanged. If you drop the
-path argument, the server reads whichever directory the host started it
-in.
+| Host | Where it reads the block |
+|---|---|
+| Claude Code | `.mcp.json` at the repository root |
+| Cursor | `.cursor/mcp.json` |
 
-In Claude Code, [the suss plugin](/guides/supervise-an-agent) starts this
-server for you, and also checks each edit the agent makes.
+Both take that block unchanged. If you drop the path argument, the server reads whichever directory the host started it in.
 
-The server reads `suss.json`, which `npx @suss/cli init` writes. The file
-lists which packs to read the code with and where your contracts are. If
-you do not have one, the server picks the packs `init` would have picked
-and prints a note on stderr. When nothing in the project matches a pack,
-every answer comes back empty, and `suss_status` explains why.
+In Claude Code, [the suss plugin](/guides/supervise-an-agent) starts this server for you, and also checks each edit the agent makes.
+
+The server reads `suss.json`, which `npx @suss/cli init` writes. The file lists which packs to read the code with and where your contracts are.
+
+If you do not have one, the server picks the packs `init` would have picked and prints a note on stderr. When nothing in the project matches a pack, every answer comes back empty, and `suss_status` explains why.
 
 ## The tools
 
-`suss_ask` takes one question about one boundary and works the answer out
-from the code as it is right now. The `question` has to be one of the
-forms below, and an optional `limit` sets how many results come back
-before the rest are counted and left out. Your agent calls this one before it
-changes a route, a table or a function signature:
+| Tool | What it does | When an agent calls it |
+|---|---|---|
+| `suss_ask` | Works out the answer to one question about one boundary, from the code as it is right now. | Before it changes a route, a table or a function signature. |
+| `suss_check` | Compares both sides of every boundary and reports where the two disagree. | After writing code that crosses a boundary. |
+| `suss_boundaries` | Lists the boundaries, grouped by which sides are present. | To get oriented, and after `suss_check` comes back with no findings. |
+| `suss_stub_draft` | Drafts a stub for a package suss cannot read into. | When the project uses a compiled binding or a private wrapper. |
+| `suss_intent_outcomes` | Lists the outcomes your boundary intent documents declare. | Before it writes or edits a PRD scenario's `link`. |
+| `suss_status` | Shows which commands ran, which failed, and the pack health block. | When an answer looks thinner than you would expect from the code. |
+
+Every tool is marked read-only, and none of them changes anything in your tree, so the host does not have to ask you before it calls one.
+
+### `suss_ask`
+
+`suss_ask` takes one question about one boundary and works the answer out from the code as it is right now. Your agent calls this one before it changes a route, a table or a function signature.
+
+The `question` has to be one of the forms below. An optional `limit` sets how many results come back before the rest are counted and left out.
 
 ```
 what can I project from <boundary>   the statuses a route returns, the fields a store serves
@@ -179,47 +170,40 @@ why does <unit> reach <boundary>     the call chain, with each hop proved from s
 why does <name> at <file>:<line> resolve to <target>
 ```
 
-`suss_check` compares both sides of every boundary and reports where the
-two disagree, such as a caller reading a field the provider never returns
-or a status no caller handles. An agent runs it after writing code that
-crosses a boundary. Pass a `boundary` to narrow a whole-project report
-down to one thing. To review a branch, pass a `base` such as
-`origin/main`: the result keeps the findings that are new since the
-commit the branch started from and touch what it changed, and lists
-the ones it resolved. It works the way
-[`suss check --base`](/reference/cli/check#checking-a-pull-request)
-does.
+### `suss_check`
 
-`suss_boundaries` lists the boundaries in three groups: the ones with
-both sides present, the ones only something serves, and the ones only
-something calls. An agent uses it to get oriented in an unfamiliar
-project, and to tell "the two sides agreed" apart from "nothing was
-compared" after `suss_check` comes back with no findings.
+`suss_check` compares both sides of every boundary and reports where the two disagree, such as a caller reading a field the provider never returns or a status no caller handles. An agent runs it after writing code that crosses a boundary.
 
-`suss_stub_draft` handles a `package` your project uses that suss cannot
-read into, such as a compiled binding or a private wrapper. It drafts a
-stub for that package from your own call sites and leaves the semantic
-blanks for you or the agent to fill in from the package's source. [Teach
-suss a dependency](/guides/teach-a-dependency) covers the file it writes.
+| Argument | What it does |
+|---|---|
+| `boundary` | Narrows a whole-project report down to one thing. |
+| `base` | Reviews a branch, given a ref such as `origin/main`. The result keeps the findings that are new since the commit the branch started from and touch what it changed, and lists the ones it resolved. |
 
-`suss_intent_outcomes` lists the outcomes your boundary intent documents
-declare. Each one comes back as `<intent-name>.<outcome-id>`, the string
-a PRD scenario puts in its `link`. An agent calls it before it writes or
-edits a `link`. The intent name and the outcome id are both declared in
-a boundary intent document, so a link made up from the feature
-description is a guess. A link to an outcome nothing declares comes
-back from `suss_check` as `danglingScenarioLink`. Pass an `intentDir`
-when the documents are somewhere other than `intent/`.
+It works the way [`suss check --base`](/reference/cli/check#checking-a-pull-request) does.
 
-`suss_status` shows which extract and contract commands ran, which of
-them failed, and whether they came from a `suss.json` or the server
-picked them itself. It also repeats the pack health block the extracts
-printed, such as a database pack that reads nothing until it is told
-which database is behind the connection. Call it when an answer looks
-thinner than you would expect from the code.
+### `suss_boundaries`
 
-Every tool is marked read-only, and none of them changes anything in
-your tree, so the host does not have to ask you before it calls one.
+`suss_boundaries` lists the boundaries in three groups: the ones with both sides present, the ones only something serves, and the ones only something calls.
+
+An agent uses it to get oriented in an unfamiliar project. It also tells "the two sides agreed" apart from "nothing was compared" after `suss_check` comes back with no findings.
+
+### `suss_stub_draft`
+
+`suss_stub_draft` handles a `package` your project uses that suss cannot read into, such as a compiled binding or a private wrapper. It drafts a stub for that package from your own call sites and leaves the semantic blanks for you or the agent to fill in from the package's source.
+
+[Teach suss a dependency](/guides/teach-a-dependency) covers the file it writes.
+
+### `suss_intent_outcomes`
+
+`suss_intent_outcomes` lists the outcomes your boundary intent documents declare. Each one comes back as `<intent-name>.<outcome-id>`, the string a PRD scenario puts in its `link`. Pass an `intentDir` when the documents are somewhere other than `intent/`.
+
+An agent calls it before it writes or edits a `link`. The intent name and the outcome id are both declared in a boundary intent document, so a link made up from the feature description is a guess. A link to an outcome nothing declares comes back from `suss_check` as `danglingScenarioLink`.
+
+### `suss_status`
+
+`suss_status` shows which extract and contract commands ran, which of them failed, and whether they came from a `suss.json` or the server picked them itself.
+
+It also repeats the pack health block the extracts printed, such as a database pack that reads nothing until it is told which database is behind the connection. Call it when an answer looks thinner than you would expect from the code.
 
 ## What an answer looks like
 
@@ -254,28 +238,22 @@ suss_ask { "question": "what can I project from GET /orders/{reference}" }
 }
 ```
 
-Read `found` first. When it is false, `needs` lists the input that would
-let suss answer, and that is usually what to go and fix. `caveats`
-contains one `warning:` line for every call suss could not follow, with
-the file and line of the unit it was in. An agent uses those lines to
-tell a complete answer from one that stopped partway.
+| Field | What to do with it |
+|---|---|
+| `found` | Read it first. |
+| `needs` | When `found` is false, it lists the input that would let suss answer, and that is usually what to go and fix. |
+| `caveats` | It contains one `warning:` line for every call suss could not follow, with the file and line of the unit it was in. An agent uses those lines to tell a complete answer from one that stopped partway. |
 
 ## Staying current
 
-The server runs one extract when it starts, then watches the tree. When a
-source file changes it re-runs the part of the extract that file affects,
-so every answer describes your working tree as it is now. Editing one
-file only costs one file's worth of work.
+The server runs one extract when it starts, then watches the tree. When a source file changes it re-runs the part of the extract that file affects, so every answer describes your working tree as it is now. Editing one file only costs one file's worth of work.
 
 ## Telling the agent to use it
 
-You have to tell the agent to use it. The prompt adds this section to
-the instructions the agent reads (`AGENTS.md`, a Cursor rule or the
-equivalent), and when you set suss up by hand you add it yourself:
+You have to tell the agent to use it. The prompt adds this section to the instructions the agent reads (`AGENTS.md`, a Cursor rule or the equivalent), and when you set suss up by hand you add it yourself:
 
 ```md
 <!--@include: ./agentSetupPrompt.txt#instructions-->
 ```
 
-The [MCP package README](https://github.com/nimbuscloud-ai/suss/tree/main/packages/mcp)
-covers how to mount the server on a transport of your own.
+The [MCP package README](https://github.com/nimbuscloud-ai/suss/tree/main/packages/mcp) covers how to mount the server on a transport of your own.
