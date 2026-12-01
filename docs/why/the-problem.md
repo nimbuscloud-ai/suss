@@ -126,7 +126,7 @@ Reading lobsters, a public Rails app with a JavaScript front end, with suss 0.40
 
 <div class="suss-facts">
   <div><b>7.5 s</b><span>First read: 200 routes, Ruby and TypeScript</span></div>
-  <div><b>1.9 s</b><span>Read again with every file unchanged</span></div>
+  <div><b>1.9 s</b><span>Second read, no files changed</span></div>
   <div><b>3.1 s</b><span>Read again after editing one controller</span></div>
 </div>
 

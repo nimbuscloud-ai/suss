@@ -293,6 +293,6 @@ A finding's severity depends on which kinds of truth were compared. The file for
 
 Whether an uncovered status is a bug depends on intent the code doesn't state. The run reports it and leaves the call to you.
 
-The one exception is a status the provider returns in several situations that the consumer treats the same, when the consumer doesn't test anything beyond the status. That finding is reported at `info`.
+The one exception is a status the provider returns in several situations that the consumer treats the same, when the consumer tests only the status. That finding is reported at `info`.
 
 The same rule assigns intent severities: a derivation that violates declared system intent is an error, and a derivation that exceeds open intent is info.
