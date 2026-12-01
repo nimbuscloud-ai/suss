@@ -5,38 +5,9 @@ description: Run each handler against the claims suss derived for it, and record
 
 # `suss corroborate` (experimental)
 
-`suss corroborate` extracts your code as usual, then executes each handler to see whether it behaves the way the summary says it does. Run it when you want evidence that a summary is right before you trust a finding built on it. It writes the same summaries `extract` writes, with a verdict added to each claim it was able to test.
+`suss corroborate` extracts your code as usual, then executes each handler to see whether it behaves the way the summary says it does. Run it when you want evidence that a summary is right before you trust a finding built on it.
 
-```
-suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <pack> ...]
-                 [-o <output.json>] [--runs <n>] [--attempts <n>]
-```
-
-| Flag | Default | What it does |
-|---|---|---|
-| `--experimental` | required | The command is early, and its scope and output will change. Without this flag the run stops. |
-| `-p`, `--project <path>` | the nearest tsconfig | The tsconfig covering the code to read. |
-| `--dir <path>` | the working directory | Read this directory, for a project with no tsconfig. |
-| `-f`, `--framework <name>` | the packs in `suss.json`, or what `init` would pick | Which pack to read with. Repeatable, and the same names [`extract`](/reference/cli/extract#pack-names) takes. |
-| `--runs <n>` | `25` | Verdict-producing executions to aim for per claim. |
-| `--attempts <n>` | `300` | Sampling attempts per claim before giving up. |
-| `-o`, `--output <path>` | stdout | Write the annotated summaries to a file. |
-
-## What it does
-
-It runs a normal extraction. Then, for every summary in scope, it generates request inputs that satisfy a transition's own extracted conditions, executes the handler in a sandbox with a stub response object, and compares the status it observed with the one the summary claimed. The verdict lands on `transition.confidence.corroboration`:
-
-| Verdict | What it means |
-|---|---|
-| `observed` | Every satisfying run produced the claimed status. |
-| `refuted` | Some run produced a different status. The counterexample, with the request, the observed status and the claimed one, is attached to the summary and printed. Either suss read the handler wrongly, or the handler returns a status its summary doesn't claim. |
-| `untested` | No satisfying input was found, or every run hit a dependency the sandbox cannot supply, such as a database or another service. The claim keeps its static confidence. |
-
-## Scope today
-
-The command tests only `handler` summaries the express or fastify pack recognized, and only claims with a literal status code. It skips everything else and leaves it as it was. That is why `--experimental` is required: the scope and the report format will both change as coverage grows.
-
-## Example
+It writes the same summaries `extract` writes, with a verdict added to each claim it was able to test.
 
 ```
 $ suss corroborate --experimental --dir fixtures/express -f express
@@ -49,4 +20,50 @@ Every claim that could be tried held up.
 Untried claims need a dependency the sandbox does not have, or an input the sampler did not find. They stay at their static confidence.
 ```
 
-[Exit codes](/reference/cli/exit-codes) lists what `corroborate` returns to the shell.
+## Flags
+
+```
+suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <pack> ...]
+                 [-o <output.json>] [--runs <n>] [--attempts <n>]
+```
+
+| Flag | What it does | Default |
+|---|---|---|
+| `--experimental` | The command is early, and its scope and output will change. Without this flag the run stops. | required |
+| `-p`, `--project <path>` | The tsconfig covering the code to read. | the nearest tsconfig |
+| `--dir <path>` | Read this directory, for a project with no tsconfig. | the working directory |
+| `-f`, `--framework <name>` | Which pack to read with. Repeatable, and the same names [`extract`](/reference/cli/extract#pack-names) takes. | the packs in `suss.json`, or what `init` would pick |
+| `--runs <n>` | Verdict-producing executions to aim for per claim. | `25` |
+| `--attempts <n>` | Sampling attempts per claim before giving up. | `300` |
+| `-o`, `--output <path>` | Write the annotated summaries to a file. | stdout |
+
+## What it does
+
+It runs a normal extraction. Then, for every summary in scope, it does three things:
+
+1. It generates request inputs that satisfy a transition's own extracted conditions.
+2. It executes the handler in a sandbox with a stub response object.
+3. It compares the status it observed with the one the summary claimed.
+
+The verdict lands on `transition.confidence.corroboration`:
+
+| Verdict | What it means |
+|---|---|
+| `observed` | Every satisfying run produced the claimed status. |
+| `refuted` | Some run produced a different status. The counterexample, with the request, the observed status and the claimed one, is attached to the summary and printed. Either suss read the handler wrongly, or the handler returns a status its summary doesn't claim. |
+| `untested` | No satisfying input was found, or every run hit a dependency the sandbox cannot supply, such as a database or another service. The claim keeps its static confidence. |
+
+## Scope today
+
+The command tests only `handler` summaries the express or fastify pack recognized, and only claims with a literal status code. It skips everything else and leaves it as it was.
+
+That is why `--experimental` is required: the scope and the report format will both change as coverage grows.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| `0` | Every claim that could be tried held up, or nothing was in scope. |
+| `1` | A claim was refuted by execution; `--experimental` was left off; `--runs` or `--attempts` was not a positive whole number; a `-p` path with no tsconfig or a `--dir` that does not exist; or the project has no packs to read with. |
+
+[Exit codes](/reference/cli/exit-codes) lists what every command returns to the shell.
