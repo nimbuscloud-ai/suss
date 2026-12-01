@@ -84,7 +84,8 @@ import type { CausedLine, SharedCause } from "./sharedCause.js";
 // Body shape rendering
 // ---------------------------------------------------------------------------
 
-function spelledOutIfAsked(
+/** The summaries as they print, with each named type spelled out when `--types` asks for it. */
+export function spelledOutIfAsked(
   summaries: BehavioralSummary[],
   types: boolean | undefined,
 ): BehavioralSummary[] {

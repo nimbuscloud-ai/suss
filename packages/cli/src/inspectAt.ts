@@ -13,11 +13,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { summaryWithDefinitionsInlined } from "@suss/checker";
-
 import {
   readSummaryFilesFromDir,
   renderSummaryTrees,
+  spelledOutIfAsked,
   summaryCountLine,
 } from "./inspect.js";
 import { readSummaries } from "./summaryFile.js";
@@ -47,10 +46,7 @@ export function inspectFiles(options: {
       throw new UsageError(`File not found: ${resolved}`);
     }
 
-    const summaries = readSummaries(resolved);
-    return options.types === true
-      ? summaries.map(summaryWithDefinitionsInlined)
-      : summaries;
+    return spelledOutIfAsked(readSummaries(resolved), options.types);
   });
   return inspectGroups({
     groups,
@@ -65,9 +61,7 @@ export function inspectFolderAt(options: {
   types?: boolean;
 }): number {
   const groups = readSummaryFilesFromDir(options.dir).map((summaries) =>
-    options.types === true
-      ? summaries.map(summaryWithDefinitionsInlined)
-      : summaries,
+    spelledOutIfAsked(summaries, options.types),
   );
   return inspectGroups({ groups, at: options.at });
 }
