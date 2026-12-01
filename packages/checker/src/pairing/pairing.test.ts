@@ -622,6 +622,60 @@ describe("pairSummaries", () => {
     expect(result.ambiguous).toHaveLength(1);
   });
 
+  describe("a route a deployment template declares for a Lambda handler", () => {
+    const lambda = (): BehavioralSummary => {
+      const code = inService(
+        providerWithPath("handler", "GET", "/users"),
+        "api",
+      );
+      return {
+        ...code,
+        identity: {
+          ...code.identity,
+          deployableUnit: {
+            deploymentTarget: "lambda",
+            instanceName: "GetUserFunction",
+          },
+        },
+      };
+    };
+
+    const template = (): BehavioralSummary => ({
+      ...inFile(
+        providerWithPath("GetUserFunction:Get", "GET", "/users"),
+        "template.yaml",
+      ),
+      metadata: withHttpMetadata(undefined, {
+        implementingHandler: {
+          handler: "src/getUser.handler",
+          modulePath: "src/getUser",
+          exportName: "handler",
+          functionLogicalId: "GetUserFunction",
+        },
+      }),
+    });
+
+    it.each<[string, string | undefined]>([
+      ["in the handler's workspace", "api"],
+      ["in another workspace", "web"],
+      ["in no workspace", undefined],
+    ])("pairs a client %s with the route and its handler", (_, workspace) => {
+      const handler = lambda();
+      const route = template();
+      const call = consumerWithPath("loadUsers", "GET", "/users");
+      const client =
+        workspace === undefined ? call : inService(call, workspace);
+
+      const result = pairSummaries([handler, route, client]);
+
+      expect(result.pairs.map((pair) => pair.provider)).toEqual([
+        handler,
+        route,
+      ]);
+      expect(result.ambiguous).toEqual([]);
+    });
+  });
+
   it("pairs two sides that spell the same parameter differently", () => {
     // A hand-written spec says {userId} where the route serving it says
     // :id, and both serve the same requests.
