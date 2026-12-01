@@ -24,6 +24,7 @@ export const coveragePackages = [
   ["packages/adapter/typescript", "typescript"],
   ["packages/adapter/python", "python"],
   ["packages/adapter/ruby", "ruby"],
+  ["packages/adapter/go", "go"],
   ["packages/checker", "checker"],
   ["packages/checker-intent", "checker-intent"],
   ["packages/cli", "cli"],

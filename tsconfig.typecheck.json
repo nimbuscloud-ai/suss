@@ -2,6 +2,9 @@
   "files": [],
   "references": [
     {
+      "path": "packages/adapter/go/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/adapter/python/tsconfig.typecheck.json"
     },
     {

@@ -1,0 +1,63 @@
+{
+  "name": "@suss/adapter-go",
+  "version": "0.41.0",
+  "type": "module",
+  "description": "Read a Go codebase with suss: parse every file in its modules and resolve each import to a folder in the project or a module go.mod requires.",
+  "keywords": [
+    "suss",
+    "static-analysis",
+    "go",
+    "golang",
+    "api-contract",
+    "api-drift",
+    "code-review"
+  ],
+  "license": "Apache-2.0",
+  "author": "Nimbus Cloud AI LLC",
+  "homepage": "https://suss.sh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nimbuscloud-ai/suss.git",
+    "directory": "packages/adapter/go"
+  },
+  "bugs": {
+    "url": "https://github.com/nimbuscloud-ai/suss/issues"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "grammar",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@suss/behavioral-ir": "0.41.0",
+    "@suss/extractor": "0.41.0"
+  },
+  "devDependencies": {
+    "@types/node": "*",
+    "tsup": "*",
+    "typescript": "*",
+    "vitest": "*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
