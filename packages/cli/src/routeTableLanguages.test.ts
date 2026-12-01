@@ -293,6 +293,9 @@ function outcomes(set: RouteSet): string[] {
     if (outcome.kind === "route") {
       return `${outcome.method} ${outcome.path} ${outcome.handler.source?.()}`;
     }
+    if ("link" in outcome) {
+      return `${outcome.reason} ${outcome.link.method()}`;
+    }
     return "handler" in outcome
       ? `${outcome.reason} ${outcome.handler.source?.()}`
       : `${outcome.reason} ${outcome.value.source?.()}`;

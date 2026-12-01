@@ -177,6 +177,9 @@ function shown(outcome: RouteOutcome): string {
   if ("handler" in outcome) {
     return `${outcome.reason} ${outcome.handler.source?.()}`;
   }
+  if ("link" in outcome) {
+    return `${outcome.reason} ${outcome.link.method()}`;
+  }
   const where =
     "call" in outcome.at ? ` at ${outcome.at.call.calleeText()}` : "";
   return `${outcome.reason} ${outcome.value.source?.()}${where}`;
