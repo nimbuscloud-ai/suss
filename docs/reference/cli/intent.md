@@ -5,22 +5,19 @@ description: List the outcome ids a PRD scenario can link to, check a change aga
 
 # `suss intent`
 
-`suss intent` works with intent. `outcomes` lists the outcome ids in a folder of intent documents. `check` compares a change list, the behavior changes somebody said they would make, with the summaries from before and after the change. `keep` writes a change list's entries as boundary intent documents.
+`suss intent` works with intent: the documents your team writes about what the code should do, and the change list written before a change.
+
+| Subcommand | What it does |
+|---|---|
+| [`suss intent outcomes`](#suss-intent-outcomes) | Lists the outcome ids in a folder of intent documents, so a PRD scenario can link to one. |
+| [`suss intent check`](#suss-intent-check) | Compares a change list, the behavior changes somebody said they would make, with the summaries from before and after the change. |
+| [`suss intent keep`](#suss-intent-keep) | Writes a change list's entries as boundary intent documents. |
 
 ## `suss intent outcomes`
 
 ```
 suss intent outcomes --from <intent-directory> [--json]
 ```
-
-| Flag | Default | What it does |
-|---|---|---|
-| `--from <path>` | required | The folder of intent documents to read. |
-| `--json` | off | Write the rows as JSON instead of prose. |
-
-A PRD scenario points at an outcome with `link: <intent-name>.<outcome-id>`. The name is a boundary intent document's `name` and the id is one of the ids under its `transitions`, so both halves are written inside a document somebody else wrote. This command lists them, so whoever writes the scenario can pick a link off the list. A link nothing declares comes back from `suss check --intent` as `danglingScenarioLink`.
-
-A PRD in the folder is skipped, since a PRD links to outcomes rather than declaring any.
 
 <!-- suss:example -->
 
@@ -67,7 +64,20 @@ intent/archive-order.intent.yaml
 
 The three columns are the link to write, the boundary the document is about, and how the outcome ends and what it turns on. The format has no description field, so the last column is built from the outcome's ending and its `when`.
 
-## Reading it from a program
+| Flag | What it does | Default |
+|---|---|---|
+| `--from <path>` | The folder of intent documents to read. | required |
+| `--json` | Write the rows as JSON instead of prose. | off |
+
+### What the ids are for
+
+A PRD scenario points at an outcome with `link: <intent-name>.<outcome-id>`. The name is a boundary intent document's `name` and the id is one of the ids under its `transitions`, so both halves are written inside a document somebody else wrote.
+
+This command lists them, so whoever writes the scenario can pick a link off the list. A link nothing declares comes back from `suss check --intent` as `danglingScenarioLink`.
+
+A PRD in the folder is skipped, since a PRD links to outcomes rather than declaring any.
+
+### Outcomes as JSON
 
 `--json` writes one object per outcome, with the file and the line the id is written on:
 
@@ -91,9 +101,11 @@ suss intent outcomes --from intent/ --json
 
 MCP hosts get the same rows from the `suss_intent_outcomes` tool. [Use suss with your coding agent](/start/use-with-your-agent) sets that up.
 
-## Outcomes an uncurated draft declares
+### Outcomes an uncurated draft declares
 
-`suss infer intent` gives each outcome it drafts the status code as its id, and renaming those is the first thing curation does. A link to `get-report.200-ok` written today points at nothing once somebody renames that outcome, so a draft's ids are listed under a line of their own and left out of `--json`:
+`suss infer intent` gives each outcome it drafts the status code as its id, and renaming those is the first thing curation does. A link to `get-report.200-ok` written today points at nothing once somebody renames that outcome.
+
+So a draft's ids are listed under a line of their own and left out of `--json`:
 
 ```
 These ids are not settled. Curation renames the outcomes of an inferred draft, so a link to one of these can break:
@@ -104,7 +116,7 @@ intent/get-report.intent.yaml
 
 Curating a document means filling in its `purpose` and `audience`, renaming its outcome ids to what your team calls them, and setting `source: "inferred, curated"`. [`suss infer`](/reference/cli/infer) describes the drafting that comes before this.
 
-## Exit codes
+### Exit codes
 
 | Code | When |
 |---|---|
@@ -122,14 +134,7 @@ A file in the folder that cannot be read at all is reported on stderr and passed
 suss intent check <change-list> --before <dir | file> --after <dir | file> [--prompts <file>] [--json]
 ```
 
-| Flag | Default | What it does |
-|---|---|---|
-| `--before <path>` | required | The summaries from before the change: a folder, whose files pair with the other side's by name and are compared together, or one file. |
-| `--after <path>` | required | The summaries from after it, the same kind of path. |
-| `--prompts <file>` | none | The developer's messages, to check each entry's quote against. A `.jsonl` file has one JSON object per line with the message under `prompt`, which is what the suss plugin records. Any other file is one message. |
-| `--json` | off | Write the verdicts as JSON. |
-
-A change list says, before the work starts, which behavior changes it will make. [Intent format](/reference/intent-format#the-change-list) goes through its fields. This command reads the list and the two readings, and says for each entry whether it is done, not done, or something suss cannot check, and which changes no entry asked for.
+A change list says, before the work starts, which behavior changes it will make. [Intent format](/reference/intent-format#the-change-list) goes through its fields.
 
 `changes.yaml`:
 
@@ -159,6 +164,17 @@ not asked   serves POST /orders  src/orders/create.ts::post
               + responds 409 { error }  when  !(!req.body.sku || !req.body.quantity) && orders.findOpen()
 ```
 
+This command reads the list and the two readings. It says for each entry whether it is done, not done, or something suss cannot check, and which changes no entry asked for.
+
+The [suss plugin for Claude Code](/guides/supervise-an-agent#the-change-list) runs this at every stop, against the change list the agent wrote before its first edit.
+
+| Flag | What it does | Default |
+|---|---|---|
+| `--before <path>` | The summaries from before the change: a folder, whose files pair with the other side's by name and are compared together, or one file. | required |
+| `--after <path>` | The summaries from after it, the same kind of path. | required |
+| `--prompts <file>` | The developer's messages, to check each entry's quote against. A `.jsonl` file has one JSON object per line with the message under `prompt`, which is what the suss plugin records. Any other file is one message. | none |
+| `--json` | Write the verdicts as JSON. | off |
+
 ### What counts as done
 
 | Entry | Done when |
@@ -171,9 +187,17 @@ not asked   serves POST /orders  src/orders/create.ts::post
 | `removes: <effect>` at `B` | A request through B reached the effect before and does not now. |
 | `changes: <effect>` at `B` | The diff shows B changed, and a request through B reaches the effect now. |
 
-A boundary is spelled the way [`suss ask`](/reference/cli/ask) spells one. A route or a `system:name` has to pick out one boundary exactly: `POST /orders` is not `POST /orders/:id/cancel`, and `:id` and `{id}` are the same. Any other spelling is read the way `suss ask` reads it, so a GraphQL field written `Listing.title` means `gql:Listing.title` when no other boundary on either side matches it, and the report prints it as `gql:Listing.title`. An effect is compared the way the `results` line of an intent document is, through whatever the request calls on the way.
+An effect is compared the way the `results` line of an intent document is, through whatever the request calls on the way.
+
+### How an entry spells a boundary
+
+A boundary is spelled the way [`suss ask`](/reference/cli/ask) spells one. A route or a `system:name` has to pick out one boundary exactly: `POST /orders` is not `POST /orders/:id/cancel`, and `:id` and `{id}` are the same.
+
+Any other spelling is read the way `suss ask` reads it. So a GraphQL field written `Listing.title` means `gql:Listing.title` when no other boundary on either side matches it, and the report prints it as `gql:Listing.title`.
 
 A deployable's environment is spelled `runtime-config` in every language, and the variable goes under `fields`. The diff lists a deployable, such as a Lambda function a SAM template declares, as `runtime-config:<logical id>`, and an entry can give that as its `at` to ask about one function.
+
+### A rename
 
 A rename is two entries, a `removes` for the old name and an `adds` for the new one, because the diff shows the old boundary removed and the new one added:
 
@@ -185,7 +209,14 @@ changes:
 
 A `changes` entry about the old name is not done, and its reason says the diff shows the boundary removed. suss does not read a new name out of a `note`, since a note is words for the developer.
 
-An entry is unchecked when its subject is no boundary on either side and is not spelled like one: a route such as `POST /refunds`, or a `system:name` such as `postgresql:refunds`. A member of a type that no boundary has, such as `Order.status` in a service with no GraphQL schema, is unchecked. So is a spelling that could mean more than one boundary, such as `Listing` when the type has several fields, and its reason lists the boundaries it could mean. An unchecked entry never fails the run.
+### What counts as unchecked
+
+An entry is unchecked when its subject is no boundary on either side and is not spelled like one. Spelled like one means a route such as `POST /refunds`, or a `system:name` such as `postgresql:refunds`.
+
+- A member of a type that no boundary has, such as `Order.status` in a service with no GraphQL schema, is unchecked.
+- So is a spelling that could mean more than one boundary, such as `Listing` when the type has several fields. Its reason lists the boundaries it could mean.
+
+An unchecked entry never fails the run.
 
 ### What counts as not asked
 
@@ -201,15 +232,25 @@ A line that no entry asks for, and that an `explained` entry covers by the same 
 
 ### Whether the developer asked
 
-With `--prompts`, the quote an entry gives, its own `asked` or else the list's, is checked against the messages. Case, spacing and the kind of quote mark do not matter, and `...` in a quote matches any stretch of the message. An entry whose quote is in no message, or that quotes nothing, is listed under `unrequested` with its verdict, for the developer to read. It does not fail the run.
+With `--prompts`, the quote an entry gives, its own `asked` or else the list's, is checked against the messages. Case, spacing and the kind of quote mark do not matter, and `...` in a quote matches any stretch of the message.
 
-### Reading it from a program
+An entry whose quote is in no message, or that quotes nothing, is listed under `unrequested` with its verdict, for the developer to read. It does not fail the run.
 
-`--json` writes `{ version, entries, notAsked, explained, fromWrappers, text }`. Each entry has `said`, `verdict` (`done`, `notDone` or `unchecked`), `reason`, `units`, `asked` and `requested`. Each `notAsked` item is one boundary with its `lines`, and an `identity` that stays the same for as long as those lines do, so a caller can act on each change once. `text` is the report the command prints without `--json`. From Node, the same comparison is `checkIntent` in `@suss/cli`.
+### Verdicts as JSON
 
-When the change list itself is missing, does not parse or does not fit its schema, `--json` writes `{ version, error, rejected }` instead, where `rejected` is `{ file, problems }` and each problem is `{ path, message }`. Any other failure writes `{ error }` alone, or nothing when suss did not get as far as writing. So a caller can tell a list somebody has to fix from a run that failed.
+`--json` writes `{ version, entries, notAsked, explained, fromWrappers, text }`.
 
-The [suss plugin for Claude Code](/guides/supervise-an-agent#the-change-list) runs this at every stop, against the change list the agent wrote before its first edit.
+| Key | What it has |
+|---|---|
+| `entries` | One per entry, with `said`, `verdict` (`done`, `notDone` or `unchecked`), `reason`, `units`, `asked` and `requested`. |
+| `notAsked` | One item per boundary with its `lines`, and an `identity` that stays the same for as long as those lines do, so a caller can act on each change once. |
+| `text` | The report the command prints without `--json`. |
+
+From Node, the same comparison is `checkIntent` in `@suss/cli`.
+
+When the change list itself is missing, does not parse or does not fit its schema, `--json` writes `{ version, error, rejected }` instead. `rejected` is `{ file, problems }`, and each problem is `{ path, message }`.
+
+Any other failure writes `{ error }` alone, or nothing when suss did not get as far as writing. So a caller can tell a list somebody has to fix from a run that failed.
 
 ### Exit codes
 
@@ -225,13 +266,7 @@ The [suss plugin for Claude Code](/guides/supervise-an-agent#the-change-list) ru
 suss intent keep <change-list> --dir <dir | file> --audience <text> [--into <directory>]
 ```
 
-| Flag | Default | What it does |
-|---|---|---|
-| `--dir <path>` | required | The summaries of the code as it is now, a folder or one file. |
-| `--audience <text>` | required | Who calls these boundaries, for each document's `audience`. |
-| `--into <directory>` | `intent/` | Where the documents go. A document already there is left alone. |
-
-Once the work is done, `keep` writes one `kind: boundary` document for each boundary the list's `adds` and `changes` entries are about. Each outcome a boundary entry lists compiles to one transition, and an effect entry compiles to one transition with its `results` line. A `removes` entry compiles to nothing, because a document states what a boundary does. The document's `purpose` is the request the entries quote, its `source` is `author`, and each `when` is the condition the code has for that outcome now, written the way [`suss infer intent`](/reference/cli/infer#suss-infer-intent) writes one.
+Once the work is done, `keep` writes one `kind: boundary` document for each boundary the list's `adds` and `changes` entries are about:
 
 ```yaml
 kind: boundary
@@ -269,6 +304,23 @@ transitions:
         fields:
           - cancelled_at
 ```
+
+| Flag | What it does | Default |
+|---|---|---|
+| `--dir <path>` | The summaries of the code as it is now, a folder or one file. | required |
+| `--audience <text>` | Who calls these boundaries, for each document's `audience`. | required |
+| `--into <directory>` | Where the documents go. A document already there is left alone. | `intent/` |
+
+### What a document is built from
+
+| Part of the document | Where it comes from |
+|---|---|
+| A transition | Each outcome a boundary entry lists compiles to one transition, and an effect entry compiles to one transition with its `results` line. |
+| `purpose` | The request the entries quote. |
+| `source` | Always `author`. |
+| Each `when` | The condition the code has for that outcome now, written the way [`suss infer intent`](/reference/cli/infer#suss-infer-intent) writes one. |
+
+A `removes` entry compiles to nothing, because a document states what a boundary does.
 
 It leaves out a boundary nothing in `--dir` serves, a boundary whose entries quote no request, an effect entry with no `at`, and a file that is already there, and says so for each.
 
