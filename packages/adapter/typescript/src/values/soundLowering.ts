@@ -1,6 +1,6 @@
 /**
  * The TypeScript lowering a sound evaluator runs over: the plain one
- * with three things made strict, since a sound run must never give a
+ * with four things made strict, since a sound run must never give a
  * value some run of the program would not have.
  *
  * - A call inlines only when it calls, by its plain name, the function
@@ -10,15 +10,22 @@
  *   shadowed name or a `++` never leaves a stale value.
  * - A `try` with a `catch` lowers to both, since either may end the
  *   function, and a statement that only declares something does nothing.
+ * - A `switch` with no `default` can run none of its clauses.
  */
 
 import { Node, SyntaxKind, VariableDeclarationKind } from "ts-morph";
 
 import { peelSyntax } from "../walk/unwrap.js";
-import { typescriptLowering } from "./lowering.js";
+import {
+  endOfClause,
+  fallsThrough,
+  switchArms,
+  typescriptLowering,
+} from "./lowering.js";
 import { typescriptSoundRows } from "./rows.js";
 
 import type { Lowering, Statement } from "@suss/values";
+import type { CaseClause, DefaultClause, SwitchStatement } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
 const NO_OP: Statement<Node> = { kind: "block", body: [] };
@@ -69,6 +76,9 @@ function soundStatementOf(node: Node): Statement<Node> | null {
   if (DECLARING_KINDS.has(node.getKind())) {
     return NO_OP;
   }
+  if (Node.isSwitchStatement(node)) {
+    return soundSwitchOf(node);
+  }
   if (!Node.isTryStatement(node)) {
     return null;
   }
@@ -92,6 +102,45 @@ function soundStatementOf(node: Node): Statement<Node> | null {
       handler.getBlock().getStatements(),
     ],
   };
+}
+
+/**
+ * A `switch` as a branch, with an empty arm for a value no clause lists
+ * when it has no `default`. A clause that runs into the next one, or
+ * that a `break` leaves partway, is not an arm of its own.
+ */
+function soundSwitchOf(node: SwitchStatement): Statement<Node> {
+  const clauses = switchArms(node);
+  if (fallsThrough(node) || clauses.some(breaksPartway)) {
+    return { kind: "opaque" };
+  }
+  const arms = clauses.map((clause) => clause.getStatements());
+  return {
+    kind: "branch",
+    condition: null,
+    arms: node.getClauses().some(Node.isDefaultClause) ? arms : [...arms, []],
+  };
+}
+
+/** Whether a `break` anywhere but at the clause's end leaves its `switch`. */
+function breaksPartway(clause: CaseClause | DefaultClause): boolean {
+  const end = endOfClause(clause);
+  let found = false;
+  clause.forEachDescendant((node, traversal) => {
+    if (
+      Node.isFunctionLikeDeclaration(node) ||
+      Node.isIterationStatement(node) ||
+      Node.isSwitchStatement(node)
+    ) {
+      traversal.skip();
+      return;
+    }
+    if (Node.isBreakStatement(node) && node !== end) {
+      found = true;
+      traversal.stop();
+    }
+  });
+  return found;
 }
 
 /** Whether a block returns from the function it is written in. */
