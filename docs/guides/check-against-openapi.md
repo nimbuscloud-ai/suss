@@ -12,14 +12,14 @@ npx @suss/cli contract --from openapi openapi.yaml -o summaries/contract.json
 npx @suss/cli check --dir summaries/
 ```
 
-Everything ships inside `@suss/cli`, so `npm install --save-dev @suss/cli` is the only install.
+Everything ships inside `@suss/cli`. `npm install --save-dev @suss/cli` is the only install.
 
 There are two directions, and they catch different things:
 
 | You | The document | What suss catches |
 |---|---|---|
 | [Call the API](#the-consumer-side) | is the provider. | A status it declares that your client never branches on. Your client will meet that status in production. |
-| [Serve the API](#the-provider-side) | says what you promised your clients. | A status your handler produces that the document leaves out. No client written against the document will handle it. |
+| [Serve the API](#the-provider-side) | says what you promised your clients. | A status your handler produces that the document leaves out. A client written against the document won't handle it. |
 
 <!-- suss:example -->
 
@@ -74,7 +74,7 @@ paths:
 
 ## The consumer side
 
-`src/loadUser.ts`, a client that handles the 404 and nothing else:
+`src/loadUser.ts`, a client that handles only the 404:
 
 ```ts
 export async function loadUser(id: string) {
@@ -116,7 +116,7 @@ suss extract --dir . -f fetch -o consumer/client.json
 suss check --dir consumer/ --all
 ```
 
-`--all` writes out every pair and every finding, instead of only counting the quiet ones. There is one pair here, the document against the client, and two things are wrong with it:
+`--all` writes out every pair and every finding, instead of only counting the quiet ones. There's one pair here, the document against the client, and two things are wrong with it:
 
 <!-- suss:excerpt -->
 
@@ -223,9 +223,9 @@ suss met a call it could not follow in one unit, of 2, so that one is described 
 
 A status the handler produces that the document leaves out is an error, because a client written against the document has no branch for it.
 
-The other direction is a warning: the document declares a 429 and no path in the handler produces it. suss keeps that one at warning because documents routinely declare a 401 that middleware sends.
+The other direction is a warning: the document declares a 429 that the handler never produces. suss keeps that one at warning because documents routinely declare a 401 that middleware sends.
 
-## Both at once
+## Both sides in one run
 
 Put all three summaries in one folder and suss compares every pair: the handler against the client, the handler against the document, and the document against the client.
 
@@ -302,20 +302,20 @@ suss met a call it could not follow in one unit, of 3, so that one is described 
 
 Three pairs produced six findings. Each of the two runs above found two, and the other two come from the pair neither of them had, the handler against the client:
 
-- suss now reports the 410 twice, once because the document does not declare it and once because the client has no branch for it.
-- The handler's 200 body leaves out the `email` the document promises, and the client reads `email` off it, so `loadUser` returns undefined for every user it finds. Neither side read against the document alone shows that.
+- suss now reports the 410 twice, once because the document doesn't declare it and once because the client has no branch for it.
+- The handler's 200 body leaves out the `email` the document promises, and the client reads `email` off it. `loadUser` returns undefined for every user it finds. Neither side read against the document alone shows that.
 
 When several sources agree on one boundary, the `also from:` line on a finding tells you where each side came from.
 
-The handler and the client share no types here. The client is a `fetch` call site in a browser bundle, the handler is Express in Node, and nothing imports anything across that line.
+The handler and the client don't share a type here. The client is a `fetch` call site in a browser bundle, the handler is Express in Node, and neither imports anything from the other.
 
-suss reads both into the same format and pairs them on `(method, path)`, so the 410 shows up against the client as well as against the document.
+suss reads both into the same format and pairs them on `(method, path)`. That's how the 410 shows up against the client as well as against the document.
 
-## When a pair does not form
+## Troubleshooting
 
-OpenAPI writes path parameters as `{id}`, Express writes them as `:id`, and a client writes a template literal. All three normalize to the same key, so `GET /users/:id`, `GET /users/{id}` and ``fetch(`/users/${id}`)`` pair.
+OpenAPI writes path parameters as `{id}`, Express writes them as `:id`, and a client writes a template literal. All three normalize to the same key. `GET /users/:id`, `GET /users/{id}` and ``fetch(`/users/${id}`)`` all pair.
 
-When something is not pairing, look at what each side claims:
+When two sides you expect to pair don't, look at what each side claims:
 
 ```bash
 suss inspect --dir summaries/
@@ -324,32 +324,32 @@ suss inspect --dir summaries/
 The usual causes, in order:
 
 1. [A base URL in front of the path](#a-base-url-in-front-of-the-path)
-2. [The path is a parameter instead of a literal](#the-path-is-a-parameter-instead-of-a-literal)
+2. [A path passed as a parameter](#a-path-passed-as-a-parameter)
 3. [Encoded segments](#encoded-segments), rarely
 
 ### A base URL in front of the path
 
 The document's `servers[0].url` (or a Swagger 2.0 `basePath`) goes in front of every route it declares, and a `baseURL` on an axios instance goes in front of every path the client writes. So `axios.create({ baseURL: "/v1" })` plus `api.get("/users/1")` pairs with a document serving `/users/{id}` under `/v1`.
 
-An absolute base keeps only its path, and a base of `/` adds nothing.
+An absolute base keeps only its path, and a base of `/` leaves the path as it is.
 
-When suss cannot read the base, because it is computed at run time from something like `process.env.API_URL`, the path stays bare, and that is where the two sides can still disagree.
+When suss can't read the base, because it's computed at run time from something like `process.env.API_URL`, the path stays bare. That's where the two sides can still disagree.
 
-### The path is a parameter instead of a literal
+### A path passed as a parameter
 
-In `axios.get(url)`, where `url` is an argument, suss reads the paths the function's callers pass, so a wrapper called with ``getJson(`/users/${id}`)`` sends `GET /users/{id}`.
+In `axios.get(url)`, where `url` is an argument, suss reads the paths the function's callers pass. A wrapper called with ``getJson(`/users/${id}`)`` sends `GET /users/{id}`.
 
-When no caller in the run passes one, the client has no path, `inspect` shows it as `GET ?`, and it pairs with nothing.
+When the run doesn't include a caller that passes one, the client has no path. `inspect` shows it as `GET ?`, and it stays unpaired.
 
 ### Encoded segments
 
-`/search/{q}` against ``axios.get(`/search/${encodeURIComponent(q)}`)`` parses the same on both sides, so this one is rarely the problem.
+`/search/{q}` against ``axios.get(`/search/${encodeURIComponent(q)}`)`` parses the same on both sides. This one is rarely the problem.
 
 ## A slice of a large document
 
 <!-- suss:unchecked the vendor document it filters is not one this repository checks in -->
 
-Your client may use only a handful of a vendor's operations. Run the whole pair anyway. The provider summaries that match nothing land in `unmatched.providers` and they do not fail the build, so there is nothing to tune.
+Your client may use only a handful of a vendor's operations. Run the whole pair anyway. Provider summaries without a matching client land in `unmatched.providers`. They don't fail the build, and you don't have to tune anything.
 
 To be strict about what is in use, filter the summaries before checking:
 
@@ -363,13 +363,13 @@ writeSummaryFile("summaries/vendor-subset.json", kept);
 npx @suss/cli check summaries/vendor-subset.json summaries/client.json
 ```
 
-The filtering happens before the check, so every check flag still applies.
+The filtering happens before the check. Every check flag still applies.
 
-Filter with `@suss/behavioral-ir` rather than `jq`. A summaries file writes a value it repeats once and refers back to it after, so a subset cut with `jq` can keep a reference whose value was in a summary it dropped, and `check` then refuses the file. [Summary format](/reference/summary-format#values-written-once) describes the references.
+Filter with `@suss/behavioral-ir` rather than `jq`. A summaries file writes a value it repeats once and refers back to it after. A subset cut with `jq` can keep a reference whose value was in a summary it dropped, and `check` then refuses the file. [Summary format](/reference/summary-format#values-written-once) describes the references.
 
-## Against a contract test
+## Contract tests
 
-A contract test, such as Pact or dredd, sends requests and inspects the responses at run time. It is authoritative about the traffic it generates, and it needs your code running.
+A contract test, such as Pact or dredd, sends requests and inspects the responses at run time. It's authoritative about the traffic it generates, and it needs your code running.
 
 suss reads the source instead and asks a coverage question: does every declared status have a branch, does every declared field get read, and does every field the code reads get declared?
 
