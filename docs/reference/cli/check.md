@@ -53,13 +53,14 @@ That run is over the [quickstart](/start/quickstart) project. Run `check` in CI,
 ```
 # A folder of summary files, paired by boundary
 suss check --dir <directory> [--intent <intent-dir>] [--all] [--json] [-o <output>]
-           [--fail-on error|warning|info|none] [--allow-empty]
+           [--fail-on error|warning|info|none] [--confidence high|low] [--allow-empty]
            [--fail-on-unpaired <N|N%>] [--fail-on-unreadable]
            [--sussignore <path>] [--no-suppressions]
 
 # Two summary files
 suss check <provider.json> <consumer.json> [--all] [--json] [-o <output>]
-           [--fail-on error|warning|info|none] [--sussignore <path>] [--no-suppressions]
+           [--fail-on error|warning|info|none] [--confidence high|low]
+           [--sussignore <path>] [--no-suppressions]
 
 # One thing out of that folder
 suss check --dir <directory> --at <file[:line] | boundary | summary-id> [--json] [-o <output>]
@@ -100,6 +101,7 @@ Given no files and no `--dir`, `check` reads the project it is run in first. See
 | `--json` | Write the report as JSON. See [JSON output](#json-output). | off |
 | `-o`, `--output <path>` | Write the report to a file. | stdout |
 | `--fail-on <severity>` | Fail on a finding at this severity: `error`, `warning`, `info`, or `none` so that no finding fails the run. | `error` |
+| `--confidence <level>` | `high` leaves out the findings marked low confidence, and `low` keeps every finding. See [Low-confidence findings](#low-confidence-findings). | `low` |
 | `--allow-empty` | Exit `0` from a run that compared nothing. See [Exit codes](#exit-codes). | off |
 | `--fail-on-unpaired <N\|N%>` | Fail when more boundaries went unpaired than a count (`25`) or a share of all boundaries (`50%`). | off |
 | `--fail-on-unreadable` | Fail when a file in `--dir` could not be read as summaries, instead of skipping it with a warning. | off |
@@ -158,9 +160,9 @@ If it has none, as in a dbt project of SQL and YAML, `check` prints one line say
 
 The run at the top of this page is the default report. It opens with how many boundaries paired, out of every boundary it read, and counts the ones that went unpaired on each side.
 
-Then it prints every error and warning in full, and counts the info findings by kind.
+Then it prints every error and warning in full, errors first and the high-confidence findings first within each severity. It counts the info findings by kind on the `Not shown:` line.
 
-A `lowConfidence` finding says only that suss could not compare something it read. The run leaves it out of the finding count as well, and counts it on the `Not shown:` line.
+The last line counts every finding by severity, with how many of each are low confidence. `map`, the MCP server and `--json` give the same numbers.
 
 A run with no findings says "Every compared boundary agreed" only when every boundary it read paired. When some went unpaired, it says how many were left unchecked instead, because an empty finding list says nothing about a boundary nobody compared.
 
@@ -176,11 +178,28 @@ A finding that points at one transition prints a `.sussignore` rule for it, read
 
 With `--intent`, an `Intent:` section follows the findings with what was checked and what is still an uncurated draft.
 
+### Low-confidence findings
+
+A finding on a side suss read only in part keeps its severity, and prints why it is low confidence:
+
+```
+[WARNING] unhandledProviderCase
+  Provider produces status 404 but no consumer branch handles it
+  confidence: low, because part of the consumer could not be read, so it may handle this status there
+  provider: src/api.ts::get (src/api.ts:7)
+  consumer: src/client.ts::loadOrder (src/client.ts:1)
+  boundary: hono (http) GET /orders/:reference
+```
+
+`--confidence high` leaves these out of the report, of `--json` and of what `--fail-on` counts, and says how many it left out. It does the same with `--at`, `--since` and `--base`.
+
+[Confidence](/reference/findings#confidence) lists what makes a finding low.
+
 ### One cause at many boundaries
 
-When one piece of provider code gives the same finding at several boundaries, the report prints that finding once. A middleware that sends 401 on every route behind it is the usual case.
+When one fact explains the same finding at several boundaries, the report prints that finding once. A middleware that sends 401 on every route behind it is the usual case, and [Causes](/reference/findings#causes) lists the rest.
 
-The block says where the outcome is written, lists the first three boundaries, and counts the rest. `--all` lists all of them.
+The block says the cause, lists the first three boundaries, and counts the rest. `--all` lists all of them.
 
 ```
 ────────────────────────────────────────────────────────────
@@ -206,17 +225,41 @@ The block says where the outcome is written, lists the first three boundaries, a
 5 of them come from 1 shared cause, each printed once with the boundaries it reaches.
 ```
 
-Two findings share a cause when they are the same kind with the same description and severity, and each provider transition they cite was written at the same file and line.
+#### A group of body findings
+
+Each member prints its own description under its boundary, since each says which of its own fields differ. The cause line says what they share:
+
+```
+[ERROR] providerContractViolation at 4 boundaries
+  cause: the code may return null at properties the declared schema marks optional and never null
+  boundary: fastapi (http) GET /parcels/{parcel_id}
+    Handler returns a body on status 200 that does not match the declared schema: courier: the code may return null, and the declared schema says an object, or nothing
+    provider: app/parcels.py::get_parcel (app/parcels.py:12)
+    consumer: openapi:openapi.yaml::get_parcel (openapi:openapi.yaml:0)
+  ...
+  to silence it at all 4, add to the rules in .sussignore.yml:
+    - kind: providerContractViolation
+      cause: "shape openapi:openapi.yaml null-where-optional"
+      reason: TODO say why you accept this
+```
+
+#### When two findings share an outcome
+
+Two findings share an outcome when they are the same kind with the same description, severity and confidence, and each provider transition they cite was written at the same file and line.
 
 suss knows where an outcome was written because composition records which wrapper added it to the route: a Rails filter or `rescue_from` handler, Express or Hono middleware, or a FastAPI dependency. A transition from a handler's own body counts as written in that handler.
 
 A finding that cites a consumer path keeps a block of its own, because that path is part of what it says.
 
-Only the printed report groups findings, and it groups them the same way under `--at`, `--since`, `--base` and `--changed-files`.
+#### The rule under a group
 
-`--json`, the finding count, `--fail-on` and `.sussignore` still see each finding. So a rule written for one boundary accepts that finding alone, and the rest stay in the group.
+The rule printed under a group accepts every finding in it, by the transition the outcome comes from or by the cause's key.
 
-The rule printed under a group leaves the boundary out, so it accepts every finding in the group. When that rule would also accept a finding outside the group, the report prints the rule for the first boundary instead, and says how many others the shorter rule would reach.
+A body group's rule lists every place, since a body finding is accepted only when every place it differs at is.
+
+When a transition rule would also accept a finding outside the group, the report prints the rule for the first boundary instead, and says how many others the shorter rule would reach.
+
+The report groups findings the same way under `--at`, `--since`, `--base` and `--changed-files`. The finding count, `--fail-on` and `.sussignore` still see each finding, so a rule written for one boundary accepts that finding alone.
 
 ## Reading every read of a project
 
@@ -419,12 +462,34 @@ Without either, the base's cache is inside the temporary copy and is removed wit
 
 | Form | Writes |
 |---|---|
-| `--dir --json` | `{ findings, run, pairs, unmatched, unchecked, skipped, runtimeNamedCrossings, summariesWithGaps, collisions }`, with `intent` added when `--intent` was passed |
+| `--dir --json` | `{ findings, counts, run, pairs, unmatched, unchecked, skipped, runtimeNamedCrossings, summariesWithGaps, collisions }`, with `intent` added when `--intent` was passed |
 | Two positional files | The bare `findings` array. When one of the two files was empty and the run failed for it, `{ findings, run }`, so the `nothingPaired` finding has a place in the report. |
 | `--at --json` | `{ at, matched, target, touches, findings, pairs, unmatched, gaps }`. A target that matched nothing writes `{ at, matched: false, message }`. |
 | `--since --json` | The `--dir` object with `findings` narrowed to the new ones, and `since`, `resolved` and `changedBoundaries` added |
 | `--changed-files --json`, `--base --json` | The `--since` object with `changedFiles`, `addedElsewhere`, `resolvedElsewhere`, and `touchedByChange` on each finding |
 | A bare `check` that found nothing to read | `{ findings: [], run }`, with one `noPackMatched` or `notCovered` entry in `run` |
+
+### What `counts` says
+
+`counts` has the numbers every surface prints.
+
+| Key | What it counts | Fields |
+|---|---|---|
+| `counts.findings` | the findings the report lists | `{ total, low, error, warning, info }`, each severity a `{ total, low }` |
+| `counts.compared` | the boundaries the run compared, out of every one it read | `{ pairs, compared, providersOnly, clientsOnly, nothingToPair, total }` |
+| `counts.leftOut` | the findings `--confidence high` left out, which with `--since` or `--base` are the new ones | a number |
+
+### What a grouped finding adds
+
+Each finding has its `confidence` and its `causes`, as [the findings catalog](/reference/findings#what-a-finding-looks-like) describes. One the printed report groups with others also has `group`:
+
+| Key | What it is |
+|---|---|
+| `key` | Equal across the group. A program that lists findings the way `check` prints them groups on it. |
+| `size` | How many findings the group has. |
+| `cause` | The fact that explains them, in a few words. |
+| `rule` | The `.sussignore` rule the report prints under the group. Absent when none can be that narrow. |
+| `ruleAccepts` | `group` when the rule accepts every finding in the group, and `first` when it accepts only the first. |
 
 ### What `unchecked` lists
 
