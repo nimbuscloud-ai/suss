@@ -1,6 +1,5 @@
 import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 import {
-  bindingIs,
   boundaryKey,
   bucketsMeet,
   compareRanks,
@@ -12,6 +11,7 @@ import {
 
 import { isContractDocument } from "../contract/declaredContract.js";
 import { groundedKeys } from "./groundedPath.js";
+import { isRoute } from "./servingCode.js";
 import { isTestCode } from "./testCode.js";
 
 import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
@@ -156,16 +156,8 @@ function serviceOf(summary: BehavioralSummary): string | null {
     return workspace;
   }
   // Python and Ruby give no route a workspace, so a route with none
-  // competes as the unnamed service.
-  return servesRoute(summary) ? "" : null;
-}
-
-/** Only REST tells a spec from code, so another protocol's provider with no workspace serves nothing itself. */
-function servesRoute(summary: BehavioralSummary): boolean {
-  return (
-    bindingIs(summary.identity.boundaryBinding, "rest") &&
-    !isContractDocument(summary)
-  );
+  // competes as the unnamed service. Only REST tells a spec from code.
+  return isRoute(summary) ? "" : null;
 }
 
 /**
