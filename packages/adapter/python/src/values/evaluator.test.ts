@@ -1080,6 +1080,39 @@ def check():
     ).toMatchObject({ truth: false, every: "truthy" });
   });
 
+  it.each([
+    [
+      "a match with no wildcard",
+      'match order_id:\n        case "a":\n            return {"id": 1}',
+    ],
+    [
+      "a match with no wildcard before a None",
+      'match order_id:\n        case "a":\n            return {"id": 1}\n    return None',
+    ],
+    [
+      "a match that binds a name",
+      'row = {"id": 1}\n    match order_id:\n        case {"row": row}:\n            pass\n    return row',
+    ],
+    [
+      "a match that assigns a name",
+      'row = {"id": 1}\n    match order_id:\n        case 1:\n            row = None\n    return row',
+    ],
+    [
+      "a match a break leaves",
+      'while order_id:\n        match order_id:\n            case 1:\n                break\n            case _:\n                return {"id": 1}\n    return None',
+    ],
+  ])("leaves a helper with %s alone", async (_, body) => {
+    await unsettled(`
+def load_order(order_id):
+    ${body}
+
+def check(order_id):
+    order = load_order(order_id)
+    if not order:
+        pass
+`);
+  });
+
   it("leaves a name every other way of binding it writes alone", async () => {
     const bound = [
       "for order in rows:\n        pass",

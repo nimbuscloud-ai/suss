@@ -189,6 +189,49 @@ describe("a condition read with the sound evaluator", () => {
     );
   });
 
+  it.each([
+    ["a case with no else", 'case id\n    when "a" then {}\n    end'],
+    [
+      "a when that returns before the case with no else ends",
+      'case id\n    when "a"\n      return {}\n    end',
+    ],
+    [
+      "a when with no body",
+      'case id\n    when "a"\n    else\n      {}\n    end',
+    ],
+    [
+      "a case with no else before a nil",
+      'case id\n    when "a"\n      return {}\n    end\n    nil',
+    ],
+    [
+      "a when a break leaves",
+      'loop do\n      case id\n      when "a"\n        break if id\n        return {}\n      else\n        return {}\n      end\n    end\n    nil',
+    ],
+    [
+      "a when a break leaves in a while",
+      'while id\n      case id\n      when "a"\n        break if id\n        return {}\n      else\n        return {}\n      end\n    end\n    nil',
+    ],
+    [
+      "a pattern case with no else",
+      "case id\n    in { id: 1 }\n      {}\n    in { id: 2 }\n      nil\n    end",
+    ],
+    [
+      "a pattern case that returns",
+      "case id\n    in { id: 1 }\n      return nil\n    else\n      1\n    end\n    {}",
+    ],
+    [
+      "a case assigned to a local",
+      'row = case id\n    when "a" then {}\n    end\n    row',
+    ],
+  ])("leaves a helper with %s alone", async (_, body) => {
+    await unsettled(
+      orders(`
+  def load_order(id)
+    ${body}
+  end`),
+    );
+  });
+
   it("leaves a method another class can override alone", async () => {
     await unsettled({
       ...orders(`
