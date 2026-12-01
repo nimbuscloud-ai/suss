@@ -7,6 +7,24 @@ description: Read TypeScript, Python or Ruby source into behavioral summaries, w
 
 `suss extract` reads your TypeScript, Python or Ruby source and writes a behavioral summary for every code unit it finds. It is the first command you run on a project, and every other command works from the JSON it produces.
 
+```bash
+$ suss extract --dir fixtures/express -f express -o summaries/api.json
+Wrote 4 summaries to /home/dana/shop/summaries/api.json in 0.61s
+```
+
+Without `-f`, `extract` reads the packs `suss.json` lists, or picks the ones [`suss init`](/reference/cli/init) would. Run [`suss inspect`](/reference/cli/inspect) on the file to read what it found, or [`suss check`](/reference/cli/check) to compare it with the other side.
+
+## Usage
+
+| You want | Run |
+|---|---|
+| The reads `suss.json` lists, into one file | `suss extract -o <output.json>` |
+| One read, with the packs you pick | `suss extract --dir <directory> -f <pack> -o <output.json>` |
+| Every read, each into its own file in a folder | `suss extract --out-dir <directory>` |
+| Only some files | `suss extract -f <pack> --files <f1> <f2>` |
+
+::: details Every form, with the flags each one takes
+
 ```
 suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby]
              [-f <pack>[=<config.json>] ...] [-o <output.json>]
@@ -18,44 +36,58 @@ suss extract --out-dir <directory> [--dir <project>] [--allow-empty]
              [--jobs <n>] [--read-timeout <minutes>] [--read-memory <MB>]
 ```
 
-| Flag | Default | What it does |
+:::
+
+## Flags
+
+| Flag | What it does | Default |
 |---|---|---|
-| `-f`, `--framework <name>` | the packs in `suss.json`, or what `init` would pick | Which pack to read with. Repeatable. See [Pack names](#pack-names) and [Configuring a pack](#configuring-a-pack). |
-| `-p`, `--project <path>` | the nearest `tsconfig.json` or `jsconfig.json` at or above the directory being read | The tsconfig covering the code to read, so suss resolves types the way your compiler does. When suss finds one above that directory, it uses the tsconfig's settings but reads only the files under the directory. |
-| `--dir <path>` | the working directory | Read this directory, for a project with no tsconfig, or for one package under a tsconfig that covers the whole repository. With `-p`, suss reads only the tsconfig's files under this directory. |
-| `--lang <name>` | worked out from what the directory contains, the packs you asked for, and the nearest tsconfig | `typescript`, `python` or `ruby`. When suss cannot work the language out for itself, it stops and asks you to pass this flag. |
-| `-o`, `--output <path>` | stdout | Write the summary JSON to a file. Parent directories are created. When `suss.json` lists several reads, the file contains all of them. See [A bare extract in a project with several reads](#a-bare-extract-in-a-project-with-several-reads). |
-| `--out-dir <path>` | none | Run every read `suss.json` lists, contracts included, and write each one to its own file in this folder. See [The whole project into a folder](#the-whole-project-into-a-folder). Takes no `-f`, `-o`, `-p`, `--lang`, `--intent` or files. Each entry runs with its default settings, so `--out-dir` also refuses `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error`. |
-| `--files <f1> <f2> ...` | every file the tsconfig or directory covers | Read only these files, resolved against the working directory. Bare arguments with no flag in front of them mean the same thing when `--files` is absent. |
-| `--gaps <mode>` | `permissive` | `permissive` records in the summary the returns and declared statuses a pack could not account for. `strict` records the same and then exits non-zero. `silent` skips gap detection. |
-| `--explain` | off | Print where the summaries came from, file by file and pack by pack. A run that found nothing prints it either way. |
-| `--timing` | off | Print how long each phase took, to stderr. |
-| `--datalog-profile` | off | Print what the Datalog evaluator spent its time on, rule by rule, with how many rows its joins read. Use it when `--timing` shows the rules phase is the slow one. |
-| `--no-cache` | off | Skip the on-disk cache for this run. |
-| `--cache-dir <path>` | `.suss/cache` under the folder being read, or `SUSS_CACHE_DIR` | Keep the cache here instead. Use it to read a checkout you may not write to. See [Where suss writes](/reference/cli/#where-suss-writes). With `--out-dir`, it applies to every entry. |
-| `--allow-empty` | off | Exit `0` even when the run produced nothing. Without it that run fails, because a silent zero looks the same in CI as a passing check. |
-| `--fail-on-pack-error` | off | Exit non-zero when a pack throws while it reads, or was left out because an option it needs was not given. By default the run reports it and keeps going with the other packs. |
-| `--jobs <n>`, `--read-timeout <minutes>`, `--read-memory <MB>` | up to 4, `20`, at most 8192 | With `--out-dir`, or a bare extract of a project with several reads: how many reads run at once, and the time and heap limit on each. An extract of one read refuses them. |
-| `--intent <path>` | none | A folder of intent documents. A test pack (`-f vitest`, `-f pytest`, `-f rspec` or `-f minitest`) reads only the test files its PRDs list under `coveredBy`, instead of every test, so `check --intent` can check them. A pack given its own `files` in a config file keeps that list. |
+| `-f`, `--framework <name>` | Which pack to read with. Repeatable. See [Pack names](#pack-names) and [Configuring a pack](#configuring-a-pack). | the packs in `suss.json`, or what `init` would pick |
+| `-p`, `--project <path>` | The tsconfig covering the code to read. suss resolves types with it, the way your compiler does. When suss finds one above the directory being read, it uses the tsconfig's settings but reads only the files under the directory. | the nearest `tsconfig.json` or `jsconfig.json` at or above the directory being read |
+| `--dir <path>` | Read this directory, for a project without a tsconfig, or for one package under a tsconfig that covers the whole repository. With `-p`, suss reads only the tsconfig's files under this directory. | the working directory |
+| `--lang <name>` | `typescript`, `python` or `ruby`. When suss can't work the language out for itself, it stops and asks you to pass this flag. | worked out from what the directory contains, the packs you asked for, and the nearest tsconfig |
+| `-o`, `--output <path>` | Write the summary JSON to a file. Parent directories are created. When `suss.json` lists several reads, the file contains all of them. See [Bare extract](#bare-extract). | stdout |
+| `--out-dir <path>` | Run every read `suss.json` lists, contracts included, and write each one to its own file in this folder. See [Output folder](#the-whole-project-into-a-folder). | none |
+| `--files <f1> <f2> ...` | Read only these files, resolved against the working directory. Bare arguments without a flag in front of them mean the same thing when `--files` is absent. | every file the tsconfig or directory covers |
+| `--gaps <mode>` | `permissive` records in the summary the returns and declared statuses a pack couldn't account for. `strict` records the same and then exits non-zero. `silent` skips gap detection. | `permissive` |
+| `--explain` | Print where the summaries came from, file by file and pack by pack. A run that didn't find anything prints it either way. | off |
+| `--timing` | Print how long each phase took, to stderr. | off |
+| `--datalog-profile` | Print what the Datalog evaluator spent its time on, rule by rule, with how many rows its joins read. Use it when `--timing` shows the rules phase is the slow one. | off |
+| `--no-cache` | Skip the on-disk cache for this run. | off |
+| `--cache-dir <path>` | Keep the cache here instead. Use it to read a checkout you may not write to. With `--out-dir`, it applies to every entry. See [Cache and files](/reference/cli/#where-suss-writes). | `.suss/cache` under the folder being read, or `SUSS_CACHE_DIR` |
+| `--allow-empty` | Exit `0` even when the run didn't produce anything. Without it that run fails, because a silent zero looks the same in CI as a passing check. | off |
+| `--fail-on-pack-error` | Exit non-zero when a pack throws while it reads, was left out because an option it needs wasn't given, or has a path in its config that doesn't point at anything. By default the run reports it and keeps going with the other packs. | off |
+| `--jobs <n>`, `--read-timeout <minutes>`, `--read-memory <MB>` | How many reads run at once, and the time and heap limit on each, when the run has several reads. | up to 4, `20`, at most 8192 |
+| `--intent <path>` | A folder of intent documents, for `check --intent`. A test pack (`-f vitest`, `-f pytest`, `-f rspec` or `-f minitest`) reads only the test files its PRDs list under `coveredBy`, instead of every test. A pack given its own `files` in a config file keeps that list. | none |
 
-`--fail-on-empty` is gone. A run that finds nothing now fails by default, and passing the old flag stops the run and points you at `--allow-empty`.
+### Flag combinations
 
-## What it writes
+- `--out-dir` doesn't take `-f`, `-o`, `-p`, `--lang`, `--intent` or files.
+- An `--out-dir` run and a bare extract of several reads run each entry with its default settings. Both refuse `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error`.
+- `--jobs`, `--read-timeout` and `--read-memory` apply with `--out-dir`, or to a bare extract of a project with several reads. An extract of one read refuses them.
+- `--fail-on-empty` is gone. A run that doesn't find anything now fails by default, and passing the old flag stops the run and points you at `--allow-empty`.
 
-Without `-o`, the summary JSON goes to stdout and nothing else does, so `suss extract ... | jq` works. With `-o`, the JSON goes to the file and one acknowledgement line goes to stderr.
+## Output
 
-With `-o`, a run that could not read part of the project also writes a note beside the summaries, at `summaries.incomplete.json` next to `summaries.json`. It has one key per reason: `filesWithUnreadableExports` for re-export chains suss could not follow in a TypeScript run, `submodulesNotCheckedOut` for a submodule with nothing in it, which any language can hit, `packsNeedingConfig` for a pack that was left out because an option it needs was not given, `packPathsMissing` for a path in a pack config where nothing exists, and `tsconfigProblems` for a tsconfig TypeScript could not read in full, such as one whose `extends` resolves to nothing. `suss check --json` turns the last three into `packNeedsConfig`, `packPathMissing` and `tsconfigPartlyRead` run findings. A run with nothing to report deletes a note an earlier run left, so a stale file never fails a job that has since been fixed.
+Without `-o`, only the summary JSON goes to stdout, so `suss extract ... | jq` works. With `-o`, the JSON goes to the file and one acknowledgement line goes to stderr.
 
-## Example
+### Incomplete reads
 
-```bash
-$ suss extract --dir fixtures/express -f express -o summaries/api.json
-Wrote 4 summaries to /home/dana/shop/summaries/api.json in 0.61s
-```
+With `-o`, a run that couldn't read part of the project also writes a note beside the summaries, at `summaries.incomplete.json` next to `summaries.json`. It has one key per reason:
 
-## The whole project into a folder
+| Key | What it lists | `suss check --json` reports it as |
+|---|---|---|
+| `filesWithUnreadableExports` | Re-export chains suss couldn't follow, in a TypeScript run. | |
+| `submodulesNotCheckedOut` | An empty submodule, which any language can hit. | |
+| `packsNeedingConfig` | A pack that was left out because an option it needs wasn't given. | `packNeedsConfig` |
+| `packPathsMissing` | A path in a pack config that doesn't exist. | `packPathMissing` |
+| `tsconfigProblems` | A tsconfig TypeScript couldn't read in full, such as one whose `extends` doesn't resolve to a file. | `tsconfigPartlyRead` |
 
-`--out-dir` reads the project the way a bare `suss check` does: every entry in `suss.json`, or what `init` would pick when there is no file. Each entry's summaries go to their own numbered file, `0-extract.json`, `1-contract.json` and so on, in the order `suss.json` lists them. `suss check --dir` over the folder then compares everything the project declares.
+`check` reports the last three as run findings. A run that doesn't have anything to report deletes a note an earlier run left.
+
+## Output folder {#the-whole-project-into-a-folder}
+
+`--out-dir` reads the project the way a bare `suss check` does: every entry in `suss.json`, or what `init` would pick when there is no file. `suss check --dir` over the folder then compares everything the project declares.
 
 ```bash
 $ suss extract --out-dir .suss/now
@@ -71,13 +103,23 @@ Reading what suss.json says.
       Wrote 3 summaries to /home/dana/shop/.suss/now/0-extract.json in 0.04s
 ```
 
-The numbers follow the order in `suss.json`, not the order the reads finish in.
+Each entry's summaries go to their own numbered file, `0-extract.json`, `1-contract.json` and so on, in the order `suss.json` lists them. The numbers follow that order, not the order the reads finish in.
 
-The reads run in their own processes, several at once, with a time and heap limit on each, and `--jobs`, `--read-timeout` and `--read-memory` set those the way they do for [a bare `check`](/reference/cli/check#reading-every-read-of-a-project). A read that fails leaves a `<n>-extract.incomplete.json` note in place of its file, which `check --dir` reports as a `readFailed` run finding. Files an earlier `--out-dir` run wrote in the folder are removed first, notes included, so an entry that fails this time leaves nothing stale behind. The run exits non-zero when any entry failed, because the folder then describes only part of the project. It also exits non-zero when an extract entry didn't write a summary, the same as a single `extract` does, unless you pass `--allow-empty`.
+The reads run in their own processes, several at once, with a time and heap limit on each. `--jobs`, `--read-timeout` and `--read-memory` set those the way they do for [a bare `check`](/reference/cli/check#reading-every-read-of-a-project).
 
-## A bare extract in a project with several reads
+### Failed reads
 
-When `suss.json` lists more than one read and you pass none of `-f`, `-p`, `--lang`, `--intent` or files, `suss extract` runs every entry, the same reads a bare `suss check` runs. Their summaries are merged into one array, which goes to stdout, or to the file given with `-o`. A project with a Python API at the root and a TypeScript client in `frontend/` gets both in that array. Use `--out-dir` instead to keep each read in its own file.
+A read that fails leaves a `<n>-extract.incomplete.json` note in place of its file, which `check --dir` reports as a `readFailed` run finding.
+
+The run first removes the files an earlier `--out-dir` run wrote in the folder, notes included. An entry that fails this time doesn't leave a stale file behind.
+
+The run exits non-zero when any entry failed, because the folder then describes only part of the project. It also exits non-zero when an extract entry didn't write a summary, the same as a single `extract` does, unless you pass `--allow-empty`.
+
+## Bare extract
+
+When `suss.json` lists more than one read and you don't pass any of `-f`, `-p`, `--lang`, `--intent` or files, `suss extract` runs every entry, the same reads a bare `suss check` runs.
+
+Their summaries are merged into one array, which goes to stdout, or to the file given with `-o`. A project with a Python API at the root and a TypeScript client in `frontend/` gets both in that array. Use `--out-dir` instead to keep each read in its own file.
 
 ```bash
 $ suss extract -o summaries/code.json
@@ -90,7 +132,9 @@ Reading what suss.json says.
 Wrote 5 summaries to /home/dana/shop/summaries/code.json
 ```
 
-If one read fails, the run says which one and why on stderr: its line ends with `failed after` and how long it ran, and the reason is on the line below. It still runs the others, writes what they produced, and exits `1`. It also exits `1` when a read produced no summaries, unless you pass `--allow-empty`. The flags `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error` apply to a single read, so a bare extract of several refuses them. With one read in `suss.json`, a bare `extract` runs that read with every flag available.
+If one read fails, the run says which one and why on stderr: its line ends with `failed after` and how long it ran, and the reason is on the line below. It still runs the others, writes what they produced, and exits `1`. It also exits `1` when a read didn't produce any summaries, unless you pass `--allow-empty`.
+
+The flags `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error` apply to a single read. A bare extract of several reads refuses them. With one read in `suss.json`, a bare `extract` runs that read with every flag available.
 
 ## Modules of one application
 
@@ -114,22 +158,49 @@ An application split into modules inside one package can list them in `suss.json
 }
 ```
 
-Paths are relative to the directory `suss.json` is in, and `extract` uses the nearest `suss.json` at or above the project. When `public` is left out, the language decides which file is public: `index.ts` or `index.tsx` under the root in TypeScript, the root's `__init__.py` in Python, and in Ruby the file named for the module, inside the root or next to it, as `lib/billing.rb` is next to `lib/billing/`.
+Paths are relative to the directory `suss.json` is in, and `extract` uses the nearest `suss.json` at or above the project.
+
+When `public` is left out, the language decides which file is public:
+
+| Language | The public file |
+|---|---|
+| TypeScript | `index.ts` or `index.tsx` under the root |
+| Python | the root's `__init__.py` |
+| Ruby | the file named for the module, inside the root or next to it, as `lib/billing.rb` is next to `lib/billing/` |
+
+### Module summaries
 
 With the list in place, `extract` does two things:
 
 - It writes the module on every summary whose file is under a module's root, as `location.module`.
-- It writes a `library` summary for each public export, keyed `fn:<module>::<export>`. That is `fn:billing::chargeInvoice` for a function, `fn:billing::InvoiceService.charge` for a class method in TypeScript or Python, and `fn:billing::Billing.charge_invoice` or `fn:billing::Billing::Invoice#total` for a class method or an instance method in Ruby. A [boundary intent](/reference/intent-format#semantics-function-call) with `module` and `exportName` pairs with it, so a PRD scenario can link to one of its outcomes.
+- It writes a `library` summary for each public export, keyed `fn:<module>::<export>`.
 
-The name is the key, so moving a module's folder renames no boundary. A name can use letters, digits, `_`, `-` and `.`. A module named like a package in the workspace is refused, since both would key their exports `fn:<name>::`.
+| Export | Key |
+|---|---|
+| A function | `fn:billing::chargeInvoice` |
+| A class method in TypeScript or Python | `fn:billing::InvoiceService.charge` |
+| A class method in Ruby | `fn:billing::Billing.charge_invoice` |
+| An instance method in Ruby | `fn:billing::Billing::Invoice#total` |
 
-suss enforces nothing about how modules call each other. [`inspect --diff`](/reference/cli/inspect#module-lines) says when a change adds a module that writes a store, or a call that enters another module somewhere other than its public exports, and [`suss ask`](/reference/cli/ask#spelling-the-subject) takes a module's name as a subject.
+A [boundary intent](/reference/intent-format#semantics-function-call) with `module` and `exportName` pairs with that summary. A PRD scenario can link to one of its outcomes.
 
-## Hosts the project serves
+### Module names
 
-A client call to an absolute URL records the URL's host. A call to a host that could be the project itself pairs with the project's routes: `localhost`, a private address, a name with no dot such as a container's service name, or a name under `.local`, `.internal`, `.test` or the example domains. A call to any other host goes to another company's API and pairs with nothing here.
+Boundaries are keyed by the name. Moving a module's folder doesn't rename any of them. A name can use letters, digits, `_`, `-` and `.`. A module named like a package in the workspace is refused, since both would key their exports `fn:<name>::`.
 
-When a client calls the project by its public name, list that host in `suss.json`, and `extract` records the call with no host so it pairs the way a relative URL does:
+suss doesn't enforce any rule about how modules call each other. [`inspect --diff`](/reference/cli/inspect#module-lines) says when a change adds a module that writes a store, or a call that enters another module somewhere other than its public exports. [`suss ask`](/reference/cli/ask#spelling-the-subject) takes a module's name as a subject.
+
+## Hosts {#hosts-the-project-serves}
+
+A client call to an absolute URL records the URL's host. A call to a host that could be the project itself pairs with the project's routes:
+
+- `localhost`, or a private address,
+- a name without a dot, such as a container's service name,
+- a name under `.local`, `.internal`, `.test` or the example domains.
+
+A call to any other host goes to another company's API and doesn't pair with anything here.
+
+When a client calls the project by its public name, list that host in `suss.json`, and `extract` records the call without a host so it pairs the way a relative URL does:
 
 ```json
 {
@@ -143,50 +214,76 @@ A listed host matches with or without a port.
 
 ## Pack names
 
-`-f` takes these 64 names out of the box. Every one of them ships inside the CLI, so there is nothing else to install. The [pack catalog](/packs/catalog) describes what each one reads.
+`-f` takes these 68 names out of the box. Every one of them ships inside the CLI. The [pack catalog](/packs/catalog) describes what each one reads.
 
-**Frameworks.** These discover the units a run is about: a route, a resolver, a component, a deployed function.
+| Group | What its packs do | Names |
+|---|---|---|
+| Frameworks | Discover the units a run is about: a route, a resolver, a component, a deployed function. | `activejob`, `apollo`, `aws-lambda`, `aws-lambda-python`, `aws-lambda-ruby`, `bullmq`, `celery`, `cloudflare-workers`, `connect`, `express`, `fastapi`, `fastify`, `flask-restx`, `graphql-ruby`, `grpc-js`, `grpc-ruby`, `grpcio`, `hono`, `nestjs-graphql`, `nestjs-microservices`, `nestjs-rest`, `nextjs`, `package-exports`, `rails`, `react`, `react-query`, `react-router`, `sidekiq`, `ts-rest` |
+| Tests | Read the tests a PRD scenario lists under `coveredBy`, one pack per runner, and read only the listed files when the run is given `--intent`. `factory-bot` and `fabrication`, next to the Ruby ones, say what class a test's factory builds. | `vitest`, `pytest`, `rspec`, `minitest`, `factory-bot`, `fabrication` |
+| Clients | Discover the calls your code makes out. | `aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `hey-api`, `httpx`, `net-http`, `openapi-fetch`, `requests` |
+| What your code reaches | Read the calls inside a unit another pack found. They don't discover units. Run one alongside a framework or client pack, or it comes back empty. | `activerecord`, `aws-dynamodb`, `aws-eventbridge`, `aws-s3`, `aws-secrets-manager`, `aws-sns`, `aws-sqs`, `aws-ssm`, `bigquery`, `bigquery-python`, `bigquery-ruby`, `drizzle`, `gcs`, `mongoose`, `node`, `pg`, `pg-ruby`, `prisma`, `redis`, `sqlalchemy`, `sqlmodel`, `typeorm`, `zustand` |
 
-`activejob`, `apollo`, `aws-lambda`, `aws-lambda-python`, `aws-lambda-ruby`, `bullmq`, `celery`, `cloudflare-workers`, `express`, `fastapi`, `fastify`, `flask-restx`, `graphql-ruby`, `hono`, `nestjs-graphql`, `nestjs-microservices`, `nestjs-rest`, `nextjs`, `package-exports`, `rails`, `react`, `react-query`, `react-router`, `sidekiq`, `ts-rest`
+`connect`, `grpc-js`, `grpcio` and `grpc-ruby` don't read anything yet.
 
-**Tests.** These read the tests a PRD scenario lists under `coveredBy`, one pack per runner, and read only the listed files when the run is given `--intent`.
+### Packs for Python and Ruby
 
-`vitest`, `pytest`, `rspec`, `minitest`, and next to the Ruby ones, `factory-bot` and `fabrication`, which say what class a test's factory builds
+Twenty-seven of them read something other than TypeScript, and a run reads one language at a time. Naming one in a TypeScript run stops the run and prints the command to run it separately. See [Read Python or Ruby](/guides/python-and-ruby).
 
-**Clients.** These discover the calls your code makes out.
+| Language | Packs |
+|---|---|
+| Python | `fastapi`, `flask-restx`, `aws-lambda-python`, `celery`, `sqlalchemy`, `sqlmodel`, `bigquery-python`, `pytest`, `requests`, `httpx`, `aiohttp`, `grpcio` |
+| Ruby | `rails`, `graphql-ruby`, `aws-lambda-ruby`, `activerecord`, `activejob`, `sidekiq`, `bigquery-ruby`, `pg-ruby`, `rspec`, `minitest`, `factory-bot`, `fabrication`, `faraday`, `net-http`, `grpc-ruby` |
 
-`aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `hey-api`, `httpx`, `net-http`, `openapi-fetch`, `requests`
+### Custom packs
 
-**What your code reaches.** These do not discover units. They read the calls inside a unit another pack found, so run one alongside a framework or client pack or it comes back empty.
+A name that isn't on the list gets treated as a module to import, and that is how you run your own pack.
 
-`activerecord`, `aws-dynamodb`, `aws-eventbridge`, `aws-s3`, `aws-secrets-manager`, `aws-sns`, `aws-sqs`, `aws-ssm`, `bigquery`, `bigquery-python`, `bigquery-ruby`, `drizzle`, `gcs`, `mongoose`, `node`, `pg`, `pg-ruby`, `prisma`, `redis`, `sqlalchemy`, `sqlmodel`, `typeorm`, `zustand`
+- A name starting with `@` or containing a `/`, such as `@acme/suss-pack`, is imported exactly as written.
+- Any other name is tried as `@suss/packs/<name>`, then `@suss/framework-<name>`, then `@suss/<name>`.
 
-Twenty-five of them read something other than TypeScript, and a run reads one language at a time. `fastapi`, `flask-restx`, `aws-lambda-python`, `celery`, `sqlalchemy`, `sqlmodel`, `bigquery-python`, `pytest`, `requests`, `httpx` and `aiohttp` read Python; `rails`, `graphql-ruby`, `aws-lambda-ruby`, `activerecord`, `activejob`, `sidekiq`, `bigquery-ruby`, `pg-ruby`, `rspec`, `minitest`, `factory-bot`, `fabrication`, `faraday` and `net-http` read Ruby. Naming one in a TypeScript run stops the run and prints the command to run it separately. See [Read Python or Ruby](/guides/python-and-ruby).
-
-A name that is not on the list gets treated as a module to import, and that is how you run a pack of your own. A name starting with `@` or containing a `/` is imported exactly as written, so `-f @acme/suss-pack` works. Any other name is tried as `@suss/packs/<name>`, then `@suss/framework-<name>`, then `@suss/<name>`. If none of the three import, the run stops and prints the built-in list.
+If all three imports fail, the run stops and prints the built-in list.
 
 ## Configuring a pack
 
-Write `-f <pack>=<config.json>` and the file's contents go to the pack as its options. The CLI parses the file against the pack's own schema before the pack runs, so a key the pack never declared stops the run instead of being quietly ignored. The error gives the key you wrote and the keys that pack does take.
+Write `-f <pack>=<config.json>` and the file's contents go to the pack as its options.
+
+The CLI parses the file against the pack's own schema before the pack runs. A key the pack never declared stops the run. The error gives the key you wrote and the keys that pack does take.
 
 The options can also go in the spec itself, as JSON: `-f activerecord='{"storageSystem":"postgresql"}'`. A relative path in them is read against the directory the extract reads, as it is when there is no config file.
 
-A relative config path typed after `-f` is read against the working directory. The same spec written in `suss.json` is read against the directory `suss.json` is in, so the file works whichever directory a command or the MCP server starts from. [`suss init`](/reference/cli/init#what-it-writes) writes the config file for each pack that takes one when it writes `suss.json`, and lists the pack with its file.
+### Config paths
+
+A relative config path typed after `-f` is read against the working directory.
+
+The same spec written in `suss.json` is read against the directory `suss.json` is in, whichever directory a command or the MCP server starts from. [`suss init`](/reference/cli/init#output) writes the config file for each pack that takes one when it writes `suss.json`, and lists the pack with its file.
+
+### Config contents
 
 A pack config describes your own project: which database is behind a connection, or which directory your schema lives in. A fact about a package you depend on goes in a [dependency stub](/guides/teach-a-dependency) instead, and every pack in the run reads it from there.
 
-Four packs read nothing until they are given an option: `graphql-ruby` needs `root`, and `activerecord`, `sqlalchemy` and `sqlmodel` need `storageSystem`. Run without it, the pack is left out and the pack health block says so, with an example to copy:
+Most packs have nothing to configure. `aws-dynamodb` takes `requiresImport`, the modules whose presence, directly or through a file the project imports, makes a file one the pack should read. `react-router` takes `errorHelpers`, the project's own helpers that turn an error into a response.
+
+### Required options
+
+Four packs don't read anything until they are given an option:
+
+| Pack | Option |
+|---|---|
+| `graphql-ruby` | `root` |
+| `activerecord`, `sqlalchemy`, `sqlmodel` | `storageSystem` |
+
+Run without it, the pack is left out. The pack health block says which option it needs and gives an example to copy:
 
 ```
 Pack health (1):
   no-config  graphql-ruby  reads nothing until root is set, for example {"root":"app/graphql"}. Write that to a JSON file and pass -f graphql-ruby=<config.json>.
 ```
 
-When no other pack in the run produced a summary, the run fails like any other empty one. See [Missing pack option](/guides/fix-an-empty-run#missing-pack-option).
+When the other packs in the run didn't produce a summary either, the run fails like any other empty one. See [Missing pack option](/guides/fix-an-empty-run#missing-pack-option).
 
-Most packs have nothing to configure. `aws-dynamodb` takes `requiresImport`, the modules whose presence, directly or through a file the project imports, makes a file one the pack should read. `react-router` takes `errorHelpers`, the project's own helpers that turn an error into a response.
+### Retired options
 
-Five option names describe a dependency rather than your own project, so they belong in a stub and a config file may not set them. Setting one stops the run and tells you which stub kind takes it over:
+Five option names describe a dependency rather than your own project. They belong in a stub, and a config file may not set them. Setting one stops the run and tells you which stub kind takes it over:
 
 | Pack | Option | Stub kind |
 |---|---|---|
@@ -198,4 +295,11 @@ Five option names describe a dependency rather than your own project, so they be
 
 Three more described the project's own code, and suss reads those off the code itself now: `registrationHelpers` on `express`, `fastify` and `hono`, `requestFunctions` on `aws-dynamodb`, and `subjectFactories` on `aws-lambda`. A config that still sets one keeps running. suss drops the key and warns you what replaced it.
 
-[Exit codes](/reference/cli/exit-codes) lists what `extract` returns to the shell.
+## Exit codes
+
+| Code | When |
+|---|---|
+| `0` | It produced at least one summary, or ran with `--allow-empty`, and neither `--gaps strict` nor `--fail-on-pack-error` found something to fail on. |
+| `1` | It didn't produce anything and `--allow-empty` wasn't passed, or any read of several failed. Also a `--gaps strict` gap, a `--fail-on-pack-error` problem, or a command line or pack config suss couldn't use. |
+
+[Exit codes](/reference/cli/exit-codes) has every case.

@@ -14,6 +14,10 @@ const DOCS = {
   "AGENTS.md": path.join(ROOT, "AGENTS.md"),
   "docs/reference/cli/ask.md": path.join(ROOT, "docs/reference/cli/ask.md"),
   "skills/suss/SKILL.md": path.join(ROOT, "skills/suss/SKILL.md"),
+  "suss --help in packages/cli/src/run.ts": path.join(
+    ROOT,
+    "packages/cli/src/run.ts",
+  ),
 };
 
 const shapes = new Set(
