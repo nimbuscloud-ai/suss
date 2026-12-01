@@ -94,6 +94,7 @@ import {
   type WrittenDefault,
 } from "./envReads.js";
 import { rubyInErbTemplate } from "./erbTemplate.js";
+import { RunExceptions } from "./exceptionClasses.js";
 import { exitSites, markExitCodeFunctions } from "./exits.js";
 import { factSourceOf, rubyFactSource } from "./factSource.js";
 import {
@@ -884,6 +885,11 @@ async function runRuby(
   );
   const reachContext =
     ledger === null ? plainContext : watchReachContext(plainContext);
+  const libraryExceptions = libraryExceptionsOfRun(options.packs);
+  const exceptions = new RunExceptions(
+    reachContext.ancestries,
+    libraryExceptions ?? {},
+  );
   // Facts keep the absolute path because they are joined on it. Only a
   // summary's `location.file` is shortened.
   const displayPathOf = (file: string): string =>
@@ -980,6 +986,7 @@ async function runRuby(
         inheritedMethods,
         bodyBlocks,
         dynamicNames: watchedNames,
+        exceptions,
         displayPathOf,
         facts: db,
         onReachSeed,
@@ -994,6 +1001,7 @@ async function runRuby(
         inheritedMethods,
         bodyBlocks,
         dynamicNames: watchedNames,
+        exceptions,
         displayPathOf,
         facts: db,
         onReachSeed,
@@ -1005,6 +1013,7 @@ async function runRuby(
         inheritedMethods,
         bodyBlocks,
         dynamicNames: watchedNames,
+        exceptions,
         displayPathOf,
         facts: db,
         onReachSeed,
@@ -1132,7 +1141,6 @@ async function runRuby(
   }
 
   const classTests = facts.classTests;
-  const libraryExceptions = libraryExceptionsOfRun(options.packs);
   const reached = await timer.timeAsync("summarize", () =>
     reachedFunctions(seeds, {
       context: reachContext,
@@ -1144,6 +1152,7 @@ async function runRuby(
       bodyBlocks,
       environmentIn: db,
       dynamicNames: watchedNames,
+      exceptions,
       gapHandling,
       examples: exampleReads(
         testPatternsIn(options.packs),
@@ -1216,6 +1225,7 @@ async function runRuby(
       subUnitSummaries([...summariesBySeed, ...reached.summariesByKey], {
         registry: subUnits,
         facts: db,
+        exceptions,
         displayPathOf,
         storage,
         jobs,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { parseRuby } from "./parser.js";
-import { escapingRaises, raisedClassRef } from "./raises.js";
+import { raisedClassRef, raisesIn } from "./raises.js";
+import { raiseEndings } from "./responseHandOff.js";
 
 import type { RbNode } from "./parser.js";
 
@@ -15,11 +16,13 @@ async function methodOf(source: string): Promise<RbNode> {
 }
 
 async function raisedIn(source: string): Promise<string[]> {
-  return escapingRaises(await methodOf(source)).map((call) => call.text);
+  return raiseEndings(await methodOf(source), undefined).map(
+    ({ call }) => call.text,
+  );
 }
 
 async function classOf(statement: string, nesting: string[] = []) {
-  const [call] = escapingRaises(await methodOf(`def a\n  ${statement}\nend\n`));
+  const [call] = raisesIn(await methodOf(`def a\n  ${statement}\nend\n`));
   return call === undefined ? undefined : raisedClassRef(call, nesting);
 }
 
@@ -44,7 +47,7 @@ def update
   rescue Retryable
     raise Gone
   end
-  value = (raise(Broken) rescue nil)
+  value = (raise(KeyError) rescue nil)
   other = (compute rescue raise(Fallback))
 end
 `),
@@ -52,12 +55,25 @@ end
     expect(
       await raisedIn(`
 def update
-  raise Late
-rescue Denied
+  raise KeyError
+rescue IndexError
   head :forbidden
 end
 `),
     ).toEqual([]);
+  });
+
+  it("keeps a raise of a class the rescue around it does not catch, and one it may not catch", async () => {
+    expect(
+      await raisedIn(`
+def update
+  raise KeyError if missing?
+  raise Late
+rescue IOError, Denied
+  head :forbidden
+end
+`),
+    ).toEqual(["raise KeyError", "raise Late"]);
   });
 
   it("leaves out a raise in a block the method only defines", async () => {

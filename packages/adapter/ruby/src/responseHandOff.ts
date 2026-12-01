@@ -21,23 +21,28 @@ import {
   readCallArgs,
   stringLiteralValue,
 } from "./ast.js";
-import { claimedIn } from "./claims.js";
+import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { parametersOf, paramNameOf } from "./facts/locals.js";
-import { escapingRaises, raisedClassRef } from "./raises.js";
+import { endingsAtRaises } from "./raisedStatuses.js";
+import { raisedClassRef } from "./raises.js";
 import { calledDefinition, writtenNodeOf } from "./values/evaluator.js";
 
 import type { Database } from "@suss/datalog";
 import type { HandOffCall, RawBranch, RawTerminal } from "@suss/extractor";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
 import type { InvocationSite } from "./paths/effects.js";
 import type { EndingCall } from "./responseStatus.js";
 
 /** Every raise that leaves the method, or a block a pack claims, each ending it with a throw that claims no status. */
-export function raiseEndings(method: RbNode, facts?: Database): EndingCall[] {
-  return escapingRaises(method, claimedIn(method, facts)).map((call) => ({
-    call,
-    terminal: raiseTerminal(call, facts),
-  }));
+export function raiseEndings(
+  method: RbNode,
+  facts: Database | undefined,
+  exceptions: RunExceptions = RUBY_EXCEPTIONS,
+): EndingCall[] {
+  return endingsAtRaises(method, exceptions, facts, (call) =>
+    raiseTerminal(call, facts),
+  );
 }
 
 /** `raise NotFound, "gone"` raises `NotFound`, and `raise "gone"` raises a `RuntimeError`. */

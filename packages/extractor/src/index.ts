@@ -174,6 +174,11 @@ export {
 } from "./paths/statementSites.js";
 export { commonDirectoryOf, runRootOf } from "./projectRoot.js";
 export {
+  type CaughtTest,
+  type HandlerBody,
+  raisesAgainOf,
+} from "./raisesAgain.js";
+export {
   absentReading,
   ambiguousReading,
   andThenReading,
@@ -513,11 +518,10 @@ export interface RawBranch {
   /** The class of what the branch raises, when its terminal is the response that raising it sends. */
   raised?: RaisedClass;
   /**
-   * The handlers around the branch's raise, innermost first. A branch one
-   * of them surely catches is left out, so an adapter sets this only where
-   * the path into the handler says everything the raise does.
+   * The handlers around each place the branch raises. A branch they surely
+   * catch is dropped, so set this only where the handler's path covers it.
    */
-  caughtBy?: CaughtBy[];
+  caughtBy?: CaughtBy[][];
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1054,7 +1058,9 @@ export function assembleSummary(
 }
 
 /** Whether a branch's raise leaves the unit, past the handlers the adapter found around it. */
-function raiseLeaves(branch: RawBranch): Answer {
+export function raiseLeaves(
+  branch: Pick<RawBranch, "terminal" | "raised" | "caughtBy">,
+): Answer {
   if (branch.caughtBy === undefined) {
     return "yes";
   }
@@ -1064,7 +1070,7 @@ function raiseLeaves(branch: RawBranch): Answer {
     exceptionAncestors: ancestry?.ancestors,
     ancestryIncomplete: ancestry?.incomplete,
   };
-  return getsOut([branch.caughtBy], exception, "thrown");
+  return getsOut(branch.caughtBy, exception, "thrown");
 }
 
 /** Each semantics family gets its own key space under `metadata`, so HTTP and

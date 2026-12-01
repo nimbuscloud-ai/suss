@@ -69,6 +69,7 @@ import type {
   ValueOps,
 } from "@suss/extractor";
 import type { Range } from "./ast.js";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 
@@ -77,6 +78,8 @@ export interface ClientCallOptions {
   /** The path the facts key this file's nodes under, when it differs from `filePath`. */
   factsPath?: string | undefined;
   facts?: Database | undefined;
+  /** Reads the classes a caller raises and rescues. */
+  exceptions?: RunExceptions | undefined;
   /** Each pack's tally, which a hook that throws is charged to. */
   tallies?: ReadonlyMap<string, PackTally> | undefined;
 }
@@ -293,15 +296,17 @@ function clientUnit(
   const range = rangeOf(method);
   const accessors = responseAccessors(response);
   const statusMembers = statusMembersOf(accessors);
+  const { facts, exceptions } = options;
   const reading: CallerReading = {
-    facts: options.facts,
+    facts,
+    exceptions,
     statusMembers,
     handOff: {
       request: request.call,
       bodyMethods: accessors.bodyAccessors ?? [],
-      facts: options.facts,
+      facts,
       readHelper: (helper) =>
-        callerBranches(helper, { facts: options.facts, statusMembers }),
+        callerBranches(helper, { facts, exceptions, statusMembers }),
     },
     reads: {
       request: request.call,
@@ -441,7 +446,7 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     [],
     reading.facts,
     keepsArms,
-    raiseEndings(method, reading.facts),
+    raiseEndings(method, reading.facts, reading.exceptions),
     undefined,
     handOffs.map(({ call, site }) => ({ call, terminal: site.ending })),
   ) ?? [returnBranch(rangeOf(method), effects)];
@@ -458,6 +463,7 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
 /** What reading a caller's paths needs beyond its body. */
 interface CallerReading {
   facts: Database | undefined;
+  exceptions: RunExceptions | undefined;
   statusMembers: StatusMembers;
   /** Unset for a helper, whose own hand-offs are not followed. */
   handOff?: HandOffOptions;

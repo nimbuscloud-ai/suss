@@ -1,8 +1,8 @@
 /**
- * The raises written in a method body that leave the method, and the
- * class each one raises. A raise inside a `begin` or a method body with a
- * `rescue` clause is caught there and goes on in the clause, which the
- * path engine already walks, so it is left out.
+ * The raises written in a method body, and the class each one raises. A
+ * raise that a `rescue` around it catches goes on in the clause, which
+ * the path engine already walks, so a branch that ends at one says which
+ * handlers it is under and is dropped when they surely catch it.
  */
 
 import {
@@ -14,7 +14,6 @@ import {
 } from "./ast.js";
 import { isClaimed } from "./claims.js";
 import { MESSAGE_ONLY_EXCEPTION } from "./exceptionClasses.js";
-import { rescuesAround } from "./handlers.js";
 import { isRaise } from "./paths/lowering.js";
 import { constantRefCandidates } from "./scope.js";
 import { writtenNodeOf } from "./values/evaluator.js";
@@ -24,11 +23,10 @@ import type { RbNode } from "./parser.js";
 import type { ConstantRef } from "./scope.js";
 
 /**
- * Every raise in the body of a method, or of a block or lambda a pack
- * claims, that no rescue in it catches, in source order. The blocks and
- * lambdas in `claimed` raise when they run, so theirs are left out.
+ * Every raise in a method, or in a block or lambda a pack claims, in
+ * source order, the ones in `claimed` left out.
  */
-export function escapingRaises(
+export function raisesIn(
   method: RbNode,
   claimed?: ReadonlySet<number>,
 ): RbNode[] {
@@ -41,7 +39,7 @@ export function escapingRaises(
     if (OWN_BODY_TYPES.has(node.type) || isClaimed(node, claimed)) {
       return;
     }
-    if (isRaise(node) && !caughtLocally(node, method)) {
+    if (isRaise(node)) {
       found.push(node);
       return;
     }
@@ -49,11 +47,6 @@ export function escapingRaises(
   };
   visit(body);
   return found;
-}
-
-/** Whether a rescue between the raise and the method catches it. */
-function caughtLocally(raise: RbNode, method: RbNode): boolean {
-  return rescuesAround(raise, (node) => node.id === method.id).length > 0;
 }
 
 /**
@@ -103,7 +96,7 @@ export function constructedClassOf(
 }
 
 /** The class in `NotAllowed.new(...)`, or null for any other expression. */
-function constructedClass(node: RbNode): RbNode | null {
+export function constructedClass(node: RbNode): RbNode | null {
   if (node.type !== "call" || field(node, "method")?.text !== "new") {
     return null;
   }

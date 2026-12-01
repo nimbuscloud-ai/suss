@@ -44,7 +44,7 @@ import {
   declaredName,
   enclosingClassKey,
 } from "./baseClass.js";
-import { claimedIn } from "./claims.js";
+import { handlersIn, withHandlers } from "./caughtBy.js";
 import { askClientCallReads, clientCallUnits } from "./clientCalls.js";
 import { createConstantFileCache } from "./constantPath.js";
 import { rubyModuleOps } from "./declaredDiscovery.js";
@@ -82,8 +82,8 @@ import {
   slotProvenance,
   withSlotSources,
 } from "./provenance.js";
-import { raisedStatusBranches } from "./raisedStatuses.js";
-import { escapingRaises, raisedClassRef } from "./raises.js";
+import { raisedStatusBranches, raisesRead } from "./raisedStatuses.js";
+import { raisedClassRef } from "./raises.js";
 import { libraryUnit } from "./reach/closure.js";
 import {
   hookReference,
@@ -132,9 +132,10 @@ import type {
   ReachedBody,
 } from "./ancestry.js";
 import type { BlockConfigures, BodyBlocks, CallArgs, Range } from "./ast.js";
+import type { UnderHandlers } from "./caughtBy.js";
 import type { ConstantFileCache } from "./constantPath.js";
 import type { DynamicNames } from "./defineMethod.js";
-import type { ExceptionClass } from "./exceptionClasses.js";
+import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
 import type { ControllerFilter, FilterLink } from "./filters.js";
 import type {
   DeclaredOutput,
@@ -152,7 +153,11 @@ import type {
 } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { EffectAt, InheritedMethods } from "./paths/effects.js";
-import type { HandlerClasses, RaisesRead } from "./raisedStatuses.js";
+import type {
+  HandledEffect,
+  HandlerClasses,
+  RaisesRead,
+} from "./raisedStatuses.js";
 import type { HookDefinition } from "./resolverHooks.js";
 import type { HelperResponse, RespondingHelper } from "./responseStatus.js";
 import type { ClassInfo } from "./scope.js";
@@ -217,6 +222,8 @@ export interface BodyReadOptions {
    * over. The reach walk reads a body without `facts` and sets this instead.
    */
   readonly environmentIn?: Database | undefined;
+  /** Reads the classes a body raises and rescues. Without one, every class but Ruby's own is unread. */
+  readonly exceptions?: RunExceptions | undefined;
 }
 
 /** The facts a body reader finds the run's claimed blocks through. */
@@ -383,6 +390,7 @@ export async function discoverUnits(
         filePath: options.filePath,
         factsPath: options.absoluteFile,
         facts: options.facts,
+        exceptions: options.exceptions,
         tallies: options.tallies,
       }),
     );
@@ -682,6 +690,7 @@ function hookUnitsOf(
       body: bodyOfMethod(hook.method, hook.block.file, options),
       displayPath: displayPathIn(options, hook.block.file),
       facts: options.facts,
+      exceptions: options.exceptions,
     });
     units.set(key, raw);
     options.onReachSeed?.(raw, {
@@ -796,18 +805,18 @@ async function controllerActionUnits(
         ? {}
         : {
             raises: {
-              classes: await raisedClasses(
+              ...(await raisesReadIn(
                 filter.method,
                 filter.nesting,
                 exceptions,
-                options.facts,
-              ),
+                options,
+              )),
               handlers: "eachRoute",
             },
             raised: raisedStatusBranches(
               pattern,
               options.storage?.patterns ?? [],
-              everyEffect(body.extraEffects),
+              body.extraEffects,
               "eachRoute",
               rangeOf(filter.method),
             ),
@@ -842,12 +851,12 @@ async function controllerActionUnits(
       .filter((link) => filterCoversAction(filterOf(link), actionName))
       .map((link) => referenceTo(link));
     const raises: RaisesRead = {
-      classes: await raisedClasses(
+      ...(await raisesReadIn(
         method,
         block.info.bodyNesting,
         exceptions,
-        options.facts,
-      ),
+        options,
+      )),
       handlers: handlersAround(actionName),
     };
     // An action routed twice, such as `update` under both PATCH and PUT,
@@ -932,19 +941,21 @@ async function handlerClasses(
   return caught;
 }
 
-/** The class each raise in a method raises, or null for one the source computes. */
-async function raisedClasses(
+/** The class each raise in a method raises, or null for one the source computes, and the handlers around it. */
+async function raisesReadIn(
   method: RbNode,
   nesting: readonly string[],
   exceptions: ExceptionReader,
-  facts: Database | undefined,
-): Promise<NodeMap<ExceptionClass | null>> {
+  bodyRead: BodyReadOptions,
+): Promise<Omit<RaisesRead, "handlers">> {
   const classes = new NodeMap<ExceptionClass | null>();
-  for (const call of escapingRaises(method, claimedIn(method, facts))) {
-    const ref = raisedClassRef(call, nesting, facts);
-    classes.set(call, ref === null ? null : await exceptions.read(ref));
+  const under = new NodeMap<UnderHandlers>();
+  for (const raise of raisesRead(method, bodyRead.exceptions, bodyRead.facts)) {
+    const ref = raisedClassRef(raise.call, nesting, bodyRead.facts);
+    classes.set(raise.call, ref === null ? null : await exceptions.read(ref));
+    under.set(raise.call, raise.under);
   }
-  return classes;
+  return { classes, under };
 }
 
 /**
@@ -1144,7 +1155,7 @@ function buildControllerActionUnit(
       raisedStatusBranches(
         pattern,
         bodyRead.storage?.patterns ?? [],
-        everyEffect(body.extraEffects),
+        body.extraEffects,
         raises.handlers,
         range,
       ),
@@ -1265,7 +1276,7 @@ interface FieldDeclaration {
 function branchesFor(
   decl: FieldDeclaration,
   pattern: GraphqlObjectFields,
-  facts: Database | undefined,
+  { facts, exceptions }: BodyReadOptions,
 ): RawBranch[] {
   const method = decl.body.reachSeed?.node;
   if (method === undefined) {
@@ -1276,6 +1287,7 @@ function branchesFor(
     body: decl.body,
     declared: decl.contract?.output ?? null,
     facts,
+    exceptions,
     errorClassNames: pattern.returnedErrorClassNames ?? [],
   });
 }
@@ -1309,8 +1321,8 @@ export interface BodyReport {
   readings: Reading<unknown>[];
   /** The calls the method makes, each with where it is written and the conditions it runs under. */
   effects?: PlacedEffect<RawEffect>[];
-  /** Effects a recognizer built in IR form, such as database work, each with where it is written. */
-  extraEffects?: PlacedEffect<Effect>[];
+  /** Effects a recognizer built in IR form, such as database work, each with where it is written and the handlers around it. */
+  extraEffects?: (PlacedEffect<Effect> & HandledEffect)[];
   /** Where the values in the slots of `extraEffects` came from. */
   provenance?: RawProvenance[];
   /** Set when this body came from a method, so the reach walk can follow the calls it makes. */
@@ -1387,7 +1399,12 @@ export function bodyOfMethod(
     read,
     found.map((one) => one.at),
   );
-  const extra = found.map(({ effect, at }) => ({ effect, site: siteOf(at) }));
+  const around = handlersIn(method, bodyRead.exceptions);
+  const extra = found.map(({ effect, at }) => ({
+    effect,
+    site: siteOf(at),
+    caughtBy: around(at),
+  }));
   const provenance =
     database.slots.length === 0 || storage === undefined
       ? []
@@ -1395,7 +1412,7 @@ export function bodyOfMethod(
   return {
     bodyContent: methodHasStatements(method) ? "statements" : "empty",
     readings: [],
-    ...(effects.length > 0 ? { effects } : {}),
+    ...(effects.length > 0 ? { effects: withHandlers(effects, around) } : {}),
     ...(extra.length > 0 ? { extraEffects: extra } : {}),
     ...(provenance.length > 0 ? { provenance } : {}),
   };
@@ -2010,7 +2027,7 @@ function buildFieldUnit(
         })
       : null,
     parameters,
-    branches: branchesFor(decl, pattern, options.facts),
+    branches: branchesFor(decl, pattern, options),
     ...(decl.body.bodyContent !== undefined
       ? { bodyContent: decl.body.bodyContent }
       : {}),
