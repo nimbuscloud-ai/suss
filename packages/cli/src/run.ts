@@ -168,7 +168,8 @@ Options (a bare check or map, and extract --out-dir, which run every read):
 Options (init):
   --plain          Print the commands instead of asking, even in a terminal
   --json           Print everything init found as JSON, including why each
-                   pack was picked, and write nothing. Not with --write
+                   pack was picked. It doesn't write anything, and it
+                   can't be combined with --write
   --write          Print the commands, then write suss.json and each pack's
                    config file without asking, so an agent can finish
                    setting a project up. A suss.json that is already there
@@ -213,7 +214,7 @@ Options (extract):
                    this opts back into exiting 0
   --fail-on-pack-error  Exit non-zero when a pack throws while it reads,
                    was left out for want of an option, or has a path in
-                   its config that points at nothing
+                   its config that doesn't point at anything
   --intent         A directory of intent documents. With a test pack such
                    as -f vitest, read only the test files its PRDs list
                    under coveredBy, instead of every test.
@@ -249,7 +250,7 @@ Options (inspect):
   --chain          With --diff, how many calls to print between a boundary
                    and something it reaches before the middle collapses
                    into a count. 3 by default; "full" prints every call,
-                   0 prints none
+                   0 doesn't print any
   --types          Spell out the types a summary names, rather than naming
                    them. A --diff run ignores it
 
@@ -328,7 +329,7 @@ Options (ask):
     why does <name> at <file>:<line> resolve to <target>
                                          the chain from a written name
                                          to the function it comes to
-  Five of them also have a symbol form, which suss ask with no question
+  Five of them also have a symbol form, which suss ask without a question
   lists. A boundary is written the way reports write it, and a shorter
   spelling matches more: "dynamodb:editions" covers every index on that
   table. A route written out in full, such as "POST /orders", matches only
@@ -337,7 +338,7 @@ Options (ask):
                    Given neither, ask reads the project first, the way
                    a bare check does
   --project        Where the source is, for a why question, and the
-                   project to read when no summaries are given (default:
+                   project to read when it isn't given summaries (default:
                    cwd)
   --all            List every unit an answer picked out. Without it a
                    long answer stops after ten and says how many are
@@ -359,8 +360,8 @@ Options (map):
                    out of its counts. low, the default, keeps every finding
   The summaries it reads stay in a summaries folder next to the default
   page, so the suss ask commands the page shows run as written. It exits
-  0 when nothing paired, and 1 when no pack matched the project or a flag
-  was wrong.
+  0 even when it didn't pair anything, and 1 when it didn't find a pack
+  for the project or a flag was wrong.
 
 Options (contract):
   --from           What kind of file to read: openapi, cloudformation,
@@ -449,13 +450,13 @@ Options (intent keep):
 Exit codes:
   check exits non-zero when it finds anything at error severity.
   corroborate exits non-zero when a claim is refuted by execution.
-  extract and contract exit non-zero when they read nothing, unless
-  --allow-empty is given.
-  map exits non-zero when no pack matched the project.
+  extract and contract exit non-zero when they don't read anything,
+  unless --allow-empty is given.
+  map exits non-zero when it doesn't find a pack for the project.
   infer stub exits non-zero when the project shows no evidence of the
   package: no calls, no imports, no requires, no superclass.
   infer intent exits non-zero when no boundary could be drafted.
-  infer prd exits non-zero when it writes no PRD.
+  infer prd exits non-zero when it doesn't write a PRD.
   intent outcomes exits non-zero when the folder declares no outcome a
   PRD can link to yet.
   intent check exits non-zero when an entry is not done, or when a
