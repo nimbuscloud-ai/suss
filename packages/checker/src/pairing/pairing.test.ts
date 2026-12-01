@@ -676,6 +676,39 @@ describe("pairSummaries", () => {
     });
   });
 
+  it("does not count a client-side route as the caller's own service", () => {
+    const rails = inFile(
+      providerWithPath("index", "GET", "/users"),
+      "app/controllers/users_controller.rb",
+    );
+    const base = inService(
+      providerWithPath("UserList", "GET", "/users"),
+      "web",
+    );
+    const page: BehavioralSummary = {
+      ...base,
+      kind: "component",
+      identity: {
+        ...base.identity,
+        boundaryBinding: restBinding({
+          transport: "http",
+          method: "GET",
+          path: "/users",
+          recognition: "react-router",
+        }),
+      },
+    };
+    const client = inService(
+      consumerWithPath("loadUsers", "GET", "/users"),
+      "web",
+    );
+
+    const result = pairSummaries([rails, page, client]);
+
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([rails, page]);
+    expect(result.ambiguous).toEqual([]);
+  });
+
   it("pairs two sides that spell the same parameter differently", () => {
     // A hand-written spec says {userId} where the route serving it says
     // :id, and both serve the same requests.

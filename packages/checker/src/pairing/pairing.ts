@@ -149,11 +149,14 @@ function servedBy(
   return servicesOf(agreeing).length > 1 ? null : agreeing;
 }
 
-/** The service whose code serves a provider's route, or null for a spec, which serves nothing itself. */
+/** The service whose code serves a provider's route, or null when no call reaches it, as for a spec or a client-side route. */
 function serviceOf(
   summary: BehavioralSummary,
   beside: readonly BehavioralSummary[],
 ): string | null {
+  if (isClientSideRoute(summary)) {
+    return null;
+  }
   const workspace = codeServing(summary, beside).location.workspace;
   if (workspace !== undefined) {
     return workspace;
@@ -161,6 +164,11 @@ function serviceOf(
   // Python and Ruby give no route a workspace, so a route with none
   // competes as the unnamed service. Only REST tells a spec from code.
   return isRoute(summary) ? "" : null;
+}
+
+/** A component route is a page a client-side router renders, and a call's request never reaches it. */
+function isClientSideRoute(provider: BehavioralSummary): boolean {
+  return provider.kind === "component";
 }
 
 /**
