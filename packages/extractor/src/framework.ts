@@ -1503,7 +1503,7 @@ export type InputMappingPattern =
       type: "objectParam";
       /** Defaults to the first parameter. */
       paramPosition?: number;
-      /** Property name mapped to the role it takes, e.g. `{ params: "pathParams" }`. A name not here keeps the name it was bound under. */
+      /** Property name mapped to the role it takes, e.g. `{ params: "pathParams" }`. A property not here is its own role, whatever name the handler binds it to. */
       knownProperties: Record<string, string>;
       /** The role for a parameter taken whole. Defaults to "request". */
       wholeParamRole?: string;
@@ -1513,9 +1513,9 @@ export type InputMappingPattern =
        * Component props, React / Vue / Svelte-style: one parameter that
        * the caller destructures at will, with prop names only visible at
        * the call site. When the parameter is destructured, each bound
-       * name becomes its own Input with the name as its role. When it is
-       * not destructured (`function X(props) {...}`), a single Input comes
-       * out with `wholeParamRole`, which defaults to `"props"`.
+       * name becomes its own Input with the prop it takes as its role.
+       * When it is not destructured (`function X(props) {...}`), a single
+       * Input comes out with `wholeParamRole`, which defaults to `"props"`.
        *
        * This differs from `objectParam` in two ways. The pack declares no
        * prop names up front, since they are whatever the component author
