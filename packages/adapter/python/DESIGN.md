@@ -192,6 +192,37 @@ A `raise` of a value built somewhere else reads the status the call that built i
 
 When the adapter cannot resolve a status to a number, it reports the status as the text it was written as. The transition then records that a status was set without claiming which one. A `raise` of anything the pack does not list still becomes a transition, with the exception type on it and no status, because only the framework decides what response that exception turns into.
 
+### A condition on a list or a dict
+
+```python
+def create(rows):
+    errors = []
+    first, second = check_rows(rows, errors)
+    if errors:
+        raise HTTPException(status_code=400)
+    return {"id": first.id}
+```
+
+An empty list is false, so whether this route can return 400 depends on what `check_rows` did to `errors`. A condition settles only when nothing can have changed the container since it was made. `values/containerUses.ts` reads each statement for the names it uses, and the evaluator stops knowing what is in the container behind a name once a statement uses it in any way that isn't in this table.
+
+| Use of `box` | Why it can't change the container or give it away |
+| --- | --- |
+| `if box`, `not box`, `x if box else y`, `assert box`, and `and` or `or` in a test | Python asks the container for its length, and the answer is a bool |
+| `box is x`, `box is not x` | it runs no code |
+| `x in box`, `x not in box` | `list`, `tuple` and `dict` compare or hash `x` and their own entries, and pass neither one the container |
+| `box == []`, `box != "a"` and the like | the other side is a literal, so its class is one of Python's own. Any other value may have an `__eq__` of its own, and Python calls it with the container |
+| `box[k]`, `box[1:]`, read | the key is asked for its hash or its index. What comes out is an entry, or a copy |
+| `for x in box`, `[x for x in box]`, `*box`, `**box` | they hand out the entries |
+| `f"{box}"` | a list, tuple or dict asks each entry for its `__repr__`, and an entry is passed only itself |
+| `return box`, where `box` is a local | the function has ended, so the caller's name is the only one left. A parameter may still have the caller's name as well, so returning one isn't in the list |
+| `f(box)` as a statement, as what a plain assignment or a `return` is given, or awaited in one of those | the evaluator makes that call itself. It follows the argument into a function it runs, where that function's own statements are read the same way, and stops knowing the container for any other call |
+
+The list is about `list`, `dict` and `tuple` themselves, because those literals are the only objects the evaluator follows. A subclass comes from a call, and a call the evaluator doesn't run gives an unknown value. An entry can be anything, and an entry with a `__repr__` or an `__eq__` that changes things still can't reach the container, because it was never given it. Code that finds an object without being given it, through `locals()`, `gc` or a frame, is not covered.
+
+The code in a nested function, a lambda or a generator runs later, when the name may be bound to a container made after that code was written. So a name such code uses in any way not in the table is unknown from the assignment that binds it, when the code is written before the assignment or in the same loop. In code that runs later, and in a `finally`, returning a name or passing it to a call is not in the list.
+
+The order of the statements counts. A guard above the statement that changes the container still settles, and the one below it doesn't.
+
 ### Keying anything on a node
 
 tree-sitter hands back a fresh wrapper object every time a child is read, so two reads of one node are never `===` and a plain `Set` or `Map` keyed on a node matches nothing. Use `NodeSet` and `NodeMap`, which key on the node id. `npm run check:style` fails a build that keys either one on a node.
