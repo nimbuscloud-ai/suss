@@ -378,7 +378,7 @@ resolveSubject(expr):
 
 #### Why the result stays shallow
 
-`resolveSubject` makes no attempt to understand what `db.findById` does or what it returns. It records that the value came from calling `db.findById` and that `.repository.lastAnalyzedCommitHash` was then read off it.
+`resolveSubject` makes no attempt to understand what `db.findById` does or what it returns. It records that the value came from calling `db.findById` and that `.user.deletedAt` was then read off it.
 
 Cross-boundary comparison needs no more than that. Two predicates on either side of a boundary can be seen to test the same thing without the extractor understanding Prisma query semantics.
 
