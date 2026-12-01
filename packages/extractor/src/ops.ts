@@ -247,6 +247,14 @@ export interface UrlTarget {
   readonly local?: boolean;
   /** True when part of the URL is a fallback's default taken over a value that did not read. */
   readonly tookDefault?: boolean;
+  /**
+   * The name of a value that did not read, when the URL is that value, or
+   * a string with exactly one default taken over such a value in it:
+   * `BASE_PATH` for `process.env.BASE_PATH`, for
+   * `process.env.BASE_PATH ?? ""` and for `${process.env.BASE_PATH ?? ""}/api`.
+   * A URL with two such defaults has none.
+   */
+  readonly unreadName?: string;
   /** True for the empty string. It gives no path or host, the same as a URL suss could not read. */
   readonly empty?: boolean;
 }

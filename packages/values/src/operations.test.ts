@@ -33,6 +33,7 @@ import {
   concat,
   constant,
   constantOf,
+  defaultTakenOver,
   hole,
   holePiece,
   literalOf,
@@ -341,11 +342,13 @@ describe("environmentRead", () => {
       path: "/teams",
       host: undefined,
       tookDefault: true,
+      unreadName: "BASE",
     });
     expect(requestUrlOf(environmentRead([text("BASE"), text("")]))).toEqual({
       path: undefined,
       host: undefined,
       tookDefault: true,
+      unreadName: "BASE",
       empty: true,
     });
     expect(requestUrlOf(text("/teams"))).toEqual({
@@ -431,6 +434,21 @@ describe("row helpers", () => {
     );
     expect(takenOverUnread(overAbsent)).toBe(false);
     expect(settledConstantOf(overAbsent)).toBe(404);
+  });
+
+  it("names the unread value a default was taken over, and keeps the name in a string built from one such default", () => {
+    const overBase = readableFallback(hole("BASE_PATH"), text(""), isPresent);
+    expect(defaultTakenOver(overBase)).toBe("BASE_PATH");
+    expect(defaultTakenOver(concat([text("/"), overBase]))).toBe("BASE_PATH");
+    expect(defaultTakenOver(environmentRead([hole("key"), text("")]))).toBe(
+      "value",
+    );
+
+    const overOther = readableFallback(hole("OTHER"), text("/x"), isPresent);
+    const both = concat([overBase, overOther]);
+    expect(takenOverUnread(both)).toBe(true);
+    expect(defaultTakenOver(both)).toBeUndefined();
+    expect(defaultTakenOver(text(""))).toBeUndefined();
   });
 
   it("keeps the mark where a branch with the default meets one without it", () => {
