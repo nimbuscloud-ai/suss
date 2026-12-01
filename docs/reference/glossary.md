@@ -77,7 +77,7 @@ The behavioral checker emits `Finding`; the intent checker emits `IntentFinding`
 
 ## Packs
 
-**Pack**, a set of declarative patterns (a `PatternPack` in TypeScript, a `PythonPack` or `RubyPack` in the other two) that the adapter and the extractor use to recognize a framework, a runtime or a library. A pack is a data object. See [What a pack is](/packs/what-a-pack-is).
+**Pack**, a set of declarative patterns (a `PatternPack` in TypeScript, a `PythonPack` or `RubyPack` in the other two) that the adapter and the extractor use to recognize a framework, a runtime or a library. A pack is a data object. See [How packs work](/packs/what-a-pack-is).
 
 **Recognizer**, a rule in a pack that fires when the extractor meets a particular call or property access, such as `setTimeout(...)` or `process.env.X`. It attaches an effect or some metadata to whichever unit it fired inside.
 
