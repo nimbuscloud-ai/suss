@@ -55,7 +55,7 @@ suss check --dir summaries/ --intent intent/
 
 Without `-o`, the summary JSON goes to stdout. With `-o`, the JSON goes to the file and one line goes to stderr: `Wrote 19 summaries to /path/provider.json`.
 
-When suss doesn't read a boundary from the source, it still writes the empty list, says so on stderr, and exits 1, because an empty file would reach `check` as a side that has nothing in it to compare. Pass `--allow-empty` when that is expected.
+When suss doesn't read a boundary from the source, it still writes the empty list. Then it prints a line on stderr saying it didn't read a boundary from that path, and exits 1. Otherwise the empty file would reach `check` as a side that has nothing in it to compare. Pass `--allow-empty` when that is expected.
 
 ### Broken references
 
@@ -69,7 +69,7 @@ For an OpenAPI document, stderr also lists each file a `$ref` points to that cou
 
 ## Code scope
 
-A Terraform configuration says which handler a function runs, and it never says which directory a container's image was built from, because the build happens outside the configuration. So `check` reports a container deployable as `runtimeScopeUnknown` and doesn't pair any code with it.
+A Terraform configuration says which handler a function runs, and it never says which directory a container's image was built from, because the build happens outside the configuration. `check` reports a container deployable as `runtimeScopeUnknown` and doesn't pair any code with it.
 
 `--code-scope` gives that directory, one unit at a time:
 
@@ -87,7 +87,7 @@ The name on the left is the unit's instance name, the same one on the summary. T
 | The `web` container of a task definition labelled `api` | `api/web` |
 | A resource read through a `module` block | `module.orders.writer` |
 
-If two units point at one directory, the directory no longer tells suss which unit a file belongs to. A file in it that doesn't state a unit of its own is claimed by both, so it pairs with neither, and `check` says why. Give each unit the narrowest directory that contains only its code.
+If two units point at one directory, the directory no longer tells suss which unit a file belongs to. A file in it that nothing else ties to one unit is claimed by both and pairs with neither. `check` reports it as `runtimeScopeUnknown`. Give each unit the narrowest directory that contains only its code.
 
 ## Reading from a URL
 
@@ -95,7 +95,7 @@ Given an `http(s)` URL, suss fetches the document, writes it to a temp file, par
 
 The extension on the URL path picks the parser: `.json` gets the JSON parser, and anything else gets YAML, including a path without an extension.
 
-A summary read from a URL is labelled with that URL, so it still points at where the document came from.
+A summary read from a URL is labelled with that URL.
 
 ## Exit codes
 

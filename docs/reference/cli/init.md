@@ -5,7 +5,7 @@ description: Work out which packs a project needs, install them, and write suss.
 
 # `suss init`
 
-`suss init` looks at a project, works out which packs it needs, and offers to install them and write the configuration. Run it once when you add suss to a repository, so the later commands don't need any flags.
+`suss init` looks at a project, works out which packs it needs, and offers to install them and write the configuration. Run it once when you add suss to a repository. After that, the other commands don't need any flags.
 
 ```bash
 $ suss init --plain
@@ -56,7 +56,7 @@ suss init [<directory>] [--plain | --json | --write [--overwrite]]
 | `<directory>` | Where to look. | the current directory |
 | `--plain` | Print the commands instead of asking. Piped output and CI print either way. | off |
 | `--json` | Print everything `init` found as JSON, without writing anything: each project with its packs, why each was picked, the config each takes and where its values came from, the commands, and everything it couldn't read. | off |
-| `--write` | Print the commands, then write `suss.json` and each pack's config file without asking. A coding agent has no terminal to answer the questions in, so this is how it finishes setting a project up. When a `suss.json` is already there, `init` leaves it alone and says so. | off |
+| `--write` | Print the commands, then write `suss.json` and each pack's config file without asking. A coding agent, which has no terminal to answer the questions in, uses this to finish setting a project up. When a `suss.json` is already there, `init` leaves it alone and prints a line pointing you at `--overwrite`. | off |
 | `--overwrite` | With `--write`, replace a `suss.json` that is already there with what `init` found. | off |
 | `--cache-dir <path>` | Where any extraction `init` runs keeps its cache. See [Cache and files](/reference/cli/#where-suss-writes). | `.suss/cache` under the project, or `SUSS_CACHE_DIR` |
 
@@ -88,7 +88,7 @@ Before it prints a `contract` command, `init` runs that contract's reader on the
 
 ### Duplicate contracts
 
-Some files declare the same boundaries as another file read by the same reader, such as a bundled spec built from a split source, or one tag group of a larger spec. When every boundary in one file is also in another, `init` prints a command for the larger file only, so a finding isn't reported once per copy.
+Some files declare the same boundaries as another file read by the same reader, such as a bundled spec built from a split source, or one tag group of a larger spec. When every boundary in one file is also in another, `init` prints a command for the larger file only.
 
 Of two files with the same boundaries, it keeps the one nearer the top of the project. At the same depth it keeps the smaller one, which is usually the source rather than a bundle.
 
@@ -96,21 +96,21 @@ Of two files with the same boundaries, it keeps the one nearer the top of the pr
 
 `init` finds a generated client by the `.openapi-generator` folder OpenAPI Generator writes, including one in `vendor` that the Gemfile loads by path. It matches the client to the document whose title its files start with.
 
-Each document still gets its `contract` command. Whether the code serves a document is something only the check can tell. When the code doesn't serve or call one, the check says so in a [`contractUnpaired`](/reference/findings#contractunpaired) note instead of reporting each operation as unimplemented.
+Each document still gets its `contract` command. Whether the code serves a document is something only the check can tell. When the code doesn't serve or call one, the check reports a [`contractUnpaired`](/reference/findings#contractunpaired) note about the document, instead of reporting each operation as unimplemented.
 
 ### Nested projects
 
-Every folder below the root with its own `package.json`, `pyproject.toml` or `Gemfile` is a project of its own, whether or not a workspace file lists it. So a server folder and a client folder side by side each get their commands.
+Every folder below the root with its own `package.json`, `pyproject.toml` or `Gemfile` is a separate project, whether or not a workspace file lists it. A server folder and a client folder side by side each get their own commands.
 
-A folder below the root is shown when a pack matched there, or when its own manifest couldn't be read and it has source of its own. A Gemfile that only drives a mobile build, for example, doesn't get a section.
+A folder below the root is shown when a pack matched there, or when its own manifest couldn't be read and it has its own source. A Gemfile that only drives a mobile build, for example, doesn't get a section.
 
-The commands for a project in a folder below the root name that folder with `--dir` and start every path from the root, so you can paste them where you ran `init`. Each writes its own file in one `summaries/` folder, and a folder with more than one language gets `--lang` on every extract.
+The commands for a project in a folder below the root name that folder with `--dir` and start every path from the root. Paste them where you ran `init`. Each writes its own file in one `summaries/` folder, and a folder with more than one language gets `--lang` on every extract.
 
 ### Shared workspace packages
 
 A service in a workspace usually depends on sibling packages, such as `packages/db` with the database helpers every service calls. The service's read follows its calls into the sibling's code.
 
-So `init` gives that read the packs that recognise calls, such as a database or AWS pack, that the sibling's dependencies match, at any depth. The report says where each one came from, as in `pg  pg in dependencies of @shop/db`.
+`init` gives that read the packs that recognise calls, such as a database or AWS pack, that the sibling's dependencies match, at any depth. The report says where each one came from, as in `pg  pg in dependencies of @shop/db`.
 
 | Left out | Why |
 |---|---|
@@ -119,9 +119,9 @@ So `init` gives that read the packs that recognise calls, such as a database or 
 
 `init` finds a sibling through the `node_modules` link npm, yarn or pnpm writes, or, before an install, through the workspace declaration.
 
-A workspace package whose packs only read calls made elsewhere doesn't get an extract of its own, because it has no framework to find a route, a handler or a component in. On its own it would come back empty.
+A workspace package whose packs only read calls made elsewhere doesn't get a separate extract, because it has no framework to find a route, a handler or a component in. Read by itself, it would come back empty.
 
-Its section lists the packages whose reads follow calls into it instead. When it isn't a dependency of any package suss reads, the section says so. A contract in it, such as a Prisma schema, still gets its command.
+Its section lists the packages whose reads follow calls into it instead, or says it isn't a dependency of any package suss reads. A contract in it, such as a Prisma schema, still gets its command.
 
 ```
   Shared code
@@ -131,7 +131,7 @@ Its section lists the packages whose reads follow calls into it instead. When it
 
 ### Standard library packs
 
-fetch and Net::HTTP come with the language, so manifests don't list them. Their packs alone set a project up only once a file in the project's own source calls the library, and the report says which file.
+Manifests don't list fetch and Net::HTTP, because they come with the language. Their packs alone set a project up only once a file in the project's own source calls the library, and the report says which file.
 
 For TypeScript and JavaScript, the project's own source is what its tsconfig includes. For a folder without one, it is what the nearest tsconfig above it includes there. Without a tsconfig, as in a Rails app's `app/javascript`, every file in the project counts.
 
@@ -143,7 +143,7 @@ In every language, these don't count as the project's own source:
 
 ### Unsupported frameworks
 
-When the project depends on a framework suss knows and has no pack for, such as Django, tRPC or Grape, the report says so, including when other packs matched.
+When the project depends on a framework suss knows and has no pack for, such as Django, tRPC or Grape, the report says the code built on it isn't read, including when other packs matched.
 
 ### Unread source
 
@@ -158,7 +158,7 @@ At the end, under "Source suss does not read", the report lists each folder with
 
 A folder is listed in two cases:
 
-- It has a manifest and source of its own more than three folders down, where `init` doesn't look for projects, and its dependencies match packs that would read it.
+- It has its own manifest and source more than three folders down, where `init` doesn't look for projects, and its dependencies match packs that would read it.
 - It has Vue or Svelte components, which suss doesn't have an adapter for.
 
 A folder that another project's read covers isn't listed.
@@ -190,13 +190,13 @@ The database packs, activerecord, sqlalchemy, sqlmodel, typeorm and drizzle, nee
 
 When the project declares more than one, such as `sqlite3` for development and `pg` for production, `init` takes the first and prints a line saying which it took over which.
 
-When a pack needs a value that `init` can't work out at all, `suss.json` still lists the pack, so every run reports that it doesn't read anything until the value is set, and `init` says what to write.
+When a pack needs a value that `init` can't work out at all, `suss.json` still lists the pack, and `init` says what to write. Until the value is set, every run reports that the pack doesn't read anything.
 
 ### Paths in suss.json
 
 Every path in `suss.json` starts from the folder the file is in. In a monorepo, each package gets its own read, with the package's folder as `dir` and its tsconfig as `project`, such as `"dir": "apps/web", "project": "apps/web/tsconfig.json"`.
 
-suss 0.34.0 left `dir` out and wrote each tsconfig path from inside its package. A command that reads a file like that gives each read the folder of the package `init` finds with the same packs, and says so on stderr. `suss init --write --overwrite` writes the folders into the file.
+suss 0.34.0 left `dir` out and wrote each tsconfig path from inside its package. A command that reads a file like that gives each read the folder of the package `init` finds with the same packs. It prints a note on stderr suggesting `suss init --write --overwrite`, which writes the folders into the file.
 
 ## Exit code
 

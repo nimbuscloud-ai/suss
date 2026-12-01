@@ -9,7 +9,7 @@ description: "Draft a file for a person to finish: a dependency stub, one bounda
 
 | Subcommand | What it drafts | Where the draft goes | What you fill in |
 |---|---|---|---|
-| [`suss infer stub`](#suss-infer-stub) | A [dependency stub](/guides/teach-a-dependency), a YAML file that describes what a third-party package's exports do, so suss can follow calls into a library whose source it can't read. | `suss/stubs/<package>.yaml` | What each call reaches and what its arguments mean. |
+| [`suss infer stub`](#suss-infer-stub) | A [dependency stub](/guides/teach-a-dependency), a YAML file that describes what a third-party package's exports do. suss uses it to follow calls into a library whose source it can't read. | `suss/stubs/<package>.yaml` | What each call reaches and what its arguments mean. |
 | [`suss infer intent`](#suss-infer-intent) | One [boundary intent doc](/guides/check-against-intent) per boundary in a set of summaries, describing what that boundary does today. | `intent/` | What the boundary is for and who observes it. Then rename the outcome ids to what your team calls them. |
 | [`suss infer prd`](#suss-infer-prd) | A product-level document from boundary intent you have already curated, with one scenario per outcome. | Beside the intent it read | The scenarios themselves. suss supplies the link from each one to the outcome it covers. |
 
@@ -62,7 +62,7 @@ What counts as evidence, and what one draft file covers, depends on the language
 
 A Ruby class extending one of graphql-ruby's or rails' own root classes directly is skipped, since the pack already stops there. When it skips every class, the statement is blank with those root classes in a comment.
 
-A Python package can draft one file per imported module, so `-o` is only valid when there is exactly one.
+A Python package can draft one file per imported module. `-o` is only valid when there is exactly one.
 
 ## `suss infer intent`
 
@@ -183,7 +183,7 @@ Boundary intent covers REST, function-call, message-bus, storage and unit-invoca
 - a GraphQL, runtime-config or metric boundary,
 - a boundary whose summaries never record a transition producing a response, a return, a throw or an effect.
 
-A store is reported too, for a different reason. Storage has no identity key, so the checker can't pair a document written against one. The report tells you what to do instead: write `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches the store.
+A store is reported too, for a different reason. The checker can't pair a document written against a store, because storage has no identity key. The report tells you what to do instead: write `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches the store.
 
 ### Curating a draft
 
@@ -263,7 +263,7 @@ Reading intent instead of summaries also means the command doesn't need extracte
 
 ### Running it again
 
-A boundary intent a scenario already points at is left alone, so running this again after adding an endpoint writes only what is missing.
+A boundary intent a scenario already points at is left alone. Running this again after adding an endpoint writes only what is missing.
 
 ## Exit codes
 
