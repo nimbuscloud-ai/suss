@@ -215,6 +215,12 @@ A partial run reads the manifest three times: the lookup, the plan and the write
 
 A file's record can also list the files it imports, in the order the adapter's loader found them. Where an import resolves depends on the importing file's text and on which files exist, so `plan` hands the lists back for every unchanged file when no file joined or left the set, and none otherwise. The TypeScript loader takes those lists in place of reading and resolving the files again.
 
+### What a run could not read
+
+Three things are known only to the run that walked the files: a pack's hook that threw, a file whose exports could not be followed, and a registration helper no call matched. A hit walks nothing, so the manifest keeps them (`RunUnread`), and every adapter reports them through `onRunUnread` on a run the cache serves as it does on a run that read every file. The manifest's paths are written relative to the checkout, so a worktree that starts from another checkout's manifest reports its own files.
+
+A partial run reports what a full run would, and it does so without merging two lists. A file a hook threw on, or whose exports could not be followed, is in the plan's `readAgain`: nothing that was read from it is reused, as though it had changed, so the hook runs on it again and throws again or does not. Such a file is rare, and only it and the files that read it are walked. A helper is matched by the files that call it, and a partial run skips most of them, so the TypeScript adapter keeps the helpers each file's walk matched in that file's record and counts them again for every file it reuses.
+
 ### Where the summaries are kept
 
 An entry directory has a folder for each checkout that wrote it, a folder of shards and a folder of records. Each checkout's folder has its own manifest and index:

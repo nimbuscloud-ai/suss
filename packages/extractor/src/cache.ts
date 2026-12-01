@@ -54,14 +54,16 @@ import {
   stillMatches,
 } from "./cacheStamps.js";
 import { makeIgnoredDirectory } from "./ignoredDirectory.js";
+import { filesToReadAgain, NOTHING_UNREAD } from "./runUnread.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { StoredPaths } from "./cachePaths.js";
 import type { ShardContent } from "./cacheShards.js";
 import type { FileStamp, RunStart } from "./cacheStamps.js";
+import type { RunUnread } from "./runUnread.js";
 
-// 11: one manifest per checkout, and paths stored relative to it.
-const SCHEMA_VERSION = "11";
+// 12: what the run could not read.
+const SCHEMA_VERSION = "12";
 
 const INDEX = "index.json";
 
@@ -156,6 +158,7 @@ interface Manifest<UnitData> {
   rootMeta?: StoredRootMeta[];
   depPaths?: string[];
   units?: StoredUnit<UnitData>[];
+  unread: RunUnread;
 }
 
 /** Reported by `lookup`: what the cache decided, and why. */
@@ -192,6 +195,8 @@ export type CacheLookup =
   | {
       kind: "hit";
       summaries: BehavioralSummary[];
+      /** What the run that wrote the entry could not read, for this run to report again. */
+      unread: RunUnread;
       diagnostic: CacheDiagnostic;
     }
   | { kind: "miss"; diagnostic: CacheDiagnostic };
@@ -210,6 +215,13 @@ export interface PartialPlan<Meta = unknown, UnitData = unknown> {
   /** Paths new to the set, which are among `changed` too. */
   added: Set<string>;
   removed: Set<string>;
+  /**
+   * Files the stored run could not read in full. Nothing read from one is
+   * reused, so a partial run finds what a full run would.
+   */
+  readAgain: Set<string>;
+  /** What the run that wrote the entry could not read, for a run that reuses all of it. */
+  unread: RunUnread;
   /**
    * The stored import list of every file whose content is unchanged, when
    * no file joined or left the set, since either can move where an import
@@ -247,12 +259,13 @@ export interface CacheLayer<Meta = unknown, UnitData = unknown> {
   /**
    * Save a fresh extraction's summaries against this file list, so a later
    * `lookup` with the same files returns them. Without `attribution` the
-   * entry can only be reused whole.
+   * entry can only be reused whole. `unread` comes back with them.
    */
   write(
     input: CacheInput,
     summaries: BehavioralSummary[],
     attribution?: CacheAttribution<Meta, UnitData>,
+    unread?: RunUnread,
   ): Promise<void>;
 }
 
@@ -356,6 +369,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     return {
       kind: "hit",
       summaries,
+      unread: manifest.unread,
       diagnostic: { kind: "hit" },
     };
   };
@@ -414,6 +428,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
       input: CacheInput,
       summaries: BehavioralSummary[],
       attribution?: CacheAttribution<Meta, UnitData>,
+      unread: RunUnread = NOTHING_UNREAD,
     ): Promise<void> {
       const place = placeFor(input);
       const { entryDir, checkoutDir, paths } = place;
@@ -460,6 +475,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         summaryCount: summaries.length,
         shards,
         ...(encoded === null ? {} : encoded.stored),
+        unread,
       };
       writeFileAtomically(
         path.join(checkoutDir, MANIFEST),
@@ -732,12 +748,15 @@ async function buildPlan<Meta, UnitData>(
     });
   });
 
-  // A file or dependency that moved invalidates whatever was read from it.
+  // A file or dependency that moved, or that the stored run could not
+  // read in full, invalidates whatever was read from it.
+  const readAgain = filesToReadAgain(manifest.unread);
   const current = new Set(run.files.map((f) => f.stamp.path));
   const unchanged = (filePath: string, deps: readonly string[]): boolean =>
     current.has(filePath) &&
     !changed.has(filePath) &&
-    !deps.some((d) => changed.has(d) || removed.has(d));
+    !readAgain.has(filePath) &&
+    !deps.some((d) => changed.has(d) || removed.has(d) || readAgain.has(d));
 
   const validRoots = new Set<string>();
   for (const [rootPath, record] of roots) {
@@ -780,6 +799,8 @@ async function buildPlan<Meta, UnitData>(
     changed,
     added,
     removed,
+    readAgain,
+    unread: manifest.unread,
     resolvedImports,
     roots,
     validRoots,

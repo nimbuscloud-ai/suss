@@ -11,6 +11,7 @@ import {
   ownersWhereWritten,
 } from "./cache.js";
 import { CACHE_BUDGET_ENV } from "./cacheEviction.js";
+import { NOTHING_UNREAD } from "./runUnread.js";
 
 import type {
   BehavioralSummary,
@@ -18,6 +19,7 @@ import type {
   Predicate,
   Transition,
 } from "@suss/behavioral-ir";
+import type { RunUnread } from "./runUnread.js";
 
 async function makeTempDir(): Promise<string> {
   return await fs.mkdtemp(path.join(os.tmpdir(), "suss-cache-"));
@@ -601,6 +603,94 @@ describe("per-file plan", () => {
     );
     return { cache, cacheDir, input, dir, summaryA, summaryB };
   }
+
+  describe("what the run could not read", () => {
+    async function writeUnreadEntry(unreadOf: (dir: string) => RunUnread) {
+      const entry = await writeTwoFileEntry();
+      const plan = await entry.cache.plan(entry.input);
+      const unread = unreadOf(entry.dir);
+      await entry.cache.write(
+        entry.input,
+        plan?.allSummaries() ?? [],
+        plan?.attribution(),
+        unread,
+      );
+      return { ...entry, unread };
+    }
+
+    const threwOn =
+      (file: string) =>
+      (dir: string): RunUnread => ({
+        ...NOTHING_UNREAD,
+        failures: [
+          {
+            pack: "express",
+            hook: "discovery",
+            file: path.join(dir, file),
+            message: "boom",
+          },
+        ],
+      });
+
+    it("comes back with a hit", async () => {
+      const { cache, input, unread } = await writeUnreadEntry(threwOn("b.ts"));
+
+      const lookup = await cache.lookup(input);
+
+      expect(lookup.kind === "hit" && lookup.unread).toEqual(unread);
+    });
+
+    it("is nothing for a run that passed none", async () => {
+      const { cache, input } = await writeTwoFileEntry();
+
+      const lookup = await cache.lookup(input);
+
+      expect(lookup.kind === "hit" && lookup.unread).toEqual(NOTHING_UNREAD);
+    });
+
+    it("comes back with the plan after a touch, which serves the whole entry", async () => {
+      const { cache, input, dir, unread } = await writeUnreadEntry(
+        threwOn("b.ts"),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      await fs.writeFile(path.join(dir, "a.ts"), "export const a = 1;");
+
+      const plan = await cache.plan(input);
+
+      expect(plan?.changed.size).toBe(0);
+      expect(plan?.unread).toEqual(unread);
+    });
+
+    it("reads a file a hook threw on again, and every file that read it", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(threwOn("b.ts"));
+
+      const plan = await cache.plan(input);
+
+      expect(plan?.readAgain).toEqual(new Set([path.join(dir, "b.ts")]));
+      expect(plan?.changed.size).toBe(0);
+      // a.ts's walk read b.ts.
+      expect(plan?.validRoots.size).toBe(0);
+    });
+
+    it("keeps a file that did not read the one a hook threw on", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(threwOn("a.ts"));
+
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
+    });
+
+    it("reads a file whose exports could not be followed again", async () => {
+      const { cache, input, dir } = await writeUnreadEntry((root) => ({
+        ...NOTHING_UNREAD,
+        filesWithUnreadableExports: [path.join(root, "a.ts")],
+      }));
+
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
+    });
+  });
 
   it("returns null for an entry written without attribution", async () => {
     const cacheDir = await makeTempDir();
