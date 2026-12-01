@@ -37,6 +37,7 @@ import type {
   Identifier,
   PropertyAccessExpression,
 } from "ts-morph";
+import type { FunctionRoot } from "../conditions.js";
 import type { LocalDeclaration } from "../facts/assignments.js";
 import type { BindingPath } from "../walk/bindingPattern.js";
 
@@ -431,15 +432,12 @@ function isInformativeInitializer(node: Node): boolean {
 }
 
 /**
- * Resolve a callable expression (identifier or property access) to its
- * single-expression body and parameter names. Returns null when the
- * callee can't be resolved to a simple function.
- *
- * Used by both shape extraction (resolveCall) and predicate inlining.
+ * The function a callee's name leads to, when all its body does is give
+ * back one expression.
  */
 export function resolveCallableBody(
   callee: Node,
-): { bodyExpr: Node; paramNames: string[] } | null {
+): { bodyExpr: Node; func: FunctionRoot } | null {
   if (!Node.isIdentifier(callee) || refersToReassigned(callee)) {
     return null;
   }
@@ -455,8 +453,7 @@ export function resolveCallableBody(
   if (!bodyExpr) {
     return null;
   }
-  const paramNames = target.func.getParameters().map((p) => p.getName());
-  return { bodyExpr, paramNames };
+  return { bodyExpr, func: target.func };
 }
 
 function safeGetDefinitions(id: Node): Node[] {

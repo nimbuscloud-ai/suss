@@ -6,13 +6,13 @@ import { replacePredicateRefs } from "@suss/behavioral-ir";
 
 import { caseArmOf } from "./paths/caseArms.js";
 import { resolveCallableBody } from "./resolve/astResolve.js";
-import { resolveSubject } from "./subjects.js";
+import { resolveSubject, takenOff } from "./subjects.js";
 import { writesUndefined } from "./walk/undefinedValue.js";
 import { peelParens } from "./walk/unwrap.js";
 
 import type { ComparisonOp, Predicate, ValueRef } from "@suss/behavioral-ir";
-import type { CallExpression } from "ts-morph";
-import type { ConditionNode } from "./conditions.js";
+import type { BindingElement, CallExpression, Identifier } from "ts-morph";
+import type { ConditionNode, FunctionRoot } from "./conditions.js";
 
 const MAX_INLINE_DEPTH = 4;
 
@@ -401,7 +401,7 @@ function tryInlineCallPredicate(
     return null;
   }
 
-  const { bodyExpr, paramNames } = resolved;
+  const { bodyExpr, func } = resolved;
   if (!Node.isExpression(bodyExpr)) {
     return null;
   }
@@ -416,17 +416,51 @@ function tryInlineCallPredicate(
     return null;
   }
 
-  const callArgs = call.getArguments();
-  const subs = new Map<string, ValueRef>();
-  for (let i = 0; i < paramNames.length && i < callArgs.length; i++) {
-    subs.set(paramNames[i], resolveSubject(callArgs[i] as Expression, unit));
-  }
+  return substitutePredicate(bodyPred, subjectsPassed(func, call, unit));
+}
 
-  if (subs.size === 0) {
-    return bodyPred; // No params to substitute
-  }
+/**
+ * What the call passes for each name the function's parameters set. A
+ * name the call doesn't write a value for is unresolved, since it would
+ * otherwise come out as an input of the unit.
+ */
+function subjectsPassed(
+  func: FunctionRoot,
+  call: CallExpression,
+  unit: Node | null,
+): Map<string, ValueRef> {
+  const passed = argumentsInPlace(call).map((argument) =>
+    resolveSubject(argument, unit),
+  );
+  const subjects = new Map<string, ValueRef>();
+  func
+    .getParameters()
+    .filter((parameter) => parameter.getName() !== "this")
+    .forEach((parameter, at) => {
+      const value = parameter.isRestParameter() ? undefined : passed[at];
+      const name = parameter.getNameNode();
+      const elements = name.getDescendantsOfKind(SyntaxKind.BindingElement);
+      if (Node.isIdentifier(name)) {
+        subjects.set(name.getText(), value ?? unresolvedName(name));
+      }
+      for (const element of elements) {
+        const taken = value === undefined ? null : takenOff(element, value);
+        subjects.set(element.getName(), taken ?? unresolvedName(element));
+      }
+    });
+  return subjects;
+}
 
-  return substitutePredicate(bodyPred, subs);
+/** The arguments whose position is known, which a spread ends. */
+function argumentsInPlace(call: CallExpression): Expression[] {
+  const written = call.getArguments();
+  const spread = written.findIndex(Node.isSpreadElement);
+  return (spread === -1 ? written : written.slice(0, spread)) as Expression[];
+}
+
+function unresolvedName(name: Identifier | BindingElement): ValueRef {
+  const sourceText = Node.isIdentifier(name) ? name.getText() : name.getName();
+  return { type: "unresolved", sourceText };
 }
 
 // ---------------------------------------------------------------------------

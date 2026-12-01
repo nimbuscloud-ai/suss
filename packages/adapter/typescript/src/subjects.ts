@@ -338,20 +338,26 @@ function resolveBoundName(
     return { type: "input", inputRef: element.getName(), path: [] };
   }
 
+  const takenApart = resolveDeclared(takenApartBy(element), place);
+  return takenApart === null ? null : takenOff(element, takenApart);
+}
+
+/** What a name in a pattern takes off the value the pattern takes apart, or null when the source doesn't write that out. */
+export function takenOff(
+  element: BindingElement,
+  value: ValueRef,
+): ValueRef | null {
   const path = bindingPathOf(element);
-  const takenApart =
-    path === null ? null : resolveDeclared(path.declaration, place);
-  if (path === null || takenApart === null) {
-    return null;
-  }
-  return path.properties.reduce<ValueRef>(
-    (from, field) => ({
-      type: "derived",
-      from,
-      derivation: { type: "destructured", field },
-    }),
-    takenApart,
-  );
+  return path === null
+    ? null
+    : path.properties.reduce<ValueRef>(
+        (from, field) => ({
+          type: "derived",
+          from,
+          derivation: { type: "destructured", field },
+        }),
+        value,
+      );
 }
 
 /** Whether the pattern is written as a parameter that a unit's caller supplies, which a promise callback's is not. */

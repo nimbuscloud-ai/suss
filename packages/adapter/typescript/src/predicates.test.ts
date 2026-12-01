@@ -739,6 +739,91 @@ describe("parseConditionExpression — call inlining", () => {
     });
   });
 
+  const GIVEN = { type: "input", inputRef: "given", path: [] };
+  const property = (from: unknown, name: string) => ({
+    type: "derived",
+    from,
+    derivation: { type: "propertyAccess", property: name },
+  });
+  const taken = (from: unknown, field: string) => ({
+    type: "derived",
+    from,
+    derivation: { type: "destructured", field },
+  });
+  const unread = (sourceText: string) => ({ type: "unresolved", sourceText });
+
+  it.each([
+    ["(user: any) => user.late", "isLate(given)", property(GIVEN, "late")],
+    ["(user?: any) => user.late", "isLate()", property(unread("user"), "late")],
+    [
+      "(user = current) => user.late",
+      "isLate()",
+      property(unread("user"), "late"),
+    ],
+    ["(user = current) => user.late", "isLate(given)", property(GIVEN, "late")],
+    ["({ late }: any) => late", "isLate(given)", taken(GIVEN, "late")],
+    ["({ order: { late } }: any) => late", "isLate(given)", unread("late")],
+    ["({ late }: any = {}) => late", "isLate()", unread("late")],
+    ["({ state: late }: any) => late", "isLate(given)", taken(GIVEN, "state")],
+    [
+      "({ id, ...late }: any) => late.x",
+      "isLate(given)",
+      property(unread("late"), "x"),
+    ],
+    ["([late]: any) => late", "isLate(given)", unread("late")],
+    [
+      "(...users: any[]) => users.length",
+      "isLate(given)",
+      property(unread("users"), "length"),
+    ],
+    [
+      "(id: any, user: any) => user.late",
+      "isLate(...given)",
+      property(unread("user"), "late"),
+    ],
+    [
+      "(id: any, user: any) => user.late",
+      "isLate(...given, given)",
+      property(unread("user"), "late"),
+    ],
+    [
+      "(id: any, user: any) => user.late",
+      "isLate(1, given)",
+      property(GIVEN, "late"),
+    ],
+  ])("reads what %s is passed by %s", (written, call, subject) => {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare const current: any;
+       const isLate = ${written};
+       export function probe(given: any) {
+         if (${call}) return 1;
+         return 2;
+       }`,
+    );
+    expect(
+      parseConditionExpression(getFirstIfCondition(file, "probe")),
+    ).toEqual({ type: "truthinessCheck", subject, negated: false });
+  });
+
+  it("leaves a this parameter out of the positions", () => {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `function isLate(this: void, user: any) { return user.late; }
+       export function probe(given: any) {
+         if (isLate(given)) return 1;
+         return 2;
+       }`,
+    );
+    expect(
+      parseConditionExpression(getFirstIfCondition(file, "probe")),
+    ).toEqual({
+      type: "truthinessCheck",
+      subject: property(GIVEN, "late"),
+      negated: false,
+    });
+  });
+
   it.each([
     "user.deletedAt && (user = null)",
     "!(user.deletedAt || (user = null))",
