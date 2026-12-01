@@ -15,9 +15,11 @@ interface Version {
   readonly pre: readonly string[];
 }
 
+type Operator = "=" | ">" | ">=" | "<" | "<=" | "~" | "^";
+
 /** One requirement between commas. A part left out, or written `*`, is null. */
 interface Comparator {
-  readonly admits: (comparator: Comparator, version: Version) => boolean;
+  readonly operator: Operator;
   readonly major: number;
   readonly minor: number | null;
   readonly patch: number | null;
@@ -48,7 +50,7 @@ export function requirementAdmits(
     return false;
   }
 
-  if (!comparators.every((one) => one.admits(one, candidate))) {
+  if (!comparators.every((one) => OPERATORS[one.operator](one, candidate))) {
     return false;
   }
   return (
@@ -85,7 +87,7 @@ function comparatorOf(text: string): Comparator | null {
   const [, operator, major, minor, patch, pre] = match;
   const hasWildcard = /\.[*xX]/.test(text);
   return {
-    admits: OPERATORS[operator ?? (hasWildcard ? "=" : "^")] ?? (() => false),
+    operator: (operator ?? (hasWildcard ? "=" : "^")) as Operator,
     major: Number(major),
     minor: minor === undefined ? null : Number(minor),
     patch: patch === undefined ? null : Number(patch),
@@ -195,7 +197,7 @@ function inTildeRange(comparator: Comparator, version: Version): boolean {
 }
 
 const OPERATORS: Readonly<
-  Record<string, (comparator: Comparator, version: Version) => boolean>
+  Record<Operator, (comparator: Comparator, version: Version) => boolean>
 > = {
   "=": (comparator, version) => compare(version, comparator) === 0,
   ">": (comparator, version) => compare(version, comparator) > 0,
