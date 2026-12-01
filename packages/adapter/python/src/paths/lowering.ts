@@ -124,6 +124,36 @@ function entersManager(statement: PyNode): boolean {
   );
 }
 
+/** The part of a statement that runs before the bodies written in it, by the field that has it. */
+const HEADER_FIELDS: ReadonlyMap<string, string> = new Map([
+  ["if_statement", "condition"],
+  ["while_statement", "condition"],
+  ["for_statement", "right"],
+  ["match_statement", "subject"],
+]);
+
+/** Statements whose expressions are all in the bodies written in them, or run when a function is defined. */
+const BODIES_ONLY = new Set([
+  "try_statement",
+  "function_definition",
+  "class_definition",
+  "decorated_definition",
+]);
+
+/** The expressions a statement evaluates before it does anything else. */
+function evaluatedFirst(node: PyNode): PyNode[] {
+  if (BODIES_ONLY.has(node.type)) {
+    return [];
+  }
+  if (node.type === "with_statement") {
+    return children(node).filter((child) => child.type === "with_clause");
+  }
+  const header = HEADER_FIELDS.get(node.type);
+  return header === undefined
+    ? children(node)
+    : [field(node, header)].flatMap((part) => part ?? []);
+}
+
 /** The managers that end a `with` normally when its body raised. */
 const SWALLOWING_MANAGERS = new Set(["contextlib.suppress"]);
 
@@ -156,6 +186,19 @@ class Lowerer {
   >();
   readonly terminalHome = new NodeMap<StructuredStatement<PyNode>>();
   private managersMaySwallow = false;
+
+  /** The expressions that may skip a part of themselves, or run one more than once. */
+  private readonly flowOf: Record<
+    string,
+    (node: PyNode) => StatementBlock<PyNode>
+  > = {
+    boolean_operator: (node) => this.flowOfOperator(node),
+    conditional_expression: (node) => this.flowOfConditional(node),
+    list_comprehension: (node) => this.flowOfComprehension(node),
+    set_comprehension: (node) => this.flowOfComprehension(node),
+    dictionary_comprehension: (node) => this.flowOfComprehension(node),
+    generator_expression: (node) => this.flowOfComprehension(node),
+  };
 
   constructor(
     private readonly terminals: ReadonlyMap<number, PyNode>,
@@ -201,8 +244,136 @@ class Lowerer {
     return lowered;
   }
 
-  /** What one statement puts in the list it is written in. A `with` and a loop's `else` put several there. */
+  /**
+   * What one statement puts in the list it is written in. A `with` and a
+   * loop's `else` put several there, and so does an expression with a call
+   * in it that raises.
+   */
   private lowerInBlock(node: PyNode): StatementBlock<PyNode> {
+    const before =
+      this.thrown.size === 0 || this.thrown.has(node)
+        ? []
+        : this.inOrder(evaluatedFirst(node));
+    return this.followedBy(before, () => this.lowerStatement(node));
+  }
+
+  /** The calls that raise in an expression, as statements in the order Python evaluates them. */
+  private flowIn(node: PyNode): StatementBlock<PyNode> {
+    if (!this.raisesIn(node)) {
+      return [];
+    }
+    if (this.thrown.has(node)) {
+      return this.followedBy(this.inOrder(children(node)), () => [
+        this.lower(node),
+      ]);
+    }
+    const read = this.flowOf[node.type];
+    return read === undefined ? this.inOrder(children(node)) : read(node);
+  }
+
+  private raisesIn(node: PyNode): boolean {
+    return (
+      this.thrown.has(node) ||
+      (!NESTED_FUNCTION_TYPES.has(node.type) &&
+        children(node).some((child) => this.raisesIn(child)))
+    );
+  }
+
+  private inOrder(nodes: readonly PyNode[]): StatementBlock<PyNode> {
+    return nodes.reduce<StatementBlock<PyNode>>(
+      (before, node) => this.followedBy(before, () => this.flowIn(node)),
+      [],
+    );
+  }
+
+  /** The statements with what runs after them, unless they all leave first. */
+  private followedBy(
+    before: StatementBlock<PyNode>,
+    after: () => StatementBlock<PyNode>,
+  ): StatementBlock<PyNode> {
+    return before.length > 0 && leavesOnEveryPath(before)
+      ? before
+      : [...before, ...after()];
+  }
+
+  /** `find(id) or abort(404)`, whose right side runs only when the left is falsy. `and` runs it only when the left is truthy. */
+  private flowOfOperator(node: PyNode): StatementBlock<PyNode> {
+    const [left, right] = children(node);
+    const operator = field(node, "operator")?.text;
+    return this.followedBy(this.flowIfAny(left), () => {
+      const raising = this.flowIfAny(right);
+      return operator === "and"
+        ? this.branchOn(left, raising, [])
+        : this.branchOn(left, [], raising);
+    });
+  }
+
+  /** `a if test else b`, whose parts are in that order in the tree. */
+  private flowOfConditional(node: PyNode): StatementBlock<PyNode> {
+    const [whenTrue, test, whenFalse] = children(node);
+    return this.followedBy(this.flowIfAny(test), () =>
+      this.branchOn(test, this.flowIfAny(whenTrue), this.flowIfAny(whenFalse)),
+    );
+  }
+
+  /** A comprehension's `for` and `if` clauses nest in the order they are written, around its element. */
+  private flowOfComprehension(node: PyNode): StatementBlock<PyNode> {
+    const [element, ...clauses] = children(node);
+    return clauses.reduceRight<StatementBlock<PyNode>>(
+      (inner, clause) => this.flowOfClause(clause, inner),
+      this.flowIfAny(element),
+    );
+  }
+
+  private flowOfClause(
+    clause: PyNode,
+    inner: StatementBlock<PyNode>,
+  ): StatementBlock<PyNode> {
+    if (clause.type !== "for_in_clause") {
+      const test = children(clause)[0];
+      return this.followedBy(this.flowIfAny(test), () =>
+        this.branchOn(test, inner, []),
+      );
+    }
+    const items = field(clause, "right");
+    return this.followedBy(this.flowIfAny(items), () =>
+      inner.length === 0
+        ? []
+        : [
+            {
+              kind: "loop",
+              condition: handleOf(items),
+              body: inner,
+              exitKind: "throw",
+            },
+          ],
+    );
+  }
+
+  private flowIfAny(node: PyNode | null | undefined): StatementBlock<PyNode> {
+    return node === null || node === undefined ? [] : this.flowIn(node);
+  }
+
+  private branchOn(
+    test: PyNode | undefined,
+    thenBody: StatementBlock<PyNode>,
+    elseBody: StatementBlock<PyNode>,
+  ): StatementBlock<PyNode> {
+    if (thenBody.length === 0 && elseBody.length === 0) {
+      return [];
+    }
+    return [
+      {
+        kind: "if",
+        condition: handleOf(test ?? null),
+        thenBody,
+        elseBody: elseBody.length === 0 ? null : elseBody,
+        exitKind: "throw",
+      },
+    ];
+  }
+
+  private lowerStatement(node: PyNode): StatementBlock<PyNode> {
     if (node.type === "with_statement") {
       return this.lowerWith(node);
     }
@@ -246,7 +417,7 @@ class Lowerer {
     };
   }
 
-  /** A loop's `else` runs when the loop ended and no `break` ended it. */
+  /** A loop's `else` runs when the loop ended by itself and not through a `break`. */
   private lowerLoopElse(
     loop: PyNode,
     otherwise: PyNode,
@@ -291,7 +462,10 @@ class Lowerer {
       exitKind: exitKindOf(clause, this.thrown),
     };
     this.attach(nested, [field(clause, "condition")]);
-    return [nested];
+    return this.followedBy(
+      this.inOrder([field(clause, "condition")].flatMap((part) => part ?? [])),
+      () => [nested],
+    );
   }
 
   private lowerIf(node: PyNode): StructuredStatement<PyNode> {
@@ -422,8 +596,8 @@ class Lowerer {
  * terminals are the statements the caller wants paths to. For a route
  * they are its returns and the calls its pack declares end the request.
  *
- * `thrown` is the set of statements that end the unit without being
- * written as a `raise`, such as a call to Flask's `abort`.
+ * `thrown` is the set of statements and calls that end the unit without
+ * being written as a `raise`, such as a call to Flask's `abort`.
  */
 export function lowerPythonBody(
   body: PyNode | null,

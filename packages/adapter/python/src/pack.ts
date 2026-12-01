@@ -503,6 +503,12 @@ export interface PyStatusCall {
   statusArgument?: number;
   /** What the library sends when the call states no status of its own. */
   defaultStatusCode?: number;
+  /**
+   * Set when the call itself raises, as Flask's `abort(404)` does, so it
+   * ends the request wherever in an expression it runs. Left out for an
+   * exception class, which only ends the request when something raises it.
+   */
+  raises?: true;
 }
 
 /**
