@@ -5,7 +5,9 @@ description: Install suss in a repository you already have, run it once, and rea
 
 # Add suss to a project
 
-Install suss in a repository you already have and get a first answer out of it. You do not annotate anything or start any servers. suss writes a folder of summary files and a small `suss.json` to disk, and nothing else.
+Install suss in a repository you already have and get a first answer out of it. You do not annotate anything or start any servers.
+
+suss writes a folder of summary files and a small `suss.json` to disk, and nothing else.
 
 ```bash
 npm install --save-dev @suss/cli
@@ -36,11 +38,13 @@ Everything ships inside `@suss/cli`, so there is one install, and you refer to e
 
 Then it asks five questions, one at a time:
 
-- **Install N packages as devDependencies?** Yes by default. If npm fails it stops there, prints what npm said, and leaves you the command.
-- **Read the code now and compare what it finds?** Yes by default. It runs `extract`, `contract` and `check` for you.
-- **Add a `.sussignore` for findings you decide to accept?** No by default.
-- **Add a GitHub Actions workflow that runs this on every pull request?** No by default.
-- **Write `suss.json`, so later runs know what this project declares?** Yes by default.
+| Question | Default | What a yes does |
+|---|---|---|
+| Install N packages as devDependencies? | yes | Runs npm. If npm fails it stops there, prints what npm said, and leaves you the command. |
+| Read the code now and compare what it finds? | yes | Runs `extract`, `contract` and `check` for you. |
+| Add a `.sussignore` for findings you decide to accept? | no | Writes `.sussignore.json` with one example rule. |
+| Add a GitHub Actions workflow that runs this on every pull request? | no | Writes `.github/workflows/suss.yml`. |
+| Write `suss.json`, so later runs know what this project declares? | yes | Writes `suss.json` at the repository root. |
 
 `init` writes nothing to disk unless you say yes.
 
@@ -93,7 +97,9 @@ npx @suss/cli init --plain
 }
 ```
 
-Commit it. It records what the project contains, which is the same for everybody working on it. With the file committed, a later run tells you when a document stops being compared, so the document does not go unpaired without anyone noticing.
+Commit it. It records what the project contains, which is the same for everybody working on it.
+
+With the file committed, a later run tells you when a document stops being compared, so the document does not go unpaired without anyone noticing.
 
 `init` can also write a `.sussignore` with one example rule, as `.sussignore.json` ([Accept a finding](/guides/accept-a-finding) has the syntax) and `.github/workflows/suss.yml` ([Run suss in CI](/guides/ci-integration) has the whole thing). Both are off by default.
 
@@ -212,7 +218,9 @@ Compared 1 boundary.
 suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
 ```
 
-The error is the handler's 410, which `openapi.yaml` does not declare. Errors fail the run and warnings do not, so a first pass over an old codebase does not have to be all or nothing. `--all` lists every pair suss made and every boundary it skipped, so you can tell "no findings" apart from "nothing got compared". `--at src/articles.ts:9` narrows a run to one file, line, boundary or summary.
+The error is the handler's 410, which `openapi.yaml` does not declare. Errors fail the run and warnings do not, so a first pass over an old codebase does not have to be all or nothing.
+
+`--all` lists every pair suss made and every boundary it skipped, so you can tell "no findings" apart from "nothing got compared". `--at src/articles.ts:9` narrows a run to one file, line, boundary or summary.
 
 To see the whole project at once, run `npx @suss/cli map`. It writes `.suss/map.html`, a page of every route, table and env var, what `check` compared, and the calls suss could not follow. [`suss map`](/reference/cli/map) has the details.
 
@@ -220,7 +228,12 @@ When a run turns up nothing, every command prints where it stopped. [Fix a run t
 
 ## Choose the packs yourself
 
-`-f` picks a pack to read with, and you can repeat it. `-p` points at the tsconfig that covers the code you want read, which gives suss the same type resolution your compiler has, including your `paths` aliases and your `lib` set. Without it, an import that crosses a package boundary does not resolve, and most of the type information is lost.
+| Flag | What it does |
+|---|---|
+| `-f <pack>` | Picks a pack to read with. You can repeat it. |
+| `-p <tsconfig>` | Points at the tsconfig that covers the code you want read. |
+
+`-p` gives suss the same type resolution your compiler has, including your `paths` aliases and your `lib` set. Without it, an import that crosses a package boundary does not resolve, and most of the type information is lost.
 
 ```bash
 # The service
@@ -247,7 +260,17 @@ A Python or Ruby project has no tsconfig, so point suss at the directory with `-
 
 Commit both `suss.json` and `.sussignore`. `suss.json` records what the project contains. `.sussignore` lists the findings your team decided to accept.
 
-suss keeps a per-file extraction cache in `.suss` under the project, so a second run reads only the files that changed. In a git worktree it uses the main checkout's cache, so every worktree of a repository shares one, and the first run in a new worktree reads only the files that differ from what another checkout already stored. The cache stays under 1 GiB, or the size `SUSS_CACHE_MAX_MB` gives in megabytes. To keep it out of the checkout, as when you read one you may not write to, pass `--cache-dir <path>` to `init`, `extract`, `inspect`, `check`, `ask` or `map`, or set `SUSS_CACHE_DIR`. The flag wins over the variable.
+### The extraction cache
+
+suss keeps a per-file extraction cache in `.suss` under the project, so a second run reads only the files that changed.
+
+In a git worktree it uses the main checkout's cache, so every worktree of a repository shares one. The first run in a new worktree reads only the files that differ from what another checkout already stored.
+
+| Setting | What it does | Default |
+|---|---|---|
+| `SUSS_CACHE_MAX_MB` | The size the cache stays under, in megabytes. | 1 GiB |
+| `--cache-dir <path>` on `init`, `extract`, `inspect`, `check`, `ask` or `map` | Puts the cache somewhere else, to keep it out of the checkout, as when you read one you may not write to. | `.suss` under the project |
+| `SUSS_CACHE_DIR` | The same as `--cache-dir`. The flag wins over the variable. | none |
 
 ## Next
 

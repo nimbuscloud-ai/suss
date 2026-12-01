@@ -16,8 +16,10 @@ Everything ships inside `@suss/cli`, so `npm install --save-dev @suss/cli` is th
 
 There are two directions, and they catch different things:
 
-- **You call the API.** The document is the provider. If it declares a status your client never branches on, your client will meet that status in production.
-- **You serve the API.** The document says what you promised your clients. If your handler produces a status the document leaves out, no client written against the document will handle it.
+| You | The document | What suss catches |
+|---|---|---|
+| [Call the API](#the-consumer-side) | is the provider. | A status it declares that your client never branches on. Your client will meet that status in production. |
+| [Serve the API](#the-provider-side) | says what you promised your clients. | A status your handler produces that the document leaves out. No client written against the document will handle it. |
 
 <!-- suss:example -->
 
@@ -140,7 +142,9 @@ suss check --dir consumer/ --all
 2 findings: 0 error, 2 warning, 0 info
 ```
 
-The client falls through to `res.json()` on a 429 and reads `body.email` off a rate-limit payload that has no `email` in it. Add the branch, or accept the finding with a `.sussignore` rule when the path is unreachable for your use of the API.
+The client falls through to `res.json()` on a 429 and reads `body.email` off a rate-limit payload that has no `email` in it.
+
+Add the branch, or accept the finding with a `.sussignore` rule when the path is unreachable for your use of the API.
 
 When the vendor publishes a new version of the document, re-run this to see what your client stopped covering.
 
@@ -217,7 +221,9 @@ Compared 1 boundary.
 suss met a call it could not follow in one unit, of 2, so that one is described in part. `suss inspect` says which calls.
 ```
 
-A status the handler produces that the document leaves out is an error, because a client written against the document has no branch for it. The other direction is a warning: the document declares a 429 and no path in the handler produces it. suss keeps that one at warning because documents routinely declare a 401 that middleware sends.
+A status the handler produces that the document leaves out is an error, because a client written against the document has no branch for it.
+
+The other direction is a warning: the document declares a 429 and no path in the handler produces it. suss keeps that one at warning because documents routinely declare a 401 that middleware sends.
 
 ## Both at once
 
@@ -294,9 +300,16 @@ Compared 1 boundary.
 suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
 ```
 
-Three pairs produced six findings. Each of the two runs above found two, and the other two come from the pair neither of them had, the handler against the client. suss now reports the 410 twice, once because the document does not declare it and once because the client has no branch for it. The handler's 200 body leaves out the `email` the document promises, and the client reads `email` off it, so `loadUser` returns undefined for every user it finds. Neither side read against the document alone shows that. When several sources agree on one boundary, the `also from:` line on a finding tells you where each side came from.
+Three pairs produced six findings. Each of the two runs above found two, and the other two come from the pair neither of them had, the handler against the client:
 
-The handler and the client share no types here. The client is a `fetch` call site in a browser bundle, the handler is Express in Node, and nothing imports anything across that line. suss reads both into the same format and pairs them on `(method, path)`, so the 410 shows up against the client as well as against the document.
+- suss now reports the 410 twice, once because the document does not declare it and once because the client has no branch for it.
+- The handler's 200 body leaves out the `email` the document promises, and the client reads `email` off it, so `loadUser` returns undefined for every user it finds. Neither side read against the document alone shows that.
+
+When several sources agree on one boundary, the `also from:` line on a finding tells you where each side came from.
+
+The handler and the client share no types here. The client is a `fetch` call site in a browser bundle, the handler is Express in Node, and nothing imports anything across that line.
+
+suss reads both into the same format and pairs them on `(method, path)`, so the 410 shows up against the client as well as against the document.
 
 ## When a pair does not form
 
@@ -310,9 +323,27 @@ suss inspect --dir summaries/
 
 The usual causes, in order:
 
-- **A base URL in front of the path.** The document's `servers[0].url` (or a Swagger 2.0 `basePath`) goes in front of every route it declares, and a `baseURL` on an axios instance goes in front of every path the client writes. So `axios.create({ baseURL: "/v1" })` plus `api.get("/users/1")` pairs with a document serving `/users/{id}` under `/v1`. An absolute base keeps only its path, and a base of `/` adds nothing. When suss cannot read the base, because it is computed at run time from something like `process.env.API_URL`, the path stays bare, and that is where the two sides can still disagree.
-- **The path is a parameter instead of a literal.** In `axios.get(url)`, where `url` is an argument, suss reads the paths the function's callers pass, so a wrapper called with ``getJson(`/users/${id}`)`` sends `GET /users/{id}`. When no caller in the run passes one, the client has no path, `inspect` shows it as `GET ?`, and it pairs with nothing.
-- **Encoded segments.** `/search/{q}` against ``axios.get(`/search/${encodeURIComponent(q)}`)`` parses the same on both sides, so this one is rarely the problem.
+1. [A base URL in front of the path](#a-base-url-in-front-of-the-path)
+2. [The path is a parameter instead of a literal](#the-path-is-a-parameter-instead-of-a-literal)
+3. [Encoded segments](#encoded-segments), rarely
+
+### A base URL in front of the path
+
+The document's `servers[0].url` (or a Swagger 2.0 `basePath`) goes in front of every route it declares, and a `baseURL` on an axios instance goes in front of every path the client writes. So `axios.create({ baseURL: "/v1" })` plus `api.get("/users/1")` pairs with a document serving `/users/{id}` under `/v1`.
+
+An absolute base keeps only its path, and a base of `/` adds nothing.
+
+When suss cannot read the base, because it is computed at run time from something like `process.env.API_URL`, the path stays bare, and that is where the two sides can still disagree.
+
+### The path is a parameter instead of a literal
+
+In `axios.get(url)`, where `url` is an argument, suss reads the paths the function's callers pass, so a wrapper called with ``getJson(`/users/${id}`)`` sends `GET /users/{id}`.
+
+When no caller in the run passes one, the client has no path, `inspect` shows it as `GET ?`, and it pairs with nothing.
+
+### Encoded segments
+
+`/search/{q}` against ``axios.get(`/search/${encodeURIComponent(q)}`)`` parses the same on both sides, so this one is rarely the problem.
 
 ## A slice of a large document
 
@@ -332,10 +363,14 @@ writeSummaryFile("summaries/vendor-subset.json", kept);
 npx @suss/cli check summaries/vendor-subset.json summaries/client.json
 ```
 
-The filtering happens before the check, so every check flag still applies. Filter with `@suss/behavioral-ir` rather than `jq`. A summaries file writes a value it repeats once and refers back to it after, so a subset cut with `jq` can keep a reference whose value was in a summary it dropped, and `check` then refuses the file. [Summary format](/reference/summary-format#values-written-once) describes the references.
+The filtering happens before the check, so every check flag still applies.
+
+Filter with `@suss/behavioral-ir` rather than `jq`. A summaries file writes a value it repeats once and refers back to it after, so a subset cut with `jq` can keep a reference whose value was in a summary it dropped, and `check` then refuses the file. [Summary format](/reference/summary-format#values-written-once) describes the references.
 
 ## Against a contract test
 
-A contract test, such as Pact or dredd, sends requests and inspects the responses at run time. It is authoritative about the traffic it generates, and it needs your code running. suss reads the source instead and asks a coverage question: does every declared status have a branch, does every declared field get read, and does every field the code reads get declared?
+A contract test, such as Pact or dredd, sends requests and inspects the responses at run time. It is authoritative about the traffic it generates, and it needs your code running.
+
+suss reads the source instead and asks a coverage question: does every declared status have a branch, does every declared field get read, and does every field the code reads get declared?
 
 Run both if you can. They answer different questions, and the static one runs on a pull request in seconds.

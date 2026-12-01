@@ -49,7 +49,9 @@ npx @suss/cli extract -p tsconfig.json -f fetch -o summaries/web.json
 npx @suss/cli check --dir summaries/
 ```
 
-`check --dir` pairs summaries by boundary, so it does not matter which run wrote which file. The two sides can come from different repositories and different languages, and they do not have to be written on the same day. You can also pass both files to check one pair:
+`check --dir` pairs summaries by boundary, so it does not matter which run wrote which file. The two sides can come from different repositories and different languages, and they do not have to be written on the same day.
+
+You can also pass both files to check one pair:
 
 ```bash
 npx @suss/cli check node_modules/@acme/catalog/suss/catalog.json summaries/web.json
@@ -59,7 +61,9 @@ npx @suss/cli check node_modules/@acme/catalog/suss/catalog.json summaries/web.j
 
 ## What the file guarantees
 
-suss stamps every summary with a `schemaVersion`, and the parsers in `@suss/behavioral-ir` read every version ever published. A file an older suss wrote does not need rewriting, because a newer reader upgrades it as it parses. Version 7 is current. [Summary format](/reference/summary-format) lists what each version changed and documents every field.
+suss stamps every summary with a `schemaVersion`, and the parsers in `@suss/behavioral-ir` read every version ever published. A file an older suss wrote does not need rewriting, because a newer reader upgrades it as it parses.
+
+Version 7 is current. [Summary format](/reference/summary-format) lists what each version changed and documents every field.
 
 From version 7, a file writes an object or array it repeats once, as `{"$def":n,"$value":...}`, and writes `{"$ref":n}` everywhere after that. You can consume the JSON in two ways:
 
@@ -114,6 +118,13 @@ When there is no source to read, you can write a summary by hand or generate one
 }
 ```
 
-`source` is `inferred_static` for anything `extract` derived, `declared` for a hand-written claim, `derived` for one generated from a contract or a document, and `inferred_ai` for one a model produced. `level` is `high`, `medium` or `low`. A reader can weigh a summary by both.
+| `source` | Where the summary came from |
+|---|---|
+| `inferred_static` | Anything `extract` derived. |
+| `declared` | A hand-written claim. |
+| `derived` | One generated from a contract or a document. |
+| `inferred_ai` | One a model produced. |
+
+`level` is `high`, `medium` or `low`. A reader can weigh a summary by both.
 
 For a library that publishes no summaries of its own, a community repository can maintain them the way DefinitelyTyped maintains type definitions. Those summaries use the same format. Only their origin is different.

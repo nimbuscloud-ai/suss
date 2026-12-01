@@ -22,6 +22,15 @@ suss contract --from cloudformation fixtures/storage-wrapper/template.yaml -o su
 
 The [`suss ask` reference](/reference/cli/ask) lists the question grammar and the JSON each answer comes back in.
 
+| You want to know | Ask |
+|---|---|
+| [What a route touches](#what-does-this-route-touch) | `what does <route> reach` |
+| [What reads or writes a table](#who-reads-this-table) | `what reads <table>`, `what writes <table>` |
+| [Who calls a file or a function](#who-calls-this-file) | `what calls <unit>` |
+| [Which boundaries a change would break](#which-boundaries-would-i-break) | `what reaches <unit>` |
+| [What a table or a contract declares](#what-can-i-ask-this-table-for) | `what can I project from <boundary>` |
+| [How a unit gets to a boundary](#how-does-it-get-there) | `why does <unit> reach <boundary>` |
+
 ## What does this route touch?
 
 Ask this before you change a handler.
@@ -67,7 +76,9 @@ suss ask 'what calls src/orderStore.ts' --dir summaries/
   storage-wrapper::src/orders.ts::GetOrderFunction.getOrder (src/orders.ts:6, provides GET /orders/{customer}) calls readRow
 ```
 
-suss lists each caller with the boundary it serves, so you can see which route the change reaches without following the call chain yourself. You write a unit the same way `--at` takes one: a file, a `file:line`, a summary id or a function name. If a bare name matches two functions in two places, suss refuses the question and lists both.
+suss lists each caller with the boundary it serves, so you can see which route the change reaches without following the call chain yourself.
+
+You write a unit the same way `--at` takes one: a file, a `file:line`, a summary id or a function name. If a bare name matches two functions in two places, suss refuses the question and lists both.
 
 ## Which boundaries would I break?
 
@@ -84,9 +95,15 @@ suss ask 'what reaches readRow' --dir summaries/
 warning: 3 calls here resolved to no unit, so a boundary reaching readRow through one of them is missing from this answer.
 ```
 
-`what calls` follows one hop and `what reaches` follows every hop, so this answer gives you routes and queues instead of the functions in between. Read the warning at the end. The answer is complete as far as suss could follow the calls, and the warning says how many calls it could not follow.
+`what calls` follows one hop and `what reaches` follows every hop, so this answer gives you routes and queues instead of the functions in between.
 
-A background job counts as a boundary too, since it runs on each message that arrives on its queue. When a Sidekiq worker, an ActiveJob job, a Celery task or a BullMQ processor calls the function, the answer lists the job's channel, such as `bus:sidekiq AccountRawDistributionWorker`. A route that enqueues the job is listed with the hop in between: `PATCH /exports/{id}, by calling AccountRawDistributionWorker.perform_async, which AccountRawDistributionWorker#perform runs later, then targets`.
+Read the warning at the end. The answer is complete as far as suss could follow the calls, and the warning says how many calls it could not follow.
+
+### Jobs and GraphQL fields
+
+A background job counts as a boundary too, since it runs on each message that arrives on its queue. When a Sidekiq worker, an ActiveJob job, a Celery task or a BullMQ processor calls the function, the answer lists the job's channel, such as `bus:sidekiq AccountRawDistributionWorker`.
+
+A route that enqueues the job is listed with the hop in between: `PATCH /exports/{id}, by calling AccountRawDistributionWorker.perform_async, which AccountRawDistributionWorker#perform runs later, then targets`.
 
 For a GraphQL field, `what calls gql:Query.listing` lists each client operation that selects the field, the same operations `check` pairs with it.
 
@@ -121,9 +138,15 @@ GetOrderFunction.getOrder reaches aws.dynamodb:
   readRow reads aws.dynamodb:{location.table} through client.send (src/orderStore.ts:14)
 ```
 
-suss builds the chain from the summaries, then re-reads the source to prove the steps under each hop. This is the only question that goes back to the files, so it takes `--project` to say where they are. suss proves each hop with the adapter for that hop's language, so a project that mixes TypeScript, Python and Ruby gets each hop proved the right way.
+suss builds the chain from the summaries, then re-reads the source to prove the steps under each hop. This is the only question that goes back to the files, so it takes `--project` to say where they are.
 
-When a hop comes only from an import, with no call written in the code, it prints without resolution steps. A hop through a wrapper that a pack declares prints the assumption it depends on, as in `assuming a pack declares that withSentry from @sentry/serverless passes argument 0 through to its result`. [How suss follows a value](/theory/resolving-values) walks through the facts and the rules behind one of these chains.
+suss proves each hop with the adapter for that hop's language, so a project that mixes TypeScript, Python and Ruby gets each hop proved the right way.
+
+When a hop comes only from an import, with no call written in the code, it prints without resolution steps.
+
+A hop through a wrapper that a pack declares prints the assumption it depends on, as in `assuming a pack declares that withSentry from @sentry/serverless passes argument 0 through to its result`.
+
+[How suss follows a value](/theory/resolving-values) walks through the facts and the rules behind one of these chains.
 
 ## The same questions in symbols
 
@@ -163,7 +186,11 @@ A long answer stops after ten items and prints how many are left:
   ... and 33 more. Run the same command with --all to see them.
 ```
 
-`--all` writes every item out. `-o FILE` writes the answer to a file instead of stdout, and `--json` gives the same answer as `{ question, shape, subject, found, headline, items, needs, caveats }`, with the chain and the hops added for a why question. `--json` always lists everything, so `--all` changes nothing there.
+| Flag | What it does |
+|---|---|
+| `--all` | Writes every item out. |
+| `-o FILE` | Writes the answer to a file instead of stdout. |
+| `--json` | Gives the same answer as `{ question, shape, subject, found, headline, items, needs, caveats }`, with the chain and the hops added for a why question. It always lists everything, so `--all` changes nothing there. |
 
 ## From an agent
 
