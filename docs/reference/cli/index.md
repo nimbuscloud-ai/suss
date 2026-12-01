@@ -28,7 +28,7 @@ npm install --save-dev @suss/cli
 
 `extract`, `inspect`, `check` and `map` run without any arguments. Each one reads `suss.json`, or picks the packs `init` would pick when there is no file, and prints the commands it ran to stderr. `ask` does the same when it's given a question without any summaries.
 
-The summary JSON is the artifact every other command works from. `inspect` renders it and `check` compares two of them, so anything either one reports is also there in the JSON for you to read yourself.
+The summary JSON is the artifact every other command works from. `inspect` renders it and `check` compares two of them. Anything either one reports is also there in the JSON for you to read yourself.
 
 Two commands compute an answer that isn't in any file. [`inspect --flow`](/reference/cli/inspect#suss-inspect-flow) walks the routing a set of summaries declares, and [`ask`](/reference/cli/ask) takes a question about one boundary and works out the answer from the summaries.
 
@@ -75,7 +75,7 @@ In a synopsis, `<...>` marks a required value and `[...]` an optional one. Each 
 | Variable | Effect |
 |---|---|
 | `NO_COLOR` | Set it to anything and output is plain text without ANSI colour. |
-| `TERM=dumb` | The same. Colour is also off whenever stdout isn't a TTY, so a piped or redirected run is plain without you asking. |
+| `TERM=dumb` | The same. Colour is also off whenever stdout isn't a TTY, as in a piped or redirected run. |
 | `CI` | Set it to anything and the update notice is off. `suss init` detects CI separately and prints its commands rather than prompting, the same as `--plain`. |
 | `SUSS_NO_UPDATE_NOTICE` | Set it to anything and the update notice is off. |
 | `SUSS_CACHE_DIR` | A directory to keep suss's own files in, instead of `.suss` in the project. See [Cache and files](#where-suss-writes). The `--cache-dir` flag overrides it. |
@@ -101,7 +101,7 @@ SUSS_CACHE_DIR=/tmp/suss-cache suss extract --dir . -o /tmp/summaries.json
 
 `init`, `extract`, `inspect`, `check`, `ask` and `map` take the flag, and the flag wins over the variable. The MCP server takes the same flag as an argument (`suss-mcp <project> --cache-dir <path>`) or reads the variable, and keeps its record for the plugin's hooks there too.
 
-Several projects can share one directory, because each gets a subfolder named for a hash of its path. For the extraction cache in a git repository, the hash is of the repository and the folder's place in it, so the worktrees still share one cache there.
+Several projects can share one directory, because each gets a subfolder named for a hash of its path. For the extraction cache in a git repository, the hash is of the repository and the folder's place in it. The worktrees still share one cache there.
 
 ### File locations
 
@@ -132,7 +132,7 @@ NODE_OPTIONS=--max-old-space-size=12288 suss extract
 
 ### Memory cost
 
-The limit is a ceiling on growth, so a small project doesn't use more memory than it would under Node's default.
+The limit is a ceiling on growth. A small project doesn't use more memory than it would under Node's default.
 
 A large one uses more, because V8 lets the heap grow before it collects garbage instead of collecting over and over near a lower limit. On a NestJS service of about 7,000 units with eleven packs, peak memory went from 4.7 GB to 6.2 GB, and the run got faster.
 

@@ -1,11 +1,11 @@
 ---
 title: suss CLI exit codes
-description: What each suss command returns to the shell, so a CI job can tell a finding from a crash.
+description: What each suss command returns to the shell, and what each code means.
 ---
 
 # Exit codes
 
-Every command exits `0` or `1`, except `check`, which also exits `3` and `4` so CI can tell a run that found an error from a run that didn't have anything to compare.
+Every command exits `0` or `1`, except `check`. It also exits `3` when it didn't have anything to compare, and `4` when it didn't find a pack for the project's source.
 
 ## `suss check`
 
@@ -14,9 +14,9 @@ Every command exits `0` or `1`, except `check`, which also exits `3` and `4` so 
 | `0` | Every finding stayed below `--fail-on`. A bare `check` in a repository without any TypeScript, JavaScript, Python or Ruby source prints one line saying suss doesn't cover it and exits `0` too. | nothing, or `notCovered` |
 | `1` | A finding reached `--fail-on`, or `--fail-on-unreadable` or `--fail-on-unpaired` fired, or the command line was wrong. This is the code CI already fails on. | nothing, `unreadableInput` or `mostlyUnpaired` |
 | `3` | suss didn't compare anything. It didn't find a boundary with both sides, or it didn't read any summaries. `--allow-empty` turns this into `0`. | `nothingPaired` |
-| `4` | A bare `check` found source but couldn't find a pack that recognized any of it, so it didn't extract anything. `--allow-empty` doesn't change this, because a read never ran. | `noPackMatched` |
+| `4` | A bare `check` found source but couldn't find a pack that recognized any of it, and didn't extract anything. `--allow-empty` doesn't change this, because a read never ran. | `noPackMatched` |
 
-`2` isn't used. The shell and most tools use it for a bad command line, so `check` leaves it alone.
+`2` isn't used, because the shell and most tools use it for a bad command line.
 
 You don't need the code to tell these apart. `check --json` and the MCP `suss_check` tool put a run finding of the kind in the last column under `run`.
 
@@ -36,7 +36,7 @@ A finding decides the run before any run finding does. A run that doesn't pair a
 | [`inspect`](/reference/cli/inspect) | It rendered. | The file is missing or isn't valid summary JSON; a flag `inspect` doesn't take; `--changed-files`, `--budget` or `--chain` without `--diff`; `--diff` with fewer than two files; or, run without arguments, a project that doesn't match any pack. |
 | [`inspect --flow`](/reference/cli/inspect#suss-inspect-flow) | It worked out an answer, including when it can't find anything that serves the request. | The request wouldn't parse, there were no summaries to read, or the entry node is ambiguous. |
 | [`ask`](/reference/cli/ask) | The question is one of the eleven and its subject is in the summaries it read, even when the answer is empty. Running `suss ask` without a question prints the list and exits `0`. | The question isn't one of the eleven, the summaries don't have anything at the boundary it asked about, or a why question's chain isn't one the run contains. |
-| [`map`](/reference/cli/map) | The page was written, whether or not anything paired. | suss didn't find a pack for the project, so it didn't have anything to map, or a flag was wrong. |
+| [`map`](/reference/cli/map) | The page was written, whether or not anything paired. | suss didn't find a pack for the project, or a flag was wrong. |
 | [`corroborate`](/reference/cli/corroborate) | Every claim that could be tried held up, or the run didn't have anything in scope. | A claim was refuted by execution; `--experimental` was left off; `--runs` or `--attempts` wasn't a positive whole number; a `-p` path without a tsconfig or a `--dir` that doesn't exist; or the project has no packs to read with. |
 | [`infer stub`](/reference/cli/infer#suss-infer-stub) | A draft was written, or printed with `-o -`. | The project doesn't refer to the package through a call, an import, a require or a superclass. Also when the target file already exists, or `-o` points at one path for a Python package that drafts several. |
 | [`infer intent`](/reference/cli/infer#suss-infer-intent) | At least one doc was written. | suss couldn't draft intent for any boundary in the summaries, or `--into` points at a folder that already has intent docs. |
@@ -56,9 +56,9 @@ A finding decides the run before any run finding does. A run that doesn't pair a
 
 ### A usage failure with `--json`
 
-When `--json` is among the arguments, the reason for a usage failure arrives on stdout as `{"error": "..."}` as well as on stderr, so a caller parsing stdout still gets the reason.
+When `--json` is among the arguments, the reason for a usage failure arrives on stdout as `{"error": "..."}` as well as on stderr.
 
-Plain `inspect` is the exception: it doesn't take `--json`, so it says so on stderr and leaves stdout empty.
+Plain `inspect` is the exception, because it doesn't take `--json`. Given the flag, it prints on stderr which commands give JSON instead, and leaves stdout empty.
 
 ### `--fail-on-empty`
 

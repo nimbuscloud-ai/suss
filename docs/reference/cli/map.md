@@ -40,7 +40,7 @@ suss map [<directory>] [--dir <summaries>] [-o <page.html>] [--json] [--confiden
 | `--read-timeout <minutes>` | How long one read may run before it is stopped. `0` turns the limit off. | `20` |
 | `--read-memory <MB>` | The heap one read may grow to. | the heap one `suss` run gets, at most 8192 |
 
-An `-o` path ending in `.html` or `.htm` with `--json`, or in `.json` without it, is a usage error, so a file never contains the other format.
+An `-o` path ending in `.html` or `.htm` with `--json`, or in `.json` without it, is a usage error.
 
 ## How it works
 
@@ -106,7 +106,7 @@ Every number on the page is one another command also gives:
 | `tables`, `envReads`, `findings`, `graphqlTypes`, `coverage`, `check` | The rest of what the page shows. |
 | `cards` | The cards the page opens with. |
 
-Elsewhere, a unit or a boundary is its place in one of those two lists, so `units: [3]` on an entry means the fourth unit.
+Elsewhere, a unit or a boundary is its place in one of those two lists: `units: [3]` on an entry means the fourth unit.
 
 With `--links github`, the JSON leaves this machine's folders out, as the page does.
 
@@ -126,7 +126,7 @@ With one repository, the page looks the same as before.
 | Code | What happened |
 |---|---|
 | `0` | The page was written, whether or not anything paired. |
-| `1` | suss didn't find a pack for the project, so it didn't have anything to map, or a flag was wrong. |
+| `1` | suss didn't find a pack for the project, or a flag was wrong. |
 
 ## Rebuilding the examples
 
