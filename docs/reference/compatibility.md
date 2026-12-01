@@ -5,7 +5,7 @@ description: The languages, project layouts and frameworks suss reads today, and
 
 # Compatibility
 
-`suss extract` reads a TypeScript or JavaScript project through its tsconfig, so it sees the same files and the same module resolution your compiler does. Python and Ruby have adapters of their own, which follow different rules. Those rules are in [Read Python or Ruby](/guides/python-and-ruby).
+`suss extract` reads a TypeScript or JavaScript project through its tsconfig. It sees the same files and the same module resolution your compiler does. Python and Ruby have separate adapters that follow different rules. Those rules are in [Read Python or Ruby](/guides/python-and-ruby).
 
 ## Languages
 
@@ -17,11 +17,11 @@ description: The languages, project layouts and frameworks suss reads today, and
 | Ruby | Yes: `suss extract --lang ruby` |
 | Anything else | No |
 
-The Python and Ruby adapters parse with tree-sitter compiled to WASM, so neither needs an installed interpreter. A directory with a `pyproject.toml` or a `Gemfile.lock` in it is recognized without the flag.
+The Python and Ruby adapters parse with tree-sitter compiled to WASM. Neither needs an installed interpreter. A directory with a `pyproject.toml` or a `Gemfile.lock` in it is recognized without the flag.
 
 ## Frameworks and libraries
 
-Everything suss recognizes in a library comes from a pack, and the packs ship inside `@suss/cli`. [Pack catalog](/packs/catalog) lists them all, with the libraries each one reads, and [What suss reads](/reference/coverage) looks up any technology by name, including the ones no pack reads yet.
+Everything suss recognizes in a library comes from a pack, and the packs ship inside `@suss/cli`. [Pack catalog](/packs/catalog) lists them all, with the libraries each one reads, and [What suss reads](/reference/coverage) looks up any technology by name, including the ones suss doesn't read yet.
 
 `suss init` matches your dependencies against that list and prints the commands for your project.
 
@@ -40,7 +40,7 @@ What each language has a pack for:
 | A package's exports | package-exports | | |
 | The environment, output and exit code | Node | built into the adapter | built into the adapter |
 
-A Python or Ruby handler that AWS Lambda runs gets no route binding, since neither adapter reads a Lambda response envelope yet.
+A Python or Ruby handler that AWS Lambda runs doesn't get a route binding, since neither adapter reads a Lambda response envelope yet.
 
 ## Modules and resolution
 
@@ -51,8 +51,8 @@ A Python or Ruby handler that AWS Lambda runs gets no route binding, since neith
 | `moduleResolution: "node"`, `"node16"`, `"nodenext"` | Yes |
 | `moduleResolution: "bundler"` | Yes |
 | `paths` aliases (`~/*`, `@app/*`) | Yes |
-| A tsconfig that `extends` a base | Yes. A base in another package of the same workspace is found before the install links it. An `extends` that still resolves to nothing is reported as `tsconfigPartlyRead`, since TypeScript then reads with its defaults. |
-| Project references (`composite`) | Yes. A tsconfig with no files of its own takes its file list from the union of its references. |
+| A tsconfig that `extends` a base | Yes. A base in another package of the same workspace is found before the install links it. An `extends` that still doesn't resolve to a file is reported as `tsconfigPartlyRead`, since TypeScript then reads with its defaults. |
+| Project references (`composite`) | Yes. A tsconfig that doesn't list any files takes its file list from the union of its references. |
 
 ## Type declarations
 
@@ -64,17 +64,17 @@ A Python or Ruby handler that AWS Lambda runs gets no route binding, since neith
 
 ## Dependencies
 
-Install your project's dependencies before running suss. Some packs resolve symbols through them and cannot do their job otherwise.
+Install your project's dependencies before running suss. Some packs resolve symbols through them and can't do their job otherwise.
 
 | | What happens |
 |---|---|
 | Dependencies installed | Everything works |
 | Not installed, pack reads a file on disk | Works. The AWS pack finds handlers through your SAM template. |
 | Not installed, pack matches on the import | Works, and `--explain` says the pack matched on import names alone. Installing the dependencies may add detail the package's types give. |
-| Not installed, pack resolves symbols | Finds nothing, and tells you which package is missing |
-| A library with no pack | suss marks the call unknown and reads the rest of the unit |
+| Not installed, pack resolves symbols | Doesn't find anything, and tells you which package is missing |
+| A library without a pack | suss marks the call unknown and reads the rest of the unit |
 
-When a pack needs a package you have not installed, the run tells you which one:
+When a pack needs a package you haven't installed, the run tells you which one:
 
 ```
 No summaries to write in 0.02s.
@@ -83,18 +83,18 @@ No summaries to write in 0.02s.
   Install this project's dependencies, then run the command again.
 ```
 
-## Your own response helpers
+## Response helpers
 
-Most handlers build a response through a helper of their own. suss follows the call and reads the helper, so it works with whatever argument order you wrote:
+Most handlers build a response through a helper in the project. suss follows the call and reads the helper. Any argument order works:
 
 ```ts
 return json(200, { status: "ok" });   // json(statusCode, payload)
 return json({ status: "ok" }, 200);   // json(payload, statusCode)
 ```
 
-Both come out as 200 with a body of `{ status }`. The name does not matter either, so `respond`, `ok` and `send` all work.
+Both come out as 200 with a body of `{ status }`. The name doesn't matter either. `respond`, `ok` and `send` all work.
 
-A helper that branches is read one branch at a time. Each branch the caller's arguments can reach becomes its own outcome, and the ones they cannot reach are left out:
+A helper that branches is read one branch at a time. Each branch the caller's arguments can reach becomes a separate outcome, and the ones they can't reach are left out:
 
 ```ts
 function json(statusCode, payload) {
@@ -109,9 +109,9 @@ return json(500, "boom");             // 500 only, with an error body.
 return json(code, payload);           // both, since `code` is unknown here.
 ```
 
-## Your own route helpers
+## Route helpers
 
-A service that outgrows one file hands its app to functions of its own, and those functions write the routes:
+A service that outgrows one file hands its app to other functions, and those functions write the routes:
 
 ```ts
 // src/routes.ts
@@ -128,17 +128,17 @@ suss reads `GET /health` here. The receiver is a parameter, the parameter comes 
 
 It follows the app through however many helpers you hand it to, and it resolves the path and the handler the same way.
 
-A helper called from several places with different arguments would leave those values undecided, so suss works from the other direction. Before extraction it writes down what each such function registers in terms of its own parameters, then fills those parameters in at every call site.
+A helper called from several places with different arguments would leave those values undecided. suss works from the other direction. Before extraction it writes down what each such function registers in terms of its parameters, then fills those parameters in at every call site.
 
 Given a helper that writes ``app.get(`/${name}`, handlers.list)``, the call `registerCrud(app, "users", handlers)` gives you `GET /users` and `POST /users`.
 
-The helper's own file doesn't have to mention express, so a parameter typed with an interface of your own works here too.
+The helper's file doesn't have to mention express. A parameter typed with your own interface works here too.
 
-## Where it stops
+## Limitations
 
-**A helper reached through an object.** suss follows a helper called by its own name. `responses.json(200, payload)` is not followed, and the handler comes back with a low-confidence summary recording that the return didn't match any terminal shape in the pack.
+**A helper reached through an object.** suss follows a helper called directly by name. `responses.json(200, payload)` isn't followed, and the handler comes back with a low-confidence summary recording that the return didn't match any terminal shape in the pack.
 
-**An app with two values.** When the app itself is built twice and handed to one helper, suss cannot tell which app the helper registered on, so the route is left out. The handler's summary says so under `Could not follow:` in `suss inspect`:
+**An app with two values.** When the app itself is built twice and handed to one helper, suss can't tell which app the helper registered on. It leaves the route out, and the handler's summary lists the call under `Could not follow:` in `suss inspect`:
 
 ```
 Could not follow:
@@ -147,10 +147,10 @@ Could not follow:
   left out
 ```
 
-**Two services in one folder.** suss identifies an HTTP boundary by its method and path and nothing else, so two services that both expose `GET /users` count as one boundary.
+**Two services in one folder.** suss identifies an HTTP boundary by its method and path alone. Two services that both expose `GET /users` count as one boundary.
 
-A client inside one of those services is compared with its own service's route. A client anywhere else gets an `ambiguousProvider` warning and is compared with neither, so check it against one service per run; [Work across services](/guides/work-across-services#two-services-that-serve-the-same-path) has the commands.
+A client inside one of those services is compared with its own service's route. A client anywhere else gets an `ambiguousProvider` warning and isn't compared with either. Check it against one service per run. [Work across services](/guides/work-across-services#two-services-that-serve-the-same-path) has the commands.
 
-**Routes registered at runtime.** suss gets nothing out of `registerRoutes(configBuiltAtRuntime)`, because it reads what the code says without running it.
+**Routes registered at runtime.** suss doesn't get any routes out of `registerRoutes(configBuiltAtRuntime)`, because it reads what the code says without running it.
 
-**Other languages.** suss reads nothing of Go, Java, C# or anything else. The adapter interface is not tied to a particular language, so somebody could write an adapter for one of them, the way the Python and Ruby adapters were written.
+**Other languages.** suss doesn't read Go, Java, C# or any other language. The adapter interface isn't tied to a particular language. Somebody could write an adapter for one of them, the way the Python and Ruby adapters were written.
