@@ -41,7 +41,7 @@ Eleven semantics variants ship today, each as its own module under `packages/ir-
 | [`unit-invocation`](#unit-invocation) | a deployed unit that something calls by name | the platform and the unit's name |
 | [`rpc`](#rpc) | a gRPC method | the service and the method, though no pass pairs it yet |
 
-To find out whether a protocol already works, see [What's shipped vs what's deferred](#what-s-shipped-vs-what-s-deferred). The sections before it describe the model those eleven variants share.
+To find out whether a protocol already works, see [What's shipped vs what's deferred](#whats-shipped-vs-whats-deferred). The sections before it describe the model those eleven variants share.
 
 ## The three layers
 
