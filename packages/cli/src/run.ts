@@ -231,7 +231,7 @@ Options (inspect):
                    (dynamodb:editions) or a summary id. Spelled as in
                    check --at. Exits non-zero when it matches nothing. Does
                    not go with --diff or --flow.
-  --diff          Compare two summary files, or two folders of them, and
+  --diff           Compare two summary files, or two folders of them, and
                    report what moved
   --json           With --diff, write the diff as JSON for a machine
   --changed-files  With --diff, a file listing the paths a change touched,
