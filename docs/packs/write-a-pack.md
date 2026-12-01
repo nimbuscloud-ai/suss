@@ -1,11 +1,11 @@
 ---
 title: Write a pack
-description: Build a pack for a framework suss does not ship yet, run it through the CLI, and register it so -f finds it.
+description: Build a pack for a framework suss doesn't ship yet, run it through the CLI, and register it so -f finds it.
 ---
 
 # Write a pack
 
-Write a pack when suss does not ship one for a library your code uses. The example below builds one for [itty-router](https://itty.dev/itty-router) from start to finish and runs it through the CLI. The finished pack is fifty lines of data.
+Write a pack when suss doesn't ship one for a library your code uses. The example below builds one for [itty-router](https://itty.dev/itty-router) from start to finish and runs it through the CLI. The finished pack is fifty lines of data.
 
 Here is the code to be read:
 
@@ -30,7 +30,7 @@ This is a pack for a framework, which finds the units your code is made of. A pa
 
 ## Discovery
 
-Start with a pack that only finds the units, and leave `terminals` empty. itty-router registers a handler with `router.get(path, handler)`, the way Express and Hono do. `@suss/extractor` ships `httpRouteDiscovery` for that, so the pack passes it the module, the names it exports, and the verbs:
+Start with a pack that only finds the units, and leave `terminals` empty. itty-router registers a handler with `router.get(path, handler)`, the way Express and Hono do. `@suss/extractor` ships `httpRouteDiscovery` for that. The pack passes it the module, the names it exports, and the verbs:
 
 ```js
 // index.mjs
@@ -56,9 +56,9 @@ export function ittyRouter() {
 export default ittyRouter;
 ```
 
-`name` is what summaries record as the pack that recognized the boundary. `protocol` is the transport, so `"http"` here. Export the factory as the default, since that is what the CLI loads.
+`name` is what summaries record as the pack that recognized the boundary. `protocol` is the transport, here `"http"`. Export the factory as the default, since that's what the CLI loads.
 
-Put that in a package of its own with `@suss/extractor` as a dependency, install it in the project, and point `-f` at the package name:
+Put that in a separate package with `@suss/extractor` as a dependency, install it in the project, and point `-f` at the package name:
 
 ```bash
 $ suss extract --dir src -f @acme/suss-pack-itty-router -o summaries.json
@@ -68,7 +68,7 @@ Pack health (1):
   no-output  itty-router  1 summaries -> 0 transitions
 ```
 
-Discovery works. The pack finds the right units without describing what happens inside them, and the CLI reports exactly that, so this is a good place to check your work.
+Discovery works. The pack finds the right units without describing what happens inside them, and the CLI reports exactly that. This is a good place to check your work.
 
 The `no-output` line in the health report means the pack claimed a unit without describing anything inside it. `suss inspect` reports the same thing under the route it applies to:
 
@@ -79,7 +79,7 @@ routes.ts
        !! 2 returns in this function match none of the terminal shapes this pack looks for, so what they produce is not described here
 ```
 
-The method and path are already right, and the confidence is low because the pack does not yet describe what the route returns. [The troubleshooting guide](/guides/fix-an-empty-run) covers the other health codes.
+The method and path are already right, and the confidence is low because the pack doesn't yet describe what the route returns. [The troubleshooting guide](/guides/fix-an-empty-run) covers the other health codes.
 
 ## Terminals and inputs
 
@@ -91,7 +91,7 @@ A framework pack has three required fields, and you fill each one in from what t
 | What does producing a response look like? | returning `json(body)` or `error(status, message)`, both imported from the library | `terminals`, as `functionCall` matches |
 | How do inputs arrive? | one object the handler destructures, `({ params })` | `inputMapping`, as `objectParam` with `params` mapped to the path parameters |
 
-[Pack patterns](/packs/patterns) has every variant of each field. `json(user)` and `error(404, "no such user")` are calls to imported functions, and neither is a method on a parameter, so both are `functionCall` matches.
+[Pack patterns](/packs/patterns) has every variant of each field. `json(user)` and `error(404, "no such user")` are calls to imported functions, and neither is a method on a parameter. Both are `functionCall` matches.
 
 Set `requiresImport` on each. `json` and `error` are ordinary names, and without the gate the pack would read a project's own `json` helper as itty-router's, get the argument order wrong, and report high confidence while doing it.
 
@@ -129,7 +129,7 @@ inputMapping: {
 },
 ```
 
-`defaultStatusCode: 200` is the framework's own default for `json(body)`, which does not take a status. Without it the transition comes out without a status code and inspect renders `???`.
+`defaultStatusCode: 200` is the framework's own default for `json(body)`, which doesn't take a status. Without it the transition comes out without a status code and inspect renders `???`.
 
 Run it again:
 
@@ -154,11 +154,11 @@ db.ts
 2 summaries.
 ```
 
-You get both branches, both status codes, the fields of each body, and the call into `db.ts` that each branch makes. That is enough for the checker to pair this route against a client, an OpenAPI spec, or an intent doc.
+You get both branches, both status codes, the fields of each body, and the call into `db.ts` that each branch makes. That's enough for the checker to pair this route against a client, an OpenAPI spec, or an intent doc.
 
 ## Library calls
 
-A library your handlers call, such as a key-value store, does not discover any units. Its pack declares which calls count and what each one reads or writes, with a builder from `@suss/recognize`, and `pack()` turns the declarations into a `PatternPack`:
+A library your handlers call, such as a key-value store, doesn't discover any units. Its pack declares which calls count and what each one reads or writes, with a builder from `@suss/recognize`, and `pack()` turns the declarations into a `PatternPack`:
 
 ```js
 // index.mjs
@@ -183,9 +183,9 @@ export default function keyvPack() {
 }
 ```
 
-`client` says where the receiver of a call has to come from, here a `new Keyv()` from the `keyv` package, so a project's own object with a `get` method is left alone. The methods table says what each call does and which argument is the key.
+`client` says where the receiver of a call has to come from, here a `new Keyv()` from the `keyv` package. A project's own object with a `get` method is left alone. The methods table says what each call does and which argument is the key.
 
-`.example` gives one call the declaration matches, which the pack's test runs and pack health asks for. `pack()` gates the pack on the modules the declaration starts from, so a file that never imports `keyv` is skipped.
+`.example` gives one call the declaration matches, which the pack's test runs and pack health asks for. `pack()` skips a file that never imports `keyv`, or any other module the declaration starts from.
 
 Run it beside a framework pack, `-f hono -f @acme/suss-pack-keyv`, and every handler that calls the store gets a storage effect for the key it reads or writes.
 
@@ -193,9 +193,9 @@ An HTTP client is declared the same way with `httpRequests`, and its pack lists 
 
 ## Hardcoded names
 
-Every identifier written into a pack has to be one the library itself declares. `Router`, `json` and `error` come from itty-router, so they belong in the pack.
+Every identifier written into a pack has to be one the library itself declares. `Router`, `json` and `error` come from itty-router. They belong in the pack.
 
-A wrapper your own team wrote does not. It goes in the pack's options, which the CLI fills from `-f <pack>=config.json` or from a [dependency stub](/guides/teach-a-dependency). In TypeScript, with the factory typed against the options interface, that looks like this:
+A wrapper your own team wrote doesn't. It goes in the pack's options, which the CLI fills from `-f <pack>=config.json` or from a [dependency stub](/guides/teach-a-dependency). In TypeScript, with the factory typed against the options interface, that looks like this:
 
 ```ts
 export interface IttyRouterOptions {
@@ -212,7 +212,7 @@ A name that one codebase chose gives every other user false matches. It also inf
 
 ## Configuration
 
-Some packs cannot read anything until the project tells them one fact. ActiveRecord talks to Postgres, MySQL and SQLite through the same calls, so the pack has to be told which database is behind the connection. A pack declares a value like that under `configuration` on its `declares`:
+Some packs can't read anything until the project tells them one fact. ActiveRecord talks to Postgres, MySQL and SQLite through the same calls. Its pack has to be told which database is behind the connection. A pack declares a value like that under `configuration` on its `declares`:
 
 ```ts
 configuration: {
@@ -241,10 +241,10 @@ configuration: {
 | Source | Where the value comes from |
 |---|---|
 | `readFromProject` | A file the library itself reads, such as Rails' `config/database.yml`. Init calls it with the project root, and it returns the values and where it found them, as in `{ values: { storageSystem: "sqlite" }, from: "the development adapter in config/database.yml" }`. |
-| The database init works out | For `databaseOption`, from what every stack declares, when `readFromProject` does not settle it. |
+| The database init works out | For `databaseOption`, from what every stack declares, when `readFromProject` doesn't settle it. |
 | `defaults` | Written as they are. |
 
-Init prints where each value came from, so the user can check it. When a required value does not come from any of them, init still lists the pack, and every run reports that the pack does not read anything until the value is set, with `example` to fill in.
+Init prints where each value came from. When a required value doesn't come from any of them, init still lists the pack, and every run reports that the pack doesn't read anything until the value is set, with `example` to fill in.
 
 ### Database option
 
@@ -252,17 +252,17 @@ To work out `databaseOption`, init reads the database driver in the project's ma
 
 When the project declares more than one database, init takes the one `readFromProject` gave, then the `DATABASE_URL`, then the first driver, and prints a line saying which it took over which.
 
-Write `readFromProject` only when the library says where that file lives, for the same reason a pack hardcodes only what the library defines. The function should read that file, or the copy a project checks in for it such as `database.yml.sample`, and return. It returns null when the file is missing or does not settle the value, such as an adapter written as ERB.
+Write `readFromProject` only when the library says where that file lives, for the same reason a pack hardcodes only what the library defines. The function should read that file, or the copy a project checks in for it such as `database.yml.sample`, and return. It returns null when the file is missing or doesn't settle the value, such as an adapter written as ERB.
 
 ### Path options
 
 When an option is a file or directory path, list it under `paths`, as the Rails pack does with `paths: ["root", "routesFile", "engineRoots", "routesFiles"]`. The pack also declares `configDirectory` in its options schema, and resolves a relative path against it. The CLI fills that in with the config file's folder.
 
-When it loads the pack, the CLI checks each listed path and reports any that does not point at a file or directory. A config file kept outside the project then does not leave the pack quietly reading an empty directory. A test fails when a pack takes `configDirectory` and does not list any `paths`.
+When it loads the pack, the CLI checks each listed path and reports any that doesn't point at a file or directory. A config file kept outside the project then doesn't leave the pack quietly reading an empty directory. A test fails when a pack takes `configDirectory` and doesn't list any `paths`.
 
 ## Publishing and contributing
 
-A pack works as soon as the CLI can import it. `-f @acme/suss-pack-itty-router` imports the package as written, so a pack published under your own scope, or linked into `node_modules`, runs without further setup.
+A pack works as soon as the CLI can import it. `-f @acme/suss-pack-itty-router` imports the package as written. A pack published under your own scope, or linked into `node_modules`, runs without further setup.
 
 Contributing the pack to suss takes a few more edits, and a check fails for each one you miss:
 
@@ -274,7 +274,7 @@ Contributing the pack to suss takes a few more edits, and a check fails for each
 | An entry in `scripts/coverage-packages.mjs` | the coverage gate, which then reads the package |
 | A mention in the [pack catalog](/packs/catalog) | `npm run check:pack-counts` |
 
-The catalog's tables are generated from `declares`, so `npm run docs:packs` writes them.
+`npm run docs:packs` writes the catalog's tables from `declares`.
 
 ## Testing
 
@@ -297,12 +297,12 @@ Assert on status codes, transition counts, input roles, and gaps if the pack rea
 
 Where the setup is heavy the shipped tests raise the timeout to 30 seconds, since pack tests run concurrently under turbo. `packages/framework/hono/src/index.test.ts` is a short example of both layers.
 
-A pack built from declarations has one more test. `runExamples(pack, run)` from `@suss/recognize` hands each declaration's example to `run`, a function you write that compiles one line and returns the effects the pack recorded. The test asserts the effect each example states, so it fails when the library changes and an example stops matching.
+A pack built from declarations has one more test. `runExamples(pack, run)` from `@suss/recognize` hands each declaration's example to `run`, a function you write that compiles one line and returns the effects the pack recorded. The test asserts the effect each example states. When the library changes and an example stops matching, the test fails.
 
 Inside the repository, the pack harness in `tools/pack-harness` writes the library's types into a test project and builds `run` for you, and `packages/framework/redis/src/index.test.ts` uses it.
 
 ## Engine internals
 
-A pack author does not touch the engine. You can write a pack without learning how conditions are extracted, how the extractor assembles a summary, or what any other pack does.
+A pack author doesn't touch the engine. You can write a pack without learning how conditions are extracted, how the extractor assembles a summary, or what any other pack does.
 
-If the patterns do not cover your framework, or you find yourself reaching past your pack's own directory into the engine to express a pattern, the pattern system is missing something. Open an issue for it instead of working around it in the pack. A pattern that only one pack can express points at a gap in the pattern system.
+If the patterns don't cover your framework, or you find yourself reaching past your pack's own directory into the engine to express a pattern, the pattern system is missing something. Open an issue for it instead of working around it in the pack. A pattern that only one pack can express points at a gap in the pattern system.
