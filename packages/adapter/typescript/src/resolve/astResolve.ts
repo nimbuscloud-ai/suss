@@ -14,6 +14,17 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { scalarShapeOf } from "@suss/values";
+
+import {
+  checkerMissesAWrite,
+  declaresALocal,
+  isWrittenAgain,
+  onlyValueOf,
+  refersToReassigned,
+} from "../facts/assignments.js";
+import { shapeFromNodeType } from "../shapes/typeShapes.js";
+import { scalarValueOf } from "../values/evaluator.js";
 import { bindingPathOf } from "../walk/bindingPattern.js";
 import { positionKindKeyOf } from "../walk/nodeKeys.js";
 import { peelSyntax } from "../walk/unwrap.js";
@@ -26,6 +37,7 @@ import type {
   Identifier,
   PropertyAccessExpression,
 } from "ts-morph";
+import type { LocalDeclaration } from "../facts/assignments.js";
 import type { BindingPath } from "../walk/bindingPattern.js";
 
 /**
@@ -121,12 +133,36 @@ function resolveIdentifier(
   // monorepo.
   const definitions = safeGetDefinitions(id);
   for (const def of definitions) {
-    const shape = shapeFromDeclaration(def, extractShape, ctx);
+    const shape =
+      declaresALocal(def) && isWrittenAgain(def)
+        ? shapeOfReassigned(id, def)
+        : shapeFromDeclaration(def, extractShape, ctx);
     if (shape !== null) {
       return shape;
     }
   }
   return null;
+}
+
+/**
+ * What a local written more than once is where it is read, or null when
+ * the checker's type at the read is the answer. A local with no value to
+ * start from is left to the checker, which follows the writes to it.
+ */
+function shapeOfReassigned(
+  read: Identifier,
+  declaration: LocalDeclaration,
+): TypeShape | null {
+  const written =
+    declaration.getInitializer() === undefined
+      ? null
+      : scalarShapeOf(scalarValueOf(read));
+  if (written !== null) {
+    return written;
+  }
+  return checkerMissesAWrite(declaration, read)
+    ? (shapeFromNodeType(declaration.getNameNode()) ?? { type: "unknown" })
+    : null;
 }
 
 function resolvePropertyAccess(
@@ -404,7 +440,7 @@ function isInformativeInitializer(node: Node): boolean {
 export function resolveCallableBody(
   callee: Node,
 ): { bodyExpr: Node; paramNames: string[] } | null {
-  if (!Node.isIdentifier(callee)) {
+  if (!Node.isIdentifier(callee) || refersToReassigned(callee)) {
     return null;
   }
   const target = functionTargetOf(callee);
@@ -445,7 +481,7 @@ function functionBodyOf(decl: Node): Node | null {
     return body ?? null;
   }
   if (Node.isVariableDeclaration(decl)) {
-    const init = decl.getInitializer();
+    const init = onlyValueOf(decl);
     if (
       init &&
       (Node.isArrowFunction(init) || Node.isFunctionExpression(init))
