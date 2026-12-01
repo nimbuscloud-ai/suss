@@ -45,6 +45,7 @@ import {
   pooledWords,
   runDigest,
   runRootOf,
+  runUnreadOf,
   stampModuleImports,
   stampModules,
   storedPathsOfRun,
@@ -54,6 +55,7 @@ import {
   DependencyLedger,
   FactLog,
   factsKeptFrom,
+  filesNotReplayed,
   importedFilesByFile,
   mergeStoredDependencies,
   noDependencies,
@@ -117,6 +119,7 @@ import type {
   PartialPlan,
   RawCodeStructure,
   ReceiverOrigin,
+  RunUnread,
   Timer,
   TimingReport,
 } from "@suss/extractor";
@@ -170,6 +173,8 @@ export interface ExtractPythonOptions {
   onTiming?: (report: TimingReport) => void;
   /** Called once with the file-by-file funnel, for `suss extract --explain`. */
   onExtractionReport?: (report: ExtractionReport) => void;
+  /** Called once with what the run could not read, on a run the cache serves too. */
+  onRunUnread?: (unread: RunUnread) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
@@ -436,6 +441,7 @@ export async function extractPythonProject(
     });
   if (lookup.kind === "hit") {
     options.onCacheDiagnostic?.(lookup.diagnostic);
+    options.onRunUnread?.(lookup.unread);
     options.onTiming?.(timer.report());
     return {
       summaries: composed(lookup.summaries),
@@ -453,11 +459,17 @@ export async function extractPythonProject(
     // Stamps moved but every content hash matched: a touch, not an edit.
     // Writing the entry again lets the next run hit on stats alone.
     try {
-      await layer.write(input, plan.allSummaries(), plan.attribution());
+      await layer.write(
+        input,
+        plan.allSummaries(),
+        plan.attribution(),
+        plan.unread,
+      );
     } catch {
       // A failed refresh costs the next run a rehash, nothing more.
     }
     options.onCacheDiagnostic?.({ kind: "hit" });
+    options.onRunUnread?.(plan.unread);
     options.onTiming?.(timer.report());
     return {
       summaries: composed(plan.allSummaries()),
@@ -667,7 +679,7 @@ async function runPython(
           });
           return pythonEntryReuse(
             previous.records,
-            previous.plan.changed,
+            filesNotReplayed(previous.plan),
             changes,
           );
         });
@@ -1051,6 +1063,7 @@ async function runPython(
   const walkedFiles = new Map(
     bound.map(({ file, displayPath }) => [displayPath, file]),
   );
+  const unread = runUnreadOf({ tallies });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is never cached. Serving one would skip the
     // stages that fill the funnel, so a misconfigured project would
@@ -1085,6 +1098,7 @@ async function runPython(
                 factsKeptFrom(options.files, previous?.plan ?? null),
               ),
             }),
+        unread,
       );
     } catch {
       // A failed cache write must not fail the extract.
@@ -1111,6 +1125,7 @@ async function runPython(
     });
   }
 
+  options.onRunUnread?.(unread);
   options.onExtractionReport?.(
     buildPythonExtractionReport({
       packs: options.packs,

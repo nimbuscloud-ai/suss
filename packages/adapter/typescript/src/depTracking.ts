@@ -19,10 +19,17 @@ export interface DependencySink {
   mountPrefixes: Map<string, string>;
   /** Units this walk claimed, for a partial run to replay. */
   claims: { key: string; pack: string }[];
+  /** Registration helpers this walk matched a call to, for a partial run to replay. */
+  helpers: { pack: string; helper: string }[];
 }
 
 export function createDependencySink(): DependencySink {
-  return { files: new Set(), mountPrefixes: new Map(), claims: [] };
+  return {
+    files: new Set(),
+    mountPrefixes: new Map(),
+    claims: [],
+    helpers: [],
+  };
 }
 
 let activeSink: DependencySink | null = null;
@@ -59,6 +66,7 @@ export function withFilesNoted<T>(fn: () => T): { value: T; files: string[] } {
       outer.mountPrefixes.set(childId, prefix);
     }
     outer.claims.push(...noted.claims);
+    outer.helpers.push(...noted.helpers);
   }
   return { value, files: [...noted.files] };
 }
@@ -73,4 +81,8 @@ export function recordMountPrefix(childId: string, prefix: string): void {
 
 export function recordUnitClaim(key: string, pack: string): void {
   activeSink?.claims.push({ key, pack });
+}
+
+export function recordHelperMatch(pack: string, helper: string): void {
+  activeSink?.helpers.push({ pack, helper });
 }

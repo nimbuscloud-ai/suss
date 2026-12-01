@@ -311,6 +311,9 @@ const filesWithUnreadableExports = new Set<string>();
 
 function reportUnreadableExports(file: SourceFile): void {
   const filePath = file.getFilePath();
+  // A partial run reads every file that met this one again, so that it
+  // reports this one again.
+  recordFileDependency(filePath);
   if (filesWithUnreadableExports.has(filePath)) {
     return;
   }

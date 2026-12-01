@@ -171,6 +171,13 @@ export interface FileChanges {
   readonly changed: ReadonlySet<string>;
   readonly added: ReadonlySet<string>;
   readonly removed: ReadonlySet<string>;
+  /** Files whose content is the same and which are read again all the same. */
+  readonly readAgain: ReadonlySet<string>;
+}
+
+/** The files no record written in them can be replayed for. */
+export function filesNotReplayed(plan: FileChanges): Set<string> {
+  return new Set([...plan.changed, ...plan.readAgain]);
 }
 
 /**
@@ -210,7 +217,7 @@ export function replayChanges(args: {
   );
   return {
     files: new Set(
-      [...plan.changed, ...plan.removed, ...ownChanged].map((file) =>
+      [...filesNotReplayed(plan), ...plan.removed, ...ownChanged].map((file) =>
         ledger.hashOf(file),
       ),
     ),

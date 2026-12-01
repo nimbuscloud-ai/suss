@@ -45,6 +45,7 @@ import {
   runDigest,
   runPackHook,
   runRootOf,
+  runUnreadOf,
   stampModuleImports,
   stampModules,
   storedPathsOfRun,
@@ -55,6 +56,7 @@ import {
   DependencyLedger,
   FactLog,
   factsKeptFrom,
+  filesNotReplayed,
   importedFilesByFile,
   mergeStoredDependencies,
   noDependencies,
@@ -169,6 +171,7 @@ import type {
   PartialPlan,
   RawCodeStructure,
   RawEffect,
+  RunUnread,
   Timer,
   TimingReport,
 } from "@suss/extractor";
@@ -205,6 +208,8 @@ export interface ExtractRubyOptions {
   onTiming?: (report: TimingReport) => void;
   /** Called once with the file-by-file funnel, for `suss extract --explain`. */
   onExtractionReport?: (report: ExtractionReport) => void;
+  /** Called once with what the run could not read, on a run the cache serves too. */
+  onRunUnread?: (unread: RunUnread) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
@@ -689,6 +694,7 @@ export async function extractRubyProject(
     });
   if (lookup.kind === "hit") {
     options.onCacheDiagnostic?.(lookup.diagnostic);
+    options.onRunUnread?.(lookup.unread);
     options.onTiming?.(timer.report());
     return { summaries: composed(lookup.summaries), facts: new Database() };
   }
@@ -701,11 +707,17 @@ export async function extractRubyProject(
     // Stamps moved but every content hash matched: a touch, not an edit.
     // Writing the entry again lets the next run hit on stats alone.
     try {
-      await layer.write(input, plan.allSummaries(), plan.attribution());
+      await layer.write(
+        input,
+        plan.allSummaries(),
+        plan.attribution(),
+        plan.unread,
+      );
     } catch {
       // A failed refresh costs the next run a rehash, nothing more.
     }
     options.onCacheDiagnostic?.({ kind: "hit" });
+    options.onRunUnread?.(plan.unread);
     options.onTiming?.(timer.report());
     return { summaries: composed(plan.allSummaries()), facts: new Database() };
   }
@@ -884,7 +896,7 @@ async function runRuby(
           });
           return rubyEntryReuse(
             previous.records,
-            previous.plan.changed,
+            filesNotReplayed(previous.plan),
             changes,
           );
         });
@@ -1289,6 +1301,7 @@ async function runRuby(
   const walkedFiles = new Map(
     parsed.map(({ file }) => [displayPathOf(file), file]),
   );
+  const unread = runUnreadOf({ tallies });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is not cached. A cache hit skips the stages that
     // explain an empty run, so a misconfigured project would keep getting
@@ -1323,6 +1336,7 @@ async function runRuby(
                 ),
               ),
             }),
+        unread,
       );
     } catch {
       // A failed cache write must not fail the extract.
@@ -1349,6 +1363,7 @@ async function runRuby(
     });
   }
 
+  options.onRunUnread?.(unread);
   options.onExtractionReport?.(
     buildRubyExtractionReport({
       packs: options.packs,

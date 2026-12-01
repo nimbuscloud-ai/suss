@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   createDependencySink,
   recordFileDependency,
+  recordHelperMatch,
   recordMountPrefix,
   recordUnitClaim,
   withDependencySink,
+  withFilesNoted,
 } from "./depTracking.js";
 
 describe("withDependencySink", () => {
@@ -15,9 +17,14 @@ describe("withDependencySink", () => {
       recordFileDependency("/p/a.ts");
       recordMountPrefix("/p/a.ts:1-2", "/api");
       recordUnitClaim("/p/a.ts:1-2-handler", "test-pack");
+      recordHelperMatch("test-pack", "registerCrud");
     });
     recordFileDependency("/p/after.ts");
+    recordHelperMatch("test-pack", "registerAfter");
 
+    expect(sink.helpers).toEqual([
+      { pack: "test-pack", helper: "registerCrud" },
+    ]);
     expect([...sink.files]).toEqual(["/p/a.ts"]);
     expect(sink.mountPrefixes.get("/p/a.ts:1-2")).toBe("/api");
     expect(sink.claims).toEqual([
@@ -51,6 +58,17 @@ describe("withDependencySink", () => {
     });
 
     expect([...outer.files]).toEqual(["/p/outer.ts"]);
+  });
+
+  it("collects a helper matched in work whose files were noted on the way", () => {
+    const sink = createDependencySink();
+    withDependencySink(sink, () => {
+      withFilesNoted(() => recordHelperMatch("test-pack", "registerCrud"));
+    });
+
+    expect(sink.helpers).toEqual([
+      { pack: "test-pack", helper: "registerCrud" },
+    ]);
   });
 
   it("ignores recordings with nobody collecting", () => {

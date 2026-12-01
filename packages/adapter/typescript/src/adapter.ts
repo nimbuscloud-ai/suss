@@ -78,10 +78,12 @@ import {
   type ResponsePropertyMapping,
   type ResponsePropertyMeaning,
   type RootRecord,
+  type RunUnread,
   requestBindingFrom,
   runDigest,
   runPackHook,
   runRootOf,
+  runUnreadOf,
   type SettledModule,
   type SubUnitOpsCarrier,
   splitAtHandOffs,
@@ -143,6 +145,7 @@ import {
   createDependencySink,
   type DependencySink,
   recordFileDependency,
+  recordHelperMatch,
   recordUnitClaim,
   withDependencySink,
 } from "./depTracking.js";
@@ -150,6 +153,7 @@ import {
   buildExtractionReport,
   createPackTallies,
   type ExtractionReport,
+  helpersUnmatchedIn,
   type PackTally,
 } from "./diagnostics.js";
 import { routePathFromFile } from "./discovery/filenameRoute.js";
@@ -1875,6 +1879,7 @@ function extractFromSourceFile(
         const matched = unit.pattern?.match;
         if (matched?.type === "registrationTemplate") {
           tally.helpersMatched.add(matched.helperName);
+          recordHelperMatch(pack.name, matched.helperName);
         }
       }
     }
@@ -2710,6 +2715,8 @@ export interface TypeScriptAdapterConfig {
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   /** Not called on a cache hit, where no stage ran. */
   onExtractionReport?: (report: ExtractionReport) => void;
+  /** Called with what the run could not read, on a run the cache serves too. */
+  onRunUnread?: (unread: RunUnread) => void;
   /**
    * Absolute. `.suss/cache/` in `walkedDirectory` when set, otherwise
    * beside the tsconfig, or under `SUSS_CACHE_DIR` when that is set;
@@ -2804,6 +2811,8 @@ function loadRunFiles(
 interface TsCacheMeta {
   /** Mount prefixes the walk consumed, by mounted router node id. */
   mountPrefixes: Record<string, string>;
+  /** Registration helpers the walk matched a call to. */
+  helpers: { pack: string; helper: string }[];
 }
 
 /**
@@ -2971,9 +2980,8 @@ export function createTypeScriptAdapter(
       config.onTiming(timer.report());
     }
 
-    const walkedRoot = commonDirectoryOf(
-      sourceFiles.map((f) => f.getFilePath()),
-    );
+    config.onRunUnread?.(read.unread);
+    const walkedRoot = walkedRootOf(sourceFiles);
     if (config.onExtractionReport !== undefined) {
       config.onExtractionReport(
         buildExtractionReport({
@@ -3153,6 +3161,7 @@ export function createTypeScriptAdapter(
         config.onCacheDiagnostic(lookup.diagnostic);
       }
       if (lookup.kind === "hit") {
+        config.onRunUnread?.(lookup.unread);
         if (config.onTiming !== undefined) {
           config.onTiming(timer.report());
         }
@@ -3188,10 +3197,12 @@ export function createTypeScriptAdapter(
             cacheInput,
             plan.allSummaries(),
             plan.attribution(),
+            plan.unread,
           );
         } catch {
           // A failed refresh costs the next run a rehash, nothing more.
         }
+        config.onRunUnread?.(plan.unread);
         if (config.onCacheDiagnostic !== undefined) {
           config.onCacheDiagnostic({ kind: "hit" });
         }
@@ -3277,7 +3288,12 @@ export function createTypeScriptAdapter(
             summaries: read.summaries,
             reusedOwners: read.reusedOwners,
           });
-          await cache.write(cacheInput, read.summaries, attribution);
+          await cache.write(
+            cacheInput,
+            read.summaries,
+            attribution,
+            read.unread,
+          );
         } catch {
           // A failed cache write must not fail the extract.
         }
@@ -3330,6 +3346,8 @@ interface FilesRead {
   closureOwnership: ClosureOwnership | null;
   closureFacts: ClosureFacts;
   reusedOwners: Map<BehavioralSummary, string[]>;
+  /** What the run could not read, in the files it reused too. */
+  unread: RunUnread;
 }
 
 /**
@@ -3433,10 +3451,15 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const claimedUnits = new Map<string, ClaimedUnit>();
   if (reused !== null && plan !== null) {
     // Replay the claims the reused walks made, so a re-walked file
-    // skips the units a reused file's walk already owns.
+    // skips the units a reused file's walk already owns, and the helpers
+    // they matched, which no re-walked file may call.
     for (const rootPath of validRoots) {
-      for (const claim of plan.roots.get(rootPath)?.claims ?? []) {
+      const record = plan.roots.get(rootPath);
+      for (const claim of record?.claims ?? []) {
         claimedUnits.set(claim.key, { pack: claim.pack, file: rootPath });
+      }
+      for (const { pack, helper } of record?.meta.helpers ?? []) {
+        tallies.get(pack)?.helpersMatched.add(helper);
       }
     }
   }
@@ -3654,7 +3677,29 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     closureOwnership,
     closureFacts,
     reusedOwners: merged.reusedOwners,
+    unread: unreadOfWalk(reading, projectHelpers),
   };
+}
+
+function unreadOfWalk(
+  { frameworks, sourceFiles, tallies }: FileReading,
+  projectHelpers: ProjectHelperIndex,
+): RunUnread {
+  const projectRoot = walkedRootOf(sourceFiles);
+  return runUnreadOf({
+    tallies,
+    filesWithUnreadableExports: unreadableExportFiles(),
+    helpersUnmatched: frameworks.flatMap((pack) =>
+      helpersUnmatchedIn(pack, tallies.get(pack.name), {
+        projectRoot,
+        contributed: projectHelpers.patternsFor(pack.name),
+      }).map((helper) => ({ pack: pack.name, helper })),
+    ),
+  });
+}
+
+function walkedRootOf(sourceFiles: readonly SourceFile[]): string | undefined {
+  return commonDirectoryOf(sourceFiles.map((file) => file.getFilePath()));
 }
 
 /**
@@ -4000,7 +4045,10 @@ function buildCacheAttribution(args: {
       cacheable,
       deps: [...deps].sort(),
       claims: sink.claims,
-      meta: { mountPrefixes: Object.fromEntries(sink.mountPrefixes) },
+      meta: {
+        mountPrefixes: Object.fromEntries(sink.mountPrefixes),
+        helpers: sink.helpers,
+      },
       packs: packNamesByPath.get(rootPath) ?? [],
       imports: importedFilePathsOf(args.project, rootPath),
     });
