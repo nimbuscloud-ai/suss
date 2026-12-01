@@ -77,7 +77,7 @@ The rest of the pack's fields:
 | [`servedBeside`](#servedbeside) | what a framework serves besides its routes |
 | [Declared calls](#declared-calls) | the calls a library offers: queries, sends, requests and callbacks |
 | [`responseSemantics`, `failureDelivery`](#responsesemantics-and-failuredelivery) | what a client's response members mean, and how it hands back a refusal |
-| [`invocationRecognizers`, `accessRecognizers`](#recognizers) | a call or a property access that a builder does not describe |
+| [`invocationRecognizers`, `accessRecognizers`](#recognizers) | a call or a property access that a builder doesn't describe |
 | [`subUnits`](#sub-units) | units the runtime schedules from a parent's body |
 | [`exitCodeWrites`](#process-exit) | where a program sets its exit code |
 | [`argumentParsers`](#argumentparsers) | the flags a command-line parser declares |
@@ -87,7 +87,7 @@ The rest of the pack's fields:
 | [`projectHelpers`](#projecthelpers) | functions the project wrote around the library |
 | [`transparentWrappers`](#transparentwrappers) | a library wrapper that returns the function it was given |
 | [`parameterSuppliers`](#parametersuppliers) | a parameter decorator whose call is the injected value |
-| [`environmentObjects`, `libraryEnvVars`](#environmentobjects-and-libraryenvvars) | environment reads the code does not spell out |
+| [`environmentObjects`, `libraryEnvVars`](#environmentobjects-and-libraryenvvars) | environment reads the code doesn't spell out |
 | [`contractReading`](#contract-reading) | a framework's own declared responses |
 
 ## The `PatternPack` interface
@@ -140,7 +140,7 @@ interface PatternPack {
 
 `pack()` from `@suss/recognize` builds the whole object for a pack that only declares calls. A pack that also discovers units writes the object itself, and fills the recognizer fields from its declarations.
 
-A TypeScript pack is a `PatternPack`. A Python pack is a `PythonPack` and a Ruby pack a `RubyPack`, each with route and job patterns of its own.
+A TypeScript pack is a `PatternPack`. A Python pack is a `PythonPack` and a Ruby pack a `RubyPack`, each with its own route and job patterns.
 
 All three take the same declarations from `@suss/recognize` for the calls a library offers, such as a store's queries, a client's requests or a callback the library runs later. Every adapter runs those declarations the same way, and [Declared calls](#declared-calls) shows how they are written. The discovery patterns that say they are read through the module ops, `testCases` and `routeTable` are declared the same way in every language.
 
@@ -160,13 +160,13 @@ The shipped packs use these strings:
 
 Reuse a string when your pack pairs the way an existing protocol pairs and its payloads mean the same things. Otherwise pick a new one that describes a transport instead of a library.
 
-React is not a protocol, because it has no wire format, so a React boundary uses `"in-process"`. [Boundary semantics](/theory/boundary-semantics) explains how transport and semantics are kept apart.
+A React boundary uses `"in-process"`. React isn't a protocol, because it has no wire format. [Boundary semantics](/theory/boundary-semantics) explains how transport and semantics are kept apart.
 
 ### `servedBeside`
 
-`servedBeside` is for a REST framework pack. It says what else in the framework serves a request that does not match any of the routes, and where the pack reads each one.
+`servedBeside` is for a REST framework pack. It says what else in the framework serves a request that doesn't match any of the routes, and where the pack reads each one.
 
-`suss check` reports a call to a missing route ([`restMethodOnUnknownPath`](/reference/findings#restmethodonunknownpath)) only in a service whose packs all state it. A pack that leaves it out keeps its routes out of that check, since an unmatched path could then mean suss did not read what serves it.
+`suss check` reports a call to a missing route ([`restMethodOnUnknownPath`](/reference/findings#restmethodonunknownpath)) only in a service whose packs all state it. A pack that leaves it out keeps its routes out of that check, since an unmatched path could then mean suss didn't read what serves it.
 
 ```typescript
 servedBeside: {
@@ -187,16 +187,16 @@ servedBeside: {
 |---|---|---|
 | `pages` | The files the framework serves a page from, each read for its path the way a route file is. `suffixed` marks a page served with text after its last segment, as `/sitemap.xml` is for `app/sitemap.ts`. | unset |
 | `staticDirectories` | The directories whose files are served at their own path. | unset |
-| `config` | Which config file to read (`files`), the keys whose function returns rules with a `source` (`rules`), and the keys suss does not read (`unread`), any of which makes every path uncertain. | unset |
+| `config` | Which config file to read (`files`), the keys whose function returns rules with a `source` (`rules`), and the keys suss doesn't read (`unread`), any of which makes every path uncertain. | unset |
 | `middleware` | Which file exports a matcher for the function that runs in front of the routes. A file without a matcher covers every path. | unset |
-| `servingCalls` | The library functions whose result serves requests when the pack's mount method is handed it. A mount of anything else the pack cannot follow covers its prefix. | unset |
+| `servingCalls` | The library functions whose result serves requests when the pack's mount method is handed it. A mount of anything else the pack can't follow covers its prefix. | unset |
 | `patternSyntax` | How `config` and `middleware` write a path. | `"routePath"`, the pack's own route syntax |
-| `inert` | The methods and attributes of an app or a router that cannot serve a request, such as Express's `listen` or `locals`. Any other method the pack does not register with may serve any path. | unset |
+| `inert` | The methods and attributes of an app or a router that can't serve a request, such as Express's `listen` or `locals`. Any other method the pack doesn't register with may serve any path. | unset |
 | `runners` | Library calls that are handed an app and serve it as it is, such as `http.createServer(app)`. An app handed to any other library call may serve any path. | unset |
 
 The Next.js, Express and Rails packs state this. The adapter writes what it found on every route the pack recognized, under `metadata.servedBeside`.
 
-A `PythonPack` states the same under `servedBeside` as a list of `servers`: the app, a router or a blueprint. Each one lists the paths it serves of its own accord, its static folder, and the calls on it that mount another app, add a route, add middleware or add an error handler. The FastAPI and flask-restx packs state this, and the Python adapter's DESIGN.md says how each part is read.
+A `PythonPack` states the same under `servedBeside` as a list of `servers`: the app, a router or a blueprint. Each one lists the paths it serves by itself, its static folder, and the calls on it that mount another app, add a route, add middleware or add an error handler. The FastAPI and flask-restx packs state this, and the Python adapter's DESIGN.md says how each part is read.
 
 ## `DiscoveryMatch` variants
 
@@ -275,7 +275,7 @@ app.route("/api", ordersApp);       // Hono:    { method: "route", ... }
 
 The adapter composes the prefix into the path of every route on the mounted value. It follows the value through an import to whichever file declares it, and a mount nested deeper composes too.
 
-A mount whose prefix is not a string literal, or whose target cannot be followed to a concrete value, does not add anything. The routes under it keep the path they were written with.
+A mount whose prefix isn't a string literal, or whose target can't be followed to a concrete value, doesn't add anything. The routes under it keep the path they were written with.
 
 #### `wraps`
 
@@ -285,7 +285,7 @@ wraps?:
   | { constructorOption: string; targetPosition: number; ... }
 ```
 
-`wraps` describes how the framework registers a function that runs around a handler, such as middleware, an error handler or a validation hook. The registered function becomes a unit of its own, and every unit registered on the same routable records a reference to it.
+`wraps` describes how the framework registers a function that runs around a handler, such as middleware, an error handler or a validation hook. The registered function becomes a separate unit, and every unit registered on the same routable records a reference to it.
 
 Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, say how the framework invokes it.
 
@@ -294,7 +294,7 @@ Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, 
 | `method` | The method on the routable that registers the wrapper, `"use"` or `"onError"`. | required, unless `constructorOption` is set |
 | `constructorOption` | The constructor option a wrapper is handed under, as `defaultHook` is in `new OpenAPIHono({ defaultHook })`. | required, unless `method` is set |
 | `targetPosition` | Which argument is the wrapper, or for `constructorOption`, the options object. | required |
-| `scopePosition` | Which argument is a path pattern that narrows the routes the wrapper runs for. | unset, so the wrapper runs for every route |
+| `scopePosition` | Which argument is a path pattern that narrows the routes the wrapper runs for. | unset, which runs the wrapper for every route |
 | `arity` | Matches only a function declared with exactly this many parameters. | unset |
 | `continuationParam` | The parameter the wrapper calls to hand control on. | unset, for a wrapper that always responds |
 | `throwParam` | The parameter that receives what the wrapped unit threw. A wrapper that declares one runs only on the throwing path. | unset |
@@ -317,12 +317,12 @@ Express tells its error handlers apart from its middleware by `arity` alone, bec
 }
 ```
 
-`registrationLoop` covers routes registered by looping over an array of route specs, which `registrationCall` cannot see.
+`registrationLoop` covers routes registered by looping over an array of route specs, which `registrationCall` can't see.
 
 | Field | What it does | Default |
 |---|---|---|
 | `elementShape` | Which keys of each spec give the method, the path and the handler. | required |
-| `receiver` | Ties the loop to a variable built from the same import the calls use, so an unrelated loop in a file that happens to import the library is left alone. | unset, so any loop over objects with those keys matches |
+| `receiver` | Ties the loop to a variable built from the same import the calls use. An unrelated loop in a file that happens to import the library is left alone. | unset, which matches any loop over objects with those keys |
 
 ```ts
 for (const route of routes) {
@@ -330,7 +330,7 @@ for (const route of routes) {
 }
 ```
 
-`httpRouteDiscovery` adds this for every HTTP pack. The array has to be written inline or in a `const` one hop away, and an array from another file is not expanded.
+`httpRouteDiscovery` adds this for every HTTP pack. The array has to be written inline or in a `const` one hop away, and an array from another file isn't expanded.
 
 #### `registrationTemplate`
 
@@ -357,9 +357,9 @@ for (const route of routes) {
 registerCrud(app, "users", userHandlers);
 ```
 
-`{N}` in `pathTemplate` and `handlerArg` substitutes the call's Nth argument, and `{N}.prop` reads a property off it. An argument that is not a string literal goes in as its source text, marked opaque.
+`{N}` in `pathTemplate` and `handlerArg` substitutes the call's Nth argument, and `{N}.prop` reads a property off it. An argument that isn't a string literal goes in as its source text, marked opaque.
 
-Packs do not write these by hand. `routeHelperIndex` reads the helper's body before extraction and emits one template per route it finds. Express, Fastify and Hono cover a project's own route helpers this way.
+Packs don't write these by hand. `routeHelperIndex` reads the helper's body before extraction and emits one template per route it finds. Express, Fastify and Hono cover a project's own route helpers this way.
 
 #### `fileConvention`
 
@@ -414,10 +414,10 @@ Next.js uses it twice: `**/app/**/route.{ts,tsx,js,jsx,mts,mjs}` exporting `GET`
 | `methodDecoratorRouteMap` | Each method decorator and the HTTP method it registers, with `"*"` for a catch-all such as `@All`. | required |
 | `defaultStatusCodes` | The status a handler sends when it returns without stating one, by method decorator. | unset |
 | `statusCodeDecorator` | A method decorator whose first argument sets the status. | unset |
-| `statusCodeConstants` | The number each of the library's status constants equals, such as `HttpStatus.NO_CONTENT`, for when the library is not installed. | unset |
+| `statusCodeConstants` | The number each of the library's status constants equals, such as `HttpStatus.NO_CONTENT`, for when the library isn't installed. | unset |
 | `globalPrefix` | The call that puts one path in front of every route. | unset |
 | `versioning` | How a route states an API version and how the application serves one, NestJS's `@Controller({ version })` with `app.enableVersioning()`. | unset |
-| `declaredStatuses` | Decorators on a route or its class that list a status it can respond with, such as `@ApiNotFoundResponse()`. A check does not expect a path to produce these. | unset |
+| `declaredStatuses` | Decorators on a route or its class that list a status it can respond with, such as `@ApiNotFoundResponse()`. A check doesn't expect a path to produce these. | unset |
 
 ```ts
 @Controller("users")
@@ -429,7 +429,7 @@ class UsersController {
 
 The pair above gives `/users/:id`, and a constant passed by name resolves to the string it was written with. NestJS REST declares it with `{ Get: "GET", Post: "POST", ... }`. NestJS microservices declares it for `@EventPattern` and `@MessagePattern`.
 
-Three optional fields cover how the framework sets a status and a path that the handler does not write itself:
+Three optional fields cover how the framework sets a status and a path that the handler doesn't write itself:
 
 ```ts
 const app = await NestFactory.create(AppModule);
@@ -441,11 +441,11 @@ create(@Body() order: CreateOrder) { ... }
 ```
 
 - `defaultStatusCodes` is for the verbs where the status differs from the terminal's `defaultStatusCode`. NestJS REST declares `{ Post: 201 }`.
-- `statusCodeDecorator` is imported from `importModule`, so the `create` above responds `202`. It wins over `defaultStatusCodes`.
-- `globalPrefix` describes the call that serves the routes above under `/v2`. `application` says how the application object is made, here `NestFactory.create` with `NestFactory` imported from `@nestjs/core`, and a call on any other object is not read.
+- `statusCodeDecorator` is the decorator that sets a status, here `@HttpCode` imported from `importModule`. The `create` above responds `202`, and the decorator wins over `defaultStatusCodes`.
+- `globalPrefix` describes the call that serves the routes above under `/v2`. `application` says how the application object is made, here `NestFactory.create` with `NestFactory` imported from `@nestjs/core`, and a call on any other object isn't read.
 - `exclude` says where the call's second argument lists routes the prefix leaves out: under `option`, as a path or as an object with the path under `pathKey` and the method under `methodKey`. `methods` maps each member of the library's method enum, by its number, to a verb, with `*` for every verb.
 
-The file has to import at least one of the method decorators from `importModule`, or the pattern does not discover any units in it. The prefix applies only when every such call in the run agrees on it.
+The file has to import at least one of the method decorators from `importModule`, or the pattern doesn't discover any units in it. The prefix applies only when every such call in the run agrees on it.
 
 #### `routeTable`
 
@@ -464,7 +464,7 @@ The file has to import at least one of the method decorators from `importModule`
 |---|---|---|
 | `table` | Which elements or objects are routes, which of their attributes or keys give the path, the handler and the index flag, and where the nested routes are. | required |
 | `through` | `"element"` reads each handler as a JSX element and takes the component its tag renders. | unset, which takes the handler itself |
-| `unread` | The sentence a unit says when its route's path cannot be read, one for each reason. | required |
+| `unread` | The sentence a unit says when its route's path can't be read, one for each reason. | required |
 
 ```tsx
 <Routes>
@@ -474,17 +474,17 @@ The file has to import at least one of the method decorators from `importModule`
 </Routes>
 ```
 
-`@suss/recognize` composes the paths, so a child path joins its parent's and an index route takes its parent's. Each route becomes one unit on the function its handler settles to.
+`@suss/recognize` composes the paths. A child path joins its parent's, and an index route takes its parent's. Each route becomes one unit on the function its handler settles to.
 
-React Router declares its routes this way, as `REACT_ROUTER_ROUTES`, and every adapter reads the match through the module ops. A route whose path cannot be read is left without a path, and its unit says why in the sentence `unread` gives for that reason.
+React Router declares its routes this way, as `REACT_ROUTER_ROUTES`, and every adapter reads the match through the module ops. A route whose path can't be read is left without a path, and its unit says why in the sentence `unread` gives for that reason.
 
-The same `RouteTableDeclaration` describes routes that are written across files. The FastAPI and flask-restx packs give one to their decorated route patterns under `routes`, so a router's prefix and every mount above it compose over the whole run.
+The same `RouteTableDeclaration` describes routes that are written across files. The FastAPI and flask-restx packs give one to their decorated route patterns under `routes`. A router's prefix and every mount above it then compose over the whole run.
 
 A table that sets `deploymentBase: true` reads a value the deployment sets at the front of a path, such as the `process.env.ROOT` in `app.group(process.env.ROOT)`, as the base every route under it is served from. Without the flag, a route under that base is left without a path.
 
-With it, the route's path opens with that value as a hole, `{ROOT}/orders`. Pairing reads an opening hole as the origin, the way it reads a client's `${API_URL}/orders`, so the route pairs as `/orders` would.
+With it, the route's path opens with that value as a hole, `{ROOT}/orders`. Pairing reads an opening hole as the origin, the way it reads a client's `${API_URL}/orders`. The route pairs as `/orders` would.
 
-The Rails pack declares its routes grammar as one, `RAILS_ROUTES`, and reads `config/routes.rb` with it through `composeRoutes` from `@suss/recognize`. Each Rails route goes on the controller action it points at, which the pack's own `controllerActions` pattern finds, so that table does not build any units itself.
+The Rails pack declares its routes grammar as one, `RAILS_ROUTES`, and reads `config/routes.rb` with it through `composeRoutes` from `@suss/recognize`. Each Rails route goes on the controller action it points at, which the pack's own `controllerActions` pattern finds. The table doesn't build any units itself.
 
 ### Exports, classes and callbacks
 
@@ -507,7 +507,7 @@ The Rails pack declares its routes grammar as one, `RAILS_ROUTES`, and reads `co
 |---|---|---|
 | `names` | The export names to take, `["loader", "action"]` for React Router. | unset |
 | `pattern` | A regular expression the export's name has to match. | unset |
-| `skipFiles` | Globs for files whose exports are not units, such as story and test files. | unset |
+| `skipFiles` | Globs for files whose exports aren't units, such as story and test files. | unset |
 | `bodyEndsIn` | `"element"` keeps only a function one of whose returned values is a JSX element. | unset |
 | `members` | Takes the listed members of the exported object instead of the export itself, each as the unit its `UnitSpec` says. | unset |
 
@@ -519,7 +519,7 @@ React Router uses it for `loader`, `action` and `default`. The React pack uses i
 
 With only `names`, the TypeScript adapter reads it with its own handler. Any other field makes it a declared pattern, which every adapter reads the same way through the module ops.
 
-A `UnitSpec` can say which of the unit's parameters the platform fills when it calls the unit, with `handedIn: [{ at: 1, name: "env" }]`. The adapter records that on the parameter when it claims the unit, so a read chain off `handedIn("env")` reads `env.GREETING` in the body, whatever the parameter is called.
+A `UnitSpec` can say which of the unit's parameters the platform fills when it calls the unit, with `handedIn: [{ at: 1, name: "env" }]`. The adapter records that on the parameter when it claims the unit. A read chain off `handedIn("env")` then reads `env.GREETING` in the body, whatever the parameter is called.
 
 #### `manifest`
 
@@ -565,7 +565,7 @@ A name bound to a function is followed to the function. The AWS Lambda packs use
 | `className` | The class's part of a unit's name: what a `call` in the body writes, or the class's own name with `suffixRemoved` taken off. | unset, which uses the class's own name |
 | `skipClasses` | Classes that are bases and not units, such as `Types::BaseObject`. | unset |
 
-Ruby has no imports, so `from` lists the library's constant: `ViewComponent` for `ViewComponent::Preview`. `rubyConstants("ViewComponent::Preview")` from `@suss/recognize` builds that entry from the constant as a project writes it.
+In Ruby, which has no imports, `from` lists the library's constant: `ViewComponent` for `ViewComponent::Preview`. `rubyConstants("ViewComponent::Preview")` from `@suss/recognize` builds that entry from the constant as a project writes it.
 
 A Ruby class written inside a module, as `module Billing; class Nightly < Workers::WorkerEntrypoint` writes one, is read too. Its units are named under its full name, `Billing::Nightly.fetch`.
 
@@ -600,14 +600,14 @@ end
 
 That declaration gives the class above one unit, `Campaign.launchDate`. Its name comes from two parts:
 
-- `className` gives the class's part: the string a `graphql_name` call in the body writes, or else the class's own name with `suffixRemoved` taken off, so `CampaignType` becomes `Campaign`.
+- `className` gives the class's part: the string a `graphql_name` call in the body writes, or else the class's own name with `suffixRemoved` taken off, which turns `CampaignType` into `Campaign`.
 - `name` gives the unit's part from the call's first argument, and `naming` turns it to camel case unless the call writes `camelize: false`.
 
 `runs` says which method the unit runs, and the first pick whose keyword the call writes wins. `mutation: Mutations::Launch` runs that class's `resolve`, `resolver_method: :count_all` runs the class's `count_all`, and otherwise the unit runs the class's method under the argument's own name.
 
 `members` with an empty `names` list keeps every plain method from becoming a unit, and `skipClasses` keeps the base itself from being read as a type. The graphql-ruby pack declares its fields this way.
 
-A TypeScript or Python class the file does not export is not read. A project class between the class and the base counts only when the run reads the file that declares it.
+A TypeScript or Python class the file doesn't export isn't read. A project class between the class and the base counts only when the run reads the file that declares it.
 
 #### `marked`
 
@@ -630,7 +630,7 @@ A TypeScript or Python class the file does not export is not read. A project cla
 | `scopes` | Where the directive counts: at the top of the module, at the top of a function, or both. | required |
 | `name` | How a function is named, the first rule that gives a name winning: the variable or property it is assigned to (`"assignedName"`), or a count in the file (`"countInFile"`). | required |
 | `countedAs` | The name a counted function takes, as `countedAs#0`, `countedAs#1` and so on in the file. | required |
-| `unit` | The terminals and input mapping each unit is read with, when the pack's own do not fit. | unset, which uses the pack's own |
+| `unit` | The terminals and input mapping each unit is read with, when the pack's own don't fit. | unset, which uses the pack's own |
 
 ```ts
 "use server";
@@ -640,7 +640,7 @@ export async function cancelOrder(id: string) { ... }
 
 Every unit is bound as a call of its module under the unit's name, since the framework exposes a marked function by that name, inline ones included. `unit` exists because a server action returns a value where the pack's route handlers send a response. The Next.js pack uses it for server actions.
 
-Only TypeScript writes a directive, so the pattern does not find any units in Python or Ruby.
+Only TypeScript writes a directive. In Python and Ruby the pattern doesn't find any units.
 
 #### `registeredFunction`
 
@@ -660,7 +660,7 @@ Only TypeScript writes a directive, so the pattern does not find any units in Py
 | Field | What it does | Default |
 |---|---|---|
 | `start` | What makes the call: the callee itself, or with `method`, the receiver the method is called on. | required |
-| `method` | The method called on a receiver the start accepts. | unset, so the callee itself is the start |
+| `method` | The method called on a receiver the start accepts. | unset, which makes the callee itself the start |
 | `handler` | The argument that is the function. `through: "element"` follows a JSX element to the component its tag renders. | required |
 | `nameAt` | The argument that gives the unit's name, as a literal or a name kept in a const. It keeps only the names it lists. | unset |
 | `in` | Which calls are read: the module body's, or with `"file"`, every call in the file. | `"moduleBody"` |
@@ -672,7 +672,7 @@ createRoot(el).render(<App />);   // through: "element"
 
 When the start is a global and there is no `method`, as with `global("addEventListener")`, the call has to be written with the global's name. A file whose text never writes it is skipped before its calls are read.
 
-When every member of the start is an import or a construction from a module, the file's text has to write one of the modules. So the React pack's boot patterns read only files that write `react-dom`.
+When every member of the start is an import or a construction from a module, the file's text has to write one of the modules. The React pack's boot patterns, for example, read only files that write `react-dom`.
 
 #### `decorated`
 
@@ -688,7 +688,7 @@ When every member of the start is an import or a construction from a module, the
 
 | Field | What it does | Default |
 |---|---|---|
-| `on` | What made the object the decorator is a method of. It is asked of the call the decorator's receiver was written as, `FastAPI()` for `app`. | required |
+| `on` | What made the object the decorator is a method of. It's asked of the call the decorator's receiver was written as, `FastAPI()` for `app`. | required |
 | `named` | The decorator methods, each with the unit the function under it becomes. | required |
 
 ```python
@@ -702,7 +702,7 @@ The unit takes the function's own name, and a function written inside another fu
 
 Every adapter reads the pattern through the module ops, though only TypeScript and Python have decorators. The FastAPI and flask-restx packs declare their middleware and request hooks as `decoratedWrapper` forms, and the Python adapter reads each one through this pattern.
 
-An object a project function returns does not count, since `on` is asked of the construction. A class under the decorator does not become a unit.
+An object a project function returns doesn't count, since `on` is asked of the construction. A class under the decorator doesn't become a unit.
 
 #### `callbackArgument`
 
@@ -715,7 +715,7 @@ An object a project function returns does not count, since `on` is asked of the 
 }
 ```
 
-`callbackArgument` finds a function handed to a call or construction of a library export, which the library then runs with work of its own.
+`callbackArgument` finds a function handed to a call or construction of a library export, which the library then calls with the work it delivers.
 
 | Field | What it does | Default |
 |---|---|---|
@@ -730,11 +730,11 @@ import { sendEmail } from "./processors";
 new Worker("emails", sendEmail);
 ```
 
-`new Worker(...)` and `worker(...)` both match, and only when the callee comes from `importModule`, so a class of the project's own with the same name is left alone. The function is followed the way any value is, so `sendEmail` above is the function in `./processors`.
+`new Worker(...)` and `worker(...)` both match, and only when the callee comes from `importModule`. A project class with the same name is left alone. The function is followed the way any value is: `sendEmail` above is the function in `./processors`.
 
 Pair it with a declared `binding` whose channel is `callArgument` to read the boundary off the same call. The BullMQ pack uses it.
 
-A function that does not settle to one body, such as a parameter or a file path the library loads itself, does not become a unit.
+A function that doesn't settle to one body, such as a parameter or a file path the library loads itself, doesn't become a unit.
 
 #### `entryObject`
 
@@ -756,9 +756,9 @@ export default { component: Button, args: { size: "md" } };
 export const Primary = { args: { variant: "primary" } };
 ```
 
-In a Storybook file the default export says the component, and each named export that comes to an object is a story with its args. Each member's inputs are the entry's, then its own, so a story's arg replaces the meta's under the same key.
+In a Storybook file the default export says the component, and each named export that comes to an object is a story with its args. Each member's inputs are the entry's, then its own. A story's arg replaces the meta's under the same key.
 
-A member has no function, so this match never builds a unit, and a pack cannot list it in `discovery`. A contract reader calls `discoverEntryObject` from `@suss/recognize` over a file's module ops instead, and it reads the same way in TypeScript, Python and Ruby.
+A member has no function. This match never builds a unit, and a pack can't list it in `discovery`. A contract reader calls `discoverEntryObject` from `@suss/recognize` over a file's module ops instead, and it reads the same way in TypeScript, Python and Ruby.
 
 ### GraphQL resolvers and operations
 
@@ -779,7 +779,7 @@ A member has no function, so this match never builds a unit, and a pack cannot l
 | Field | What it does | Default |
 |---|---|---|
 | `importModule` | The modules a method decorator has to be imported from. | required |
-| `classDecorators` | The class decorators to match. The first one found on a class supplies the type when the map does not. | required |
+| `classDecorators` | The class decorators to match. The first one found on a class supplies the type when the map doesn't. | required |
 | `methodDecorators` | The method decorators that mark a resolver, such as `["Query", "Mutation", "ResolveField", "Subscription"]`. | required |
 | `methodDecoratorTypeMap` | The decorators that set their own type, and the type each one sets. | required |
 
@@ -794,9 +794,9 @@ class UserResolver {
 }
 ```
 
-`@Query` puts its field on the root `Query` type however the class is decorated, so it goes in the map. `@ResolveField` needs the class to say which type, so it is left out and `@Resolver(() => User)` supplies it. The field name is the method's name unless the decorator overrides it with `@Query(() => User, { name: "foo" })`.
+`@Query` goes in the map: it puts its field on the root `Query` type however the class is decorated. `@ResolveField` stays out of the map, and `@Resolver(() => User)` on the class supplies its type. The field name is the method's name unless the decorator overrides it with `@Query(() => User, { name: "foo" })`.
 
-When neither the map nor the class decorator gives a type, the binding goes out without one and does not pair. Python decorators go through `decoratedFunctionRoute` and `decoratedClassRoute`, which the Python adapter defines for itself. See [Read Python or Ruby](/guides/python-and-ruby).
+When neither the map nor the class decorator gives a type, the binding goes out without one and doesn't pair. Python decorators go through `decoratedFunctionRoute` and `decoratedClassRoute`, which the Python adapter defines for itself. See [Read Python or Ruby](/guides/python-and-ruby).
 
 #### `resolverMap`
 
@@ -816,8 +816,8 @@ A code-first GraphQL server passes a configuration object with a two-level resol
 |---|---|---|
 | `importModule` | The module the server comes from. | required |
 | `importName` | The constructor or factory. | required |
-| `mapProperty` | The configuration property the map is under. The key belongs to the library, so the adapter does not assume one. | required |
-| `excludeTypes` | Types whose fields are not discovered, such as `Subscription`. | unset, which reads every type |
+| `mapProperty` | The configuration property the map is under. The library decides the key, and the adapter doesn't assume one. | required |
+| `excludeTypes` | Types whose fields aren't discovered, such as `Subscription`. | unset, which reads every type |
 
 ```ts
 new ApolloServer({
@@ -847,17 +847,17 @@ Apollo Client and urql are normally used through hooks, and `graphqlHookCall` ma
 | Field | What it does | Default |
 |---|---|---|
 | `importModule` | The module the hooks come from. | required |
-| `hooks` | Each hook and the operation type it performs, which is used when the document's header cannot be read. | required |
-| `clientOption` | Where a call passes a client of its own instead of the app's: the options argument and the option. | unset |
+| `hooks` | Each hook and the operation type it performs, which is used when the document's header can't be read. | required |
+| `clientOption` | Where a call passes its own client instead of the app's: the options argument and the option. | unset |
 
 ```ts
 const GET_USER = gql`query GetUser($id: ID!) { user(id: $id) { id } }`;
 const { data } = useQuery(GET_USER, { variables: { id } });
 ```
 
-The document can be an inline `gql` template, a const in this module or an imported one, a `.graphql` file import, or a generated `TypedDocumentNode`. When the body cannot be read, the operation header falls back to the `TypedDocumentNode` type arguments, and the per-hook `operationType` supplies the type.
+The document can be an inline `gql` template, a const in this module or an imported one, a `.graphql` file import, or a generated `TypedDocumentNode`. When the body can't be read, the operation header falls back to the `TypedDocumentNode` type arguments, and the per-hook `operationType` supplies the type.
 
-A document that still cannot be resolved is kept on the summary as `metadata.graphql.unresolvedDocument`. The Apollo client pack uses it.
+A document that still can't be resolved is kept on the summary as `metadata.graphql.unresolvedDocument`. The Apollo client pack uses it.
 
 #### `graphqlImperativeCall`
 
@@ -950,13 +950,13 @@ export const listOrders = withLogging(async (id) => { ... });
 
 An export written like that is a unit too, when `withLogging` is a project function that hands back something which runs the function it was given. The unit goes by the export's name and reads that function.
 
-Each binding is identified by `{ package, exportPath }`, so a sub-path export comes out as `@suss/behavioral-ir/schemas::BehavioralSummarySchema`. Root exports leave the sub-path segment out. The package-exports pack uses it.
+Each binding is identified by `{ package, exportPath }`. A sub-path export comes out as `@suss/behavioral-ir/schemas::BehavioralSummarySchema`. Root exports leave the sub-path segment out. The package-exports pack uses it.
 
 It resolves the `types`, `default` and `import` conditions on `exports`, and falls back to `types`, `main` and `module` when there is no `exports` field.
 
-A wrapper whose body is outside the project, such as one from a library, leaves the export out, since the run cannot tell whether what it builds is a function. Pattern exports (`./utils/*`) and `development`-conditional resolution are not done yet, and come back as warnings on the resolver result.
+A wrapper whose body is outside the project, such as one from a library, leaves the export out, since the run can't tell whether what it builds is a function. Pattern exports (`./utils/*`) and `development`-conditional resolution aren't done yet, and come back as warnings on the resolver result.
 
-The adapter writes a `moduleSurface` pattern of the same kind for each module the project lists in `suss.json`, with each binding keyed `fn:<module>::<exportName>`. Packs do not declare it.
+The adapter writes a `moduleSurface` pattern of the same kind for each module the project lists in `suss.json`, with each binding keyed `fn:<module>::<exportName>`. Packs don't declare it.
 
 #### `packageImport`
 
@@ -969,7 +969,7 @@ The adapter writes a `moduleSurface` pattern of the same kind for each module th
 | Field | What it does | Default |
 |---|---|---|
 | `packages` | The packages to track, as exact module specifiers with the sub-path included, such as `"@suss/behavioral-ir/schemas"`. | required unless `workspaces` is set |
-| `workspaces` | `true` tracks imports of every package the workspace declares, so one workspace package calling another is the consumer side. | unset |
+| `workspaces` | `true` tracks imports of every package the workspace declares. One workspace package calling another is then the consumer side. | unset |
 
 ```ts
 import { parseSummaries } from "@suss/behavioral-ir";
@@ -979,11 +979,11 @@ export function load(json: unknown) {
 }
 ```
 
-Each binding is identified as `function-call { package, exportPath }`, matching the `packageExports` providers, so the checker pairs them by `fn:<package>::<exportPath>`. The package-exports pack uses it.
+Each binding is identified as `function-call { package, exportPath }`, the same as the `packageExports` providers. The checker pairs them by `fn:<package>::<exportPath>`. The package-exports pack uses it.
 
 Several call sites inside one function to the same binding collapse to one unit, and call sites to different bindings produce one unit each. Named and default imports with bare-identifier calls are covered.
 
-Namespace imports (`import * as X`) and member-call chains (`X.method()`) are not done yet. When a file in the project re-exports the package and another file imports it from there, the unit binds to that file in between.
+Namespace imports (`import * as X`) and member-call chains (`X.method()`) aren't done yet. When a file in the project re-exports the package and another file imports it from there, the unit binds to that file in between.
 
 ### Test cases
 
@@ -1021,7 +1021,7 @@ Namespace imports (`import * as X`) and member-call chains (`X.method()`) are no
 }
 ```
 
-`testCases` finds test cases the way a runner collects them, and `@suss/recognize` reads it through the module ops, so the same member works in every language.
+`testCases` finds test cases the way a runner collects them, and `@suss/recognize` reads it through the module ops. The same member works in every language.
 
 | Field | What it does | Default |
 |---|---|---|
@@ -1060,17 +1060,17 @@ A case written as a call is named by the titles of the groups it is written insi
 | `body` | Whether a case runs the block its call is written with, as in Ruby, or the first function passed after its title. |
 | `groups`, `cases` | The functions that open a group and a case, and under `skipped` the ones the runner skips, such as `xdescribe`. |
 | `globalsIn` | Files where a runner function the file neither imports nor declares counts too. |
-| `topLevelCases` | Whether a case written outside every group counts. RSpec's `it` is a method of the group it is written in, so there it does not. Left out, it does. |
+| `topLevelCases` | Whether a case written outside every group counts. A top-level case doesn't count in RSpec, where `it` is a method of the group it's written in. Left out, it does. |
 | `shared` | RSpec's `shared_examples` and the calls that include them, each includer getting its own cases. |
 | `modifiers` | `it.skip`, `it.skipIf(condition)(...)`, and a per-row modifier such as `it.each`, which declares the case once under the title as written and records that title as unresolved. |
 
 #### Setup, skips and runner calls
 
-`before` lists what the runner calls before a case, and the case's unit calls each one, so a path through a setup counts as the case reaching what the setup calls. It covers module functions such as pytest's `setup_function`, methods such as `setUp`, and calls written in a class or group body such as Minitest's `setup do` and RSpec's `before`.
+`before` lists what the runner calls before a case, and the case's unit calls each one. A path through a setup counts as the case reaching what the setup calls. It covers module functions such as pytest's `setup_function`, methods such as `setUp`, and calls written in a class or group body such as Minitest's `setup do` and RSpec's `before`.
 
 `skips` says what marks a case as not run: a decorator such as `@pytest.mark.skip`, a `skip` statement in the body, or `skip: true` metadata on an RSpec example.
 
-`runner` lists the calls a case makes to the runner itself, such as `assert_equal` or `expect(x).to eq(y)`. These do not call project code, and they are left off the case's effects.
+`runner` lists the calls a case makes to the runner itself, such as `assert_equal` or `expect(x).to eq(y)`. These don't call project code, and they are left off the case's effects.
 
 #### Mocks
 
@@ -1096,45 +1096,45 @@ A mock applies to every case in the group or case it is written in, and to every
 
 ## `BindingExtraction`
 
-`bindingExtraction` on a discovery pattern says where the HTTP method and path of the route it finds come from. A client declared with `httpRequests` says the same on its methods table, so only ts-rest's `clientCall` uses this on the client side.
+`bindingExtraction` on a discovery pattern says where the HTTP method and path of the route it finds come from. A client declared with `httpRequests` says the same on its methods table. On the client side only ts-rest's `clientCall` uses this.
 
 ### Method
 
 | Variant | What it reads |
 |---|---|
-| `{ type: "fromRegistration"; position: "methodName" \| number; nameMap? }` | The registration call. `"methodName"` means the method registered on is the HTTP method, so `app.get` gives `GET`. A number reads it out of that argument instead. `nameMap` covers a registration recorded as something other than its own name uppercased, the way `.all` is recorded as `"*"`. |
+| `{ type: "fromRegistration"; position: "methodName" \| number; nameMap? }` | The registration call. `"methodName"` means the method registered on is the HTTP method: `app.get` gives `GET`. A number reads it out of that argument instead. `nameMap` covers a registration recorded as something other than its own name uppercased, the way `.all` is recorded as `"*"`. |
 | `{ type: "fromExportName" }` | The export name is the method, which is the Next.js App Router convention. |
 | `{ type: "fromContract" }` | A separate contract definition, as ts-rest has. |
 | `{ type: "fromClientMethod" }` | The client call's method name, resolved back through the contract. `client.getUser(...)` finds `GET`. |
-| `{ type: "fromArgumentProperty"; position; property; default? }` | A property on an argument, falling back to `default` when the argument does not state it. The Hono pack reads `method` off the route object `createRoute` builds. |
+| `{ type: "fromArgumentProperty"; position; property; default? }` | A property on an argument, falling back to `default` when the argument doesn't state it. The Hono pack reads `method` off the route object `createRoute` builds. |
 | `{ type: "literal"; value }` | Fixed. A React Router loader is always `GET`. |
 
 ### Path
 
 | Variant | What it reads |
 |---|---|
-| `{ type: "fromArgument"; position }` | The argument at that position. `app.get("/users", h)` gives `/users`, and a name bound to a string is followed to what it was written as, so `app.get(USERS, h)` gives `/users` too. |
+| `{ type: "fromArgument"; position }` | The argument at that position. `app.get("/users", h)` gives `/users`. A name bound to a string is followed to what it was written as, and `app.get(USERS, h)` gives `/users` too. |
 | `{ type: "fromArgumentProperty"; position; property }` | A property on the argument, the way a route object built by Hono's `createRoute` stores its path. |
 | `{ type: "fromFilename"; root; dropBasenames?; dynamic?; dropParenthesized?; flat? }` | Where the file is on disk. Next.js uses it. |
 | `{ type: "fromContract" }` / `{ type: "fromClientMethod" }` | As for the method. |
 
-A template is read hole by hole, so `` `${BASE}/items/:id` `` with `BASE = "/api"` gives `/api/items/:id`. A hole suss cannot follow becomes `{name}`, which the path normalizer treats the same way as `:name`.
+A template is read hole by hole: `` `${BASE}/items/:id` `` with `BASE = "/api"` gives `/api/items/:id`. A hole suss can't follow becomes `{name}`, which the path normalizer treats the same way as `:name`.
 
 `fromFilename` takes the framework's filename convention:
 
 | Option | What it says |
 |---|---|
 | `root` | Where a route path starts. |
-| `dropBasenames` | Filenames that only say what kind of file it is and do not add a path segment, such as `route` and `page`. |
+| `dropBasenames` | Filenames that only say what kind of file it is and don't add a path segment, such as `route` and `page`. |
 | `dynamic` | How the framework writes a parameter: `"brackets"` for Next.js's `[id]`, `"dollarPrefix"` for `$id`. |
 | `dropParenthesized` | Whether a directory in parentheses organizes files without appearing in the URL, as `app/(marketing)/about` does. |
 | `flat` | Whether one filename contains the whole path with dots between the segments, as `routes/orders.$id.tsx` does. |
 
-So `app/api/orders/[id]/route.ts` under `{ root: "app", dropBasenames: ["route"], dynamic: "brackets" }` gives `/api/orders/{id}`, which pairs with an Express provider writing `/api/orders/:id`.
+For example, `app/api/orders/[id]/route.ts` under `{ root: "app", dropBasenames: ["route"], dynamic: "brackets" }` gives `/api/orders/{id}`, which pairs with an Express provider writing `/api/orders/:id`.
 
 ### `binding`
 
-`bindingExtraction` only describes REST bindings, so a pattern whose boundary is a queue uses `binding` instead:
+`bindingExtraction` only describes REST bindings. A pattern whose boundary is a queue uses `binding` instead:
 
 ```typescript
 binding: {
@@ -1150,12 +1150,12 @@ binding: {
 
 | `channel` | What it reads | Used by |
 |---|---|---|
-| `decoratorArgument` | the decorator that selected the handler, so `@EventPattern("order.placed")` gives `order.placed` | NestJS microservices |
-| `callArgument` | the call a `callbackArgument` match found the function in, so `new Worker("emails", processor)` gives `emails` | BullMQ |
+| `decoratorArgument` | the decorator that selected the handler: `@EventPattern("order.placed")` gives `order.placed` | NestJS microservices |
+| `callArgument` | the call a `callbackArgument` match found the function in: `new Worker("emails", processor)` gives `emails` | BullMQ |
 | `literal` | a channel the library fixes | |
 | `unstated` | suss knows the message bus but not the channel, and the binding pairs the way any null channel pairs | |
 
-A constant passed by name is followed to the string it was written as, and a channel that does not settle to one string is left null.
+A constant passed by name is followed to the string it was written as, and a channel that doesn't settle to one string is left null.
 
 ## `TerminalMatch` variants
 
@@ -1189,13 +1189,13 @@ interface TerminalPattern {
 
 | Field | What it does | Default |
 |---|---|---|
-| `requiredProperties` | Properties the object has to have, so the terminal does not match arbitrary literals. | unset |
+| `requiredProperties` | Properties the object has to have. They keep the terminal from matching arbitrary literals. | unset |
 
 ```ts
 return { status: 404, body: { error: "not found" } };
 ```
 
-ts-rest and React Router use it. When the extraction does not pick a property, the body is the whole returned object.
+ts-rest and React Router use it. When the extraction doesn't pick a property, the body is the whole returned object.
 
 ### `returnStatement`
 
@@ -1216,7 +1216,7 @@ return user;               // still matches
 
 Every client pack uses it as its primary terminal, and so do the packs whose units return arbitrary values (package-exports, the NestJS packs, Apollo, React, Next.js server actions, Cloudflare Workers).
 
-Fastify sets `excludeCallReturns: true`, so `return reply.send(...)` does not fire twice, once here and once as a `parameterMethodCall` on the inner call. `await`, `as`, parentheses and non-null wrappers are stripped before the check. Bare value returns (`return user`, `return { id }`, `return await db.find(id)`) still match.
+Fastify sets `excludeCallReturns: true`, which keeps `return reply.send(...)` from firing twice, once here and once as a `parameterMethodCall` on the inner call. `await`, `as`, parentheses and non-null wrappers are stripped before the check. Bare value returns (`return user`, `return { id }`, `return await db.find(id)`) still match.
 
 ### `parameterMethodCall`
 
@@ -1235,7 +1235,7 @@ Fastify sets `excludeCallReturns: true`, so `return reply.send(...)` does not fi
 |---|---|---|
 | `parameterPosition` | Which parameter is the response object, 1 for Express's `res`. | required |
 | `methodChain` | The methods called in order. An empty chain matches any call. | required |
-| `passThroughMethods` | Methods that return the response itself and do not change anything the terminal reads, so they may appear anywhere in the chain. | unset |
+| `passThroughMethods` | Methods that return the response itself and don't change anything the terminal reads. They may appear anywhere in the chain. | unset |
 
 ```ts
 res.status(201).json(order);   // position 1, chain ["status", "json"]
@@ -1280,7 +1280,7 @@ return json(user);
 return redirect("/orders");
 ```
 
-React Router, Next.js and Cloudflare Workers use it. Only a bare identifier callee counts, so `res.json(...)` does not match `functionName: "json"`.
+React Router, Next.js and Cloudflare Workers use it. Only a bare identifier callee counts: `res.json(...)` doesn't match `functionName: "json"`.
 
 Set `requiresImport` whenever the function belongs to a library. Matching on a bare name otherwise picks up a project's own helper of the same name, and reading a library's argument order into one of those gives a wrong answer at high confidence.
 
@@ -1299,9 +1299,9 @@ A runtime's own way of ending the process is a `functionCall` terminal too, with
 }
 ```
 
-`inEveryUnit` has the adapter read the terminal in every unit, whichever pack found it, the way a recognizer fires in every unit. The pack that declares it does not discover any units of its own.
+`inEveryUnit` has the adapter read the terminal in every unit, whichever pack found it, the way a recognizer fires in every unit. The pack that declares it doesn't discover any units itself.
 
-An `exit` terminal ends the path it is on, so the statements after `process.exit(1)` are not on that path, and the status it extracts is the exit code. The pack's `exitCodeWrites` says where a program assigns the code instead, `process.exitCode`, and the adapter follows that value back to the functions whose return ends up there.
+An `exit` terminal ends the path it's on. The statements after `process.exit(1)` aren't on that path, and the status it extracts is the exit code. The pack's `exitCodeWrites` says where a program assigns the code instead, `process.exitCode`, and the adapter follows that value back to the functions whose return ends up there.
 
 #### `argumentParsers`
 
@@ -1369,7 +1369,7 @@ app.use((req, res, next) => {
 });
 ```
 
-Packs do not declare this. The adapter builds it from `wraps.continuationParam`, so a wrapper path that hands control on ends in a `delegate` output and a path that responds first does not.
+Packs don't declare this. The adapter builds it from `wraps.continuationParam`. A wrapper path that hands control on ends in a `delegate` output, and a path that responds first doesn't.
 
 ## `TerminalExtraction`
 
@@ -1399,17 +1399,17 @@ Both fields are optional. Not every terminal has a body, and not every one has a
 | `statusCode` from `"argumentConstructor"` | the class of an argument, for a wrapped error | `throw wrap(new HttpError.NotFound("..."))` |
 | `body` from `"property"` | a property of the returned object | `{ body: data }` with `name: "body"` |
 | `body` from `"argument"` | an argument | `res.json(data)` with `position: 0` |
-| `defaultStatusCode` | the framework's own default, when extraction does not find a number | Express's `res.json()` sends 200 |
+| `defaultStatusCode` | the framework's own default, when extraction doesn't find a number | Express's `res.json()` sends 200 |
 
-`minArgs` handles an overloaded signature where the same position means different things depending on arity. Express's `res.redirect(url)` has the URL at position 0 and `res.redirect(301, url)` has the status there, so `minArgs: 2` extracts from position 0 only when the call has at least two arguments.
+`minArgs` handles an overloaded signature where the same position means different things depending on arity. Express's `res.redirect(url)` has the URL at position 0 and `res.redirect(301, url)` has the status there. `minArgs: 2` extracts from position 0 only when the call has at least two arguments.
 
-`from: "constructor"` maps constructor names to status codes, for error libraries that encode the code in the exception type. Resolution tries the full text first, so `throw new HttpError.NotFound()` looks up `codes["HttpError.NotFound"]`, then falls back to the last dot-segment, `codes["NotFound"]`.
+`from: "constructor"` maps constructor names to status codes, for error libraries that encode the code in the exception type. Resolution tries the full text first and then the last dot-segment. `throw new HttpError.NotFound()` looks up `codes["HttpError.NotFound"]`, then `codes["NotFound"]`.
 
 That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` and `createError.NotFound`. `argumentConstructor` is the same thing one level in, reading the class off the argument at `position`. Both sources apply only to a `throwExpression` match, and return null anywhere else.
 
-`unwrapJsonStringify` unwraps a `JSON.stringify(x)` initializer back to the type of `x`. That covers the Lambda-proxy convention, where `body` contains the serialized payload instead of the payload itself. It is off by default.
+`unwrapJsonStringify` unwraps a `JSON.stringify(x)` initializer back to the type of `x`. That covers the Lambda-proxy convention, where `body` contains the serialized payload instead of the payload itself. It's off by default.
 
-`defaultStatusCode` covers a call that does not take a status. Hono's `c.json(body)` sends 200 and `c.redirect(url)` sends 302, so both terminals declare one. On a `kind: "response"` `returnStatement` terminal it is how Fastify maps `return user` to a 200.
+`defaultStatusCode` covers a call that doesn't take a status. Hono's terminals declare one each: `c.json(body)` sends 200 and `c.redirect(url)` sends 302. On a `kind: "response"` `returnStatement` terminal it's how Fastify maps `return user` to a 200.
 
 ## `InputMappingPattern` variants
 
@@ -1429,7 +1429,7 @@ That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` a
 { type: "positionalParams", params: [{ position: 0, role: "request" }, { position: 1, role: "response" }, { position: 2, role: "next" }] }
 ```
 
-Express declares `(req, res, next)` as above, and Hono declares one parameter with the role `context`. A position the function does not declare is skipped.
+Express declares `(req, res, next)` as above, and Hono declares one parameter with the role `context`. A position the function doesn't declare is skipped.
 
 ### `objectParam`
 
@@ -1450,7 +1450,7 @@ Express declares `(req, res, next)` as above, and Hono declares one parameter wi
 | `knownProperties` | Each property, and the role an input bound from it takes, such as `{ params: "pathParams" }`. A name not listed keeps the name it was bound under. | required |
 | `wholeParamRole` | The role of the single input a handler gets when it takes the object whole. | `"request"` |
 
-A handler that destructures gets one input per name it binds, with the role `knownProperties` gives the property the name takes. A handler that takes the object whole gets a single input with the role from `wholeParamRole`, because the source does not say which properties it reads.
+A handler that destructures gets one input per name it binds, with the role `knownProperties` gives the property the name takes. A handler that takes the object whole gets a single input with the role from `wholeParamRole`, because the source doesn't say which properties it reads.
 
 ```ts
 export async function loader({ params }: LoaderFunctionArgs) { ... }
@@ -1472,12 +1472,12 @@ export async function loader(args: LoaderFunctionArgs) { ... }
 { type: "componentProps"; paramPosition: number; wholeParamRole?: string }
 ```
 
-`componentProps` reads component props. The prop names are whatever the component author wrote, so a pack cannot list them in advance.
+`componentProps` reads component props. A pack can't list the prop names in advance, since they're whatever the component author wrote.
 
 | Field | What it does | Default |
 |---|---|---|
 | `paramPosition` | Which parameter is the props object. | required |
-| `wholeParamRole` | The role of the single input when the parameter is not destructured. | `"props"` |
+| `wholeParamRole` | The role of the single input when the parameter isn't destructured. | `"props"` |
 
 A destructured parameter gives one input per bound name, with the prop the name takes as its role. An undestructured one gives a single input with the role from `wholeParamRole`, which defaults to `"props"`.
 
@@ -1502,7 +1502,7 @@ Each input records the prop's type text, and the comparison of a component's pro
 | Field | What it does | Default |
 |---|---|---|
 | `decoratorRoleMap` | Each decorator's name, and the role it gives the parameter. | required |
-| `defaultRole` | The role of a parameter whose decorators are not in the map. | unset, so the parameter is skipped |
+| `defaultRole` | The role of a parameter whose decorators aren't in the map. | unset, which skips the parameter |
 
 ```ts
 user(@Args("id") id: string, @Parent() parent: User) { ... }
@@ -1511,7 +1511,7 @@ user(@Args("id") id: string, @Parent() parent: User) { ... }
 
 The adapter looks each of a parameter's decorators up in the map and takes the first that is there. Skipping an undecorated parameter keeps an injected service out of the inputs.
 
-The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context: "context", Info: "info" }`. Decorators are matched by name alone, so two frameworks declaring `@Args` both map.
+The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context: "context", Info: "info" }`. Decorators are matched by name alone. Two frameworks declaring `@Args` both map.
 
 ### `allPositional`
 
@@ -1523,14 +1523,14 @@ The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context
 
 | Field | What it does | Default |
 |---|---|---|
-| `defaultRole` | A role every input takes in place of its own name. | unset |
+| `defaultRole` | A role every input takes instead of its name. | unset |
 
 ```ts
 export function cancelOrder(ctx, { userId }) { ... }
 // two inputs, with the roles "ctx" and "userId"
 ```
 
-It is used where a framework does not declare a set of roles and the name a caller sees is the role: the reachable-closure pass, the package-exports pack, and Next.js server actions. Destructured parameters are captured the way `objectParam` captures them, so `(ctx, { userId })` gives two inputs.
+It's used where a framework doesn't declare a set of roles and the name a caller sees is the role: the reachable-closure pass, the package-exports pack, and Next.js server actions. Destructured parameters are captured the way `objectParam` captures them: `(ctx, { userId })` gives two inputs.
 
 ## Declared calls
 
@@ -1565,7 +1565,7 @@ The methods table says which calls count and what each one reads. `.example(...)
 | `messageSends`, `messageReceives` | a send to a queue or topic, and the fields a consumer reads | SQS, SNS, EventBridge, BullMQ |
 | `unitInvokes` | a call that runs a deployed function | AWS Lambda |
 | `httpRequests` | the request a client call sends | fetch, axios, requests, httpx, aiohttp, Faraday, Net::HTTP |
-| `callbacks`, `renderedProps` | a function the library runs later, scheduled or claimed as a unit of its own | Node's timers, React's effects and handlers, TanStack Query |
+| `callbacks`, `renderedProps` | a function the library runs later, scheduled or claimed as a separate unit | Node's timers, React's effects and handlers, TanStack Query |
 | `runtimeReads`, `schemaReads` | a read of the environment, directly or through a schema | Node, Cloudflare Workers |
 | `streamWrites` | a write to stdout or stderr | Node |
 
@@ -1581,7 +1581,7 @@ A pack that discovers units as well writes its object by hand and fills the fiel
 
 ### Client requests
 
-A client pack declares the requests a library's calls send with `httpRequests`, and lists the compiled chains under `requestRecognizers`. The adapter makes each function that makes one of those calls a `client` unit of the route in its URL, so a client pack's `discovery` is empty:
+A client pack declares the requests a library's calls send with `httpRequests`, and lists the compiled chains under `requestRecognizers`. The adapter makes each function that makes one of those calls a `client` unit of the route in its URL. A client pack's `discovery` is empty:
 
 ```ts
 const AXIOS = imported({ from: ["axios"], named: ["default"] });
@@ -1595,7 +1595,7 @@ requestRecognizers: requestRecognizersOf([
 ]),
 ```
 
-- `.methods(table)` says what each method sends. `sends` is the verb as written, or where the call states one, with a `default` for a call that does not state one. `url` says where the URL is, and `options` where the options object is. `verbs({ get: "GET", post: "POST" }, { at: 0, keyword: "url" })` writes the common case of one entry per verb.
+- `.methods(table)` says what each method sends. `sends` is the verb as written, or where the call states one, with a `default` for a call that doesn't state one. `url` says where the URL is, and `options` where the options object is. `verbs({ get: "GET", post: "POST" }, { at: 0, keyword: "url" })` writes the common case of one entry per verb.
 - `.calls(meaning)` says what a call of the client itself sends, as `fetch(url)` or `api({ url })` on an instance.
 - `.baseUrl(pick)` reads the base URL off the construction the call's receiver was made by, as `axios.create({ baseURL })` or `httpx.Client(base_url=...)` states it. A call that passes an empty path goes to the base.
 - `.response(response)` says what the caller reads off the response and how the library hands back a refusal or a redirect, as [`responseSemantics` and `failureDelivery`](#responsesemantics-and-failuredelivery) describe. `redirectOption` says which option makes one call hand a redirect back.
@@ -1605,9 +1605,9 @@ requestRecognizers: requestRecognizersOf([
 | Option | What it says |
 |---|---|
 | `joins: "appended"` | The path goes after the base with one slash, with dot segments removed. |
-| `joins: "resolved"` | The path resolves the way a browser resolves a link, so a path that starts with `/` replaces the base's path. |
+| `joins: "resolved"` | The path resolves the way a browser resolves a link. A path that starts with `/` replaces the base's path. |
 | `joins: "asWritten"` | The path goes to the base's host as the call writes it, as a Net::HTTP connection sends it. |
-| `trailingSlash: "required"` | The library refuses a base whose path does not end with `/`, as aiohttp does. |
+| `trailingSlash: "required"` | The library refuses a base whose path doesn't end with `/`, as aiohttp does. |
 | `trailingSlash: "added"` | The library ends the base's path with `/` itself, as httpx does. |
 | `schemeRelative: "path"` | The library reads a URL starting with `//` as a path under the base, as Faraday does to keep the request on the base's host. |
 | `reads: "host"` | Reads a builder's host and port, for a library that takes the host apart from the path. |
@@ -1626,7 +1626,7 @@ failureDelivery?: "response" | "exception";
 redirectDelivery?: "followed" | "response";
 ```
 
-`responseSemantics` describes what a property on the client's response object means, so the adapter turns `.ok` into a status range and `.json()` into a body. The fetch, axios and ts-rest packs declare it.
+`responseSemantics` describes what a property on the client's response object means. With it, the adapter turns `.ok` into a status range and `.json()` into a body. The fetch, axios and ts-rest packs declare it.
 
 | Field | What it records | Default |
 |---|---|---|
@@ -1664,11 +1664,11 @@ It records a `message-receive` interaction without a channel, since the deployme
 | `each` | the element a loop or a `map` callback is given |
 | `from` | whether the value the last step reads off is declared as one of the types |
 
-Ruby does not declare types, so an envelope with `from` does not match anything in Ruby.
+In Ruby, which doesn't declare types, an envelope with `from` doesn't match anything.
 
 ## Recognizers
 
-Recognizers fire on nodes inside a unit's body, whichever pack discovered the unit. A declared pack's recognizers come from `@suss/recognize`, and a pack can also write one as a function for a call that a builder does not describe.
+Recognizers fire on nodes inside a unit's body, whichever pack discovered the unit. A declared pack's recognizers come from `@suss/recognize`, and a pack can also write one as a function for a call that a builder doesn't describe.
 
 ```typescript
 type InvocationRecognizer<TCtx = unknown> = (
@@ -1690,12 +1690,12 @@ type AccessRecognizer<TCtx = unknown> = (
 
 Every recognizer follows the same rules:
 
-- **They fire across packs.** The Prisma pack's recognizer fires on Prisma calls inside an Express handler. Pack authors do not need to coordinate.
+- **They fire across packs.** The Prisma pack's recognizer fires on Prisma calls inside an Express handler. Pack authors don't need to coordinate.
 - **Returning effects adds them** to the enclosing default-branch transition, and the generic `invocation` effect is kept either way. Returning `null` or `[]` is the no-match path.
-- **Deduping is the recognizer's job.** The dispatcher does not dedupe across calls. A recognizer that wants to fire once per identifier tracks that itself.
-- **A recognizer that throws is caught**, logged to stderr with the file and line, and skipped for that one call. The run continues, and pack health lists the failure under the pack, so its counts are not read as those of a pack that did not find anything. TypeScript, Python and Ruby all do this.
+- **Deduping is the recognizer's job.** The dispatcher doesn't dedupe across calls. A recognizer that wants to fire once per identifier tracks that itself.
+- **A recognizer that throws is caught**, logged to stderr with the file and line, and skipped for that one call. The run continues, and pack health lists the failure under the pack. TypeScript, Python and Ruby all do this.
 
-Returning `null` means only "not my call". A field the pack could not read is a different thing: record the crossing and write null for the field. The binding builders throw on an empty string, so there is no way to fake one.
+Returning `null` means only "not my call". A field the pack couldn't read is a different thing: record the crossing and write null for the field. The binding builders throw on an empty string, which rules out faking one.
 
 ```ts
 // The queue URL came from a variable. The send still happened.
@@ -1708,9 +1708,9 @@ messageBusBinding({
 
 ### Recognizer context
 
-Every adapter puts `ops` on `ctx`, the `CallOps` a declaration asks its questions of, and a declared recognizer does not read anything else. The Python and Ruby adapters put only `ops` on the context.
+Every adapter puts `ops` on `ctx`, the `CallOps` a declaration asks its questions of, and a declared recognizer doesn't read anything else. The Python and Ruby adapters put only `ops` on the context.
 
-TypeScript's context, `TsInvocationRecognizerContext`, also has the call node, its source file and an `extractArgs()` helper. A recognizer written against those casts both arguments to that context, so it runs only in TypeScript.
+TypeScript's context, `TsInvocationRecognizerContext`, also has the call node, its source file and an `extractArgs()` helper. A recognizer written against those casts both arguments to that context and runs only in TypeScript.
 
 ## Sub-units
 
@@ -1739,7 +1739,7 @@ A callback handed to a call, such as a Node `setTimeout` callback, a `useEffect`
 
 Returned units go through the same pipeline top-level units do, and each becomes its own `BehavioralSummary`.
 
-Put `terminals` and `inputMapping` on a `DiscoveredSubUnit` when it is written differently from the defaults. Without them, a sub-unit is read with `return` and `throw` terminals and an empty positional mapping, so an event handler with one argument passes `{ type: "positionalParams", params: [{ position: 0, role: "event" }] }`.
+Put `terminals` and `inputMapping` on a `DiscoveredSubUnit` when it's written differently from the defaults. Without them, a sub-unit is read with `return` and `throw` terminals and an empty positional mapping. An event handler with one argument passes `{ type: "positionalParams", params: [{ position: 0, role: "event" }] }`.
 
 The parent's summary stops at every function a pack returned, and so does each sub-unit's. A timer callback written inside a click handler, with one pack returning the handler and another the callback, is read on the callback's summary and not on the handler's as well.
 
@@ -1751,13 +1751,13 @@ The parent's summary stops at every function a pack returned, and so does each s
 requiresImport?: string[]
 ```
 
-`requiresImport` gates the whole pack on its imports. The adapter's pre-filter only considers the pack applicable to files importing at least one of the listed modules, matched by prefix, so `"@aws-sdk/client-sqs"` matches that module and any sub-path of it.
+`requiresImport` gates the whole pack on its imports. The adapter's pre-filter only considers the pack applicable to files importing at least one of the listed modules, matched by prefix: `"@aws-sdk/client-sqs"` matches that module and any sub-path of it.
 
-It is for recognizer-only packs that target one library: the SQS pack declares `["@aws-sdk/client-sqs"]` and the Prisma pack `["@prisma/client"]`. Without a gate the pack walks every file, which is correct and wasteful.
+It's for recognizer-only packs that target one library: the SQS pack declares `["@aws-sdk/client-sqs"]` and the Prisma pack `["@prisma/client"]`. Without a gate the pack walks every file, which is correct and wasteful.
 
-A discovery pattern has its own `requiresImport` for the same purpose, and an empty array is the deliberate "every file" choice. `pack()` writes the gate from the modules its declarations start at. The fetch pack does not set one, because `fetch` is a global.
+A discovery pattern has its own `requiresImport` for the same purpose, and an empty array is the deliberate "every file" choice. `pack()` writes the gate from the modules its declarations start at. The fetch pack doesn't set one, because `fetch` is a global.
 
-`requiresText` lists words that also admit a file, when its text contains every one of them. A handler that writes its event's type in place does not import anything from the library, so its text is the only sign the pack has something to read there. The TypeScript adapter reads it.
+`requiresText` lists words that also admit a file, when its text contains every one of them. A handler that writes its event's type in place doesn't import anything from the library. Its text is the only sign the pack has something to read there. The TypeScript adapter reads it.
 
 ### `generatedModules`
 
@@ -1770,24 +1770,24 @@ generatedModules?: {
 }
 ```
 
-A library with a code generator can write its module into a directory the project picks. The project then imports it by relative path or through the tsconfig's `baseUrl` or `paths`, so `requiresImport` does not match it. This field lets such an import count as an import of `of`.
+A library with a code generator can write its module into a directory the project picks. The project then imports it by relative path or through the tsconfig's `baseUrl` or `paths`, which `requiresImport` doesn't match. This field lets such an import count as an import of `of`.
 
 | Field | What it does | Default |
 |---|---|---|
 | `of` | The package the generated module is a copy of. | required |
 | `markers` | Files the generator writes beside the module. A directory with one of them in it counts when a relative import points there. | unset |
-| `dirs` | Given the directory of the importing file, the output directories the project's own configuration gives for that file. It is for a generator that does not leave a marker, or has not run yet. | unset |
-| `files` | Files the generator writes among the project's own, told apart by the end of their name and a header, such as gRPC's `_pb2_grpc.py`. A file that matches counts as the library, and units are not built from it. | unset |
+| `dirs` | Given the directory of the importing file, the output directories the project's own configuration gives for that file. It's for a generator that doesn't leave a marker, or hasn't run yet. | unset |
+| `files` | Files the generator writes among the project's own, told apart by the end of their name and a header, such as gRPC's `_pb2_grpc.py`. A file that matches counts as the library, and units aren't built from it. | unset |
 
 With `dirs`, an import into one of those directories counts, by a relative or a bare specifier, even before the generator has run. A bare specifier counts only through these directories, since a package such as `prisma/config` can map under `baseUrl` into a folder that contains a marker.
 
 The TypeScript adapter reads the directories past the gate too. An import into one is recorded under `of` in the facts, and a question asked of the import statement itself reads it the same way.
 
-So a chain's `constructedFrom(of)` matches a client made from the generated module, and `imported({ from: [of] })` matches a function a bare call imports from it. A method declared in one counts as declared by `of` for `declaredBy`.
+A chain's `constructedFrom(of)` then matches a client made from the generated module, and `imported({ from: [of] })` matches a function a bare call imports from it. A method declared in one counts as declared by `of` for `declaredBy`.
 
 The Prisma pack declares `of: "@prisma/client"`, with `schema.prisma` as the marker and the `output` of each `generator` block in the schema as the directories. The hey-api pack declares `of: "@hey-api/openapi-ts"`, with the two files the generator writes only into the client it copies in as markers.
 
-The Python and Ruby adapters do not read the field yet.
+The Python and Ruby adapters don't read the field yet.
 
 ### `discoveryInputs`
 
@@ -1795,25 +1795,25 @@ The Python and Ruby adapters do not read the field yet.
 discoveryInputs?: (files: readonly string[]) => string[]
 ```
 
-`discoveryInputs` lists the files the pack reads that are not walked source files. Their content feeds the same cache key the pack's configuration does, so a run made after somebody edits one reads the project again.
+`discoveryInputs` lists the files the pack reads that aren't walked source files. Their content feeds the same cache key the pack's configuration does. A run made after someone edits one reads the project again.
 
-The AWS Lambda pack is the case this exists for: a SAM template declares which handlers exist, and the source files do not change when that template does. Rails declares `config/routes.rb` the same way.
+The AWS Lambda pack is the case this exists for: a SAM template declares which handlers exist, and the source files don't change when that template does. Rails declares `config/routes.rb` the same way.
 
-Code a library's generator writes belongs here too. The Prisma pack lists the schema and the type files of the client `prisma generate` writes, whether the generator puts it in the project or in `node_modules/.prisma/client`. So a run after `prisma generate` does not hand back summaries read against the old client.
+Code a library's generator writes belongs here too. The Prisma pack lists the schema and the type files of the client `prisma generate` writes, whether the generator puts it in the project or in `node_modules/.prisma/client`. A run after `prisma generate` then doesn't hand back summaries read against the old client.
 
-A pack does not need to list a library it reads through `node_modules`. The TypeScript adapter adds the installed `package.json` of every library a pack's `requiresImport` gives, so installing another version of it misses the cache.
+A pack doesn't need to list a library it reads through `node_modules`. The TypeScript adapter adds the installed `package.json` of every library a pack's `requiresImport` gives. Installing another version of it misses the cache.
 
-When `discoveryInputs` throws, the run goes on and caches without that pack's files in the key, and pack health lists the failure under the pack. Until the hook stops throwing, an edit to one of those files does not make the next run read the project again.
+When `discoveryInputs` throws, the run goes on and caches without that pack's files in the key, and pack health lists the failure under the pack. Until the hook stops throwing, an edit to one of those files doesn't make the next run read the project again.
 
 ### `projectHelpers`
 
 `projectHelpers` covers functions the project itself wrote around the library. suss reads them once across the whole project before it walks any file, and whatever the pack makes of them is used alongside its own patterns for the rest of the run.
 
-`routeHelperIndex` is the shipped one. Express, Fastify and Hono ask for the project's route helpers to be read, so suss works out what each helper registers from the code itself.
+`routeHelperIndex` is the shipped one. Express, Fastify and Hono use it to have suss work out what each of the project's route helpers registers, from the code itself.
 
 A recognizer `declare` returns counts as the pack's own. Pack health counts its effects for the pack, and a throw from it goes on the pack's tally under `projectHelpers.invocationRecognizers`.
 
-When `declare` itself throws, the pack does not get anything from the helpers, and pack health lists the failure under `projectHelpers.declare`.
+When `declare` itself throws, the pack doesn't get anything from the helpers, and pack health lists the failure under `projectHelpers.declare`.
 
 ## Library internals
 
@@ -1823,7 +1823,7 @@ When `declare` itself throws, the pack does not get anything from the helpers, a
 transparentWrappers?: Array<{ module: string; name: string; argument: number }>
 ```
 
-`transparentWrappers` declares a library wrapper that returns the argument passed to it. For a factory inside the project the adapter works this out on its own by reading the body. A library's body is not there to read, so the pack has to declare it.
+`transparentWrappers` declares a library wrapper that returns the argument passed to it. For a factory inside the project the adapter works this out by reading the body. The pack has to declare a library's wrapper, since its body isn't there to read.
 
 | Field | What it does |
 |---|---|
@@ -1835,9 +1835,9 @@ transparentWrappers?: Array<{ module: string; name: string; argument: number }>
 export const handler = wrapHandler(async (event) => { ... });
 ```
 
-The declaration says which module exports the wrapper and under what name, so a call matches however the project imports it: by name, renamed, or read off a namespace import under any name. AWS Lambda declares `wrapHandler` from `@sentry/aws-serverless`, and Hono declares `createRoute` from `@hono/zod-openapi`.
+The declaration says which module exports the wrapper and under what name. A call matches however the project imports it: by name, renamed, or read off a namespace import under any name. AWS Lambda declares `wrapHandler` from `@sentry/aws-serverless`, and Hono declares `createRoute` from `@hono/zod-openapi`.
 
-A Python pack takes the same field. A Ruby pack takes it too, but the Ruby adapter does not record which module a callee comes from, so a Ruby declaration does not match any call yet.
+A Python pack takes the same field. A Ruby pack takes it too, but the Ruby adapter doesn't record which module a callee comes from yet. Until it does, a Ruby declaration doesn't match any call.
 
 ### `parameterSuppliers`
 
@@ -1851,7 +1851,7 @@ parameterSuppliers?: Array<{ module: string; name: string }>
 constructor(@InjectRepository(User) private repo: Repository<User>) {}
 ```
 
-That parameter then reads as the call `InjectRepository(User)`, so a recognizer can match `this.repo.find()` by the decorator the value came from. The TypeORM pack declares `InjectRepository`, `InjectDataSource` and `InjectEntityManager` from `@nestjs/typeorm`.
+That parameter then reads as the call `InjectRepository(User)`. A recognizer can match `this.repo.find()` by the decorator the value came from. The TypeORM pack declares `InjectRepository`, `InjectDataSource` and `InjectEntityManager` from `@nestjs/typeorm`.
 
 ### `environmentObjects` and `libraryEnvVars`
 
@@ -1860,11 +1860,11 @@ environmentObjects?: string[];
 libraryEnvVars?: Array<{ module: string; prefixes?: string[]; names?: string[] }>;
 ```
 
-`environmentObjects` lists objects whose properties are the process environment, written as the dotted path the code uses (`"process.env"`). The adapter records a fact for each read from one of these objects whose index is not a literal.
+`environmentObjects` lists objects whose properties are the process environment, written as the dotted path the code uses (`"process.env"`). The adapter records a fact for each read from one of these objects whose index isn't a literal.
 
 With that fact, suss can report the reads of a helper that takes a variable's name as a parameter at the calls that supplied the name. The Node pack declares it.
 
-`libraryEnvVars` lists environment variables the library reads from inside `node_modules`, where suss does not look. Declaring them stops the checker from reporting a variable in a template as unused when the library reads it on every invocation. AWS Lambda declares the Powertools prefixes.
+`libraryEnvVars` lists environment variables the library reads from inside `node_modules`, where suss doesn't look. Declaring them stops the checker from reporting a variable in a template as unused when the library reads it on every invocation. AWS Lambda declares the Powertools prefixes.
 
 ## Contract reading
 
@@ -1879,13 +1879,13 @@ contractReading?: {
 }
 ```
 
-`contractReading` says where a framework's own declared responses live, so a handler returning a status the contract never declares becomes a finding.
+With `contractReading`, a handler returning a status the contract never declares becomes a finding. It says where a framework's own declared responses live.
 
 | Field | What it does | Default |
 |---|---|---|
 | `discovery` | How to find the contract object: the import and the call chain that builds it. | required |
 | `responseExtraction` | The property on the contract object with the responses map on it. | required |
-| `methodProperty`, `pathProperty` | The keys an endpoint states its method and path under. They are the library's own words, so the pack supplies them. | required |
+| `methodProperty`, `pathProperty` | The keys an endpoint states its method and path under. The pack supplies them, since they're the library's own words. | required |
 | `paramsExtraction` | The property with the endpoint's parameters. | unset |
 | `endpoint` | Where the reader finds one endpoint's contract. | unset, which is the ts-rest arrangement |
 
