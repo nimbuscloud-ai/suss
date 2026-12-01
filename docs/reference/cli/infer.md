@@ -9,11 +9,11 @@ description: "Draft a file for a person to finish: a dependency stub, one bounda
 
 | Subcommand | What it drafts | Where the draft goes | What you fill in |
 |---|---|---|---|
-| [`suss infer stub`](#suss-infer-stub) | A [dependency stub](/guides/teach-a-dependency), a YAML file that describes what a third-party package's exports do, so suss can follow calls into a library whose source it cannot read. | `suss/stubs/<package>.yaml` | What each call reaches and what its arguments mean. |
+| [`suss infer stub`](#suss-infer-stub) | A [dependency stub](/guides/teach-a-dependency), a YAML file that describes what a third-party package's exports do, so suss can follow calls into a library whose source it can't read. | `suss/stubs/<package>.yaml` | What each call reaches and what its arguments mean. |
 | [`suss infer intent`](#suss-infer-intent) | One [boundary intent doc](/guides/check-against-intent) per boundary in a set of summaries, describing what that boundary does today. | `intent/` | What the boundary is for and who observes it. Then rename the outcome ids to what your team calls them. |
 | [`suss infer prd`](#suss-infer-prd) | A product-level document from boundary intent you have already curated, with one scenario per outcome. | Beside the intent it read | The scenarios themselves. suss supplies the link from each one to the outcome it covers. |
 
-Each draft has a placeholder everywhere reading code cannot tell you the answer, and suss refuses to read a file that still has one.
+Each draft has a placeholder everywhere reading code can't tell you the answer, and suss refuses to read a file that still has one.
 
 ## `suss infer stub`
 
@@ -39,7 +39,7 @@ statements:
     spec: {}  # aws.sqs and aws.events take { subject: { at: 0 }, payload: { at: 1 } }; axios takes {}
 ```
 
-The guide to [teaching suss a dependency](/guides/teach-a-dependency#the-file) says what each `system` takes in `spec`. When a filled statement is in a shape the pack does not read, `extract` stops and says which field is wrong.
+The guide to [teaching suss a dependency](/guides/teach-a-dependency#the-file) says what each `system` takes in `spec`. When a filled statement is in a shape the pack doesn't read, `extract` stops and says which field is wrong.
 
 MCP hosts get the same skeleton from the `suss_stub_draft` tool.
 
@@ -47,10 +47,10 @@ MCP hosts get the same skeleton from the `suss_stub_draft` tool.
 |---|---|---|
 | `<package>` | The package to draft a [dependency stub](/guides/teach-a-dependency) for. | required |
 | `-p`, `--project <path>` | The tsconfig covering the code to read. | the nearest tsconfig |
-| `--dir <path>` | Read this directory, for a project with no tsconfig, or for Python or Ruby. | the working directory |
+| `--dir <path>` | Read this directory, for a project without a tsconfig, or for Python or Ruby. | the working directory |
 | `-o`, `--output <path>` | Where the draft goes. `-o -` prints it instead. An existing file is never written over. | `suss/stubs/<package>.yaml` under the resolved source root |
 
-### What each language drafts
+### Languages
 
 What counts as evidence, and what one draft file covers, depends on the language:
 
@@ -60,7 +60,7 @@ What counts as evidence, and what one draft file covers, depends on the language
 | Python | A `re-exports` candidate per module the project imports the package, or a submodule of it, from. `of:` is filled in when the imported names all belong to one known pack. | The project's imports. |
 | Ruby | An `extends-base` candidate per superclass spelled from the package that a project class extends, with `class:` filled in and `extends:` blank. | The project's requires and superclasses. |
 
-A Ruby class extending one of graphql-ruby's or rails' own root classes directly is skipped, since the pack already stops there. When that leaves nothing, the statement is blank with those root classes in a comment.
+A Ruby class extending one of graphql-ruby's or rails' own root classes directly is skipped, since the pack already stops there. When it skips every class, the statement is blank with those root classes in a comment.
 
 A Python package can draft one file per imported module, so `-o` is only valid when there is exactly one.
 
@@ -91,7 +91,7 @@ It writes one [boundary intent doc](/why/kinds-of-contract) per boundary in the 
 | `-o`, `--out <path>` | Where the docs go. Docs already there are written over, with a warning first. | `intent/` |
 | `--into <path>` | The same folder, for a re-inference kept apart from what you have curated. It refuses to write where intent docs already are. | none |
 
-### What a draft looks like
+### Example draft
 
 ```yaml
 # GET /report, as the code has it today.
@@ -132,7 +132,7 @@ transitions:
 
 An outcome id comes from the status code, and the body from the shape the handler produces. A body shape the intent schema has no spelling for is left out.
 
-### How `when` is written
+### The `when` field
 
 `when` describes what the branch turned on, using the same verbs `results` takes.
 
@@ -154,15 +154,15 @@ An outcome id comes from the status code, and the body from the shape the handle
         where: settledAt is set
 ```
 
-When a guard fits none of these forms, suss writes it out as a sentence, and a `when` you write as one plain string is valid too.
+When a guard doesn't fit any of these forms, suss writes it out as a sentence, and a `when` you write as one plain string is valid too.
 
 The last branch spells out its own condition instead of saying `otherwise`. The summary already records its guards as the negations of the ones above it.
 
 These files also get edited by hand, and a word meaning "none of the branches above" would quietly change what the document claims as soon as somebody inserts a transition ahead of it. `otherwise` is reserved for a default branch whose guards the summary never recorded.
 
-### What `results` says
+### The `results` field
 
-A boundary that is not HTTP gets a doc the same way, and then `results` says what the transition did at other boundaries:
+A boundary that isn't HTTP gets a doc the same way, and then `results` says what the transition did at other boundaries:
 
 ```yaml
     results:
@@ -174,16 +174,16 @@ The key is the verb and the value is the boundary's own name, spelled the same w
 
 A clause can also give `fields`, the columns the access touches, and `by`, what it picks the item out by. suss drafts both when the summary has them.
 
-The checker compares `results` both ways: a declared write the code never makes is an error, and a boundary the code reaches that no outcome mentions is info.
+The checker compares `results` both ways: a declared write the code never makes is an error, and a boundary the code reaches that isn't in any outcome is info.
 
-### Boundaries that get no draft
+### Skipped boundaries
 
 Boundary intent covers REST, function-call, message-bus, storage and unit-invocation boundaries. These are reported with the reason instead of drafted:
 
 - a GraphQL, runtime-config or metric boundary,
 - a boundary whose summaries never record a transition producing a response, a return, a throw or an effect.
 
-A store is reported too, for a different reason. Storage has no identity key, so the checker cannot pair a document written against one. The report tells you what to do instead: write `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches the store.
+A store is reported too, for a different reason. Storage has no identity key, so the checker can't pair a document written against one. The report tells you what to do instead: write `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches the store.
 
 ### Curating a draft
 
@@ -193,7 +193,7 @@ The checker uses `source` to set severity. A finding against bare `inferred` int
 
 ### Drafting again
 
-Re-inference does not keep your edits. It writes the docs again from the current code and overwrites whatever you had curated. Use `--into` to put a fresh run beside the curated one so you can reconcile the two by hand.
+Re-inference doesn't keep your edits. It writes the docs again from the current code and overwrites whatever you had curated. Use `--into` to put a fresh run beside the curated one so you can reconcile the two by hand.
 
 ## `suss infer prd`
 
@@ -231,7 +231,7 @@ scenarios:
     link: archive-order.order-accepted-for-archiving
 ```
 
-It writes one PRD per curated boundary intent, with a scenario per outcome and the link already filled in. suss can supply the link because it is the boundary document's `name` plus the outcome's `id`, and nothing more. Everything else on a scenario is yours to write.
+It writes one PRD per curated boundary intent, with a scenario per outcome and the link already filled in. suss can supply the link because it is only the boundary document's `name` plus the outcome's `id`. Everything else on a scenario is yours to write.
 
 | Flag | What it does | Default |
 |---|---|---|
@@ -239,7 +239,7 @@ It writes one PRD per curated boundary intent, with a scenario per outcome and t
 | `-o`, `--out <path>` | Where the PRDs go. | the folder they were read from |
 | `--into <path>` | The same folder, for a re-draft kept apart. It refuses to write where PRDs already are. | none |
 
-### When a document is still a draft
+### Uncurated drafts
 
 It reads the intent folder, and refuses the whole folder when any document in it is still an uncurated draft:
 
@@ -255,11 +255,11 @@ Write them and set source to "inferred, curated", or take those files out of the
 A PRD links to outcome ids, so everything in the folder has to load before this can write one.
 ```
 
-### Why it reads curated intent
+### Curated input
 
-Drafting intent and a PRD in one go would link the scenario to `200-ok`, and renaming that outcome is the first thing you do when you curate. The PRD would then point at an id nothing declares, and `danglingScenarioLink` would fire on a file suss wrote itself.
+Drafting intent and a PRD in one go would link the scenario to `200-ok`, and renaming that outcome is the first thing you do when you curate. The PRD would then point at an id that isn't declared anywhere, and `danglingScenarioLink` would fire on a file suss wrote itself.
 
-Reading intent instead of summaries also means the command needs no extracted code, and neither does the checker: you can check a PRD before the code exists.
+Reading intent instead of summaries also means the command doesn't need extracted code, and neither does the checker: you can check a PRD before the code exists.
 
 ### Running it again
 
@@ -269,8 +269,8 @@ A boundary intent a scenario already points at is left alone, so running this ag
 
 | Subcommand | Exits `0` | Exits `1` |
 |---|---|---|
-| `infer stub` | A draft was written, or printed with `-o -`. | Nothing in the project refers to the package through a call, an import, a require or a superclass. Also when the target file already exists, or `-o` points at one path for a Python package that drafts several. |
-| `infer intent` | At least one doc was written. | No boundary in the summaries could be drafted as intent, or `--into` points at a folder that already has intent docs. |
+| `infer stub` | A draft was written, or printed with `-o -`. | The project doesn't refer to the package through a call, an import, a require or a superclass. Also when the target file already exists, or `-o` points at one path for a Python package that drafts several. |
+| `infer intent` | At least one doc was written. | suss couldn't draft intent for any boundary in the summaries, or `--into` points at a folder that already has intent docs. |
 | `infer prd` | At least one PRD was written. | Every boundary intent already has a scenario pointing at it, a document in the folder is still an uncurated draft, or `--into` points at a folder that already has PRDs. |
 
 [Exit codes](/reference/cli/exit-codes) lists what every command returns to the shell.

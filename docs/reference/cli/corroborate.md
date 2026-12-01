@@ -31,13 +31,13 @@ suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <pack> .
 |---|---|---|
 | `--experimental` | The command is early, and its scope and output will change. Without this flag the run stops. | required |
 | `-p`, `--project <path>` | The tsconfig covering the code to read. | the nearest tsconfig |
-| `--dir <path>` | Read this directory, for a project with no tsconfig. | the working directory |
+| `--dir <path>` | Read this directory, for a project without a tsconfig. | the working directory |
 | `-f`, `--framework <name>` | Which pack to read with. Repeatable, and the same names [`extract`](/reference/cli/extract#pack-names) takes. | the packs in `suss.json`, or what `init` would pick |
 | `--runs <n>` | Verdict-producing executions to aim for per claim. | `25` |
 | `--attempts <n>` | Sampling attempts per claim before giving up. | `300` |
 | `-o`, `--output <path>` | Write the annotated summaries to a file. | stdout |
 
-## What it does
+## How it works
 
 It runs a normal extraction. Then, for every summary in scope, it does three things:
 
@@ -51,9 +51,9 @@ The verdict lands on `transition.confidence.corroboration`:
 |---|---|
 | `observed` | Every satisfying run produced the claimed status. |
 | `refuted` | Some run produced a different status. The counterexample, with the request, the observed status and the claimed one, is attached to the summary and printed. Either suss read the handler wrongly, or the handler returns a status its summary doesn't claim. |
-| `untested` | No satisfying input was found, or every run hit a dependency the sandbox cannot supply, such as a database or another service. The claim keeps its static confidence. |
+| `untested` | The sampler didn't find a satisfying input, or every run hit a dependency the sandbox can't supply, such as a database or another service. The claim keeps its static confidence. |
 
-## Scope today
+## Limitations
 
 The command tests only `handler` summaries the express or fastify pack recognized, and only claims with a literal status code. It skips everything else and leaves it as it was.
 
@@ -63,7 +63,7 @@ That is why `--experimental` is required: the scope and the report format will b
 
 | Code | When |
 |---|---|
-| `0` | Every claim that could be tried held up, or nothing was in scope. |
-| `1` | A claim was refuted by execution; `--experimental` was left off; `--runs` or `--attempts` was not a positive whole number; a `-p` path with no tsconfig or a `--dir` that does not exist; or the project has no packs to read with. |
+| `0` | Every claim that could be tried held up, or the run didn't have anything in scope. |
+| `1` | A claim was refuted by execution; `--experimental` was left off; `--runs` or `--attempts` wasn't a positive whole number; a `-p` path without a tsconfig or a `--dir` that doesn't exist; or the project has no packs to read with. |
 
 [Exit codes](/reference/cli/exit-codes) lists what every command returns to the shell.

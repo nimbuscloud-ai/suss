@@ -24,7 +24,7 @@ suss contract --from <source> <spec> [--code-scope <instance>=<dir> ...] [--allo
 |---|---|---|
 | `--from <source>` | Which kind of source to read. One of the [sources below](#sources). | required |
 | `<spec>` | A local path or an `http(s)` URL. | required |
-| `--code-scope <instance>=<dir>` | Where a deployable unit's code is. Repeatable. Terraform only. See [Saying where a unit's code is](#saying-where-a-unit-s-code-is). | none |
+| `--code-scope <instance>=<dir>` | Where a deployable unit's code is. Repeatable. Terraform only. See [Code scope](#code-scope). | none |
 | `--allow-empty` | Exit 0 when suss doesn't read a boundary from the file. | off |
 | `-o`, `--output <path>` | Write the summary JSON to a file. | stdout |
 
@@ -45,21 +45,21 @@ suss contract --from <source> <spec> [--code-scope <instance>=<dir> ...] [--allo
 
 [Contract sources](/packs/contract-sources) describes what each reader produces.
 
-Team-authored intent docs are not a `--from` source. `suss check` reads them directly:
+Team-authored intent docs aren't a `--from` source. `suss check` reads them directly:
 
 ```bash
 suss check --dir summaries/ --intent intent/
 ```
 
-## What it writes
+## Output
 
 Without `-o`, the summary JSON goes to stdout. With `-o`, the JSON goes to the file and one line goes to stderr: `Wrote 19 summaries to /path/provider.json`.
 
-When suss doesn't read a boundary from the source, it still writes the empty list, says so on stderr, and exits 1, because an empty file would reach `check` as a side with nothing to compare. Pass `--allow-empty` when that is expected.
+When suss doesn't read a boundary from the source, it still writes the empty list, says so on stderr, and exits 1, because an empty file would reach `check` as a side that has nothing in it to compare. Pass `--allow-empty` when that is expected.
 
-### An OpenAPI document with a broken reference
+### Broken references
 
-For an OpenAPI document, stderr also lists each file a `$ref` points to that could not be read, and each `$ref` that points at nothing.
+For an OpenAPI document, stderr also lists each file a `$ref` points to that couldn't be read, and each `$ref` that doesn't point at anything.
 
 | Behind a broken `$ref` | What happens to it |
 |---|---|
@@ -67,9 +67,9 @@ For an OpenAPI document, stderr also lists each file a `$ref` points to that cou
 | A parameter | It is left out, since it has no name to pair on. |
 | A response | It keeps its status and loses its body. |
 
-## Saying where a unit's code is
+## Code scope
 
-A Terraform configuration says which handler a function runs, and it never says which directory a container's image was built from, because the build happens outside the configuration. So `check` reports a container deployable as `runtimeScopeUnknown` and pairs no code against it.
+A Terraform configuration says which handler a function runs, and it never says which directory a container's image was built from, because the build happens outside the configuration. So `check` reports a container deployable as `runtimeScopeUnknown` and doesn't pair any code with it.
 
 `--code-scope` gives that directory, one unit at a time:
 
@@ -87,13 +87,13 @@ The name on the left is the unit's instance name, the same one on the summary. T
 | The `web` container of a task definition labelled `api` | `api/web` |
 | A resource read through a `module` block | `module.orders.writer` |
 
-If two units point at one directory, the directory no longer tells suss which unit a file belongs to. A file in it that states no unit of its own is claimed by both, so it pairs with neither, and `check` says why. Give each unit the narrowest directory that contains only its code.
+If two units point at one directory, the directory no longer tells suss which unit a file belongs to. A file in it that doesn't state a unit of its own is claimed by both, so it pairs with neither, and `check` says why. Give each unit the narrowest directory that contains only its code.
 
 ## Reading from a URL
 
 Given an `http(s)` URL, suss fetches the document, writes it to a temp file, parses it the way it would parse a local file, and deletes the temp file. That covers a vendor spec hosted on GitHub or a docs site.
 
-The extension on the URL path picks the parser: `.json` gets the JSON parser, anything else, including no extension at all, gets YAML.
+The extension on the URL path picks the parser: `.json` gets the JSON parser, and anything else gets YAML, including a path without an extension.
 
 A summary read from a URL is labelled with that URL, so it still points at where the document came from.
 
@@ -102,6 +102,6 @@ A summary read from a URL is labelled with that URL, so it still points at where
 | Code | When |
 |---|---|
 | `0` | The source loaded and suss read at least one boundary from it, or ran with `--allow-empty`. |
-| `1` | suss didn't read a boundary from the source and `--allow-empty` was not passed; no `--from`, a source that is not one of the ten, no path, a fetch that failed, or a file suss could not parse. |
+| `1` | suss didn't read a boundary from the source and `--allow-empty` wasn't passed; a missing `--from`, a source that isn't one of the ten, a missing path, a fetch that failed, or a file suss couldn't parse. |
 
 [Exit codes](/reference/cli/exit-codes) lists what every command returns to the shell.
