@@ -327,7 +327,7 @@ function makeUnknownArgFinding(
 ): Finding {
   const takes =
     taken.size === 0
-      ? "it takes no props"
+      ? "it has no props"
       : `it takes only ${[...taken].map((name) => `"${name}"`).join(", ")}`;
   return {
     kind: "boundaryFieldUnknown",
@@ -368,7 +368,7 @@ function makeCoverageGapFinding(
       summary: summaryRef(representative),
       location: representative.location,
     },
-    description: `Component "${component.identity.name}" has a conditional branch on prop "${prop}" but no story supplies it (stories: ${storyNames}). The branches depending on "${prop}" have no declared scenario exercising them.`,
+    description: `Component "${component.identity.name}" has a conditional branch on prop "${prop}" but there is no story that supplies it (stories: ${storyNames}). The branches depending on "${prop}" have no declared scenario exercising them.`,
     severity: "warning",
   };
 }

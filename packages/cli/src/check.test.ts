@@ -1190,7 +1190,7 @@ describe("checkDir", () => {
       "Handler produces status 422 which the openapi document does not declare",
     );
     expect(output).toContain(
-      "The openapi document declares response 410, and no path in the handler produces it",
+      "The openapi document declares response 410, and the handler has no path that produces it",
     );
     expect(output).not.toContain("claimed by more than one file");
     expect(output).not.toContain("Nothing was compared");

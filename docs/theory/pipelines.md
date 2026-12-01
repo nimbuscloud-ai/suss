@@ -345,49 +345,49 @@ Compared 7 of 37 boundaries.
 
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  Comment declares "articleId" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "articleId" off a record it already fetched.
+  Comment declares "articleId" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "articleId" off a record it already fetched.
   provider: src/prisma/schema.prisma::Comment (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::Comment (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  Comment declares "authorId" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "authorId" off a record it already fetched.
+  Comment declares "authorId" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "authorId" off a record it already fetched.
   provider: src/prisma/schema.prisma::Comment (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::Comment (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  _ArticleToTag declares "A" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "A" off a record it already fetched.
+  _ArticleToTag declares "A" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "A" off a record it already fetched.
   provider: src/prisma/schema.prisma::_ArticleToTag (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::_ArticleToTag (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  _ArticleToTag declares "B" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "B" off a record it already fetched.
+  _ArticleToTag declares "B" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "B" off a record it already fetched.
   provider: src/prisma/schema.prisma::_ArticleToTag (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::_ArticleToTag (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  _UserFavorites declares "A" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "A" off a record it already fetched.
+  _UserFavorites declares "A" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "A" off a record it already fetched.
   provider: src/prisma/schema.prisma::_UserFavorites (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::_UserFavorites (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  _UserFavorites declares "B" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "B" off a record it already fetched.
+  _UserFavorites declares "B" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "B" off a record it already fetched.
   provider: src/prisma/schema.prisma::_UserFavorites (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::_UserFavorites (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  _UserFollows declares "A" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "A" off a record it already fetched.
+  _UserFollows declares "A" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "A" off a record it already fetched.
   provider: src/prisma/schema.prisma::_UserFollows (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::_UserFollows (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  _UserFollows declares "B" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "B" off a record it already fetched.
+  _UserFollows declares "B" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "B" off a record it already fetched.
   provider: src/prisma/schema.prisma::_UserFollows (src/prisma/schema.prisma:1)
   consumer: src/prisma/schema.prisma::_UserFollows (src/prisma/schema.prisma:1)
   boundary: prisma (postgresql)

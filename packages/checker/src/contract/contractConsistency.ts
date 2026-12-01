@@ -163,7 +163,7 @@ function declaredButUnhandled(
       boundary,
       provider: makeSide(provider),
       consumer: makeSide(consumer),
-      description: `Contract declares ${range.spec} responses but consumer handles none of them`,
+      description: `Contract declares ${range.spec} responses but the consumer doesn't handle any of them`,
       severity: "warning",
     });
   }

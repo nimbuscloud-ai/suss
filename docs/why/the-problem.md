@@ -93,7 +93,7 @@ suss check --dir summaries/ --all
 
 ```
 [WARNING] unhandledProviderCase
-  Provider transition get:response:200:667e122 for status 200 has body field receiptUrl that other transitions lack, but no consumer branch tests for this field
+  Provider transition get:response:200:667e122 for status 200 has body field receiptUrl that other transitions lack, but the consumer has no branch that tests for this field
   provider: src/routes.ts::get (src/routes.ts:5)
   consumer: src/receiptLink.ts::receiptLink (src/receiptLink.ts:5)
   boundary: express (http) GET /orders/:id

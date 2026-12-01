@@ -163,7 +163,7 @@ Compared 1 of 2 boundaries.
   boundary: ts-rest (http) GET /invoices/:id
 ────────────────────────────────────────────────────────────
 [WARNING] unhandledProviderCase
-  Provider transition getInvoice:response:200:1c1d37b for status 200 produces body with state = "void", but no consumer branch tests for this value
+  Provider transition getInvoice:response:200:1c1d37b for status 200 produces body with state = "void", but the consumer has no branch that tests for this value
   provider: src/handler.ts::getInvoice (src/handler.ts:8)
   consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
   boundary: ts-rest (http) GET /invoices/:id
@@ -174,7 +174,7 @@ Compared 1 of 2 boundaries.
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] unhandledProviderCase
-  Provider transition getInvoice:response:200:d7ed9b6 for status 200 produces body with state = "open", but no consumer branch tests for this value
+  Provider transition getInvoice:response:200:d7ed9b6 for status 200 produces body with state = "open", but the consumer has no branch that tests for this value
   provider: src/handler.ts::getInvoice (src/handler.ts:8)
   consumer: src/invoicePanel.ts::loadInvoice (src/invoicePanel.ts:1)
   boundary: ts-rest (http) GET /invoices/:id

@@ -221,7 +221,8 @@ function checkHandlerAgainstDocument(
   const sentUnread = nothingWasRead(handler)
     ? {
         from: 0,
-        reason: "suss read nothing of the handler, so it may send this status",
+        reason:
+          "suss didn't read anything of the handler, so it may send this status",
       }
     : statusesSentUnread(handler, wrappers);
   // A status the handler's own code declares is in a generated document
@@ -240,7 +241,7 @@ function checkHandlerAgainstDocument(
       boundary,
       provider: makeSide(handler),
       consumer: makeSide(document),
-      description: `The ${source} document declares response ${declared.statusCode}, and no path in the handler produces it`,
+      description: `The ${source} document declares response ${declared.statusCode}, and the handler has no path that produces it`,
       severity: "warning",
     };
     const mayBeSent =

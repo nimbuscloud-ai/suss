@@ -139,7 +139,7 @@ suss check --dir summaries/
 
 ```
 [WARNING] unhandledProviderCase
-  Provider transition getAccount:response:200:fa2650f for status 200 produces body with closed = true, but no consumer branch tests for this value
+  Provider transition getAccount:response:200:fa2650f for status 200 produces body with closed = true, but the consumer has no branch that tests for this value
   provider: src/handler.ts::getAccount (src/handler.ts:11)
   consumer: src/billingPanel.ts::loadPlan (src/billingPanel.ts:1)
   boundary: ts-rest (http) GET /accounts/:id

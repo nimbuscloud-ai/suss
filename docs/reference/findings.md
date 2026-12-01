@@ -231,7 +231,7 @@ The consumer reads a field off the message body:
 
 ```
 [WARNING] boundaryFieldUnknown
-  OrderConsumer.handler reads "totalAmount" off a message on aws_sqs channel "OrdersQueue" but no producer in this run sends "totalAmount". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
+  OrderConsumer.handler reads "totalAmount" off a message on aws_sqs channel "OrdersQueue" but this run has no producer that sends "totalAmount". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
 ```
 
 A queue takes a string. Neither side type-checks the payload, and the consumer throws on every message.
@@ -266,7 +266,7 @@ The provider declares a field the consumers never reference. You can't name an i
 
 ```
 [WARNING] boundaryFieldUnused
-  Checkout declares environment variable STRIPE_KEY but no code in its codeScope reads process.env.STRIPE_KEY.
+  Checkout declares environment variable STRIPE_KEY but its codeScope has no code that reads process.env.STRIPE_KEY.
 ```
 
 **Legitimate when:** the field is reserved for something that hasn't landed, or read by code outside the extracted scope. Suppress.
@@ -279,7 +279,7 @@ The info form means the run couldn't run the check at all:
 
 ```
 [INFO] boundaryFieldUnused
-  cloudformation:template.yaml declares environment variables and these summaries record no environment read anywhere, so whether code reads them was not checked. If the code reads process.env, extract with the node pack in the framework list (-f node) so the reads are in the summaries.
+  cloudformation:template.yaml declares environment variables and these summaries have no environment read in them, so whether code reads them was not checked. If the code reads process.env, extract with the node pack in the framework list (-f node) so the reads are in the summaries.
 ```
 
 #### Storage
@@ -310,7 +310,7 @@ A monitoring alert compares a series against a single number, but the resource t
 
 ```
 [ERROR] boundaryShapeMismatch
-  google_monitoring_alert_policy.sweep_refused_sustained#0 compares logging.googleapis.com/user/sweep-refused against a single number, and google_logging_metric.sweep_refused declares that metric's measurements as a histogram of buckets, so the comparison has nothing to run against unless the reading reduces each window to a single number first, by setting aggregations.per_series_aligner to one of ALIGN_PERCENTILE_99, ALIGN_PERCENTILE_95, ALIGN_PERCENTILE_50, ALIGN_PERCENTILE_05.
+  google_monitoring_alert_policy.sweep_refused_sustained#0 compares logging.googleapis.com/user/sweep-refused against a single number, and google_logging_metric.sweep_refused declares that metric's measurements as a histogram of buckets, so there is nothing for the comparison to run against unless the reading reduces each window to a single number first, by setting aggregations.per_series_aligner to one of ALIGN_PERCENTILE_99, ALIGN_PERCENTILE_95, ALIGN_PERCENTILE_50, ALIGN_PERCENTILE_05.
 ```
 
 Both sides have to say what the value is. When a metric's summary has no `metadata.metricContract.values`, or a reading has no `metadata.metricReading.comparesTo`, suss doesn't compare them.
@@ -324,7 +324,7 @@ A project declares a table twice, and the two declarations of a column disagree:
   attachments.blob_id: db/schema.rb declares uuid and src/db/schema.ts declares bigint. The database contains uuid values the copy cannot read, and refuses the bigint it writes.
 
 [ERROR] boundaryShapeMismatch
-  attachments.created_at: src/db/schema.ts declares a database default and db/schema.rb declares none on a NOT NULL column. An insert through the copy that leaves it out is refused.
+  attachments.created_at: src/db/schema.ts declares a database default and db/schema.rb doesn't declare one on a NOT NULL column. An insert through the copy that leaves it out is refused.
 ```
 
 | Difference | Reported as |
@@ -353,7 +353,7 @@ Two databases can each have a `users` table, such as an auth library's beside an
 
 ```
 [WARNING] boundaryShapeMismatch
-  users: db/schema.rb keys it on id (uuid) and prisma/schema.prisma keys it on id (String). These may be two databases that each have a table of this name, so no column was compared. If they are, give each its own scope.
+  users: db/schema.rb keys it on id (uuid) and prisma/schema.prisma keys it on id (String). These may be two databases that each have a table of this name. suss didn't compare any column. If they are, give each its own scope.
 ```
 
 A side that doesn't declare a primary key leaves the table unchecked.
@@ -548,7 +548,7 @@ The other direction is a warning, because a document routinely declares the 401 
 
 ```
 [WARNING] providerContractViolation
-  The openapi document declares response 410, and no path in the handler produces it
+  The openapi document declares response 410, and the handler has no path that produces it
 ```
 
 A body that doesn't match lists every place it differs:
@@ -639,7 +639,7 @@ A contract source declares an operation that isn't implemented by any extracted 
 
 ```
 [WARNING] contractOperationUnimplemented
-  The openapi contract declares POST /orders/{id}/refunds and no extracted provider implements it.
+  The openapi contract declares POST /orders/{id}/refunds and there is no extracted provider that implements it.
   boundary: openapi (http) POST /orders/{id}/refunds
 ```
 
@@ -806,7 +806,7 @@ The operation ships a document that spreads an undefined fragment, and there's n
 
 ```
 [ERROR] graphqlUnknownFragment
-  GraphQL operation "<anon>.CheckOrderInvoicesStatus" ships a document spreading "...Invoice" with no definition, and no fragment registry is configured, so the query throws `Unknown fragment: Invoice` when it runs.
+  GraphQL operation "<anon>.CheckOrderInvoicesStatus" ships a document spreading "...Invoice" without a definition, and there is no fragment registry configured, so the query throws `Unknown fragment: Invoice` when it runs.
   consumer: fixtures/apollo-client/dangling-fragment/provider.tsx::<anon>.CheckOrderInvoicesStatus
   boundary: apollo-client (http)
 ```
@@ -831,7 +831,7 @@ A component has a conditional branch that turns on a prop, and its stories never
 
 ```
 [WARNING] scenarioCoverageGap
-  Component "Badge" has a conditional branch on prop "urgent" but no story supplies it (stories: Plain). The branches depending on "urgent" have no declared scenario exercising them.
+  Component "Badge" has a conditional branch on prop "urgent" but there is no story that supplies it (stories: Plain). The branches depending on "urgent" have no declared scenario exercising them.
   provider: src/Badge.tsx::Badge (src/Badge.tsx:1)
   boundary: react (in-process)
 ```
@@ -850,7 +850,7 @@ Code sends to a queue or a topic that isn't declared by any provider in the anal
 
 ```
 [WARNING] messageBusProducerOrphan
-  handler sends to aws_sqs channel "https://sqs.us-east-1.amazonaws.com/123456789012/AuditQueue", but nothing in this run declares the channel and no handler receives from it. The channel may be declared in a stack or repository this run did not read, or not be set up yet. If neither is true, the channel name is wrong.
+  handler sends to aws_sqs channel "https://sqs.us-east-1.amazonaws.com/123456789012/AuditQueue", but this run has no declaration of the channel and no handler that receives from it. The channel may be declared in a stack or repository this run did not read, or not be set up yet. If neither is true, the channel name is wrong.
 ```
 
 The queue may be declared in a stack suss didn't read. Without the provider side in the run, you can't state a wrong result.
@@ -871,7 +871,7 @@ A consumer is wired to receive from a channel that the project's code never send
 
 ```
 [WARNING] messageBusConsumerOrphan
-  ChargeWorkerFunction.FromCharges is wired to receive messages from aws_sqs channel "ChargesQueue" but no code in the project sends to this channel. Either nothing uses the channel any more, or the producer lives outside this repository.
+  ChargeWorkerFunction.FromCharges is wired to receive messages from aws_sqs channel "ChargesQueue" but the project has no code that sends to this channel. Either the channel is no longer used, or the producer lives outside this repository.
   boundary: cloudformation (aws_sqs)
 ```
 
@@ -895,7 +895,7 @@ A queue or a topic is declared in infrastructure and neither produced to nor con
 
 ```
 [WARNING] messageBusUnused
-  aws_sqs channel "LeftoverQueue" is declared in infrastructure, but nothing in this run sends to it or receives from it. It is often left over from a feature that was removed.
+  aws_sqs channel "LeftoverQueue" is declared in infrastructure, but this run has no code that sends to it or receives from it. It is often left over from a feature that was removed.
   boundary: cloudformation (aws_sqs)
 ```
 
@@ -917,7 +917,7 @@ A rule or a subscription deploys switched off. Its target doesn't receive anythi
 
 ```
 [INFO] messageBusConsumerDisabled
-  ChargeWorkerFunction.NightlyRule is wired to eventbridge channel "schedule:NightlyRule" through "NightlyRule", which is deployed disabled. It receives nothing until someone switches it on, so it is not counted as a consumer of the channel.
+  ChargeWorkerFunction.NightlyRule is wired to eventbridge channel "schedule:NightlyRule" through "NightlyRule", which is deployed disabled. It doesn't receive anything until someone switches it on, so it is not counted as a consumer of the channel.
   boundary: cloudformation (eventbridge)
 ```
 
@@ -964,7 +964,7 @@ Code invokes a deployed unit by name, and the run's deployment sources don't dec
 
 ```
 [WARNING] unitInvocationTargetUnknown
-  OrderApi.handler invokes the lambda "legacy-pricing", but nothing in this run deploys a unit by that name. The unit may be deployed by a stack this run did not read, or not be set up yet. If neither is true, the name no longer exists.
+  OrderApi.handler invokes the lambda "legacy-pricing", but there is no unit by that name deployed in this run. The unit may be deployed by a stack this run did not read, or not be set up yet. If neither is true, the name no longer exists.
 ```
 
 **Legitimate when:** the callee is deployed by another stack, or the infrastructure hasn't landed yet.
@@ -1004,7 +1004,7 @@ suss read something it couldn't compare. It has no finding to make about it.
 
 ```
 [INFO] lowConfidence
-  GraphQL operation "<anon>.CheckOrderInvoicesStatus" spreads "...Invoice" but no fragment definition with that name was found, so the fields selected through it were not checked.
+  GraphQL operation "<anon>.CheckOrderInvoicesStatus" spreads "...Invoice" but suss didn't find a fragment definition with that name, so the fields selected through it were not checked.
   boundary: apollo-client (http)
 ```
 
@@ -1031,7 +1031,7 @@ A pack found a boundary but can't work out its other side. The finding records w
 
 ```
 [INFO] unsupportedSemantics
-  SNS subscription "FromEvents" on topic "EventsTopic" routes to AuditFunction.FromEvents, but the subscription declares a FilterPolicy, and suss pairs a subscription only on its whole topic. No producer was paired with it, so what reaches it went unchecked.
+  SNS subscription "FromEvents" on topic "EventsTopic" routes to AuditFunction.FromEvents, but the subscription declares a FilterPolicy, and suss pairs a subscription only on its whole topic. suss didn't pair a producer with it, so what reaches it went unchecked.
   boundary: cloudformation (aws.sns)
 ```
 
@@ -1125,7 +1125,7 @@ An intent suss can't check, or a scenario that doesn't point at anything, is a g
 Someone declared a boundary in an intent doc, and the code in the run doesn't produce it.
 
 ```
-[error] DELETE /users/{id}: Intent "delete-users-id" declares boundary DELETE /users/{id} with 1 outcome(s); no code produces this boundary.
+[error] DELETE /users/{id}: Intent "delete-users-id" declares boundary DELETE /users/{id} with 1 outcome(s); there is no code that produces this boundary.
 ```
 
 **Legitimate when:** the intent was written ahead of the code on purpose, or the implementation is in a repository this run didn't read.
@@ -1316,7 +1316,7 @@ Say what the store is for by putting `- writes: aws.dynamodb:Invoices` on an out
 A scenario in a PRD has neither a `link` to a boundary outcome nor a test under `coveredBy`. The scenario makes sense as text, but suss can't check whether the behavior it describes exists.
 
 ```
-[warning] prd:Reading a user: Scenario #3 in PRD "Reading a user" has neither a link to a boundary outcome nor a covering test, so nothing checks it; add a link, or list the test that covers it under coveredBy.
+[warning] prd:Reading a user: Scenario #3 in PRD "Reading a user" has neither a link to a boundary outcome nor a covering test, so suss doesn't check it; add a link, or list the test that covers it under coveredBy.
 ```
 
 **Legitimate when:** the scenario is still being written, or there's no test for it yet. Record that with a `.sussignore` rule that gives the scenario's title under `scenario`, with the reason. The gap stays on record, and a scenario added later is still reported.
@@ -1391,7 +1391,7 @@ A scenario lists a test that is marked to not run:
 A scenario links to an intent or an outcome that isn't declared anywhere. Either there's no boundary intent by that name, or the intent exists and doesn't declare an outcome with that id. The message lists the outcomes it does declare.
 
 ```
-[warning] GET /users/{id}: Scenario #4 in PRD "Reading a user" links to "get-users-id.301-moved", but boundary intent "get-users-id" declares no outcome "301-moved" (known outcomes: 410-gone, 200-ok).
+[warning] GET /users/{id}: Scenario #4 in PRD "Reading a user" links to "get-users-id.301-moved", but boundary intent "get-users-id" has no outcome "301-moved" (known outcomes: 410-gone, 200-ok).
 ```
 
 **Legitimate when:** the boundary intent is in a directory this run didn't read. Point `--intent` at both.
@@ -1419,7 +1419,7 @@ A scenario links to a name two or more boundary intents share. The link resolves
 A boundary intent declares an outcome that isn't linked from any PRD scenario.
 
 ```
-[info] DELETE /users/{id}: Intent "delete-users-id" declares 204-deleted and no PRD scenario says why it is there.
+[info] DELETE /users/{id}: Intent "delete-users-id" declares 204-deleted and there is no PRD scenario that says why it is there.
 ```
 
 The other three scenario kinds ask whether a scenario points at something that exists. This one asks the question from the other end, the way a product reader would: which of these behaviors don't have a written reason.

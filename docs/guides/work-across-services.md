@@ -144,7 +144,7 @@ When two services both serve `GET /users`, suss sees one boundary. A client insi
 
 ```
 [WARNING] ambiguousProvider
-  web::src/users.ts::loadUsers calls GET /users, and 2 services serve it (auth, directory). Nothing here says which one it reaches, so no pair was checked. Give the client the base URL it calls, or check one service at a time.
+  web::src/users.ts::loadUsers calls GET /users, and 2 services serve it (auth, directory). There is nothing here that says which one it reaches. suss didn't check any pair. Give the client the base URL it calls, or check one service at a time.
   provider: src/api.ts::get (src/api.ts:3)
   consumer: src/users.ts::loadUsers (src/users.ts:1)
   boundary: fetch (http) GET /users

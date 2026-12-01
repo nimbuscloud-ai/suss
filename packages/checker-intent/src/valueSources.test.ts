@@ -271,7 +271,7 @@ describe("a results line that says where a column's value comes from", () => {
       [readingOrders(fnCode, null, TENANT_PARAMETER)],
     );
     expect(result.unchecked.map((one) => one.detail)).toEqual([
-      "listed reads postgresql:orders with tenant_id taken from input.tenant: nothing in the summary says where tenant_id comes from.",
+      "listed reads postgresql:orders with tenant_id taken from input.tenant: there is nothing in the summary that says where tenant_id comes from.",
     ]);
   });
 });

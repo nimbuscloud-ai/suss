@@ -304,7 +304,7 @@ describe("checkContractConsistency", () => {
     ]);
     const findings = checkContractConsistency(p, c);
     expect(findings.map((f) => f.description)).toEqual([
-      "Contract declares 4XX responses but consumer handles none of them",
+      "Contract declares 4XX responses but the consumer doesn't handle any of them",
     ]);
     expect(findings[0].severity).toBe("warning");
   });

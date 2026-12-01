@@ -136,7 +136,7 @@ function unknownServiceReason(
   if (bound === undefined || services.has(bound)) {
     return null;
   }
-  return `its client is bound to ${bound}, and nothing in this run describes ${bound}`;
+  return `its client is bound to ${bound}, and this run has no description of ${bound}`;
 }
 
 /** Every service a client binding in this run can point at. */
@@ -621,7 +621,7 @@ function fieldNotImplementedFinding(
       summary: sideSummary,
       location: operation.location,
     },
-    description: `GraphQL operation "${operation.identity.name}" selects root field "${doc.rootTypeName}.${fieldName}" but no provider summary implements it.`,
+    description: `GraphQL operation "${operation.identity.name}" selects root field "${doc.rootTypeName}.${fieldName}" but there is no provider summary that implements it.`,
     severity: "warning",
   };
 }
@@ -759,7 +759,7 @@ function unknownFragmentFinding(
       summary: summaryRef(operation),
       location: operation.location,
     },
-    description: `GraphQL operation "${operation.identity.name}" ships a document spreading ${spreads} with no definition, and no fragment registry is configured, so the query throws \`Unknown fragment: ${thrown}\` when it runs.`,
+    description: `GraphQL operation "${operation.identity.name}" ships a document spreading ${spreads} without a definition, and there is no fragment registry configured, so the query throws \`Unknown fragment: ${thrown}\` when it runs.`,
     severity: "error",
   };
 }
@@ -806,7 +806,7 @@ function unresolvedFragmentsFinding(
 function whyNoDefinition(fragmentNames: string[], ambiguous: string[]): string {
   const clashing = fragmentNames.filter((name) => ambiguous.includes(name));
   if (clashing.length === 0) {
-    return "no fragment definition with that name was found";
+    return "suss didn't find a fragment definition with that name";
   }
   const named = clashing.map((name) => `"...${name}"`).join(", ");
   const verb = clashing.length === 1 ? "is" : "are";
@@ -816,7 +816,7 @@ function whyNoDefinition(fragmentNames: string[], ambiguous: string[]): string {
     return clash;
   }
   const rest = missing.map((name) => `"...${name}"`).join(", ");
-  return `${clash}, and no definition of ${rest} was found`;
+  return `${clash}, and suss didn't find a definition of ${rest}`;
 }
 
 function nestedFieldUnknownFinding(

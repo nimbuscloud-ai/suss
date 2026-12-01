@@ -77,7 +77,7 @@ Compared 1 boundary:
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] unhandledProviderCase
-  Provider transition get:response:200:24f5fd8 for status 200 produces body with admin = true, but no consumer branch tests for this value
+  Provider transition get:response:200:24f5fd8 for status 200 produces body with admin = true, but the consumer has no branch that tests for this value
   provider: src/routes.ts::get (src/routes.ts:5)
   consumer: src/userCard.ts::getUser (src/userCard.ts:5)
   boundary: express (http) GET /users/:id

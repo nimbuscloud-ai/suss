@@ -388,7 +388,7 @@ describe("a call whose service suss cannot settle", () => {
         name: "loadSummary",
         call: "GET /api/orders/{id}/summary",
         reason:
-          "the code that makes the call serves no routes, so whatever is in front of it, such as a proxy or a gateway, decides where the call goes",
+          "the code that makes the call doesn't serve any routes, so whatever is in front of it, such as a proxy or a gateway, decides where the call goes",
       },
     ]);
   });
@@ -402,7 +402,7 @@ describe("a call whose service suss cannot settle", () => {
     ]);
 
     expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
-      "the call names the host localhost:4000, which may be a service in this run, and nothing says which one",
+      "the call names the host localhost:4000, which may be a service in this run, and it isn't known which one",
     ]);
     expect(
       result.findings.filter((f) => f.kind === "restMethodOnUnknownPath"),
@@ -500,7 +500,7 @@ describe("a call whose base URL the deployment fills in", () => {
     ]);
 
     expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
-      "2 services in this run serve routes under /, where the deployment's base URL points, and nothing says which one the call reaches",
+      "2 services in this run serve routes under /, where the deployment's base URL points, and it isn't known which one the call reaches",
     ]);
   });
 
@@ -529,7 +529,7 @@ describe("a call whose base URL the deployment fills in", () => {
       result.findings.filter((f) => f.kind === "restMethodOnUnknownPath"),
     ).toEqual([]);
     expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
-      "2 services in this run serve routes under /api, where the deployment's base URL points, and nothing says which one the call reaches",
+      "2 services in this run serve routes under /api, where the deployment's base URL points, and it isn't known which one the call reaches",
     ]);
   });
 
@@ -547,7 +547,7 @@ describe("a call whose base URL the deployment fills in", () => {
       result.findings.filter((f) => f.kind === "restMethodOnUnknownPath"),
     ).toEqual([]);
     expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
-      "the deployment sets the base URL to the public host api.payments-provider.com, which may be another company's API, and nothing says a service in this run serves it",
+      "the deployment sets the base URL to the public host api.payments-provider.com, which may be another company's API, and there is no sign that a service in this run serves it",
     ]);
   });
 });

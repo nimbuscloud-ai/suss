@@ -306,7 +306,7 @@ function subjectOf(
   if (claim.subjects.length === 0) {
     return {
       message:
-        "and the PRD links to no boundary a test could be checked against; say what it has to reach under about",
+        "and the PRD has no link to a boundary a test could be checked against; say what it has to reach under about",
     };
   }
 
@@ -315,7 +315,7 @@ function subjectOf(
     const one = lookup.subject(spelledAs);
     if (!one.found) {
       return {
-        message: `and what it has to reach, ${spelledAs}, is nothing in these summaries: ${one.message.replace(/\.$/, "")}`,
+        message: `and what it has to reach, ${spelledAs}, isn't in these summaries: ${one.message.replace(/\.$/, "")}`,
       };
     }
     found.push({ ...one, classes: one.classes ?? [] });

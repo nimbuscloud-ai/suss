@@ -149,7 +149,7 @@ describe("checkSchemaAgreement: the headline case", () => {
         kind: "boundaryShapeMismatch",
         severity: "error",
         description:
-          "attachments.created_at: src/db/schema.ts declares a database default and db/schema.rb declares none on a NOT NULL column. An insert through the copy that leaves it out is refused.",
+          "attachments.created_at: src/db/schema.ts declares a database default and db/schema.rb doesn't declare one on a NOT NULL column. An insert through the copy that leaves it out is refused.",
       },
     ]);
   });
@@ -470,7 +470,7 @@ describe("checkSchemaAgreement: database defaults", () => {
         kind: "boundaryShapeMismatch",
         severity: "warning",
         description:
-          "orders.note: src/db/schema.ts declares a database default and db/schema.rb declares none on a nullable column. An insert through the copy that leaves it out stores NULL, and nothing says so.",
+          "orders.note: src/db/schema.ts declares a database default and db/schema.rb doesn't declare one on a nullable column. An insert through the copy that leaves it out stores NULL without a warning.",
       },
     ]);
   });
@@ -525,7 +525,7 @@ describe("checkSchemaAgreement: a column on one side only", () => {
       kind: "boundaryFieldUnknown",
       severity: "error",
       description:
-        "orders.tenant_id: db/schema.rb declares it NOT NULL with no default, and src/db/schema.ts leaves it out. The copy cannot supply it, so the database refuses every insert through the copy.",
+        "orders.tenant_id: db/schema.rb declares it NOT NULL without a default, and src/db/schema.ts leaves it out. The copy cannot supply it, so the database refuses every insert through the copy.",
       provider: { field: "tenant_id" },
     });
     expect(finding?.consumer.field).toBeUndefined();
@@ -617,7 +617,7 @@ describe("checkSchemaAgreement: the primary key guard", () => {
         kind: "boundaryShapeMismatch",
         severity: "warning",
         description:
-          "users: db/schema.rb keys it on id (uuid) and prisma/schema.prisma keys it on id (String). These may be two databases that each have a table of this name, so no column was compared. If they are, give each its own scope.",
+          "users: db/schema.rb keys it on id (uuid) and prisma/schema.prisma keys it on id (String). These may be two databases that each have a table of this name. suss didn't compare any column. If they are, give each its own scope.",
       },
     ]);
   });
@@ -670,7 +670,7 @@ describe("checkSchemaAgreement: the primary key guard", () => {
       expect.objectContaining({
         column: null,
         reason:
-          "src/db/schema.ts declares no primary key, so nothing shows the two declarations are one table",
+          "src/db/schema.ts has no primary key, so there is nothing to show that the two declarations are one table",
       }),
     ]);
   });
@@ -786,7 +786,7 @@ describe("checkSchemaAgreement: no declaration known to match the database", () 
       kind: "boundaryShapeMismatch",
       severity: "warning",
       description:
-        "orders.createdAt: src/db/schema.ts declares a database default and prisma/schema.prisma declares none. Neither one is known to match the database, so either could be out of date.",
+        "orders.createdAt: src/db/schema.ts declares a database default and prisma/schema.prisma doesn't declare one. Neither one is known to match the database, so either could be out of date.",
     });
   });
 

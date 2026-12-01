@@ -1742,7 +1742,7 @@ describe("an outcome with no scenario", () => {
       name: "users-lookup",
       outcomeId: "s404",
     });
-    expect(reported[0].message).toContain("no PRD scenario says why");
+    expect(reported[0].message).toContain("no PRD scenario that says why");
   });
 
   it("says nothing when every outcome has one", () => {
@@ -1927,7 +1927,7 @@ describe("checkIntentAgreement over an invoked unit", () => {
     );
     expect(uncovered).toHaveLength(1);
     expect(uncovered[0].message).toContain(
-      "The code says which one through ARCHIVE_WORKER_FUNCTION, and nothing in this run says what that is set to.",
+      "The code says which one through ARCHIVE_WORKER_FUNCTION, and there is nothing in this run that says what that is set to.",
     );
   });
 

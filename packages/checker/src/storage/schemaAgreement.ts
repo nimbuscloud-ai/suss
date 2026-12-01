@@ -403,7 +403,7 @@ function compareTables(
       uncheckedEntry(
         table,
         null,
-        `${fileOf(keyless)} declares no primary key, so nothing shows the two declarations are one table`,
+        `${fileOf(keyless)} has no primary key, so there is nothing to show that the two declarations are one table`,
       ),
     );
     return;
@@ -567,7 +567,7 @@ function unreadType(
   field: ContractField,
 ): string | null {
   if (field.type === undefined) {
-    return `${fileOf(declaration)} states no type`;
+    return `${fileOf(declaration)} has no type`;
   }
   if (familyOf(field.type) === undefined) {
     return `${fileOf(declaration)} declares ${field.type}, which suss has no type family for`;
@@ -633,7 +633,7 @@ function defaultFindings(table: Table, pair: BothSides): Finding[] {
         "warning",
         table,
         pair,
-        `${pair.label}: ${fileOf(has)} declares a database default and ${fileOf(lacks)} declares none. ${EITHER_STALE}`,
+        `${pair.label}: ${fileOf(has)} declares a database default and ${fileOf(lacks)} doesn't declare one. ${EITHER_STALE}`,
       ),
     ];
   }
@@ -650,7 +650,7 @@ function copyDefaultFindings(table: Table, pair: BothSides): Finding[] {
   if (nullable === undefined) {
     return [];
   }
-  const stated = `${pair.label}: ${fileOf(table.consumer)} declares a database default and ${fileOf(table.provider)} declares none on a ${nullWord(nullable)} column.`;
+  const stated = `${pair.label}: ${fileOf(table.consumer)} declares a database default and ${fileOf(table.provider)} doesn't declare one on a ${nullWord(nullable)} column.`;
   return [
     nullable
       ? columnFinding(
@@ -658,7 +658,7 @@ function copyDefaultFindings(table: Table, pair: BothSides): Finding[] {
           "warning",
           table,
           pair,
-          `${stated} An insert through the copy that leaves it out stores NULL, and nothing says so.`,
+          `${stated} An insert through the copy that leaves it out stores NULL without a warning.`,
         )
       : columnFinding(
           "boundaryShapeMismatch",
@@ -762,7 +762,7 @@ function presenceFindings(table: Table, pair: ColumnPair): Finding[] {
       "error",
       table,
       pair,
-      `${pair.label}: ${fileOf(table.provider)} declares it NOT NULL with no default, and ${fileOf(table.consumer)} leaves it out. The copy cannot supply it, so the database refuses every insert through the copy.`,
+      `${pair.label}: ${fileOf(table.provider)} declares it NOT NULL without a default, and ${fileOf(table.consumer)} leaves it out. The copy cannot supply it, so the database refuses every insert through the copy.`,
     ),
   ];
 }
@@ -777,7 +777,7 @@ function keysDifferFinding(
     boundary: table.provider.container.binding,
     provider: makeSide(table.provider.container.summary),
     consumer: makeSide(table.consumer.container.summary),
-    description: `${table.name}: ${fileOf(table.provider)} keys it on ${keyText(providerKey)} and ${fileOf(table.consumer)} keys it on ${keyText(consumerKey)}. These may be two databases that each have a table of this name, so no column was compared. If they are, give each its own scope.`,
+    description: `${table.name}: ${fileOf(table.provider)} keys it on ${keyText(providerKey)} and ${fileOf(table.consumer)} keys it on ${keyText(consumerKey)}. These may be two databases that each have a table of this name. suss didn't compare any column. If they are, give each its own scope.`,
     severity: "warning",
   };
 }

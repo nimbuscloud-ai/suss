@@ -159,7 +159,7 @@ A client pairs with a handler when the method and the path match. A client in `a
 
 ```
 [WARNING] boundaryFieldUnknown
-  PaidWorkerFunction.handler reads "data.invoiceId" off a message on aws_sqs channel "PaidQueue" but no producer in this run sends "data.invoiceId". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
+  PaidWorkerFunction.handler reads "data.invoiceId" off a message on aws_sqs channel "PaidQueue" but this run has no producer that sends "data.invoiceId". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
   provider: cloudformation:template.yaml::PaidWorkerFunction.FromPaid (cloudformation:template.yaml:42)
   consumer: src/handlers/paidWorker.ts::PaidWorkerFunction.handler (src/handlers/paidWorker.ts:10)
   boundary: cloudformation (aws_sqs)

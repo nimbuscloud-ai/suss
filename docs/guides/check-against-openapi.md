@@ -211,7 +211,7 @@ Compared 1 boundary.
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] providerContractViolation
-  The openapi document declares response 429, and no path in the handler produces it
+  The openapi document declares response 429, and the handler has no path that produces it
   provider: src/server.ts::get (src/server.ts:14)
   consumer: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
   boundary: express (http) GET /users/:id
@@ -290,7 +290,7 @@ Compared 1 boundary.
   boundary: openapi (http) GET /users/{id}
 ────────────────────────────────────────────────────────────
 [WARNING] providerContractViolation
-  The openapi document declares response 429, and no path in the handler produces it
+  The openapi document declares response 429, and the handler has no path that produces it
   provider: src/server.ts::get (src/server.ts:14)
   consumer: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
   boundary: express (http) GET /users/:id

@@ -73,7 +73,7 @@ function unimplemented(findings: readonly Finding[]): string[] {
 }
 
 const ARCHIVE_UNIMPLEMENTED =
-  "The openapi contract declares POST /api/v1/widgets/{id}/archive and no extracted provider implements it.";
+  "The openapi contract declares POST /api/v1/widgets/{id}/archive and there is no extracted provider that implements it.";
 
 describe.each(["rails", "fastapi"])(
   "a %s app with a document for a service it calls through a generated client",
