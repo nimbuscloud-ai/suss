@@ -29,6 +29,7 @@ import {
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
 
+import { type Answer, getsOut } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
 import { unreachableOf } from "./settledConditions.js";
@@ -39,6 +40,7 @@ import type {
   BehavioralSummary,
   BindingFrom,
   BoundaryBinding,
+  CaughtBy,
   CodeUnitKind,
   ConfidenceInfo,
   DeployableUnit,
@@ -52,6 +54,7 @@ import type {
   Predicate,
   ProvenanceEntry,
   ProvenanceSlot,
+  RaisedClass,
   RenderNode,
   RequestSpellingMetadata,
   TestMetadata,
@@ -482,6 +485,8 @@ export type RawEffect = { location?: { start: number; end: number } } & (
       async: boolean;
       /** An empty list means the call is not under any guard, so it always fires. */
       preconditions?: RawCondition[];
+      /** The handlers the call is written under, innermost first. */
+      caughtBy?: CaughtBy[];
     }
   | { type: "emission"; event: string }
   | { type: "stateChange"; variable: string }
@@ -505,6 +510,14 @@ export interface RawBranch {
    * pass before this path reached the terminal.
    */
   loopAround?: { start: number; end: number };
+  /** The class of what the branch raises, when its terminal is the response that raising it sends. */
+  raised?: RaisedClass;
+  /**
+   * The handlers around the branch's raise, innermost first. A branch one
+   * of them surely catches is left out, so an adapter sets this only where
+   * the path into the handler says everything the raise does.
+   */
+  caughtBy?: CaughtBy[];
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -604,6 +617,8 @@ export interface RawCodeStructure {
   deployableUnit?: DeployableUnit;
   parameters: RawParameter[];
   branches: RawBranch[];
+  /** True for a unit that returns a promise, or a coroutine, that rejects with what its body raises. */
+  rejects?: boolean;
   /** Return statements no terminal in the pack matched. Leave this at zero and
    * a handler the pack cannot describe looks like one that returns nothing. */
   unmatchedReturns?: number;
@@ -949,7 +964,11 @@ export function assembleSummary(
   options: ExtractorOptions = DEFAULT_OPTIONS,
 ): BehavioralSummary {
   const keysBySource = new Map<object, string>();
-  const transitions: Transition[] = raw.branches.map((rawBranch) => {
+  const transitions: Transition[] = raw.branches.flatMap((rawBranch) => {
+    const leaves = raiseLeaves(rawBranch);
+    if (leaves === "no") {
+      return [];
+    }
     const branch = branchWithCollapsedReadings(rawBranch);
     const conditions: Predicate[] = branch.conditions.map(
       rawConditionToPredicate,
@@ -975,7 +994,15 @@ export function assembleSummary(
     if (unreachable !== null) {
       transition.unreachable = unreachable;
     }
-    return transition;
+    if (branch.raised !== undefined) {
+      transition.raised = branch.raised;
+    }
+    if (leaves === "maybe") {
+      transition.metadata = withWrapperMetadata(undefined, {
+        catchUncertain: true,
+      });
+    }
+    return [transition];
   });
 
   const gaps = detectGaps(raw, transitions, options);
@@ -1021,8 +1048,23 @@ export function assembleSummary(
     ...(raw.definitions !== undefined && raw.definitions !== null
       ? { definitions: raw.definitions }
       : {}),
+    ...(raw.rejects === true ? { rejects: true as const } : {}),
     ...(metadata !== null ? { metadata } : {}),
   };
+}
+
+/** Whether a branch's raise leaves the unit, past the handlers the adapter found around it. */
+function raiseLeaves(branch: RawBranch): Answer {
+  if (branch.caughtBy === undefined) {
+    return "yes";
+  }
+  const ancestry = branch.terminal.exceptionAncestry;
+  const exception = branch.raised ?? {
+    exceptionType: branch.terminal.exceptionType,
+    exceptionAncestors: ancestry?.ancestors,
+    ancestryIncomplete: ancestry?.incomplete,
+  };
+  return getsOut([branch.caughtBy], exception, "thrown");
 }
 
 /** Each semantics family gets its own key space under `metadata`, so HTTP and
@@ -1466,6 +1508,9 @@ const effectConverters: EffectConverters = {
     };
     if (e.preconditions !== undefined && e.preconditions.length > 0) {
       invocation.preconditions = e.preconditions.map(rawConditionToPredicate);
+    }
+    if (e.caughtBy !== undefined && e.caughtBy.length > 0) {
+      invocation.caughtBy = [e.caughtBy];
     }
     return invocation;
   },

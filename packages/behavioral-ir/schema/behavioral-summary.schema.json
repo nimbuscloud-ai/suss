@@ -1144,6 +1144,95 @@
                         "items": {
                           "$ref": "#/$defs/__schema1"
                         }
+                      },
+                      "caughtBy": {
+                        "type": "array",
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "clauses": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "catches": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "mayCatchUnreadClasses": {
+                                      "type": "boolean"
+                                    },
+                                    "mayCatchAny": {
+                                      "type": "boolean"
+                                    },
+                                    "raisesAgain": {
+                                      "anyOf": [
+                                        {
+                                          "type": "boolean",
+                                          "const": true
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "object",
+                                            "properties": {
+                                              "tests": {
+                                                "type": "array",
+                                                "items": {
+                                                  "type": "object",
+                                                  "properties": {
+                                                    "catches": {
+                                                      "type": "array",
+                                                      "items": {
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "mayCatchUnreadClasses": {
+                                                      "type": "boolean"
+                                                    },
+                                                    "mayCatchAny": {
+                                                      "type": "boolean"
+                                                    },
+                                                    "matches": {
+                                                      "type": "boolean"
+                                                    }
+                                                  },
+                                                  "required": ["matches"],
+                                                  "additionalProperties": false
+                                                }
+                                              },
+                                              "conditional": {
+                                                "type": "boolean",
+                                                "const": true
+                                              }
+                                            },
+                                            "required": ["tests"],
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                }
+                              },
+                              "thrown": {
+                                "type": "string",
+                                "enum": ["may", "no"]
+                              },
+                              "rejected": {
+                                "type": "string",
+                                "enum": ["may", "no"]
+                              }
+                            },
+                            "required": ["clauses"],
+                            "additionalProperties": false
+                          }
+                        }
                       }
                     },
                     "required": ["type", "callee", "args", "async"],
@@ -2034,6 +2123,25 @@
               "required": ["condition", "values", "every"],
               "additionalProperties": false
             },
+            "raised": {
+              "type": "object",
+              "properties": {
+                "exceptionType": {
+                  "type": "string"
+                },
+                "exceptionAncestors": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "ancestryIncomplete": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["exceptionType"],
+              "additionalProperties": false
+            },
             "metadata": {
               "type": "object",
               "propertyNames": {
@@ -2170,6 +2278,10 @@
       },
       "receiverConstruction": {
         "type": "string"
+      },
+      "rejects": {
+        "type": "boolean",
+        "const": true
       },
       "metadata": {
         "type": "object",

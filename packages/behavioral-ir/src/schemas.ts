@@ -23,6 +23,8 @@ import {
   TypeShapeSchema,
 } from "@suss/ir-core/schemas";
 
+import { CaughtBySchema, RaisedClassSchema } from "./caughtBy.js";
+
 // ---------------------------------------------------------------------------
 // Enums
 // ---------------------------------------------------------------------------
@@ -616,6 +618,12 @@ export const EffectSchema = z.discriminatedUnion("type", [
     async: z.boolean(),
     /** Absent for a call that always fires within its transition. */
     preconditions: z.array(PredicateSchema).optional(),
+    /**
+     * The handlers around the call, innermost first, for each different
+     * set of them a folded call is written under. Absent when one of those
+     * calls has none. An adapter sets it and composition takes it off.
+     */
+    caughtBy: z.array(z.array(CaughtBySchema)).optional(),
   }),
   z.object({
     ...repeatCount,
@@ -854,6 +862,8 @@ export const TransitionSchema = z.object({
   provenance: z.array(ProvenanceEntrySchema).optional(),
   /** Absent unless the transition can never run. */
   unreachable: UnreachableSchema.optional(),
+  /** Set beside a response that raising an exception sends, until composition takes it off. */
+  raised: RaisedClassSchema.optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -942,6 +952,11 @@ export const BehavioralSummarySchema = z.object({
    * containers are the ones that construction gives.
    */
   receiverConstruction: z.string().optional(),
+  /**
+   * Set when what the unit raises rejects the promise it returns, which
+   * only a caller that awaits it catches. Composition takes it off.
+   */
+  rejects: z.literal(true).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 

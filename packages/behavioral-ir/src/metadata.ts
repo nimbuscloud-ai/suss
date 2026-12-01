@@ -16,6 +16,8 @@ import { z } from "zod";
 
 import { TypeShapeSchema } from "@suss/ir-core";
 
+import { CaughtClassesSchema } from "./caughtBy.js";
+
 import type { BehavioralSummary, Transition } from "./index.js";
 
 const strictCopies = new WeakMap<z.ZodObject, z.ZodObject>();
@@ -233,15 +235,8 @@ const WrapperReferenceSchema = z.object({
    * ended by throwing, which is how an error handler is called.
    */
   onThrow: z.boolean().optional(),
-  /**
-   * For an error handler, the exception classes it is registered for, in
-   * the order the framework tries handlers. Absent means it runs for any throw.
-   */
-  catches: z.array(z.string()).optional(),
-  /** True when a class the run did not read may inherit from one of `catches`. */
-  mayCatchUnreadClasses: z.boolean().optional(),
-  /** True when the run could not read some of the classes it is registered for. */
-  mayCatchAny: z.boolean().optional(),
+  /** For an error handler, the exception classes it is registered for. */
+  ...CaughtClassesSchema.shape,
   /**
    * The path pattern the registration narrowed the wrapper to, if any,
    * under whatever prefix its router was mounted at, so it reads in the
@@ -260,8 +255,10 @@ const WrapperMetadataSchema = z.object({
    */
   from: WrapperReferenceSchema.optional(),
   /**
-   * Set beside `from` when the run could not tell whether this error
-   * handler catches the throw, so the outcome may never happen.
+   * Set when the run could not tell whether a handler catches the throw
+   * first, so the outcome may never happen. Beside `from` it is the error
+   * handler that sent this outcome; without `from` it is a handler
+   * written around the raise or the call that leads to it.
    */
   catchUncertain: z.boolean().optional(),
   /**
