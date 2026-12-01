@@ -449,6 +449,7 @@ describe("discoverRustProject", () => {
 
   it.each([
     ["services/**", ["eu", "us", "west"]],
+    ["services/**/", ["eu", "us", "west"]],
     ["services/**/*", ["eu", "us", "west"]],
     ["services/*/", ["eu", "us"]],
     ["services/[!e]*", ["us"]],

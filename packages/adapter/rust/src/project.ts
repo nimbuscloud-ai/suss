@@ -570,7 +570,8 @@ const GLOB_CHARACTERS: Readonly<Record<string, string>> = {
 };
 
 /** Cargo expands `members` with the glob crate: `*` and `?` within a folder name, `**` across folders, and `[..]` classes. */
-function globPattern(glob: string): RegExp {
+function globPattern(entry: string): RegExp {
+  const glob = entry.replace(/\/$/, "");
   let source = "";
   for (let i = 0; i < glob.length; i++) {
     if (glob.startsWith("**/", i)) {
@@ -595,7 +596,7 @@ function globPattern(glob: string): RegExp {
     }
     source += GLOB_CHARACTERS[char] ?? char.replace(/[.+^${}()|\\\]]/g, "\\$&");
   }
-  return new RegExp(`^${source.replace(/\/$/, "")}$`);
+  return new RegExp(`^${source}$`);
 }
 
 /**
