@@ -342,6 +342,12 @@ describe("environmentRead", () => {
       host: undefined,
       tookDefault: true,
     });
+    expect(requestUrlOf(environmentRead([text("BASE"), text("")]))).toEqual({
+      path: undefined,
+      host: undefined,
+      tookDefault: true,
+      empty: true,
+    });
     expect(requestUrlOf(text("/teams"))).toEqual({
       path: "/teams",
       host: undefined,

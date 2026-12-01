@@ -203,6 +203,66 @@ describe("a client built with a base URL", () => {
   });
 });
 
+describe("a client built on a URL the deployment sets", () => {
+  // A method called on a module constant counts as a call that may
+  // change it, so suss reads the constant where it is used as unknown.
+  const SOURCE = [
+    "import os",
+    "",
+    "import httpx",
+    "",
+    'RELAY_URL = os.environ.get("RELAY_URL", "")',
+    'MEMBERS_PATH = os.environ.get("MEMBERS_PATH", "")',
+    "",
+    "",
+    "def enabled():",
+    '    return RELAY_URL.startswith("http") and MEMBERS_PATH.startswith("/")',
+    "",
+    "",
+    "class Relay:",
+    "    @classmethod",
+    "    def subscribe(cls, name):",
+    '        return cls.client().post("/api/members")',
+    "",
+    "    @classmethod",
+    "    def client(cls):",
+    "        return httpx.Client(base_url=RELAY_URL)",
+    "",
+    "",
+    "class Ledger:",
+    "    @staticmethod",
+    "    def entries():",
+    '        return Ledger.client().get("/api/entries")',
+    "",
+    "    @staticmethod",
+    "    def client():",
+    "        return httpx.Client(base_url=RELAY_URL)",
+    "",
+    "",
+    "def members():",
+    '    return httpx.Client(base_url="https://relay.example.com/v1/").get(MEMBERS_PATH)',
+  ].join("\n");
+
+  it("says part of the base did not read, and reads no path for a path it could not read", async () => {
+    const units = await unitsIn(SOURCE);
+
+    expect(
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return {
+          name: unit.identity.name,
+          path: semantics?.name === "rest" ? semantics.path : null,
+          urlPartUnread: unit.urlPartUnread === true,
+        };
+      }),
+    ).toEqual([
+      { name: "subscribe", path: "/api/members", urlPartUnread: true },
+      { name: "entries", path: "/api/entries", urlPartUnread: true },
+      { name: "members", path: null, urlPartUnread: false },
+    ]);
+  });
+});
+
 describe("the declaration's example", () => {
   it("makes the function it is written in a client", async () => {
     const units = await unitsIn(
