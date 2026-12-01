@@ -68,6 +68,18 @@ export interface RouteTableDeclaration {
    * parameters in order, as `CallOps.returnedCall` says.
    */
   readonly throughWrappers?: boolean;
+  /**
+   * Whether the first piece of a route's path that adds any text, when it
+   * does not read, is the base path the deployment serves the app under.
+   * It is read as a URL, through `ValueOps.url`, and goes into the path
+   * as its hole with no slash in front, `{RootPath}/api/repos`, which
+   * pairing reads as the origin. It is one hole, after one `/` at most and
+   * before text with no other hole, or a default of `""` or `"/"` taken
+   * over a value that did not read, named after that value. A route with
+   * nothing below its base, and an unread piece anywhere else, claim no
+   * path. Unset reads every piece that does not read that way.
+   */
+  readonly deploymentBase?: true;
 }
 
 /** The calls a table starts from, such as `<owner>.routes.draw do`, and the order each kind runs in. */

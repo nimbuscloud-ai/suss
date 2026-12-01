@@ -1304,6 +1304,64 @@ path, and expects the same outcomes from each.
 and net/http declarations over hand-written ops in the shapes four
 public gin and chi apps write.
 
+### A base path the deployment sets
+
+Many apps serve every route under a base path the deployment sets, from
+config or the environment:
+
+```go
+g := r.Group(conf.URL.Path)
+g.GET("/api/repos", repos.List) // GET {Path}/api/repos
+```
+
+A table that sets `deploymentBase: true` reads that value as the base.
+The route's path opens with the base's hole, with no slash in front of
+it. Pairing already reads an opening hole as the origin, the way it
+reads a client's `${API_URL}/orders`, so `{Path}/api/repos` pairs with
+a call to `/api/repos` on any host.
+
+- The base is a piece of a route's path that suss cannot settle, when
+  no piece in front of it adds text. A `Use`, a group at `"/"` or a
+  mount with no path adds no text, so a base can come after them.
+- The piece is read as a URL through `ValueOps.url`, the way a client's
+  URL is. It is a base when it reads as one value that did not read,
+  such as `conf.URL.Path`; as one hole after one `/` at most, then text
+  with no other hole, such as `rootPath + "/favicon.svg"`; or as a
+  default of `""` or `"/"` taken over a value that did not read, such as
+  `process.env.BASE_PATH ?? ""`. For the first and the last, the hole is
+  named by `url().unreadName`. Any other default, such as `"/api"`,
+  stays the path.
+- Text right after the hole with no slash, `urlPrefix + "api"`, starts a
+  new segment.
+- The scope keeps the base apart from `pathPrefix`. The base never goes
+  through `joinRoutePath` or `joinTablePath`. It goes in front of the
+  path once, where a route's path is finished: `placeOf` for a route
+  with a value handler, and `withScopeBase` for a named route, an
+  expansion's rows and a gap's path.
+- A route with nothing below its base claims no path, with the reason
+  the piece gives without a base: `prefixUnread`, `mountUnread`,
+  `rootPrefixUnread`, or `pathUnread` for a route's own path. Pairing
+  would key `{base}` alone as one parameter rather than `/`, so it
+  would meet no call to the base.
+- An unread piece after any text, an unread piece under a base, and a
+  template with two holes claim no path, as they do without a base.
+
+The pieces that read a base are a scope's path (`scopeBase`, and
+`prefixedScope` for a scope written as no value), a mount's path
+(`mountedScope` and `mountedPath`), a root's own path and its
+carrier's (`scopeOfRoot` and `carriedPath`), and a route's own path
+(`ownPathOf`). A root's scope is cached per site and shared by the app
+walk and every mount walk, so `underRoot` keeps a root's base only under
+a mount that adds no text in front of it. A named table's mount, such as
+Rails' `mount Engine, at:`, does not read a base from its `at`; the
+mounted table keeps the base it is mounted under.
+
+`packages/cli/src/routeTableBaseLanguages.test.ts` reads a scope and a
+mount on an environment value from TypeScript, Python and Ruby, and
+expects the same outcomes from each.
+`packages/recognize/src/routeTableBase.test.ts` reads gin, chi, a
+mounted root, a carrier and a block table over hand-written ops.
+
 ## Reaching a call next to this one
 
 In two of the three storage call patterns, what a pack needs is on a
