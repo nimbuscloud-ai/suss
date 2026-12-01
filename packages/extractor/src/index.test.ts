@@ -1550,6 +1550,25 @@ describe("assessConfidence", () => {
     });
   });
 
+  it("says how many returns went unread when it was more than one", () => {
+    expect(assessConfidence({ ...baseRaw, unmatchedReturns: 3 }).reason).toBe(
+      "3 of its returns match nothing its pack reads",
+    );
+  });
+
+  it("gives the first line of what stopped the read, cut to fit", () => {
+    const failed = (readFailure: string) =>
+      assessConfidence({ ...baseRaw, bodyContent: "statements", readFailure })
+        .reason;
+
+    expect(failed("boom\n  at line 3")).toBe(
+      'reading its body failed with "boom"',
+    );
+    expect(failed("x".repeat(90))).toBe(
+      `reading its body failed with "${"x".repeat(77)}..."`,
+    );
+  });
+
   it("returns 'high' for a body with nothing in it", () => {
     expect(assessConfidence({ ...baseRaw, bodyContent: "empty" })).toEqual({
       source: "inferred_static",

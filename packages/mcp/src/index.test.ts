@@ -325,6 +325,22 @@ describe("the suss MCP server", () => {
     expect(payload.run).toBeUndefined();
   });
 
+  it("takes a confidence to filter by, and no other word for one", async () => {
+    const check = (confidence: string) =>
+      client.callTool({ name: "suss_check", arguments: { confidence } });
+
+    const high = (await check("high")).structuredContent as {
+      groups: Array<{ confidence: string }>;
+    };
+    expect(high.groups.every((g) => g.confidence === "high")).toBe(true);
+
+    const refused = await check("certain").then(
+      (result) => result.isError === true,
+      () => true,
+    );
+    expect(refused).toBe(true);
+  });
+
   it("says nothing is at a boundary this project does not have", async () => {
     const result = await client.callTool({
       name: "suss_check",

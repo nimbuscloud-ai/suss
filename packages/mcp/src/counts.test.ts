@@ -180,3 +180,81 @@ describe("the finding counts", () => {
     expect(text).toContain(`Compared ${compared.compared} boundaries.`);
   });
 });
+
+describe("the groups suss_check returns", () => {
+  type Groups = Array<{
+    count: number;
+    confidence: string;
+    description?: string;
+    cause?: string;
+    causeKey?: string;
+    at: Array<{ boundary: string; description?: string; reasons?: string[] }>;
+  }>;
+
+  const groupsOf = (
+    dir: string,
+    filter: Parameters<typeof wholeProject>[1] = {},
+  ) => (wholeProject(dir, filter) as { groups: Groups }).groups;
+
+  /** Routes behind one middleware that sends 403, each with a caller that handles no failure. */
+  function routesBehindOneFilter(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-groups-"));
+    const names = ["parcels", "depots"];
+    const from = { file: "src/auth.ts", name: "requireLogin" };
+    const routes = names.map((name) =>
+      summary("handler", `src/${name}.ts`, `list_${name}`, `/${name}`, [
+        sends(`list_${name}:200`, 200),
+        {
+          ...sends("requireLogin:403", 403),
+          metadata: { wrappers: { from } },
+        },
+      ]),
+    );
+    const callers = names.map((name) =>
+      summary("client", `web/${name}.ts`, `load_${name}`, `/${name}`, [
+        {
+          ...sends(`load_${name}:ok`, null),
+          output: { type: "return", value: null },
+          isDefault: true,
+        },
+      ]),
+    );
+    fs.writeFileSync(path.join(dir, "api.json"), JSON.stringify(routes));
+    fs.writeFileSync(path.join(dir, "web.json"), JSON.stringify(callers));
+    return dir;
+  }
+
+  it("say one cause once, with every boundary it reaches", () => {
+    const shared = groupsOf(routesBehindOneFilter()).filter(
+      (group) => group.cause !== undefined,
+    );
+
+    expect(shared).toEqual([
+      expect.objectContaining({
+        count: 2,
+        confidence: "high",
+        description:
+          "Provider produces status 403 but no consumer branch handles it",
+        cause: "comes from requireLogin (src/auth.ts:3)",
+        at: [
+          expect.objectContaining({ boundary: "GET /parcels" }),
+          expect.objectContaining({ boundary: "GET /depots" }),
+        ],
+      }),
+    ]);
+    expect(shared[0]?.causeKey).toContain("requireLogin");
+  });
+
+  it("give the reasons a low-confidence finding has, and drop it when asked for high", () => {
+    const dir = summariesFolder();
+    const low = groupsOf(dir).filter((group) => group.confidence === "low");
+
+    expect(low.length).toBeGreaterThan(0);
+    for (const group of low) {
+      expect(group.at[0]?.reasons?.length).toBeGreaterThan(0);
+    }
+    expect(
+      groupsOf(dir, { confidence: "high" }).map((group) => group.confidence),
+    ).not.toContain("low");
+  });
+});

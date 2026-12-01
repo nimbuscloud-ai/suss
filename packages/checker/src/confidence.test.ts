@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { restBinding } from "@suss/behavioral-ir";
 
-import { markedLow, withSideConfidence } from "./confidence.js";
+import {
+  eitherConfidence,
+  markedLow,
+  withSideConfidence,
+} from "./confidence.js";
 import { countCompared, countFindings } from "./tally.js";
 
 import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
@@ -124,6 +128,56 @@ describe("withSideConfidence", () => {
     const [settled] = withSideConfidence([passLow], [lowProvider]);
 
     expect(settled?.confidence?.reasons).toHaveLength(2);
+  });
+
+  it("says only that a side is low when its summary gives no reason", () => {
+    const [settled] = withSideConfidence(
+      [finding()],
+      [
+        summary("src/parcels.ts", "list", {
+          source: "inferred_static",
+          level: "low",
+        }),
+      ],
+    );
+
+    expect(settled?.confidence?.reasons).toEqual([
+      "suss read src/parcels.ts::list with low confidence",
+    ]);
+  });
+});
+
+describe("markedLow", () => {
+  it("lists a reason once, however many passes give it", () => {
+    const twice = markedLow(markedLow(finding(), "unread"), "unread");
+
+    expect(twice.confidence).toEqual({ level: "low", reasons: ["unread"] });
+  });
+});
+
+describe("eitherConfidence", () => {
+  const low = (reason: string) => markedLow(finding(), reason);
+  const high = finding({ confidence: { level: "high", reasons: [] } });
+
+  it("is unset while neither finding has one", () => {
+    expect(eitherConfidence(finding(), finding())).toBeUndefined();
+  });
+
+  it("is high when either finding is sure, since one is enough to show the claim", () => {
+    const sure = { level: "high", reasons: [] };
+    expect(eitherConfidence(low("unread"), high)).toEqual(sure);
+    expect(eitherConfidence(high, low("unread"))).toEqual(sure);
+    expect(eitherConfidence(low("unread"), finding())).toEqual(sure);
+  });
+
+  it("is low with the reasons of both when neither is sure", () => {
+    expect(eitherConfidence(low("first"), low("second"))).toEqual({
+      level: "low",
+      reasons: ["first", "second"],
+    });
+    expect(eitherConfidence(low("same"), low("same"))?.reasons).toEqual([
+      "same",
+    ]);
   });
 });
 

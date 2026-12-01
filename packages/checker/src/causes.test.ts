@@ -314,6 +314,36 @@ describe("groupBySharedCause over client helpers", () => {
         "every call through the client helper getJson (web/api.ts:3) shares its handling",
     });
   });
+
+  it("gives the helper's file alone when the run has no summary for it", () => {
+    const parcels = route("parcels", []);
+    const [finding] = withRunCauses(
+      [unhandled(parcels, "parcels")],
+      [parcels, caller("parcels")],
+    );
+
+    expect(finding?.causes).toEqual([
+      expect.objectContaining({
+        description:
+          "every call through the client helper getJson (web/api.ts) shares its handling",
+        location: { file: "web/api.ts", name: "getJson" },
+      }),
+    ]);
+  });
+
+  it("gives the line of the first declaration when a file has two of one name", () => {
+    const second: BehavioralSummary = {
+      ...helper,
+      location: { ...helper.location, range: { start: 40, end: 44 } },
+    };
+    const parcels = route("parcels", []);
+    const [finding] = withRunCauses(
+      [unhandled(parcels, "parcels")],
+      [parcels, caller("parcels"), helper, second],
+    );
+
+    expect(finding?.causes?.[0]?.location).toMatchObject({ line: 3 });
+  });
 });
 
 describe("groupBySharedCause over causes a pass set", () => {
@@ -351,6 +381,47 @@ describe("groupBySharedCause over causes a pass set", () => {
     expect(groups[0]?.cause?.description).toBe(
       "courier: the code may return null; depot: the code may return null",
     );
+  });
+
+  it.each([
+    [4, "; and 1 more cause"],
+    [5, "; and 2 more causes"],
+  ])(
+    "counts the causes past the third when %i explain a group",
+    (count, rest) => {
+      const places = ["a", "b", "c", "d", "e"].slice(0, count).map(shape);
+      const groups = groupBySharedCause([
+        withCauses("parcels", places),
+        withCauses("couriers", places),
+      ]);
+
+      expect(groups[0]?.cause?.description).toBe(
+        `a: the code may return null; b: the code may return null; c: the code may return null${rest}`,
+      );
+    },
+  );
+
+  it("puts a finding with two causes in the group more findings share", () => {
+    const outcome = (key: string): FindingCause => ({
+      kind: "outcome",
+      key,
+      description: `comes from ${key}`,
+    });
+    const groups = groupBySharedCause([
+      withCauses("parcels", [outcome("rare"), outcome("common")]),
+      withCauses("couriers", [outcome("common"), outcome("rare")]),
+      withCauses("depots", [outcome("common")]),
+    ]);
+
+    expect(groups.map((g) => [g.cause?.key, g.findings.length])).toEqual([
+      ["common", 3],
+    ]);
+  });
+
+  it("keeps the cause a pass set and adds none of its own", () => {
+    const given = withCauses("parcels", [shape("courier")]);
+
+    expect(withRunCauses([given], [])).toEqual([given]);
   });
 
   it("keeps a body finding with a place of its own out of the group", () => {
