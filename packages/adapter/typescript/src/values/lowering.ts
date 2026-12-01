@@ -35,6 +35,7 @@ import type {
   Statement,
 } from "@suss/values";
 import type {
+  Block,
   CaseClause,
   DefaultClause,
   FunctionLikeDeclaration,
@@ -187,6 +188,31 @@ export function switchArms(
       clause.getStatements().length > 0 || at === clauses.length - 1,
   );
 }
+
+/** Whether a clause with statements runs on into the next one. */
+export function fallsThrough(node: SwitchStatement): boolean {
+  return switchArms(node)
+    .slice(0, -1)
+    .some((clause) => {
+      const end = endOfClause(clause);
+      return end === undefined || !ENDS_CLAUSE.has(end.getKind());
+    });
+}
+
+/** The statement a clause ends on, through a block written around its statements. */
+export function endOfClause(
+  clause: CaseClause | DefaultClause | Block,
+): Node | undefined {
+  const last = clause.getStatements().at(-1);
+  return Node.isBlock(last) ? endOfClause(last) : last;
+}
+
+const ENDS_CLAUSE = new Set([
+  SyntaxKind.BreakStatement,
+  SyntaxKind.ReturnStatement,
+  SyntaxKind.ThrowStatement,
+  SyntaxKind.ContinueStatement,
+]);
 
 /** The name a hole takes for an expression nothing could read. */
 export function placeholderName(expr: Node): string {

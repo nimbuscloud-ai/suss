@@ -14,7 +14,7 @@ import {
   predicateOfCondition,
 } from "../predicates.js";
 import { peelParens, peelValue } from "../walk/unwrap.js";
-import { switchArms } from "./lowering.js";
+import { fallsThrough, switchArms } from "./lowering.js";
 import { namesWrittenAgain } from "./soundLowering.js";
 
 import type { RawCondition } from "@suss/extractor";
@@ -216,28 +216,3 @@ function namesReadIn(condition: Node): string[] {
     ]),
   ];
 }
-
-/** Whether a clause with statements runs on into the next one. */
-function fallsThrough(node: SwitchStatement): boolean {
-  const arms = switchArms(node);
-  return arms.slice(0, -1).some((clause) => {
-    const last = clause.getStatements().at(-1);
-    return last === undefined || !ENDS_CLAUSE.has(endOf(last).getKind());
-  });
-}
-
-/** The statement a clause ends on, through a block written around its statements. */
-function endOf(statement: Node): Node {
-  if (Node.isBlock(statement)) {
-    const last = statement.getStatements().at(-1);
-    return last === undefined ? statement : endOf(last);
-  }
-  return statement;
-}
-
-const ENDS_CLAUSE = new Set([
-  SyntaxKind.BreakStatement,
-  SyntaxKind.ReturnStatement,
-  SyntaxKind.ThrowStatement,
-  SyntaxKind.ContinueStatement,
-]);

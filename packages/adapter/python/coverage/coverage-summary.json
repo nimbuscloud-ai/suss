@@ -2,15 +2,15 @@
   "total": {
     "lines": {
       "total": 7931,
-      "covered": 7686,
+      "covered": 7688,
       "skipped": 0,
-      "pct": 96.91
+      "pct": 96.93
     },
     "statements": {
       "total": 8086,
-      "covered": 7838,
+      "covered": 7840,
       "skipped": 0,
-      "pct": 96.93
+      "pct": 96.95
     },
     "functions": {
       "total": 2068,
@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 6624,
-      "covered": 5822,
+      "covered": 5824,
       "skipped": 0,
-      "pct": 87.89
+      "pct": 87.92
     },
     "branchesTrue": {
       "total": 0,
@@ -1958,9 +1958,9 @@
   "src/values/soundLowering.ts": {
     "lines": {
       "total": 120,
-      "covered": 115,
+      "covered": 117,
       "skipped": 0,
-      "pct": 95.83
+      "pct": 97.5
     },
     "functions": {
       "total": 28,
@@ -1970,15 +1970,15 @@
     },
     "statements": {
       "total": 121,
-      "covered": 116,
+      "covered": 118,
       "skipped": 0,
-      "pct": 95.86
+      "pct": 97.52
     },
     "branches": {
       "total": 117,
-      "covered": 109,
+      "covered": 111,
       "skipped": 0,
-      "pct": 93.16
+      "pct": 94.87
     }
   },
   "src/values/truthiness.ts": {
