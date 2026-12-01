@@ -12,6 +12,7 @@
  * are in `@suss/extractor`, so a discovery pattern can contain a table.
  */
 
+import { patternHole } from "@suss/behavioral-ir";
 import { bySourceOrder, joinMountedPath } from "@suss/resolution";
 
 import { constructedFrom } from "./ops.js";
@@ -45,6 +46,7 @@ import type {
   ServesRole,
   TableOwner,
   TableRoute,
+  UrlTarget,
   ValueOps,
 } from "@suss/extractor";
 
@@ -220,8 +222,25 @@ interface Expansion {
   readonly ambientBase: string;
 }
 
+/**
+ * The base path the deployment serves a scope's routes under, read from
+ * the first piece of their path that adds any text.
+ */
+interface Base {
+  /** The hole the base is written as in a route's path, `{RootPath}`. */
+  readonly hole: string;
+  /**
+   * Why the piece the base was read from claims no path where it cannot
+   * be the base: under a mount that puts text in front of a root, and for
+   * a route with nothing below the base.
+   */
+  readonly unread: ScopeUnread;
+}
+
 interface Scope {
+  /** The path under the base when there is one, which goes in front of it once a route's path is finished. */
   readonly pathPrefix: string;
+  readonly base: Base | null;
   readonly namespace: string;
   readonly expansion?: Expansion;
   /** Keywords a defaults entry gave every entry inside it; an entry's own keyword wins. */
@@ -323,6 +342,7 @@ interface Root {
 
 const EMPTY_SCOPE: Scope = {
   pathPrefix: "",
+  base: null,
   namespace: "",
   defaults: {},
   bindings: new Map(),
@@ -818,36 +838,53 @@ function rootScope(root: CallOps, walk: Walk): Scope {
   return scope;
 }
 
+/**
+ * The scope a root's own path and its carrier's give, read as the app's,
+ * with nothing in front. A walk through a mount reads it under the mount
+ * as `underRoot` says, since it is read once for every walk.
+ */
 function scopeOfRoot(root: CallOps, walk: Walk): Scope {
   const rule = walk.table.roots;
   if (rule.path === undefined && rule.carrier === undefined) {
     return EMPTY_SCOPE;
   }
-  const own = prefixRead(
-    pickedFrom(root, rule.path ?? []),
-    rule.noValue ?? "unreadable",
-    EMPTY_SCOPE,
-  );
-  if (own.kind === "unreadable") {
-    return {
-      ...EMPTY_SCOPE,
-      unread: { reason: "rootPrefixUnread", router: root },
-    };
-  }
+  const ownValue = pickedFrom(root, rule.path ?? []);
+  const own = prefixRead(ownValue, rule.noValue ?? "unreadable", EMPTY_SCOPE);
   const carried =
     rule.carrier === undefined
       ? NO_CARRIER
       : carriedPath(root, rule.carrier, walk);
+  const rootUnread: ScopeUnread = { reason: "rootPrefixUnread", router: root };
+  const ownBase =
+    carried.kind === "path"
+      ? prefixBase(
+          ownValue,
+          own,
+          { ...EMPTY_SCOPE, pathPrefix: carried.path },
+          walk,
+        )
+      : null;
+  if (own.kind === "unreadable" && ownBase === null) {
+    return { ...EMPTY_SCOPE, unread: rootUnread };
+  }
   if (carried.kind === "unread") {
     return { ...EMPTY_SCOPE, unread: { reason: carried.reason, router: root } };
   }
-  return {
-    ...EMPTY_SCOPE,
-    pathPrefix:
-      own.kind === "stated"
-        ? joinTablePath(walk, carried.path, own.value)
-        : carried.path,
-  };
+  if (ownBase !== null) {
+    return withBase(EMPTY_SCOPE, ownBase, rootUnread, walk);
+  }
+  const front: Scope =
+    carried.kind === "based"
+      ? withBase(
+          EMPTY_SCOPE,
+          carried.base,
+          { reason: "carrierPrefixUnread", router: root },
+          walk,
+        )
+      : { ...EMPTY_SCOPE, pathPrefix: carried.path };
+  return own.kind === "stated"
+    ? { ...front, pathPrefix: joinTablePath(walk, front.pathPrefix, own.value) }
+    : front;
 }
 
 /** The reasons a carrier gives a root no path. */
@@ -865,6 +902,7 @@ type CarrierUnread = Extract<
 /** What a root's carrier puts in front of the root's own path, or why it gives the root no path. */
 type Carried =
   | { readonly kind: "path"; readonly path: string }
+  | { readonly kind: "based"; readonly base: BaseRead }
   | { readonly kind: "unread"; readonly reason: CarrierUnread };
 
 const NO_CARRIER: Carried = { kind: "path", path: "" };
@@ -910,11 +948,12 @@ function carriedPath(root: CallOps, rule: CarrierRule, walk: Walk): Carried {
   if (registered !== null) {
     return { kind: "unread", reason: registered };
   }
-  const path = prefixRead(
-    pickedFrom(built, rule.paths[name] ?? []),
-    rule.noValue ?? "unreadable",
-    EMPTY_SCOPE,
-  );
+  const value = pickedFrom(built, rule.paths[name] ?? []);
+  const path = prefixRead(value, rule.noValue ?? "unreadable", EMPTY_SCOPE);
+  const base = prefixBase(value, path, EMPTY_SCOPE, walk);
+  if (base !== null) {
+    return { kind: "based", base };
+  }
   if (path.kind === "unreadable") {
     return { kind: "unread", reason: "carrierPrefixUnread" };
   }
@@ -2431,7 +2470,7 @@ function readLink(item: LinkItem, scope: Scope, walk: Walk): void {
     kind: "unread",
     file: walk.file,
     name: name ?? item.call.calleeText(),
-    ...(scope.unread === null ? { at: scope.pathPrefix } : {}),
+    ...(scope.unread === null ? { at: scopePath(scope) } : {}),
   });
   const unread: LinkUnread = {
     kind: "unread",
@@ -2639,7 +2678,8 @@ function readServes(
   }
   if (
     scope.unread !== null ||
-    (!("fixed" in role.path) && wordUnread(entry.args, role.path, scope))
+    (!("fixed" in role.path) && wordUnread(entry.args, role.path, scope)) ||
+    servedAtBase(role, entry.args, scope)
   ) {
     pushUnread(entry, walk);
     return;
@@ -2647,6 +2687,20 @@ function readServes(
   for (const method of methodsOf(role, entry.args, scope, walk)) {
     serveAt(role, role.handler, entry.args, scope, walk, method);
   }
+}
+
+/** Whether a route a named handler serves under a base has nothing below the base, so it claims no path. */
+function servedAtBase(
+  role: ServesRole,
+  args: EntryArgs,
+  scope: Scope,
+): boolean {
+  if (scope.base === null || scope.expansion !== undefined) {
+    return false;
+  }
+  const word =
+    "fixed" in role.path ? "" : (firstWord(args, role.path, scope) ?? "");
+  return !addsPath(joinRoutePath(scope.pathPrefix, word));
 }
 
 /** One route a served entry gives: its method, the handler, and the class a method handler is written in. */
@@ -2668,7 +2722,7 @@ function readServesDecorated(
   walk: Walk,
 ): void {
   const definition = entry.decorated ?? null;
-  const own = ownPathOf(role, entry.args, scope);
+  const own = ownPathOf(role, entry.args, scope, walk);
   if (definition === null || own.kind === "none") {
     return;
   }
@@ -2677,12 +2731,12 @@ function readServesDecorated(
     ...(entry.made === undefined ? {} : { made: entry.made }),
     ...wrappersOf(scope),
   };
-  const unread = unreadAt(scope, own);
-  if (unread !== null) {
-    const prefix = scope.unread === null ? { prefix: scope.pathPrefix } : {};
+  const place = placeOf(scope, own, walk);
+  if ("unread" in place) {
+    const prefix = scope.unread === null ? { prefix: scopePath(scope) } : {};
     for (const one of served) {
       walk.outcomes.push({
-        ...unreadEntry(unread, one, entry.source, {
+        ...unreadEntry(place.unread, one, entry.source, {
           mounts: scope.mounts,
           on: entry.on ?? null,
         }),
@@ -2693,17 +2747,16 @@ function readServesDecorated(
     }
     return;
   }
-  const path = servedPath(scope, own, walk);
   for (const one of served) {
     walk.outcomes.push({
       kind: "route",
       method: one.method,
-      path,
+      path: place.path,
       handler: one.handler,
       entry: entry.source,
       ...(one.owner === undefined ? {} : { owner: one.owner }),
       mounts: scope.mounts,
-      prefix: scope.pathPrefix,
+      prefix: scopePath(scope),
       ...made,
     });
   }
@@ -2732,12 +2785,42 @@ function servedBy(
     }));
 }
 
-/** Why the path an entry would serve is not claimed: something above it, or its own path. Null when it reads. */
-function unreadAt(scope: Scope, own: OwnPath): UnreadWhy | null {
+/** The path an entry serves at, or why it claims none. */
+type Place = { readonly path: string } | { readonly unread: UnreadWhy };
+
+/**
+ * Where an entry whose own path is stated serves: its own path under the
+ * scope's, with the base in front, or why no path is claimed for it:
+ * something above it, its own path, or nothing below its base, which
+ * claims none for the reason the piece the base was read from gives.
+ */
+function placeOf(
+  scope: Scope,
+  own: Exclude<OwnPath, { kind: "none" }>,
+  walk: Walk,
+): Place {
   if (scope.unread !== null) {
-    return scope.unread;
+    return { unread: scope.unread };
   }
-  return own.kind === "unread" ? { reason: "pathUnread" } : null;
+  if (own.kind === "unread") {
+    return { unread: { reason: "pathUnread" } };
+  }
+  if (own.kind === "segment" && own.base !== undefined) {
+    const below = joinTablePath(walk, "", own.segment);
+    return addsPath(below)
+      ? { path: basedPath(own.base, below) }
+      : { unread: { reason: "pathUnread" } };
+  }
+  const below =
+    own.kind === "segment"
+      ? joinTablePath(walk, scope.pathPrefix, own.segment)
+      : scope.pathPrefix || "/";
+  if (scope.base === null) {
+    return { path: below };
+  }
+  return addsPath(below)
+    ? { path: basedPath(scope.base.hole, below) }
+    : { unread: scope.base.unread };
 }
 
 /** Where an entry found through a receiver is: the mounts the walk came down, and the value it is made on. */
@@ -2766,16 +2849,14 @@ function unreadEntry(
   };
 }
 
-/** The path an entry whose own path reads serves at: its segment under the scope, or the scope's own path. */
-function servedPath(scope: Scope, own: OwnPath, walk: Walk): string {
-  return own.kind === "segment"
-    ? joinTablePath(walk, scope.pathPrefix, own.segment)
-    : scope.pathPrefix || "/";
-}
-
 /** What an entry whose handler is a value says about its own path. */
 type OwnPath =
-  | { readonly kind: "segment"; readonly segment: string }
+  | {
+      readonly kind: "segment";
+      readonly segment: string;
+      /** For a path that opens with a deployment base, the base's hole, with `segment` the path after it. */
+      readonly base?: string;
+    }
   | { readonly kind: "unread" }
   | { readonly kind: "index" }
   | { readonly kind: "none" };
@@ -2796,7 +2877,7 @@ function readServesValue(
   walk: Walk,
 ): void {
   const { handler, wrappers } = handlerPicked(role, handlerPicks, entry.args);
-  const own = ownPathOf(role, entry.args, scope);
+  const own = ownPathOf(role, entry.args, scope, walk);
   if (handler !== undefined && own.kind !== "none") {
     serveValue(
       role,
@@ -2872,16 +2953,26 @@ function firstUnpicked(role: ServesRole): number {
   );
 }
 
-function ownPathOf(role: ServesRole, args: EntryArgs, scope: Scope): OwnPath {
+function ownPathOf(
+  role: ServesRole,
+  args: EntryArgs,
+  scope: Scope,
+  walk: Walk,
+): OwnPath {
   if ("fixed" in role.path) {
     return { kind: "index" };
   }
   const value = firstPicked(args, role.path);
   if (value !== undefined) {
     const word = wordOf(value, scope);
-    return word === null
+    const written = word === null ? null : pathWritten(role, word);
+    const base = baseRead(value, written, scope, walk);
+    if (base !== null) {
+      return { kind: "segment", segment: base.rest, base: base.hole };
+    }
+    return written === null
       ? { kind: "unread" }
-      : { kind: "segment", segment: pathWritten(role, word) };
+      : { kind: "segment", segment: written };
   }
   if (role.index !== undefined && picked(args, role.index)?.flag() === true) {
     return { kind: "index" };
@@ -2895,6 +2986,14 @@ function scopeInside(scope: Scope, own: OwnPath, walk: Walk): Scope {
   }
   if (own.kind === "unread") {
     return { ...scope, unread: { reason: "prefixUnread" } };
+  }
+  if (own.kind === "segment" && own.base !== undefined) {
+    return withBase(
+      scope,
+      { hole: own.base, rest: own.segment },
+      { reason: "prefixUnread" },
+      walk,
+    );
   }
   if (own.kind === "segment") {
     return {
@@ -2913,21 +3012,20 @@ function serveValue(
   handler: ValueOps,
   own: Exclude<OwnPath, { kind: "none" }>,
 ): void {
-  const unread = unreadAt(scope, own);
+  const place = placeOf(scope, own, walk);
   const wrappers = wrappersOf(scope);
-  if (unread !== null) {
+  if ("unread" in place) {
     walk.outcomes.push({
-      ...unreadEntry(unread, { handler }, entry.source),
+      ...unreadEntry(place.unread, { handler }, entry.source),
       ...wrappers,
     });
     return;
   }
-  const path = servedPath(scope, own, walk);
   for (const method of methodsOf(role, entry.args, scope, walk)) {
     walk.outcomes.push({
       kind: "route",
       method,
-      path,
+      path: place.path,
       handler,
       entry: entry.source,
       ...wrappers,
@@ -3026,7 +3124,10 @@ function serveAt(
         handler.action,
         {
           method,
-          path: scope.pathPrefix === "" ? "/" : scope.pathPrefix,
+          path: withScopeBase(
+            scope,
+            scope.pathPrefix === "" ? "/" : scope.pathPrefix,
+          ),
         },
       );
     }
@@ -3049,7 +3150,7 @@ function serveAt(
     picked(args, role.formatless.pick)?.flag() === role.formatless.when;
   addRoute(walk, served.controllerKey, served.action, {
     method,
-    path: joinRoutePath(base, served.path),
+    path: withScopeBase(scope, joinRoutePath(base, served.path)),
     ...(formatless ? { formatless: true } : {}),
   });
 }
@@ -3206,6 +3307,11 @@ function readExpands(
     scope.expansion?.nestedBase ?? scope.pathPrefix,
     segment,
   );
+  // The collection routes would be served at the base itself.
+  if (scope.base !== null && !addsPath(base)) {
+    pushUnread(entry, walk);
+    return;
+  }
   const shallow = scope.shallow || pickedFlag(args, role.shallow) === true;
   const bases = expansionBases(role, {
     base,
@@ -3236,7 +3342,10 @@ function readExpands(
         member: bases.memberBase,
       }),
     )) {
-      addRoute(walk, controllerKey, action, route);
+      addRoute(walk, controllerKey, action, {
+        ...route,
+        path: withScopeBase(scope, route.path),
+      });
     }
   }
 
@@ -3323,15 +3432,46 @@ function readScopes(
     return;
   }
   const segments = scopeSegments(role, entry.args, wrapped);
-  const inside =
-    segments === null ? wrapped : enterScope(wrapped, segments, role, walk);
+  if (segments === null) {
+    walkChildren(
+      children,
+      withUnread(wrapped, { reason: "prefixUnread" }),
+      walk,
+    );
+    return;
+  }
+  const base = scopeBase(role, entry.args, segments.path, wrapped, walk);
+  if (base !== null) {
+    const named = enterScope(wrapped, { ...segments, path: null }, role, walk);
+    walkChildren(
+      children,
+      withBase(named, base, { reason: "prefixUnread" }, walk),
+      walk,
+    );
+    return;
+  }
+  const inside = enterScope(wrapped, segments, role, walk);
   walkChildren(
     children,
-    segments === null || wordUnread(entry.args, role.path ?? [], wrapped)
+    wordUnread(entry.args, role.path ?? [], wrapped)
       ? withUnread(inside, { reason: "prefixUnread" })
       : inside,
     walk,
   );
+}
+
+/** The base a scope's own path is, for a scope whose path is not also its namespace, which a base cannot be. */
+function scopeBase(
+  role: ScopesRole,
+  args: EntryArgs,
+  word: string | null,
+  scope: Scope,
+  walk: Walk,
+): BaseRead | null {
+  const value = firstPicked(args, role.path ?? []);
+  return role.both !== undefined || value?.nothing?.() === true
+    ? null
+    : baseRead(value, word, scope, walk);
 }
 
 /**
@@ -3364,27 +3504,38 @@ function prefixedScope(
   scope: Scope,
   walk: Walk,
 ): Scope {
-  const prefix = prefixRead(
-    firstPicked(entry.args, role.path ?? []),
-    noValue,
-    scope,
-  );
-  const unread = unreadPrefix(
-    role,
-    prefix,
-    entry.source.form === "call" ? entry.source.call : null,
-  );
+  const value = firstPicked(entry.args, role.path ?? []);
+  const prefix = prefixRead(value, noValue, scope);
+  const router = entry.source.form === "call" ? entry.source.call : null;
+  const base = prefixBase(value, prefix, scope, walk);
+  if (base !== null) {
+    return withBase(
+      scope,
+      { ...base, rest: trailingSlashOf(role, base.rest) },
+      { reason: "prefixUnread", ...(router === null ? {} : { router }) },
+      walk,
+    );
+  }
+  const unread = unreadPrefix(role, prefix, router);
   if (unread !== null) {
     return { ...scope, unread };
   }
   if (prefix.kind !== "stated") {
     return scope;
   }
-  const path =
-    role.trailingSlash === "trimmed"
-      ? prefix.value.replace(/\/+$/, "")
-      : prefix.value;
-  return { ...scope, pathPrefix: joinTablePath(walk, scope.pathPrefix, path) };
+  return {
+    ...scope,
+    pathPrefix: joinTablePath(
+      walk,
+      scope.pathPrefix,
+      trailingSlashOf(role, prefix.value),
+    ),
+  };
+}
+
+/** A scope's path with its trailing slashes left off when the library trims them. */
+function trailingSlashOf(role: ScopesRole, path: string): string {
+  return role.trailingSlash === "trimmed" ? path.replace(/\/+$/, "") : path;
 }
 
 /** Why a library's router claims no path for what is under it from its own prefix alone, or null when the prefix gives it one. */
@@ -3421,6 +3572,138 @@ function prefixRead(
   return word === null
     ? { kind: "unreadable" }
     : { kind: "stated", value: word };
+}
+
+/** A deployment base read from one piece of path, and the path text after its hole, empty or starting with `/`. */
+interface BaseRead {
+  readonly hole: string;
+  readonly rest: string;
+}
+
+/** The base a library prefix is, as `baseRead` says, or null for one written as no value, which adds no path. */
+function prefixBase(
+  value: ValueOps | undefined,
+  prefix: PrefixRead,
+  scope: Scope,
+  walk: Walk,
+): BaseRead | null {
+  return prefix.kind === "unstated"
+    ? null
+    : baseRead(
+        value,
+        prefix.kind === "stated" ? prefix.value : null,
+        scope,
+        walk,
+      );
+}
+
+/**
+ * The deployment base a piece of path is, for a table that reads one,
+ * when nothing in front of the piece adds path text. The piece is read
+ * as a URL when it does not read as a word, or reads as `""` or `/`,
+ * which a default taken over an unread value can. The rules for what
+ * reads as a base are on `RouteTableDeclaration.deploymentBase`.
+ */
+function baseRead(
+  value: ValueOps | undefined,
+  word: string | null,
+  scope: Scope,
+  walk: Walk,
+): BaseRead | null {
+  if (
+    walk.table.deploymentBase !== true ||
+    value === undefined ||
+    (word !== null && addsPath(word)) ||
+    !atFront(scope)
+  ) {
+    return null;
+  }
+  const url = valueAtCall(value, scope).url?.() ?? null;
+  if (url === null || url.host !== undefined) {
+    return null;
+  }
+  return namedBase(url) ?? templateBase(url.path);
+}
+
+/** A URL that is one value that did not read, or a default of `""` or `/` taken over one, read as the base that value is. */
+function namedBase(url: UrlTarget): BaseRead | null {
+  if (url.unreadName === undefined || !onlyTheBase(url)) {
+    return null;
+  }
+  return { hole: patternHole(url.unreadName), rest: "" };
+}
+
+function onlyTheBase(url: UrlTarget): boolean {
+  if (url.tookDefault !== true) {
+    return url.path === undefined;
+  }
+  return url.empty === true || (url.path !== undefined && !addsPath(url.path));
+}
+
+/** One hole, after one `/` at most, then text with no other hole. */
+const BASE_TEMPLATE = /^\/?(\{[^{}]+\})([^{}]*)$/;
+
+/** A URL path written as one hole and the text after it, which starts a new segment where it writes no `/`. */
+function templateBase(path: string | undefined): BaseRead | null {
+  const match = path === undefined ? null : BASE_TEMPLATE.exec(path);
+  if (match === null) {
+    return null;
+  }
+  const [, hole = "", after = ""] = match;
+  return {
+    hole,
+    rest: after === "" || after.startsWith("/") ? after : `/${after}`,
+  };
+}
+
+/** Whether the scope claims a path, with no base and no path text in front of what it adds. */
+function atFront(scope: Scope): boolean {
+  return (
+    scope.base === null &&
+    scope.unread === null &&
+    !addsPath(scope.expansion?.nestedBase ?? scope.pathPrefix)
+  );
+}
+
+/** Whether a path has any text other than slashes. */
+function addsPath(path: string): boolean {
+  return !/^\/*$/.test(path);
+}
+
+/** The scope under a base read from one piece, with the text after the base as its path. */
+function withBase(
+  scope: Scope,
+  read: BaseRead,
+  unread: ScopeUnread,
+  walk: Walk,
+): Scope {
+  return {
+    ...scope,
+    base: { hole: read.hole, unread },
+    pathPrefix: belowBase(read, walk),
+  };
+}
+
+/** The path a piece writes after its base, joined the way the table joins a path. */
+function belowBase(read: BaseRead, walk: Walk): string {
+  return read.rest === "" ? "" : joinTablePath(walk, "", read.rest);
+}
+
+/** A path under a base, written after the base's hole. */
+function basedPath(hole: string, below: string): string {
+  return below === "" || below.startsWith("/")
+    ? `${hole}${below}`
+    : `${hole}/${below}`;
+}
+
+/** The path a scope's routes go under, with its base in front when it has one. */
+function scopePath(scope: Scope): string {
+  return withScopeBase(scope, scope.pathPrefix);
+}
+
+/** A path finished under a scope, with the scope's base in front when it has one. */
+function withScopeBase(scope: Scope, path: string): string {
+  return scope.base === null ? path : basedPath(scope.base.hole, path);
 }
 
 /** What a library that tests its prefix for truth reads as none: `""`, `0`, `false`, or the language's literal for no value. */
@@ -3568,7 +3851,12 @@ function readMount(
       file: walk.file,
       name: entry.name,
       ...(owner === null && mountPath !== null && scope.unread === null
-        ? { at: joinRoutePath(scope.pathPrefix, mountPath) }
+        ? {
+            at: withScopeBase(
+              scope,
+              joinRoutePath(scope.pathPrefix, mountPath),
+            ),
+          }
         : {}),
     });
     return;
@@ -3585,6 +3873,7 @@ function readMount(
       {
         ...EMPTY_SCOPE,
         pathPrefix: prefix,
+        base: scope.base,
         namespace: owner.namespace,
         shallowPath: prefix,
       },
@@ -3695,11 +3984,12 @@ function readValueMount(
   walk: Walk,
 ): void {
   const mounted = mountedOf(firstPicked(entry.args, role.table), walk);
-  const at = prefixRead(
-    firstPicked(entry.args, role.at),
-    role.noValue ?? "unreadable",
-    scope,
-  );
+  const atValue = firstPicked(entry.args, role.at);
+  const read = prefixRead(atValue, role.noValue ?? "unreadable", scope);
+  const at: MountAt = {
+    read,
+    base: prefix === "inFront" ? prefixBase(atValue, read, scope, walk) : null,
+  };
   const calls = mounted.kind === "unlisted" ? [] : mounted.calls;
   const walked = calls.map((value) =>
     walkMountedValue(
@@ -3708,7 +3998,7 @@ function readValueMount(
       walk,
     ),
   );
-  if (walked.length > 0 && walked.every((read) => read)) {
+  if (walked.length > 0 && walked.every((done) => done)) {
     return;
   }
   const path = mountedPath(at, prefix, scope, walk);
@@ -3720,20 +4010,35 @@ function readValueMount(
   });
 }
 
+/** The path a mount states, and the base it is, which only a mount that puts its path in front of the value's can be. */
+interface MountAt {
+  readonly read: PrefixRead;
+  readonly base: BaseRead | null;
+}
+
 /** The path a mount puts its value under, or null when it did not read or the value's own path decides it. */
 function mountedPath(
-  at: PrefixRead,
+  at: MountAt,
   prefix: "inFront" | "replaces",
   scope: Scope,
   walk: Walk,
 ): string | null {
-  if (scope.unread !== null || at.kind === "unreadable") {
+  if (scope.unread !== null) {
     return null;
   }
-  if (at.kind === "stated") {
-    return joinTablePath(walk, scope.pathPrefix, at.value);
+  if (at.base !== null) {
+    return basedPath(at.base.hole, belowBase(at.base, walk));
   }
-  return prefix === "inFront" ? scope.pathPrefix : null;
+  if (at.read.kind === "unreadable") {
+    return null;
+  }
+  if (at.read.kind === "stated") {
+    return scopePath({
+      ...scope,
+      pathPrefix: joinTablePath(walk, scope.pathPrefix, at.read.value),
+    });
+  }
+  return prefix === "inFront" ? scopePath(scope) : null;
 }
 
 /**
@@ -3742,7 +4047,7 @@ function mountedPath(
  * replaces the value's own, or when a loop may mount the value instead.
  */
 function mountedScope(
-  at: PrefixRead,
+  at: MountAt,
   prefix: "inFront" | "replaces",
   entry: Entry,
   value: CallOps,
@@ -3754,19 +4059,38 @@ function mountedScope(
     mount === null
       ? scope
       : { ...scope, mounts: [...scope.mounts, { call: mount, value }] };
-  if (at.kind === "unreadable") {
-    return withUnread(through, { reason: "mountUnread", router: value });
+  const unread: ScopeUnread = { reason: "mountUnread", router: value };
+  if (at.base !== null) {
+    return rivalled(
+      withBase(through, at.base, unread, walk),
+      mount,
+      value,
+      walk,
+    );
   }
-  if (at.kind === "stated" && prefix === "replaces") {
+  if (at.read.kind === "unreadable") {
+    return withUnread(through, unread);
+  }
+  if (at.read.kind === "stated" && prefix === "replaces") {
     return withUnread(through, { reason: "prefixReplaced", router: value });
   }
   const placed =
-    at.kind === "stated"
+    at.read.kind === "stated"
       ? {
           ...through,
-          pathPrefix: joinTablePath(walk, through.pathPrefix, at.value),
+          pathPrefix: joinTablePath(walk, through.pathPrefix, at.read.value),
         }
       : through;
+  return rivalled(placed, mount, value, walk);
+}
+
+/** The scope a mounted value is walked in, with no path claimed when a loop may mount the value instead. */
+function rivalled(
+  placed: Scope,
+  mount: CallOps | null,
+  value: CallOps,
+  walk: Walk,
+): Scope {
   const loops = mount === null ? [] : rivalsOf(mount, value, walk);
   return loops.length === 0
     ? placed
@@ -3822,10 +4146,20 @@ function walkMountedRoot(root: CallOps, scope: Scope, walk: Walk): boolean {
   return true;
 }
 
-/** The scope under a mount, with the path a root states and its carrier puts in front, or no path claimed when either does not read. */
+/**
+ * The scope under a mount, with the path a root states and its carrier
+ * puts in front, or no path claimed when either does not read. A root
+ * whose path opens with a base keeps it only when the mount adds no text
+ * and the walk above has no base.
+ */
 function underRoot(scope: Scope, own: Scope, walk: Walk): Scope {
   if (own.unread !== null) {
     return withUnread(scope, own.unread);
+  }
+  if (own.base !== null) {
+    return atFront(scope)
+      ? { ...scope, base: own.base, pathPrefix: own.pathPrefix }
+      : withUnread(scope, own.base.unread);
   }
   if (own.pathPrefix === "") {
     return scope;
@@ -3944,7 +4278,7 @@ function sharedRootScope(found: ReceiverEntry, walk: Walk): Scope | null {
   return first !== undefined &&
     first.unread === null &&
     scopes.every(
-      (one) => one.unread === null && one.pathPrefix === first.pathPrefix,
+      (one) => one.unread === null && scopePath(one) === scopePath(first),
     )
     ? first
     : null;

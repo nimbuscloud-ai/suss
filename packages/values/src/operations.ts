@@ -299,7 +299,7 @@ export function readableFallback(
   const left = force(a);
   const right = force(b);
   if (left.kind === "hole") {
-    return overUnread(right);
+    return overUnread(right, left.name);
   }
   if (right.kind === "hole") {
     return left;
@@ -416,7 +416,7 @@ export function environmentRead(args: readonly Value[]): Value {
   // The deployment sets the variable or leaves it to the default, which
   // is read the way the default of `x || default` is.
   if (fallbackValue !== undefined) {
-    return overUnread(force(fallbackValue));
+    return overUnread(force(fallbackValue), name ?? "value");
   }
   return hole(name ?? "value");
 }

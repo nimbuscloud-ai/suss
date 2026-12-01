@@ -15,7 +15,12 @@
 
 import { patternHole, rangedHole, setPiece } from "@suss/ir-core";
 
-import { literalOf, takenOverUnread } from "./value.js";
+import {
+  defaultTakenOver,
+  force,
+  literalOf,
+  takenOverUnread,
+} from "./value.js";
 
 import type { Piece, Value } from "./value.js";
 
@@ -235,8 +240,10 @@ export function isLocalUrl(value: Value): boolean {
 /**
  * Where a request with this URL goes: its path, its host, whether part
  * of it is a fallback's default taken over a value that did not read,
- * and whether it is the empty string. Every adapter's client reader
- * reads a URL through this.
+ * the name of a value that did not read when the URL is that value or a
+ * string with exactly one default taken over such a value in it, and
+ * whether it is the empty string. Every adapter's client reader reads a
+ * URL through this.
  *
  * The empty string and a value suss could not read both give no path
  * and no host. A reader tells them apart here, from the value that gave
@@ -247,14 +254,22 @@ export function requestUrlOf(value: Value): {
   path: string | undefined;
   host: string | undefined;
   tookDefault?: true;
+  unreadName?: string;
   empty?: true;
 } {
+  const unreadName = unreadNameOf(value);
   return {
     path: pathOf(value),
     host: hostOf(value),
     ...(takenOverUnread(value) ? { tookDefault: true as const } : {}),
+    ...(unreadName === undefined ? {} : { unreadName }),
     ...(literalOf(value) === "" ? { empty: true as const } : {}),
   };
+}
+
+function unreadNameOf(value: Value): string | undefined {
+  const forced = force(value);
+  return forced.kind === "hole" ? forced.name : defaultTakenOver(forced);
 }
 
 /**
