@@ -124,7 +124,7 @@ The adapter lowers a method body into the statement form that the shared path en
 | `if` / `elsif` / `else` | one `if` per test, with the elsif chain nested into the else arm |
 | `unless` | the same `if`, with the two arms swapped, so a body that runs when the test fails is recorded that way |
 | `render :gone if expired?` and the `unless` spelling of it | one `if` with a single arm, on whichever side of the test the modifier puts it |
-| `while`, `until`, `for` | `loop` |
+| `while`, `until`, `for`, and the modifier spellings `read while more?` and `read until done?` | `loop` |
 | a call with a `do` block, such as `items.each do \|i\|` | `loop`, because the block runs once per iteration |
 | `begin` with clauses, and the body of a method or a block with clauses of its own | `try`, with one handler per `rescue`, `else` as the else body and `ensure` as the cleanup |
 | `find rescue render_missing` | `try` with one handler |
@@ -134,7 +134,10 @@ The adapter lowers a method body into the statement form that the shared path en
 | `res = case method ...`, `x = if ...` | the branch itself, since one arm runs the same as when it is written as a statement |
 | `return`, `raise`, `break`, `next` | `exit` |
 | `retry` | `exit`, since it runs the body of its `begin` again, and the ways out of that body are read there |
+| `x = read or return missing`, and any other exit inside an expression | an `if` for each operator or ternary the exit is under, in the list before the statement itself |
 | anything else | `opaque` |
+
+Ruby lets a `return`, a `raise` or a call that responds be part of an expression, so a caller that asks for the ways out of a body sets `endings`, and the lowering then reads each expression that has one in the order Ruby evaluates it. `found = read or return head(:not_found)` becomes an `if` on `found = read` whose else arm leaves. A statement whose expression leaves on every path, as `render(...) and return` does, ends there. A caller that only asks under which conditions its calls run leaves `endings` out, because a call on the left of an `or` runs whichever side the path goes on from.
 
 A `when` arm's condition compares the case's subject with each of its patterns, so `when :put, :patch` under `case method` reads `method == :put || method == :patch`, one comparison per pattern. `when` compares with `===`, which for a literal is `==`. A class, a range, a regex or a name compares some other way, which the condition vocabulary cannot say, so that pattern stays opaque and quotes the source, `Integer === value`. An `in` arm reads the same, with a pattern other than a literal quoted as `value in {status: 200}`, and its guard joined on with `&&`. `paths/caseArms.ts` reads an arm once for the lowering, which writes the text, and for `predicateOf`, which writes the comparison.
 

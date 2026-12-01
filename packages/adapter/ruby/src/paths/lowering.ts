@@ -5,10 +5,13 @@
  * the whole contract between this module and the engine.
  */
 
+import { leavesOnEveryPath } from "@suss/extractor";
+
 import {
   children,
   field,
   isRaiseCall,
+  METHOD_TYPES,
   NodeMap,
   NodeSet,
   OWN_BODY_TYPES,
@@ -69,6 +72,26 @@ export function isRaise(node: RbNode): boolean {
 
 const NOTHING_CLAIMED: ReadonlySet<number> = new Set<number>();
 
+/** What a caller says about the body it asks to have lowered. */
+export interface RubyLoweringOptions {
+  /**
+   * The calls that end a path, for a caller reading what an action
+   * responds with. Each one is a terminal, and the statement it is in
+   * leaves the method instead of falling through to the next one.
+   */
+  readonly responseCalls?: readonly RbNode[];
+  readonly formatSwitch?: RbFormatSwitch | undefined;
+  /** The blocks a pack claims as units of their own, which are not read as part of this body. */
+  readonly claimed?: ReadonlySet<number> | undefined;
+  /**
+   * Set when the terminals are the ways out of the body, so the ones
+   * written inside an expression get paths too. A caller that asks where
+   * its calls are leaves it out, since a call in the left side of an `or`
+   * runs whichever side the path goes on from.
+   */
+  readonly endings?: boolean;
+}
+
 function handleOf(node: RbNode | null): ConditionHandle<RbNode> {
   return node === null
     ? { sourceText: "", expression: null }
@@ -85,6 +108,71 @@ function callHeaderOf(call: RbNode, block: RbNode): ConditionHandle<RbNode> {
     sourceText: header === "" ? call.text : header,
     expression: call,
   };
+}
+
+/** The keywords that end one run of a block or a loop. */
+const LOOP_EXITS = new Set(["break", "next", "redo"]);
+
+/** What a keyword in `LOOP_EXITS` ends one run of. */
+const REPEATING_TYPES = new Set([
+  "block",
+  "do_block",
+  "while",
+  "until",
+  "for",
+  "while_modifier",
+  "until_modifier",
+]);
+
+/** The constructs `lower` reads, by node type, with the field each one evaluates first. */
+const STATEMENT_HEADERS: ReadonlyMap<string, string | null> = new Map([
+  ["if", "condition"],
+  ["unless", "condition"],
+  ["if_modifier", "condition"],
+  ["unless_modifier", "condition"],
+  ["while", "condition"],
+  ["until", "condition"],
+  ["while_modifier", "condition"],
+  ["until_modifier", "condition"],
+  ["for", "value"],
+  ["case", "value"],
+  ["case_match", "value"],
+  ["begin", null],
+  ["rescue_modifier", null],
+]);
+
+/** What the operators that may skip their right side need the left to be to run it. */
+const RUNS_RIGHT_WHEN: Record<string, "true" | "false"> = {
+  "&&": "true",
+  and: "true",
+  "&&=": "true",
+  "||": "false",
+  or: "false",
+  "||=": "false",
+};
+
+/** The right side of an operator that runs it only when the left is truthy, or only when it is falsy. */
+interface RightSide {
+  readonly left: RbNode;
+  readonly right: RbNode;
+  readonly runsWhen: "true" | "false";
+}
+
+/** The right side of an `and`, an `or` or an `x ||= y`, or null for any other node. */
+function rightSideOf(node: RbNode): RightSide | null {
+  if (node.type !== "binary" && node.type !== "operator_assignment") {
+    return null;
+  }
+  const runsWhen = RUNS_RIGHT_WHEN[field(node, "operator")?.text ?? ""];
+  const left = field(node, "left");
+  const right = field(node, "right");
+  return runsWhen === undefined || left === null || right === null
+    ? null
+    : { left, right, runsWhen };
+}
+
+function fieldsOf(node: RbNode, names: readonly string[]): RbNode[] {
+  return names.flatMap((name) => field(node, name) ?? []);
 }
 
 /** The branches a body lowers, by node type, with the field their test is written in. */
@@ -219,13 +307,17 @@ class Lowerer {
 
   private locals: ReadonlySet<string> | null = null;
 
+  private readonly responseCalls: NodeSet;
+  private readonly claimed: ReadonlySet<number>;
+
   constructor(
     private readonly body: RbNode | null,
     private readonly terminals: ReadonlyMap<number, RbNode>,
-    private readonly responseCalls: NodeSet,
-    private readonly formatSwitch: RbFormatSwitch | undefined,
-    private readonly claimed: ReadonlySet<number>,
-  ) {}
+    private readonly options: RubyLoweringOptions,
+  ) {
+    this.responseCalls = new NodeSet(options.responseCalls ?? []);
+    this.claimed = options.claimed ?? NOTHING_CLAIMED;
+  }
 
   /** A bare `raise` parses as an identifier, as a local with that name would. */
   private raisesAt(node: RbNode): boolean {
@@ -341,7 +433,157 @@ class Lowerer {
   }
 
   private lowerAll(statements: readonly RbNode[]): StatementBlock<RbNode> {
-    return statements.map((statement) => this.lower(statement));
+    return statements.flatMap((statement) => this.lowerInBlock(statement));
+  }
+
+  /**
+   * What one statement puts in the list it is written in. A branch written
+   * inside its expressions that can leave the method, such as the `or` in
+   * `x = read or return missing`, is a statement of its own there.
+   */
+  lowerInBlock(node: RbNode): StatementBlock<RbNode> {
+    if (!this.options.endings) {
+      return [this.lower(node)];
+    }
+    const headers = this.headersOf(node);
+    if (headers === null) {
+      return this.exitsWithin(node) ? this.flowIn(node) : [this.lower(node)];
+    }
+    const before = this.inOrder(
+      headers.filter((header) => this.exitsWithin(header)),
+    );
+    return before.length === 0
+      ? [this.lower(node)]
+      : this.followedBy(before, () => [this.lower(node)]);
+  }
+
+  /** The expressions a statement evaluates before anything `lower` reads of it, or null for a statement that is only an expression. */
+  private headersOf(node: RbNode): RbNode[] | null {
+    if (this.exitOf(node) !== null) {
+      return children(node);
+    }
+    if (STATEMENT_HEADERS.has(node.type)) {
+      const header = STATEMENT_HEADERS.get(node.type) ?? null;
+      return fieldsOf(node, header === null ? [] : [header]);
+    }
+    if (this.blockRunBy(node) !== null) {
+      return fieldsOf(node, ["receiver", "arguments"]);
+    }
+    const assigned = branchAssignedBy(node);
+    if (assigned === null || rightSideOf(node) !== null) {
+      return null;
+    }
+    return assigned.header === null ? [] : [assigned.header];
+  }
+
+  /** The exits an expression can take, as statements in the order Ruby evaluates them. */
+  private flowIn(node: RbNode): StatementBlock<RbNode> {
+    if (!this.leaves(node)) {
+      return [];
+    }
+    const response = this.responseCalls.get(node);
+    if (response !== undefined) {
+      return this.followedBy(this.inOrder(children(node)), () => [
+        this.attachTerminals(
+          { kind: "exit", exit: "return", exitKind: "return" },
+          [response],
+        ),
+      ]);
+    }
+    if (this.headersOf(node) !== null) {
+      return this.lowerInBlock(node);
+    }
+    const right = rightSideOf(node);
+    if (right !== null) {
+      return this.lowerShortCircuit(right);
+    }
+    return node.type === "conditional"
+      ? this.lowerConditional(node)
+      : this.inOrder(children(node));
+  }
+
+  private inOrder(nodes: readonly RbNode[]): StatementBlock<RbNode> {
+    return nodes.reduce<StatementBlock<RbNode>>(
+      (before, node) => this.followedBy(before, () => this.flowIn(node)),
+      [],
+    );
+  }
+
+  /** The statements with what runs after them, unless they all leave first. */
+  private followedBy(
+    before: StatementBlock<RbNode>,
+    after: () => StatementBlock<RbNode>,
+  ): StatementBlock<RbNode> {
+    return before.length > 0 && leavesOnEveryPath(before)
+      ? before
+      : [...before, ...after()];
+  }
+
+  /** `read or return missing`, whose right side only runs when `read` gives nil or false. */
+  private lowerShortCircuit(side: RightSide): StatementBlock<RbNode> {
+    return this.followedBy(this.flowIn(side.left), () => {
+      const right = this.flowIn(side.right);
+      if (right.length === 0) {
+        return [];
+      }
+      return [
+        {
+          kind: "if",
+          condition: handleOf(side.left),
+          thenBody: side.runsWhen === "true" ? right : [],
+          elseBody: side.runsWhen === "true" ? null : right,
+          exitKind: this.exitKindOf(side.right),
+        },
+      ];
+    });
+  }
+
+  private lowerConditional(node: RbNode): StatementBlock<RbNode> {
+    const condition = field(node, "condition");
+    const arm = (name: string) => this.inOrder(fieldsOf(node, [name]));
+    return this.followedBy(this.inOrder(fieldsOf(node, ["condition"])), () => [
+      {
+        kind: "if",
+        condition: handleOf(condition),
+        thenBody: arm("consequence"),
+        elseBody: arm("alternative"),
+        exitKind: this.exitKindOf(node),
+      },
+    ]);
+  }
+
+  /**
+   * Whether this expression has an exit written in it, or a branch that leaves
+   * on one of its arms. `lower` itself reads a response in a plain expression.
+   */
+  private exitsWithin(node: RbNode): boolean {
+    if (!this.leaves(node)) {
+      return false;
+    }
+    return (
+      this.exitOf(node) !== null ||
+      node.type === "conditional" ||
+      rightSideOf(node) !== null ||
+      STATEMENT_HEADERS.has(node.type) ||
+      this.blockRunBy(node) !== null ||
+      children(node).some((child) => this.exitsWithin(child))
+    );
+  }
+
+  /** Whether running this node can end the method or an iteration of the loop around it. */
+  private leaves(node: RbNode, inLoop = false): boolean {
+    if (OWN_BODY_TYPES.has(node.type) || this.claimed.has(node.id)) {
+      return false;
+    }
+    if (this.responseCalls.has(node)) {
+      return true;
+    }
+    const endsOwnLoop = inLoop && LOOP_EXITS.has(node.type);
+    if (!endsOwnLoop && this.exitOf(node) !== null) {
+      return true;
+    }
+    const within = inLoop || REPEATING_TYPES.has(node.type);
+    return children(node).some((child) => this.leaves(child, within));
   }
 
   /** An elsif chain reads as an if nested in the previous else arm. */
@@ -353,15 +595,20 @@ class Lowerer {
       return this.lowerBlock(node);
     }
 
+    const condition = field(node, "condition");
     const nested: StructuredStatement<RbNode> = {
       kind: "if",
-      condition: handleOf(field(node, "condition")),
+      condition: handleOf(condition),
       thenBody: this.lowerBlock(field(node, "consequence")),
       elseBody: this.lowerAlternative(field(node, "alternative")),
       exitKind: this.exitKindOf(node),
     };
-    this.attach(nested, [field(node, "condition")]);
-    return [nested];
+    this.attach(nested, [condition]);
+    const tested =
+      this.options.endings && condition !== null && this.exitsWithin(condition)
+        ? this.flowIn(condition)
+        : [];
+    return this.followedBy(tested, () => [nested]);
   }
 
   /**
@@ -385,7 +632,7 @@ class Lowerer {
   /** `render :gone if expired?` lowers to an `if` with one arm, on whichever side of the test the modifier puts the statement. */
   private lowerIfModifier(node: RbNode): StructuredStatement<RbNode> {
     const body = field(node, "body");
-    const gated = body === null ? [] : [this.lower(body)];
+    const gated = body === null ? [] : this.lowerInBlock(body);
     const inverted = node.type === "unless_modifier";
     return {
       kind: "if",
@@ -433,15 +680,11 @@ class Lowerer {
 
   /** `find_order rescue render_missing`, whose handler is one expression. */
   private lowerRescueModifier(node: RbNode): StructuredStatement<RbNode> {
-    const [tried, handler] = ["body", "handler"].map((name) => {
-      const written = field(node, name);
-      return written === null ? [] : this.lowerAll([written]);
-    });
     return {
       kind: "try",
       lines: rangeOf(node),
-      tryBody: tried ?? [],
-      handlers: [handler ?? []],
+      tryBody: this.lowerAll(fieldsOf(node, ["body"])),
+      handlers: [this.lowerAll(fieldsOf(node, ["handler"]))],
       elseBody: null,
       finallyBody: null,
       exitKind: this.exitKindOf(node),
@@ -543,7 +786,7 @@ class Lowerer {
     node: RbNode,
     block: RbNode,
   ): StructuredStatement<RbNode> | null {
-    const declared = this.formatSwitch;
+    const declared = this.options.formatSwitch;
     if (
       declared === undefined ||
       node.type !== "call" ||
@@ -592,7 +835,11 @@ class Lowerer {
         { kind: "exit", exit, exitKind: this.exitKindOf(node) },
         [node],
       );
-      return this.attachTerminals(statement, this.responsesIn(node));
+      // One in a branch inside the value already ended the path it is on.
+      const own = this.responsesIn(node).filter(
+        (response) => !this.terminalHome.has(response),
+      );
+      return this.attachTerminals(statement, own);
     }
 
     if (node.type === "if" || node.type === "unless") {
@@ -616,6 +863,20 @@ class Lowerer {
           lines: rangeOf(node),
         },
         [header],
+      );
+    }
+
+    if (node.type === "while_modifier" || node.type === "until_modifier") {
+      const header = field(node, "condition");
+      return this.attach(
+        {
+          kind: "loop",
+          condition: handleOf(header),
+          body: this.lowerAll(fieldsOf(node, ["body"])),
+          exitKind: this.exitKindOf(node),
+          lines: rangeOf(node),
+        },
+        [node, header],
       );
     }
 
@@ -687,28 +948,32 @@ class Lowerer {
  * terminals are whatever the caller wants paths to. For a resolver those
  * are its return statements and its raises.
  *
- * `responseCalls` is for a caller reading what an action responds with.
- * Each one is a terminal, and the statement it is in leaves the method
- * instead of falling through to the next statement. A `claimed` block
- * is a unit of its own, so it is not read as part of this body.
  */
 export function lowerRubyBody(
   body: RbNode | null,
   terminals: readonly RbNode[],
-  responseCalls: readonly RbNode[] = [],
-  formatSwitch?: RbFormatSwitch,
-  claimed: ReadonlySet<number> = NOTHING_CLAIMED,
+  options: RubyLoweringOptions = {},
 ): RubyLowering {
   const lowerer = new Lowerer(
     body,
     new Map(terminals.map((terminal) => [terminal.id, terminal])),
-    new NodeSet(responseCalls),
-    formatSwitch,
-    claimed,
+    options,
   );
   return {
-    statements: lowerer.lowerBlock(body),
+    statements:
+      body !== null && isSoleExpression(body)
+        ? lowerer.lowerInBlock(body)
+        : lowerer.lowerBlock(body),
     terminalsByStmt: lowerer.terminalsByStmt,
     terminalHome: lowerer.terminalHome,
   };
+}
+
+/** Whether this body is the expression an endless `def show = render(...)` gives back. */
+function isSoleExpression(body: RbNode): boolean {
+  return (
+    body.type !== "body_statement" &&
+    body.parent !== null &&
+    METHOD_TYPES.has(body.parent.type)
+  );
 }

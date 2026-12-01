@@ -201,34 +201,32 @@ function readingOfResponder(
     : readingOfCall(call, responder.declaration, names, options);
 }
 
-/** Every call written in a body that sends the response, in source order. */
+/** Every call written in a body that sends the response, in source order. The body of an endless method can be one. */
 function collectResponseCalls(
   node: RbNode,
   responders: Responders,
   found: RbNode[],
 ): RbNode[] {
+  if (responderOf(node, responders) !== undefined) {
+    found.push(node);
+    return found;
+  }
   for (const child of children(node)) {
-    if (child === null || OWN_BODY_TYPES.has(child.type)) {
-      continue;
+    if (!OWN_BODY_TYPES.has(child.type)) {
+      collectResponseCalls(child, responders, found);
     }
-    if (responderOf(child, responders) !== undefined) {
-      found.push(child);
-      continue;
-    }
-    collectResponseCalls(child, responders, found);
   }
   return found;
 }
 
-/** Every `return` written in a body, in source order. */
+/** Every `return` written in a body, in source order. One can have another in its value, `return begin ... return x ... end`. */
 function collectReturns(node: RbNode, found: RbNode[]): RbNode[] {
   for (const child of children(node)) {
-    if (child === null || OWN_BODY_TYPES.has(child.type)) {
+    if (OWN_BODY_TYPES.has(child.type)) {
       continue;
     }
     if (child.type === "return") {
       found.push(child);
-      continue;
     }
     collectReturns(child, found);
   }
@@ -594,7 +592,12 @@ export function returnPathBranches(
     body,
     own: terminals,
     calls: reached.map((one) => one.call),
-    lower: (asked) => lowerRubyBody(body, asked, exitCalls, undefined, claimed),
+    lower: (asked) =>
+      lowerRubyBody(body, asked, {
+        responseCalls: exitCalls,
+        claimed,
+        endings: true,
+      }),
     keepsArms,
   });
 
@@ -737,22 +740,23 @@ export function responseBranches(
   const returns = collectReturns(body, []);
   const raises =
     options.raises === undefined ? [] : escapingRaises(method, claimed);
-  const lowered = lowerRubyBody(
-    body,
-    [...returns, ...raises],
-    responses,
-    pattern.formatSwitch,
+  const lowered = lowerRubyBody(body, [...returns, ...raises], {
+    responseCalls: responses,
+    formatSwitch: pattern.formatSwitch,
     claimed,
-  );
+    endings: true,
+  });
 
-  // A `return` written on its own responds with whatever Rails renders
-  // implicitly, so it is an outcome of its own. One written around a
-  // response call is that call's outcome and not a second one.
-  const bareReturns = returns.filter(
-    (node) =>
-      lowered.terminalHome.has(node) &&
-      collectResponseCalls(node, responders, []).length === 0,
+  // A `return` responds with whatever Rails renders implicitly, so it is
+  // an outcome of its own. One whose value is a response call is that
+  // call's outcome and not a second one.
+  const responding = new Set(
+    responses.map((node) => lowered.terminalHome.get(node)),
   );
+  const bareReturns = returns.filter((node) => {
+    const home = lowered.terminalHome.get(node);
+    return home !== undefined && !responding.has(home);
+  });
   const terminals = [...responses, ...bareReturns];
   const enumerated = enumerateOrDegrade(
     {
