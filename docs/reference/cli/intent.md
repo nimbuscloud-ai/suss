@@ -9,7 +9,7 @@ description: List the outcome ids a PRD scenario can link to, check a change aga
 
 | Subcommand | What it does |
 |---|---|
-| [`suss intent outcomes`](#suss-intent-outcomes) | Lists the outcome ids in a folder of intent documents, so a PRD scenario can link to one. |
+| [`suss intent outcomes`](#suss-intent-outcomes) | Lists the outcome ids in a folder of intent documents, for a PRD scenario to link to. |
 | [`suss intent check`](#suss-intent-check) | Compares a change list, the behavior changes somebody said they would make, with the summaries from before and after the change. |
 | [`suss intent keep`](#suss-intent-keep) | Writes a change list's entries as boundary intent documents. |
 
@@ -62,7 +62,7 @@ intent/archive-order.intent.yaml
   archive-order.no-such-order  POST /orders/{id}/archive  responds 404 when reads aws.dynamodb:Orders finds nothing
 ```
 
-The three columns are the link to write, the boundary the document is about, and how the outcome ends and what it turns on. The format has no description field, so the last column is built from the outcome's ending and its `when`.
+The three columns are the link to write, the boundary the document is about, and how the outcome ends and what it turns on. The last column is built from the outcome's ending and its `when`, because the format has no description field.
 
 | Flag | What it does | Default |
 |---|---|---|
@@ -71,9 +71,9 @@ The three columns are the link to write, the boundary the document is about, and
 
 ### Outcome ids
 
-A PRD scenario points at an outcome with `link: <intent-name>.<outcome-id>`. The name is a boundary intent document's `name` and the id is one of the ids under its `transitions`, so both halves are written inside a document somebody else wrote.
+A PRD scenario points at an outcome with `link: <intent-name>.<outcome-id>`. The name is a boundary intent document's `name` and the id is one of the ids under its `transitions`. Both halves come from a document somebody else wrote.
 
-This command lists them, so whoever writes the scenario can pick a link off the list. A link to an outcome that isn't declared anywhere comes back from `suss check --intent` as `danglingScenarioLink`.
+This command lists them for whoever writes the scenario to pick from. A link to an outcome that isn't declared anywhere comes back from `suss check --intent` as `danglingScenarioLink`.
 
 A PRD in the folder is skipped, since a PRD links to outcomes rather than declaring any.
 
@@ -105,7 +105,7 @@ MCP hosts get the same rows from the `suss_intent_outcomes` tool. [Use suss with
 
 `suss infer intent` gives each outcome it drafts the status code as its id, and renaming those is the first thing curation does. A link to `get-report.200-ok` written today stops pointing at anything once somebody renames that outcome.
 
-So a draft's ids are listed under a line of their own and left out of `--json`:
+A draft's ids are listed separately, under a line warning that they aren't settled, and left out of `--json`:
 
 ```
 These ids are not settled. Curation renames the outcomes of an inferred draft, so a link to one of these can break:
@@ -124,7 +124,7 @@ Curating a document means filling in its `purpose` and `audience`, renaming its 
 | 1 | The folder has no boundary intent, or everything in it is still an uncurated draft. |
 | 1 | There is no folder at the path `--from` gives. |
 
-A file in the folder that can't be read at all is reported on stderr and passed over, so one broken document doesn't hide the rest.
+A file in the folder that can't be read at all is reported on stderr and passed over, and the command goes on with the rest.
 
 <!-- suss:unchecked it compares readings of a project from before and after a change, and no fixture keeps both; the plugin's cancelOrder demo plays the same session and its test checks this output -->
 
@@ -193,7 +193,7 @@ An effect is compared the way the `results` line of an intent document is, throu
 
 A boundary is spelled the way [`suss ask`](/reference/cli/ask) spells one. A route or a `system:name` has to pick out one boundary exactly: `POST /orders` isn't `POST /orders/:id/cancel`, and `:id` and `{id}` are the same.
 
-Any other spelling is read the way `suss ask` reads it. So a GraphQL field written `Listing.title` means `gql:Listing.title` when it doesn't match another boundary on either side, and the report prints it as `gql:Listing.title`.
+Any other spelling is read the way `suss ask` reads it. A GraphQL field written `Listing.title`, for example, means `gql:Listing.title` when it doesn't match another boundary on either side, and the report prints it as `gql:Listing.title`.
 
 A deployable's environment is spelled `runtime-config` in every language, and the variable goes under `fields`. The diff lists a deployable, such as a Lambda function a SAM template declares, as `runtime-config:<logical id>`, and an entry can give that as its `at` to ask about one function.
 
@@ -225,7 +225,7 @@ Each line of the diff at a boundary, the lines [`inspect --diff`](/reference/cli
 - A line is not asked when its boundary isn't the subject or the `at` of any entry.
 - At a boundary an entry is about, every effect is asked for, and so is every line of a client calling it. An outcome of the handler's own body is asked for by a boundary entry that lists that outcome, or doesn't list any. An outcome the handler had before as well, whose condition moved because of a new branch beside it, is asked for by any entry about the boundary.
 - An effect entry without an `at` asks for that effect at every boundary, which covers a helper that many routes call.
-- A deployment template that starts declaring a variable is the other side of the code that starts reading it, so an entry about reading the variable asks for the declaration too.
+- An entry about reading a variable also asks for the line where a deployment template starts declaring it.
 - An outcome a wrapper brought is listed apart under `wrapper` and never counts either way.
 
 A line that isn't asked for by any entry, and that an `explained` entry covers by the same rules, is listed under `explained` with the reason. Anything left over is not asked, one item per boundary.
@@ -243,14 +243,14 @@ An entry whose quote isn't in any message, or that doesn't quote anything, is li
 | Key | What it has |
 |---|---|
 | `entries` | One per entry, with `said`, `verdict` (`done`, `notDone` or `unchecked`), `reason`, `units`, `asked` and `requested`. |
-| `notAsked` | One item per boundary with its `lines`, and an `identity` that stays the same for as long as those lines do, so a caller can act on each change once. |
+| `notAsked` | One item per boundary with its `lines`, and an `identity` that stays the same for as long as those lines do. A caller can use it to act on each change once. |
 | `text` | The report the command prints without `--json`. |
 
 From Node, the same comparison is `checkIntent` in `@suss/cli`.
 
 When the change list itself is missing, doesn't parse or doesn't fit its schema, `--json` writes `{ version, error, rejected }` instead. `rejected` is `{ file, problems }`, and each problem is `{ path, message }`.
 
-Any other failure writes `{ error }` alone, unless suss stopped before it could write anything. So a caller can tell a list somebody has to fix from a run that failed.
+Any other failure writes `{ error }` alone, unless suss stopped before it could write anything.
 
 ### Exit codes
 
@@ -322,7 +322,7 @@ transitions:
 
 A `removes` entry doesn't compile to a document, because a document states what a boundary does.
 
-It leaves out a boundary that isn't served by anything in `--dir`, a boundary whose entries don't quote a request, an effect entry without an `at`, and a file that is already there, and says so for each.
+It leaves out a boundary that isn't served by anything in `--dir`, a boundary whose entries don't quote a request, an effect entry without an `at`, and a file that is already there. Each one gets a line with its reason under `Left out:`.
 
 ### Exit codes
 

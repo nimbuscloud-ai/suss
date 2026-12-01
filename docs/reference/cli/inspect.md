@@ -94,7 +94,7 @@ Run without arguments, `inspect` reads the project it is run in: every entry in 
 
 ## Reading the output
 
-Summaries group by source file. Within each group they render in source order with elbow and pipe decoration, so you can see at a glance that two summaries came out of the same file.
+Summaries group by source file. Within each group they render in source order, and elbow and pipe decoration shows at a glance which summaries came out of the same file.
 
 Read the output in this order: the file path, the header line for each summary, the branch tree, the effect lines under each output, and the `→` markers pointing at other summaries.
 
@@ -127,7 +127,7 @@ Each branch reads like an `if` in source:
 
 `if`, `elif` and `else` mirror the source, and a nested branch indents further.
 
-Predicates render as JavaScript-like expressions (`!params.id`, `db.findById().status === 200`). A prefix shared across siblings is collapsed, so each branch shows only the predicate that decides it.
+Predicates render as JavaScript-like expressions (`!params.id`, `db.findById().status === 200`). A prefix shared across siblings is collapsed, and each branch shows only the predicate that decides it.
 
 Outputs come after `-> `:
 
@@ -159,7 +159,7 @@ Under each output, a line starting with `+ ` records what that branch also does 
 | `+ <path/file>.<callee> →` | A cross-file follow reference, the path shown without its extension. |
 | `+ <Parent>.effect#N →` | A sub-unit reference. A React component with `useEffect(...)` calls splits into the component's own summary and one per effect body, and the parent's effect line points at `effect#0`, `effect#1` and so on. |
 
-A summary longer than about 50 body lines re-emits a compact `↳ <file> (cont.)` marker every 50 lines, so the file context stays in view.
+A summary longer than about 50 body lines re-emits a compact `↳ <file> (cont.)` marker every 50 lines.
 
 ### `!!` annotations
 
@@ -172,7 +172,7 @@ A summary longer than about 50 body lines re-emits a compact `↳ <file> (cont.)
 
 When middleware, a filter or a dependency runs in front of a route, each one's outcomes print under a `from <wrapper>, before the handler` line, with the tests that wrapper makes.
 
-The route's own outcomes follow under `from the handler`, and an error handler's come last, under `from <wrapper>, on a throw`. Each block tests only what its own code reads, so a filter's redirect never prints under a test the route makes.
+The route's own outcomes follow under `from the handler`, and an error handler's come last, under `from <wrapper>, on a throw`. Each block tests only what its own code reads. A filter's redirect never prints under a test the route makes.
 
 ```
 └─ GET /notes/{id}  (rails handler | line 8 | wrapped by require_account (app/controllers/notes_controller.rb), require_editor (app/controllers/notes_controller.rb))
@@ -233,7 +233,7 @@ A key that went away while another came with the same value prints as `renamed t
 
 ### Impossible paths
 
-A path whose test the change made impossible says so under its line, with the values that make it impossible. Here a helper that used to return `null` when it didn't find anything returns `{}` instead, and an object is always truthy:
+A path whose test the change made impossible gets `can no longer happen` under its line, with the values that make it impossible. Here a helper that used to return `null` when it didn't find anything returns `{}` instead, and an object is always truthy:
 
 ```
 ~ serves GET /orders/{id}  src/orders.ts::get  (2 outcomes)
@@ -259,7 +259,7 @@ When several boundaries got the same outcome from one wrapper, the report prints
 
 ### A deployable's environment
 
-A deployable's environment gets a block of its own when its template and its code are compared together, as they are across two folders.
+A deployable's environment gets a separate block when its template and its code are compared together, as they are across two folders.
 
 It lists each variable the template started or stopped declaring, and each variable the code the deployable runs started or stopped reading. That includes code that runs once at startup, which a request doesn't reach through a call:
 
@@ -270,7 +270,7 @@ It lists each variable the template started or stopped declaring, and each varia
     + reads runtime-config:GetAccountFunction ACCOUNTS_REGION  through getAccountService
 ```
 
-`from` gives the template parameter or resource the value comes from, when the template sets it with a reference. A read in code doesn't state a deployable, so under a route or a file it prints as `reads runtime-config ACCOUNTS_REGION`.
+`from` gives the template parameter or resource the value comes from, when the template sets it with a reference. Under a route or a file, a read prints as `reads runtime-config ACCOUNTS_REGION`, because a read in code doesn't state a deployable.
 
 ### Module lines
 
@@ -285,7 +285,7 @@ Module lines
 
 | Line | When it prints |
 |---|---|
-| A store whose writing modules changed | A module writes a store when any of its code writes it, directly or through the calls it makes. So a module that starts calling another module's function that writes a table starts writing that table too. |
+| A store whose writing modules changed | A module writes a store when any of its code writes it, directly or through the calls it makes. A module that starts calling another module's function that writes a table starts writing that table too. |
 | A call across a module line | A call written in one module's code lands on a function of another module that isn't one of its public exports. A test's calls are left out. |
 
 Neither is a finding, and neither changes the exit code.
@@ -301,7 +301,7 @@ Neither is a finding, and neither changes the exit code.
 | `causes` | One entry per line printed under a `From <wrapper>` heading. |
 | `modules` | There only when a module line moved. |
 
-`boundaries` and `causes` contain what the printed report lists. The text and the JSON come from the same comparison of the two files, so they list the same boundaries and put the same lines under a wrapper.
+`boundaries` and `causes` contain what the printed report lists. The text and the JSON come from the same comparison of the two files. They list the same boundaries and put the same lines under a wrapper.
 
 ```json
 {
@@ -333,7 +333,7 @@ Each effect is `{ change, effect, through }`. An effect at a boundary also has `
 
 `through` lists every call between the boundary's unit and the unit that has the effect, and it is empty when the boundary's unit has the effect itself.
 
-The `outcome` and `effect` strings are the words the text prints, so a program should match on `relation` and `boundary` rather than parse them.
+The `outcome` and `effect` strings are the words the text prints. A program should match on `relation` and `boundary` rather than parse them.
 
 ### Causes and modules
 
@@ -368,7 +368,7 @@ What serves it, as the declarations settle it:
     all answers it: * /api/orders/*   (src/orders-app/middleware/dispatch.ts)
 ```
 
-`--flow` walks the routing a set of summaries declares, hop by hop. It needs the wiring and the code, so point it at a folder containing both:
+`--flow` walks the routing a set of summaries declares, hop by hop. Point it at a folder that contains both the wiring and the code:
 
 - a deploy template read with [`suss contract`](/reference/cli/contract), for the wiring,
 - [`suss extract`](/reference/cli/extract) over the code, for the handlers that respond.

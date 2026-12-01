@@ -69,13 +69,13 @@ suss ask "<question>" [--dir <directory> | <summaries.json>] [--project <directo
 
 ### Reading the project
 
-Given neither `--dir` nor a file, `ask` reads the project first, the way a bare `suss check` does, and answers from what it read. A `why does <name> at <file>:<line>` question reads only the source, so it skips that read.
+Given neither `--dir` nor a file, `ask` reads the project first, the way a bare `suss check` does, and answers from what it read. A `why does <name> at <file>:<line>` question skips that read and goes straight to the source.
 
 ### Why questions
 
 A why question reads source as well as summaries, and reports it when the two don't line up.
 
-It loads the packs a bare `suss extract` of the `--project` folder would load: the ones `suss.json` lists, or the ones `suss init` would pick. So a step only a pack declares, such as a finder giving back its model, is explained too.
+It loads the packs a bare `suss extract` of the `--project` folder would load: the ones `suss.json` lists, or the ones `suss init` would pick. A step only a pack declares, such as a finder giving back its model, is explained too.
 
 ## Symbol shorthand
 
@@ -115,7 +115,7 @@ When a spelling covers several boundaries at once, suss lists them all so you ca
 
 A route written out in full, a method and a path such as `GET /articles`, means only that route. It matches a route with the same method and the same path, whatever each side calls its parameters, the way `check` pairs a client with a route.
 
-So `POST /comments/{id}/delete` is the route a client writes as `/comments/{commentId}/delete`. `GET /articles` leaves out `GET /articles/{slug}/comments` and `GET /admin/articles`, which only share its words. Write the path alone, `/articles`, to cover every route with those words.
+`POST /comments/{id}/delete` matches the route a client writes as `/comments/{commentId}/delete`. `GET /articles` leaves out `GET /articles/{slug}/comments` and `GET /admin/articles`, which only share its words. Write the path alone, `/articles`, to cover every route with those words.
 
 ### A unit or a package export
 
@@ -148,17 +148,17 @@ Calling a deployed unit by name does the same two things and is reported as `inv
 | A route | Every consumer `check` pairs with it, with the path each one wrote. |
 | A GraphQL field | The client operations whose document selects it, the same ones `check` pairs with it. |
 
-A call that takes its function out of a table, or picks a method by a name it works out at run time, may run the unit or another function, and its line says so.
+A call that takes its function out of a table, or picks a method by a name it works out at run time, may run the unit or another function. Its line says it may run either one.
 
 A client that requests `/search.json` is listed under the Rails route `GET /search`, which serves both.
 
-A unit that serves a route or a GraphQL field gets the answer its boundary gets, since clients call it across that boundary. So `what calls Query.listing`, `what calls listing` and `what calls gql:Query.listing` list the same operations, whether the name matches the resolver, a schema file's entry for the field, or both.
+A unit that serves a route or a GraphQL field gets the answer its boundary gets, since clients call it across that boundary. `what calls Query.listing`, `what calls listing` and `what calls gql:Query.listing` all list the same operations, whether the name matches the resolver, a schema file's entry for the field, or both.
 
 ### Reach
 
 When a call on the way takes its function out of a table, the `what does <unit> reach` chain says which function it may run. The JSON item has `possible: true`, since the call may pick another one. `what reaches` marks such a call the same way.
 
-`what reaches` lists a unit only when it serves a boundary of its own. So you get routes, queues, the jobs a consumer runs (such as `bus:sidekiq RefreshWorker`), and package exports, and the functions in between are left out.
+`what reaches` lists only the units that serve a boundary: routes, queues, the jobs a consumer runs (such as `bus:sidekiq RefreshWorker`), and package exports. The functions in between are left out.
 
 The answer also counts the calls that didn't resolve to a unit, because a boundary that reaches the target through one of those is missing from the list.
 
@@ -182,7 +182,7 @@ Read the boundary from there. The summary id only spells it out when two summari
 
 The answer lists every call into it, grouped by what each call passes into the boundary. Then it lists the callers by class or module, with the routes and jobs that reach each one, the condition each call runs under, how the helper can fail, and the calls around it suss couldn't follow.
 
-A class name is tried before a table of the same name, so `how is Setting used` asks about the class. Spell the table, `postgresql:settings`, to ask about the table.
+When a class and a table have the same name, `how is Setting used` asks about the class. Spell the table, `postgresql:settings`, to ask about the table.
 
 ```
 $ suss ask "how is Setting used" --dir summaries/
@@ -200,11 +200,11 @@ Setting (app/models/setting.rb:5) reads or writes storage (ruby-storage). 4 call
 
 ### Grouping
 
-The calls are grouped by what each one passes for the parameters that reach the boundary. `lookup` selects rows by its `key`, and `enabled?` passes its own `key` on to `lookup`, so both count `key`.
+The calls are grouped by what each one passes for the parameters that reach the boundary. `lookup` selects rows by its `key`, and `enabled?` passes its own `key` on to `lookup`. Both are grouped by `key`.
 
 A parameter that doesn't reach a boundary is left out of the grouping, since grouping on every argument would give one group per call.
 
-Each value prints as the source writes it. A part worked out at run time is a hole, and two calls whose values match with the holes blanked are one group, so the two `user:...:theme` keys above are one.
+Each value prints as the source writes it. A part worked out at run time is a hole, and two calls whose values match with the holes blanked are one group, such as the two `user:...:theme` keys above.
 
 A call that leaves a counted parameter out gets the parameter's default when the source writes one as a literal, and says `nothing for <parameter>` otherwise.
 
@@ -223,11 +223,11 @@ app/http_client.rb::HttpClient.fetch (app/http_client.rb:9) makes service calls 
   fetch    POST                          1      "post"
 ```
 
-When the helper picks its request with an `if`, a `case` or a `match` on the parameter, each request is a client of its own, and the summary records the tests that pick it. A call makes a request when every one of those tests is true of what it passes, or of the default.
+When the helper picks its request with an `if`, a `case` or a `match` on the parameter, each request is a separate client, and the summary records the tests that pick it. A call makes a request when every one of those tests is true of what it passes, or of the default.
 
 A test every request shares, such as a timeout around the whole body, can rule a request out and doesn't choose between them.
 
-When a test compares the parameter with something other than a literal, or the call passes a value suss can't settle, such as a variable, the call could make any request the tests don't rule out, and the row says so.
+When a test compares the parameter with something other than a literal, or the call passes a value suss can't settle, such as a variable, the call could make any request the tests don't rule out. Its row lists them after `could be`, as the first row above does.
 
 A helper that hands the method straight to the library sends what the call passes, upper-cased. A Python or Ruby keyword argument fills the parameter of its name, wherever the call writes it.
 
@@ -282,7 +282,7 @@ Which `rescue`, `except` or `catch` covers a call isn't read yet.
 | `subject` | The boundary or unit the question named. |
 | `found` | False when the subject isn't in these summaries at all. |
 | `headline` | The first line of the text answer. |
-| `items` | One entry for each thing the answer lists, with the fields that shape reports, plus `provides` when the unit serves a boundary of its own. |
+| `items` | One entry for each thing the answer lists, with the fields that shape reports, plus `provides` when the unit serves a boundary. |
 | `needs` | What this run would need in order to report more, such as a pack the extract left out for want of an option. |
 | `caveats` | What could make the answer wrong. See [`caveats`](#caveats). |
 
