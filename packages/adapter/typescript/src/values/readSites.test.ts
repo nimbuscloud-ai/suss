@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
-import { readSitesOf } from "./readSites.js";
+import { keyedReadOf, readSitesOf } from "./readSites.js";
 
 /** The text of each read site on the first call to `decode` in the source. */
 function sitesIn(body: string): string[] {
@@ -84,5 +84,47 @@ describe("readSitesOf", () => {
         ].join("\n"),
       ),
     ).toEqual([]);
+  });
+
+  it.each([
+    ["in a pattern", "[order] = use();"],
+    ["by a loop's head", "for (order of use()) {}"],
+    ["through a cast", "(order as any) = use();"],
+  ])("doesn't follow a name written again %s", (_, write) => {
+    expect(
+      sitesIn(`let order = decode(text); ${write} use(order.id);`),
+    ).toEqual([]);
+  });
+});
+
+describe("keyedReadOf", () => {
+  /** The key read for the first argument `use` is given. */
+  function keyOf(body: string): string | null {
+    const file = createTestProject().createSourceFile(
+      "/handler.ts",
+      `declare const row: any;
+       declare function use(...values: unknown[]): void;
+       export function handler() { ${body} }`,
+    );
+    const argument = file
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((one) => one.getExpression().getText() === "use")
+      ?.getArguments()[0];
+    if (argument === undefined) {
+      throw new Error("the source calls no use");
+    }
+    const key = keyedReadOf(argument)?.key;
+    return key === undefined ? null : String(key);
+  }
+
+  it.each([
+    ["const id = row.id; use(id);", "id"],
+    ["const { id } = row; use(id);", "id"],
+    ["let { order_id: id } = row; use(id);", "order_id"],
+    ["let id = row.id; id = row.other; use(id);", null],
+    ["let { id } = row; id = row.other; use(id);", null],
+    ["let { id } = row; [id] = row.list; use(id);", null],
+  ])("reads the key in %s", (body, key) => {
+    expect(keyOf(body)).toBe(key);
   });
 });

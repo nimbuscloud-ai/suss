@@ -167,6 +167,110 @@ describe("reading a local response helper", () => {
     });
   });
 
+  /** The status of a helper with this parameter list and first statement, called with `passed`. */
+  function statusOfHelper(parameters: string, write: string, passed: string) {
+    return terminalsFor(`
+      declare const given: any;
+      function respond(${parameters}) {
+        ${write}
+        return { statusCode: code, body: "" };
+      }
+      export function handler() {
+        return respond(${passed});
+      }
+    `)[0]?.terminal.statusCode;
+  }
+
+  it.each([
+    ["nothing writes it", "code?: any", "", "404"],
+    [
+      "nothing writes the name a pattern takes",
+      "{ code }: any",
+      "",
+      "{ code: 404 }",
+    ],
+  ])(
+    "reads the status a caller passes when %s",
+    (_, parameters, write, passed) => {
+      expect(statusOfHelper(parameters, write, passed)).toEqual({
+        type: "literal",
+        value: 404,
+      });
+    },
+  );
+
+  it.each([
+    ["the helper sets it", "code?: any", "code = given;", "404"],
+    ["a branch sets it", "code?: any", "if (given) { code = 500; }", "404"],
+    ["a pattern sets it", "code?: any", "[code] = given;", "404"],
+    ["it is counted up", "code?: any", "code++;", "404"],
+    [
+      "the helper sets the name a pattern takes",
+      "{ code }: any",
+      "code = given;",
+      "{ code: 404 }",
+    ],
+    ["the helper sets a default", "code: any = 404", "code = given;", ""],
+  ])("leaves the status unread when %s", (_, parameters, write, passed) => {
+    expect(statusOfHelper(parameters, write, passed)?.type).not.toBe("literal");
+  });
+
+  const NULLISH = ["code ??= 200;", "code = code ?? 200;"];
+  const FALSY = ["code ||= 200;", "code = code || 200;"];
+  const readsAs = (write: string, passed: string) =>
+    statusOfHelper("code?: any", write, passed);
+
+  it.each([
+    ...NULLISH.map((write) => [write, "0", 0] as const),
+    ...NULLISH.map((write) => [write, "404", 404] as const),
+    ...FALSY.map((write) => [write, "404", 404] as const),
+  ])("%s keeps a passed %s", (write, passed, value) => {
+    expect(readsAs(write, passed)).toEqual({ type: "literal", value });
+  });
+
+  it.each(NULLISH)("%s reads an empty string as what is passed", (write) => {
+    expect(readsAs(write, '""')).toEqual(readsAs("", '""'));
+  });
+
+  it.each([
+    ...NULLISH.flatMap((write) => [
+      [write, "null"],
+      [write, "undefined"],
+      [write, ""],
+      [write, "given"],
+    ]),
+    ...FALSY.flatMap((write) => [
+      [write, "null"],
+      [write, "undefined"],
+      [write, ""],
+      [write, "given"],
+      [write, "0"],
+      [write, '""'],
+      [write, "false"],
+    ]),
+  ])("%s does not keep a passed %s", (write, passed) => {
+    expect(readsAs(write, passed)).toEqual({
+      type: "dynamic",
+      sourceText: "code",
+    });
+  });
+
+  it("does not read a helper that is written again", () => {
+    const terminals = terminalsFor(`
+      declare function other(): { statusCode: number; body: string };
+      let respond = () => ({ statusCode: 404, body: "" });
+      respond = other;
+      export function handler() {
+        return respond();
+      }
+    `);
+
+    expect(terminals[0]?.terminal.statusCode).not.toEqual({
+      type: "literal",
+      value: 404,
+    });
+  });
+
   it("reads an arrow-function helper", () => {
     const terminals = terminalsFor(`
       const json = (statusCode: number, payload: unknown) => ({
