@@ -1328,7 +1328,7 @@ describe("the files a table whose entries are made on a value reads", () => {
     ]);
     expect(asked).toEqual([
       "decorators: get post route",
-      "calls: add handle include listed",
+      "calls: Namespace Router add handle include listed",
     ]);
   });
 });

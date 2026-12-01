@@ -819,7 +819,7 @@ The roles:
 |---|---|
 | `serves` | serves one or more methods at a path, routed to the handler a pick reads, or, with no handler, to the action its path or `action` says on the expansion it is inside |
 | `expands` | serves a fixed list of rows under a base, such as `resources`, and opens an expansion that nested entries start from. `param` renames the member segment and the nesting parameter, and `shallow` serves the member routes, and what nests inside, from the shallow path that a scope with `shallowPath` starts |
-| `scopes` | adds a path segment, a namespace segment, both, or neither to every entry inside it |
+| `scopes` | adds a path segment, a namespace segment, both, or neither to every entry inside it, and with `wrappers`, what runs around each route under it |
 | `base` | chooses whether a bare entry inside an expansion starts from the member or the collection |
 | `defaults` | gives its keywords to every entry inside it that leaves them out |
 | `fragment`, `replay` | gives a block of entries a name, and the replay walks it again in its own scope |
@@ -827,17 +827,17 @@ The roles:
 | `mount` | serves another table under a prefix, keyed under that table's namespace |
 
 An `EntryPick` says where an entry states a value: a position, a
-keyword, the key or value of a pair argument, or a key, which reads an
-element's attribute or an object's own property. `ChildrenIn` says
-where an entry's children are: its block, the body of the function it
-is handed, the entries of a list it is handed, or the elements written
-inside it. An entry with no role has its children where the roots have
-theirs: a loop over a literal list in `loops` is walked once per
-element with its variable bound, a library's wrapper with entries
-inside is walked in place and reported, and anything else is reported
-unread. A table written as a chain of calls reads its links through
-`ChildrenIn.chain`, as "A table written as a chain of calls" below
-says.
+keyword, the key or value of a pair argument, a key, which reads an
+element's attribute or an object's own property, or the last positional
+argument. `ChildrenIn` says where an entry's children are: its block,
+the body of the function it is handed, the entries of a list it is
+handed, or the elements written inside it. An entry with no role has
+its children where the roots have theirs: a loop over a literal list
+in `loops` is walked once per element with its variable bound, a
+library's wrapper with entries inside is walked in place and reported,
+and anything else is reported unread. A table written as a chain of
+calls reads its links through `ChildrenIn.chain`, as "A table written
+as a chain of calls" below says.
 
 An entry is a call, as Rails writes one, or, for a table like React
 Router's, a JSX element or an object in a list:
@@ -947,12 +947,13 @@ const FASTAPI_ROUTES: RouteTableDeclaration = {
   `{ decorated: true }` takes its entries from the module ops'
   `decorated()`, the decorators that call the role's method, so a
   dictionary's `.get(...)` is never one, and its handler is the
-  definition under the decorator. Every other serves role and every
-  mount role takes the calls of its method from `calls("file")`, in a
-  file whose text has one of those methods. Before it reads a file's
-  entries, the composer says through `readingReceivers` which
-  decorators and which calls it will ask the receivers of, so an
-  adapter that asks the rules once per question can ask once per file.
+  definition under the decorator. Every other serves role, every mount
+  role and every scopes role takes the calls of its method from
+  `calls("file")`, in a file whose text has one of those methods.
+  Before it reads a file's entries, the composer says through
+  `readingReceivers` which decorators and which calls it will ask the
+  receivers of, so an adapter that asks the rules once per question can
+  ask once per file.
   A receiver written as two values, a name assigned two routers, comes
   to none, and `receiverCalls()` lists both: an entry on two roots
   serves under the path both put in front of it, and is `unreached` with
@@ -1207,6 +1208,101 @@ calls that serve the app, and routers mounted onto one another through
 calls made on them, and expects the same outcomes from each. A router a
 branch adds a mount to is read in Python and Ruby alone, since the
 TypeScript adapter settles no `let` assigned twice.
+
+### A router's scopes, callbacks and the functions it is handed to
+
+gin and chi build a scope by calling a method on a router, hand a
+callback the router to register on, and leave many routes to the
+project's own functions, which take the router as a parameter:
+
+```go
+api := e.Group("/api", session.SetUser())
+api.GET("/orgs", session.MustAdmin(), orgs.List)
+r.Route("/song", func(r chi.Router) { r.Get("/", song.List) })
+taskRoute(task.Group("/upload"), uploads)
+taskRoute(task.Group("/copy"), copies)
+```
+
+```ts
+roles: {
+  Group: { role: "scopes", path: [{ at: 0 }], noValue: "unreadable", wrappers: { from: 1 }, children: { in: "receiver" } },
+  Use: { role: "scopes", wrappers: { from: 0 }, children: { in: "receiver" } },
+  Route: { role: "scopes", path: [{ at: 0 }], noValue: "unreadable", children: { in: "callback", at: 1 } },
+  GET: { role: "serves", methods: ["GET"], path: [{ at: 0 }], handler: { value: [{ last: true }] } },
+},
+```
+
+- In a table whose entries are made on values, a scopes role is found
+  by its calls, through the value its receiver comes to, the way a
+  serves role is. The entries made on it are found the same way, so
+  `api.GET` is an entry of the `Group` call `api` was written as.
+- `{ in: "callback" }` reads the calls the function's body writes bare,
+  and the calls made on its first parameter, in source order. A call is
+  made on a parameter when its receiver comes to no one call and is a
+  parameter of the function it is written in, as
+  `receiverValue().parameterAt(enclosingBody())` says.
+- An entry made on a function's parameter is kept by that parameter. A
+  callback's is read where the callback is handed. A project function's
+  is read at each call that hands it a router: the call is an entry of
+  the value it hands, or of the caller's own parameter, so a function
+  that hands its router to another is read the same way. Inside, a value
+  that is one of the function's parameters reads as what the call
+  passes there. `taskRoute`'s routes serve under `/upload` at one call
+  and `/copy` at the other, and a handler passed in is the caller's.
+- Those calls are found once, and only when some function other than a
+  callback has an entry made on its parameter. A call into a project
+  function is one when its `callsInCallee()` has such an entry, through
+  the outermost function those entries are written in, and the search
+  repeats until it stops finding new ones. A function called from one
+  place doesn't need any of this, since each adapter follows the
+  parameter to the one argument, and the entry is made on that value.
+- A scopes role with `wrappers` puts the arguments from that position
+  on after the wrappers of the scopes around it, for every route under
+  it. gin's `Use` and chi's `With` are scopes with no path that only add
+  wrappers, and chi's `Group` hands a callback the router with no path
+  of its own. A route outcome lists its wrappers, outermost first, as
+  `wrappers`.
+
+What these do not read yet:
+
+- A path a function builds from its parameter, such as `"/" + path`,
+  reads only through an adapter whose `evaluatedWith` folds the names
+  it is handed. The TypeScript and Python adapters fall back to a name,
+  which for a template can make up a segment, so the table doesn't bind
+  names there, and such a path is unread at a function called from more
+  than one place.
+- A mount whose value is the function's parameter is not followed to
+  the call's argument, so a root mounted that way is walked as an app.
+- `parameterAt` doesn't place a Ruby block's parameter, so a callback
+  reads in Ruby when it is a lambda handed as an argument.
+- gin's `r.Use(mw)` written as a statement doesn't add its wrappers to
+  any route, since the routes after it are made on `r` and not on its
+  result.
+
+### A handler picked last, and a method in the path
+
+- `{ last: true }` picks the last positional argument. A serves role's
+  handler reads it only when it comes after every position the role's
+  other picks read, and the arguments between are the route's own
+  wrappers, after the scopes'. gin's `OPTIONS("/*any")` passes only its
+  path, so it doesn't serve anything, where reading its last argument
+  would make a route whose handler is the path.
+- `methods: { inPath: { unstated } }` reads a method written at the
+  front of the path, a word and a space or a tab, as Go's `ServeMux`
+  reads `"GET /items/{id}"`, and serves the path after it. A path
+  written without a method serves the `unstated` methods, `["*"]` for
+  net/http. A word that starts with `/` is always a path, so `"/a b"`
+  serves the `unstated` methods.
+
+`packages/cli/src/routeTableScopesLanguages.test.ts` writes one app in
+TypeScript, Python and Ruby with scopes made on a router, a scope that
+only adds wrappers, callbacks, functions handed a router from one place
+and from several, one that hands it on to another, a handler passed in,
+a route with no handler, a prefix that does not read and methods in the
+path, and expects the same outcomes from each.
+`packages/recognize/src/routeTableScopes.test.ts` reads the gin, chi
+and net/http declarations over hand-written ops in the shapes four
+public gin and chi apps write.
 
 ## Reaching a call next to this one
 

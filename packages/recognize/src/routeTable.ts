@@ -112,6 +112,29 @@ interface ReceiverItem {
   readonly entry: ReceiverEntry;
 }
 
+/**
+ * A call that hands a router to a project function, which registers
+ * entries on the parameter it is handed at. Those entries are walked at
+ * this call, with the function's parameters read as its arguments.
+ */
+interface HelperCall {
+  readonly call: CallOps;
+  /** The function the call reaches. */
+  readonly callee: ValueOps;
+  /** The position the router is handed at, which is the callee's parameter there. */
+  readonly at: number;
+  /** The `parameterKey` the callee's entries on that parameter are found by. */
+  readonly key: string;
+}
+
+interface HelperItem {
+  readonly form: "helper";
+  readonly helper: HelperCall;
+}
+
+/** An entry made on a value or on a parameter: a call a role reads, or a call that hands it to a project function. */
+type Made = ReceiverItem | HelperItem;
+
 /** A link of a chain, read by the role its name has. */
 interface LinkItem {
   readonly form: "link";
@@ -122,7 +145,7 @@ interface LinkItem {
   readonly passes: readonly string[];
 }
 
-type Walked = EntrySource | UnreadItem | ReceiverItem | LinkItem;
+type Walked = EntrySource | UnreadItem | Made | LinkItem;
 
 type ChainRule = Extract<ChildrenIn, { in: "chain" }>;
 
@@ -142,7 +165,13 @@ interface Children {
 /** The entries made on each value in the files read, found the first time a table asks for them. */
 interface Receivers {
   /** By the site of the call that built the value, in the order the files are read and then the source order. */
-  readonly byValue: ReadonlyMap<string, readonly ReceiverEntry[]>;
+  readonly byValue: ReadonlyMap<string, readonly Made[]>;
+  /**
+   * The entries made on a function's parameter, where the receiver comes
+   * to no one call, by `parameterKey`, in the same order. A callback's are
+   * read where it is handed, and a project function's at each call to it.
+   */
+  readonly byParameter: ReadonlyMap<string, readonly Made[]>;
   /** Each entry whose handler is decorated, so the ones no walk reads are said to be unreached. */
   readonly decorated: readonly ReceiverEntry[];
   /** Each mount written in a loop the table cannot list. */
@@ -207,6 +236,17 @@ interface Scope {
   readonly unread: ScopeUnread | null;
   /** The mounts of values the walk went through to get here, outermost first. */
   readonly mounts: readonly MountHop[];
+  /** What the scopes around run around every route under them, outermost first. */
+  readonly wrappers: readonly ValueOps[];
+  /** The call to a project function the walk is inside, whose arguments its parameters read as. */
+  readonly frame: Frame | null;
+}
+
+/** A call to a project function the walk went into, and the scope the call is written in. */
+interface Frame {
+  readonly callee: ValueOps;
+  readonly call: CallOps;
+  readonly outer: Scope;
 }
 
 /** An entry's arguments, as the picks read them. */
@@ -290,6 +330,8 @@ const EMPTY_SCOPE: Scope = {
   shallowPath: "",
   unread: null,
   mounts: [],
+  wrappers: [],
+  frame: null,
 };
 
 const NO_KEYS = (): undefined => undefined;
@@ -1080,12 +1122,10 @@ const CHILDREN_READERS: {
       source.form === "call" ? (source.call.block?.() ?? null) : null;
     return block === null ? null : callsAsChildren(block.bodyCalls?.() ?? []);
   },
-  callback: (source, rule) => {
+  callback: (source, rule, _args, walk) => {
     const handed =
       source.form === "call" ? positionalOf(source.call)[rule.at] : undefined;
-    return handed === undefined
-      ? null
-      : callsAsChildren(handed.bodyCalls?.() ?? []);
+    return handed === undefined ? null : callbackEntries(handed, walk);
   },
   list: (source, rule, args, walk) => {
     const keywords = "keyword" in rule.pick ? [rule.pick.keyword] : [];
@@ -1116,13 +1156,56 @@ const CHILDREN_READERS: {
     if (value === undefined) {
       return null;
     }
-    const entries = receiversOf(walk).byValue.get(value) ?? [];
     return {
-      entries: entries.map((entry): Walked => ({ form: "receiver", entry })),
+      entries: receiversOf(walk).byValue.get(value) ?? [],
       list: value,
     };
   },
 };
+
+/**
+ * The entries in the body of a function an entry is handed: the calls it
+ * writes bare, and the calls made on its first parameter, in source
+ * order. A call made on the parameter is read through the role for its
+ * method, so it is left out of the bare ones.
+ */
+function callbackEntries(handed: ValueOps, walk: Walk): Children {
+  const fn = handed.function?.() ?? handed;
+  const key = parameterKey(fn, 0);
+  const made =
+    key === null ? [] : (receiversOf(walk).byParameter.get(key) ?? []);
+  const madeKeys = new Set(made.map((item) => keyOf(callOfMade(item))));
+  const bare = (handed.bodyCalls?.() ?? [])
+    .filter((call) => !madeKeys.has(keyOf(call)))
+    .map((call): BareCall => ({ form: "call", call }));
+  const entries: (BareCall | Made)[] = [...bare, ...made];
+  return {
+    entries: entries.sort((a, b) =>
+      bySourceOrder(siteOf(callOfItem(a)), siteOf(callOfItem(b))),
+    ),
+    list: null,
+  };
+}
+
+type BareCall = Extract<EntrySource, { form: "call" }>;
+
+/** The call an entry made on a value or a parameter is written as. */
+function callOfMade(item: Made): CallOps {
+  return item.form === "receiver" ? item.entry.call : item.helper.call;
+}
+
+function callOfItem(item: BareCall | Made): CallOps {
+  return item.form === "call" ? item.call : callOfMade(item);
+}
+
+/**
+ * The key the entries made on a function's parameter at a position are
+ * found by, or null for ops that cannot say where the function is.
+ */
+function parameterKey(fn: ValueOps, at: number): string | null {
+  const site = fn.site?.();
+  return site === undefined ? null : `${site}#${at}`;
+}
 
 /**
  * The links of the chain after a call, or of the one written in its
@@ -1299,10 +1382,9 @@ function linkMethods(table: RouteTableDeclaration): Set<string> {
 }
 
 function chainRules(table: RouteTableDeclaration): ChainRule[] {
-  return [
-    table.roots.children,
-    ...Object.values(table.roles).flatMap(childrenRulesOf),
-  ].filter((rule): rule is ChainRule => rule.in === "chain");
+  return everyChildrenRule(table).filter(
+    (rule): rule is ChainRule => rule.in === "chain",
+  );
 }
 
 /** Whether some entry's children are the links of a chain. */
@@ -1360,15 +1442,24 @@ function receiversOf(walk: Walk): Receivers {
 /**
  * Every entry made on a value in the files read, by the value its
  * receiver comes to: the decorators of a serves role whose handler is
- * decorated, and the calls of the other serves and mount roles. Each
- * mount written in a loop the table cannot list is kept as well, and so
- * is each call that hands a root a carrier or registers one.
+ * decorated, and the calls of the other roles. An entry whose receiver
+ * comes to no one call and is a parameter of the function it is written
+ * in is kept by that parameter, and each call that hands a router to such
+ * a function is an entry of what it hands. Each mount written in a loop
+ * the table cannot list is kept as well, and so is each call that hands
+ * a root a carrier or registers one.
  */
 function indexReceivers(walk: Walk): Receivers {
   const decoratedRoles = rolesFoundBy("decorator", walk.table);
   const calledRoles = rolesFoundBy("call", walk.table);
   const carrier = carrierMethods(walk.table.roots.carrier);
-  const byValue = new Map<string, ReceiverEntry[]>();
+  const byValue = new Map<string, Made[]>();
+  const onParameter = readsParameters(walk.table);
+  const onParameters: OnParameters = {
+    byParameter: new Map(),
+    functions: new Map(),
+    madeIn: new Map(),
+  };
   const decorated: ReceiverEntry[] = [];
   const unlisted: ReceiverEntry[] = [];
   const mountedBy = new Map<string, ReceiverEntry[]>();
@@ -1401,9 +1492,16 @@ function indexReceivers(walk: Walk): Receivers {
       registered,
     });
     for (const entry of inFile) {
+      const parameter = onParameter ? parameterOf(entry) : null;
       const value = entry.value?.site?.();
-      if (value !== undefined) {
-        pushTo(byValue, value, entry);
+      if (parameter !== null) {
+        madeOnParameter(onParameters, parameter, {
+          form: "receiver",
+          entry,
+        });
+      }
+      if (parameter === null && value !== undefined) {
+        pushTo(byValue, value, { form: "receiver", entry });
       }
       if (entry.decorated !== null) {
         decorated.push(entry);
@@ -1420,8 +1518,10 @@ function indexReceivers(walk: Walk): Receivers {
       }
     }
   }
+  indexHelperCalls(walk, calledRoles, byValue, onParameters);
   return {
     byValue,
+    byParameter: onParameters.byParameter,
     decorated,
     unlisted,
     mountedBy,
@@ -1430,6 +1530,215 @@ function indexReceivers(walk: Walk): Receivers {
     handed,
     registered,
     modules,
+  };
+}
+
+/** The entries made on functions' parameters, and the functions themselves, as the index of receivers builds them. */
+interface OnParameters {
+  /** By `parameterKey`. */
+  readonly byParameter: Map<string, Made[]>;
+  /** Each function with an entry made on a parameter, by its site. */
+  readonly functions: Map<string, ValueOps>;
+  /** The site of the function each such entry is written in, by the entry's call. */
+  readonly madeIn: Map<string | CallOps, string>;
+}
+
+/** A function's parameter an entry is made on: the key its entries are found by, and the function. */
+interface OnParameter {
+  readonly key: string;
+  readonly fn: ValueOps;
+}
+
+/** The parameter an entry's receiver is, when the receiver comes to no one call. An entry made through a project wrapper is read where the decorator is. */
+function parameterOf(entry: ReceiverEntry): OnParameter | null {
+  if (entry.value !== null || entry.made !== entry.call) {
+    return null;
+  }
+  return parameterWritten(entry.call.receiverValue?.() ?? null, entry.call);
+}
+
+/** The parameter of the function a call is written in that a value the call writes is. */
+function parameterWritten(
+  value: ValueOps | null,
+  call: CallOps,
+): OnParameter | null {
+  const fn = call.enclosingBody?.() ?? null;
+  const at =
+    value === null || fn === null ? null : (value.parameterAt?.(fn) ?? null);
+  const key = at === null || fn === null ? null : parameterKey(fn, at);
+  return key === null || fn === null ? null : { key, fn };
+}
+
+function madeOnParameter(
+  into: OnParameters,
+  parameter: OnParameter,
+  item: Made,
+): void {
+  pushTo(into.byParameter, parameter.key, item);
+  const site = parameter.fn.site?.() ?? "";
+  into.functions.set(site, parameter.fn);
+  into.madeIn.set(keyOf(callOfMade(item)), site);
+}
+
+/**
+ * Each call that hands a router to a project function with entries made
+ * on that parameter, kept as an entry of what it hands: the value it
+ * comes to, or the caller's own parameter, which makes the caller such a
+ * function too. Read only when some function other than a callback has
+ * such entries, since a callback is read where it is handed.
+ */
+function indexHelperCalls(
+  walk: Walk,
+  roles: ReadonlySet<string>,
+  byValue: Map<string, Made[]>,
+  found: OnParameters,
+): void {
+  if (![...found.functions.values()].some(calledByName)) {
+    return;
+  }
+  // A call into no project function can never hand one a router, so
+  // each call's callee is asked about once.
+  const pending = new Map(
+    walk.sources.files.flatMap(({ module }) =>
+      module
+        .calls("file")
+        .filter(
+          (call) => call.argumentCount() > 0 && !roles.has(call.method() ?? ""),
+        )
+        .map((call) => [call, call.callsInCallee?.() ?? []] as const)
+        .filter(([, inner]) => inner.length > 0),
+    ),
+  );
+  const touched = new Set<Made[]>();
+  let added = true;
+  while (added) {
+    added = false;
+    for (const [call, inner] of pending) {
+      const callee = calleeWithEntries(inner, found);
+      const positions =
+        callee === null ? [] : positionsHanded(call, callee, found);
+      if (callee === null || positions.length === 0) {
+        continue;
+      }
+
+      pending.delete(call);
+      added = true;
+      for (const { at, key } of positions) {
+        const list = placeHelper(
+          { call, callee, at, key },
+          walk,
+          byValue,
+          found,
+        );
+        if (list !== null) {
+          touched.add(list);
+        }
+      }
+    }
+  }
+  const order = new Map(
+    walk.sources.files.map(({ module }, position) => [module.path(), position]),
+  );
+  for (const list of touched) {
+    list.sort(inReadOrder(order));
+  }
+}
+
+/** Whether a function is called by a name rather than handed in place, as a callback is. */
+function calledByName(fn: ValueOps): boolean {
+  return (fn.passedTo?.() ?? null) === null;
+}
+
+/**
+ * The function a call reaches, when entries are made on one of its
+ * parameters: the outermost of the functions those entries are written
+ * in among the calls the callee writes. A callback is left out, since it
+ * is read where it is handed.
+ */
+function calleeWithEntries(
+  inCallee: readonly CallOps[],
+  found: OnParameters,
+): ValueOps | null {
+  const sites = new Set(
+    inCallee.flatMap((inner) => found.madeIn.get(keyOf(inner)) ?? []),
+  );
+  const fns = [...sites]
+    .flatMap((site) => found.functions.get(site) ?? [])
+    .filter(calledByName);
+  return fns.find((fn) => fns.every((other) => encloses(fn, other))) ?? null;
+}
+
+/** Whether a function is the other one or is written around it. */
+function encloses(fn: ValueOps, other: ValueOps): boolean {
+  const site = fn.site?.();
+  for (
+    let at: ValueOps | null = other;
+    at !== null;
+    at = at.enclosingBody?.() ?? null
+  ) {
+    if (at.site?.() === site) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The positions a call hands its arguments at where the callee has entries made on its parameter, each with the key they are found by. */
+function positionsHanded(
+  call: CallOps,
+  callee: ValueOps,
+  found: OnParameters,
+): { at: number; key: string }[] {
+  const positions: { at: number; key: string }[] = [];
+  for (let at = 0; at < call.argumentCount(); at++) {
+    const key = parameterKey(callee, at);
+    if (key !== null && found.byParameter.has(key)) {
+      positions.push({ at, key });
+    }
+  }
+  return positions;
+}
+
+/**
+ * Keeps a call to a function that registers on its parameter as an entry
+ * of what it hands there: the caller's own parameter, or the value it
+ * comes to. Gives the list it went into, or null when it hands neither.
+ */
+function placeHelper(
+  helper: HelperCall,
+  walk: Walk,
+  byValue: Map<string, Made[]>,
+  found: OnParameters,
+): Made[] | null {
+  const item: HelperItem = { form: "helper", helper };
+  const handed = helper.call.valueAt(helper.at);
+  const parameter =
+    handed === null ? null : parameterWritten(handed, helper.call);
+  if (parameter !== null) {
+    madeOnParameter(found, parameter, item);
+    return found.byParameter.get(parameter.key) ?? null;
+  }
+  const value = handed === null ? null : routerBuilt(handed, walk);
+  const site = value?.site?.();
+  if (site === undefined) {
+    return null;
+  }
+  pushTo(byValue, site, item);
+  return byValue.get(site) ?? null;
+}
+
+/** Orders entries the way the files are read, then by where each is written. */
+function inReadOrder(
+  order: ReadonlyMap<string, number>,
+): (a: Made, b: Made) => number {
+  return (a, b) => {
+    const left = callOfMade(a);
+    const right = callOfMade(b);
+    return (
+      (order.get(left.file?.() ?? "") ?? 0) -
+        (order.get(right.file?.() ?? "") ?? 0) ||
+      bySourceOrder(siteOf(left), siteOf(right))
+    );
   };
 }
 
@@ -1480,14 +1789,22 @@ function pushTo<V>(map: Map<string, V[]>, key: string, value: V): void {
   map.set(key, list);
 }
 
-/** The roles whose entries made on a value are found by their decorators, or by their calls. */
+/**
+ * The roles whose entries made on a value are found by their decorators,
+ * or by their calls. A scope is found by its calls, as gin's `Group` is,
+ * in a table whose entries are made on values.
+ */
 function rolesFoundBy(
   found: "decorator" | "call",
   table: RouteTableDeclaration,
 ): Set<string> {
+  const scopes = readsReceivers(table) && found === "call";
   return new Set(
     Object.entries(table.roles)
-      .filter(([, role]) => foundBy(role) === found)
+      .filter(
+        ([, role]) =>
+          foundBy(role) === found || (scopes && role.role === "scopes"),
+      )
       .map(([name]) => name),
   );
 }
@@ -1668,6 +1985,9 @@ function picked(args: EntryArgs, pick: EntryPick): ValueOps | undefined {
   if ("pair" in pick) {
     return args.pair?.[pick.pair];
   }
+  if ("last" in pick) {
+    return args.positional[args.positional.length - 1];
+  }
   return args.keyed(pick.key);
 }
 
@@ -1687,8 +2007,9 @@ function firstPicked(
 
 /**
  * The word a value comes to: the element a loop variable it names is
- * bound to, or else what it evaluates to with the loop variables bound.
- * A symbol reads as its name.
+ * bound to, what a call to the function the walk is inside hands the
+ * parameter it is, or else what it evaluates to with the loop variables
+ * bound. A symbol reads as its name.
  */
 function wordOf(value: ValueOps | undefined, scope: Scope): string | null {
   if (value === undefined) {
@@ -1701,8 +2022,43 @@ function wordOf(value: ValueOps | undefined, scope: Scope): string | null {
   if (bound !== undefined) {
     return bound;
   }
+  const handed = handedFor(value, scope.frame);
+  if (handed !== null) {
+    return wordOf(handed.value, handed.scope);
+  }
   const evaluated = value.evaluatedWith?.(scope.bindings) ?? null;
   return typeof evaluated === "string" ? evaluated : null;
+}
+
+/**
+ * The value as the call the walk is inside hands it: what the call
+ * passes, when the value is a parameter of the function it reaches, and
+ * the value itself otherwise. A handler a project function is handed is
+ * then the caller's, which the unit is made on.
+ */
+function valueAtCall(value: ValueOps, scope: Scope): ValueOps {
+  const handed = handedFor(value, scope.frame);
+  return handed === null || handed.value === undefined
+    ? value
+    : valueAtCall(handed.value, handed.scope);
+}
+
+/**
+ * What a call hands the parameter a value is, of the function the walk is
+ * inside or one around it, with the scope the call is written in. Null
+ * when the value is no parameter of any.
+ */
+function handedFor(
+  value: ValueOps,
+  frame: Frame | null,
+): { value: ValueOps | undefined; scope: Scope } | null {
+  for (let at = frame; at !== null; at = at.outer.frame) {
+    const position = value.parameterAt?.(at.callee) ?? null;
+    if (position !== null) {
+      return { value: at.call.valueAt(position) ?? undefined, scope: at.outer };
+    }
+  }
+  return null;
 }
 
 function pickedWord(
@@ -1963,6 +2319,11 @@ function walkEntries(items: readonly Walked[], scope: Scope, walk: Walk): void {
       continue;
     }
 
+    if (item.form === "helper") {
+      readHelperCall(item.helper, scope, walk);
+      continue;
+    }
+
     if (item.form === "link") {
       readLink(item, scope, walk);
       continue;
@@ -2015,6 +2376,25 @@ function readReceiverEntry(
       ...madeBy(found),
     },
     scope,
+    walk,
+  );
+}
+
+/**
+ * The entries a project function makes on the parameter a call hands the
+ * router at, walked in the scope the call is written in. Inside, a value
+ * that is one of the function's parameters reads as what the call hands
+ * there, and the loop variables around the call do not reach.
+ */
+function readHelperCall(helper: HelperCall, scope: Scope, walk: Walk): void {
+  const { key } = helper;
+  walkChildren(
+    { entries: receiversOf(walk).byParameter.get(key) ?? [], list: key },
+    {
+      ...scope,
+      bindings: new Map(),
+      frame: { callee: helper.callee, call: helper.call, outer: scope },
+    },
     walk,
   );
 }
@@ -2293,7 +2673,10 @@ function readServesDecorated(
     return;
   }
   const served = servedBy(role, definition, entry.args, scope, walk);
-  const made = entry.made === undefined ? {} : { made: entry.made };
+  const made = {
+    ...(entry.made === undefined ? {} : { made: entry.made }),
+    ...wrappersOf(scope),
+  };
   const unread = unreadAt(scope, own);
   if (unread !== null) {
     const prefix = scope.unread === null ? { prefix: scope.pathPrefix } : {};
@@ -2412,10 +2795,17 @@ function readServesValue(
   scope: Scope,
   walk: Walk,
 ): void {
-  const handler = firstPicked(entry.args, handlerPicks);
+  const { handler, wrappers } = handlerPicked(role, handlerPicks, entry.args);
   const own = ownPathOf(role, entry.args, scope);
   if (handler !== undefined && own.kind !== "none") {
-    serveValue(role, entry, scope, walk, handler, own);
+    serveValue(
+      role,
+      entry,
+      withWrappers(scope, wrappers),
+      walk,
+      valueAtCall(handler, scope),
+      own,
+    );
   }
   const inside = scopeInside(scope, own, walk);
   for (const rule of role.children ?? []) {
@@ -2427,14 +2817,71 @@ function readServesValue(
   }
 }
 
+/**
+ * The handler the first pick that gives one reads, with the arguments
+ * before it that run around it when the pick is `last`. A `last` pick
+ * reads only after every position the role's other picks read, so an
+ * entry that passes nothing more has no handler.
+ */
+function handlerPicked(
+  role: ServesRole,
+  picks: readonly EntryPick[],
+  args: EntryArgs,
+): { handler?: ValueOps; wrappers: readonly ValueOps[] } {
+  for (const pick of picks) {
+    const handler = picked(args, pick);
+    if (!("last" in pick) && handler !== undefined) {
+      return { handler, wrappers: [] };
+    }
+
+    const first = firstUnpicked(role);
+    const last = args.positional.length - 1;
+    if ("last" in pick && handler !== undefined && last >= first) {
+      return { handler, wrappers: args.positional.slice(first, last) };
+    }
+  }
+  return { wrappers: [] };
+}
+
+/** A method word and the space or tab after it, at the front of a path, as Go's `ServeMux` writes `"GET /items/{id}"`. A path's first character is never a method's. */
+const METHOD_IN_PATH = /^([^\s/]+)[ \t]+(.*)$/s;
+
+/** The method written at the front of a path, or null for none, and the path after it. */
+function methodWritten(word: string): { method: string | null; path: string } {
+  const match = METHOD_IN_PATH.exec(word);
+  return match === null
+    ? { method: null, path: word }
+    : { method: match[1] ?? null, path: match[2] ?? "" };
+}
+
+/** The path a serves role reads from a word: the word, or for a role whose methods are in the path, what comes after the method. */
+function pathWritten(role: ServesRole, word: string): string {
+  return "inPath" in role.methods ? methodWritten(word).path : word;
+}
+
+/** The first position after every one a serves role reads a path, its methods, or a flag at. */
+function firstUnpicked(role: ServesRole): number {
+  const picks: EntryPick[] = [
+    ...("fixed" in role.path ? [] : role.path),
+    ...("pick" in role.methods ? [role.methods.pick] : []),
+    ...(role.index === undefined ? [] : [role.index]),
+    ...(role.formatless === undefined ? [] : [role.formatless.pick]),
+  ];
+  return (
+    Math.max(-1, ...picks.map((pick) => ("at" in pick ? pick.at : -1))) + 1
+  );
+}
+
 function ownPathOf(role: ServesRole, args: EntryArgs, scope: Scope): OwnPath {
   if ("fixed" in role.path) {
     return { kind: "index" };
   }
   const value = firstPicked(args, role.path);
   if (value !== undefined) {
-    const segment = wordOf(value, scope);
-    return segment === null ? { kind: "unread" } : { kind: "segment", segment };
+    const word = wordOf(value, scope);
+    return word === null
+      ? { kind: "unread" }
+      : { kind: "segment", segment: pathWritten(role, word) };
   }
   if (role.index !== undefined && picked(args, role.index)?.flag() === true) {
     return { kind: "index" };
@@ -2467,8 +2914,12 @@ function serveValue(
   own: Exclude<OwnPath, { kind: "none" }>,
 ): void {
   const unread = unreadAt(scope, own);
+  const wrappers = wrappersOf(scope);
   if (unread !== null) {
-    walk.outcomes.push(unreadEntry(unread, { handler }, entry.source));
+    walk.outcomes.push({
+      ...unreadEntry(unread, { handler }, entry.source),
+      ...wrappers,
+    });
     return;
   }
   const path = servedPath(scope, own, walk);
@@ -2479,8 +2930,14 @@ function serveValue(
       path,
       handler,
       entry: entry.source,
+      ...wrappers,
     });
   }
+}
+
+/** The wrappers an outcome under the scope states, left out when none run around it. */
+function wrappersOf(scope: Scope): { wrappers?: readonly ValueOps[] } {
+  return scope.wrappers.length === 0 ? {} : { wrappers: scope.wrappers };
 }
 
 /** The methods an entry serves its one handler under. A role whose methods are a class's members gives none here. */
@@ -2493,15 +2950,20 @@ function methodsOf(
   if (Array.isArray(role.methods)) {
     return role.methods.flatMap((method) => aliased(walk.table, method));
   }
-  const methods = role.methods as
-    | {
-        readonly pick: EntryPick;
-        readonly all?: string;
-        readonly unstated?: readonly string[];
-      }
-    | { readonly members: readonly string[] };
+  const methods = role.methods as Exclude<
+    ServesRole["methods"],
+    readonly string[]
+  >;
   if ("members" in methods) {
     return [];
+  }
+  if ("inPath" in methods) {
+    const word =
+      "fixed" in role.path ? null : wordOf(firstPicked(args, role.path), scope);
+    const written = word === null ? null : methodWritten(word).method;
+    return written === null
+      ? methods.inPath.unstated
+      : aliased(walk.table, written);
   }
   const { pick, all, unstated } = methods;
   if (unstated !== undefined && picked(args, pick) === undefined) {
@@ -2578,7 +3040,7 @@ function serveAt(
   const served =
     handler === null
       ? bareRoute(role, handlerPicks, args, scope, walk)
-      : stated(handler, role.path, args, scope, walk);
+      : stated(handler, role, args, scope, walk);
   if (served === null) {
     return;
   }
@@ -2601,18 +3063,18 @@ interface ServedAt {
 /** The handler the entry states, at the first path its picks read. */
 function stated(
   handler: { controllerKey: string; action: string },
-  paths: readonly EntryPick[],
+  role: ServesRole,
   args: EntryArgs,
   scope: Scope,
   walk: Walk,
 ): ServedAt | null {
-  const path = firstWord(args, paths, scope);
-  return path === null
+  const word = "fixed" in role.path ? null : firstWord(args, role.path, scope);
+  return word === null
     ? null
     : {
         controllerKey: joinKey(walk, scope.namespace, handler.controllerKey),
         action: handler.action,
-        path,
+        path: pathWritten(role, word),
       };
 }
 
@@ -2838,10 +3300,16 @@ function readScopes(
   if (children === null) {
     return;
   }
+  const wrapped = withWrappers(
+    scope,
+    role.wrappers === undefined
+      ? []
+      : entry.args.positional.slice(role.wrappers.from),
+  );
   if (role.noValue !== undefined) {
     walkChildren(
       children,
-      prefixedScope(role, role.noValue, entry, scope, walk),
+      prefixedScope(role, role.noValue, entry, wrapped, walk),
       walk,
     );
     return;
@@ -2851,19 +3319,36 @@ function readScopes(
     role.path === undefined &&
     role.namespace === undefined
   ) {
-    walkChildren(children, scope, walk);
+    walkChildren(children, wrapped, walk);
     return;
   }
-  const segments = scopeSegments(role, entry.args, scope);
+  const segments = scopeSegments(role, entry.args, wrapped);
   const inside =
-    segments === null ? scope : enterScope(scope, segments, role, walk);
+    segments === null ? wrapped : enterScope(wrapped, segments, role, walk);
   walkChildren(
     children,
-    segments === null || wordUnread(entry.args, role.path ?? [], scope)
+    segments === null || wordUnread(entry.args, role.path ?? [], wrapped)
       ? withUnread(inside, { reason: "prefixUnread" })
       : inside,
     walk,
   );
+}
+
+/**
+ * The scope with what an entry runs around the routes under it added
+ * after the wrappers already there, each as the call the walk is inside
+ * hands it.
+ */
+function withWrappers(scope: Scope, wrappers: readonly ValueOps[]): Scope {
+  return wrappers.length === 0
+    ? scope
+    : {
+        ...scope,
+        wrappers: [
+          ...scope.wrappers,
+          ...wrappers.map((one) => valueAtCall(one, scope)),
+        ],
+      };
 }
 
 /**
@@ -3553,10 +4038,22 @@ function scopeUnreadOf(value: CallOps, walk: Walk): ScopeUnread | null {
 
 /** Whether some entry's children are the entries made on a value, which only such a table finds. */
 function readsReceivers(table: RouteTableDeclaration): boolean {
+  return everyChildrenRule(table).some((rule) => rule.in === "receiver");
+}
+
+/** Whether some entry's children can be made on a function's parameter: on a value handed to a project function, or on a callback's. */
+function readsParameters(table: RouteTableDeclaration): boolean {
+  return everyChildrenRule(table).some(
+    (rule) => rule.in === "receiver" || rule.in === "callback",
+  );
+}
+
+/** Where the roots' children are, and every role's. */
+function everyChildrenRule(table: RouteTableDeclaration): ChildrenIn[] {
   return [
     table.roots.children,
     ...Object.values(table.roles).flatMap(childrenRulesOf),
-  ].some((rule) => rule.in === "receiver");
+  ];
 }
 
 function childrenRulesOf(role: RouteRole): readonly ChildrenIn[] {
