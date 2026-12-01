@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-grpcio",
-  "version": "0.40.1",
+  "version": "0.41.0",
   "type": "module",
   "description": "Python pack for gRPC services and clients written with grpcio. It has no patterns yet.",
   "keywords": [
@@ -47,7 +47,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-python": "0.40.1"
+    "@suss/adapter-python": "0.41.0"
   },
   "devDependencies": {
     "@suss/ir-core": "*",
