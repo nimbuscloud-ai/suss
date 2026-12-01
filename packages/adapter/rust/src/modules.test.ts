@@ -61,18 +61,63 @@ function targetOf(
   throw new Error(`no ${kind} target ${name ?? ""}`);
 }
 
-function moduleFiles(crate: CrateModules): Record<string, string> {
+function moduleName(module: RustModule): string {
+  return ["crate", ...module.path].join("::");
+}
+
+/** Each module's file and marks, with several for a name declared more than once. */
+function moduleFiles(crate: CrateModules): Record<string, string | string[]> {
+  const files = new Map<string, string[]>();
+  for (const module of crate.modules) {
+    const name = moduleName(module);
+    const marks = [
+      relative(module.file),
+      ...(module.inline ? ["(inline)"] : []),
+      ...(module.testOnly ? ["(test)"] : []),
+      ...(module.normalOnly ? ["(not test)"] : []),
+    ];
+    files.set(name, [...(files.get(name) ?? []), marks.join(" ")]);
+  }
   return Object.fromEntries(
-    crate.modules.map((module) => [
-      ["crate", ...module.path].join("::"),
-      `${relative(module.file)}${module.inline ? " (inline)" : ""}${module.testOnly ? " (test)" : ""}`,
+    [...files].map(([name, all]) => [
+      name,
+      all.length === 1 ? (all[0] ?? "") : all,
     ]),
   );
 }
 
-function moduleAt(crate: CrateModules, written: string): RustModule {
+/** A library crate with these lines at its root, and these other files, each empty unless it has lines. */
+async function libraryOf(
+  rootLines: string[],
+  others: Record<string, string[]> = {},
+): Promise<CrateModules> {
+  write({
+    "Cargo.toml": lines("[package]", 'name = "shop"', 'edition = "2021"'),
+    "src/lib.rs": lines(...rootLines),
+    ...Object.fromEntries(
+      Object.entries(others).map(([file, text]) => [file, lines(...text)]),
+    ),
+  });
+  return crateModules(targetOf(discoverRustProject(root), "lib"));
+}
+
+function missingIn(crate: CrateModules): unknown[][] {
+  return crate.unresolved.map((entry) => [
+    entry.path.join("::"),
+    entry.cfg,
+    entry.reason,
+  ]);
+}
+
+function moduleAt(
+  crate: CrateModules,
+  written: string,
+  file?: string,
+): RustModule {
   const found = crate.modules.find(
-    (module) => ["crate", ...module.path].join("::") === written,
+    (module) =>
+      moduleName(module) === written &&
+      (file === undefined || relative(module.file) === file),
   );
   if (found === undefined) {
     throw new Error(`no module ${written}`);
@@ -82,14 +127,20 @@ function moduleAt(crate: CrateModules, written: string): RustModule {
 
 /** A target, written so a test can compare it without the objects around it. */
 function brief(target: UseTarget): Record<string, unknown> {
-  const rest = target.rest.join("::");
+  const rest = "rest" in target ? target.rest.join("::") : "";
   const describe: Record<UseTarget["kind"], () => Record<string, unknown>> = {
+    several: () => ({
+      kind: "several",
+      targets: (target as Extract<UseTarget, { kind: "several" }>).targets.map(
+        brief,
+      ),
+    }),
     module: () => {
       const module = target as Extract<UseTarget, { kind: "module" }>;
       return {
         kind: "module",
         via: module.via,
-        module: ["crate", ...module.module.path].join("::"),
+        module: moduleName(module.module),
         rest,
       };
     },
@@ -240,7 +291,7 @@ describe("crateModules", () => {
       "crate::tests::helpers": "src/tests/helpers.rs (test)",
       "crate::slow_tests": "src/slow_tests.rs (test)",
       "crate::fixtures": "src/fixtures.rs",
-      "crate::live": "src/live.rs",
+      "crate::live": "src/live.rs (not test)",
       "crate::checks": "src/checks.rs (test)",
       "crate::inline_tests": "src/lib.rs (inline) (test)",
       "crate::inline_tests::nested": "src/inline_tests/nested.rs (test)",
@@ -283,6 +334,453 @@ describe("crateModules", () => {
       ["again", "src/lib.rs", 5, [], "it would include its own file"],
     ]);
     expect(crate.root?.missingChildren.has("billing_ee")).toBe(true);
+  });
+
+  it("settles what a cfg says about test builds through not, all, any and literals", async () => {
+    const crate = await libraryOf(
+      [
+        "#[cfg(not(not(test)))]",
+        "mod a;",
+        "#[cfg(not(any(test, unix)))]",
+        "mod b;",
+        "#[cfg(any(test, all(test, unix)))]",
+        "mod c;",
+        "#[cfg(all(not(test), unix))]",
+        "mod d;",
+        '#[cfg(all(feature = "x", not(feature = "y")))]',
+        "mod e;",
+        "#[cfg(true)]",
+        "mod f;",
+        "#[cfg(unix)]",
+        "#[cfg(test /* only here */)]",
+        "mod g;",
+      ],
+      {
+        "src/a.rs": [],
+        "src/b.rs": [],
+        "src/c.rs": [],
+        "src/d.rs": [],
+        "src/e.rs": [],
+        "src/f.rs": [],
+        "src/g.rs": [],
+      },
+    );
+
+    expect(moduleFiles(crate)).toEqual({
+      crate: "src/lib.rs",
+      "crate::a": "src/a.rs (test)",
+      "crate::b": "src/b.rs (not test)",
+      "crate::c": "src/c.rs (test)",
+      "crate::d": "src/d.rs (not test)",
+      "crate::e": "src/e.rs",
+      "crate::f": "src/f.rs",
+      "crate::g": "src/g.rs (test)",
+    });
+  });
+
+  it("leaves out a module that is in no build", async () => {
+    const crate = await libraryOf(
+      [
+        "#[cfg(any())]",
+        "mod a;",
+        "#[cfg(false)]",
+        "mod b { mod inner; }",
+        "#[cfg(not(test))]",
+        "mod live;",
+        "mod stub;",
+      ],
+      {
+        "src/a.rs": [],
+        "src/live.rs": ["#[cfg(test)]", "mod tests;"],
+        "src/live/tests.rs": [],
+        "src/stub.rs": ["#![cfg(all(test, not(test)))]"],
+      },
+    );
+
+    expect(moduleFiles(crate)).toEqual({
+      crate: "src/lib.rs",
+      "crate::live": "src/live.rs (not test)",
+    });
+    expect(crate.unresolved).toEqual([]);
+  });
+
+  describe("with one name declared more than once", () => {
+    it("reads every declaration's file, and the modules below each", async () => {
+      const crate = await libraryOf(
+        [
+          "#[cfg(unix)]",
+          '#[path = "unix.rs"]',
+          "mod imp;",
+          "#[cfg(windows)]",
+          '#[path = "windows/mod.rs"]',
+          "mod imp;",
+        ],
+        {
+          "src/unix.rs": ["mod fd;"],
+          "src/fd.rs": [],
+          "src/windows/mod.rs": ["mod handle;"],
+          "src/windows/handle.rs": [],
+        },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::imp": ["src/unix.rs", "src/windows/mod.rs"],
+        "crate::imp::fd": "src/fd.rs",
+        "crate::imp::handle": "src/windows/handle.rs",
+      });
+      expect(
+        crate.root?.children.get("imp")?.map((module) => relative(module.file)),
+      ).toEqual(["src/unix.rs", "src/windows/mod.rs"]);
+    });
+
+    it("marks the one compiled for tests and the one that is not", async () => {
+      const crate = await libraryOf(
+        [
+          "#[cfg(test)]",
+          '#[path = "fake_client.rs"]',
+          "mod client;",
+          "#[cfg(not(test))]",
+          "mod client;",
+        ],
+        { "src/fake_client.rs": [], "src/client.rs": [] },
+      );
+
+      expect(moduleFiles(crate)["crate::client"]).toEqual([
+        "src/fake_client.rs (test)",
+        "src/client.rs (not test)",
+      ]);
+    });
+
+    it("makes one module of two declarations of one file", async () => {
+      const crate = await libraryOf(
+        [
+          "#[cfg(test)]",
+          "pub mod util;",
+          "#[cfg(not(test))]",
+          "mod util;",
+          "#[cfg(unix)]",
+          "mod sys;",
+          "#[cfg(windows)]",
+          "mod sys;",
+        ],
+        {
+          "src/util.rs": ["mod text;"],
+          "src/util/text.rs": [],
+          "src/sys.rs": [],
+        },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::util": "src/util.rs",
+        "crate::util::text": "src/util/text.rs",
+        "crate::sys": "src/sys.rs",
+      });
+    });
+
+    it("keeps two modules of one file whose modules are in different folders", async () => {
+      const crate = await libraryOf(
+        [
+          "#[cfg(unix)]",
+          "mod util;",
+          "#[cfg(windows)]",
+          '#[path = "util.rs"]',
+          "mod util;",
+        ],
+        {
+          "src/util.rs": ["mod text;"],
+          "src/util/text.rs": [],
+          "src/text.rs": [],
+        },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::util": ["src/util.rs", "src/util.rs"],
+        "crate::util::text": ["src/util/text.rs", "src/text.rs"],
+      });
+    });
+
+    it("keeps a declaration whose file is missing beside one that was read", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg(feature = "private")]',
+          "mod billing;",
+          '#[cfg(not(feature = "private"))]',
+          '#[path = "billing_open.rs"]',
+          "mod billing;",
+          "#[cfg(unix)]",
+          "mod gone;",
+          "#[cfg(windows)]",
+          "mod gone;",
+        ],
+        { "src/billing_open.rs": [] },
+      );
+
+      expect(moduleFiles(crate)["crate::billing"]).toBe("src/billing_open.rs");
+      expect(
+        crate.root?.missingChildren.get("billing")?.map((entry) => entry.cfg),
+      ).toEqual([['feature = "private"']]);
+      expect(
+        crate.root?.missingChildren.get("gone")?.map((entry) => entry.cfg),
+      ).toEqual([["unix"], ["windows"]]);
+    });
+
+    it("tells two inline modules apart by where they start", async () => {
+      const crate = await libraryOf([
+        "#[cfg(unix)]",
+        "mod imp {",
+        "    use super::unix_only;",
+        "    mod deep { use super::deep_unix; }",
+        "}",
+        "#[cfg(windows)]",
+        "mod imp {",
+        "    use super::windows_only;",
+        "    mod deep { use super::deep_windows; }",
+        "}",
+      ]);
+      const tree = await parseRust(
+        fs.readFileSync(path.join(root, "src/lib.rs"), "utf8"),
+      );
+      const places = usePathsIn(tree.rootNode).map((use) => {
+        const from = innerModule(crate.root as RustModule, use.inlineModules);
+        return [
+          use.segments[1],
+          from === null ? null : moduleName(from),
+          crate.modules.indexOf(from as RustModule),
+        ];
+      });
+
+      expect(places).toEqual([
+        ["unix_only", "crate::imp", 1],
+        ["deep_unix", "crate::imp::deep", 2],
+        ["windows_only", "crate::imp", 3],
+        ["deep_windows", "crate::imp::deep", 4],
+      ]);
+    });
+  });
+
+  describe("with a path under a cfg_attr", () => {
+    it("reads each file the module can be, the one its name gives included", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg_attr(unix, path = "sys/unix.rs")]',
+          '#[cfg_attr(windows, path = "sys/windows.rs")]',
+          "mod imp;",
+        ],
+        {
+          "src/sys/unix.rs": ["mod fd;"],
+          "src/sys/fd.rs": [],
+          "src/sys/windows.rs": [],
+          "src/imp.rs": [],
+        },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::imp": ["src/sys/unix.rs", "src/sys/windows.rs", "src/imp.rs"],
+        "crate::imp::fd": "src/sys/fd.rs",
+      });
+    });
+
+    it("reads the files that exist, and does not expect one its name gives", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg_attr(unix, path = "unix.rs")]',
+          '#[cfg_attr(windows, path = "windows.rs")]',
+          "mod imp;",
+        ],
+        { "src/unix.rs": [] },
+      );
+
+      expect(moduleFiles(crate)["crate::imp"]).toBe("src/unix.rs");
+      expect(missingIn(crate)).toEqual([
+        ["imp", ["windows"], "its #[path] file windows.rs does not exist"],
+      ]);
+    });
+
+    it("reports every place when none of them is there", async () => {
+      const crate = await libraryOf([
+        '#[cfg_attr(feature = "private", path = "imp_ee.rs")]',
+        "mod imp;",
+      ]);
+
+      expect(missingIn(crate)).toEqual([
+        [
+          "imp",
+          ['feature = "private"'],
+          "its #[path] file imp_ee.rs does not exist",
+        ],
+        ["imp", [], "neither imp.rs nor imp/mod.rs exists"],
+      ]);
+    });
+
+    it("takes the first path an item has in each build", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg_attr(unix, path = "a1.rs")] #[path = "a2.rs"]',
+          "mod a;",
+          '#[path = "b1.rs"] #[cfg_attr(unix, path = "b2.rs")]',
+          "mod b;",
+          '#[cfg_attr(all(), path = "c1.rs")]',
+          "mod c;",
+          '#[cfg_attr(any(), path = "d1.rs")]',
+          "mod d;",
+        ],
+        Object.fromEntries(
+          ["a", "a1", "a2", "b", "b1", "b2", "c", "c1", "d", "d1"].map(
+            (name) => [`src/${name}.rs`, []],
+          ),
+        ),
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::a": ["src/a1.rs", "src/a2.rs"],
+        "crate::b": "src/b1.rs",
+        "crate::c": "src/c1.rs",
+        "crate::d": "src/d.rs",
+      });
+    });
+
+    it("settles test, and what is not under it is left out of tests", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg_attr(test, path = "fake_client.rs")]',
+          "mod client;",
+          '#[cfg_attr(not(test), path = "live_clock.rs")]',
+          "mod clock;",
+          '#[cfg_attr(all(test, unix), path = "fake_disk.rs")]',
+          "mod disk;",
+          '#[cfg_attr(test, path = "fake_mail.rs")]',
+          "mod mail;",
+        ],
+        {
+          "src/fake_client.rs": [],
+          "src/client.rs": [],
+          "src/live_clock.rs": [],
+          "src/clock.rs": [],
+          "src/fake_disk.rs": [],
+          "src/disk.rs": [],
+          "src/fake_mail.rs": [],
+        },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::client": [
+          "src/fake_client.rs (test)",
+          "src/client.rs (not test)",
+        ],
+        "crate::clock": ["src/live_clock.rs (not test)", "src/clock.rs (test)"],
+        "crate::disk": ["src/fake_disk.rs (test)", "src/disk.rs"],
+        "crate::mail": "src/fake_mail.rs (test)",
+      });
+      expect(missingIn(crate)).toEqual([
+        ["mail", [], "neither mail.rs nor mail/mod.rs exists"],
+      ]);
+    });
+
+    it("opens a cfg_attr out when it is inside another or beside other attributes", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg_attr(unix, allow(dead_code), cfg_attr(feature = "x", path = r"a1.rs"))]',
+          "mod a;",
+          '#[cfg_attr(unix, /* where */ path = "b1.rs",)]',
+          "mod b;",
+        ],
+        { "src/a.rs": [], "src/a1.rs": [], "src/b.rs": [], "src/b1.rs": [] },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::a": ["src/a1.rs", "src/a.rs"],
+        "crate::b": ["src/b1.rs", "src/b.rs"],
+      });
+    });
+
+    it("looks for an inline module's files in each folder the path can be", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg_attr(unix, path = "unix_sys")]',
+          "mod sys { mod fd; mod both; mod gone; }",
+          '#[cfg_attr(test, path = "fake_net")]',
+          "mod net { mod socket; }",
+        ],
+        {
+          "src/unix_sys/fd.rs": [],
+          "src/unix_sys/both.rs": [],
+          "src/sys/both.rs": [],
+          "src/fake_net/socket.rs": [],
+          "src/net/socket.rs": [],
+        },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::sys": "src/lib.rs (inline)",
+        "crate::sys::fd": "src/unix_sys/fd.rs",
+        "crate::sys::both": ["src/unix_sys/both.rs", "src/sys/both.rs"],
+        "crate::net": "src/lib.rs (inline)",
+        "crate::net::socket": [
+          "src/fake_net/socket.rs (test)",
+          "src/net/socket.rs (not test)",
+        ],
+      });
+      expect(missingIn(crate)).toEqual([
+        ["sys::gone", [], "neither gone.rs nor gone/mod.rs exists"],
+      ]);
+    });
+
+    it("reads a cfg that a cfg_attr adds, outside a module or inside it", async () => {
+      const crate = await libraryOf(
+        [
+          "#[cfg_attr(all(), cfg(test))]",
+          "mod a;",
+          "#[cfg_attr(unix, cfg(test))]",
+          "mod b;",
+          "#[cfg_attr(not(test), cfg(any()))]",
+          "mod c;",
+          "mod d;",
+          "mod e { #![cfg_attr(not(test), cfg(false))] }",
+        ],
+        {
+          "src/a.rs": [],
+          "src/b.rs": [],
+          "src/c.rs": [],
+          "src/d.rs": ["#![cfg_attr(all(), cfg(test))]"],
+        },
+      );
+
+      expect(moduleFiles(crate)).toEqual({
+        crate: "src/lib.rs",
+        "crate::a": "src/a.rs (test)",
+        "crate::b": "src/b.rs",
+        "crate::c": "src/c.rs (test)",
+        "crate::d": "src/d.rs (test)",
+        "crate::e": "src/lib.rs (inline) (test)",
+      });
+    });
+  });
+
+  it("takes a path written inside an inline module", async () => {
+    const crate = await libraryOf(
+      ['mod outer { #![path = "elsewhere"] mod deep; }'],
+      { "src/elsewhere/deep.rs": [], "src/outer/deep.rs": [] },
+    );
+
+    expect(moduleFiles(crate)["crate::outer::deep"]).toBe(
+      "src/elsewhere/deep.rs",
+    );
+  });
+
+  it("reads a path with the name of a JavaScript object property", async () => {
+    const crate = await libraryOf(['#[path = "constructor"]', "mod a;"], {
+      "src/constructor": [],
+    });
+
+    expect(moduleFiles(crate)["crate::a"]).toBe("src/constructor");
   });
 
   it("reports a crate root that does not exist", async () => {
@@ -395,7 +893,7 @@ describe("usePathsIn", () => {
         use.glob,
         use.absolute,
         use.visibility,
-        use.inlineModules.join("::"),
+        use.inlineModules.map(({ name }) => name).join("::"),
         use.line,
       ]),
     ).toEqual([
@@ -431,6 +929,14 @@ describe("usePathsIn", () => {
         "    fn helper() { use fake::Faker; }",
         "}",
         "fn live() { use reqwest::Client; }",
+        "#[cfg_attr(all(), cfg(test))]",
+        "use insta::assert_snapshot;",
+        "#[cfg_attr(unix, test)]",
+        "fn on_unix() { use nix::unistd; }",
+        "#[cfg(not(not(test)))]",
+        "use rstest::rstest;",
+        "#[cfg(not(test))]",
+        "use hyper::Client;",
       ),
     );
 
@@ -443,6 +949,10 @@ describe("usePathsIn", () => {
       ["wiremock", true],
       ["fake", true],
       ["reqwest", false],
+      ["insta", true],
+      ["nix", false],
+      ["rstest", true],
+      ["hyper", false],
     ]);
   });
 });
@@ -674,6 +1184,345 @@ describe("resolveUsePath", () => {
         "crate::billing_ee::Invoice",
       ),
     ).toMatchObject({ kind: "missingModule", rest: "Invoice" });
+  });
+
+  describe("through a name declared more than once", () => {
+    const unixAndWindows = [
+      "#[cfg(unix)]",
+      '#[path = "unix.rs"]',
+      "mod imp;",
+      "#[cfg(windows)]",
+      '#[path = "windows.rs"]',
+      "mod imp;",
+      "mod api;",
+    ];
+    const its = {
+      "src/unix.rs": ["pub mod fd;"],
+      "src/fd.rs": [],
+      "src/windows.rs": [],
+      "src/api.rs": [],
+    };
+    const bothFiles = (
+      target: UseTarget,
+    ): (string | readonly string[])[][] | string =>
+      target.kind === "several"
+        ? target.targets.map((one) =>
+            one.kind === "module"
+              ? [relative(one.module.file), one.rest]
+              : [one.kind, one.rest],
+          )
+        : target.kind;
+
+    function resolveIn(
+      from: RustModule,
+      written: string,
+      cfgTest = false,
+    ): UseTarget {
+      const project = discoverRustProject(root);
+      const absolute = written.startsWith("::");
+      const segments = written.replace(/^::/, "").split("::");
+      return resolveUsePath({ segments, absolute, cfgTest }, from, project);
+    }
+
+    it.each([
+      ["crate", "imp::Socket"],
+      ["crate", "self::imp::Socket"],
+      ["crate::api", "crate::imp::Socket"],
+      ["crate::api", "super::imp::Socket"],
+    ])("leads from %s to every module for %s", async (from, written) => {
+      const crate = await libraryOf(unixAndWindows, its);
+      const target = resolveIn(moduleAt(crate, from), written);
+
+      expect(bothFiles(target)).toEqual([
+        ["src/unix.rs", ["Socket"]],
+        ["src/windows.rs", ["Socket"]],
+      ]);
+    });
+
+    it("follows the rest of the path in each of them", async () => {
+      const crate = await libraryOf(unixAndWindows, its);
+      const api = moduleAt(crate, "crate::api");
+
+      expect(bothFiles(resolveIn(api, "crate::imp::fd::Raw"))).toEqual([
+        ["src/fd.rs", ["Raw"]],
+        ["src/windows.rs", ["fd", "Raw"]],
+      ]);
+    });
+
+    it("leads to one module when both declarations are of one file", async () => {
+      const crate = await libraryOf(
+        ["#[cfg(unix)]", "mod imp;", "#[cfg(windows)]", "mod imp;"],
+        { "src/imp.rs": [] },
+      );
+      const target = resolveIn(crate.root as RustModule, "imp::Socket");
+
+      expect(target.kind).toBe("module");
+    });
+
+    const fakeAndLive = [
+      "#[cfg(test)]",
+      '#[path = "fake_client.rs"]',
+      "mod client;",
+      "#[cfg(not(test))]",
+      '#[path = "live_client.rs"]',
+      "mod client;",
+      "#[cfg(test)]",
+      "mod tests;",
+      "mod api;",
+    ];
+    const theirs = {
+      "src/fake_client.rs": [],
+      "src/live_client.rs": [],
+      "src/tests.rs": [],
+      "src/api.rs": [],
+    };
+
+    it.each([
+      ["crate::api", "crate::client::send", false, "src/live_client.rs"],
+      ["crate", "client::send", false, "src/live_client.rs"],
+      ["crate::api", "crate::client::send", true, "src/fake_client.rs"],
+      ["crate::tests", "super::client::send", false, "src/fake_client.rs"],
+    ])(
+      "keeps test and normal code apart from %s, for %s (in a test: %s)",
+      async (from, written, cfgTest, file) => {
+        const crate = await libraryOf(fakeAndLive, theirs);
+        const target = resolveIn(moduleAt(crate, from), written, cfgTest);
+
+        expect(target.kind).toBe("module");
+        expect(
+          target.kind === "module" ? relative(target.module.file) : null,
+        ).toBe(file);
+      },
+    );
+
+    it("leaves a test module out of normal code when the other is read in every build", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg_attr(all(test, unix), path = "fake_client.rs")]',
+          "mod client;",
+          "mod api;",
+        ],
+        { "src/fake_client.rs": [], "src/client.rs": [], "src/api.rs": [] },
+      );
+      const api = moduleAt(crate, "crate::api");
+      const normal = resolveIn(api, "crate::client::send");
+
+      expect(
+        normal.kind === "module" ? relative(normal.module.file) : null,
+      ).toBe("src/client.rs");
+      expect(bothFiles(resolveIn(api, "crate::client::send", true))).toEqual([
+        ["src/fake_client.rs", ["send"]],
+        ["src/client.rs", ["send"]],
+      ]);
+    });
+
+    it("leads to the test module when there is no other", async () => {
+      const crate = await libraryOf(["#[cfg(test)]", "mod fake;", "mod api;"], {
+        "src/fake.rs": [],
+        "src/api.rs": [],
+      });
+      const target = resolveIn(moduleAt(crate, "crate::api"), "crate::fake::X");
+
+      expect(target).toMatchObject({ kind: "module", rest: ["X"] });
+    });
+
+    it("leads to both in a test crate, where the harness decides", async () => {
+      write({
+        "Cargo.toml": lines("[package]", 'name = "shop"'),
+        "tests/orders.rs": lines(...fakeAndLive.slice(0, 6)),
+        "tests/fake_client.rs": "",
+        "tests/live_client.rs": "",
+      });
+      const project = discoverRustProject(root);
+      const crate = await crateModules(targetOf(project, "test", "orders"));
+      const target = resolveIn(crate.root as RustModule, "self::client::send");
+
+      expect(bothFiles(target)).toEqual([
+        ["tests/fake_client.rs", ["send"]],
+        ["tests/live_client.rs", ["send"]],
+      ]);
+    });
+
+    it("leads to the module that was read and to the declaration that was not", async () => {
+      const crate = await libraryOf(
+        [
+          '#[cfg(feature = "private")]',
+          '#[path = "billing_ee.rs"]',
+          "mod billing;",
+          '#[cfg(not(feature = "private"))]',
+          "mod billing;",
+          "mod api;",
+        ],
+        {
+          "src/billing.rs": ["pub mod plans;"],
+          "src/billing/plans.rs": [],
+          "src/api.rs": [],
+        },
+      );
+      const api = moduleAt(crate, "crate::api");
+      const target = resolveIn(api, "crate::billing::plans::Plan");
+
+      expect(brief(target)).toEqual({
+        kind: "several",
+        targets: [
+          {
+            kind: "module",
+            via: "crate",
+            module: "crate::billing::plans",
+            rest: "Plan",
+          },
+          {
+            kind: "missingModule",
+            module: "billing",
+            cfg: ['feature = "private"'],
+            rest: "plans::Plan",
+          },
+        ],
+      });
+    });
+
+    it("leads normal code to a missing module rather than to the test module that was read", async () => {
+      const crate = await libraryOf(
+        ["#[cfg(test)]", "mod client { }", "#[cfg(not(test))]", "mod client;"],
+        {},
+      );
+      const from = crate.root as RustModule;
+
+      expect(resolveIn(from, "client::send").kind).toBe("missingModule");
+      expect(resolveIn(from, "client::send", true).kind).toBe("module");
+    });
+
+    it("leads past a module the code can never meet to a dependency of that name", async () => {
+      write({
+        "Cargo.toml": lines(
+          "[package]",
+          'name = "shop"',
+          'edition = "2021"',
+          "[dependencies]",
+          'client = "1"',
+        ),
+        "src/lib.rs": lines("#[cfg(test)]", "mod client { }"),
+      });
+      const project = discoverRustProject(root);
+      const crate = await crateModules(targetOf(project, "lib"));
+      const from = crate.root as RustModule;
+
+      expect(resolveIn(from, "client::send").kind).toBe("external");
+      expect(resolveIn(from, "client::send", true).kind).toBe("module");
+    });
+  });
+
+  describe("to a dependency listed more than once", () => {
+    async function resolveClient(
+      manifest: string[],
+      cfgTest = false,
+    ): Promise<Record<string, unknown>> {
+      write({
+        "Cargo.toml": lines(
+          "[package]",
+          'name = "shop"',
+          'version = "0.1.0"',
+          'edition = "2021"',
+          ...manifest,
+        ),
+        "Cargo.lock": lines(
+          "[[package]]",
+          'name = "shop"',
+          'version = "0.1.0"',
+          'dependencies = ["client-unix", "client-win", "client 1.4.0", "client 2.0.1"]',
+          ...["client-unix", "client-win"].flatMap((name) => [
+            "[[package]]",
+            `name = "${name}"`,
+            'version = "0.3.0"',
+          ]),
+        ),
+        "src/lib.rs": "",
+      });
+      const project = discoverRustProject(root);
+      const crate = await crateModules(targetOf(project, "lib"));
+      return resolve(
+        project,
+        crate.root as RustModule,
+        "client::send",
+        cfgTest,
+      );
+    }
+
+    const external = (
+      name: string,
+      requirement: string,
+      locked: string,
+    ): Record<string, unknown> => ({
+      kind: "external",
+      package: name,
+      requirement,
+      locked,
+      rest: "send",
+    });
+
+    it("leads to each package the key is on some platform", async () => {
+      expect(
+        await resolveClient([
+          "[target.'cfg(unix)'.dependencies]",
+          'client = { package = "client-unix", version = "0.3" }',
+          "[target.'cfg(windows)'.dependencies]",
+          'client = { package = "client-win", version = "0.3" }',
+        ]),
+      ).toEqual({
+        kind: "several",
+        targets: [
+          external("client-unix", "0.3", "0.3.0"),
+          external("client-win", "0.3", "0.3.0"),
+        ],
+      });
+    });
+
+    it("leads to each version the key is on some platform", async () => {
+      expect(
+        await resolveClient([
+          "[target.'cfg(unix)'.dependencies]",
+          'client = "1"',
+          "[target.'cfg(windows)'.dependencies]",
+          'client = "2"',
+        ]),
+      ).toEqual({
+        kind: "several",
+        targets: [
+          external("client", "1", "1.4.0"),
+          external("client", "2", "2.0.1"),
+        ],
+      });
+    });
+
+    it("leads to the one crate that two tables list, and to the normal entry first", async () => {
+      const both = [
+        "[dev-dependencies]",
+        'client = "1.2"',
+        "[target.'cfg(unix)'.dependencies]",
+        'client = "1"',
+      ];
+
+      expect(await resolveClient(both, true)).toEqual(
+        external("client", "1", "1.4.0"),
+      );
+      expect(await resolveClient(both)).toEqual(
+        external("client", "1", "1.4.0"),
+      );
+    });
+
+    it("leads normal code to the normal dependency when the dev one is another package", async () => {
+      const both = [
+        "[dependencies]",
+        'client = "1"',
+        "[dev-dependencies]",
+        'client = { package = "client-unix", version = "0.3" }',
+      ];
+
+      expect(await resolveClient(both)).toEqual(
+        external("client", "1", "1.4.0"),
+      );
+      expect((await resolveClient(both, true)).kind).toBe("several");
+    });
   });
 
   it("finds the module of a use inside inline modules", async () => {

@@ -33,6 +33,7 @@ export {
   isTestTarget,
 } from "./project.js";
 
+export type { CfgPredicate, ModPlace } from "./attributes.js";
 export type {
   AutoTarget,
   CargoManifest,
@@ -49,8 +50,10 @@ export type {
 } from "./manifest.js";
 export type {
   CrateModules,
+  InlineModule,
   ModDeclaration,
   ModuleItems,
+  OneUseTarget,
   ProjectModules,
   ReadModulesOptions,
   RustModule,

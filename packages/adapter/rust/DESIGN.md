@@ -147,8 +147,8 @@ A crate's files come from its module tree, which `crateModules` and
 - A `#[path = ".."]` on `mod x;` is resolved from the folder of the
   file it is written in, or of the inline module it is in, and the file
   it gives looks beside itself for its own modules. On `mod x { .. }`,
-  the path is the folder the module's declarations look in. These are
-  rustc's rules.
+  or as `#![path = ".."]` inside it, the path is the folder the module's
+  declarations look in.
 - `r#type` is the module `type`, in `type.rs`.
 
 A `mod x;` whose file is missing is listed in `unresolved`, with the
@@ -158,11 +158,65 @@ in the public repository, and the `cfg` says why the file is absent.
 Having both `x.rs` and `x/mod.rs` is listed too, since rustc rejects it,
 and so is a `#[path]` that leads back to a file the module is inside.
 
-Every `cfg` branch is read as written. A module is marked `testOnly`
-when a `cfg` on it, or an inner `#![cfg(..)]` at the top of its file or
-body, is true only when compiling tests: `test`, `all(..)` with such a
-predicate in it, or `any(..)` where every branch is one. Every module
-below a test module is a test module too.
+### What a cfg leaves in
+
+suss does not know which platform or features an app is built for, so a
+predicate such as `unix` or `feature = "x"` could be true or false, and
+code under it is read. `test` is settled, because Cargo compiles a crate
+once without it and once with it. Each `cfg` is worked out for both
+builds, through `all`, `any`, `not`, `true` and `false`:
+
+| `cfg` | normal build | test build | the module is |
+|---|---|---|---|
+| `test`, `all(test, unix)`, `not(not(test))` | no | maybe | `testOnly` |
+| `not(test)`, `not(any(test, unix))` | maybe | no | `normalOnly` |
+| `unix`, `any(test, unix)` | maybe | maybe | in both |
+| `any()`, `false`, `all(test, not(test))` | no | no | left out |
+
+A `cfg` counts whether it is on the declaration, inside the file or body
+as `#![cfg(..)]`, or on a module above.
+
+`cfg_attr(a, b)` adds the attribute `b` where `a` is true, and can be
+inside another `cfg_attr`. Under one that cannot be settled, a `path` is
+there in some builds, so the module can be in several places:
+
+```rust
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod imp; // unix.rs, windows.rs or imp.rs
+```
+
+Every one of these files that exists is read. rustc takes the first
+`path` an item has, so a later one counts only in builds where the
+earlier ones are absent, and the place the name gives counts only where
+all of them are. With `cfg_attr(test, path = "fake.rs")` that leaves
+`fake.rs` as the `testOnly` module and `imp.rs` as the `normalOnly` one.
+A file a `path` gives that does not exist is listed in `unresolved` with
+the `cfg_attr` predicate. The file the name gives is expected only when
+nothing else was read for the same build.
+
+### A name declared more than once
+
+```rust
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod imp;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod imp;
+```
+
+Each declaration is a module, so `children` and `missingChildren` have a
+list under each name. Two inline modules of one name are told apart by
+where they start in the file. Two declarations that lead to one file are
+one module, as in `#[cfg(test)] pub mod util;` beside
+`#[cfg(not(test))] mod util;`.
+
+Predicates are compared only through `test`. Two declarations under
+`unix` and `not(unix)` are known to be two modules, and suss does not
+work out that a `use` under `#[cfg(unix)]` can only meet the first.
+
+### What is not followed
 
 Two kinds of file are not followed. A `mod` written inside a macro call
 is part of the macro's tokens. A file brought in with `include!` is not
@@ -197,9 +251,10 @@ need the module trees, so `testCodeIn` adds them.
 module the list is in, `as` gives an alias, `*` is a glob, and a leading
 `::` marks the path absolute. Each path records the visibility written
 on its `use`, which makes it a re-export, the inline modules around it,
-and whether it compiles only for tests: under `#[cfg(test)]` on the
-`use` or an item around it, or inside a function with `#[test]` or an
-attribute ending in `::test`, such as `#[tokio::test]`.
+and whether it compiles only for tests: under a `cfg` that is false in a
+normal build, on the `use` or an item around it, or inside a function
+with `#[test]` or an attribute ending in `::test`, such as
+`#[tokio::test]`.
 
 `resolveUsePath(use, from, project)` resolves the first segment, in the
 module `from`:
@@ -218,6 +273,24 @@ module `from`:
 - The package's own library, from its binaries, tests, benches and
   examples: `local`, with `via: "ownLibrary"`.
 - Anything else: `unlisted`.
+
+A path can lead to more than one of these, and the answer is then
+`several`, with a target for each. That happens when:
+
+- A name on the way is declared more than once. The path goes on through
+  each declaration, so `crate::imp::fd::Raw` can reach `fd` in one `imp`
+  and stop at another that has no `fd`. A declaration whose file is
+  missing is one of the targets, as `missingModule`.
+- Cargo.toml lists a dependency more than once under one name, and the
+  entries are different crates: another package per platform, another
+  version per platform, or another package for tests.
+
+Code compiled only for tests never meets a `normalOnly` module, and other
+code never meets a `testOnly` one, so those are left out when there is
+another declaration. In a test, bench or example crate neither is left
+out, because the harness decides whether `test` is set. When every
+declaration of a first segment is left out, a dependency of that name is
+the answer.
 
 A crate's name in code is its library's name, which can differ from the
 package's. For a path dependency the library's name is known, so

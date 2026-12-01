@@ -6,7 +6,8 @@
  * declaration: `mod x;` to `x.rs`, `x/mod.rs` or the file a `#[path]`
  * attribute gives, and `mod x { .. }` in place. A module under a `cfg`
  * that is true only when compiling tests is marked, and so is every module
- * below it. A `mod` inside a macro call is not followed.
+ * below it. A name declared more than once, under different `cfg`s, leads
+ * to each of its modules. A `mod` inside a macro call is not followed.
  *
  * A `use` path's first segment resolves to a module of the crate, a crate
  * in the repository, an outside crate with its version, or the standard
@@ -16,9 +17,22 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import {
+  attributesOf,
+  buildsUnder,
+  COMMENTS,
+  cfgPredicates,
+  cfgTexts,
+  EVERY_BUILD,
+  inNoBuild,
+  isTestAttribute,
+  modPlaces,
+  outerAttributeItems,
+} from "./attributes.js";
 import { parseRust } from "./parser.js";
 import { crateNameOf, isTestTarget } from "./project.js";
 
+import type { Builds, CfgPredicate, ModPlace } from "./attributes.js";
 import type { RustNode, RustTree } from "./parser.js";
 import type {
   CargoPackage,
@@ -31,8 +45,8 @@ import type {
 
 /** The `mod` declarations at the top level of a file or of a `mod x { .. }` body. */
 export interface ModuleItems {
-  /** An inner `#![cfg(..)]` that is true only when compiling tests. */
-  readonly cfgTest: boolean;
+  /** What its inner `#![cfg(..)]` attributes require. */
+  readonly predicates: readonly CfgPredicate[];
   readonly mods: readonly ModDeclaration[];
 }
 
@@ -41,168 +55,64 @@ export interface ModDeclaration {
   readonly name: string;
   /** The items written in place, or null for `mod x;`, whose items are in another file. */
   readonly body: ModuleItems | null;
-  /** A `#[path = ".."]` attribute's value, as written. */
-  readonly path: string | null;
-  /** An outer `#[cfg(..)]`, or an inner one in its body, that is true only when compiling tests. */
-  readonly cfgTest: boolean;
-  /** What each outer `#[cfg(..)]` says, such as `feature = "private"`, so a missing file can be explained. */
+  /** Each place its items can be, or for `mod x { .. }`, each folder its own modules' files can be in. */
+  readonly places: readonly ModPlace[];
+  /** What its `cfg`s require, both the outer ones and those inside its body. */
+  readonly predicates: readonly CfgPredicate[];
+  /** What each `#[cfg(..)]` says, such as `feature = "private"`, so a missing file can be explained. */
   readonly cfg: readonly string[];
   /** 1-based. */
   readonly line: number;
+  /** Where it starts in the source, which tells two `mod x { .. }` blocks apart. */
+  readonly start: number;
 }
-
-const COMMENTS = new Set(["line_comment", "block_comment"]);
 
 /** Outer attributes come before the item they are on, with comments allowed between them. */
 export function moduleItemsIn(container: RustNode): ModuleItems {
   const mods: ModDeclaration[] = [];
-  let attributes: RustNode[] = [];
-  let cfgTest = false;
+  let outer: RustNode[] = [];
   for (const child of container.namedChildren) {
     if (COMMENTS.has(child.type)) {
       continue;
     }
 
     if (child.type === "attribute_item") {
-      attributes.push(child);
+      outer.push(child);
       continue;
     }
 
-    if (child.type === "inner_attribute_item") {
-      cfgTest = cfgTest || isCfgTest(child);
-    }
-
     if (child.type === "mod_item") {
-      mods.push(modDeclaration(child, attributes));
+      mods.push(modDeclaration(child, outer));
     }
-    attributes = [];
+    outer = [];
   }
-  return { cfgTest, mods };
+  const inner = attributesOf(innerAttributeItems(container));
+  return { predicates: cfgPredicates(inner), mods };
+}
+
+function innerAttributeItems(container: RustNode): RustNode[] {
+  return container.namedChildren.filter(
+    (child) => child.type === "inner_attribute_item",
+  );
 }
 
 function modDeclaration(
   item: RustNode,
-  attributes: readonly RustNode[],
+  outer: readonly RustNode[],
 ): ModDeclaration {
-  const bodyNode = item.childForFieldName("body");
-  const body = bodyNode === null ? null : moduleItemsIn(bodyNode);
-  const written = attributes
-    .map(pathAttributeOf)
-    .find((value) => value !== null);
+  const body = item.childForFieldName("body");
+  const inner = body === null ? [] : innerAttributeItems(body);
+  const attributes = attributesOf([...outer, ...inner]);
   return {
     name: identifierName(item.childForFieldName("name")?.text ?? ""),
-    body,
-    path: written ?? null,
-    cfgTest: attributes.some(isCfgTest) || body?.cfgTest === true,
-    cfg: attributes.flatMap((attribute) => {
-      const parts = attributeParts(attribute);
-      return parts?.name === "cfg" && parts.tokens !== null
-        ? [parts.tokens.text.slice(1, -1).trim()]
-        : [];
-    }),
+    body: body === null ? null : moduleItemsIn(body),
+    places: modPlaces(attributes),
+    predicates: cfgPredicates(attributes),
+    cfg: cfgTexts(attributes),
     line: item.startPosition.row + 1,
+    start: item.startIndex,
   };
 }
-
-interface AttributeParts {
-  name: string;
-  /** The `(..)` after the name. */
-  tokens: RustNode | null;
-  /** The value after `=`. */
-  value: RustNode | null;
-}
-
-function attributeParts(item: RustNode): AttributeParts | null {
-  const attribute = item.namedChildren.find(
-    (child) => child.type === "attribute",
-  );
-  const name = attribute?.namedChildren[0];
-  if (attribute === undefined || name === undefined) {
-    return null;
-  }
-  return {
-    name: name.text,
-    tokens: attribute.childForFieldName("arguments"),
-    value: attribute.childForFieldName("value"),
-  };
-}
-
-function pathAttributeOf(item: RustNode): string | null {
-  const parts = attributeParts(item);
-  if (parts?.name !== "path" || parts.value === null) {
-    return null;
-  }
-  return stringValue(parts.value);
-}
-
-const ESCAPES: Readonly<Record<string, string>> = {
-  "\\\\": "\\",
-  '\\"': '"',
-  "\\'": "'",
-};
-
-/** The text of a string literal, with the escapes a file path can have read back. */
-function stringValue(literal: RustNode): string | null {
-  if (
-    literal.type !== "string_literal" &&
-    literal.type !== "raw_string_literal"
-  ) {
-    return null;
-  }
-  return literal.namedChildren
-    .map((part) => ESCAPES[part.text] ?? part.text)
-    .join("");
-}
-
-function isCfgTest(item: RustNode): boolean {
-  const parts = attributeParts(item);
-  if (parts?.name !== "cfg" || parts.tokens === null) {
-    return false;
-  }
-  const [predicate] = predicatesIn(parts.tokens);
-  return predicate !== undefined && requiresTest(predicate);
-}
-
-/** The comma-separated predicates inside a `(..)` token tree. */
-function predicatesIn(tokens: RustNode): RustNode[][] {
-  const groups: RustNode[][] = [[]];
-  for (const token of tokens.children.slice(1, -1)) {
-    if (token.type === ",") {
-      groups.push([]);
-      continue;
-    }
-    groups[groups.length - 1]?.push(token);
-  }
-  return groups.filter((group) => group.length > 0);
-}
-
-/**
- * `test` is true only when compiling tests, and so is `all(..)` with
- * such a predicate in it, and `any(..)` when every branch is one.
- * `not(test)` and every other predicate can be true in a normal build.
- */
-function requiresTest(predicate: readonly RustNode[]): boolean {
-  const [head, inner] = predicate;
-  if (head?.type !== "identifier") {
-    return false;
-  }
-
-  if (predicate.length === 1) {
-    return head.text === "test";
-  }
-  if (predicate.length !== 2 || inner?.type !== "token_tree") {
-    return false;
-  }
-  return CFG_COMBINATORS[head.text]?.(predicatesIn(inner)) ?? false;
-}
-
-const CFG_COMBINATORS: Readonly<
-  Record<string, (predicates: RustNode[][]) => boolean>
-> = {
-  all: (predicates) => predicates.some(requiresTest),
-  any: (predicates) => predicates.length > 0 && predicates.every(requiresTest),
-  not: () => false,
-};
 
 /** `r#type` is the identifier `type`, which is also the name of its file. */
 function identifierName(text: string): string {
@@ -215,13 +125,18 @@ export interface RustModule {
   /** The file the module's items are in. An inline module's file is the file it is written in. */
   readonly file: string;
   readonly inline: boolean;
+  /** Where an inline module starts in its file, which tells two with one name apart. */
+  readonly start: number | null;
   /** Compiled only for tests, because of a `cfg` on this module or one above it. */
   readonly testOnly: boolean;
+  /** Left out when compiling for tests, as under `#[cfg(not(test))]`. */
+  readonly normalOnly: boolean;
   readonly crate: CrateTarget;
   readonly parent: RustModule | null;
-  readonly children: ReadonlyMap<string, RustModule>;
+  /** Every module declared under each name. A name can have several, under different `cfg`s. */
+  readonly children: ReadonlyMap<string, readonly RustModule[]>;
   /** Child modules declared with `mod x;` whose file could not be found or read. */
-  readonly missingChildren: ReadonlyMap<string, UnresolvedMod>;
+  readonly missingChildren: ReadonlyMap<string, readonly UnresolvedMod[]>;
 }
 
 /** A `mod` declaration whose file could not be found or read, or a crate root that could not be read. */
@@ -232,7 +147,8 @@ export interface UnresolvedMod {
   /** 1-based, or 0 for a crate root. */
   readonly line: number;
   readonly testOnly: boolean;
-  /** The declaration's `cfg` attributes, which often explain the missing file, as in `feature = "private"`. */
+  readonly normalOnly: boolean;
+  /** The declaration's `cfg` and `cfg_attr` predicates, which often explain the missing file, as in `feature = "private"`. */
   readonly cfg: readonly string[];
   readonly reason: string;
 }
@@ -284,7 +200,7 @@ export function crateModules(
   target: CrateTarget,
   options: ReadModulesOptions = {},
 ): Promise<CrateModules> {
-  return walkCrate(target, new ItemReader(options));
+  return new CrateWalk(target, new ItemReader(options)).read();
 }
 
 /**
@@ -296,132 +212,312 @@ export function crateModules(
 interface Placement {
   readonly dir: string;
   readonly relative: string | null;
+  /** True in the builds where this is the folder, for an inline module with a `path` under a `cfg_attr`. */
+  readonly predicates: readonly CfgPredicate[];
 }
 
 /** A module whose children are still being added. */
 type OpenModule = RustModule & {
   readonly parent: OpenModule | null;
-  readonly children: Map<string, OpenModule>;
-  readonly missingChildren: Map<string, UnresolvedMod>;
+  readonly children: Map<string, OpenModule[]>;
+  readonly missingChildren: Map<string, UnresolvedMod[]>;
 };
 
-async function walkCrate(
-  target: CrateTarget,
-  reader: ItemReader,
-): Promise<CrateModules> {
-  const modules: RustModule[] = [];
-  const unresolved: UnresolvedMod[] = [];
-  const rootItems = await reader.itemsOf(target.root);
-  if ("reason" in rootItems) {
-    unresolved.push({
-      path: [],
-      declaredIn: target.root,
-      line: 0,
-      testOnly: false,
-      cfg: [],
-      reason: `${path.basename(target.root)}: ${rootItems.reason}`,
-    });
-    return { target, root: null, modules, unresolved };
+/** A child module that a declaration leads to, before the modules below it are read. */
+interface FoundMod {
+  readonly name: string;
+  readonly file: string;
+  /** Null when the items are in a file of their own. */
+  readonly start: number | null;
+  readonly items: ModuleItems;
+  readonly placements: readonly Placement[];
+  readonly builds: Builds;
+}
+
+/** What one place a `mod x;` could be at led to. */
+interface Attempt {
+  readonly place: ModPlace;
+  readonly builds: Builds;
+  readonly result: FileRead | FileMissing;
+}
+
+interface FileRead {
+  readonly file: string;
+  readonly items: ModuleItems;
+  readonly placement: Placement;
+}
+
+interface FileMissing {
+  readonly reason: string;
+  /** Whether there is no file at all, rather than one that cannot be used. */
+  readonly absent: boolean;
+}
+
+function buildsOf(module: RustModule): Builds {
+  return { normal: !module.testOnly, test: !module.normalOnly };
+}
+
+/** The walk down one crate's module tree, from its root file. */
+class CrateWalk {
+  private readonly modules: RustModule[] = [];
+  private readonly unresolved: UnresolvedMod[] = [];
+
+  constructor(
+    private readonly target: CrateTarget,
+    private readonly reader: ItemReader,
+  ) {}
+
+  async read(): Promise<CrateModules> {
+    const { target, modules, unresolved } = this;
+    const items = await this.reader.itemsOf(target.root);
+    if ("reason" in items) {
+      unresolved.push({
+        path: [],
+        declaredIn: target.root,
+        line: 0,
+        testOnly: false,
+        normalOnly: false,
+        cfg: [],
+        reason: `${path.basename(target.root)}: ${items.reason}`,
+      });
+      return { target, root: null, modules, unresolved };
+    }
+
+    const dir = path.dirname(target.root);
+    const found: FoundMod = {
+      name: "",
+      file: target.root,
+      start: null,
+      items,
+      placements: [{ dir, relative: null, predicates: [] }],
+      builds: buildsUnder(items.predicates, EVERY_BUILD),
+    };
+    const root = this.add(null, found);
+    await this.visit(root, found, new Set([target.root]));
+    return { target, root, modules, unresolved };
   }
 
-  const addModule = (
-    parent: OpenModule | null,
-    name: string,
-    file: string,
-    inline: boolean,
-    testOnly: boolean,
-  ): OpenModule => {
+  private add(parent: OpenModule | null, found: FoundMod): OpenModule {
     const module: OpenModule = {
-      path: parent === null ? [] : [...parent.path, name],
-      file,
-      inline,
-      testOnly,
-      crate: target,
+      path: parent === null ? [] : [...parent.path, found.name],
+      file: found.file,
+      inline: found.start !== null,
+      start: found.start,
+      testOnly: !found.builds.normal,
+      normalOnly: !found.builds.test,
+      crate: this.target,
       parent,
       children: new Map(),
       missingChildren: new Map(),
     };
-    modules.push(module);
-    parent?.children.set(name, module);
+    this.modules.push(module);
+    addTo(parent?.children, found.name, module);
     return module;
-  };
+  }
 
-  const visit = async (
+  /** Every declaration's files come first, so that two declarations of one file make one module. */
+  private async visit(
     module: OpenModule,
-    items: ModuleItems,
-    placement: Placement,
+    { items, placements }: FoundMod,
     filesAbove: ReadonlySet<string>,
-  ): Promise<void> => {
+  ): Promise<void> {
+    const children: FoundMod[] = [];
     for (const declaration of items.mods) {
-      const testOnly = module.testOnly || declaration.cfgTest;
+      const builds = buildsUnder(declaration.predicates, buildsOf(module));
+      if (inNoBuild(builds)) {
+        continue;
+      }
+
       if (declaration.body !== null) {
-        const inline = addModule(
-          module,
-          declaration.name,
-          module.file,
-          true,
-          testOnly,
-        );
-        await visit(
-          inline,
-          declaration.body,
-          inlinePlacement(placement, declaration),
-          filesAbove,
-        );
+        children.push({
+          name: declaration.name,
+          file: module.file,
+          start: declaration.start,
+          items: declaration.body,
+          placements: inlinePlacements(placements, declaration),
+          builds,
+        });
         continue;
       }
 
-      const missing = (reason: string): void => {
-        const entry: UnresolvedMod = {
-          path: [...module.path, declaration.name],
-          declaredIn: module.file,
-          line: declaration.line,
-          testOnly,
-          cfg: declaration.cfg,
-          reason,
-        };
-        unresolved.push(entry);
-        module.missingChildren.set(declaration.name, entry);
-      };
-      const found = await moduleFile(placement, declaration);
-      if ("reason" in found) {
-        missing(found.reason);
-        continue;
-      }
-      if (filesAbove.has(found.file)) {
-        missing("it would include its own file");
-        continue;
-      }
-
-      const childItems = await reader.itemsOf(found.file);
-      if ("reason" in childItems) {
-        missing(`${path.basename(found.file)}: ${childItems.reason}`);
-        continue;
-      }
-      const child = addModule(
-        module,
-        declaration.name,
-        found.file,
-        false,
-        testOnly || childItems.cfgTest,
+      const attempts = await this.attempts(
+        declaration,
+        placements,
+        builds,
+        filesAbove,
       );
-      await visit(
-        child,
-        childItems,
-        found.placement,
-        new Set([...filesAbove, found.file]),
-      );
+      this.reportMissing(module, declaration, attempts);
+      const { name } = declaration;
+      for (const found of attempts.flatMap((one) => foundIn(name, one))) {
+        mergeInto(children, found);
+      }
     }
-  };
 
-  const root = addModule(null, "", target.root, false, rootItems.cfgTest);
-  await visit(
-    root,
-    rootItems,
-    { dir: path.dirname(target.root), relative: null },
-    new Set([target.root]),
+    for (const found of children) {
+      const child = this.add(module, found);
+      await this.visit(child, found, new Set([...filesAbove, found.file]));
+    }
+  }
+
+  /** Each place a `mod x;` can be at, in each folder it can look in, less the ones that are in no build. */
+  private async attempts(
+    declaration: ModDeclaration,
+    placements: readonly Placement[],
+    within: Builds,
+    filesAbove: ReadonlySet<string>,
+  ): Promise<Attempt[]> {
+    const attempts: Attempt[] = [];
+    for (const place of declaration.places) {
+      for (const placement of placements) {
+        const predicates = [...placement.predicates, ...place.predicates];
+        const builds = buildsUnder(predicates, within);
+        if (inNoBuild(builds)) {
+          continue;
+        }
+
+        const located = await moduleFile(placement, declaration.name, place);
+        const result = await this.readLocated(located, filesAbove);
+        attempts.push({ place, builds, result });
+      }
+    }
+    return attempts;
+  }
+
+  private async readLocated(
+    located: Located | FileMissing,
+    filesAbove: ReadonlySet<string>,
+  ): Promise<FileRead | FileMissing> {
+    if ("reason" in located) {
+      return located;
+    }
+
+    if (filesAbove.has(located.file)) {
+      return { reason: "it would include its own file", absent: false };
+    }
+    const items = await this.reader.itemsOf(located.file);
+    return "reason" in items
+      ? {
+          reason: `${path.basename(located.file)}: ${items.reason}`,
+          absent: false,
+        }
+      : { ...located, items };
+  }
+
+  private reportMissing(
+    module: OpenModule,
+    declaration: ModDeclaration,
+    attempts: readonly Attempt[],
+  ): void {
+    for (const [index, attempt] of attempts.entries()) {
+      const { place, builds, result } = attempt;
+      const earlier = attempts.slice(0, index);
+      if (
+        "file" in result ||
+        isExpected(attempt, result, attempts) ||
+        earlier.some((other) => saysTheSame(other, attempt))
+      ) {
+        continue;
+      }
+
+      const entry: UnresolvedMod = {
+        path: [...module.path, declaration.name],
+        declaredIn: module.file,
+        line: declaration.line,
+        testOnly: !builds.normal,
+        normalOnly: !builds.test,
+        cfg: [...declaration.cfg, ...place.cfg],
+        reason: result.reason,
+      };
+      this.unresolved.push(entry);
+      addTo(module.missingChildren, declaration.name, entry);
+    }
+  }
+}
+
+function addTo<T>(
+  map: Map<string, T[]> | undefined,
+  name: string,
+  entry: T,
+): void {
+  map?.set(name, [...(map.get(name) ?? []), entry]);
+}
+
+/**
+ * A file absent from one place is expected when the declaration was read
+ * from another in the same builds: the place its name gives is rarely there
+ * beside a `cfg_attr` path, and a path is in one of the folders it could be.
+ */
+function isExpected(
+  { place, builds }: Attempt,
+  missing: FileMissing,
+  attempts: readonly Attempt[],
+): boolean {
+  return (
+    missing.absent &&
+    attempts.some(
+      (other) =>
+        "file" in other.result &&
+        (place.path === null || other.place === place) &&
+        (other.builds.normal || !builds.normal) &&
+        (other.builds.test || !builds.test),
+    )
   );
-  return { target, root, modules, unresolved };
+}
+
+/** An inline module can look for one file in two folders, and find it in neither. */
+function saysTheSame(left: Attempt, right: Attempt): boolean {
+  return (
+    "reason" in left.result &&
+    "reason" in right.result &&
+    left.place === right.place &&
+    left.result.reason === right.result.reason &&
+    left.builds.normal === right.builds.normal &&
+    left.builds.test === right.builds.test
+  );
+}
+
+/** The module a place led to, unless a `cfg` inside the file leaves it out of every build the declaration is in. */
+function foundIn(
+  name: string,
+  { builds: within, result }: Attempt,
+): FoundMod[] {
+  if (!("file" in result)) {
+    return [];
+  }
+
+  const { file, items, placement } = result;
+  const builds = buildsUnder(items.predicates, within);
+  return inNoBuild(builds)
+    ? []
+    : [{ name, file, start: null, items, placements: [placement], builds }];
+}
+
+/**
+ * `#[cfg(test)] pub mod x;` beside `#[cfg(not(test))] mod x;` is one module
+ * from one file. Two declarations of one file look for its modules in
+ * different folders when only one has a `#[path]`, and stay two modules.
+ */
+function mergeInto(children: FoundMod[], found: FoundMod): void {
+  const [place] = found.placements;
+  const index = children.findIndex(
+    (other) =>
+      other.start === null &&
+      other.name === found.name &&
+      other.file === found.file &&
+      other.placements[0]?.dir === place?.dir &&
+      other.placements[0]?.relative === place?.relative,
+  );
+  const same = children[index];
+  if (same === undefined) {
+    children.push(found);
+    return;
+  }
+
+  const builds = {
+    normal: same.builds.normal || found.builds.normal,
+    test: same.builds.test || found.builds.test,
+  };
+  children[index] = { ...same, builds };
 }
 
 /**
@@ -429,20 +525,25 @@ async function walkCrate(
  * look in, after the name of a non-`mod.rs` file it is written in. With
  * a `#[path]`, that folder is the path, from the file's own folder.
  */
-function inlinePlacement(
-  placement: Placement,
+function inlinePlacements(
+  placements: readonly Placement[],
   declaration: ModDeclaration,
-): Placement {
-  if (declaration.path !== null) {
-    return {
-      dir: path.resolve(placement.dir, declaration.path),
+): Placement[] {
+  return placements.flatMap(({ dir, relative, predicates }) =>
+    declaration.places.map((place) => ({
+      dir:
+        place.path === null
+          ? path.join(dir, relative ?? "", declaration.name)
+          : path.resolve(dir, place.path),
       relative: null,
-    };
-  }
-  return {
-    dir: path.join(placement.dir, placement.relative ?? "", declaration.name),
-    relative: null,
-  };
+      predicates: [...predicates, ...place.predicates],
+    })),
+  );
+}
+
+interface Located {
+  readonly file: string;
+  readonly placement: Placement;
 }
 
 /**
@@ -452,17 +553,24 @@ function inlinePlacement(
  */
 async function moduleFile(
   placement: Placement,
-  declaration: ModDeclaration,
-): Promise<{ file: string; placement: Placement } | { reason: string }> {
-  if (declaration.path !== null) {
-    const file = path.resolve(placement.dir, declaration.path);
-    if (!(await exists(file))) {
-      return { reason: `its #[path] file ${declaration.path} does not exist` };
-    }
-    return { file, placement: { dir: path.dirname(file), relative: null } };
+  name: string,
+  place: ModPlace,
+): Promise<Located | FileMissing> {
+  const beside = (file: string): Located => ({
+    file,
+    placement: { dir: path.dirname(file), relative: null, predicates: [] },
+  });
+
+  if (place.path !== null) {
+    const file = path.resolve(placement.dir, place.path);
+    return (await exists(file))
+      ? beside(file)
+      : {
+          reason: `its #[path] file ${place.path} does not exist`,
+          absent: true,
+        };
   }
 
-  const { name } = declaration;
   const dir = path.join(placement.dir, placement.relative ?? "");
   const single = path.join(dir, `${name}.rs`);
   const nested = path.join(dir, name, "mod.rs");
@@ -471,19 +579,24 @@ async function moduleFile(
     exists(nested),
   ]);
   if (hasSingle && hasNested) {
-    return { reason: `both ${name}.rs and ${name}/mod.rs exist` };
+    return {
+      reason: `both ${name}.rs and ${name}/mod.rs exist`,
+      absent: false,
+    };
   }
 
   if (hasSingle) {
-    return { file: single, placement: { dir, relative: name } };
+    const below = { dir, relative: name, predicates: [] };
+    return { file: single, placement: below };
   }
+
   if (hasNested) {
-    return {
-      file: nested,
-      placement: { dir: path.dirname(nested), relative: null },
-    };
+    return beside(nested);
   }
-  return { reason: `neither ${name}.rs nor ${name}/mod.rs exists` };
+  return {
+    reason: `neither ${name}.rs nor ${name}/mod.rs exists`,
+    absent: true,
+  };
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -511,7 +624,7 @@ export async function readModules(
   const crates: CrateModules[] = [];
   for (const pkg of project.packages.values()) {
     for (const target of pkg.targets) {
-      crates.push(await walkCrate(target, reader));
+      crates.push(await new CrateWalk(target, reader).read());
     }
   }
 
@@ -566,6 +679,12 @@ function testCodeByModules(
   return testOnly ? "testTarget" : null;
 }
 
+/** A `mod x { .. }` block, with where it starts, since a file can have several called `x`. */
+export interface InlineModule {
+  readonly name: string;
+  readonly start: number;
+}
+
 /** One name a `use` declaration brings into scope, with the path written to it. */
 export interface UsePath {
   /** As written, with `crate`, `self` and `super` kept. `use a::{self}` gives `["a"]`. */
@@ -578,8 +697,8 @@ export interface UsePath {
   readonly absolute: boolean;
   /** `pub`, `pub(crate)` and the like as written, which make the `use` a re-export. */
   readonly visibility: string | null;
-  /** The names of the `mod x { .. }` blocks the declaration is inside, outermost first. */
-  readonly inlineModules: readonly string[];
+  /** The `mod x { .. }` blocks the declaration is inside, outermost first. */
+  readonly inlineModules: readonly InlineModule[];
   /** The declaration or an item around it compiles only for tests, through `#[cfg(test)]` or a `#[test]` function. */
   readonly cfgTest: boolean;
   /** 1-based. */
@@ -727,63 +846,51 @@ function pathSegments(node: RustNode): {
   return { segments: [...inner.segments, name], absolute: inner.absolute };
 }
 
-/** `#[test]` and the test attributes of async runtimes, such as `#[tokio::test]`, compile a function only for tests. */
-function isTestAttribute(item: RustNode): boolean {
-  const name = attributeParts(item)?.name;
-  return name === "test" || name?.endsWith("::test") === true;
-}
-
-/** The attribute items immediately before a node among its siblings, with comments allowed between them. */
-function outerAttributes(node: RustNode): RustNode[] {
-  const siblings = node.parent?.children ?? [];
-  const found: RustNode[] = [];
-  for (let index = siblings.indexOf(node) - 1; index >= 0; index--) {
-    const sibling = siblings[index];
-    if (sibling === undefined || COMMENTS.has(sibling.type)) {
-      continue;
-    }
-
-    if (sibling.type !== "attribute_item") {
-      break;
-    }
-    found.push(sibling);
-  }
-  return found;
-}
-
 function compiledOnlyForTests(node: RustNode): boolean {
+  const predicates: CfgPredicate[] = [];
   for (let at: RustNode | null = node; at !== null; at = at.parent) {
-    const attributes = outerAttributes(at);
-    if (attributes.some((item) => isCfgTest(item) || isTestAttribute(item))) {
+    const attributes = attributesOf(outerAttributeItems(at));
+    if (attributes.some(isTestAttribute)) {
       return true;
     }
+    predicates.push(...cfgPredicates(attributes));
   }
-  return false;
+  return !buildsUnder(predicates, EVERY_BUILD).normal;
 }
 
-function inlineModulesAround(node: RustNode): string[] {
-  const names: string[] = [];
+function inlineModulesAround(node: RustNode): InlineModule[] {
+  const around: InlineModule[] = [];
   for (let at = node.parent; at !== null; at = at.parent) {
     if (at.type === "mod_item") {
-      names.unshift(identifierName(at.childForFieldName("name")?.text ?? ""));
+      const name = identifierName(at.childForFieldName("name")?.text ?? "");
+      around.unshift({ name, start: at.startIndex });
     }
   }
-  return names;
+  return around;
 }
 
 /** The module a `use` is in: its file's module, then the inline modules around it. */
 export function innerModule(
   fileModule: RustModule,
-  inlineModules: readonly string[],
+  inlineModules: readonly InlineModule[],
 ): RustModule | null {
   let module: RustModule | null = fileModule;
-  for (const name of inlineModules) {
-    module = module?.children.get(name) ?? null;
+  for (const { name, start } of inlineModules) {
+    const declared: readonly RustModule[] = module?.children.get(name) ?? [];
+    module = declared.find((child) => child.start === start) ?? null;
   }
   return module;
 }
 
+/**
+ * Where a `use` path leads. It is `several` when the one it meets depends
+ * on the platform, the features, or whether tests are being compiled.
+ */
 export type UseTarget =
+  | OneUseTarget
+  | { kind: "several"; targets: readonly OneUseTarget[] };
+
+export type OneUseTarget =
   | {
       kind: "module";
       via: "crate" | "self" | "super" | "child";
@@ -819,54 +926,217 @@ export function resolveUsePath(
   from: RustModule,
   project: RustProject,
 ): UseTarget {
-  const [first, ...after] = use.segments;
-  if (first === undefined) {
-    return { kind: "unlisted", name: "", rest: [] };
+  const targets = new UseResolver(from, project, use.cfgTest === true).targets(
+    use.segments,
+    use.absolute,
+  );
+  const [only] = targets;
+  return targets.length === 1 && only !== undefined
+    ? only
+    : { kind: "several", targets };
+}
+
+type Via = Extract<OneUseTarget, { kind: "module" }>["via"];
+
+/** Everything declared under one name in a module. */
+interface Declared {
+  readonly modules: readonly RustModule[];
+  readonly missing: readonly UnresolvedMod[];
+}
+
+function declaredIn(module: RustModule, name: string): Declared {
+  return {
+    modules: module.children.get(name) ?? [],
+    missing: module.missingChildren.get(name) ?? [],
+  };
+}
+
+type OneDeclared = Declared[keyof Declared][number];
+
+function allOf({ modules, missing }: Declared): OneDeclared[] {
+  return [...modules, ...missing];
+}
+
+/** Resolves the `use` paths of one module, in normal code or in code compiled only for tests. */
+class UseResolver {
+  private readonly root: RustModule;
+  private readonly testOnly: boolean;
+
+  constructor(
+    private readonly from: RustModule,
+    private readonly project: RustProject,
+    cfgTest: boolean,
+  ) {
+    this.root = rootOf(from);
+    this.testOnly = cfgTest || from.testOnly;
   }
 
-  const pkg = from.crate.package;
-  const is2015 = pkg.edition === "2015";
-  const crateRoot = rootOf(from);
-  if (first === "crate") {
-    return intoModules("crate", crateRoot, after);
-  }
-  if (use.absolute && is2015) {
-    return intoModules("crate", crateRoot, use.segments);
+  targets(segments: readonly string[], absolute: boolean): OneUseTarget[] {
+    const [first, ...after] = segments;
+    if (first === undefined) {
+      return [{ kind: "unlisted", name: "", rest: [] }];
+    }
+
+    const is2015 = this.from.crate.package.edition === "2015";
+    if (first === "crate") {
+      return this.follow("crate", this.root, after);
+    }
+
+    if (absolute && is2015) {
+      return this.follow("crate", this.root, segments);
+    }
+
+    if (first === "self" || first === "super") {
+      return this.relative(segments);
+    }
+
+    const scope = is2015 ? this.root : this.from;
+    const inScope = absolute ? [] : allOf(declaredIn(scope, first));
+    if (inScope.some((declared) => this.canMeet(declared))) {
+      return this.follow("child", scope, segments);
+    }
+
+    const crates = this.crateNamed(first, after);
+    if (crates.length > 0) {
+      return crates;
+    }
+    return inScope.length > 0
+      ? this.follow("child", scope, segments)
+      : [{ kind: "unlisted", name: first, rest: after }];
   }
 
-  if (first === "self" || first === "super") {
-    return relativeTarget(from, use.segments);
-  }
-  const scope = is2015 ? crateRoot : from;
-  if (!use.absolute && scope.children.has(first)) {
-    return intoModules("child", scope, use.segments);
-  }
-  const missing = use.absolute ? undefined : scope.missingChildren.get(first);
-  if (missing !== undefined) {
-    return { kind: "missingModule", declaration: missing, rest: after };
-  }
-
-  const testBuild =
-    use.cfgTest === true || from.testOnly || isTestTarget(from.crate);
-  const dependency = dependencyInReach(from, first, testBuild, project);
-  if (dependency !== undefined) {
-    return dependencyTarget(dependency, project, after);
-  }
-  if (STANDARD_CRATES.has(first)) {
-    return { kind: "standard", crate: first, rest: after };
+  /**
+   * A module compiled only for tests is never there in a normal build, and
+   * one under `cfg(not(test))` is never there for code compiled only for
+   * tests. In a test, bench or example crate, the harness decides.
+   */
+  private canMeet(declared: OneDeclared): boolean {
+    if (this.testOnly) {
+      return !declared.normalOnly;
+    }
+    return !declared.testOnly || isTestTarget(this.from.crate);
   }
 
-  const library = pkg.targets.find((target) => target.kind === "lib");
-  if (from.crate.kind !== "lib" && library?.crateName === first) {
-    return {
-      kind: "local",
-      via: "ownLibrary",
-      package: pkg,
-      target: library,
-      rest: after,
-    };
+  /** `self::` and any number of `super::`, then down through child modules. */
+  private relative(segments: readonly string[]): OneUseTarget[] {
+    const above = segments.findIndex(
+      (segment) => segment !== "self" && segment !== "super",
+    );
+    const keywords = above === -1 ? segments : segments.slice(0, above);
+    const rest = segments.slice(keywords.length);
+    let module = this.from;
+    for (const [index, keyword] of keywords.entries()) {
+      if (keyword === "self") {
+        continue;
+      }
+
+      if (module.parent === null) {
+        const after = segments.slice(index + 1);
+        return [{ kind: "unlisted", name: "super", rest: after }];
+      }
+      module = module.parent;
+    }
+    const via = keywords.includes("super") ? "super" : "self";
+    return this.follow(via, module, rest);
   }
-  return { kind: "unlisted", name: first, rest: after };
+
+  /** Down from `module` while the segments are declared in it, through every declaration of each name. */
+  private follow(
+    via: Via,
+    module: RustModule,
+    segments: readonly string[],
+  ): OneUseTarget[] {
+    const [name, ...rest] = segments;
+    const declared = declaredIn(module, name ?? "");
+    const all = allOf(declared);
+    if (all.length === 0) {
+      return [{ kind: "module", via, module, rest: segments }];
+    }
+
+    const met = all.filter((one) => this.canMeet(one));
+    const led = new Set(met.length > 0 ? met : all);
+    const { modules, missing } = declared;
+    return [
+      ...modules
+        .filter((one) => led.has(one))
+        .flatMap((child) => this.follow(via, child, rest)),
+      ...missing
+        .filter((one) => led.has(one))
+        .map(
+          (declaration): OneUseTarget => ({
+            kind: "missingModule",
+            declaration,
+            rest,
+          }),
+        ),
+    ];
+  }
+
+  /** A dependency in reach, then the standard library, then the package's own library from its other crates. */
+  private crateNamed(name: string, rest: readonly string[]): OneUseTarget[] {
+    const dependencies = this.dependenciesInReach(name);
+    if (dependencies.length > 0) {
+      return dependencies.map((dependency) =>
+        dependencyTarget(dependency, this.project, rest),
+      );
+    }
+
+    if (STANDARD_CRATES.has(name)) {
+      return [{ kind: "standard", crate: name, rest }];
+    }
+
+    const { kind, package: pkg } = this.from.crate;
+    const library = pkg.targets.find((target) => target.kind === "lib");
+    if (kind === "lib" || library?.crateName !== name) {
+      return [];
+    }
+    return [
+      {
+        kind: "local",
+        via: "ownLibrary",
+        package: pkg,
+        target: library,
+        rest,
+      },
+    ];
+  }
+
+  /**
+   * A crate's normal dependencies are in reach everywhere in it. Its dev
+   * dependencies are in reach in a test, bench or example crate, and in
+   * code compiled only for tests. Build dependencies are for the build
+   * script alone.
+   */
+  private dependenciesInReach(name: string): Dependency[] {
+    const { crate } = this.from;
+    const testBuild = this.testOnly || isTestTarget(crate);
+    const named = crate.package.dependencies.filter(
+      (dependency) => nameInCode(dependency, this.project) === name,
+    );
+    const candidates = [
+      ...named.filter(({ kind }) => kind === "normal"),
+      ...named.filter(({ kind }) => kind === "dev" && testBuild),
+    ];
+    return candidates.filter(
+      (dependency, index) =>
+        candidates.findIndex((other) => isSameCrate(other, dependency)) ===
+        index,
+    );
+  }
+}
+
+/** One key can be different packages on different platforms, or a different package or version for tests. */
+function isSameCrate(left: Dependency, right: Dependency): boolean {
+  const sameVersion =
+    left.locked !== null || right.locked !== null
+      ? left.locked === right.locked
+      : left.requirement === right.requirement || left.kind !== right.kind;
+  return (
+    left.package === right.package &&
+    left.path === right.path &&
+    left.git === right.git &&
+    sameVersion
+  );
 }
 
 function rootOf(module: RustModule): RustModule {
@@ -875,81 +1145,6 @@ function rootOf(module: RustModule): RustModule {
     root = root.parent;
   }
   return root;
-}
-
-/** `self::` and any number of `super::`, then down through child modules. */
-function relativeTarget(
-  from: RustModule,
-  segments: readonly string[],
-): UseTarget {
-  let module = from;
-  let index = 0;
-  while (segments[index] === "self" || segments[index] === "super") {
-    if (segments[index] === "super" && module.parent === null) {
-      return {
-        kind: "unlisted",
-        name: "super",
-        rest: segments.slice(index + 1),
-      };
-    }
-
-    if (segments[index] === "super" && module.parent !== null) {
-      module = module.parent;
-    }
-    index++;
-  }
-  const via = segments.slice(0, index).includes("super") ? "super" : "self";
-  return intoModules(via, module, segments.slice(index));
-}
-
-/** Down from `start` while the segments of `rest` are child modules, stopping at a child whose file is missing. */
-function intoModules(
-  via: "crate" | "self" | "super" | "child",
-  start: RustModule,
-  rest: readonly string[],
-): UseTarget {
-  let module = start;
-  let index = 0;
-  let next = module.children.get(rest[index] ?? "");
-  while (next !== undefined) {
-    module = next;
-    index++;
-    next = module.children.get(rest[index] ?? "");
-  }
-
-  const missing = module.missingChildren.get(rest[index] ?? "");
-  if (missing !== undefined) {
-    return {
-      kind: "missingModule",
-      declaration: missing,
-      rest: rest.slice(index + 1),
-    };
-  }
-  return { kind: "module", via, module, rest: rest.slice(index) };
-}
-
-/**
- * A crate's normal dependencies are in reach everywhere in it. Its dev
- * dependencies are in reach in a test, bench or example crate, and in
- * code compiled only for tests. Build dependencies are for the build
- * script alone.
- */
-function dependencyInReach(
-  from: RustModule,
-  name: string,
-  testBuild: boolean,
-  project: RustProject,
-): Dependency | undefined {
-  const candidates = from.crate.package.dependencies.filter(
-    (dependency) =>
-      nameInCode(dependency, project) === name &&
-      (dependency.kind === "normal" ||
-        (dependency.kind === "dev" && testBuild)),
-  );
-  return (
-    candidates.find((dependency) => dependency.kind === "normal") ??
-    candidates[0]
-  );
 }
 
 /**
@@ -976,7 +1171,7 @@ function dependencyTarget(
   dependency: Dependency,
   project: RustProject,
   rest: readonly string[],
-): UseTarget {
+): OneUseTarget {
   const local =
     dependency.path === null
       ? undefined
