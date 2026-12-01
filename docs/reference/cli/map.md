@@ -106,7 +106,7 @@ Every number on the page is one another command also gives:
 | `tables`, `envReads`, `findings`, `graphqlTypes`, `coverage`, `check` | The rest of what the page shows. |
 | `cards` | The cards the page opens with. |
 
-Elsewhere, a unit or a boundary is its place in one of those two lists: `units: [3]` on an entry means the fourth unit.
+Elsewhere, a unit or a boundary is its place in one of those two lists. `units: [3]` on an entry means the fourth unit.
 
 With `--links github`, the JSON leaves this machine's folders out, as the page does.
 

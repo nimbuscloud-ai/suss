@@ -56,7 +56,7 @@ suss init [<directory>] [--plain | --json | --write [--overwrite]]
 | `<directory>` | Where to look. | the current directory |
 | `--plain` | Print the commands instead of asking. Piped output and CI print either way. | off |
 | `--json` | Print everything `init` found as JSON, without writing anything: each project with its packs, why each was picked, the config each takes and where its values came from, the commands, and everything it couldn't read. | off |
-| `--write` | Print the commands, then write `suss.json` and each pack's config file without asking. A coding agent, which has no terminal to answer the questions in, uses this to finish setting a project up. When a `suss.json` is already there, `init` leaves it alone and prints a line pointing you at `--overwrite`. | off |
+| `--write` | Print the commands, then write `suss.json` and each pack's config file without asking. A coding agent doesn't have a terminal to answer the questions in. It uses `--write` to finish setting a project up. When a `suss.json` is already there, `init` leaves it alone and prints a line pointing you at `--overwrite`. | off |
 | `--overwrite` | With `--write`, replace a `suss.json` that is already there with what `init` found. | off |
 | `--cache-dir <path>` | Where any extraction `init` runs keeps its cache. See [Cache and files](/reference/cli/#where-suss-writes). | `.suss/cache` under the project, or `SUSS_CACHE_DIR` |
 
@@ -131,7 +131,7 @@ Its section lists the packages whose reads follow calls into it instead, or says
 
 ### Standard library packs
 
-Manifests don't list fetch and Net::HTTP, because they come with the language. Their packs alone set a project up only once a file in the project's own source calls the library, and the report says which file.
+fetch and Net::HTTP come with the language. Manifests don't list them. Their packs alone set a project up only once a file in the project's own source calls the library, and the report says which file.
 
 For TypeScript and JavaScript, the project's own source is what its tsconfig includes. For a folder without one, it is what the nearest tsconfig above it includes there. Without a tsconfig, as in a Rails app's `app/javascript`, every file in the project counts.
 
@@ -196,7 +196,7 @@ When a pack needs a value that `init` can't work out at all, `suss.json` still l
 
 Every path in `suss.json` starts from the folder the file is in. In a monorepo, each package gets its own read, with the package's folder as `dir` and its tsconfig as `project`, such as `"dir": "apps/web", "project": "apps/web/tsconfig.json"`.
 
-suss 0.34.0 left `dir` out and wrote each tsconfig path from inside its package. A command that reads a file like that gives each read the folder of the package `init` finds with the same packs. It prints a note on stderr suggesting `suss init --write --overwrite`, which writes the folders into the file.
+suss 0.34.0 left `dir` out and wrote each tsconfig path from inside its package. A command that reads a file like that gives each read the folder of the package `init` finds with the same packs. It prints a note on stderr suggesting `suss init --write --overwrite`. That command writes the folders into the file.
 
 ## Exit code
 

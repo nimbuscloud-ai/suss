@@ -63,7 +63,7 @@ suss extract --out-dir <directory> [--dir <project>] [--allow-empty]
 ### Flag combinations
 
 - `--out-dir` doesn't take `-f`, `-o`, `-p`, `--lang`, `--intent` or files.
-- An `--out-dir` run and a bare extract of several reads both refuse `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error`, because each entry runs with its default settings.
+- An `--out-dir` run and a bare extract of several reads run each entry with its default settings. Both refuse `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error`.
 - `--jobs`, `--read-timeout` and `--read-memory` apply with `--out-dir`, or to a bare extract of a project with several reads. An extract of one read refuses them.
 - `--fail-on-empty` is gone. A run that doesn't find anything now fails by default, and passing the old flag stops the run and points you at `--allow-empty`.
 
@@ -134,7 +134,7 @@ Wrote 5 summaries to /home/dana/shop/summaries/code.json
 
 If one read fails, the run says which one and why on stderr: its line ends with `failed after` and how long it ran, and the reason is on the line below. It still runs the others, writes what they produced, and exits `1`. It also exits `1` when a read didn't produce any summaries, unless you pass `--allow-empty`.
 
-A bare extract of several reads refuses `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error`, which apply to a single read. With one read in `suss.json`, a bare `extract` runs that read with every flag available.
+The flags `--gaps`, `--explain`, `--timing`, `--datalog-profile`, `--no-cache` and `--fail-on-pack-error` apply to a single read. A bare extract of several reads refuses them. With one read in `suss.json`, a bare `extract` runs that read with every flag available.
 
 ## Modules of one application
 
@@ -182,11 +182,11 @@ With the list in place, `extract` does two things:
 | A class method in Ruby | `fn:billing::Billing.charge_invoice` |
 | An instance method in Ruby | `fn:billing::Billing::Invoice#total` |
 
-A [boundary intent](/reference/intent-format#semantics-function-call) with `module` and `exportName` pairs with that summary, and a PRD scenario can then link to one of its outcomes.
+A [boundary intent](/reference/intent-format#semantics-function-call) with `module` and `exportName` pairs with that summary. A PRD scenario can link to one of its outcomes.
 
 ### Module names
 
-Boundaries are keyed by the name, and moving a module's folder doesn't rename any of them. A name can use letters, digits, `_`, `-` and `.`. A module named like a package in the workspace is refused, since both would key their exports `fn:<name>::`.
+Boundaries are keyed by the name. Moving a module's folder doesn't rename any of them. A name can use letters, digits, `_`, `-` and `.`. A module named like a package in the workspace is refused, since both would key their exports `fn:<name>::`.
 
 suss doesn't enforce any rule about how modules call each other. [`inspect --diff`](/reference/cli/inspect#module-lines) says when a change adds a module that writes a store, or a call that enters another module somewhere other than its public exports. [`suss ask`](/reference/cli/ask#spelling-the-subject) takes a module's name as a subject.
 
@@ -247,7 +247,7 @@ If all three imports fail, the run stops and prints the built-in list.
 
 Write `-f <pack>=<config.json>` and the file's contents go to the pack as its options.
 
-The CLI parses the file against the pack's own schema before the pack runs. A key the pack never declared stops the run, and the error gives the key you wrote and the keys that pack does take.
+The CLI parses the file against the pack's own schema before the pack runs. A key the pack never declared stops the run. The error gives the key you wrote and the keys that pack does take.
 
 The options can also go in the spec itself, as JSON: `-f activerecord='{"storageSystem":"postgresql"}'`. A relative path in them is read against the directory the extract reads, as it is when there is no config file.
 

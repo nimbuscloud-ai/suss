@@ -183,7 +183,7 @@ Boundary intent covers REST, function-call, message-bus, storage and unit-invoca
 - a GraphQL, runtime-config or metric boundary,
 - a boundary whose summaries never record a transition producing a response, a return, a throw or an effect.
 
-A store is reported too, for a different reason. The checker can't pair a document written against a store, because storage has no identity key. The report tells you what to do instead: write `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches the store.
+A store is reported too, for a different reason. The checker can't pair a document written against a store. Storage has no identity key. The report tells you what to do instead: write `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches the store.
 
 ### Curating a draft
 

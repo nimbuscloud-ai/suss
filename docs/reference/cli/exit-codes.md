@@ -14,9 +14,9 @@ Every command exits `0` or `1`, except `check`. It also exits `3` when it didn't
 | `0` | Every finding stayed below `--fail-on`. A bare `check` in a repository without any TypeScript, JavaScript, Python or Ruby source prints one line saying suss doesn't cover it and exits `0` too. | nothing, or `notCovered` |
 | `1` | A finding reached `--fail-on`, or `--fail-on-unreadable` or `--fail-on-unpaired` fired, or the command line was wrong. This is the code CI already fails on. | nothing, `unreadableInput` or `mostlyUnpaired` |
 | `3` | suss didn't compare anything. It didn't find a boundary with both sides, or it didn't read any summaries. `--allow-empty` turns this into `0`. | `nothingPaired` |
-| `4` | A bare `check` found source but couldn't find a pack that recognized any of it, and didn't extract anything. `--allow-empty` doesn't change this, because a read never ran. | `noPackMatched` |
+| `4` | A bare `check` found source but couldn't find a pack that recognized any of it. `--allow-empty` doesn't change this, because a read never ran. | `noPackMatched` |
 
-`2` isn't used, because the shell and most tools use it for a bad command line.
+`2` isn't used. The shell and most tools use it for a bad command line.
 
 You don't need the code to tell these apart. `check --json` and the MCP `suss_check` tool put a run finding of the kind in the last column under `run`.
 
@@ -58,7 +58,7 @@ A finding decides the run before any run finding does. A run that doesn't pair a
 
 When `--json` is among the arguments, the reason for a usage failure arrives on stdout as `{"error": "..."}` as well as on stderr.
 
-Plain `inspect` is the exception, because it doesn't take `--json`. Given the flag, it prints on stderr which commands give JSON instead, and leaves stdout empty.
+Plain `inspect` doesn't take `--json`. Given the flag, it prints on stderr which commands give JSON instead, and leaves stdout empty.
 
 ### `--fail-on-empty`
 

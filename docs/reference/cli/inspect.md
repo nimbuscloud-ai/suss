@@ -94,7 +94,7 @@ Run without arguments, `inspect` reads the project it is run in: every entry in 
 
 ## Reading the output
 
-Summaries group by source file. Within each group they render in source order, and elbow and pipe decoration shows at a glance which summaries came out of the same file.
+Summaries group by source file. Within each group they render in source order. Elbow and pipe decoration shows at a glance which summaries came out of the same file.
 
 Read the output in this order: the file path, the header line for each summary, the branch tree, the effect lines under each output, and the `→` markers pointing at other summaries.
 
@@ -270,7 +270,7 @@ It lists each variable the template started or stopped declaring, and each varia
     + reads runtime-config:GetAccountFunction ACCOUNTS_REGION  through getAccountService
 ```
 
-`from` gives the template parameter or resource the value comes from, when the template sets it with a reference. Under a route or a file, a read prints as `reads runtime-config ACCOUNTS_REGION`, because a read in code doesn't state a deployable.
+`from` gives the template parameter or resource the value comes from, when the template sets it with a reference. A read in code doesn't state a deployable. Under a route or a file, it prints as `reads runtime-config ACCOUNTS_REGION`.
 
 ### Module lines
 

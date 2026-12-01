@@ -55,7 +55,7 @@ suss check --dir summaries/ --intent intent/
 
 Without `-o`, the summary JSON goes to stdout. With `-o`, the JSON goes to the file and one line goes to stderr: `Wrote 19 summaries to /path/provider.json`.
 
-When suss doesn't read a boundary from the source, it still writes the empty list. Then it prints a line on stderr saying it didn't read a boundary from that path, and exits 1. Otherwise the empty file would reach `check` as a side that has nothing in it to compare. Pass `--allow-empty` when that is expected.
+When suss doesn't read a boundary from the source, it still writes the empty list. It also prints a line on stderr saying it didn't read a boundary from that path, and exits 1. Otherwise the empty file would reach `check` as a side that has nothing in it to compare. Pass `--allow-empty` when that is expected.
 
 ### Broken references
 
@@ -87,7 +87,7 @@ The name on the left is the unit's instance name, the same one on the summary. T
 | The `web` container of a task definition labelled `api` | `api/web` |
 | A resource read through a `module` block | `module.orders.writer` |
 
-If two units point at one directory, the directory no longer tells suss which unit a file belongs to. A file in it that nothing else ties to one unit is claimed by both and pairs with neither. `check` reports it as `runtimeScopeUnknown`. Give each unit the narrowest directory that contains only its code.
+If two units point at one directory, the directory no longer tells suss which unit a file belongs to. Both units claim any file in it that nothing else ties to one unit. That file pairs with neither unit. `check` reports it as `runtimeScopeUnknown`. Give each unit the narrowest directory that contains only its code.
 
 ## Reading from a URL
 

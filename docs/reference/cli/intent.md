@@ -62,7 +62,7 @@ intent/archive-order.intent.yaml
   archive-order.no-such-order  POST /orders/{id}/archive  responds 404 when reads aws.dynamodb:Orders finds nothing
 ```
 
-The three columns are the link to write, the boundary the document is about, and how the outcome ends and what it turns on. The last column is built from the outcome's ending and its `when`, because the format has no description field.
+The three columns are the link to write, the boundary the document is about, and how the outcome ends and what it turns on. The format has no description field. The last column is built from the outcome's ending and its `when`.
 
 | Flag | What it does | Default |
 |---|---|---|
@@ -124,7 +124,7 @@ Curating a document means filling in its `purpose` and `audience`, renaming its 
 | 1 | The folder has no boundary intent, or everything in it is still an uncurated draft. |
 | 1 | There is no folder at the path `--from` gives. |
 
-A file in the folder that can't be read at all is reported on stderr and passed over, and the command goes on with the rest.
+A file in the folder that can't be read at all is reported on stderr and passed over.
 
 <!-- suss:unchecked it compares readings of a project from before and after a change, and no fixture keeps both; the plugin's cancelOrder demo plays the same session and its test checks this output -->
 
