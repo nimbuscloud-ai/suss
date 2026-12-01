@@ -333,6 +333,31 @@ describe("pairSummaries", () => {
     location: { ...summary.location, workspace },
   });
 
+  /** The operation an OpenAPI file declares, which states no workspace. */
+  const asSpec = (
+    summary: BehavioralSummary,
+    file = "openapi:openapi.yaml",
+  ): BehavioralSummary => ({
+    ...summary,
+    location: { ...summary.location, file },
+    metadata: withHttpMetadata(undefined, {
+      declaredContract: {
+        framework: "openapi",
+        provenance: "derived",
+        responses: [{ statusCode: 200 }],
+      },
+    }),
+  });
+
+  /** A route read from a file in a language whose summaries state no workspace. */
+  const inFile = (
+    summary: BehavioralSummary,
+    file: string,
+  ): BehavioralSummary => ({
+    ...summary,
+    location: { ...summary.location, file },
+  });
+
   it("refuses to choose when two services serve the path a caller uses", () => {
     const billing = inService(
       providerWithPath("getUser", "GET", "/users/{id}"),
@@ -362,18 +387,7 @@ describe("pairSummaries", () => {
       providerWithPath("getUser", "GET", "/users/{id}"),
       "shop",
     );
-    const spec = providerWithPath("getUser", "GET", "/users/{id}");
-    const declared = {
-      ...spec,
-      location: { ...spec.location, file: "openapi:openapi.yaml" },
-      metadata: withHttpMetadata(undefined, {
-        declaredContract: {
-          framework: "openapi",
-          provenance: "derived",
-          responses: [{ statusCode: 200 }],
-        },
-      }),
-    };
+    const declared = asSpec(providerWithPath("getUser", "GET", "/users/{id}"));
     const client = inService(
       consumerWithPath("UserPage", "GET", "/users/{id}"),
       "shop",
@@ -401,18 +415,7 @@ describe("pairSummaries", () => {
         }),
       },
     };
-    const spec = providerWithPath("search", "GET", "/search");
-    const declared = {
-      ...spec,
-      location: { ...spec.location, file: "openapi:openapi.yaml" },
-      metadata: withHttpMetadata(undefined, {
-        declaredContract: {
-          framework: "openapi",
-          provenance: "derived",
-          responses: [{ statusCode: 200 }],
-        },
-      }),
-    };
+    const declared = asSpec(providerWithPath("search", "GET", "/search"));
     const plain = consumerWithPath("search", "GET", "/search");
     const json = consumerWithPath("searchJson", "GET", "/search.json");
 
@@ -430,18 +433,10 @@ describe("pairSummaries", () => {
       "GET",
       "/(|locale/:locale/)api/teams",
     );
-    const spec = providerWithPath("index", "GET", "/api/teams");
-    const declared = {
-      ...spec,
-      location: { ...spec.location, file: "openapi:api.json" },
-      metadata: withHttpMetadata(undefined, {
-        declaredContract: {
-          framework: "openapi",
-          provenance: "derived",
-          responses: [{ statusCode: 200 }],
-        },
-      }),
-    };
+    const declared = asSpec(
+      providerWithPath("index", "GET", "/api/teams"),
+      "openapi:api.json",
+    );
     const client = consumerWithPath("loadTeams", "GET", "/api/teams");
 
     const result = pairSummaries([handler, declared, client]);
@@ -487,6 +482,144 @@ describe("pairSummaries", () => {
 
     expect(result.pairs).toHaveLength(1);
     expect(result.ambiguous).toHaveLength(0);
+  });
+
+  it("refuses to choose between a route with no workspace and another service's route", () => {
+    const based = inFile(
+      providerWithPath("getUser", "GET", "{RootPath}/api/user"),
+      "server/router.go",
+    );
+    const bff = inService(
+      providerWithPath("currentUser", "GET", "/api/user"),
+      "bff",
+    );
+    const client = inService(
+      consumerWithPath("loadUser", "GET", "/api/user"),
+      "web",
+    );
+
+    const result = pairSummaries([based, bff, client]);
+
+    expect(result.pairs).toEqual([]);
+    expect(result.ambiguous).toHaveLength(1);
+    expect(result.ambiguous[0]?.services).toEqual(["", "bff"]);
+  });
+
+  it("still pairs a client in a workspace with a route alone that states none", () => {
+    const route = inFile(
+      providerWithPath("list_orders", "GET", "/orders"),
+      "app/orders.py",
+    );
+    const client = inService(
+      consumerWithPath("loadOrders", "GET", "/orders"),
+      "web",
+    );
+
+    const result = pairSummaries([route, client]);
+
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([route]);
+    expect(result.ambiguous).toEqual([]);
+  });
+
+  it("takes the caller's own route over a route with no workspace", () => {
+    const mine = inService(
+      providerWithPath("currentUser", "GET", "/api/user"),
+      "web",
+    );
+    const based = inFile(
+      providerWithPath("getUser", "GET", "{RootPath}/api/user"),
+      "server/router.go",
+    );
+    const client = inService(
+      consumerWithPath("loadUser", "GET", "/api/user"),
+      "web",
+    );
+
+    const result = pairSummaries([mine, based, client]);
+
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([mine]);
+    expect(result.ambiguous).toEqual([]);
+  });
+
+  it("pairs a client in another workspace with a spec and the handler it describes", () => {
+    const handler = inService(
+      providerWithPath("getUser", "GET", "/users/{id}"),
+      "identity",
+    );
+    const declared = asSpec(providerWithPath("getUser", "GET", "/users/{id}"));
+    const client = inService(
+      consumerWithPath("UserPage", "GET", "/users/{id}"),
+      "web",
+    );
+
+    const result = pairSummaries([handler, declared, client]);
+
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([
+      handler,
+      declared,
+    ]);
+    expect(result.ambiguous).toEqual([]);
+  });
+
+  it("pairs a spec beside a route with no workspace that it describes", () => {
+    const route = inFile(
+      providerWithPath("list_orders", "GET", "/orders"),
+      "app/orders.py",
+    );
+    const declared = asSpec(providerWithPath("listOrders", "GET", "/orders"));
+    const client = inService(
+      consumerWithPath("loadOrders", "GET", "/orders"),
+      "web",
+    );
+
+    const result = pairSummaries([route, declared, client]);
+
+    expect(result.pairs.map((pair) => pair.provider)).toEqual([
+      route,
+      declared,
+    ]);
+    expect(result.ambiguous).toEqual([]);
+  });
+
+  it("does not let a spec stand in for the caller's service beside two services that serve the path", () => {
+    const declared = asSpec(providerWithPath("getUser", "GET", "/api/user"));
+    const based = inFile(
+      providerWithPath("getUser", "GET", "{RootPath}/api/user"),
+      "server/router.go",
+    );
+    const bff = inService(
+      providerWithPath("currentUser", "GET", "/api/user"),
+      "bff",
+    );
+    const client = inService(
+      consumerWithPath("loadUser", "GET", "/api/user"),
+      "web",
+    );
+
+    const result = pairSummaries([declared, based, bff, client]);
+
+    expect(result.pairs).toEqual([]);
+    expect(result.ambiguous[0]?.services).toEqual(["", "bff"]);
+  });
+
+  it("refuses to choose between two routes with no workspace from two languages", () => {
+    const go = inFile(
+      providerWithPath("getUser", "GET", "/api/user"),
+      "server/router.go",
+    );
+    const python = inFile(
+      providerWithPath("get_user", "GET", "/api/user"),
+      "app/users.py",
+    );
+    const client = inService(
+      consumerWithPath("loadUser", "GET", "/api/user"),
+      "web",
+    );
+
+    const result = pairSummaries([go, python, client]);
+
+    expect(result.pairs).toEqual([]);
+    expect(result.ambiguous).toHaveLength(1);
   });
 
   it("pairs two sides that spell the same parameter differently", () => {

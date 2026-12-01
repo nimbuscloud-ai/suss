@@ -1,5 +1,6 @@
 import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 import {
+  bindingIs,
   boundaryKey,
   bucketsMeet,
   compareRanks,
@@ -134,34 +135,54 @@ function servedBy(
     return [];
   }
   const home = consumer.location.workspace;
-  if (home !== undefined) {
-    // A provider with no workspace is a declared document, such as this
-    // service's OpenAPI file, so it stays beside the local provider and
-    // the contract checks still run. `servicesOf` treats it the same way.
-    const athome = agreeing.filter(
-      (provider) =>
-        provider.location.workspace === home ||
-        provider.location.workspace === undefined,
-    );
-    if (athome.length > 0) {
-      return athome;
-    }
+  if (
+    home !== undefined &&
+    agreeing.some((provider) => serviceOf(provider) === home)
+  ) {
+    // A spec stays beside the caller's own route, so the contract checks
+    // still run.
+    return agreeing.filter((provider) => {
+      const service = serviceOf(provider);
+      return service === home || service === null;
+    });
   }
   return servicesOf(agreeing).length > 1 ? null : agreeing;
 }
 
+/** The service a provider belongs to, or null for a spec, which serves nothing itself. */
+function serviceOf(summary: BehavioralSummary): string | null {
+  const workspace = summary.location.workspace;
+  if (workspace !== undefined) {
+    return workspace;
+  }
+  // Python and Ruby give no route a workspace, so a route with none
+  // competes as the unnamed service.
+  return servesRoute(summary) ? "" : null;
+}
+
+/** Only REST tells a spec from code, so another protocol's provider with no workspace serves nothing itself. */
+function servesRoute(summary: BehavioralSummary): boolean {
+  return (
+    bindingIs(summary.identity.boundaryBinding, "rest") &&
+    !isContractDocument(summary)
+  );
+}
+
 /**
- * The services a set of summaries states it came from. A summary that
- * states none is left out rather than counted as a service of its own:
- * a spec file describes an endpoint without saying who serves it, and
- * a single-project run labels nothing at all. Neither is a rival to
- * choose between.
+ * The services a set of summaries came from, as `serviceOf` counts them.
+ * The unnamed service is listed only beside a workspace, since a run
+ * where no summary has a workspace has nothing to tell apart.
  */
 export function servicesOf(summaries: readonly BehavioralSummary[]): string[] {
-  const stated = summaries
-    .map((summary) => summary.location.workspace)
-    .filter((workspace): workspace is string => workspace !== undefined);
-  return [...new Set(stated)].sort();
+  const services = new Set(
+    summaries
+      .map(serviceOf)
+      .filter((service): service is string => service !== null),
+  );
+  if (services.size === 1 && services.has("")) {
+    return [];
+  }
+  return [...services].sort();
 }
 
 /**
