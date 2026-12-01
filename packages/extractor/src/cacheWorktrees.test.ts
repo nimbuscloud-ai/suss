@@ -16,6 +16,7 @@ import { runDigest } from "./adapterStamp.js";
 import { createCacheLayer } from "./cache.js";
 import { extractionCacheDirFor } from "./cacheLocation.js";
 import { storedPathsOfRun } from "./cachePaths.js";
+import { NOTHING_UNREAD } from "./runUnread.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { CacheAttribution, CacheInput } from "./cache.js";
@@ -120,7 +121,7 @@ async function writeIn(
   const { summaries, attribution } = summariesIn(checkout);
   const cache = createCacheLayer(extractionCacheDirFor(checkout));
   await cache.lookup(input);
-  await cache.write(input, summaries, attribution);
+  await cache.write(input, summaries, NOTHING_UNREAD, attribution);
 }
 
 /** A run's input when a pack also reads a template that no walk reads. */
@@ -249,7 +250,7 @@ describe("a cache shared by the worktrees of a repository", () => {
     const written = inputIn(main);
     const inMain = createCacheLayer(extractionCacheDirFor(main));
     await inMain.lookup(written);
-    await inMain.write(written, summaries, attribution, unreadIn(main));
+    await inMain.write(written, summaries, unreadIn(main), attribution);
 
     // The worktree's first run has no manifest of its own, so it plans
     // from the other checkout's and serves the whole entry.
@@ -266,8 +267,8 @@ describe("a cache shared by the worktrees of a repository", () => {
     await cache.write(
       input,
       plan?.allSummaries() ?? [],
+      plan?.unread ?? NOTHING_UNREAD,
       plan?.attribution(),
-      plan?.unread,
     );
     const hit = await cache.lookup(inputIn(linked));
     expect(hit.kind === "hit" && hit.unread).toEqual(unreadIn(linked));

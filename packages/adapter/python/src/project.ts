@@ -462,8 +462,8 @@ export async function extractPythonProject(
       await layer.write(
         input,
         plan.allSummaries(),
-        plan.attribution(),
         plan.unread,
+        plan.attribution(),
       );
     } catch {
       // A failed refresh costs the next run a rehash, nothing more.
@@ -1075,6 +1075,7 @@ async function runPython(
       await cache.layer.write(
         cache.input,
         summaries,
+        unread,
         log === null || ledger === null || overBudget
           ? undefined
           : pythonAttribution({
@@ -1098,7 +1099,6 @@ async function runPython(
                 factsKeptFrom(options.files, previous?.plan ?? null),
               ),
             }),
-        unread,
       );
     } catch {
       // A failed cache write must not fail the extract.

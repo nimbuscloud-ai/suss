@@ -710,8 +710,8 @@ export async function extractRubyProject(
       await layer.write(
         input,
         plan.allSummaries(),
-        plan.attribution(),
         plan.unread,
+        plan.attribution(),
       );
     } catch {
       // A failed refresh costs the next run a rehash, nothing more.
@@ -1313,6 +1313,7 @@ async function runRuby(
       await cache.layer.write(
         cache.input,
         summaries,
+        unread,
         log === null || ledger === null || overBudget
           ? undefined
           : rubyAttribution({
@@ -1336,7 +1337,6 @@ async function runRuby(
                 ),
               ),
             }),
-        unread,
       );
     } catch {
       // A failed cache write must not fail the extract.

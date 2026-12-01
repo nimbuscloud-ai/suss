@@ -54,7 +54,7 @@ import {
   stillMatches,
 } from "./cacheStamps.js";
 import { makeIgnoredDirectory } from "./ignoredDirectory.js";
-import { filesToReadAgain, NOTHING_UNREAD } from "./runUnread.js";
+import { filesToReadAgain } from "./runUnread.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { StoredPaths } from "./cachePaths.js";
@@ -258,14 +258,14 @@ export interface CacheLayer<Meta = unknown, UnitData = unknown> {
   plan(input: CacheInput): Promise<PartialPlan<Meta, UnitData> | null>;
   /**
    * Save a fresh extraction's summaries against this file list, so a later
-   * `lookup` with the same files returns them. Without `attribution` the
-   * entry can only be reused whole. `unread` comes back with them.
+   * `lookup` with the same files returns them, and `unread` with them.
+   * Without `attribution` the entry can only be reused whole.
    */
   write(
     input: CacheInput,
     summaries: BehavioralSummary[],
+    unread: RunUnread,
     attribution?: CacheAttribution<Meta, UnitData>,
-    unread?: RunUnread,
   ): Promise<void>;
 }
 
@@ -427,8 +427,8 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     async write(
       input: CacheInput,
       summaries: BehavioralSummary[],
+      unread: RunUnread,
       attribution?: CacheAttribution<Meta, UnitData>,
-      unread: RunUnread = NOTHING_UNREAD,
     ): Promise<void> {
       const place = placeFor(input);
       const { entryDir, checkoutDir, paths } = place;

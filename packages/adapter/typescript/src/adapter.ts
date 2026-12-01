@@ -3196,8 +3196,8 @@ export function createTypeScriptAdapter(
           await cache.write(
             cacheInput,
             plan.allSummaries(),
-            plan.attribution(),
             plan.unread,
+            plan.attribution(),
           );
         } catch {
           // A failed refresh costs the next run a rehash, nothing more.
@@ -3291,8 +3291,8 @@ export function createTypeScriptAdapter(
           await cache.write(
             cacheInput,
             read.summaries,
-            attribution,
             read.unread,
+            attribution,
           );
         } catch {
           // A failed cache write must not fail the extract.
