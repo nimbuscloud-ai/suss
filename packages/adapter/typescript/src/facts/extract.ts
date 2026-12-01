@@ -16,7 +16,6 @@ import {
   type ExpressionStatement,
   ModuleDeclarationKind,
   Node,
-  type ObjectBindingPattern,
   type SourceFile,
   SyntaxKind,
   type Symbol as TsSymbol,
@@ -48,6 +47,11 @@ import {
 } from "../discovery/shared.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { inTestFile } from "../testCode.js";
+import {
+  bindingPathOf,
+  propertyTakenBy,
+  takenApartBy,
+} from "../walk/bindingPattern.js";
 import { runsInline } from "../walk/descent.js";
 import { memberNameOf, propertyNameOf } from "../walk/propertyName.js";
 import {
@@ -1438,19 +1442,15 @@ function emitParameterPropertyRead(
 /**
  * What a name taken off a container by destructuring comes down to.
  *
- * `const { handler } = holder` reads a property off a container, which
- * is what `holder.handler` says, so it is written down the same way and
- * the property rule covers both unchanged. `const { [key]: value } =
- * holder` is `holder[key]`, and is written down as that.
+ * `const { handler } = holder` reads `holder.handler` and `const { [key]:
+ * value } = holder` reads `holder[key]`, so each is written down as that
+ * read. No recognizer asks about the position an array pattern takes yet.
  *
- * A default (`const { handler = fallback } = holder`) is a second value
- * the name could be, and the code says nothing about which one it will
- * be, so both are written down. When the container does have the
- * property and it is a different function, two candidates reach the
- * name and the store returns neither, which is correct.
- *
- * Only an object pattern is written down. An array pattern binds by
- * position, and no recognizer asks about one yet.
+ * A default is a second value the name could be. When the container has
+ * the property and it is a different function, two candidates reach the
+ * name and the store returns neither. Beside no read, a default would be
+ * the one candidate, so it is written down only for a parameter, where a
+ * call through the name may run it.
  */
 export function emitBindingElementFacts(
   db: Database,
@@ -1466,43 +1466,17 @@ export function emitBindingElementFacts(
   }
   table.seenBindings.add(element);
 
-  const pattern = element.getParent();
-  // A rest element takes whatever entries are left, so it doesn't read one property.
-  const container =
-    Node.isObjectBindingPattern(pattern) &&
-    element.getDotDotDotToken() === undefined
-      ? containerOfBindingPattern(pattern)
-      : undefined;
-  const computed = computedKeyOf(element);
-  if (container !== undefined && computed !== null) {
-    fact(
-      db,
-      "readsKeyed",
-      id,
-      emitValue(db, table, container),
-      emitValue(db, table, computed),
-    );
-  }
-  const property = bindingPropertyName(element);
-  // `const { runCli } = await import("./run.js")` is a named import
-  // written at run time, so it is recorded as one.
-  const imported =
-    container === undefined || computed !== null
-      ? null
-      : dynamicImportKeysOf(container);
-  for (const key of imported ?? []) {
-    fact(db, "imports", id, key, property);
-  }
-  if (container !== undefined && computed === null && imported === null) {
-    fact(db, "readsProperty", id, emitValue(db, table, container), property);
-  }
-
+  const hasRead = emitPropertyTaken(db, table, element);
   const fallback = element.getInitializer();
-  if (fallback !== undefined) {
+  if (
+    fallback !== undefined &&
+    (hasRead || Node.isParameterDeclaration(takenApartBy(element)))
+  ) {
     fact(db, "binds", id, emitValue(db, table, fallback));
   }
   emitLoopPart(db, table, element);
 
+  const pattern = element.getParent();
   const parameter = Node.isObjectBindingPattern(pattern)
     ? pattern.getParent()
     : undefined;
@@ -1593,14 +1567,75 @@ function computedKeyOf(element: BindingElement): Expression | null {
 }
 
 /**
- * The property a binding element reads: `X` for `{ X }`, `{ X: x }` and
- * `{ "X": x }` alike, since a quoted key is the same property.
+ * Writes down the read a name in an object pattern makes of what the
+ * pattern takes apart, and says whether there was one to write down.
  */
-function bindingPropertyName(element: BindingElement): string {
-  const property = element.getPropertyNameNode() ?? element.getNameNode();
-  return Node.isStringLiteral(property)
-    ? property.getLiteralValue()
-    : property.getText();
+function emitPropertyTaken(
+  db: Database,
+  table: NodeTable,
+  element: BindingElement,
+): boolean {
+  const owner = element.getParent().getParent();
+  const container = Node.isVariableDeclaration(owner)
+    ? owner.getInitializer()
+    : undefined;
+  const property = propertyTakenBy(element);
+  // `const { runCli } = await import("./run.js")` is a named import
+  // written at run time, so it is recorded as one.
+  const imported =
+    container === undefined || property === null
+      ? null
+      : dynamicImportKeysOf(container);
+  const id = nodeId(element);
+  if (imported !== null && property !== null) {
+    for (const key of imported) {
+      fact(db, "imports", id, key, property);
+    }
+    return true;
+  }
+
+  const computed = computedKeyOf(element);
+  const read =
+    property === null && computed === null
+      ? null
+      : takenApartKey(db, table, owner);
+  if (read === null) {
+    return false;
+  }
+
+  if (property !== null) {
+    fact(db, "readsProperty", id, read, property);
+  }
+
+  if (computed !== null) {
+    fact(db, "readsKeyed", id, read, emitValue(db, table, computed));
+  }
+  return true;
+}
+
+/**
+ * The value a pattern takes apart: what a variable is set to, or what
+ * the element around a nested pattern takes off one. Null when nothing
+ * in the pattern's own function says what it is, as for a parameter.
+ */
+function takenApartKey(
+  db: Database,
+  table: NodeTable,
+  owner: VariableDeclaration | ParameterDeclaration | BindingElement,
+): string | null {
+  if (Node.isBindingElement(owner)) {
+    const path = bindingPathOf(owner);
+    return path !== null &&
+      Node.isVariableDeclaration(path.declaration) &&
+      path.declaration.getInitializer() !== undefined
+      ? emitBindingElementFacts(db, table, owner)
+      : null;
+  }
+
+  const container = Node.isVariableDeclaration(owner)
+    ? owner.getInitializer()
+    : undefined;
+  return container === undefined ? null : emitValue(db, table, container);
 }
 
 /**
@@ -1634,15 +1669,6 @@ export function emitAssignedValue(
 }
 
 /** The expression an object pattern takes its properties apart from. */
-function containerOfBindingPattern(
-  pattern: ObjectBindingPattern,
-): Expression | undefined {
-  const declaration = pattern.getParent();
-  return Node.isVariableDeclaration(declaration)
-    ? declaration.getInitializer()
-    : undefined;
-}
-
 /**
  * What a name refers to. `{ Panel }` writes one identifier where two
  * things meet: the property on the object, and the local the value
@@ -1949,18 +1975,6 @@ function takesOnePart(element: BindingElement): boolean {
     element.getDotDotDotToken() === undefined &&
     Node.isIdentifier(element.getNameNode())
   );
-}
-
-/** The property `{ id }` or `{ id: userId }` takes, or null for one the source computes. */
-function propertyTakenBy(element: BindingElement): string | null {
-  const property = element.getPropertyNameNode();
-  if (property === undefined || Node.isIdentifier(property)) {
-    return (property ?? element.getNameNode()).getText();
-  }
-  if (Node.isStringLiteral(property) || Node.isNumericLiteral(property)) {
-    return property.getLiteralText();
-  }
-  return null;
 }
 
 /** `new Map(...)`, the language's own map, which a program fills through `set`. */

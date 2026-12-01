@@ -654,6 +654,29 @@ describe("functions", () => {
     ).toBe("/v1");
   });
 
+  it.each([
+    ["a property", "{ path = DEFAULT }", "path"],
+    ["a renamed property", "{ url: path = DEFAULT }", "path"],
+    ["a nested property", "{ options: { path = DEFAULT } }", "path"],
+    ["a position", "[path = DEFAULT]", "path"],
+    ["an object", "{ options = { path: DEFAULT } }", "options.path"],
+  ])("leaves %s a caller can pass unknown", (_, pattern, read) => {
+    const file = createTestProject().createSourceFile(
+      "/repo.ts",
+      `
+        const DEFAULT = "/default";
+        export const load = (${pattern}: any) => ${read};
+      `,
+    );
+    const load = file
+      .getVariableDeclarationOrThrow("load")
+      .getInitializerIfKindOrThrow(SyntaxKind.ArrowFunction);
+
+    expect(evaluatedValue(load.getBody(), new ResolutionStore()).kind).toBe(
+      "hole",
+    );
+  });
+
   it("leaves a destructured parameter unknown when the argument is not an object", () => {
     expect(
       subjectOf(`
