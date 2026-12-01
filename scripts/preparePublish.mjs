@@ -66,6 +66,39 @@ const BUNDLED_INTO_PACKS = new Set(
     .map((match) => match[1]),
 );
 
+/**
+ * The language adapters the CLI does not depend on yet.
+ *
+ * Nobody reaches an adapter except through the CLI, and npm will not take
+ * a package's first version over trusted publishing. So an adapter the
+ * CLI does not use stays private, and releases go out without it. The
+ * release that adds it to the CLI publishes its first version by hand,
+ * as design/docs-internal/releasing.md says.
+ */
+const ADAPTERS_THE_CLI_DOES_NOT_USE = adaptersTheCliDoesNotUse();
+
+function heldBack(count) {
+  if (count === 1) {
+    return "1 adapter the CLI does not use yet stays private";
+  }
+
+  return `${count} adapters the CLI does not use yet stay private`;
+}
+
+function adaptersTheCliDoesNotUse() {
+  const cli = readJson(path.join(PACKAGES_DIR, "cli", "package.json"));
+  const used = new Set(Object.keys(cli.dependencies ?? {}));
+  const adapters = path.join(PACKAGES_DIR, "adapter");
+  return new Set(
+    fs
+      .readdirSync(adapters)
+      .map((dir) => path.join(adapters, dir, "package.json"))
+      .filter((file) => fs.existsSync(file))
+      .map((file) => readJson(file).name)
+      .filter((name) => !used.has(name)),
+  );
+}
+
 /** The one ts-morph every pack has to agree with: the adapter's. */
 const TS_MORPH_RANGE = JSON.parse(
   fs.readFileSync(
@@ -128,7 +161,15 @@ function prepare(manifest, { write }) {
     changes.push("bundled into @suss/packs but not private");
   }
 
-  if (!bundled && pkg.private === true) {
+  const unused = ADAPTERS_THE_CLI_DOES_NOT_USE.has(pkg.name);
+  if (unused && pkg.private !== true) {
+    changes.push("an adapter the CLI does not use yet, but not private");
+    if (write) {
+      pkg.private = true;
+    }
+  }
+
+  if (!bundled && !unused && pkg.private === true) {
     changes.push("private: true");
     if (write) {
       delete pkg.private;
@@ -231,6 +272,31 @@ function prepare(manifest, { write }) {
     fs.writeFileSync(manifest, `${JSON.stringify(pkg, null, 2)}\n`);
   }
   return changes;
+}
+
+/**
+ * The docs pages, the agent setup prompt and each action's README. The
+ * changelog is left out, since its old entries quote the tags of their day,
+ * and so is the built site under `.vitepress`.
+ */
+function filesThatPinTheAction() {
+  const docs = path.join(ROOT, "docs");
+  const changelog = path.join("reference", "changelog.md");
+  const pages = fs
+    .readdirSync(docs, { recursive: true })
+    .filter(
+      (rel) =>
+        /\.(md|txt)$/.test(rel) &&
+        !rel.startsWith(".vitepress") &&
+        rel !== changelog,
+    )
+    .map((rel) => path.join(docs, rel));
+  const actions = path.join(ROOT, ".github", "actions");
+  const readmes = fs
+    .readdirSync(actions)
+    .map((name) => path.join(actions, name, "README.md"))
+    .filter((file) => fs.existsSync(file));
+  return [...pages, ...readmes];
 }
 
 const check = process.argv.includes("--check");
@@ -369,6 +435,25 @@ function serverJsonProblem(server, mcpPackage, mcpName) {
   return null;
 }
 
+// The docs pin the GitHub Action to a release tag, so a workflow copied
+// from them runs the action from the same release as the CLI it installs.
+// Those tags move with every release, as the plugin's version does.
+const ACTION_PIN =
+  /(nimbuscloud-ai\/suss\/\.github\/actions\/[\w-]+@v|`@v)\d+\.\d+\.\d+/g;
+for (const file of filesThatPinTheAction()) {
+  const text = fs.readFileSync(file, "utf8");
+  const pinned = text.replace(ACTION_PIN, `$1${VERSION}`);
+  keepInStep(
+    file,
+    pinned === text
+      ? null
+      : `pins the action to a release other than ${VERSION}`,
+    () => {
+      fs.writeFileSync(file, pinned);
+    },
+  );
+}
+
 for (const manifest of manifests) {
   keepCopy(LICENSE_FILE, path.join(path.dirname(manifest), "LICENSE"));
 
@@ -392,6 +477,6 @@ if (check && problems > 0) {
 
 process.stdout.write(
   problems === 0
-    ? `All ${manifests.length - BUNDLED_INTO_PACKS.size} packages are ready to publish at ${VERSION}, and ${BUNDLED_INTO_PACKS.size} ship inside @suss/packs.\n`
+    ? `All ${manifests.length - BUNDLED_INTO_PACKS.size - ADAPTERS_THE_CLI_DOES_NOT_USE.size} packages are ready to publish at ${VERSION}, ${BUNDLED_INTO_PACKS.size} ship inside @suss/packs, and ${heldBack(ADAPTERS_THE_CLI_DOES_NOT_USE.size)}.\n`
     : `\nUpdated ${manifests.length} packages to publish at ${VERSION}.\n`,
 );

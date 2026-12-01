@@ -180,7 +180,7 @@ This is the finding teams accept most often, and a suppression rule scoped to th
 Two things go into CI. The `inspect-diff` action reads the base and the head of a pull request and posts what the change did to each unit, and `check --fail-on error` fails the build on an error-severity finding:
 
 ```yaml
-- uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.40.1
+- uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.41.0
   with:
     extract: --dir . -f aws-lambda -f aws-sqs
 

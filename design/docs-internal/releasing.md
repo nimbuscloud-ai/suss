@@ -1,6 +1,6 @@
 # Releasing
 
-All 32 packages share one version. You raise that number once in the
+All 31 packages share one version. You raise that number once in the
 root `package.json`.
 [`scripts/preparePublish.mjs`](https://github.com/nimbuscloud-ai/suss/blob/main/scripts/preparePublish.mjs)
 copies it into every package, and
@@ -32,7 +32,7 @@ to the job summary, so you can read them before anything goes out.
 Start with a dry run. Before it lists anything, it asks the registry
 for a publishing credential for every package the run would write. That
 request is the only thing that proves a package will publish, so a
-rehearsal that prints "would publish 32 packages" would in fact have
+rehearsal that prints "would publish 31 packages" would in fact have
 published them. A publishing run makes the same request before it
 writes the first package. If a release cannot finish, it publishes
 nothing and lists the packages that need setting up.
@@ -120,6 +120,13 @@ dry run catches a package in this state: it requests a credential for
 each package, stops on the one that gets none, and lists which other
 packages depend on it.
 
+A new language adapter lands before the CLI calls it, and a release in
+between would stop on it. So `preparePublish.mjs` keeps an adapter the
+CLI does not depend on private, and releases go out without it. When a
+pull request adds the adapter to the CLI's dependencies, the script
+makes it public, and that release needs its first version published by
+hand before the workflow runs.
+
 Nothing needs to change in the repository. The workflow already
 supplies everything the exchange needs:
 
@@ -170,7 +177,7 @@ is up.
 
 ## What a release leaves behind
 
-- 32 packages on the registry at the new version.
+- 31 packages on the registry at the new version.
 - An annotated `v<version>` tag on the commit that was published.
 - A GitHub release at that tag, titled `v<version>`, with the notes
   the workflow generated from the commits since the last release.
@@ -186,7 +193,7 @@ and `main` with no tag. The workflow creates the release with
 `--verify-tag`, so if the tag did not reach the remote, no release is
 written either.
 
-Publishing 32 packages, tagging, and writing the release are three
+Publishing 31 packages, tagging, and writing the release are three
 separate steps, and a run can stop between any two of them. Dispatching
 again is safe. The packages already on the registry are skipped, and the
 tag check stops the run before it publishes a version that is already
