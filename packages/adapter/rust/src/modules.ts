@@ -43,11 +43,20 @@ import type {
   TestCodeReason,
 } from "./project.js";
 
-/** The `mod` declarations at the top level of a file or of a `mod x { .. }` body. */
+/** The `mod` and `extern crate` declarations at the top level of a file or of a `mod x { .. }` body. */
 export interface ModuleItems {
   /** What its inner `#![cfg(..)]` attributes require. */
   readonly predicates: readonly CfgPredicate[];
   readonly mods: readonly ModDeclaration[];
+  readonly externCrates: readonly ExternCrateDeclaration[];
+}
+
+/** `extern crate time as clock;` declares `clock`, which is the crate `time`. */
+export interface ExternCrateDeclaration {
+  readonly name: string;
+  /** The name of a crate, or `self` for the crate it is written in. */
+  readonly crate: string;
+  readonly predicates: readonly CfgPredicate[];
 }
 
 export interface ModDeclaration {
@@ -70,6 +79,7 @@ export interface ModDeclaration {
 /** Outer attributes come before the item they are on, with comments allowed between them. */
 export function moduleItemsIn(container: RustNode): ModuleItems {
   const mods: ModDeclaration[] = [];
+  const externCrates: ExternCrateDeclaration[] = [];
   let outer: RustNode[] = [];
   for (const child of container.namedChildren) {
     if (COMMENTS.has(child.type)) {
@@ -84,10 +94,27 @@ export function moduleItemsIn(container: RustNode): ModuleItems {
     if (child.type === "mod_item") {
       mods.push(modDeclaration(child, outer));
     }
+
+    if (child.type === "extern_crate_declaration") {
+      externCrates.push(...externCrateDeclarations(child, outer));
+    }
     outer = [];
   }
   const inner = attributesOf(innerAttributeItems(container));
-  return { predicates: cfgPredicates(inner), mods };
+  return { predicates: cfgPredicates(inner), mods, externCrates };
+}
+
+/** `extern crate x as _;` links the crate and declares no name. */
+function externCrateDeclarations(
+  item: RustNode,
+  outer: readonly RustNode[],
+): ExternCrateDeclaration[] {
+  const crate = identifierName(item.childForFieldName("name")?.text ?? "");
+  const alias = item.childForFieldName("alias");
+  const name = alias === null ? crate : identifierName(alias.text);
+  const declaresName = name !== "_" && name !== "self" && name !== "";
+  const predicates = cfgPredicates(attributesOf(outer));
+  return declaresName ? [{ name, crate, predicates }] : [];
 }
 
 function innerAttributeItems(container: RustNode): RustNode[] {
@@ -137,6 +164,15 @@ export interface RustModule {
   readonly children: ReadonlyMap<string, readonly RustModule[]>;
   /** Child modules declared with `mod x;` whose file could not be found or read. */
   readonly missingChildren: ReadonlyMap<string, readonly UnresolvedMod[]>;
+  /** The crates that `extern crate` declares under each name. */
+  readonly externCrates: ReadonlyMap<string, readonly ExternCrate[]>;
+}
+
+export interface ExternCrate {
+  /** The name of a crate, or `self` for the crate it is written in. */
+  readonly crate: string;
+  readonly testOnly: boolean;
+  readonly normalOnly: boolean;
 }
 
 /** A `mod` declaration whose file could not be found or read, or a crate root that could not be read. */
@@ -309,6 +345,7 @@ class CrateWalk {
       parent,
       children: new Map(),
       missingChildren: new Map(),
+      externCrates: externCratesIn(found),
     };
     this.modules.push(module);
     addTo(parent?.children, found.name, module);
@@ -432,6 +469,30 @@ class CrateWalk {
       addTo(module.missingChildren, declaration.name, entry);
     }
   }
+}
+
+/** One crate declared twice under a name, in different builds, is declared once in both. */
+function externCratesIn({
+  items,
+  builds,
+}: FoundMod): Map<string, ExternCrate[]> {
+  const found = new Map<string, ExternCrate[]>();
+  for (const { name, crate, predicates } of items.externCrates) {
+    const { normal, test } = buildsUnder(predicates, builds);
+    if (!normal && !test) {
+      continue;
+    }
+
+    const others = found.get(name) ?? [];
+    const same = others.find((other) => other.crate === crate);
+    const merged = {
+      crate,
+      testOnly: !normal && same?.testOnly !== false,
+      normalOnly: !test && same?.normalOnly !== false,
+    };
+    found.set(name, [...others.filter((other) => other !== same), merged]);
+  }
+  return found;
 }
 
 function addTo<T>(
@@ -926,14 +987,26 @@ export function resolveUsePath(
   from: RustModule,
   project: RustProject,
 ): UseTarget {
-  const targets = new UseResolver(from, project, use.cfgTest === true).targets(
-    use.segments,
-    use.absolute,
+  const resolver = new UseResolver(from, project, use.cfgTest === true);
+  const all = resolver.targets(use.segments, use.absolute);
+  const targets = all.filter(
+    (target, index) =>
+      all.findIndex((other) => isSameTarget(other, target)) === index,
   );
   const [only] = targets;
   return targets.length === 1 && only !== undefined
     ? only
     : { kind: "several", targets };
+}
+
+/** Two modules of one name can declare the same `extern crate`, and a path through either leads to it. */
+function isSameTarget(left: OneUseTarget, right: OneUseTarget): boolean {
+  const { rest, ...target } = left;
+  const other = new Map(Object.entries(right));
+  return (
+    rest.join("::") === right.rest.join("::") &&
+    Object.entries(target).every(([key, value]) => other.get(key) === value)
+  );
 }
 
 type Via = Extract<OneUseTarget, { kind: "module" }>["via"];
@@ -942,19 +1015,21 @@ type Via = Extract<OneUseTarget, { kind: "module" }>["via"];
 interface Declared {
   readonly modules: readonly RustModule[];
   readonly missing: readonly UnresolvedMod[];
+  readonly crates: readonly ExternCrate[];
 }
 
 function declaredIn(module: RustModule, name: string): Declared {
   return {
     modules: module.children.get(name) ?? [],
     missing: module.missingChildren.get(name) ?? [],
+    crates: module.externCrates.get(name) ?? [],
   };
 }
 
 type OneDeclared = Declared[keyof Declared][number];
 
-function allOf({ modules, missing }: Declared): OneDeclared[] {
-  return [...modules, ...missing];
+function allOf({ modules, missing, crates }: Declared): OneDeclared[] {
+  return [...modules, ...missing, ...crates];
 }
 
 /** Resolves the `use` paths of one module, in normal code or in code compiled only for tests. */
@@ -982,27 +1057,51 @@ class UseResolver {
       return this.follow("crate", this.root, after);
     }
 
-    if (absolute && is2015) {
-      return this.follow("crate", this.root, segments);
-    }
-
     if (first === "self" || first === "super") {
       return this.relative(segments);
     }
 
+    const via = is2015 && absolute ? "crate" : "child";
     const scope = is2015 ? this.root : this.from;
-    const inScope = absolute ? [] : allOf(declaredIn(scope, first));
+    const inScope = absolute && !is2015 ? [] : allOf(declaredIn(scope, first));
     if (inScope.some((declared) => this.canMeet(declared))) {
-      return this.follow("child", scope, segments);
+      return this.follow(via, scope, segments);
     }
 
-    const crates = this.crateNamed(first, after);
+    const crates = this.inExternPrelude(first, after);
     if (crates.length > 0) {
       return crates;
     }
     return inScope.length > 0
-      ? this.follow("child", scope, segments)
+      ? this.follow(via, scope, segments)
       : [{ kind: "unlisted", name: first, rest: after }];
+  }
+
+  /** Every module of the crate can use the crate root's `extern crate` items, and they come before its dependencies. */
+  private inExternPrelude(
+    name: string,
+    rest: readonly string[],
+  ): OneUseTarget[] {
+    const declared = (this.root.externCrates.get(name) ?? []).filter((one) =>
+      this.canMeet(one),
+    );
+    return declared.length > 0
+      ? declared.flatMap((one) => this.externCrate(one, rest))
+      : this.crateNamed(name, rest);
+  }
+
+  private externCrate(
+    { crate }: ExternCrate,
+    rest: readonly string[],
+  ): OneUseTarget[] {
+    if (crate === "self") {
+      return this.follow("crate", this.root, rest);
+    }
+
+    const crates = this.crateNamed(crate, rest);
+    return crates.length > 0
+      ? crates
+      : [{ kind: "unlisted", name: crate, rest }];
   }
 
   /**
@@ -1055,7 +1154,7 @@ class UseResolver {
 
     const met = all.filter((one) => this.canMeet(one));
     const led = new Set(met.length > 0 ? met : all);
-    const { modules, missing } = declared;
+    const { modules, missing, crates } = declared;
     return [
       ...modules
         .filter((one) => led.has(one))
@@ -1069,6 +1168,9 @@ class UseResolver {
             rest,
           }),
         ),
+      ...crates
+        .filter((one) => led.has(one))
+        .flatMap((one) => this.externCrate(one, rest)),
     ];
   }
 

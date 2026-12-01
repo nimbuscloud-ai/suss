@@ -1571,4 +1571,302 @@ describe("resolveUsePath", () => {
       module: "crate::basket",
     });
   });
+
+  it.each([
+    ["std::fmt", "standard"],
+    ["::std::fmt", "standard"],
+    ["serde::Serialize", "external"],
+    ["::serde::Serialize", "external"],
+    ["Action::Add", "unlisted"],
+    ["::Action::Add", "unlisted"],
+  ])(
+    "leads a 2015 edition path past the crate root: %s",
+    async (written, kind) => {
+      write({
+        "Cargo.toml": lines(
+          "[package]",
+          'name = "shop"',
+          "[dependencies]",
+          'serde = "1"',
+        ),
+        "src/lib.rs": lines("mod api;"),
+        "src/api.rs": "",
+      });
+      const project = discoverRustProject(root);
+      const crate = await crateModules(targetOf(project, "lib"));
+      const api = moduleAt(crate, "crate::api");
+
+      expect(resolve(project, api, written).kind).toBe(kind);
+    },
+  );
+
+  describe("through an extern crate", () => {
+    async function resolveFrom(
+      edition: string,
+      rootLines: string[],
+      from: string,
+      written: string,
+      cfgTest = false,
+    ): Promise<Record<string, unknown>> {
+      write({
+        "Cargo.toml": lines(
+          "[package]",
+          'name = "shop"',
+          `edition = "${edition}"`,
+          "[dependencies]",
+          'time = "0.3"',
+          'chrono = "0.4"',
+          'ledger = { path = "ledger" }',
+          "[dev-dependencies]",
+          'fake-time = "1"',
+        ),
+        "ledger/Cargo.toml": lines("[package]", 'name = "ledger"'),
+        "ledger/src/lib.rs": "",
+        "src/lib.rs": lines("mod api { mod v1 { } }", ...rootLines),
+      });
+      const project = discoverRustProject(root);
+      const crate = await crateModules(
+        project.packages
+          .get(root)
+          ?.targets.find(({ kind }) => kind === "lib") as CrateTarget,
+      );
+      return resolve(project, moduleAt(crate, from), written, cfgTest);
+    }
+
+    const time = {
+      kind: "external",
+      package: "time",
+      requirement: "0.3",
+      locked: null,
+      rest: "Instant",
+    };
+
+    it.each(["2015", "2018", "2021", "2024"])(
+      "knows the crate root's alias in every module of a %s edition crate",
+      async (edition) => {
+        const alias = ["extern crate time as clock;"];
+        for (const written of [
+          "clock::Instant",
+          "::clock::Instant",
+          "crate::clock::Instant",
+          "super::super::clock::Instant",
+        ]) {
+          expect(
+            await resolveFrom(edition, alias, "crate::api::v1", written),
+          ).toEqual(time);
+        }
+      },
+    );
+
+    it.each([
+      ["2018", "crate::sync", "clock::Instant", "external"],
+      ["2018", "crate::sync", "self::clock::Instant", "external"],
+      ["2018", "crate::sync::inner", "super::clock::Instant", "external"],
+      ["2018", "crate::api", "crate::sync::clock::Instant", "external"],
+      ["2018", "crate::sync::inner", "clock::Instant", "unlisted"],
+      ["2018", "crate::sync", "::clock::Instant", "unlisted"],
+      ["2015", "crate::sync", "self::clock::Instant", "external"],
+      ["2015", "crate::sync", "clock::Instant", "unlisted"],
+      ["2015", "crate::sync", "::clock::Instant", "unlisted"],
+    ])(
+      "knows another module's alias only from that module, in %s from %s: %s",
+      async (edition, from, written, kind) => {
+        const alias = [
+          "mod sync { pub extern crate time as clock; mod inner { } }",
+        ];
+        const target = await resolveFrom(edition, alias, from, written);
+
+        expect(target.kind).toBe(kind);
+      },
+    );
+
+    it.each(["2015", "2018"])(
+      "leads to a package of the project in a %s edition crate",
+      async (edition) => {
+        expect(
+          await resolveFrom(
+            edition,
+            ["extern crate ledger as books;"],
+            "crate::api",
+            "books::Entry",
+          ),
+        ).toMatchObject({ kind: "local", package: "ledger", rest: "Entry" });
+      },
+    );
+
+    it.each([
+      ["2015", "crate::api::v1", "shop::api::v1::List"],
+      ["2021", "crate::api::v1", "shop::api::v1::List"],
+      ["2021", "crate::api::v1", "::shop::api::v1::List"],
+      ["2021", "crate", "self::shop::api::v1::List"],
+      ["2021", "crate", "crate::shop::shop::api::v1::List"],
+    ])(
+      "leads extern crate self to the crate it is in, in %s from %s: %s",
+      async (edition, from, written) => {
+        expect(
+          await resolveFrom(
+            edition,
+            ["extern crate self as shop;"],
+            from,
+            written,
+          ),
+        ).toEqual({
+          kind: "module",
+          via: "crate",
+          module: "crate::api::v1",
+          rest: "List",
+        });
+      },
+    );
+
+    it("leads extern crate self to the crate root from another module too", async () => {
+      expect(
+        await resolveFrom(
+          "2021",
+          ["mod derive { extern crate self as shop; }"],
+          "crate::derive",
+          "shop::api::List",
+        ),
+      ).toMatchObject({ module: "crate::api", rest: "List" });
+    });
+
+    it.each([
+      ["extern crate std as base;", "base::fmt", "standard", "std"],
+      ["extern crate core;", "core::fmt", "standard", "core"],
+      ["extern crate time as r#type;", "type::Instant", "external", "time"],
+      ["extern crate r#time as clock;", "clock::Instant", "external", "time"],
+    ])("reads %s", async (item, written, kind, name) => {
+      const target = await resolveFrom("2021", [item], "crate::api", written);
+
+      expect([target.kind, target.package ?? target.crate]).toEqual([
+        kind,
+        name,
+      ]);
+    });
+
+    it.each([
+      ["extern crate time as _;", "_::Instant"],
+      ["fn run() { extern crate time as clock; }", "clock::Instant"],
+      ['extern "C" { fn clock(); }', "clock::Instant"],
+      ["#[cfg(any())] extern crate time as clock;", "clock::Instant"],
+    ])("declares no name for %s", async (item, written) => {
+      const target = await resolveFrom(
+        "2021",
+        [item, "extern crate time as other;"],
+        "crate::api",
+        written,
+      );
+
+      expect(target.kind).toBe("unlisted");
+    });
+
+    it("gives the crate's own name when Cargo.toml has no such dependency", async () => {
+      expect(
+        await resolveFrom(
+          "2021",
+          ["extern crate md5 as digest;"],
+          "crate::api",
+          "digest::compute",
+        ),
+      ).toEqual({ kind: "unlisted", name: "md5", rest: "compute" });
+    });
+
+    it("leads a name to every crate that is declared under it", async () => {
+      const target = await resolveFrom(
+        "2021",
+        [
+          "#[cfg(unix)]",
+          "extern crate time as clock;",
+          "#[cfg(windows)]",
+          "extern crate chrono as clock;",
+        ],
+        "crate::api",
+        "clock::Instant",
+      );
+
+      expect(target).toEqual({
+        kind: "several",
+        targets: [time, { ...time, package: "chrono", requirement: "0.4" }],
+      });
+    });
+
+    it("leads to one crate when two declarations are of the same one", async () => {
+      const items = [
+        "#[cfg(test)]",
+        "#[macro_use]",
+        "extern crate time as clock;",
+        "#[cfg(not(test))]",
+        "extern crate time as clock;",
+      ];
+
+      for (const cfgTest of [false, true]) {
+        expect(
+          await resolveFrom("2021", items, "crate", "clock::Instant", cfgTest),
+        ).toEqual(time);
+      }
+    });
+
+    it("leads to one crate through two modules that both declare it", async () => {
+      const items = [
+        "#[cfg(unix)]",
+        "mod imp { pub extern crate time as clock; }",
+        "#[cfg(windows)]",
+        "mod imp { pub extern crate time as clock; }",
+      ];
+
+      expect(
+        await resolveFrom("2021", items, "crate", "imp::clock::Instant"),
+      ).toEqual(time);
+    });
+
+    it.each([
+      ["crate", false, "time"],
+      ["crate::api", false, "time"],
+      ["crate", true, "fake-time"],
+      ["crate::api", true, "fake-time"],
+    ])(
+      "keeps test and normal code apart from %s (in a test: %s)",
+      async (from, cfgTest, name) => {
+        const target = await resolveFrom(
+          "2021",
+          [
+            "#[cfg(test)]",
+            "extern crate fake_time as clock;",
+            "#[cfg(not(test))]",
+            "extern crate time as clock;",
+          ],
+          from,
+          "clock::Instant",
+          cfgTest,
+        );
+
+        expect([target.kind, target.package]).toEqual(["external", name]);
+      },
+    );
+
+    it("comes after a module of the same name, and a leading :: passes the module", async () => {
+      const items = [
+        "extern crate time as clock;",
+        "mod sync { mod clock { } }",
+      ];
+
+      expect(
+        await resolveFrom("2021", items, "crate::sync", "clock::Instant"),
+      ).toMatchObject({ kind: "module", module: "crate::sync::clock" });
+      expect(
+        await resolveFrom("2021", items, "crate::sync", "::clock::Instant"),
+      ).toEqual(time);
+    });
+
+    it("comes before a dependency of the same name", async () => {
+      expect(
+        await resolveFrom(
+          "2021",
+          ["extern crate time as chrono;"],
+          "crate::api",
+          "chrono::Instant",
+        ),
+      ).toEqual(time);
+    });
+  });
 });

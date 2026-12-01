@@ -50,6 +50,8 @@ export type {
 } from "./manifest.js";
 export type {
   CrateModules,
+  ExternCrate,
+  ExternCrateDeclaration,
   InlineModule,
   ModDeclaration,
   ModuleItems,

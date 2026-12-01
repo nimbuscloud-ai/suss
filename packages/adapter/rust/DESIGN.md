@@ -51,9 +51,9 @@ package writes none, which is Cargo's default.
 
 suss reads nothing outside the project root. Pointed at one crate of a
 larger workspace, it cannot see the workspace's manifest, so an edition
-the crate takes from it is unknown (`null`, and `use` paths are read with
-the rules of 2018 and later, which nearly every crate that inherits its
-edition uses), and a dependency it takes from it keeps only its name.
+the crate takes from it is unknown (`null`, and its targets and `use`
+paths are read with the rules of 2018 and later), and a dependency it
+takes from it keeps only its name.
 
 ### Dependencies
 
@@ -263,6 +263,8 @@ module `from`:
   followed down through child modules as far as the path goes.
 - A child module of `from`: the same, with `via: "child"`.
 - A child whose file is missing: `missingModule`, with its declaration.
+- A name an `extern crate` declares: the crate it gives, found in the
+  same way as the crates below.
 - A dependency in reach: `local` when it is a path dependency on a
   package of the project, and `external` otherwise, with the requirement
   and locked version. Normal dependencies are in reach everywhere. Dev
@@ -301,10 +303,36 @@ repository, so one whose library is named differently, such as
 
 `unlisted` also covers names the `use` takes from the module's own
 scope, which the adapter does not read yet: an enum whose variants a
-`use` brings in (`use Action::*`), a name an earlier `use` brought in
-(`use unix as platform;` then `use platform::Socket;`), and a name
-`extern crate x as y;` gives.
+`use` brings in (`use Action::*`), and a name an earlier `use` brought
+in (`use unix as platform;` then `use platform::Socket;`).
 
-In a 2015 edition crate, a `use` path starts at the crate root, so the
-child modules looked at are the root's, and a leading `::` means the
-crate root.
+In a 2015 edition crate, a `use` path starts at the crate root, with a
+leading `::` or without one. The names looked at are the ones the root
+declares, and then its dependencies and the standard library.
+
+### Extern crates
+
+`extern crate time as clock;` declares `clock` in the module it is
+written in, the way a `mod` declares a child. `extern crate self as
+shop;` declares `shop` as the crate itself. `as _` declares no name.
+
+| the item is in | `clock::x` finds it from | `::clock::x` finds it from |
+|---|---|---|
+| the crate root, 2018 and later | every module, unless one has its own `clock` | every module |
+| the crate root, 2015 | every module | every module |
+| another module `m`, 2018 and later | `m` alone | nowhere |
+| another module `m`, 2015 | nowhere | nowhere |
+
+In all four, a path that reaches the module first finds it too:
+`crate::clock::x`, `self::clock::x` or `super::clock::x`. suss does not
+check whether the item is `pub`.
+
+The crate root's items come before a dependency with the same name, so
+after `extern crate time as chrono;` the path `chrono::x` leads to
+`time`. A name that two items declare under different `cfg`s leads to
+both crates, with the same rule for test code as modules have.
+
+Two forms are left out. An `extern crate` inside a function body counts
+only in that body, and is not read. And when every item or module of a
+name is under a `cfg` such as `unix`, rustc goes on to a dependency of
+that name on the other platforms. suss stops at what is declared.
