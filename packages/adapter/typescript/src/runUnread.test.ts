@@ -683,6 +683,79 @@ describe("a generated module hook that throws", () => {
   });
 });
 
+describe("two projects read one after the other", () => {
+  /** Overflows the stack on a file it reads, as a very deep re-export chain does. */
+  const overflows: PatternPack = {
+    ...HANDLERS,
+    name: "overflows",
+    requiresImport: ["acme-sdk"],
+    get terminals(): PatternPack["terminals"] {
+      if (new Error().stack?.includes("extractFromSourceFile")) {
+        throw new RangeError("Maximum call stack size exceeded");
+      }
+      return HANDLERS.terminals;
+    },
+  };
+
+  const runFirst = () =>
+    run([HANDLERS, overflows], { project: path.join(dir, "first") });
+  const runSecond = () =>
+    run([HANDLERS], { project: path.join(dir, "second") });
+  const unreadable = (read: Run): string[] =>
+    read.unread.filesWithUnreadableExports.map((name) =>
+      path.relative(dir, name),
+    );
+
+  beforeEach(() => {
+    for (const project of ["first", "second"]) {
+      const src = path.join(dir, project, "src");
+      startProject(path.join(dir, project));
+      fs.writeFileSync(
+        path.join(src, "deep.ts"),
+        `import "acme-sdk";\n${handlerReturning("1")}`,
+      );
+      // A run that finds nothing at all is not cached.
+      fs.writeFileSync(path.join(src, "plain.ts"), handlerReturning("1"));
+    }
+  });
+
+  it("each report their own files with unreadable exports when both are read from source", async () => {
+    expect(unreadable(await runFirst())).toEqual(["first/src/deep.ts"]);
+
+    const second = await runSecond();
+
+    expect(second.kind).toBe("miss");
+    expect(unreadable(second)).toEqual([]);
+  });
+
+  it("each report their own when the cache serves the second", async () => {
+    await runSecond();
+    await runFirst();
+
+    const second = await runSecond();
+
+    expect(second.kind).toBe("hit");
+    expect(unreadable(second)).toEqual([]);
+  });
+
+  it("each report their own when the cache serves the first again", async () => {
+    await runFirst();
+    await runSecond();
+
+    const first = await runFirst();
+
+    expect(first.kind).toBe("hit");
+    expect(unreadable(first)).toEqual(["first/src/deep.ts"]);
+  });
+
+  it("stores the second's own list for the run after it", async () => {
+    await runFirst();
+    await runSecond();
+
+    expect(unreadable(await runSecond())).toEqual([]);
+  });
+});
+
 describe("a registration helper the pack reads", () => {
   const packs = [HANDLERS, CRUD];
   const unmatched = [{ pack: "crud", helper: "registerCrud" }];
