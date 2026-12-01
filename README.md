@@ -157,7 +157,7 @@ TypeScript is the furthest along: Express, Fastify, Hono, NestJS, Next.js and ts
 
 ## Installation
 
-suss ships as `@suss/cli`, with every pack inside it. There's one install:
+suss ships as one package, `@suss/cli`, with every pack inside it:
 
 ```bash
 npm install --save-dev @suss/cli

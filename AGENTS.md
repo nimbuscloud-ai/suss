@@ -66,10 +66,10 @@ suss check --dir .suss --json
 | 3 | suss didn't compare anything, because every boundary was missing a side | `nothingPaired` |
 | 4 | A bare `check` found source but couldn't find a pack that matches it | `noPackMatched` |
 
-A run that doesn't pair anything fails. Otherwise it would look the
-same as a run where both sides agreed, since both print "no findings".
-It gets a separate exit code, 3, to keep it apart from a run that found
-an error. The run finding says what happened and what to do next. A
+A run that doesn't pair anything fails. Both that run and a run where
+both sides agreed print "no findings", and the failure lets automation
+tell them apart. It gets a separate exit code, 3, to keep it apart from
+a run that found an error. The run finding says what happened and what to do next. A
 parser of the JSON doesn't need the exit code. Pass `--allow-empty` when
 you expect an empty run, and it exits 0.
 
@@ -106,8 +106,8 @@ Run `suss ask` without a question and it prints this list back.
 `what calls` on a route, a table or a queue lists every unit that
 calls it from outside, the same units `what reads` and `what writes`
 list, and says what each one does there. Units that call the code
-serving it as a function come after them. For a route it lists every
-client `check` pairs with the route. The two never disagree.
+serving it as a function come after them. For a route it lists the
+same clients that `check` pairs with the route.
 
 A route written out in full, such as `POST /orders`, means that route
 alone: the same method and path, whatever each side calls its

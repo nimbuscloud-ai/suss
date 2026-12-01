@@ -80,7 +80,7 @@ The tsconfig is right and the pack is wrong for this project. Re-run `init` to s
 npx @suss/cli init --plain
 ```
 
-suss reads through a module in your project that wraps the framework. That module imports the framework itself. It counts in the line above. suss follows the app object through it. A route written inside `registerHealth(app)` still comes out as a route.
+suss reads through a module in your project that wraps the framework. Because that module imports the framework itself, it counts in the line above, and suss follows the app object through it. A route written inside `registerHealth(app)` still comes out as a route.
 
 When the framework import is inside a package suss can't read at all, write a [dependency stub](/guides/teach-a-dependency) for that package.
 
