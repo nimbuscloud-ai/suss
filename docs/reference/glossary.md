@@ -33,7 +33,7 @@ What comes out is marked `confidence.source: "derived"`, or `"declared"` for som
 
 **Summary / [`BehavioralSummary`](/reference/ir#behavioralsummary)**, the description suss writes for one code unit: its transitions, the conditions gating each, what each produces, the effects it causes, and the gaps.
 
-It is JSON, and nothing in it identifies the language or framework it came from. Checking, inspection and every downstream tool read summaries.
+It's JSON, and it doesn't record which language or framework it came from. Checking, inspection and every downstream tool read summaries.
 
 **Code unit**, one callable piece of code: a handler, a loader, a component, a resolver, a queue consumer, a library function. Every code unit has a **kind** ([`CodeUnitKind`](/reference/ir#codeunitkind)). How inputs arrive and what counts as output depend on the kind.
 
@@ -43,27 +43,27 @@ It is JSON, and nothing in it identifies the language or framework it came from.
 
 **[Output](/reference/ir#output)**, what a terminal produces. One of `response`, `throw`, `render`, `return`, `delegate`, `emit`, `void` or `exit`.
 
-**[Effect](/reference/ir#effect)**, something observable a unit causes while it runs: a database write, a message on a queue, scheduled work, a config read, a call to another service. Two functions that return the same value and touch different stores do not agree.
+**[Effect](/reference/ir#effect)**, something observable a unit causes while it runs: a database write, a message on a queue, scheduled work, a config read, a call to another service. Two functions that return the same value and touch different stores don't agree.
 
 ## Conditions, gaps and confidence
 
 **[Predicate](/reference/ir#predicate)**, one condition gating a transition. It has a **subject** (the value being tested) and a test (nullness, equality, and so on), and predicates compose into `and`, `or` and `negation`.
 
-`!user` becomes a `truthinessCheck` against the result of `db.findById`, with `negated: true`. An expression the reader cannot take apart becomes an `opaque` predicate keeping the source text. Predicates are structural, so the same condition written two ways on two sides of a boundary still compares.
+`!user` becomes a `truthinessCheck` against the result of `db.findById`, with `negated: true`. An expression the reader can't take apart becomes an `opaque` predicate that keeps the source text. Predicates are structural. The same condition written two ways on two sides of a boundary still compares.
 
 **Subject / [`ValueRef`](/reference/ir#valueref)**, a reference to a value: where it came from (a parameter, a call, a literal, component state) and the property chain from there to the value being tested. It identifies the value without interpreting it.
 
-**[Gap](/reference/ir#gap)**, something the summary could not account for. suss records it in the summary and the run keeps going. There are three kinds:
+**[Gap](/reference/ir#gap)**, something the summary couldn't account for. suss records it in the summary and the run keeps going. There are three kinds:
 
 | Gap | What it marks |
 |---|---|
 | `unhandledCase` | A hole in the code: the contract declares a 500 the handler never produces, or the handler produces a status the contract leaves out. |
-| `unreadOutcome` | A piece of code suss could not read, such as a `return` that didn't match any of the terminal shapes the pack looks for. |
-| `unfollowedCall` | A call the walk could not resolve to a body. |
+| `unreadOutcome` | A piece of code suss couldn't read, such as a `return` that didn't match any of the terminal shapes the pack looks for. |
+| `unfollowedCall` | A call the walk couldn't resolve to a body. |
 
-**[Confidence](/reference/ir#confidenceinfo)**, how much of a unit's behavior suss read, as `high`, `medium` or `low`. A return the pack could not read makes it `low` on its own; otherwise it is the share of predicates that came out opaque.
+**[Confidence](/reference/ir#confidenceinfo)**, how much of a unit's behavior suss read, as `high`, `medium` or `low`. A return the pack couldn't read makes it `low` by itself. Otherwise it's the share of predicates that came out opaque.
 
-The checker does not change a finding's severity because of it. A `confidence.source` field records where the summary came from, extracted code or a contract source.
+The checker doesn't change a finding's severity because of it. A `confidence.source` field records where the summary came from, extracted code or a contract source.
 
 ## Checking
 
@@ -73,14 +73,14 @@ The behavioral checker emits `Finding`; the intent checker emits `IntentFinding`
 
 **Intent doc**, a statement your team writes of what a boundary should do (`*.intent.yaml`) or what should happen for the person using it (`*.prd.yaml`). It parses to `IntentSummary` and `@suss/checker-intent` pairs it against the code. See [Check against your intent](/guides/check-against-intent).
 
-**Suppression**, a `.sussignore` rule that marks, downgrades or hides a finding you have accepted, without touching the summaries. It works on behavioral and intent findings alike. See [Accept a finding](/guides/accept-a-finding).
+**Suppression**, a `.sussignore` rule that marks, downgrades or hides a finding you've accepted, without touching the summaries. It works on behavioral and intent findings alike. See [Accept a finding](/guides/accept-a-finding).
 
 ## Packs
 
-**Pack**, a set of declarative patterns (a `PatternPack` in TypeScript, a `PythonPack` or `RubyPack` in the other two) that the adapter and the extractor use to recognize a framework, a runtime or a library. A pack is a data object. See [What a pack is](/packs/what-a-pack-is).
+**Pack**, a set of declarative patterns (a `PatternPack` in TypeScript, a `PythonPack` or `RubyPack` in the other two) that the adapter and the extractor use to recognize a framework, a runtime or a library. A pack is a data object. See [How packs work](/packs/what-a-pack-is).
 
 **Recognizer**, a rule in a pack that fires when the extractor meets a particular call or property access, such as `setTimeout(...)` or `process.env.X`. It attaches an effect or some metadata to whichever unit it fired inside.
 
 A pack usually declares the call with `@suss/recognize`, which compiles the declaration into a recognizer every adapter runs.
 
-**Sub-unit**, a code unit a pack declares inside another, such as a callback passed to `setTimeout` or a React event handler inside a component. A sub-unit gets its own summary. Everywhere else the walker descends into nested functions and puts their behavior on the enclosing unit.
+**Sub-unit**, a code unit a pack declares inside another, such as a callback passed to `setTimeout` or a React event handler inside a component. A sub-unit gets a separate summary. Everywhere else the walker descends into nested functions and puts their behavior on the enclosing unit.

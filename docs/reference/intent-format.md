@@ -12,7 +12,7 @@ There are two kinds, and a third format for a change that is about to be made:
 | Kind | What it says |
 |---|---|
 | [Boundary intent](#boundary-intent), `kind: boundary` | What one boundary should do: every outcome it can produce, what each one turns on, and what each one sends back or does. An engineer writes it, and the checker compares it against the code. |
-| [PRD](#a-prd), `kind: prd` | What should happen for the person using the feature, as scenarios in that person's terms. A scenario can link to an outcome a boundary document declares, and that link ties the words to the code. |
+| [PRD](#prd), `kind: prd` | What should happen for the person using the feature, as scenarios in that person's terms. A scenario can link to an outcome a boundary document declares, and that link ties the words to the code. |
 | [Change list](#the-change-list) | Which behavior changes a change will make, in the boundary document's words. `suss intent check` reads it. |
 
 `.yml` and `.json` work as well. Whatever the file is called, the `kind` at the top of it sets which fields it takes.
@@ -76,13 +76,13 @@ transitions:
 | `transitions` | yes | Every outcome the boundary can produce, at least one. |
 | `always` | no | Effects every outcome has, apart from the ones listed under `except`. |
 
-Nothing else can appear at the top level. Write `transition:` for `transitions:` and suss reports the key and stops. The same goes inside a transition and inside a scenario.
+Other keys can't appear at the top level. Write `transition:` for `transitions:` and suss reports the key and stops. The same goes inside a transition and inside a scenario.
 
 ### The boundary block
 
 `semantics` is the sort of boundary, and the other fields in the block depend on it. A GraphQL field, a runtime-config read and a metric have no block yet.
 
-A block can leave out what the checker pairs on. The checker reports it as `unkeyableBoundary` and puts it under the unchecked count, so you can write intent ahead of the code.
+A block can leave out what the checker pairs on, for intent written ahead of the code. The checker reports it as `unkeyableBoundary` and puts it under the unchecked count.
 
 #### `semantics: rest`
 
@@ -90,7 +90,7 @@ A block can leave out what the checker pairs on. The checker reports it as `unke
 |---|---|---|
 | `semantics` | yes | `rest`. |
 | `method` | yes | The HTTP method the route handles. |
-| `path` | yes | The route path, written the way the framework declares it, so an Express route keeps `:id`. |
+| `path` | yes | The route path, written the way the framework declares it. An Express route keeps `:id`. |
 | `transport` | no | `http`, which is also the default. |
 | `receives` | no | The parts of the request the boundary depends on. |
 
@@ -106,7 +106,7 @@ A block can leave out what the checker pairs on. The checker reports it as `unke
 | `transport` | no | Defaults to `in-process`. |
 | `receives` | no | The arguments the boundary needs, by parameter name. |
 
-A server action gives the file whose `"use server"` makes it an action as its `module` instead. That is the file that exports it when the directive opens the file, even when the function is written in another file and re-exported or wrapped.
+A server action gives the file whose `"use server"` makes it an action as its `module` instead. That's the file that exports it when the directive opens the file, even when the function is written in another file and re-exported or wrapped.
 
 The checker pairs a function-call boundary on its key:
 
@@ -138,13 +138,13 @@ boundary:
 | Field | Required | What it means |
 |---|---|---|
 | `semantics` | yes | `storage`. |
-| `storageSystem` | no | Which store this is: `postgresql`, `aws.dynamodb`, `s3`. Defaults to null, which says the document does not name an engine. |
+| `storageSystem` | no | Which store this is: `postgresql`, `aws.dynamodb`, `s3`. Defaults to null, which means the document doesn't say which engine. |
 | `scope` | no | The ORM, schema or deployment scope the container is in. A setup with one database uses `default`, which is also the default value. |
 | `container` | no | The table, bucket, collection or index. Defaults to null. |
 | `accessPath` | no | A secondary way into the container, such as a DynamoDB index or an Elasticsearch alias. Defaults to null. |
 | `receives` | no | The fields the access is handed. |
 
-A store is the one boundary where filling the fields in does not make it pairable, because a container name can be a pattern that only a caller or the deployment settles.
+A store is the one boundary where filling the fields in doesn't make it pairable, because a container name can be a pattern that only a caller or the deployment settles.
 
 To say what a store is for, put `- writes: aws.dynamodb:Invoices` on an outcome of the boundary that touches it, and the checker compares that against the accesses on that boundary.
 
@@ -157,7 +157,7 @@ To say what a store is for, put `- writes: aws.dynamodb:Invoices` on an outcome 
 | `instanceName` | no | The name the deployment medium knows the unit by, such as a CloudFormation logical id. Defaults to null, and the checker pairs on it. |
 | `receives` | no | The fields the unit is handed. |
 
-### What the boundary receives
+### `receives`
 
 A `receives` block lists the fields the boundary is handed. A function-call, message-bus, storage or unit-invocation boundary writes one line per field, keyed by name, and a dot reaches inside one:
 
@@ -200,9 +200,9 @@ Each field takes:
 | `items` | no | The shape of an element, when `type` is `array`. |
 | `properties` | no | The fields under it, when `type` is `object`. |
 
-A field with nothing under it is still a complete declaration. `consumer: {}` says the field is there and nothing more.
+A field without any keys under it is still a complete declaration. `consumer: {}` says only that the field is there.
 
-The block lists the fields you want checked, and it can leave the rest out. A field the code reads that the block does not list is reported at info.
+The block lists the fields you want checked, and it can leave the rest out. A field the code reads that the block doesn't list is reported at info.
 
 ### Transitions
 
@@ -210,7 +210,7 @@ Each transition describes one outcome, and a document has one for every outcome 
 
 | Field | Required | What it means |
 |---|---|---|
-| `id` | yes | The outcome's name. A PRD scenario links to it as `<intent-name>.<id>`. It is free-form, and it is where you write what the outcome means. |
+| `id` | yes | The outcome's name. A PRD scenario links to it as `<intent-name>.<id>`. It's free-form, and it's where you write what the outcome means. |
 | `when` | yes | What has to hold for this outcome. |
 | `response` | no | The outcome sends an HTTP response. |
 | `returns` | no | The outcome returns a value to its caller. |
@@ -218,9 +218,9 @@ Each transition describes one outcome, and a document has one for every outcome 
 | `exits` | no | The outcome ends the process with this exit code. |
 | `results` | no | The effects the outcome has. |
 
-#### How a transition ends
+#### Endings
 
-A transition ends one way, so it takes at most one of `response`, `returns`, `throws` and `exits`. It cannot be empty either, so it needs one of those four or a `results` list.
+A transition takes at most one of `response`, `returns`, `throws` and `exits`, because it ends one way. It can't be empty either. It needs one of those four or a `results` list.
 
 | Ending | What it takes |
 |---|---|
@@ -229,9 +229,9 @@ A transition ends one way, so it takes at most one of `response`, `returns`, `th
 | `throws` | An optional `errorType`, the name of the error class. |
 | `exits` | The code itself, a number from 0 to 255. A bare `exits:` is refused rather than read as 0. |
 
-The checker matches `exits: 1` against a transition that ends the process with `1`, such as `process.exit(1)`. It also matches a `return 1` in a function whose return becomes the process's exit code. A command usually returns its code up to one place that sets it, so the second is how most commands say it.
+The checker matches `exits: 1` against a transition that ends the process with `1`, such as `process.exit(1)`. It also matches a `return 1` in a function whose return becomes the process's exit code. Most commands use the second form, because a command usually returns its code up to one place that sets it.
 
-A code the program computes, `process.exit(code)`, matches no number. In a TypeScript project, `process.exit` is read by the `node` pack, so extract with `-f node` for `exits:` to match it.
+A code the program computes, `process.exit(code)`, doesn't match any number. In a TypeScript project, the `node` pack reads `process.exit`. Extract with `-f node` for `exits:` to match it.
 
 #### `body`
 
@@ -240,8 +240,8 @@ A `body` takes these keys:
 | Key | What it means |
 |---|---|
 | `type` | The value's type, in the same words a `receives` field takes. |
-| `items` | The shape of an element, when it is an array. |
-| `properties` | The fields, when it is an object. `properties:` with no `type:` above it is shorthand for an object, at any depth. |
+| `items` | The shape of an element, when it's an array. |
+| `properties` | The fields, when it's an object. `properties:` without a `type:` above it is shorthand for an object, at any depth. |
 | `const` | Pins a value to one literal, such as `{ const: true }` or `{ const: nothingPaired }`. |
 | `required` | The list of property names that have to be there. |
 
@@ -268,7 +268,7 @@ when:
 | `has` | A property it had. |
 | `where` | Narrows the clause with whatever the guard said about a deeper read of the same result. |
 
-A clause says at most one of `finds`, `is`, `equals` and `has`. A guard that maps to none of this stays the sentence you wrote, and a whole `when` written as one string is valid.
+A clause says at most one of `finds`, `is`, `equals` and `has`. A guard that doesn't map to any of these stays the sentence you wrote, and a whole `when` written as one string is valid.
 
 A fall-through branch states its own condition. Pointing at the branches above it would change what the branch claims as soon as somebody inserts a transition over it.
 
@@ -311,14 +311,14 @@ A path off the request outside its four parts, such as the claims a middleware p
 | What the code does | What the checker reports |
 |---|---|
 | Takes the column from that source | Nothing. The line is satisfied. |
-| Takes it from somewhere else suss can name, an input path or a literal | [`valueFromElsewhere`](/reference/findings#valuefromelsewhere), with the source it found. |
-| Takes it from a value whose walk stopped at something suss cannot follow, such as a call into a library no pack describes | The claim goes under `unchecked`, with where the walk stopped. |
+| Takes it from somewhere else suss can identify, an input path or a literal | [`valueFromElsewhere`](/reference/findings#valuefromelsewhere), with the source it found. |
+| Takes it from a value whose walk stopped at something suss can't follow, such as a call into a library that a pack doesn't describe | The claim goes under `unchecked`, with where the walk stopped. |
 
-suss stops loading a document whose `from` gives a column the line does not list, or a source not written as `input.<path>`. A change list and an `always` line do not take `from`.
+suss stops loading a document whose `from` gives a column the line doesn't list, or a source not written as `input.<path>`. A change list and an `always` line don't take `from`.
 
-A value the language converts on the way still comes from its input: `Number(req.params.id)`, `int(order_id)` and `params[:id].to_i` satisfy a `from` that names the input.
+A value the language converts on the way still comes from its input: `Number(req.params.id)`, `int(order_id)` and `params[:id].to_i` satisfy a `from` that gives the input.
 
-#### A route's source in each framework
+#### Route sources by framework
 
 A route's source reads the same in every language when the pack says which part of the request each read is. The Express, Fastify, Lambda, FastAPI, flask-restx and Rails packs do.
 
@@ -329,9 +329,9 @@ A route's source reads the same in every language when the pack says which part 
 | A Rails action's `params[:tenant_id]` | `input.params.tenant_id`, whichever of the three parts it came from |
 | A Hono handler's `c.req.header("x-tenant-id")` | None. The `from` stays unchecked. |
 
-Rails merges the path, the query string and the body into `params`, which is why a Rails read has one spelling. A Hono handler reads each part through a call, and the read suss records keeps the method but not the field, so a `from` on a Hono route stays unchecked.
+Rails merges the path, the query string and the body into `params`, which is why a Rails read has one spelling. A `from` on a Hono route stays unchecked, because a Hono handler reads each part through a call. The read suss records keeps the method but not the field.
 
-#### What a command prints
+#### Command output
 
 A command's output is written the same way. `writes: io:stdout` says the outcome prints to standard output, and `shape` says what it prints when it prints JSON:
 
@@ -343,7 +343,7 @@ results:
         run: { type: array, items: { properties: { kind: { const: nothingPaired } } } }
 ```
 
-The checker compares `shape` with what the code serialized. When the code prints a value whose shape suss could not read, the line is unchecked rather than wrong, and a shape that disagrees is reported as `outcomeShapeMismatch`.
+The checker compares `shape` with what the code serialized. When the code prints a value whose shape suss couldn't read, the line is unchecked rather than wrong, and a shape that disagrees is reported as `outcomeShapeMismatch`.
 
 ### `always`
 
@@ -363,17 +363,17 @@ always:
 | `reads`, `writes`, `invokes` | one of the three | The boundary, written the same way as on a `results` line. |
 | `fields` | no | The columns the access touches. |
 | `by` | no | What the access picks the item out by. |
-| `except` | no | The ids of the outcomes that do not have to have the effect. |
+| `except` | no | The ids of the outcomes that don't have to have the effect. |
 
-A throw is an outcome like the others, so a transition that throws needs the effect unless its outcome is listed under `except`.
+A throw is an outcome like the others. A transition that throws needs the effect unless its outcome is listed under `except`.
 
-A transition that does not produce any declared outcome is not checked, and the checker reports it as `undeclaredOutcome`. Each transition that lacks the effect is its own [`pathWithoutEffect`](/reference/findings#pathwithouteffect) finding.
+A transition that doesn't produce any declared outcome isn't checked, and the checker reports it as `undeclaredOutcome`. Each transition that lacks the effect is a separate [`pathWithoutEffect`](/reference/findings#pathwithouteffect) finding.
 
-An `except` id has to be the id of a transition in the document, and suss stops on one that is not. It also has to be an outcome with a `response`, `returns`, `throws` or `exits`. An outcome that states only its effects matches every transition, so exempting it would exempt them all.
+An `except` id has to be the id of a transition in the document, and suss stops on one that isn't. It also has to be an outcome with a `response`, `returns`, `throws` or `exits`. An outcome that states only its effects matches every transition. Exempting it would exempt them all.
 
-A change list does not take `always`. It describes one change at a time, and `always` describes the whole boundary.
+A change list doesn't take `always`. It describes one change at a time, and `always` describes the whole boundary.
 
-## A PRD
+## PRD
 
 The PRD that goes with the boundary document above, whole:
 
@@ -418,8 +418,8 @@ Each scenario takes:
 | `expect` | yes | What should happen, in your words. |
 | `title` | no | A short name for the scenario. |
 | `link` | no | The boundary-intent outcomes this scenario is about. |
-| `coveredBy` | no | The tests that exercise this scenario, for a promise no outcome can state. |
-| `about` | no | What a covering test has to reach: a boundary or a unit, spelled the way `suss ask` takes one. Required on a scenario with `coveredBy` when no scenario in the PRD has a `link`. |
+| `coveredBy` | no | The tests that exercise this scenario, for a promise an outcome can't state. |
+| `about` | no | What a covering test has to reach: a boundary or a unit, spelled the way `suss ask` takes one. Required on a scenario with `coveredBy` when the PRD doesn't have a scenario with a `link`. |
 
 ### Links
 
@@ -433,11 +433,11 @@ link:
   - order-intake.queued-for-processing
 ```
 
-A link to an outcome nothing declares is `danglingScenarioLink` at warning. A link to a name that two boundary documents share is `ambiguousScenarioLink`, also at warning.
+A link to an undeclared outcome is `danglingScenarioLink` at warning. A link to a name that two boundary documents share is `ambiguousScenarioLink`, also at warning.
 
 ### Covering tests
 
-Some promises are about which values come back, such as a finding that was already there not being reported as new. No outcome can state that, so the scenario lists the test that covers it instead, spelled the way the runner prints it.
+Some promises are about which values come back, such as a finding that was already there not being reported as new. An outcome can't state that. The scenario lists the test that covers it instead, spelled the way the runner prints it.
 
 One test is a string and several are a list:
 
@@ -449,7 +449,7 @@ One test is a string and several are a list:
   about: fn:@suss/checker::findingsSince
 ```
 
-#### How each runner spells a test
+#### Test names by runner
 
 Each runner prints a test its own way, and `coveredBy` takes each one as printed:
 
@@ -466,18 +466,18 @@ An RSpec `describe` given a constant is titled by the constant as written: `desc
 
 A Minitest `test "changes nothing the second time" do` block is spelled by the method Rails defines for it: `test_` and the description with each run of spaces as `_`.
 
-The file matches on whole path segments from the end, so a path from the repository root matches a summary written relative to its package.
+The file matches on whole path segments from the end. A path from the repository root matches a summary written relative to its package.
 
 When two packages have a test at the same path and title, write the workspace in front of the file: `@suss/cli::src/run.test.ts > ...`, or `orders-api::tests/test_orders.py::test_second_time` for pytest.
 
-#### What the check requires of a test
+#### Covering test checks
 
 `suss check --intent` checks each covering test three ways, and each failure is a warning:
 
-| The test has to | Finding when it does not |
+| The test has to | Finding when it doesn't |
 |---|---|
 | Be in the summaries, which takes a test pack at extract time, such as `suss extract -f vitest --intent intent/`. | `missingCoveringTest` |
-| Run, so a test marked to be skipped does not count. | `coveringTestSkipped` |
+| Run. A test marked to be skipped doesn't count. | `coveringTestSkipped` |
 | Reach what the scenario is about through its calls, without going through something the test replaced with a mock. | `testMissesSubject` |
 
 Each runner marks a test to be skipped its own way:
@@ -489,15 +489,15 @@ Each runner marks a test to be skipped its own way:
 | RSpec | `xit`, `skip`, `pending` or `:skip` metadata |
 | Minitest | a `skip` statement |
 
-A test that doesn't reach its subject through the calls suss followed, and makes a call suss could not follow, isn't reported as missing it. It goes under `unchecked` as `unfollowedCall`, with the calls, and its scenario isn't counted as covered.
+A test that doesn't reach its subject through the calls suss followed, and makes a call suss couldn't follow, isn't reported as missing it. It goes under `unchecked` as `unfollowedCall`, with the calls, and its scenario isn't counted as covered.
 
 A test that reaches its subject only through a call that picks its function at run time, from a table or by a computed name, goes under `unchecked` as `possibleCall`, since that call may run something else.
 
-#### What a test has to reach
+#### Test subjects
 
-What a test has to reach is `about` when the scenario gives it. Without `about`, it is any of the boundaries the PRD's linked scenarios link to, so a test that reaches one of them covers every scenario in that PRD that leaves `about` out.
+What a test has to reach is `about` when the scenario gives it. Without `about`, it's any of the boundaries the PRD's linked scenarios link to. A test that reaches one of them covers every scenario in that PRD that leaves `about` out.
 
-A PRD with no link anywhere has nothing to fall back on, and the schema asks for `about` on each scenario that lists a test.
+A PRD without any links has nothing to fall back on, and the schema asks for `about` on each scenario that lists a test.
 
 A subject that is a class, or a file a class is written in, also counts as reached when the test's own body sends a call to that class or to an instance of it, wherever the method is written.
 
@@ -505,15 +505,15 @@ A subject that is a class, or a file a class is written in, also counts as reach
 
 The instance can come from a factory, `described_class.new`, the subject or a finder. The adapter records which class each call in a test was sent to, and today only the Ruby adapter does. A mock of the class, or of that method on it, stops the call counting.
 
-#### What the check does not look at
+#### Limitations
 
-The check does not read what a test asserts, so a test that calls the subject and asserts nothing counts as covering it. It runs nothing, so a test that fails still counts; the runner's own exit code already fails the build for that.
+The check doesn't read what a test asserts. A test that calls the subject without asserting anything counts as covering it. The check doesn't run the tests either. A test that fails still counts, because the runner's exit code already fails the build for that.
 
-### A scenario with neither
+### Unlinked scenarios
 
-A scenario can have neither a `link` nor `coveredBy`. Its words then describe the feature and nothing checks them. The checker reports that as `unlinkedScenario` at warning.
+A scenario can have neither a `link` nor `coveredBy`. Its words describe the feature, and suss doesn't check them. The checker reports that as `unlinkedScenario` at warning.
 
-While a scenario is still being written, record that with a `.sussignore` rule that gives the scenario's title, so the gap is on record and a scenario added to the same PRD later is still reported:
+While a scenario is still being written, record that with a `.sussignore` rule that gives the scenario's title. The gap goes on record, and a scenario added to the same PRD later is still reported:
 
 ```yaml
 - kind: unlinkedScenario
@@ -524,7 +524,7 @@ While a scenario is still being written, record that with a `.sussignore` rule t
 
 ## The change list
 
-A change list is written before a change, and says which behavior changes it will make. It uses the boundary document's words and adds a verb to each entry. It has no `when`, `purpose` or `audience`, because whoever writes it has not written the code yet.
+A change list is written before a change, and says which behavior changes it will make. It uses the boundary document's words and adds a verb to each entry. It has no `when`, `purpose` or `audience`, because whoever writes it hasn't written the code yet.
 
 ```yaml
 asked: "Add POST /orders/:id/cancel. Cancelling sets cancelled_at ... 404 when the order does not exist."
@@ -546,8 +546,8 @@ explained:
 | Field | Required | What it means |
 |---|---|---|
 | `asked` | no | The developer's request, quoted. `...` in the quote matches any stretch of the message. |
-| `changes` | no | One entry per behavior change. An empty list says no behavior should change. |
-| `explained` | no | Changes nobody asked for that stay, each with the reason. |
+| `changes` | no | One entry per behavior change. An empty list says the behavior shouldn't change. |
+| `explained` | no | Changes the request didn't ask for that stay, each with the reason. |
 
 Each entry of `changes` takes:
 
@@ -555,8 +555,8 @@ Each entry of `changes` takes:
 |---|---|---|
 | `adds`, `removes`, `changes` | one of the three | The verb, and the subject it applies to: a boundary written the way `suss ask` writes one, such as `POST /orders/:id/cancel`, or an effect written like a `results` line, such as `{ writes: postgresql:orders, fields: [cancelled_at] }`. |
 | `outcomes` | no | For a boundary, the outcomes it should have: statuses such as `404`, or `returns`, `throws` and `{ throws: NotFoundError }`. |
-| `at` | no | For an effect, the boundary it happens at. With no `at`, the effect counts at any boundary. |
-| `asked` | no | The message this entry comes from, when it is not the list's. |
+| `at` | no | For an effect, the boundary it happens at. Without an `at`, the effect counts at any boundary. |
+| `asked` | no | The message this entry comes from, when it isn't the list's. |
 | `note` | no | What the change is, in words, for a subject suss has no spelling for. |
 
 A read of an environment variable is `{ reads: runtime-config, fields: [ACCOUNTS_REGION] }`.
@@ -567,28 +567,28 @@ Each `adds` or `changes` entry compiles to transitions of a `kind: boundary` doc
 
 A `removes` entry has no counterpart, since a boundary document states what a boundary does and not what it stopped doing.
 
-## Where a document came from
+## `source`
 
 `source` takes one of three values, and both document kinds have the field.
 
 | Value | What it means |
 |---|---|
 | `author` | Somebody wrote the document. |
-| `inferred` | `suss infer` drafted it from the code and nobody has been through it. |
+| `inferred` | `suss infer` drafted it from the code, and a person hasn't been through it yet. |
 | `inferred, curated` | `suss infer` drafted it and somebody has been through it. |
 
-The checker uses `source` to set severity. A finding against bare `inferred` intent is downgraded one level, because nobody has confirmed the declaration yet. Curating restores the full severity.
+The checker uses `source` to set severity. A finding against bare `inferred` intent is downgraded one level, because a person hasn't confirmed the declaration yet. Curating restores the full severity.
 
 | To curate | Do this |
 |---|---|
 | A boundary document | Write the `purpose` and `audience` that `suss infer` left blank, rename the outcome ids to what your team calls them, and set `source` to `"inferred, curated"`. |
 | A PRD | Write the `when` and `expect` of every scenario. |
 
-A draft with a blank still in it does not satisfy the schema, so a run over the folder refuses it and says which files are waiting.
+A draft with a blank still in it doesn't satisfy the schema. A run over the folder refuses it and lists the files that are waiting.
 
 ## The JSON Schema
 
-`@suss/intent-ir` publishes [`intent-doc.schema.json`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/intent-ir/schema/intent-doc.schema.json), generated at build time from the same zod schemas the CLI parses with, so the schema and the CLI accept the same documents. A tool in any language can validate a document against it.
+`@suss/intent-ir` publishes [`intent-doc.schema.json`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/intent-ir/schema/intent-doc.schema.json), generated at build time from the same zod schemas the CLI parses with. The schema and the CLI accept the same documents. A tool in any language can validate a document against it.
 
 To have an editor check a document as you type, put a comment on its first line saying where the schema is. The YAML language server reads that comment, and VS Code and Neovim both run it:
 
@@ -602,8 +602,8 @@ purpose: GET /users/:id retrieves a single user record.
 audience: web-client
 ```
 
-Every field has a description in the schema, so hovering over one shows what it means, and completion offers the keys the document kind takes.
+Every field has a description in the schema. Hovering over one shows what it means, and completion offers the keys the document kind takes.
 
-The schema is generated from the authoring side of the zod schemas, so a field with a default is optional in it, the way it is for somebody writing the file by hand.
+The schema is generated from the authoring side of the zod schemas. A field with a default is optional in it, the way it is for somebody writing the file by hand.
 
 A test in `@suss/intent-ir` runs both the schema and the parser over every intent document in this repository and fails when the two disagree.
