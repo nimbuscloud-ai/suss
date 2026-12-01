@@ -3,6 +3,11 @@
 import { Node } from "ts-morph";
 
 import {
+  declaresALocal,
+  isWrittenAgain,
+  valuesAssignedTo,
+} from "./facts/assignments.js";
+import {
   callbackReturnExpression,
   thenLikeCall,
   thenParameterLink,
@@ -17,6 +22,7 @@ import type {
   ParameterDeclaration,
   VariableDeclaration,
 } from "ts-morph";
+import type { LocalDeclaration } from "./facts/assignments.js";
 
 /**
  * Unwrap an initializer expression (stripping await) to extract a dependency
@@ -206,31 +212,70 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
       return { type: "unresolved", sourceText };
     }
 
-    // Parameter declaration → input, unless it's the resolved-value
-    // parameter of a Promise `.then` / `.catch` callback, in which case
-    // it binds to the upstream expression's value.
-    if (Node.isParameterDeclaration(decl)) {
-      const thenBinding = resolveThenParameter(decl, depth);
-      if (thenBinding !== null) {
-        return thenBinding;
-      }
-      return { type: "input", inputRef: decl.getName(), path: [] };
-    }
-
-    if (Node.isBindingElement(decl)) {
-      return (
-        resolveBoundName(decl, depth) ?? { type: "unresolved", sourceText }
-      );
-    }
-
-    if (Node.isVariableDeclaration(decl)) {
-      return resolveDeclared(decl, depth) ?? { type: "unresolved", sourceText };
-    }
-
-    return { type: "unresolved", sourceText };
+    const resolved = declaresALocal(decl) ? resolveLocal(decl, depth) : null;
+    return resolved ?? { type: "unresolved", sourceText };
   }
 
   return { type: "unresolved", sourceText };
+}
+
+function resolveLocal(decl: LocalDeclaration, depth: number): ValueRef | null {
+  return isWrittenAgain(decl)
+    ? resolveReassigned(decl, depth)
+    : resolveStart(decl, depth);
+}
+
+/**
+ * The reassigned locals being resolved. A write such as `row = row.next`
+ * reads the name it writes, so it asks for the same local again.
+ */
+const underway = new Set<LocalDeclaration>();
+
+/**
+ * What a name written more than once is, when every write sets it to the
+ * same thing: a call retried with other arguments is still that call.
+ */
+function resolveReassigned(
+  decl: LocalDeclaration,
+  depth: number,
+): ValueRef | null {
+  if (underway.has(decl)) {
+    return null;
+  }
+
+  underway.add(decl);
+  try {
+    const start = resolveStart(decl, depth);
+    const spelled = JSON.stringify(start);
+    const agree = valuesAssignedTo(decl).every(
+      (value) =>
+        value !== null &&
+        JSON.stringify(resolveValue(value, depth)) === spelled,
+    );
+    return agree ? start : null;
+  } finally {
+    underway.delete(decl);
+  }
+}
+
+/**
+ * What a declaration sets its name to. A parameter is an input, unless
+ * it's the resolved-value parameter of a Promise `.then` or `.catch`
+ * callback, which binds to the upstream expression's value.
+ */
+function resolveStart(decl: LocalDeclaration, depth: number): ValueRef | null {
+  if (Node.isParameterDeclaration(decl)) {
+    return (
+      resolveThenParameter(decl, depth) ?? {
+        type: "input",
+        inputRef: decl.getName(),
+        path: [],
+      }
+    );
+  }
+  return Node.isBindingElement(decl)
+    ? resolveBoundName(decl, depth)
+    : resolveDeclared(decl, depth);
 }
 
 /** What a name in a destructuring pattern is set to, or null when nothing says. */
@@ -290,8 +335,9 @@ function resolveInitializer(
   depth: number,
 ): ValueRef | null {
   const initializer = declaration.getInitializer();
-  return initializer === undefined
-    ? null
-    : (resolveCallInitializer(initializer) ??
-        resolveSubject(initializer, depth + 1));
+  return initializer === undefined ? null : resolveValue(initializer, depth);
+}
+
+function resolveValue(value: Expression, depth: number): ValueRef {
+  return resolveCallInitializer(value) ?? resolveSubject(value, depth + 1);
 }

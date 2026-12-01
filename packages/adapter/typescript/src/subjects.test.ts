@@ -186,6 +186,118 @@ describe("resolveSubject: destructured binding", () => {
 });
 
 // ---------------------------------------------------------------------------
+// A name written again
+// ---------------------------------------------------------------------------
+
+describe("resolveSubject: a name written again", () => {
+  /** The subject of a test on `row`, after the statements a function with that parameter list starts with. */
+  function subjectOfRow(body: string, parameters = "") {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare function load(id?: string): any;
+       declare function other(): any;
+       declare const flag: boolean;
+       export function probe(${parameters}) {
+         ${body}
+         if (row) return 1;
+         return 2;
+       }`,
+    );
+    const test = file
+      .getFunctionOrThrow("probe")
+      .getDescendantsOfKind(SyntaxKind.IfStatement)
+      .find((one) => one.getExpression().getText() === "row");
+    if (test === undefined) {
+      throw new Error("probe tests no row");
+    }
+    return resolveSubject(test.getExpression());
+  }
+
+  const loaded = { type: "dependency", name: "load", accessChain: [] };
+
+  it.each([
+    ["nothing writes it again", "let row = load();"],
+    ["a retry makes the same call", 'let row = load(); row = load("b");'],
+    [
+      "a branch makes the same call",
+      "let row = load(); if (flag) { row = load(); }",
+    ],
+    [
+      "the name written is another one, in a block",
+      "let row = load(); { let row; row = 1; }",
+    ],
+  ])("reads the call it is set to when %s", (_, body) => {
+    expect(subjectOfRow(body)).toEqual(loaded);
+  });
+
+  it.each([
+    ["is set to another call", "let row = load(); row = other();"],
+    ["is set in a branch", "let row = load(); if (flag) { row = other(); }"],
+    ["is set to a literal", "let row = load(); row = null;"],
+    [
+      "is set in a callback",
+      "let row = load(); load().then(() => { row = 1; });",
+    ],
+    ["is set in a pattern", "let row = load(); [row] = other();"],
+    ["is set by a loop's head", "let row = load(); for (row of other()) {}"],
+    ["is combined with something", "let row = load(); row += 1;"],
+    ["is set off itself", "let row = load(); row = row.next;"],
+    ["falls back to something", "let row = load(); row = row || {};"],
+    [
+      "is taken out of a pattern and set",
+      "let { row } = load(); row = other();",
+    ],
+  ])("leaves a name that %s unresolved", (_, body) => {
+    expect(subjectOfRow(body)).toEqual({
+      type: "unresolved",
+      sourceText: "row",
+    });
+  });
+
+  it.each([
+    ["nothing writes it", ""],
+    ["a field of it is written", "row.id = 1;"],
+  ])("reads a parameter as an input when %s", (_, body) => {
+    expect(subjectOfRow(body, "row: any")).toEqual({
+      type: "input",
+      inputRef: "row",
+      path: [],
+    });
+  });
+
+  // The fallback decides a test on the name: after `row = row || {}`,
+  // `if (!row)` can't be true, whatever the caller passed.
+  it.each([
+    "row = other();",
+    "row = row || {};",
+    "row = row ?? other();",
+    "row = row && other();",
+    "row ||= {};",
+    "row ??= other();",
+    "row &&= other();",
+    "row += 1;",
+  ])("leaves a parameter or a local written by %s unresolved", (write) => {
+    const unresolved = { type: "unresolved", sourceText: "row" };
+    expect(subjectOfRow(write, "row: any")).toEqual(unresolved);
+    expect(subjectOfRow(`let row = load(); ${write}`)).toEqual(unresolved);
+  });
+
+  it("reads a name set off another name written again as that name's call", () => {
+    expect(
+      subjectOfRow("let first = load(); first = load(); const row = first;"),
+    ).toEqual(loaded);
+  });
+
+  it("stops at two names that are set off each other", () => {
+    expect(
+      subjectOfRow(
+        "let next = load(); let row = next; next = row; row = next;",
+      ),
+    ).toEqual({ type: "unresolved", sourceText: "row" });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Element access → derived(indexAccess)
 // ---------------------------------------------------------------------------
 
