@@ -21,12 +21,12 @@ function functionsAround(expr: Expression): Node[] {
 
 /** The subject of an expression in the body of the outermost function around it. */
 function resolveSubject(expr: Expression) {
-  return subjectIn(expr, functionsAround(expr).at(-1) ?? null);
+  return subjectIn(expr, functionsAround(expr).at(-1) ?? expr.getSourceFile());
 }
 
 /** The same when the unit is the nearest function around it, such as a handler written into a call. */
 function subjectInNearest(expr: Expression) {
-  return subjectIn(expr, functionsAround(expr).at(0) ?? null);
+  return subjectIn(expr, functionsAround(expr).at(0) ?? expr.getSourceFile());
 }
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../../fixtures/subjects");

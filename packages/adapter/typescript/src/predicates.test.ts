@@ -9,12 +9,10 @@ import { parseConditionExpression as parseIn } from "./predicates.js";
 
 import type { Expression } from "ts-morph";
 
-/** The condition as the function it is written in reads it. */
+/** The condition as the outermost function it is written in reads it. */
 function parseConditionExpression(expr: Expression) {
-  return parseIn(
-    expr,
-    expr.getFirstAncestor(Node.isFunctionLikeDeclaration) ?? null,
-  );
+  const around = expr.getAncestors().filter(Node.isFunctionLikeDeclaration);
+  return parseIn(expr, around.at(-1) ?? expr.getSourceFile());
 }
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../../fixtures/predicates");
@@ -824,29 +822,115 @@ describe("parseConditionExpression — call inlining", () => {
     });
   });
 
-  it.each([
-    "user.deletedAt && (user = null)",
-    "!(user.deletedAt || (user = null))",
-    "(user = other()) && user.deletedAt",
-    "[user.deletedAt, user = null][0]",
-  ])(
-    "leaves a parameter the inlined function writes unresolved, in %s",
-    (body) => {
-      const file = createTestProject().createSourceFile(
-        "/probe.ts",
-        `declare function other(): any;
-       const isDeleted = (user: any) => ${body};
-       export function probe(user: any) {
-         if (isDeleted(user)) return 1;
+  /** What `isLate(order)` tests, when the caller starts with these statements and isLate gives this back. */
+  function testedBy(late: string, caller = "", pattern = "user: any") {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare function load(): any;
+       declare function other(value?: any): any;
+       const isLate = (${pattern}) => ${late};
+       export function probe(order: any) {
+         ${caller}
          return 2;
        }`,
+    );
+    const test = file
+      .getFunctionOrThrow("probe")
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((call) => call.getText() === "isLate(order)");
+    return test === undefined ? null : parseConditionExpression(test);
+  }
+
+  const ORDER = { type: "input", inputRef: "order", path: [] };
+  const LOADED = { type: "dependency", name: "load", accessChain: [] };
+  const CALLED = "if (isLate(order)) return 1;";
+
+  it.each([
+    "user.late && (user = other())",
+    "user.late || (user = other())",
+    "user.late && other((user = null))",
+  ])(
+    "reads a test the inlined function makes before it writes, in %s",
+    (late) => {
+      expect(testedBy(late, CALLED)).toMatchObject({
+        operands: [{ subject: property(ORDER, "late") }, {}],
+      });
+      expect(testedBy(late, `{ let order = load(); ${CALLED} }`)).toMatchObject(
+        {
+          operands: [{ subject: property(LOADED, "late") }, {}],
+        },
       );
-      const result = parseConditionExpression(
-        getFirstIfCondition(file, "probe"),
-      );
-      expect(JSON.stringify(result)).not.toContain('"input"');
     },
   );
+
+  it("reads a name a pattern takes before the inlined function writes it", () => {
+    expect(
+      testedBy("late && (late = other())", CALLED, "{ state: late }: any"),
+    ).toMatchObject({ operands: [{ subject: taken(ORDER, "state") }, {}] });
+  });
+
+  it.each([
+    "(user = other()) && user.late",
+    "other((user = null)) || user.late",
+  ])(
+    "leaves a test the inlined function makes after it writes, in %s",
+    (late) => {
+      expect(testedBy(late, CALLED)).toMatchObject({
+        operands: [{}, { subject: property(unread("user"), "late") }],
+      });
+    },
+  );
+
+  it.each([
+    [`${CALLED} order = other();`, ORDER],
+    [`{ let order = load(); ${CALLED} order = other(); }`, LOADED],
+    ["{ let order = load(); if (isLate(order)) { order = other(); } }", LOADED],
+    [`order = other(); ${CALLED}`, unread("order")],
+    [`{ let order = load(); order = other(); ${CALLED} }`, unread("order")],
+    [`for (;;) { ${CALLED} order = other(); }`, unread("order")],
+    [`[1].map((order) => { ${CALLED} order = 2; });`, unread("order")],
+  ])(
+    "reads an argument the caller writes as the caller does, in %s",
+    (caller, from) => {
+      expect(testedBy("user.late", caller)).toEqual({
+        type: "truthinessCheck",
+        subject: property(from, "late"),
+        negated: false,
+      });
+      expect(testedBy("user.late && (user = null)", caller)).toMatchObject({
+        operands: [{ subject: property(from, "late") }, {}],
+      });
+    },
+  );
+
+  it("reads an argument through two inlined functions", () => {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare function other(): any;
+       const isLate = (user: any) => user.late || (user = other());
+       const isOpen = (row: any) => isLate(row) && (row = other());
+       const isShut = (row: any) => (row = other()) && isLate(row);
+       export function probe(order: any) {
+         if (isOpen(order)) return 1;
+         if (isShut(order)) return 1;
+         order = other();
+         return 2;
+       }`,
+    );
+    const [open, shut] = file
+      .getFunctionOrThrow("probe")
+      .getDescendantsOfKind(SyntaxKind.IfStatement)
+      .map((one) => parseConditionExpression(one.getExpression()));
+    expect(open).toMatchObject({
+      operands: [{ operands: [{ subject: property(ORDER, "late") }, {}] }, {}],
+    });
+    expect(shut).toMatchObject({
+      operands: [
+        {},
+        { operands: [{ subject: property(unread("row"), "late") }, {}] },
+      ],
+    });
+  });
 
   it("inlines both sides of a compound: isDeleted(user) && isVerified(user)", () => {
     const cond = getFirstIfCondition(

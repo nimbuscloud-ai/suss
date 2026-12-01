@@ -91,7 +91,7 @@ function comparisonOf(
   opText: string,
   op: ComparisonOp,
   right: Expression,
-  unit: Node | null,
+  unit: Node,
 ): Predicate {
   if (NULL_CHECK_OPS.has(opText)) {
     const leftIsNull = isNullOrUndefined(left);
@@ -150,7 +150,7 @@ function comparisonOf(
  */
 export function parseConditionExpression(
   expr: Expression,
-  unit: Node | null,
+  unit: Node,
   depth = 0,
 ): Predicate | null {
   {
@@ -320,7 +320,7 @@ export function parseConditionExpression(
  */
 function tryExpandArrayIncludes(
   call: CallExpression,
-  unit: Node | null,
+  unit: Node,
 ): Predicate | null {
   const callee = call.getExpression();
   if (!Node.isPropertyAccessExpression(callee)) {
@@ -392,7 +392,7 @@ function tryExpandArrayIncludes(
  */
 function tryInlineCallPredicate(
   call: CallExpression,
-  unit: Node | null,
+  unit: Node,
   depth: number,
 ): Predicate | null {
   const callee = call.getExpression();
@@ -406,10 +406,9 @@ function tryInlineCallPredicate(
     return null;
   }
 
-  // The inlined function isn't the unit. Its parameters are what this call passes.
   const bodyPred = parseConditionExpression(
     bodyExpr as Expression,
-    null,
+    func,
     depth + 1,
   );
   if (bodyPred === null) {
@@ -427,7 +426,7 @@ function tryInlineCallPredicate(
 function subjectsPassed(
   func: FunctionRoot,
   call: CallExpression,
-  unit: Node | null,
+  unit: Node,
 ): Map<string, ValueRef> {
   const passed = argumentsInPlace(call).map((argument) =>
     resolveSubject(argument, unit),

@@ -119,11 +119,11 @@ function resolveThenParameter(
 }
 
 /**
- * Where a subject is read: the function whose body is being read, when
- * there is one, and how many names have been followed to get here.
+ * Where a subject is read: the function whose body is being read, and
+ * how many names have been followed to get here.
  */
 interface Place {
-  readonly unit: Node | null;
+  readonly unit: Node;
   readonly depth: number;
 }
 
@@ -142,7 +142,7 @@ function deeper(place: Place): Place {
  *
  * `unit` is the function whose body the expression is read in.
  */
-export function resolveSubject(expr: Expression, unit: Node | null): ValueRef {
+export function resolveSubject(expr: Expression, unit: Node): ValueRef {
   return subjectAt(expr, { unit, depth: 0 });
 }
 
@@ -255,7 +255,7 @@ function resolveLocal(
 function isStillItsStart(
   name: Identifier,
   decl: LocalDeclaration,
-  unit: Node | null,
+  unit: Node,
 ): boolean {
   return !isPassedByAnother(decl, unit) && isReadBeforeWrites(name, decl);
 }
@@ -265,7 +265,7 @@ function isStillItsStart(
  * starts as: it's in the parameters of a function other than the unit. The
  * callback of a `.then` is left out, since what it's passed is known.
  */
-function isPassedByAnother(decl: LocalDeclaration, unit: Node | null): boolean {
+function isPassedByAnother(decl: LocalDeclaration, unit: Node): boolean {
   const declared = Node.isBindingElement(decl) ? takenApartBy(decl) : decl;
   return (
     Node.isParameterDeclaration(declared) &&

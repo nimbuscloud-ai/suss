@@ -513,8 +513,8 @@ parameter of any other function stays unresolved once it's written. In
 `field`. In `app.get("/orders", (req, res) => ...)` the callback is the
 unit, and `req` is its input. What a `.then` passes its callback is
 known, and it's read as a local is. A predicate that is read in place of
-its call counts as another function too, since its parameters are what
-the call passes.
+its call is the unit while its body is read, and then each of its
+parameters is replaced by what the call passes.
 
 Every reader that follows a declaration to its value asks
 `isWrittenAgain` or `onlyValueOf` first. A pattern, the head of a
