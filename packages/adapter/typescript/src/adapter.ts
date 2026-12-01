@@ -1493,6 +1493,9 @@ function bodyRecognizersOf(
   };
 }
 
+const DISCOVERY_HOOK = "discovery";
+const SUB_UNITS_HOOK = "subUnits";
+
 // Nested functions the body walkers stop at, so a sub-unit's behavior
 // goes on its own summary and not the parent's as well. Every
 // applicable pack's hook contributes, the way recognizers already come
@@ -1534,7 +1537,7 @@ function subUnitsOrReport(
 ): DiscoveredSubUnit[] {
   return runPackHook(
     at.tally,
-    { pack: pack.name, hook: "subUnits", file: at.file },
+    { pack: pack.name, hook: SUB_UNITS_HOOK, file: at.file },
     () => pack.subUnits?.(parent, ctx) ?? [],
     [],
   );
@@ -1561,7 +1564,7 @@ function discoverUnitsOrReport(
 ): DiscoveredUnit[] {
   return runPackHook(
     tally,
-    { pack: pack.name, hook: "discovery", file: sourceFile.getFilePath() },
+    { pack: pack.name, hook: DISCOVERY_HOOK, file: sourceFile.getFilePath() },
     () =>
       discoverUnits(
         sourceFile,
@@ -3248,21 +3251,22 @@ export function createTypeScriptAdapter(
       timer.time("warmExportChains", () => warmExportChains(deep.deepRoots));
       programLoaded = true;
 
-      const reading = readingOf(sourceFiles, tallies, timer, {
-        caching: cacheDir !== null,
-        plan,
-      });
-      const read = readWalkedFiles(reading);
+      const { reading, read } = readFromPlan(
+        readingOf(sourceFiles, tallies, timer, {
+          caching: cacheDir !== null,
+          plan,
+        }),
+      );
 
-      if (config.onCacheDiagnostic !== undefined && plan !== null) {
+      if (config.onCacheDiagnostic !== undefined && reading.plan !== null) {
         config.onCacheDiagnostic({
           kind: "partial",
           partial: {
-            filesChanged: plan.changed.size,
-            filesRemoved: plan.removed.size,
+            filesChanged: reading.plan.changed.size,
+            filesRemoved: reading.plan.removed.size,
             rootsReused: read.validRoots.size,
             rootsReextracted: read.walkList.length,
-            rootsDeclined: plan.rootsDeclined,
+            rootsDeclined: reading.plan.rootsDeclined,
             summariesReused: read.reusedOwners.size,
           },
         });
@@ -3278,7 +3282,7 @@ export function createTypeScriptAdapter(
         try {
           const attribution = buildCacheAttribution({
             project,
-            plan,
+            plan: reading.plan,
             validRoots: read.validRoots,
             sinkByRoot: read.sinkByRoot,
             ownersBySummary: read.ownersBySummary,
@@ -3286,7 +3290,7 @@ export function createTypeScriptAdapter(
             unitKeyBySummary: read.closureFacts.unitKeyBySummary,
             filesByKey: read.closureFacts.filesByKey,
             keysHooksThrewIn: read.closureFacts.keysHooksThrewIn ?? new Set(),
-            nothingReusable: runWideHookThrew(tallies),
+            nothingReusable: runWideHookThrew(reading.tallies),
             scans: read.closureFacts.scans ?? new Map(),
             packsByFile: read.packsByFile,
             // The passes' own additions (markers, schema documents) included.
@@ -3331,6 +3335,49 @@ function runWideHookThrew(tallies: ReadonlyMap<string, PackTally>): boolean {
   return [...tallies.values()].some((tally) =>
     tally.failures.some((failure) => RUN_WIDE_HOOKS.has(failure.hook)),
   );
+}
+
+/** Hooks that say which functions are units. */
+const CLAIMING_HOOKS: ReadonlySet<string> = new Set([
+  DISCOVERY_HOOK,
+  SUB_UNITS_HOOK,
+]);
+
+/**
+ * Whether two runs could have claimed different functions because the
+ * hooks that claim them threw differently. A throw hides claims on any
+ * function, and whoever reaches one reads it differently once it is
+ * claimed, so the second run cannot use a record of the first.
+ */
+function claimsCouldDiffer(before: RunUnread, now: RunUnread): boolean {
+  const throwsOf = (unread: RunUnread): string =>
+    JSON.stringify(
+      unread.failures.filter((failure) => CLAIMING_HOOKS.has(failure.hook)),
+    );
+  return throwsOf(before) !== throwsOf(now);
+}
+
+/**
+ * Reads the walked files with what the cache plan lets the run reuse, or
+ * reads every one of them when the plan turns out to come from a run that
+ * could have claimed different functions.
+ */
+function readFromPlan(reading: FileReading): {
+  reading: FileReading;
+  read: FilesRead;
+} {
+  const { frameworks, plan } = reading;
+  const beforeReading = createPackTallies(frameworks, reading.tallies);
+  const read = readWalkedFiles(reading);
+  if (plan === null || !claimsCouldDiffer(plan.unread, read.unread)) {
+    return { reading, read };
+  }
+  const everyFile: FileReading = {
+    ...reading,
+    plan: null,
+    tallies: createPackTallies(frameworks, beforeReading, recordHookThrow),
+  };
+  return { reading: everyFile, read: readWalkedFiles(everyFile) };
 }
 
 /** What a run reads its walked files with, once they are loaded. */
@@ -3472,9 +3519,9 @@ function readWalkedFiles(reading: FileReading): FilesRead {
 
   const claimedUnits = new Map<string, ClaimedUnit>();
   if (reused !== null && plan !== null) {
-    // Replay the claims the reused walks made, so a re-walked file
-    // skips the units a reused file's walk already owns, and the helpers
-    // they matched, which no re-walked file may call.
+    // Replay the claims the reused walks made, so a re-walked file skips
+    // the units a reused file's walk already owns, and the helpers those
+    // walks matched, since the files walked now might not call them.
     for (const rootPath of validRoots) {
       const record = plan.roots.get(rootPath);
       for (const claim of record?.claims ?? []) {
@@ -4007,7 +4054,7 @@ function buildCacheAttribution(args: {
   unitKeyBySummary: Map<BehavioralSummary, string>;
   filesByKey: Map<string, Set<string>> | undefined;
   keysHooksThrewIn: ReadonlySet<string>;
-  /** Whether no later run may reuse a record this run made. */
+  /** Whether a later run has to make every record again. */
   nothingReusable: boolean;
   scans: ReadonlyMap<string, RecordedScan>;
   packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>;

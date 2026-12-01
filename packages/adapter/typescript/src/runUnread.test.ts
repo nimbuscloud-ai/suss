@@ -9,7 +9,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
+import { Node } from "ts-morph";
 import {
   afterEach,
   beforeAll,
@@ -26,7 +28,12 @@ vi.mock("./version.js", async (importOriginal) => ({
 }));
 
 import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
-import type { CacheDiagnostic, PatternPack, RunUnread } from "@suss/extractor";
+import type {
+  CacheDiagnostic,
+  ExtractionReport,
+  PatternPack,
+  RunUnread,
+} from "@suss/extractor";
 import type { createTypeScriptAdapter as createAdapter } from "./adapter.js";
 
 /** Loaded again, so it picks up the mock above whichever file ran first. */
@@ -108,6 +115,8 @@ interface Run {
   kind: CacheDiagnostic["kind"];
   /** How many files a partial run read again. */
   readAgain: number | undefined;
+  /** Left out of a run the cache serves whole. */
+  report: ExtractionReport | undefined;
 }
 
 /** Every run here shares this, as the runs of one server do. */
@@ -123,6 +132,7 @@ async function run(
 ): Promise<Run> {
   const reported: RunUnread[] = [];
   const diagnostics: CacheDiagnostic[] = [];
+  const reports: ExtractionReport[] = [];
   const noise = vi.spyOn(process.stderr, "write").mockReturnValue(true);
   let summaries: BehavioralSummary[];
   try {
@@ -133,6 +143,7 @@ async function run(
       cacheDir: cached ? path.join(project, ".suss", "cache") : null,
       onRunUnread: (unread) => reported.push(unread),
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
+      onExtractionReport: (report) => reports.push(report),
     }).extractAll();
   } finally {
     noise.mockRestore();
@@ -143,16 +154,23 @@ async function run(
     unread: reported[0] as RunUnread,
     kind: diagnostics.at(-1)?.kind ?? "miss",
     readAgain: diagnostics.at(-1)?.partial?.rootsReextracted,
+    report: reports[0],
   };
 }
 
-/** A run over the cache that has to read some files again, checked against a run that reads them all. */
-async function partialRun(packs: PatternPack[]): Promise<Run> {
-  const partial = await run(packs);
+/** A run over the cache, checked against a run without one. */
+async function checkedRun(packs: PatternPack[]): Promise<Run> {
+  const cached = await run(packs);
   const full = await run(packs, { cached: false });
+  expect(cached.unread).toEqual(full.unread);
+  expect(cached.summaries).toEqual(full.summaries);
+  return cached;
+}
+
+/** The same for a run over the cache that reuses some files and reads the rest again. */
+async function partialRun(packs: PatternPack[]): Promise<Run> {
+  const partial = await checkedRun(packs);
   expect(partial.kind).toBe("partial");
-  expect(partial.unread).toEqual(full.unread);
-  expect(partial.summaries).toEqual(full.summaries);
   return partial;
 }
 
@@ -304,6 +322,8 @@ interface SharedThrow {
   readable: string;
   /** The whole of another file the hook throws on. */
   elsewhere: string;
+  /** Whether the hook says which functions are units, so every file is read again once it throws differently. */
+  claims?: true;
 }
 
 const handlerReturning = (value: string): string =>
@@ -321,6 +341,22 @@ const SHARED_THROWS: Record<string, SharedThrow> = {
     unreadable: "unclaimable()",
     readable: "claimable()",
     elsewhere: handlerReturning("unclaimable()"),
+    claims: true,
+  },
+  "the sub-units of a file, one of which two others call": {
+    files: {
+      "tick.ts": "export function tick() {\n  return 1;\n}\n",
+      "claimed.ts":
+        'import { tick } from "./tick";\nexport function handler() {\n  unclaimable();\n  later(tick);\n}\n',
+      "a1.ts": `import { tick } from "./tick";\n${handlerReturning("tick()")}`,
+      "a2.ts": `import { tick } from "./tick";\n${handlerReturning("[tick()]")}`,
+    },
+    first: "a1.ts",
+    thrower: "claimed.ts",
+    unreadable: "unclaimable()",
+    readable: "claimable()",
+    elsewhere: handlerReturning("unclaimable()"),
+    claims: true,
   },
   "a function three files export": {
     files: {
@@ -375,6 +411,37 @@ const SHARED_THROWS: Record<string, SharedThrow> = {
     readable: "readable()",
     elsewhere: handlerReturning("[unreadable()]"),
   },
+  "the discovery of a file two others call": {
+    files: {
+      "found.ts":
+        "// undiscoverable\nexport function entry() {\n  return 1;\n}\n",
+      "a1.ts": `import { entry } from "./found";\n${handlerReturning("entry()")}`,
+      "a2.ts": `import { entry } from "./found";\n${handlerReturning("[entry()]")}`,
+    },
+    first: "a1.ts",
+    thrower: "found.ts",
+    unreadable: "// undiscoverable",
+    readable: "// discoverable",
+    elsewhere: `// undiscoverable\n${handlerReturning("1")}`,
+    claims: true,
+  },
+  "the discovery of a file that exports what two others call and one exports again":
+    {
+      files: {
+        "entry.ts": "export function entry() {\n  return 1;\n}\n",
+        "again1.ts": '// undiscoverable\nexport { entry } from "./entry";\n',
+        "again2.ts":
+          '// discoverable\nexport { entry as again } from "./entry";\n',
+        "a1.ts": `import { entry } from "./entry";\n${handlerReturning("entry()")}`,
+        "a2.ts": `import { entry } from "./entry";\n${handlerReturning("[entry()]")}`,
+      },
+      first: "a1.ts",
+      thrower: "again1.ts",
+      unreadable: "// undiscoverable",
+      readable: "// discoverable",
+      elsewhere: `// undiscoverable\n${handlerReturning("1")}`,
+      claims: true,
+    },
   "the helpers a pack is told about": {
     files: {
       "helper.ts":
@@ -411,6 +478,15 @@ const SHARED_THROWS: Record<string, SharedThrow> = {
   },
 };
 
+function isGivenToLater(node: Node): boolean {
+  const call = node.getParent();
+  return (
+    Node.isCallExpression(call) &&
+    call.getExpression().getText() === "later" &&
+    call.getArguments()[0] === node
+  );
+}
+
 function testSharedThrow(shared: SharedThrow): void {
   /** Whether the hooks throw, so a test can fix them without editing a file. */
   let broken: boolean;
@@ -431,6 +507,28 @@ function testSharedThrow(shared: SharedThrow): void {
   const packs: PatternPack[] = [
     HANDLERS,
     {
+      ...HANDLERS,
+      name: "manifest",
+      discovery: [
+        {
+          kind: "handler",
+          match: {
+            type: "manifest",
+            entries: (filePath) => {
+              const text = fs.readFileSync(filePath, "utf8");
+              throwsOn("undiscoverable", text);
+              return !text.includes("discoverable")
+                ? []
+                : ["entry", "again"].map((name) => ({
+                    path: [name],
+                    units: [{ kind: "handler", name }],
+                  }));
+            },
+          },
+        },
+      ],
+    },
+    {
       ...reads,
       name: "breaks",
       invocationRecognizers: [
@@ -449,15 +547,16 @@ function testSharedThrow(shared: SharedThrow): void {
       name: "claims",
       invocationRecognizers: [() => null],
       subUnits: (parent) => {
-        const func = parent.func as {
-          getText(): string;
-          forEachDescendant(visit: (node: unknown) => void): void;
-        };
+        const func = parent.func as Node;
         throwsOn("unclaimable", func.getText());
         const callbacks: unknown[] = [];
         func.forEachDescendant((node) => {
           if (textOf(node).startsWith("() =>")) {
             callbacks.push(node);
+          } else if (Node.isIdentifier(node) && isGivenToLater(node)) {
+            const symbol = node.getSymbol();
+            const declared = symbol?.getAliasedSymbol() ?? symbol;
+            callbacks.push(declared?.getValueDeclaration());
           }
         });
         return (callbacks.length === 0 ? [func] : callbacks).map((one) => ({
@@ -548,6 +647,11 @@ function testSharedThrow(shared: SharedThrow): void {
   };
 
   const FIXES = new Set(["an edit fixes the throw", "the hook reads it now"]);
+  const kindAfter = (before: Run, now: Run): Run["kind"] =>
+    shared.claims === true &&
+    !isDeepStrictEqual(before.unread.failures, now.unread.failures)
+      ? "miss"
+      : "partial";
 
   for (const [step, take] of Object.entries(STEPS)) {
     it(`gives a partial run what a full run gives when ${step}`, async () => {
@@ -555,8 +659,9 @@ function testSharedThrow(shared: SharedThrow): void {
       expect(cold.unread.failures).not.toEqual([]);
 
       take();
-      const partial = await partialRun(packs);
+      const partial = await checkedRun(packs);
 
+      expect(partial.kind).toBe(kindAfter(cold, partial));
       expect(partial.unread.failures.length > 0).toBe(!FIXES.has(step));
       // The records that partial run wrote are the next one's to reuse.
       touch("unrelated.ts");
@@ -572,11 +677,12 @@ function testSharedThrow(shared: SharedThrow): void {
         shared.readable,
       ),
     );
-    await run(packs);
+    const cold = await run(packs);
     rewrite(shared.thrower, shared.readable, shared.unreadable);
 
-    const partial = await partialRun(packs);
+    const partial = await checkedRun(packs);
 
+    expect(partial.kind).toBe(kindAfter(cold, partial));
     expect(partial.unread.failures).not.toEqual([]);
     touch("unrelated.ts");
     await partialRun(packs);
@@ -626,6 +732,46 @@ describe("a partial run after a hook threw in a function two handlers reach", ()
   });
 });
 
+describe("a run that reads every file after it tried to reuse some", () => {
+  it("counts what it read once, and reports a hook that threw before it read anything", async () => {
+    let broken = true;
+    const claims: PatternPack = {
+      ...HANDLERS,
+      name: "claims",
+      discovery: [],
+      discoveryInputs: () => {
+        throw new Error("cannot find the template");
+      },
+      invocationRecognizers: [() => [readEffect("counted")]],
+      subUnits: () => {
+        if (broken) {
+          throw new Error("cannot read this");
+        }
+        return [];
+      },
+    };
+    const packs = [HANDLERS, claims];
+    for (const name of ["a1.ts", "a2.ts"]) {
+      fs.writeFileSync(file(name), handlerReturning("called()"));
+    }
+    await run(packs);
+    broken = false;
+    fs.appendFileSync(file("a1.ts"), "// edited\n");
+
+    const read = await run(packs);
+
+    expect(read.kind).toBe("miss");
+    expect(read.unread.failures.map((failure) => failure.hook)).toEqual([
+      "discoveryInputs",
+    ]);
+    const full = await run(packs, { cached: false });
+    const counts = ({ report }: Run) =>
+      report?.packs.map(({ failures: _failures, ...counted }) => counted);
+    expect(counts(read)).toEqual(counts(full));
+    expect(read.report?.filesWalked).toBe(full.report?.filesWalked);
+  });
+});
+
 describe("a generated module hook that throws", () => {
   const gated: PatternPack = { ...HANDLERS, requiresImport: ["acme-sdk"] };
   const generated: PatternPack = {
@@ -668,8 +814,8 @@ describe("a generated module hook that throws", () => {
     const unrelated =
       'import "acme-sdk";\nexport function handler(): number {\n  return 1;\n}\n';
     fs.writeFileSync(file("c.ts"), unrelated);
-    // The folder of a file no pack's import gate picked, so the hook is
-    // asked about it only while a.ts is walked.
+    // The folder of a file that the packs' import gates left out, so the
+    // hook is asked about it only while a.ts is walked.
     expect(
       (await run(packs)).unread.failures.map((failure) => failure.file),
     ).toContain(file("lib"));
@@ -714,7 +860,7 @@ describe("two projects read one after the other", () => {
         path.join(src, "deep.ts"),
         `import "acme-sdk";\n${handlerReturning("1")}`,
       );
-      // A run that finds nothing at all is not cached.
+      // A run that doesn't find anything is not cached.
       fs.writeFileSync(path.join(src, "plain.ts"), handlerReturning("1"));
     }
   });
