@@ -1307,7 +1307,7 @@ function unreadBodyReason(raw: RawCodeStructure): string {
 }
 
 function firstLine(text: string): string {
-  const line = text.split("\n")[0]?.trim() ?? "";
+  const line = text.replace(/\n[\s\S]*/, "").trim();
   return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 }
 
