@@ -17,6 +17,7 @@ import { hasName } from "./policy.mjs";
 
 const FINDINGS_LISTED = 12;
 const BOUNDARIES_LISTED = 6;
+const GROUP_BOUNDARIES_LISTED = 3;
 const CATALOG = "https://suss.sh/reference/findings";
 
 /**
@@ -28,17 +29,107 @@ const CATALOG = "https://suss.sh/reference/findings";
  */
 export function renderEditReport(result, subject) {
   const lines = [headlineOf(result, subject)];
-  for (const finding of result.blocking.slice(0, FINDINGS_LISTED)) {
-    lines.push("", ...renderFinding(finding));
+  const groups = groupsOf(result.blocking);
+  for (const group of groups.slice(0, FINDINGS_LISTED)) {
+    lines.push("", ...renderGroup(group));
   }
 
-  if (result.blocking.length > FINDINGS_LISTED) {
+  if (groups.length > FINDINGS_LISTED) {
     lines.push(
       "",
-      `${result.blocking.length - FINDINGS_LISTED} more like these. Run \`suss check\` to see them all.`,
+      `${groups.length - FINDINGS_LISTED} more like these. Run \`suss check\` to see them all.`,
     );
   }
   return [...lines, ...result.notes.map((note) => `suss: ${note}`)].join("\n");
+}
+
+/**
+ * The findings as the groups `suss check` prints them: the ones one cause
+ * explains together, in the order the first of each came. The check marks
+ * each finding in a group, so the hooks group the same way it does.
+ *
+ * @param {SinceFinding[]} findings
+ * @returns {SinceFinding[][]}
+ */
+export function groupsOf(findings) {
+  /** @type {Map<string, SinceFinding[]>} */
+  const byKey = new Map();
+  /** @type {SinceFinding[][]} */
+  const order = [];
+  for (const finding of findings) {
+    const key = finding.group?.key;
+    if (key === undefined) {
+      order.push([finding]);
+      continue;
+    }
+    const group = byKey.get(key);
+    if (group !== undefined) {
+      group.push(finding);
+      continue;
+    }
+    const fresh = [finding];
+    byKey.set(key, fresh);
+    order.push(fresh);
+  }
+  return order;
+}
+
+/**
+ * One group in full: the cause, the first few boundaries, and the rule
+ * that accepts all of them. A group of one is the finding itself.
+ *
+ * @param {SinceFinding[]} group
+ */
+function renderGroup(group) {
+  const first = /** @type {SinceFinding} */ (group[0]);
+  if (group.length === 1 || first.group === undefined) {
+    return renderFinding(first);
+  }
+  const oneText = group.every((f) => f.description === first.description);
+  const listed = group.slice(0, GROUP_BOUNDARIES_LISTED);
+  return [
+    `[${first.severity.toUpperCase()}] ${first.kind} at ${group.length} boundaries`,
+    ...(oneText ? [`  ${oneLine(first.description)}`] : []),
+    `  cause: ${first.group.cause}`,
+    ...confidenceLines(first),
+    ...listed.flatMap((f) => [
+      `  ${f.boundaryKey}: ${sideOf(f.provider)}`,
+      ...(oneText ? [] : [`    ${oneLine(f.description)}`]),
+    ]),
+    ...(group.length > listed.length
+      ? [`  and ${group.length - listed.length} more.`]
+      : []),
+    ...howToAcceptGroup(first.group),
+    `  When this kind of finding is expected: ${CATALOG}#${first.kind.toLowerCase()}`,
+  ];
+}
+
+/** @param {NonNullable<SinceFinding["group"]>} mark */
+function howToAcceptGroup(mark) {
+  if (mark.rule === undefined || mark.ruleAccepts !== "group") {
+    return [
+      "  Fix it in the code. No .sussignore rule accepts these and nothing else, so accept each one with its own rule if they are intended.",
+    ];
+  }
+  return [
+    "  Fix it in the code. If the behavior is intended, add this rule to .sussignore.yml with the reason, which accepts all of them, and tell the developer:",
+    ...renderRule(mark.rule).map((line) => `    ${line}`),
+  ];
+}
+
+/**
+ * Why a finding is low confidence. It keeps its severity, so the agent
+ * weighs the reason before acting.
+ *
+ * @param {SinceFinding} finding
+ */
+function confidenceLines(finding) {
+  if (finding.confidence?.level !== "low") {
+    return [];
+  }
+  return [
+    `  confidence: low, because ${finding.confidence.reasons.map(oneLine).join("; ")}`,
+  ];
 }
 
 /**
@@ -53,8 +144,11 @@ function headlineOf(result, subject) {
 
   if (result.blocking.length > 0) {
     const count = result.blocking.length;
+    const low = result.blocking.filter(
+      (f) => f.confidence?.level === "low",
+    ).length;
     parts.push(
-      `introduced ${count === 1 ? "a finding" : `${count} findings`} to deal with before moving on`,
+      `introduced ${count === 1 ? "a finding" : `${count} findings`}${low > 0 ? ` (${low} low confidence)` : ""} to deal with before moving on`,
     );
   }
 
@@ -77,6 +171,7 @@ export function renderFinding(finding) {
   return [
     `[${finding.severity.toUpperCase()}] ${shortName(finding)}`,
     `  ${oneLine(finding.description)}`,
+    ...confidenceLines(finding),
     ...sideLines(finding),
     ...howToAccept(finding),
     `  When this kind of finding is expected: ${CATALOG}#${finding.kind.toLowerCase()}`,
@@ -132,6 +227,17 @@ export function renderRule(rule) {
   const lines = [`- kind: ${rule.kind}`];
   if (rule.boundary !== undefined) {
     lines.push(`  boundary: ${JSON.stringify(rule.boundary)}`);
+  }
+
+  if (typeof rule.cause === "string") {
+    lines.push(`  cause: ${JSON.stringify(rule.cause)}`);
+  }
+
+  if (Array.isArray(rule.cause)) {
+    lines.push(
+      "  cause:",
+      ...rule.cause.map((key) => `    - ${JSON.stringify(key)}`),
+    );
   }
 
   for (const side of /** @type {const} */ (["provider", "consumer"])) {
@@ -237,8 +343,8 @@ function errorsHeadline(blocking) {
   const lines = [
     `suss: this turn introduced ${one ? "an error" : `${blocking.length} errors`}. Fix ${one ? "it" : "them"} before finishing, or accept ${one ? "it" : "each one"} with the rule shown and tell the developer why.`,
   ];
-  for (const finding of blocking) {
-    lines.push("", ...renderFinding(finding));
+  for (const group of groupsOf(blocking)) {
+    lines.push("", ...renderGroup(group));
   }
   return lines;
 }
@@ -321,15 +427,24 @@ function findingList(heading, findings) {
     return [];
   }
   const lines = ["", heading];
-  for (const finding of findings.slice(0, FINDINGS_LISTED)) {
-    lines.push(
-      `  [${finding.severity.toUpperCase()}] ${shortName(finding)}: ${oneLine(finding.description)}`,
-    );
+  const groups = groupsOf(findings);
+  for (const group of groups.slice(0, FINDINGS_LISTED)) {
+    lines.push(`  ${groupInOneLine(group)}`);
   }
-  if (findings.length > FINDINGS_LISTED) {
-    lines.push(`  and ${findings.length - FINDINGS_LISTED} more.`);
+  if (groups.length > FINDINGS_LISTED) {
+    lines.push(`  and ${groups.length - FINDINGS_LISTED} more.`);
   }
   return lines;
+}
+
+/** @param {SinceFinding[]} group */
+function groupInOneLine(group) {
+  const first = /** @type {SinceFinding} */ (group[0]);
+  const low = first.confidence?.level === "low" ? ", low confidence" : "";
+  if (group.length === 1 || first.group === undefined) {
+    return `[${first.severity.toUpperCase()}${low}] ${shortName(first)}: ${oneLine(first.description)}`;
+  }
+  return `[${first.severity.toUpperCase()}${low}] ${first.kind} at ${group.length} boundaries: ${oneLine(first.group.cause)}`;
 }
 
 /** @param {SinceFinding} finding */

@@ -248,7 +248,13 @@ export {
   validateRule,
 } from "./suppressions.js";
 export { TEST_TITLE_SEPARATOR, testUnitName } from "./testName.js";
-export { bodyShapesMatch, type MatchResult } from "./typeShapeMatch.js";
+export {
+  bodyShapesMatch,
+  compareBodyShapes,
+  type MatchResult,
+  type ShapeComparison,
+  type ShapeDifference,
+} from "./typeShapeMatch.js";
 export {
   hostCanBeOwn,
   originHost,

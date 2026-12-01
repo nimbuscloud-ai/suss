@@ -34,7 +34,7 @@ Look up the kind a run reported, then open its entry to decide whether it is a b
 | [`repeatUnsafeConsumer`](#repeatunsafeconsumer) | warning | A queue that can deliver a message twice feeds a handler that makes a `POST`. |
 | [`unitInvocationTargetUnknown`](#unitinvocationtargetunknown) | warning | Code invokes a deployed unit by a name nothing in the run deploys. |
 | [`runtimeScopeUnknown`](#runtimescopeunknown) | info | suss could not tell which code a runtime runs. |
-| [`lowConfidence`](#lowconfidence) | info | suss could not finish reading one side. |
+| [`lowConfidence`](#lowconfidence) | info | suss read something it could not compare. |
 | [`unsupportedSemantics`](#unsupportedsemantics) | info | A pack found a boundary and cannot work out its other side. |
 | [`ambiguousProvider`](#ambiguousprovider) | warning | One consumer matched two providers, and at most one is right. |
 | [`authPolicyMismatch`](#reserved-kinds) | error | Reserved, not reported yet. |
@@ -96,7 +96,9 @@ See [Run findings](#run-findings).
 | `boundary` | `BoundaryBinding` | Which boundary this is about: a REST endpoint, a table, a channel, a runtime's config, and so on. |
 | `provider` | `FindingSide` | The provider's summary, as `{ summary, transitionId?, transitionIds?, field?, location }`, where `summary` reads `${file}::${name}`. `transitionIds` is set when several transitions give the one finding, such as two filters that each send a status the document leaves out, and `transitionId` is the first of them. `field` is the field the finding is about, as this side's code spells it, and is set when the finding has no transition to point at. |
 | `consumer` | `FindingSide` | The consumer's summary. Always set, even where the finding is about a provider against its own contract; there the two often resolve to the same summary. |
-| `description` | string | One line of human-readable text. |
+| `description` | string | One line of human-readable text. A finding about a body says every place the two bodies part, such as `items[].courier: the code may return null, and the declared schema says an object`. |
+| `confidence` | `{ level, reasons }` | `high` or `low`. A low one lists why, each reason a sentence you can check against the code. See [Confidence](#confidence). |
+| `causes` | `FindingCause[]?` | What explains the finding, when suss knows. See [Causes](#causes). |
 | `aspect` | `BoundaryAspect?` | Which side of the field this concerns: `read`, `write`, `send`, `receive`, `construct` or `selector`. Absent where the aspect is irrelevant or spans several. |
 | `sources` | `string[]?` | Set only when the dedupe pass collapsed identical findings. It lists the providers, or, when one handler was judged against several contract documents that describe the same operation, the documents. |
 | `suppressed` | `FindingSuppression?` | Set only when a `.sussignore` rule matched. See [Accept a finding](/guides/accept-a-finding). |
@@ -110,6 +112,50 @@ Every default severity comes from one question: can you name an input and the wr
 - **Info: suss is reporting on its own reading.** The finding is about confidence, coverage, or something suss could not read. It does not claim the code is wrong.
 
 A kind with no such input and result is a warning. A kind at error whose measured precision over the pinned corpus falls under half moves down until its model improves. `unhandledProviderCase` is a warning for that reason.
+
+## Confidence
+
+Every finding is `high` or `low` confidence. It is low when something the finding rests on went unread, and `reasons` says what.
+
+Confidence never changes a severity. A low finding is still reported, so you decide whether it is right, and `--confidence high` leaves it out when you only want the findings suss read in full.
+
+| What went unread | Why the finding may be wrong |
+|---|---|
+| Part of the consumer | It may handle the status there. |
+| What a middleware sets, when a path depends on it | The path may never run on this route. |
+| A wrapper, or a throw suss could not follow | It may send a status no path shows. |
+| A value compared with an enum | It may be one of the enum's values. |
+| Part of a side the finding cites, which the extract marked low confidence | The finding repeats the reason the summary records, such as a return that matched nothing its pack reads. |
+
+A report prints the high-confidence findings first within each severity, and each low one with its reasons. `check`, `map`, `suss_check`, the plugin and the pull request action all take a filter that leaves the low ones out.
+
+Where suss read a side only in part and has no finding to make, it says so with a [`lowConfidence`](#lowconfidence) note.
+
+## Causes
+
+A cause is one fact that explains a finding. A report prints the findings one cause explains once, with the count, the first three boundaries, and a `.sussignore` rule that accepts them all.
+
+| Kind | The fact | Example |
+|---|---|---|
+| `outcome` | A provider outcome written in one place reaches several routes. | A middleware that sends 401 on every route behind it. |
+| `handling` | Calls through one client helper share its handling. | `getJson(path)` ignores 404, and every call through it does too. |
+| `shape` | One place a body differs from the shape a contract declares. | The code returns null where the document marks a property optional and never null. |
+| `store` | Several fields of one store have no query reading them. | A table an auth library reads where suss cannot see it. |
+
+Each cause has a `kind`, a `key` that is equal on two findings exactly when one fact explains both, a `description` in a few words, and a `location` when one place writes the fact.
+
+### Which findings print together
+
+- Two findings print together only when they are the same kind at the same severity and confidence.
+- They reach two boundaries or more between them. Findings with a `store` or `shape` cause can be at one boundary, since the fields of one store or one body are.
+- A body finding is explained only by every place it differs at, so it groups with findings that differ at exactly the same places.
+- Any other finding groups under whichever of its causes the most findings share.
+
+A `shape` cause is one difference at one field of one declared object. Three differences share a cause wherever they appear in one document:
+
+- a null where the document marks a property optional and never null,
+- a null where the document has an object and never allows null,
+- one code type where the document has one enum.
 
 ## Generic boundary findings
 
@@ -241,6 +287,8 @@ suss stays quiet when any caller reads the table with a default shape (`["*"]`),
 A query that asks for some columns is not default-shape. So a Prisma call with a `select` or an `include` still leaves the check running over the columns it did not ask for.
 
 A column a query filters on counts as read, whether the query reads the rows it picks or writes them, so `deleteMany({ where: { expires: { lt: cutoff } } })` reads `expires`. An `aspect` of `read` means the field has writers but nothing reads it.
+
+Several fields of one store that no query reads share a [`store` cause](#causes) and print as one group. A library that reads the table where suss cannot see it, such as an auth adapter's accounts table, explains all of them, and the rule the group prints accepts them together.
 
 ### `boundaryShapeMismatch`
 
@@ -374,7 +422,11 @@ Bodies that match, or one suss could not read, give nothing to tell apart, and n
 
 #### A consumer suss read in part
 
-A consumer suss read only in part, where no pack terminal matched some of what it does, gets one `lowConfidence` finding at info instead. The part it did not read may be where it handles the status. That includes a consumer whose read threw.
+The finding stays a warning, marked [low confidence](#confidence), when part of what it rests on went unread:
+
+- No pack terminal matched some of what the consumer does, or its read threw. The consumer may handle the status there.
+- An error handler adds the status, and the run could not tell whether it catches what the route throws.
+- The consumer may test the situation in a condition suss could not read.
 
 ### `misreadProviderResponse`
 
@@ -471,7 +523,7 @@ The branch never runs and nothing misreads because of it, so there is no wrong r
 
 A status inside a range the provider declares (404 against an OpenAPI `4XX`) is produced, and a provider with a `default` response produces any status, so neither makes a branch dead.
 
-A provider suss read only in part may send a status no path shows. A branch on one of those statuses is reported as `lowConfidence`:
+A provider suss read only in part may send a status no path shows. A branch on one of those statuses is still reported, marked [low confidence](#confidence) with the reason:
 
 - A route behind a wrapper suss could not read, such as one a library factory built, can send a redirect or a failure from it.
 - A route that throws something no error handler catches gets a status from the framework.
@@ -497,6 +549,13 @@ The other direction is a warning, because a document routinely declares the 401 
   The openapi document declares response 410, and no path in the handler produces it
 ```
 
+A body that does not match says every place it differs at, so you can see which fields to look at:
+
+```
+[ERROR] providerContractViolation
+  Handler returns a body on status 200 that does not match the declared schema: items[].courier: the code may return null, and the declared schema says an object
+```
+
 **Fix:** add the status to the contract, or take it out of the handler. For a declared status the handler never produces, suppress it when something in front of the handler sends it.
 
 #### Which side is the contract
@@ -509,10 +568,15 @@ A declared 5XX is not reported at all. A status that several paths send, such as
 
 #### A handler suss read in part
 
-- A handler suss could not read at all is not compared with the document, and gets one `lowConfidence` finding at info instead.
-- A handler suss read in part, where part of what it returns or one of its statuses could not be read, is never said to leave out a declared status of any class.
-- Behind a filter suss could not fully read, it is never said to leave out a declared redirect or failure.
-- A handler that throws something no error handler on the route surely catches is never said to leave out a declared 4xx.
+A finding about one keeps its severity and is marked [low confidence](#confidence):
+
+| What suss could not read | Findings marked low |
+|---|---|
+| The whole handler, part of what it returns, or one of its statuses | Every declared status it is said never to produce |
+| A filter in front of it | A declared redirect or failure it is said never to produce |
+| Whether an error handler catches what it throws | A declared 4xx it is said never to produce |
+| What a middleware sets, when a path depends on it | A status or a body on that path |
+| A value compared with an enum, such as a string the handler builds | The body, since the value may be one the enum allows |
 
 Every `unhandledCase` gap on the provider is reported here. An `unreadOutcome` gap is not. It comes out as `lowConfidence` at info, because the pack has no pattern for what the handler returns.
 
@@ -543,6 +607,8 @@ No outcome can be stated against a contract alone: a branch for an undeclared st
 **A bug when:** the consumer falls through to a path written for a different answer. Handle the status, or take it out of the contract if nothing serves it.
 
 A contract's range and `default` entries widen what is declared, so a branch on 404 agrees with a declared `4XX`, and nothing is undeclared against a contract with a `default`. A declared range the consumer handles no member of is reported once.
+
+A consumer suss read only in part is still told it leaves a declared status unhandled, marked [low confidence](#confidence).
 
 ### `contractDisagreement`
 
@@ -930,9 +996,9 @@ A service that builds every function from the service root gives them all one di
 
 ### `lowConfidence`
 
-**Severity:** info.
+**Severity:** info, always low confidence.
 
-suss could not finish reading one side. Predicates stayed opaque, type resolution failed, or confidence dropped below `medium`.
+suss read something it could not compare, so it has no finding to make about it.
 
 ```
 [INFO] lowConfidence
@@ -940,9 +1006,20 @@ suss could not finish reading one side. Predicates stayed opaque, type resolutio
   boundary: apollo-client (http)
 ```
 
-It also reports every `unreadOutcome` gap on the provider. Such a gap means a `return` in the handler didn't match any of the terminal shapes the pack looks for.
+Where suss read a side in part and still has a finding to make, it makes that finding, marked [low confidence](#confidence). The note is left for these cases:
 
-**Fix:** add that terminal shape to the pack. Until then the summary is incomplete, so this kind is info.
+| What could not be read or compared | What went unchecked |
+|---|---|
+| One of the provider's statuses | Whether the consumer handles it |
+| A condition under which the provider returns a status | Whether a consumer branch covers that case |
+| Part of a body, such as a spread or a type suss could not resolve | The body against the declared schema, or against what the consumer reads |
+| The fields the consumer reads on a status | Those reads against the declared contract |
+| A GraphQL fragment with no definition in the run | The fields selected through it |
+| A `return` in the handler that matches none of the terminal shapes its pack looks for (an `unreadOutcome` gap) | What that path returns |
+
+A body that differs at a place suss did read is a [`providerContractViolation`](#providercontractviolation).
+
+**Fix:** add the shape the pack could not read to it. Until then the summary is incomplete, so this kind is info.
 
 ### `unsupportedSemantics`
 

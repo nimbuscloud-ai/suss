@@ -899,6 +899,7 @@ Until then the two sides agree on a codec out of band and the IR treats a `ref` 
 interface ConfidenceInfo {
   source: "inferred_static" | "inferred_ai" | "declared" | "derived";
   level: "high" | "medium" | "low";
+  reason?: string;           // why the level is below high
   corroboration?: Corroboration;
 }
 
@@ -925,9 +926,11 @@ The contract readers for Prisma, Terraform, wrangler and GraphQL operation docum
 
 A return the pack could not read sets the level to `low` on its own, and suss applies that rule before any other. A function whose returns all went unread has no conditions either, and counting zero opaque predicates out of zero would otherwise come out `high`.
 
-Where no return went unread, the level is the share of predicates that came out opaque: `0` gives `high`, under half gives `medium`, and half or more gives `low`.
+Where no return went unread, the level is the share of predicates that came out opaque: `0` gives `high`, under half gives `medium`, and half or more gives `low`. A condition the framework tests before the unit runs, such as request validation, is not counted.
 
-The checker does not change a finding's severity because of confidence, though a tool reading the findings is free to. A high-confidence mismatch is almost certainly a bug your users will hit. Look at a low-confidence one before you break the build over it.
+A level below `high` has a `reason`, such as ``suss could not read 1 of the 3 conditions it tests, such as `complex()` ``.
+
+The checker does not change a finding's severity because of confidence. A finding that rests on something suss did not read is marked [low confidence](/reference/findings#confidence) with the reason, and `check --confidence high` leaves those out. A high-confidence mismatch is almost certainly a bug your users will hit. Look at a low-confidence one before you break the build over it.
 
 #### `corroboration`
 

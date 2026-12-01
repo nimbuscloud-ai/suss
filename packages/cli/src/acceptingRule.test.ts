@@ -93,7 +93,7 @@ describe("the rule printed for a finding between two declarations of a table", (
   });
 
   it("prints under the finding, ready to paste", () => {
-    const output = renderFindings(findings.slice(0, 1), new Map());
+    const output = renderFindings(findings.slice(0, 1));
     expect(output).toContain(
       [
         "  to silence this one, add to the rules in .sussignore.yml:",

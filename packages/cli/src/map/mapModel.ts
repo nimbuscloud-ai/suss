@@ -21,8 +21,16 @@ import { gatherReach } from "./mapReach.js";
 import { gatherTables } from "./mapTables.js";
 import { languagesOf, UnitTable } from "./mapUnits.js";
 
-import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
-import type { CheckAllResult } from "@suss/checker";
+import type {
+  BehavioralSummary,
+  Finding,
+  FindingConfidence,
+} from "@suss/behavioral-ir";
+import type {
+  CheckAllResult,
+  ComparedCounts,
+  FindingCounts,
+} from "@suss/checker";
 import type { Relation } from "@suss/ir-core";
 import type { LoadedSummaries } from "../loadedSummaries.js";
 
@@ -196,6 +204,8 @@ export interface MapClient {
 export interface MapFinding {
   kind: Finding["kind"];
   severity: Finding["severity"];
+  /** High or low, with why when it is low, as `check` gives it. */
+  confidence: FindingConfidence;
   description: string;
   entry: number | null;
   provider: { unit: number | null; line: number | null };
@@ -239,11 +249,15 @@ export interface MapCoverage {
   unitsPerRead: number[];
 }
 
-/** What `check` compared. */
+/** What `check` compared, counted the way `check` counts it. */
 export interface MapCheck {
   pairs: number;
+  /** Boundaries compared out of every boundary read, from `countCompared`. */
+  compared: ComparedCounts;
+  /** Findings by severity, each with how many are low confidence, from `countFindings`. */
+  counts: FindingCounts;
   /** Findings by kind and severity, including the ones placed on an entry point. */
-  byKind: Array<{ kind: string; severity: string; count: number }>;
+  byKind: Array<{ kind: string; severity: string; count: number; low: number }>;
 }
 
 export interface MapModel {

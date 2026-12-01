@@ -249,6 +249,8 @@ To give the hooks more time, set these in the environment Claude Code runs in, i
 | `SUSS_SUPERVISOR_STOP_MS` | 45000 | How long a stop waits for the last edits to be read, before it compares. |
 | `SUSS_SUPERVISOR_COMPARE_MS` | 60000 | How long each comparison a stop runs may take, the change list check among them. |
 
+The hooks tell the agent about every new finding, each low-confidence one with its reason, and list the findings one cause explains once. Set `SUSS_SUPERVISOR_CONFIDENCE=high` to leave the low-confidence findings out of what the agent is told and of what keeps it from stopping, the way [`suss check --confidence high`](/reference/cli/check) does.
+
 ## The session record
 
 Everything the hooks keep is in `.suss/session/<session id>/` under the project, and a `.gitignore` there keeps it out of version control. It has:

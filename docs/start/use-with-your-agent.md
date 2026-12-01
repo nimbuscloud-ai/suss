@@ -177,9 +177,10 @@ why does <name> at <file>:<line> resolve to <target>
 | Argument | What it does |
 |---|---|
 | `boundary` | Narrows a whole-project report down to one thing. |
-| `base` | Reviews a branch, given a ref such as `origin/main`. The result keeps the findings that are new since the commit the branch started from and touch what it changed, and lists the ones it resolved. |
+| `base` | Reviews a branch, given a ref such as `origin/main`. The result keeps the findings that are new since the commit the branch started from and touch what it changed, and lists the ones it resolved. It works the way [`suss check --base`](/reference/cli/check#checking-a-pull-request) does. |
+| `confidence` | `"high"` leaves out the findings suss marked low confidence. |
 
-It works the way [`suss check --base`](/reference/cli/check#checking-a-pull-request) does.
+The result lists the groups `suss check` prints: the findings one cause explains come once, with the rule that accepts all of them. `counts` has every finding by severity, and how many are low confidence.
 
 ### `suss_boundaries`
 

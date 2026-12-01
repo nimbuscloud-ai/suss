@@ -557,10 +557,7 @@ describe("suss_check with a base", () => {
     const payload = result.structuredContent as {
       base: { ref: string; commit: string };
       changedFiles: number;
-      findings: Array<{
-        kind: string;
-        provider: { location: { file: string } };
-      }>;
+      groups: Array<{ kind: string; at: Array<{ provider: string }> }>;
       resolved: string[];
       leftOut: { added: number; resolved: number };
     };
@@ -568,11 +565,11 @@ describe("suss_check with a base", () => {
     expect(payload.base.ref).toBe("HEAD");
     expect(payload.base.commit).toBe(git(root, "rev-parse", "HEAD").trim());
     expect(payload.changedFiles).toBe(1);
-    expect(payload.findings.map((f) => f.kind)).toEqual([
+    expect(payload.groups.map((g) => g.kind)).toEqual([
       "unhandledProviderCase",
     ]);
-    expect(payload.findings[0].provider.location.file).toBe(
-      "src/orders/create.ts",
+    expect(payload.groups[0]?.at[0]?.provider).toContain(
+      "(src/orders/create.ts:",
     );
     expect(payload.resolved).toEqual([]);
     expect(payload.leftOut).toMatchObject({ added: 0, resolved: 0 });

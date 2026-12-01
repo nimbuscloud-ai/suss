@@ -35,6 +35,7 @@ import {
 import { checkAt } from "./checkAt.js";
 import { readBase, repositoryOf } from "./checkBase.js";
 import { exitCodeOf } from "./checkOutcome.js";
+import { parseConfidenceFlag } from "./confidenceFilter.js";
 import { contract } from "./contract.js";
 import { corroborate } from "./corroborateCommand.js";
 import { extract, languageOfRun } from "./extract.js";
@@ -93,7 +94,7 @@ Usage:
   suss check [--dir <directory>] --since <earlier-directory> [--changed-files <file>] [--json]
   suss check [--dir <directory>] --base <git ref> [--json]
   suss ask "<question>" [--dir <directory> | <summaries.json>] [--all] [--json]
-  suss map [directory] [--dir <summaries>] [-o <page.html>] [--json] [--links editor|github]
+  suss map [directory] [--dir <summaries>] [-o <page.html>] [--json] [--confidence high|low] [--links editor|github]
   suss contract --from <source> <spec> [-o <output.json>]
   suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <framework> ...] [-o <output.json>]
   suss infer stub <package> [-p <tsconfig> | --dir <directory>] [-o <file | ->]
@@ -277,6 +278,9 @@ Options (check):
   -o, --output     Write findings to a file instead of stdout
   --fail-on        Which severity fails the run: error (default), warning,
                    info, none
+  --confidence     high leaves out the low-confidence findings, from the
+                   report and from --fail-on. low, the default, keeps
+                   every finding, each low one with its reason
   --sussignore     Path to a .sussignore file, instead of finding one nearby
   --no-suppressions  Report every finding, ignoring any .sussignore
 
@@ -317,6 +321,8 @@ Options (map):
                    of reading the project
   -o, --out        Where to write the page. Default: .suss/map.html, or
                    under --cache-dir when that is given
+  --confidence     high leaves the low-confidence findings off the page and
+                   out of its counts. low, the default, keeps every finding
   The summaries it reads stay in a summaries folder next to the default
   page, so the suss ask commands the page shows run as written. It exits
   0 when nothing paired, and 1 only when no pack matched the project.
@@ -1145,6 +1151,7 @@ export async function runCheck(args: string[]): Promise<number> {
       "changed-files": { type: "string" },
       all: { type: "boolean" },
       "fail-on": { type: "string" },
+      confidence: { type: "string" },
       "allow-empty": { type: "boolean" },
       "fail-on-empty": { type: "boolean" },
       "fail-on-unpaired": { type: "string" },
@@ -1179,6 +1186,8 @@ export async function runCheck(args: string[]): Promise<number> {
     );
   }
 
+  const confidence = parseConfidenceFlag(values.confidence);
+
   // --all stays out of `shared` because checkAt reports on one thing and
   // always prints it in full.
   const all = values.all === true ? { all: true } : {};
@@ -1187,6 +1196,7 @@ export async function runCheck(args: string[]): Promise<number> {
     ...(values.json === true ? { json: true } : {}),
     ...(values.output !== undefined ? { output: values.output } : {}),
     ...(failOn !== undefined ? { failOn } : {}),
+    ...(confidence !== undefined ? { confidence } : {}),
     ...(values.sussignore !== undefined
       ? { sussignore: values.sussignore }
       : {}),

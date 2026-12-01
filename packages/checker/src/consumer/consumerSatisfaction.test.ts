@@ -110,7 +110,7 @@ describe("checkConsumerSatisfaction", () => {
     expect(checkConsumerSatisfaction(p, c)).toEqual([]);
   });
 
-  it("reports the reading, not a dead branch, when nothing about the provider was read", () => {
+  it("calls the branch dead at low confidence when nothing about the provider was read", () => {
     const p = {
       ...provider("getUser", []),
       gaps: [unreadOutcomeGap("the handler comes from outside this file")],
@@ -123,11 +123,19 @@ describe("checkConsumerSatisfaction", () => {
     ]);
     const findings = checkConsumerSatisfaction(p, c);
     expect(findings).toHaveLength(1);
-    expect(findings[0].kind).toBe("lowConfidence");
-    expect(findings[0].severity).toBe("info");
+    expect(findings[0]).toMatchObject({
+      kind: "deadConsumerBranch",
+      severity: "warning",
+      confidence: {
+        level: "low",
+        reasons: [
+          "suss read nothing of what the provider sends, so it may send this status",
+        ],
+      },
+    });
   });
 
-  it("emits lowConfidence instead of deadConsumerBranch when provider has an opaque status", () => {
+  it("calls the branch dead at low confidence when the provider has an opaque status", () => {
     const p = provider("getUser", [
       transition("t-dyn", { output: opaqueResponse() }),
     ]);
@@ -139,8 +147,11 @@ describe("checkConsumerSatisfaction", () => {
     ]);
     const findings = checkConsumerSatisfaction(p, c);
     expect(findings).toHaveLength(1);
-    expect(findings[0].kind).toBe("lowConfidence");
-    expect(findings[0].severity).toBe("info");
+    expect(findings[0]).toMatchObject({
+      kind: "deadConsumerBranch",
+      severity: "warning",
+      confidence: { level: "low" },
+    });
   });
 
   describe("a provider behind a wrapper", () => {
@@ -159,14 +170,16 @@ describe("checkConsumerSatisfaction", () => {
         }),
       ]);
 
-    it("leaves a failure branch unconfirmed when the run has no summary for the wrapper", () => {
+    it("calls a failure branch dead at low confidence when the run has no summary for the wrapper", () => {
       const findings = checkConsumerSatisfaction(
         routed,
         expecting(401),
         wrapperIndex([]),
       );
-      expect(findings.map((f) => f.kind)).toEqual(["lowConfidence"]);
-      expect(findings[0]?.description).toContain("a wrapper around it");
+      expect(findings.map((f) => f.kind)).toEqual(["deadConsumerBranch"]);
+      expect(findings[0]?.confidence?.reasons).toEqual([
+        "suss did not read all of withAxiom (lib/axiom.ts), which runs on the route and may send this status",
+      ]);
     });
 
     it("still calls a success branch dead, since a wrapper that stops a request does not send one", () => {

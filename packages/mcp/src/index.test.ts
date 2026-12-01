@@ -315,14 +315,30 @@ describe("the suss MCP server", () => {
       arguments: {},
     });
     const payload = result.structuredContent as {
-      findings: unknown[];
+      groups: unknown[];
       run?: Array<{ kind: string }>;
     };
-    expect(Array.isArray(payload.findings)).toBe(true);
+    expect(Array.isArray(payload.groups)).toBe(true);
     // The handler and the caller are both here and they pair, so no
-    // nothingPaired. An empty findings list with one of those present
-    // would mean the run compared nothing, which is a different answer.
+    // nothingPaired. An empty list with one of those present would mean
+    // the run compared nothing, which is a different answer.
     expect(payload.run).toBeUndefined();
+  });
+
+  it("takes a confidence to filter by, and no other word for one", async () => {
+    const check = (confidence: string) =>
+      client.callTool({ name: "suss_check", arguments: { confidence } });
+
+    const high = (await check("high")).structuredContent as {
+      groups: Array<{ confidence: string }>;
+    };
+    expect(high.groups.every((g) => g.confidence === "high")).toBe(true);
+
+    const refused = await check("certain").then(
+      (result) => result.isError === true,
+      () => true,
+    );
+    expect(refused).toBe(true);
   });
 
   it("says nothing is at a boundary this project does not have", async () => {

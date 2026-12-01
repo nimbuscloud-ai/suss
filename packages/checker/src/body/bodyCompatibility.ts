@@ -43,6 +43,8 @@ import type { MatchResult } from "../match.js";
 export function providerCoversConsumerFields(
   provider: TypeShape,
   consumer: TypeShape,
+  missing: string[] = [],
+  at = "",
 ): MatchResult {
   if (consumer.type === "unknown") {
     return "match";
@@ -56,12 +58,18 @@ export function providerCoversConsumerFields(
   // against the defined variant. findOptionalAccesses reports the
   // optionality as its own info finding.
   if (isOptionalShape(provider)) {
-    return providerCoversConsumerFields(unwrapOptional(provider), consumer);
+    return providerCoversConsumerFields(
+      unwrapOptional(provider),
+      consumer,
+      missing,
+      at,
+    );
   }
 
   if (consumer.type === "record" && provider.type === "record") {
     let result: MatchResult = "match";
     for (const key of Object.keys(consumer.properties)) {
+      const path = at === "" ? key : `${at}.${key}`;
       const providerProp = provider.properties[key];
       if (providerProp === undefined) {
         // A spread could supply the field.
@@ -69,11 +77,15 @@ export function providerCoversConsumerFields(
           result = combineResults(result, "unknown");
           continue;
         }
-        return "nomatch";
+        missing.push(path);
+        result = "nomatch";
+        continue;
       }
       const nested = providerCoversConsumerFields(
         providerProp,
         consumer.properties[key],
+        missing,
+        path,
       );
       result = combineResults(result, nested);
     }

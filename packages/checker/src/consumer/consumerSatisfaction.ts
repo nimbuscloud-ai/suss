@@ -1,5 +1,9 @@
 import { statusAccessorsFor } from "../contract/declaredContract.js";
-import { lowestStatusSentUnread } from "../contract/partlyRead.js";
+import {
+  allMarkedLow,
+  statusesSentUnread,
+  type UnreadStatuses,
+} from "../contract/partlyRead.js";
 import {
   consumerExpectedStatuses,
   extractResponseStatus,
@@ -29,13 +33,12 @@ export function checkConsumerSatisfaction(
   const findings: Finding[] = [];
   const boundary = makeBoundary(provider, consumer);
 
-  // When suss read nothing of the provider it has no statuses, and
-  // calling the consumer's branches dead would blame the consumer for
-  // that. Those branches get low confidence instead.
+  // When suss read nothing of the provider it has no statuses, so a
+  // branch it calls dead may run after all, and the finding is low.
   const unread = nothingWasRead(provider);
   // A wrapper suss did not read, or a throw the framework turns into a
   // status, can send a status no transition shows.
-  const unreadFrom = lowestStatusSentUnread(provider, wrappers);
+  const sentUnread = statusesSentUnread(provider, wrappers);
 
   const providerStatuses = new Set<number>();
   const providerRanges: DeclaredStatusRange[] = [];
@@ -76,38 +79,41 @@ export function checkConsumerSatisfaction(
       if (producesStatus(status)) {
         continue;
       }
-      if (providerHasOpaqueStatus || unread || status >= unreadFrom) {
-        findings.push({
-          kind: "lowConfidence",
-          boundary,
-          provider: makeSide(provider),
-          consumer: makeSide(consumer, ct.id),
-          description: `Consumer expects status ${status}, and ${whatWentUnread(unread, providerHasOpaqueStatus)}, so this cannot be confirmed either way`,
-          severity: "info",
-        });
-        continue;
-      }
-      findings.push({
+      const dead: Finding = {
         kind: "deadConsumerBranch",
         boundary,
         provider: makeSide(provider),
         consumer: makeSide(consumer, ct.id),
         description: `Consumer expects status ${status} but provider never produces it`,
         severity: "warning",
-      });
+      };
+      findings.push(
+        ...allMarkedLow(
+          [dead],
+          whyItMaySend(status, unread, providerHasOpaqueStatus, sentUnread),
+        ),
+      );
     }
   }
 
   return findings;
 }
 
-/** Why the provider's statuses are not all known, as the finding says it. */
-function whatWentUnread(nothingRead: boolean, opaqueStatus: boolean): string {
+/** Why the provider may send a status no transition shows, or null when suss read every status it sends. */
+function whyItMaySend(
+  status: number,
+  nothingRead: boolean,
+  opaqueStatus: boolean,
+  sentUnread: UnreadStatuses | null,
+): string | null {
   if (nothingRead) {
-    return "nothing about what the provider answers was read";
+    return "suss read nothing of what the provider sends, so it may send this status";
   }
   if (opaqueStatus) {
-    return "one of the provider's statuses could not be read";
+    return "one of the provider's statuses could not be read, and it may be this one";
   }
-  return "part of the provider went unread, such as a wrapper around it";
+  if (sentUnread !== null && status >= sentUnread.from) {
+    return sentUnread.reason;
+  }
+  return null;
 }

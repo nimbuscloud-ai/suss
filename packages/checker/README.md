@@ -41,6 +41,16 @@ Walking those edges is a job the engine does well. You follow an edge to a node,
 
 `constructUsage` takes a helper the team wrote, or a boundary, and gives back every call into it, grouped by what each call passes into the boundary, with the callers and the entry points that reach them. `suss ask "how is <unit> used"` prints it. The reach helpers ask uses, such as `ownBoundariesOf` and `shortestFirst`, live here too, so the map and MCP get the answer the CLI gives. `src/constructs/README.md` explains how calls are grouped.
 
+## Confidence and causes
+
+`checkAll` settles each finding before it returns it, in `settleFindings`. Every finding gets a confidence, high or low, with the reasons. A pass marks a finding low when something the finding rests on went unread: a consumer it read in part, a path that depends on something other code sets first, a value it could not evaluate against an enum. Then the low confidence of either side the finding cites is added, with the reason the extract recorded beside the summary's level. The severity never changes. A pass that used to hold a finding back, or report a `lowConfidence` note in its place, because a side was read in part now makes the finding at its own severity and marks it low. A `lowConfidence` note is left only where the pass has no finding to make, such as a status it could not read at all.
+
+A cause is one fact that explains a finding. The body comparison gives one per place the code's shape and the declared shape part, keyed on the declared object the field is in, the field, and the two shapes there. The storage pass gives one to the fields of a store that no query reads, when there are several. `withRunCauses` adds the two that need the whole run: where a provider outcome is written, from what composition recorded on the transition, and the client helper a call goes through, from `derivedFromWrapper`.
+
+`groupBySharedCause` puts the findings one fact explains together, so a report prints them once. Two findings group only when they are the same kind at the same severity and confidence, with the same suppression, and they reach two boundaries or more between them. A body finding is explained by all of its places together, so it groups only with findings that differ at exactly the same places. Any other finding joins the group of whichever of its causes the most findings share. A `.sussignore` rule with that cause's key accepts the whole group.
+
+`countFindings` and `countCompared` are the only counts. Every surface that shows how many findings a run has, or how much it compared, calls them.
+
 ## What each comparison assumes about the protocol
 
 Comparing two sides of a boundary means assuming something about how the protocol behaves. Reporting an unhandled 404 assumes the status the handler wrote is the status the caller receives, and a middleware or a gateway can make that false. [`docs/theory/protocol-assumptions.md`](../../docs/theory/protocol-assumptions.md) lists every such assumption per protocol. It explains what a finding means once an assumption stops being true, and links the test that pins today's behaviour.

@@ -67,6 +67,13 @@ export const SuppressionRuleSchema = z
      */
     scenario: z.string().optional(),
     /**
+     * The key of a cause, or several, as a finding's `causes` give them.
+     * The rule accepts every finding these causes explain, which is what
+     * a report prints under a group. It never matches an intent finding,
+     * which has no causes.
+     */
+    cause: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
+    /**
      * The deployments, by name, that a finding about one environment read
      * is accepted for. The rule takes them off the finding's list, and
      * the finding stays while any deployment it lists is left. Without
@@ -143,23 +150,25 @@ export function validateRule(rule: SuppressionRule): string | null {
       rule.kind === undefined &&
       rule.boundary === undefined &&
       rule.scenario === undefined &&
+      rule.cause === undefined &&
       rule.consumer === undefined &&
       rule.provider === undefined
     ) {
-      return "broad-scope rule must constrain at least one field (kind, boundary, scenario, consumer, or provider)";
+      return "broad-scope rule must constrain at least one field (kind, boundary, scenario, cause, consumer, or provider)";
     }
     return null;
   }
   const hasKind = rule.kind !== undefined;
   const hasBoundary = rule.boundary !== undefined;
   const hasScenario = rule.scenario !== undefined;
+  const hasCause = rule.cause !== undefined;
   const hasTransition =
     rule.consumer?.transitionId !== undefined ||
     rule.provider?.transitionId !== undefined;
-  if (hasKind && (hasBoundary || hasScenario || hasTransition)) {
+  if (hasKind && (hasBoundary || hasScenario || hasCause || hasTransition)) {
     return null;
   }
-  return "narrow-scope rule must specify kind AND (boundary OR scenario OR consumer.transitionId OR provider.transitionId); set scope: 'broad' to silence wider categories";
+  return "narrow-scope rule must specify kind AND (boundary OR scenario OR cause OR consumer.transitionId OR provider.transitionId); set scope: 'broad' to silence wider categories";
 }
 
 // ---------------------------------------------------------------------------

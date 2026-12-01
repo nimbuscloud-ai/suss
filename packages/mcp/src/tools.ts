@@ -14,13 +14,18 @@ import path from "node:path";
 
 import {
   answerQuestion,
+  boundaryKeyOf,
   checkAt,
   checkDir,
+  confidenceOf,
+  countCompared,
+  countFindings,
   emptyProjectFinding,
   findingInOneLine,
   intentOutcomes,
   preloadForQuestion,
   readBase,
+  reportedGroups,
   stubDraftResult,
   whereReadsCameFrom,
 } from "@suss/cli";
@@ -28,6 +33,8 @@ import {
 import { omissionNote, SHOWN, trim } from "./budget.js";
 
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { Finding } from "@suss/behavioral-ir";
+import type { ConfidenceFilter, ReportedGroup } from "@suss/cli";
 import type { BuildReport, Project } from "./project.js";
 
 /** What a tool hands back, in the shape the protocol states. */
@@ -61,9 +68,11 @@ export const CHECK_DESCRIPTION = `Compare both sides of every boundary in this c
 Reach for this after writing code that crosses a boundary, before opening a pull request.
 
 Three lists come back and they mean different things.
-  findings  two sides of a boundary disagree.
+  groups    two sides of a boundary disagree. Each group is the findings one cause explains, printed once: "cause" says the fact, "count" how many findings it covers, "at" the first few boundaries, and "rule" the .sussignore rule that accepts the group. A group with no cause is one finding.
   intent    the code and a document the team wrote disagree. Only present when the project has intent docs.
-  run       the run could not get far enough to compare anything. A "nothingPaired" entry here means no boundary had both sides in this project, so an empty "findings" proves nothing. "noPackMatched" means no pack recognized anything in the source, and "notCovered" means the project has no source in a language suss reads, so there is nothing to check.
+  run       the run could not get far enough to compare anything. A "nothingPaired" entry here means no boundary had both sides in this project, so an empty "groups" proves nothing. "noPackMatched" means no pack recognized anything in the source, and "notCovered" means the project has no source in a language suss reads, so there is nothing to check.
+
+"counts" has every finding by severity, each with how many are low confidence. A low-confidence finding keeps its severity and gives its reasons, such as a part of the code suss could not read. Pass confidence "high" to leave those out.
 
 Severity says how the run would exit, not what to do. Read the finding's own text before acting, because several kinds have no universal fix. "unhandledProviderCase" fires when a provider can return something no consumer handles, and whether to change the consumer, change the provider, or leave it depends on whether that branch is reachable in this deployment, which suss cannot see. "boundaryFieldUnknown" at warning usually means the contract is behind the code rather than the code being wrong.
 
@@ -122,31 +131,96 @@ export async function askTool(
 
 export async function checkTool(
   project: Project,
-  args: { boundary?: string; base?: string },
+  args: { boundary?: string; base?: string; confidence?: ConfidenceFilter },
 ): Promise<ToolResult> {
   if (args.boundary !== undefined && args.base !== undefined) {
     return failure(
       "Pass boundary or base, not both. base reports what one change did across the whole project, and boundary narrows to one thing.",
     );
   }
+  const filter: { confidence?: ConfidenceFilter } =
+    args.confidence === undefined ? {} : { confidence: args.confidence };
 
   await project.settled();
   if (project.hasBuilt() && nothingMatched(project.lastBuild())) {
     return said({
-      findings: [],
+      groups: [],
       total: 0,
       run: [emptyProjectFinding(project.root)],
     });
   }
 
   if (args.base !== undefined) {
-    return said(await sinceBase(project, args.base));
+    return said(await sinceBase(project, args.base, filter));
   }
   const payload =
     args.boundary === undefined
-      ? wholeProject(project.summaryDir)
-      : oneBoundary(project.summaryDir, args.boundary);
+      ? wholeProject(project.summaryDir, filter)
+      : oneBoundary(project.summaryDir, args.boundary, filter);
   return said(payload);
+}
+
+/** How many of a group's boundaries a tool result lists. */
+const GROUP_BOUNDARIES_LISTED = 3;
+
+/**
+ * The findings as the groups `suss check` prints, the first few in full
+ * and the rest counted, with every count from the one tally `check` uses.
+ * A group is the findings one cause explains, with the rule that accepts
+ * all of them.
+ */
+function groupsPayload(
+  findings: readonly Finding[],
+  seeMore: string,
+): Record<string, unknown> {
+  const groups = reportedGroups(findings).map(groupEntry);
+  const trimmed = trim(groups, (group) => group.kind);
+  return {
+    counts: countFindings(findings),
+    findingCounts: trim(findings, (one) => one.kind).byKind,
+    total: findings.length,
+    groups: trimmed.shown,
+    ...(trimmed.omitted > 0
+      ? {
+          omitted: trimmed.omitted,
+          note: `Showing ${SHOWN} of ${groups.length} groups of findings. counts and findingCounts have every finding. ${seeMore}`,
+        }
+      : {}),
+  };
+}
+
+/** One group as a model reads it: what it says, why, how sure, where, and the rule that accepts it. */
+function groupEntry(group: ReportedGroup): {
+  kind: string;
+  [key: string]: unknown;
+} {
+  const first = group.findings[0] as Finding;
+  const confidence = confidenceOf(first);
+  const oneText = group.findings.every(
+    (f) => f.description === first.description,
+  );
+  return {
+    kind: first.kind,
+    severity: first.severity,
+    confidence: confidence.level,
+    count: group.findings.length,
+    ...(oneText ? { description: first.description } : {}),
+    ...(group.cause === null
+      ? {}
+      : { cause: group.cause.description, causeKey: group.cause.key }),
+    at: group.findings.slice(0, GROUP_BOUNDARIES_LISTED).map((f) => ({
+      boundary: boundaryKeyOf(f.boundary),
+      ...(oneText ? {} : { description: f.description }),
+      ...(confidenceOf(f).level === "low"
+        ? { reasons: confidenceOf(f).reasons }
+        : {}),
+      provider: `${f.provider.summary} (${f.provider.location.file}:${f.provider.location.range.start})`,
+      consumer: `${f.consumer.summary} (${f.consumer.location.file}:${f.consumer.location.range.start})`,
+    })),
+    ...(group.rule === null
+      ? {}
+      : { rule: group.rule.rule, ruleAccepts: group.rule.accepts }),
+  };
 }
 
 /**
@@ -157,6 +231,7 @@ export async function checkTool(
 async function sinceBase(
   project: Project,
   ref: string,
+  filter: { confidence?: ConfidenceFilter },
 ): Promise<Record<string, unknown>> {
   const { summaryDir, changedFiles, ...base } = await project.betweenBuilds(
     () => readBase(project.root, ref),
@@ -168,22 +243,14 @@ async function sinceBase(
     base,
     json: true,
     output: NOWHERE,
+    ...filter,
   });
   const change = result.since?.change;
-  const trimmed = trim(result.findings, (one) => one.kind);
   const resolved = result.since?.resolved ?? [];
   return {
     base,
     changedFiles: changedFiles.length,
-    findings: trimmed.shown,
-    findingCounts: trimmed.byKind,
-    total: result.findings.length,
-    ...(trimmed.omitted > 0
-      ? {
-          omitted: trimmed.omitted,
-          note: `Showing ${SHOWN} of ${result.findings.length}. findingCounts has every kind and how many of each.`,
-        }
-      : {}),
+    ...groupsPayload(result.findings, ""),
     resolved: resolved.map(findingInOneLine),
     leftOut: {
       added: change?.addedElsewhere.length ?? 0,
@@ -194,23 +261,23 @@ async function sinceBase(
   };
 }
 
-function wholeProject(dir: string): Record<string, unknown> {
+/** What `suss_check` answers for a whole folder of summaries. */
+export function wholeProject(
+  dir: string,
+  filter: { confidence?: ConfidenceFilter },
+): Record<string, unknown> {
   const result = checkDir({
     dir,
     json: true,
     output: NOWHERE,
+    ...filter,
   });
-  const trimmed = trim(result.findings, (one) => one.kind);
   return {
-    findings: trimmed.shown,
-    findingCounts: trimmed.byKind,
-    total: result.findings.length,
-    ...(trimmed.omitted > 0
-      ? {
-          omitted: trimmed.omitted,
-          note: `Showing ${SHOWN} of ${result.findings.length}. findingCounts has every kind and how many of each. Call this again with a boundary to see the rest for one thing.`,
-        }
-      : {}),
+    compared: countCompared(result.result),
+    ...groupsPayload(
+      result.findings,
+      "Call this again with a boundary to see the rest for one thing.",
+    ),
     ...(result.run !== undefined ? { run: result.run } : {}),
     ...(result.intent !== undefined ? { intent: result.intent } : {}),
     ...(result.collisions.length > 0
@@ -223,23 +290,19 @@ function wholeProject(dir: string): Record<string, unknown> {
   };
 }
 
-function oneBoundary(dir: string, at: string): Record<string, unknown> {
-  const result = checkAt({ dir, at, json: true, output: NOWHERE });
-  const trimmed = trim(result.findings, (one) => one.kind);
+function oneBoundary(
+  dir: string,
+  at: string,
+  filter: { confidence?: ConfidenceFilter },
+): Record<string, unknown> {
+  const result = checkAt({ dir, at, json: true, output: NOWHERE, ...filter });
   return {
     at,
     matched: result.matched,
-    findings: trimmed.shown,
-    findingCounts: trimmed.byKind,
-    ...(trimmed.omitted > 0
-      ? {
-          note: omissionNote(
-            trimmed.omitted,
-            "findings",
-            "Narrow the boundary further, or read findingCounts for the whole picture.",
-          ),
-        }
-      : {}),
+    ...groupsPayload(
+      result.findings,
+      "Narrow the boundary further, or read findingCounts for the whole picture.",
+    ),
     ...(result.matched
       ? {}
       : {

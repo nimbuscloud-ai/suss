@@ -239,17 +239,6 @@ suss check --dir summaries/
 Compared 1 boundary.
 
 ────────────────────────────────────────────────────────────
-[WARNING] unhandledProviderCase
-  Provider produces status 410 but no consumer branch handles it
-  provider: src/server.ts::get (src/server.ts:14)
-  consumer: src/loadUser.ts::loadUser (src/loadUser.ts:1)
-  boundary: express (http) GET /users/:id
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: unhandledProviderCase
-      boundary: "GET /users/{id}"
-      provider: { transitionId: "get:response:410:3b915da" }
-      reason: TODO say why you accept this
-────────────────────────────────────────────────────────────
 [ERROR] misreadProviderResponse
   The consumer's fall-through path reads "email", but the 200 body the provider sends does not include it, and neither does any other response.
   provider: src/server.ts::get (src/server.ts:14)
@@ -259,6 +248,28 @@ Compared 1 boundary.
     - kind: misreadProviderResponse
       boundary: "GET /users/{id}"
       provider: { transitionId: "get:response:200:f4e97bb" }
+      reason: TODO say why you accept this
+────────────────────────────────────────────────────────────
+[ERROR] providerContractViolation
+  Handler produces status 410 which the openapi document does not declare
+  provider: src/server.ts::get (src/server.ts:14)
+  consumer: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
+  boundary: express (http) GET /users/:id
+  to silence this one, add to the rules in .sussignore.yml:
+    - kind: providerContractViolation
+      boundary: "GET /users/{id}"
+      provider: { transitionId: "get:response:410:3b915da" }
+      reason: TODO say why you accept this
+────────────────────────────────────────────────────────────
+[WARNING] unhandledProviderCase
+  Provider produces status 410 but no consumer branch handles it
+  provider: src/server.ts::get (src/server.ts:14)
+  consumer: src/loadUser.ts::loadUser (src/loadUser.ts:1)
+  boundary: express (http) GET /users/:id
+  to silence this one, add to the rules in .sussignore.yml:
+    - kind: unhandledProviderCase
+      boundary: "GET /users/{id}"
+      provider: { transitionId: "get:response:410:3b915da" }
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] unhandledProviderCase
@@ -277,17 +288,6 @@ Compared 1 boundary.
   provider: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
   consumer: src/loadUser.ts::loadUser (src/loadUser.ts:1)
   boundary: openapi (http) GET /users/{id}
-────────────────────────────────────────────────────────────
-[ERROR] providerContractViolation
-  Handler produces status 410 which the openapi document does not declare
-  provider: src/server.ts::get (src/server.ts:14)
-  consumer: openapi:openapi.yaml::getUser (openapi:openapi.yaml:7)
-  boundary: express (http) GET /users/:id
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: providerContractViolation
-      boundary: "GET /users/{id}"
-      provider: { transitionId: "get:response:410:3b915da" }
-      reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] providerContractViolation
   The openapi document declares response 429, and no path in the handler produces it

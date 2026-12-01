@@ -19,7 +19,7 @@ import type { Finding } from "@suss/behavioral-ir";
 const copyOf = fixtureCopier("suss-typing-shapes-");
 
 const MISMATCH =
-  "Handler returns a body on status 200 that does not match the declared schema";
+  "Handler returns a body on status 200 that does not match the declared schema: ";
 const NOT_COMPARED =
   "Handler returns a body on status 200 that could not be compared with the declared schema";
 
@@ -50,16 +50,19 @@ beforeAll(async () => {
   findings = report.findings;
 }, 180_000);
 
-/** What the check says about one route's body: a mismatch, a body it could not compare, or nothing. */
+/** What the check says about one route's body and how sure it is: where it differs, that it could not be compared, or nothing. */
 function bodyFindings(route: string): string[] {
   return findings
     .filter(
       (finding) =>
         finding.provider.summary === `parcels/main.py::${route}` &&
-        (finding.description === MISMATCH ||
-          finding.description === NOT_COMPARED),
+        (finding.description.startsWith(MISMATCH) ||
+          finding.description.startsWith(NOT_COMPARED)),
     )
-    .map((finding) => finding.description);
+    .map(
+      (finding) =>
+        `${finding.description.replace(MISMATCH, "")} (${finding.confidence?.level})`,
+    );
 }
 
 describe("an enum field checked against the values a document lists", () => {
@@ -74,7 +77,9 @@ describe("an enum field checked against the values a document lists", () => {
   });
 
   it("reports a member value the document does not list", () => {
-    expect(bodyFindings("read_lost_parcel")).toEqual([MISMATCH]);
+    expect(bodyFindings("read_lost_parcel")).toEqual([
+      'status: the code may return "sent", and the declared schema says "waiting" or "lost" (high)',
+    ]);
   });
 
   it("matches a document string when a member's value does not settle, and a document integer for a Flag", () => {
@@ -83,7 +88,9 @@ describe("an enum field checked against the values a document lists", () => {
   });
 
   it("still reports a project class called Enum, which is not an enum", () => {
-    expect(bodyFindings("read_shade")).toEqual([MISMATCH]);
+    expect(bodyFindings("read_shade")).toEqual([
+      'shade: the code returns an object, and the declared schema says "light" (high)',
+    ]);
   });
 });
 
@@ -95,12 +102,18 @@ describe("Literal, TypedDict, tuple, NewType and union fields", () => {
   });
 
   it("reports a key the document requires and the TypedDict lets the body leave out", () => {
-    expect(bodyFindings("read_summary")).toEqual([MISMATCH]);
-    expect(bodyFindings("read_note")).toEqual([MISMATCH]);
+    expect(bodyFindings("read_summary")).toEqual([
+      "id: the code may leave it out, and the declared schema requires an integer (high)",
+    ]);
+    expect(bodyFindings("read_note")).toEqual([
+      "note: the code may leave it out, and the declared schema requires a string (high)",
+    ]);
   });
 
   it("reports a tuple that sends a string where the document lists integers", () => {
-    expect(bodyFindings("read_pair")).toEqual([MISMATCH]);
+    expect(bodyFindings("read_pair")).toEqual([
+      "pair[]: the code may return a string, and the declared schema says an integer (high)",
+    ]);
   });
 
   it("compares a NewType and a union over a generic, and both match", () => {

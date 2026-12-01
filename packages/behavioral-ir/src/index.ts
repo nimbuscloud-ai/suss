@@ -21,6 +21,9 @@ import {
   type ComparisonOpSchema,
   type DerivationSchema,
   type EffectSchema,
+  type FindingCauseKindSchema,
+  type FindingCauseSchema,
+  type FindingConfidenceSchema,
   FindingKindSchema,
   type FindingSchema,
   type FindingSeveritySchema,
@@ -407,6 +410,9 @@ export type SummaryDiff = z.infer<typeof SummaryDiffSchema>;
 
 export type FindingSide = z.infer<typeof FindingSideSchema>;
 export type Finding = z.infer<typeof FindingSchema>;
+export type FindingConfidence = z.infer<typeof FindingConfidenceSchema>;
+export type FindingCause = z.infer<typeof FindingCauseSchema>;
+export type FindingCauseKind = z.infer<typeof FindingCauseKindSchema>;
 
 // ---------------------------------------------------------------------------
 // Naming a summary

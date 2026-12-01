@@ -41,13 +41,7 @@ export function terminalSummary(model: MapModel): string[] {
   const variables = new Set(model.envReads.map((read) => read.boundary)).size;
   rows.push(["Tables", [String(model.tables.length)]]);
   rows.push(["Env vars", [String(variables)]]);
-  rows.push([
-    "Checked",
-    [
-      plural(model.check.pairs, "pair", "pairs"),
-      plural(model.findings.length, "finding", "findings"),
-    ],
-  ]);
+  rows.push(["Checked", checkedParts(model)]);
   const { coverage } = model;
   const noun = entryNoun(model);
   rows.push([
@@ -61,6 +55,25 @@ export function terminalSummary(model: MapModel): string[] {
   return rows.map(
     ([label, parts]) => `  ${label.padEnd(LABEL_WIDTH)}${parts.join(" · ")}`,
   );
+}
+
+/**
+ * "218 of 7,563 boundaries · 121 findings, 88 low confidence", the numbers
+ * `check` prints over the same summaries.
+ */
+function checkedParts(model: MapModel): string[] {
+  const { compared, counts } = model.check;
+  const boundaries =
+    compared.compared === compared.total
+      ? plural(compared.compared, "boundary", "boundaries")
+      : `${compared.compared.toLocaleString("en-US")} of ${plural(compared.total, "boundary", "boundaries")}`;
+  const findings = plural(counts.total, "finding", "findings");
+  return [
+    boundaries,
+    counts.low > 0
+      ? `${findings}, ${counts.low.toLocaleString("en-US")} low confidence`
+      : findings,
+  ];
 }
 
 function plural(n: number, one: string, many: string): string {
