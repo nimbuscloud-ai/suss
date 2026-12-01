@@ -80,6 +80,57 @@ function check() {
 }`),
     ).toMatchObject({ truth: false, every: "truthy" });
   });
+
+  it.each([
+    [
+      "returns from each clause",
+      `case "a": return {}; default: return { id: 1 };`,
+    ],
+    [
+      "shares a clause between two labels",
+      `case "a": case "b": return {}; default: return { id: 1 };`,
+    ],
+    [
+      "breaks out of a switch in a clause",
+      `case "a": switch (kind) { default: break; } return {}; default: return { id: 1 };`,
+    ],
+    [
+      "breaks in a function in a clause",
+      `case "a": { const run = () => { switch (kind) { default: break; } }; return {}; } default: return { id: 1 };`,
+    ],
+    ["throws for anything else", `case "a": return {}; default: throw kind;`],
+    ["breaks at the end of each clause", `case "a": break; default: break;`],
+  ])("reads a helper whose switch %s", (_, clauses) => {
+    expect(
+      settled(`
+function load(kind: string): object {
+  switch (kind) {
+    ${clauses}
+  }
+  return {};
+}
+function check(kind: string) {
+  const found = load(kind);
+  if (!found) {}
+}`),
+    ).toMatchObject({ truth: false, every: "truthy" });
+  });
+});
+
+describe("a condition after a switch that contains a loop", () => {
+  it("reads a name from before it", () => {
+    expect(
+      settled(`
+function check(kind: string) {
+  const found = {};
+  switch (kind) {
+    case "a": for (;;) { break; } break;
+    default: for (;;) { break; }
+  }
+  if (!found) {}
+}`),
+    ).toMatchObject({ truth: false, every: "truthy" });
+  });
 });
 
 describe("a condition some run could answer the other way", () => {
@@ -235,6 +286,46 @@ function load(found: object | undefined = {}) {
 function check() {
   const order = load(undefined);
   if (order) {}
+}`);
+  });
+
+  it.each([
+    ["has no default", `case "a": return {};`],
+    [
+      "has no default and a last clause with no body",
+      `case "a": return {}; case "b":`,
+    ],
+    [
+      "breaks out early",
+      `case "a": if (other) { break; } return {}; default: return {};`,
+    ],
+    [
+      "breaks out early of a block",
+      `case "a": { if (other) { break; } return {}; } default: return {};`,
+    ],
+    [
+      "breaks out early in its default",
+      `case "a": return {}; default: if (other) break; return {};`,
+    ],
+    [
+      "falls into a clause that breaks",
+      `case "a": if (other) { return {}; } default: break;`,
+    ],
+    [
+      "breaks and has a default that returns",
+      `case "a": break; default: return {};`,
+    ],
+  ])("leaves a helper alone when its switch %s", (_, clauses) => {
+    unsettled(`
+function load(kind: string, other: boolean): object | null {
+  switch (kind) {
+    ${clauses}
+  }
+  return null;
+}
+function check(kind: string, other: boolean) {
+  const found = load(kind, other);
+  if (!found) {}
 }`);
   });
 
