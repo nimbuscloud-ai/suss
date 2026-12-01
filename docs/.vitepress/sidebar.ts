@@ -74,7 +74,7 @@ export const sidebar: SidebarItem[] = [
     collapsed: false,
     items: [
       { text: "Pack catalog", link: "/packs/catalog" },
-      { text: "What a pack is", link: "/packs/what-a-pack-is" },
+      { text: "How packs work", link: "/packs/what-a-pack-is" },
       { text: "Write a pack", link: "/packs/write-a-pack" },
       { text: "Pack patterns", link: "/packs/patterns" },
       { text: "Contract sources", link: "/packs/contract-sources" },
