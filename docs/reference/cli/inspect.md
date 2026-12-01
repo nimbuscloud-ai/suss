@@ -127,7 +127,7 @@ Each branch reads like an `if` in source:
 
 `if`, `elif` and `else` mirror the source, and a nested branch indents further.
 
-Predicates render as JavaScript-like expressions (`!params.id`, `db.findById().status === 200`). A prefix shared across siblings is collapsed, and each branch shows only the predicate that decides it.
+Predicates render as JavaScript-like expressions (`!params.id`, `db.findById().status === 200`). A prefix shared across siblings is collapsed. That leaves each branch showing only the predicate that decides it.
 
 Outputs come after `-> `:
 
