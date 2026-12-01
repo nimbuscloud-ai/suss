@@ -97,20 +97,34 @@ Each crate is a target, with its kind, its name, its crate name in code
 (with `-` written `_`) and its root file.
 
 - The library is `[lib]` with its `path` and `name`, or `src/lib.rs`
-  when there is no `[lib]` and `autolib` is not `false`. A library with
-  `proc-macro = true`, or `proc-macro` in `crate-type`, is marked.
+  when there is no `[lib]`. A library with `proc-macro = true`, or
+  `proc-macro` in `crate-type`, is marked.
 - Binaries are each `[[bin]]`, plus `src/main.rs` named after the
-  package, each `src/bin/x.rs` and each `src/bin/x/main.rs`, unless
-  `autobins = false`. A `[[bin]]` with no `path` is at `src/main.rs`
-  when it has the package's name, and otherwise at `src/bin/<name>.rs`
-  or `src/bin/<name>/main.rs`.
+  package, each `src/bin/x.rs` and each `src/bin/x/main.rs`. A `[[bin]]`
+  with no `path` is at `src/main.rs` when it has the package's name, and
+  otherwise at `src/bin/<name>.rs` or `src/bin/<name>/main.rs`.
 - Tests, benches and examples are each `[[test]]`, `[[bench]]` and
   `[[example]]`, plus the files Cargo finds in `tests`, `benches` and
-  `examples` the same way, unless `autotests`, `autobenches` or
-  `autoexamples` is `false`.
+  `examples` the same way.
 
 A target Cargo.toml lists replaces the one Cargo would find with the
-same name or root file.
+same name or root file. Cargo skips files and folders whose names start
+with `.`.
+
+Whether targets of a kind are found by place depends on three things:
+
+| `auto<kind>` | edition | that kind listed in Cargo.toml | found by place |
+|---|---|---|---|
+| `true` | any | either | yes |
+| `false` | any | either | no |
+| unwritten | 2018 and later | either | yes |
+| unwritten | 2015 | no | yes |
+| unwritten | 2015 | yes, even as `bin = []` | no |
+
+The 2015 edition also has more places for a listed target with no
+`path`. A library can be at `src/<name>.rs`. A binary with no file at
+the usual places can be at `src/<name>.rs` when the package has no
+library, at `src/main.rs`, or at `src/bin/main.rs`.
 
 The build script is `build` when it is a path, none when it is `false`,
 and `build.rs` beside the manifest when there is one. Build scripts are

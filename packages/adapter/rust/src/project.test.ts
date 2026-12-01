@@ -157,6 +157,176 @@ describe("discoverRustProject", () => {
     expect(filesOf(project)["build.rs"]).toBeNull();
   });
 
+  describe("finding targets by place beside listed ones", () => {
+    const layout = {
+      "src/lib.rs": "",
+      "src/main.rs": "",
+      "src/cli.rs": "",
+      "src/bin/admin.rs": "",
+      "tests/listed.rs": "",
+      "tests/orders.rs": "",
+      "benches/load.rs": "",
+      "examples/demo.rs": "",
+    };
+    const bin = ["[[bin]]", 'name = "cli"', 'path = "src/cli.rs"'];
+    const test = ["[[test]]", 'name = "listed"', 'path = "tests/listed.rs"'];
+    const lib = ["[lib]", 'name = "shop_core"', 'path = "src/lib.rs"'];
+
+    function namesIn(edition: string | null, ...rest: string[]): string {
+      write({
+        ...layout,
+        "Cargo.toml": cargo([
+          "[package]",
+          'name = "shop"',
+          ...(edition === null ? [] : [`edition = "${edition}"`]),
+          ...rest,
+        ]),
+      });
+      const pkg = packageAt(discoverRustProject(root), ".");
+      return pkg.targets
+        .map((target) => `${target.kind}:${target.name}`)
+        .join(" ");
+    }
+
+    const rest = "bench:load example:demo";
+
+    it.each([null, "2015"])(
+      "leaves out the rest of a listed kind in the 2015 edition (written as %j)",
+      (edition) => {
+        expect(namesIn(edition)).toBe(
+          `lib:shop bin:shop bin:admin test:listed test:orders ${rest}`,
+        );
+        expect(namesIn(edition, ...bin)).toBe(
+          `lib:shop bin:cli test:listed test:orders ${rest}`,
+        );
+        expect(namesIn(edition, ...test)).toBe(
+          `lib:shop bin:shop bin:admin test:listed ${rest}`,
+        );
+        expect(namesIn(edition, ...lib)).toBe(
+          `lib:shop_core bin:shop bin:admin test:listed test:orders ${rest}`,
+        );
+      },
+    );
+
+    it("finds both in the 2015 edition when autobins is true", () => {
+      expect(namesIn("2015", "autobins = true", ...bin)).toBe(
+        `lib:shop bin:cli bin:shop bin:admin test:listed test:orders ${rest}`,
+      );
+    });
+
+    it("counts an empty list as listing the kind", () => {
+      write({
+        ...layout,
+        "Cargo.toml": cargo(["bin = []", "[package]", 'name = "shop"']),
+      });
+      const pkg = packageAt(discoverRustProject(root), ".");
+
+      expect(pkg.targets.map((target) => target.kind)).toEqual([
+        "lib",
+        "test",
+        "test",
+        "bench",
+        "example",
+      ]);
+    });
+
+    it("takes the edition a package inherits from its workspace", () => {
+      write({
+        ...layout,
+        "Cargo.toml": cargo([
+          "[workspace]",
+          "[workspace.package]",
+          'edition = "2015"',
+          "[package]",
+          'name = "shop"',
+          "edition.workspace = true",
+          ...bin,
+        ]),
+      });
+      const pkg = packageAt(discoverRustProject(root), ".");
+
+      expect(
+        pkg.targets
+          .filter((target) => target.kind === "bin")
+          .map((target) => target.name),
+      ).toEqual(["cli"]);
+    });
+
+    it.each(["2018", "2021", "2024"])("finds both in edition %s", (edition) => {
+      expect(namesIn(edition, ...bin)).toBe(
+        `lib:shop bin:cli bin:shop bin:admin test:listed test:orders ${rest}`,
+      );
+      expect(namesIn(edition, ...test)).toBe(
+        `lib:shop bin:shop bin:admin test:listed test:orders ${rest}`,
+      );
+      expect(namesIn(edition, "autobins = false", ...bin)).toBe(
+        `lib:shop bin:cli test:listed test:orders ${rest}`,
+      );
+    });
+
+    it("leaves out hidden files", () => {
+      write({
+        "Cargo.toml": cargo(["[package]", 'name = "shop"', 'edition = "2021"']),
+        "tests/.draft.rs": "",
+        "tests/.old/main.rs": "",
+        "tests/mod.rs": "",
+      });
+
+      expect(targetsOf(packageAt(discoverRustProject(root), "."))).toEqual([
+        ["test", "mod", "mod", "tests/mod.rs"],
+      ]);
+    });
+  });
+
+  describe("the place of a listed target with no path", () => {
+    function rootsIn(
+      edition: string,
+      listed: string[],
+      files: string[],
+    ): string[][] {
+      write({
+        "Cargo.toml": cargo([
+          "[package]",
+          'name = "shop"',
+          `edition = "${edition}"`,
+          ...listed,
+        ]),
+        ...Object.fromEntries(files.map((file) => [file, ""])),
+      });
+      return targetsOf(packageAt(discoverRustProject(root), ".")).map(
+        ([kind, name, , file]) => [kind ?? "", name ?? "", file ?? ""],
+      );
+    }
+
+    const cli = ["[[bin]]", 'name = "cli"'];
+
+    it("is src/<name>.rs for a library in the 2015 edition when there is no src/lib.rs", () => {
+      expect(
+        rootsIn("2015", ["[lib]", 'name = "shop_core"'], ["src/shop_core.rs"]),
+      ).toEqual([["lib", "shop_core", "src/shop_core.rs"]]);
+    });
+
+    it.each([
+      [["src/cli.rs"], "src/cli.rs"],
+      [["src/main.rs"], "src/main.rs"],
+      [["src/bin/main.rs"], "src/bin/main.rs"],
+      [["src/bin/cli.rs", "src/cli.rs"], "src/bin/cli.rs"],
+      [["src/bin/cli/main.rs"], "src/bin/cli/main.rs"],
+    ])("finds a 2015 binary among %j", (files, place) => {
+      expect(rootsIn("2015", cli, files)).toEqual([["bin", "cli", place]]);
+    });
+
+    it("looks only in the usual places in later editions, and beside a library", () => {
+      expect(rootsIn("2018", cli, ["src/cli.rs"])).toEqual([
+        ["bin", "cli", "src/bin/cli.rs"],
+      ]);
+      expect(rootsIn("2015", cli, ["src/lib.rs", "src/cli.rs"])).toEqual([
+        ["lib", "shop", "src/lib.rs"],
+        ["bin", "cli", "src/bin/cli.rs"],
+      ]);
+    });
+  });
+
   it("marks a proc-macro library", () => {
     write({
       "Cargo.toml": cargo([

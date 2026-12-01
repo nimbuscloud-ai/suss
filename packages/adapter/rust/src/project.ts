@@ -21,6 +21,7 @@ import { isTestFile } from "@suss/behavioral-ir";
 import { lockedVersion, readLockFile, readManifest } from "./manifest.js";
 
 import type {
+  AutoTarget,
   CargoManifest,
   DependencyKind,
   DependencySpec,
@@ -743,8 +744,20 @@ const FOUND_TARGET_KINDS: readonly FoundTargetKind[] = [
   "example",
 ];
 
+/**
+ * In the 2015 edition, listing a target of one kind turns off finding the
+ * others of that kind, unless `auto<kind> = true` is written.
+ */
+function findsByPlace(
+  pkg: CargoPackage,
+  manifest: CargoManifest,
+  auto: AutoTarget,
+): boolean {
+  const written = manifest.package?.autodiscover[auto] ?? null;
+  return written ?? !(pkg.edition === "2015" && manifest.listed.has(auto));
+}
+
 function targetsOf(pkg: CargoPackage, manifest: CargoManifest): CrateTarget[] {
-  const auto = manifest.package?.autodiscover;
   const make = (
     kind: TargetKind,
     name: string,
@@ -762,22 +775,19 @@ function targetsOf(pkg: CargoPackage, manifest: CargoManifest): CrateTarget[] {
   });
 
   const targets: CrateTarget[] = [];
-  const libFile = path.join(pkg.dir, "src", "lib.rs");
-  if (manifest.lib !== null) {
-    targets.push(
-      make(
-        "lib",
-        manifest.lib.name ?? pkg.name,
-        path.resolve(pkg.dir, manifest.lib.path ?? "src/lib.rs"),
-        true,
-        manifest.lib.procMacro,
-      ),
-    );
+  const { lib } = manifest;
+  if (lib !== null) {
+    const name = lib.name ?? pkg.name;
+    const root = declaredLibrary(pkg, name, lib);
+    targets.push(make("lib", name, root, true, lib.procMacro));
   }
 
-  if (manifest.lib === null && auto?.lib !== false && fs.existsSync(libFile)) {
+  const libFile = path.join(pkg.dir, "src", "lib.rs");
+  const findsLib = lib === null && findsByPlace(pkg, manifest, "lib");
+  if (findsLib && fs.existsSync(libFile)) {
     targets.push(make("lib", pkg.name, libFile, false));
   }
+  const hasLibrary = targets.length > 0;
 
   const written: Readonly<Record<FoundTargetKind, readonly TargetSpec[]>> = {
     bin: manifest.bins,
@@ -788,11 +798,15 @@ function targetsOf(pkg: CargoPackage, manifest: CargoManifest): CrateTarget[] {
   for (const kind of FOUND_TARGET_KINDS) {
     const { folder, auto: autoKey } = TARGET_FOLDERS[kind];
     const declared = written[kind].map((target) => {
-      const [name, root] = declaredTarget(pkg, kind, folder, target);
+      const name = target.name ?? pkg.name;
+      const root =
+        target.path === null
+          ? defaultPlace(pkg, kind, folder, name, hasLibrary)
+          : path.resolve(pkg.dir, target.path);
       return make(kind, name, root, true);
     });
     targets.push(...declared);
-    if (auto?.[autoKey] === false) {
+    if (!findsByPlace(pkg, manifest, autoKey)) {
       continue;
     }
 
@@ -808,31 +822,51 @@ function targetsOf(pkg: CargoPackage, manifest: CargoManifest): CrateTarget[] {
   return targets;
 }
 
+/** A `[lib]` with no `path` is at `src/lib.rs`, or in the 2015 edition at `src/<name>.rs` when there is no `src/lib.rs`. */
+function declaredLibrary(
+  pkg: CargoPackage,
+  name: string,
+  lib: TargetSpec,
+): string {
+  const place = path.resolve(pkg.dir, lib.path ?? "src/lib.rs");
+  const named = path.join(pkg.dir, "src", `${name}.rs`);
+  return lib.path === null &&
+    pkg.edition === "2015" &&
+    !fs.existsSync(place) &&
+    fs.existsSync(named)
+    ? named
+    : place;
+}
+
 /** A listed target with no `path` is at `<folder>/<name>.rs` or `<folder>/<name>/main.rs`, and a binary named after its package at `src/main.rs`. */
-function declaredTarget(
+function defaultPlace(
   pkg: CargoPackage,
   kind: FoundTargetKind,
   folder: string,
-  target: TargetSpec,
-): [string, string] {
-  const name = target.name ?? pkg.name;
-  if (target.path !== null) {
-    return [name, path.resolve(pkg.dir, target.path)];
-  }
-
-  const main = path.join(pkg.dir, "src", "main.rs");
-  if (kind === "bin" && name === pkg.name && fs.existsSync(main)) {
-    return [name, main];
-  }
+  name: string,
+  hasLibrary: boolean,
+): string {
+  const src = path.join(pkg.dir, "src");
+  const main = path.join(src, "main.rs");
   const single = path.join(pkg.dir, folder, `${name}.rs`);
-  const nested = path.join(pkg.dir, folder, name, "main.rs");
-  return [
-    name,
-    fs.existsSync(nested) && !fs.existsSync(single) ? nested : single,
+  const places = [
+    ...(kind === "bin" && name === pkg.name ? [main] : []),
+    single,
+    path.join(pkg.dir, folder, name, "main.rs"),
   ];
+
+  // Where the 2015 edition looks for a binary last.
+  if (kind === "bin" && pkg.edition === "2015") {
+    places.push(
+      ...(hasLibrary ? [] : [path.join(src, `${name}.rs`)]),
+      main,
+      path.join(src, "bin", "main.rs"),
+    );
+  }
+  return places.find((place) => fs.existsSync(place)) ?? single;
 }
 
-/** Cargo's default places: `src/main.rs` for a binary named after the package, then each `<folder>/x.rs` and `<folder>/x/main.rs`. */
+/** Cargo's default places: `src/main.rs` for a binary named after the package, then each `<folder>/x.rs` and `<folder>/x/main.rs` that is not hidden. */
 function defaultTargets(
   pkg: CargoPackage,
   kind: FoundTargetKind,
@@ -848,7 +882,12 @@ function defaultTargets(
   if (!fs.existsSync(dir)) {
     return found;
   }
+
   for (const entry of sortedEntries(dir)) {
+    if (entry.name.startsWith(".")) {
+      continue;
+    }
+
     const full = path.join(dir, entry.name);
     if (entry.isFile() && entry.name.endsWith(".rs")) {
       found.push([entry.name.slice(0, -3), full]);

@@ -54,7 +54,8 @@ export interface PackageSpec {
   readonly workspace: string | null;
   /** A path, `false` for no build script, or null when unwritten, where Cargo runs `build.rs` if there is one. */
   readonly build: string | false | null;
-  readonly autodiscover: Readonly<Record<AutoTarget, boolean>>;
+  /** Null when unwritten, where the edition and what is listed decide. */
+  readonly autodiscover: Readonly<Record<AutoTarget, boolean | null>>;
 }
 
 export interface WorkspaceSpec {
@@ -82,6 +83,8 @@ export interface CargoManifest {
   readonly tests: readonly TargetSpec[];
   readonly benches: readonly TargetSpec[];
   readonly examples: readonly TargetSpec[];
+  /** The kinds Cargo.toml has an entry for. `bin = []` is an entry too, which the empty `bins` cannot show. */
+  readonly listed: ReadonlySet<AutoTarget>;
   readonly dependencies: readonly DependencySpec[];
   readonly patches: readonly PathPatch[];
 }
@@ -130,14 +133,33 @@ function manifestOf(table: Table): CargoManifest {
     package: packageOf(tableAt(table, "package")),
     workspace: workspaceOf(tableAt(table, "workspace")),
     lib: targetOf(tableAt(table, "lib")),
-    bins: targetsAt(table, "bin"),
-    tests: targetsAt(table, "test"),
-    benches: targetsAt(table, "bench"),
-    examples: targetsAt(table, "example"),
+    bins: targetsAt(table, TARGET_KEYS.bins),
+    tests: targetsAt(table, TARGET_KEYS.tests),
+    benches: targetsAt(table, TARGET_KEYS.benches),
+    examples: targetsAt(table, TARGET_KEYS.examples),
+    listed: new Set(
+      AUTO_TARGETS.filter((auto) => table[TARGET_KEYS[auto]] !== undefined),
+    ),
     dependencies: dependenciesOf(table),
     patches: patchesOf(tableAt(table, "patch")),
   };
 }
+
+const TARGET_KEYS: Readonly<Record<AutoTarget, string>> = {
+  lib: "lib",
+  bins: "bin",
+  tests: "test",
+  benches: "bench",
+  examples: "example",
+};
+
+const AUTO_TARGETS: readonly AutoTarget[] = [
+  "lib",
+  "bins",
+  "tests",
+  "benches",
+  "examples",
+];
 
 function packageOf(table: Table | null): PackageSpec | null {
   const name = stringAt(table, "name");
@@ -152,11 +174,11 @@ function packageOf(table: Table | null): PackageSpec | null {
     workspace: stringAt(table, "workspace"),
     build: buildScriptOf(table.build),
     autodiscover: {
-      lib: table.autolib !== false,
-      bins: table.autobins !== false,
-      tests: table.autotests !== false,
-      benches: table.autobenches !== false,
-      examples: table.autoexamples !== false,
+      lib: booleanAt(table, "autolib"),
+      bins: booleanAt(table, "autobins"),
+      tests: booleanAt(table, "autotests"),
+      benches: booleanAt(table, "autobenches"),
+      examples: booleanAt(table, "autoexamples"),
     },
   };
 }
@@ -420,6 +442,11 @@ function tableAt(table: Table | null, key: string): Table | null {
 function stringAt(table: Table | null, key: string): string | null {
   const value = table?.[key];
   return typeof value === "string" ? value : null;
+}
+
+function booleanAt(table: Table, key: string): boolean | null {
+  const value = table[key];
+  return typeof value === "boolean" ? value : null;
 }
 
 function stringsAt(table: Table | null, key: string): string[] {

@@ -46,8 +46,9 @@ describe("parseManifest", () => {
       version: { workspace: true },
       edition: "2021",
       build: "tools/build.rs",
-      autodiscover: { bins: false, tests: true },
+      autodiscover: { bins: false, tests: null },
     });
+    expect([...manifest.listed]).toEqual(["lib", "bins"]);
     expect(manifest.lib).toEqual({
       name: "shop_core",
       path: "src/core.rs",
