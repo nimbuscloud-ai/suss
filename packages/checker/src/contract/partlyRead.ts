@@ -101,27 +101,6 @@ export function reachedThroughUnreadCondition(
   );
 }
 
-/**
- * The lowest status the handler may send on a path no transition
- * describes, so every status from it up is in doubt. Any status, when no
- * pack terminal matched part of what it produces or one of its statuses
- * could not be read. A redirect or a failure, when a wrapper in front of
- * it was not read, since a filter that stops a request does not send a
- * success. A failure, when it throws something no error handler on the
- * route surely catches, since the framework turns that into a status.
- * A call the walk could not follow in the handler itself is left out,
- * since a dependency it calls does not send the response. Infinity when
- * every path was read.
- */
-export function lowestStatusSentUnread(
-  handler: BehavioralSummary,
-  wrappers: WrapperIndex,
-): number {
-  return (
-    statusesSentUnread(handler, wrappers)?.from ?? Number.POSITIVE_INFINITY
-  );
-}
-
 /** The statuses a handler may send on a path no transition describes, and why. */
 export interface UnreadStatuses {
   /** The lowest of them. Every status from it up is in doubt. */
@@ -130,7 +109,17 @@ export interface UnreadStatuses {
   reason: string;
 }
 
-/** `lowestStatusSentUnread` with its reason, or null when every path was read. */
+/**
+ * The statuses in doubt for a handler, or null when every path was read.
+ * Any status, when no pack terminal matched part of what it produces or
+ * one of its statuses could not be read. A redirect or a failure, when a
+ * wrapper in front of it was not read, since a filter that stops a
+ * request does not send a success. A failure, when it throws something
+ * no error handler on the route surely catches, since the framework
+ * turns that into a status. A call the walk could not follow in the
+ * handler itself is left out, since a dependency it calls does not send
+ * the response.
+ */
 export function statusesSentUnread(
   handler: BehavioralSummary,
   wrappers: WrapperIndex,

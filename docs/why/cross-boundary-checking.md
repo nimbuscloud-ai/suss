@@ -197,8 +197,8 @@ Every comparison assumes something about how the protocol behaves. When suss rep
 
 [Protocol assumptions](/theory/protocol-assumptions) lists those assumptions for each protocol, and explains what a finding means once one of them is no longer true.
 
-Where the extractor could not take a condition apart, the checker emits `lowConfidence` at info severity instead of a finding it cannot support.
+Where suss read a side only in part and still has a finding to make, it makes the finding at its own severity and marks it [low confidence](/reference/findings#confidence), with the reason.
 
-A gap that records a `return` matching none of the pack's terminal patterns comes out the same way. The handler may well be returning the right thing, and suss could not read it.
+Where it read too little to make one, such as a condition it could not compare or a `return` matching none of the pack's terminal patterns, it says so with a `lowConfidence` note at info severity.
 
 The checker compares two summaries at a time. Work above that, such as aggregating summaries across an organization or tracking one boundary over a series of commits, belongs to a separate layer. That layer takes `BehavioralSummary[]` and pairwise findings as its input.
