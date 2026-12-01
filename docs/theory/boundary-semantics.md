@@ -10,7 +10,11 @@ Every boundary suss records is a `BoundaryBinding`, and the binding keeps the th
 ```json
 {
   "transport": "http",
-  "semantics": { "name": "rest", "method": "GET", "path": "/users/{id}" },
+  "semantics": {
+    "name": "rest",
+    "method": "GET",
+    "path": "/users/{id}"
+  },
   "recognition": "express"
 }
 ```
