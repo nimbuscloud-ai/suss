@@ -37,18 +37,6 @@
       "row": { "kind": "route", "method": "POST" },
       "removes": { "requestRead": { "params": ["quantity"] } },
       "bug": "boundaryInputReads in @suss/behavioral-ir says a Rails action reads nothing, because the action is handed no parameter and its reads go through params. boundaryInputPathOf spells the same read as params.quantity."
-    },
-    {
-      "language": "ruby",
-      "row": { "kind": "env", "name": "DATABASE_URL" },
-      "missing": true,
-      "bug": "ENV.fetch(\"DATABASE_URL\") is inside the private method connection, which the actions call as connection.exec_params(...). That call is not followed into the method, connection gets no summary, and the read is recorded nowhere."
-    },
-    {
-      "language": "ruby",
-      "row": { "kind": "ask", "question": "what reads runtime-config" },
-      "instead": { "units": 1 },
-      "bug": "The same missing DATABASE_URL read: only the client's module reads the runtime."
     }
   ]
 }
