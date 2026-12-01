@@ -33,7 +33,9 @@ import {
   collectedDefinitions,
   collectedUnsettled,
   createAnnotationContext,
+  reachesModel,
   readAs,
+  readForValidation,
   shapeFromExpression,
 } from "./annotations.js";
 import {
@@ -64,6 +66,7 @@ import {
 } from "./paths/raisedResponses.js";
 import { returnedBodyShape } from "./paths/returnedShape.js";
 import { askFileSources, slotProvenance } from "./provenance.js";
+import { isSentThroughModel } from "./returnedModel.js";
 import { stdlibEffects } from "./stdlib/dispatch.js";
 import { bodyStorage, declaredCallIds, type StorageLookup } from "./storage.js";
 import {
@@ -98,6 +101,7 @@ import type {
   SourceRange,
 } from "@suss/extractor";
 import type { HoleRange } from "@suss/ir-core";
+import type { AnnotationContext } from "./annotations.js";
 import type { DecoratorClassification } from "./decorators.js";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
 import type { ResponseReading } from "./modelKeys.js";
@@ -116,6 +120,7 @@ import type {
   TerminalBranch,
 } from "./paths/bodyBranches.js";
 import type { EffectAt } from "./paths/effects.js";
+import type { RouteModel } from "./returnedModel.js";
 import type { DeclaredRoute, DeclaredRouteIndex } from "./routeTables.js";
 import type { ModuleBinding, Scope } from "./scope.js";
 import type { PythonWrapperIndex, RouteWrapperQuery } from "./wrappers.js";
@@ -688,6 +693,8 @@ export interface TerminalContext {
   declaredStatus: DefaultedReading<number>;
   module: ModuleBinding;
   facts: Database | undefined;
+  /** The response model the library sends each returned value through. Absent when it sends what the handler returns. */
+  model?: RouteModel;
 }
 
 /**
@@ -722,10 +729,14 @@ export function returnBranch(
 ): TerminalBranch {
   const range = rangeOf(statement);
   const writtenBody = returnedBodyShape(statement);
+  const throughModel =
+    writtenBody !== null &&
+    ctx.model !== undefined &&
+    isSentThroughModel(statement, writtenBody, ctx.model);
   return responseBranchAt(
     range,
     returnStatusReading(statement, ctx),
-    writtenBody === null
+    writtenBody === null || throughModel
       ? ctx.responseShape.reading
       : writtenReading(writtenBody, range),
     ctx,
@@ -1004,6 +1015,43 @@ function modelIsTurnedOff(
   return model?.kind === "none";
 }
 
+/** The model a route sends what it returns through, when the response it declares is one of the library's models. */
+function routeModel(
+  options: BuildRouteUnitOptions,
+  response: Reading<TypeShape>,
+  ctx: AnnotationContext,
+  unsettled: (reason: string) => void,
+): RouteModel | undefined {
+  const { pattern, readDeclaredModel, definitionNode, enclosingScope } =
+    options;
+  if (
+    pattern.type !== "decoratedFunctionRoute" ||
+    pattern.responseModelOptions === undefined ||
+    readDeclaredModel === undefined ||
+    response.kind !== "written" ||
+    !reachesModel(response.value, ctx)
+  ) {
+    return undefined;
+  }
+  const validated = (as: AnnotationContext): TypeShape | null => {
+    const read = firstWrittenReading([
+      readDeclaredModel(as),
+      readReturnAnnotation(definitionNode, enclosingScope, as),
+    ]).reading;
+    return read.kind === "written" ? read.value : null;
+  };
+  let read: ReturnType<typeof readForValidation> | null = null;
+  return {
+    validates: () => {
+      read ??= readForValidation(ctx, validated);
+      return read;
+    },
+    sentAsWritten: pattern.responseModelOptions.sentAsWritten,
+    facts: options.facts,
+    unsettled,
+  };
+}
+
 function readReturnAnnotation(
   definitionNode: PyNode,
   scope: Scope,
@@ -1100,6 +1148,12 @@ function functionRouteUnits(
           readAs(ctx, responseReading),
         ),
         responseReading,
+        ...(modelIsTurnedOff(pattern, classification)
+          ? {}
+          : {
+              readDeclaredModel: (as) =>
+                readResponseModel(pattern, classification, module, as),
+            }),
         statusCode: defaultedStatus(
           declaredOrReturnedStatus(
             readStatusCode(pattern, classification, {
@@ -1258,6 +1312,8 @@ interface BuildRouteUnitOptions {
   definitionsCtx?: ReturnType<typeof createAnnotationContext>;
   /** How the route sends its response model, which the return annotation is when the decorator doesn't state one. */
   responseReading?: ResponseReading;
+  /** The response model the decorator states, read in another context. Absent when the route sends what it returns, past any model. */
+  readDeclaredModel?: (ctx: AnnotationContext) => Reading<TypeShape>;
   /** Set when several mounts serve the router and this unit is one of them. */
   mount?: { siblings: number; prefix: string };
 }
@@ -1388,6 +1444,11 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     readReturnAnnotation(definitionNode, enclosingScope, responseContext),
   );
 
+  const unsettledBodies = new Set<string>();
+  const model = routeModel(options, responseShape.reading, ctx, (reason) => {
+    unsettledBodies.add(reason);
+  });
+
   const calls = invocationSites(definitionNode, options.facts);
   const effects = calls.map((call) => call.effect);
   const extra = recognizedBodyEffects(
@@ -1405,6 +1466,7 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
       declaredStatus: statusCode,
       module,
       facts: options.facts,
+      ...(model === undefined ? {} : { model }),
     },
   });
   const branches: RawBranch[] = (perTerminal ?? []).map((branch) =>
@@ -1464,7 +1526,11 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
   }
 
   const bodyNode = field(definitionNode, "body");
-  const unsettledKeys = collectedUnsettled(ctx);
+  const unsettledKeys = [
+    ...collectedUnsettled(ctx),
+    // A body the summary writes out has no definition to be found by.
+    ...[...unsettledBodies].map((reason) => ({ reason })),
+  ];
 
   return {
     identity: {
