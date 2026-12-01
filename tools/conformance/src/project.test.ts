@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { inMismatchClient, unitName } from "./project.js";
+import { inMismatchClient, unitName, valueWords } from "./project.js";
+
+import type { TypeShape } from "@suss/behavioral-ir";
 
 describe("unitName", () => {
   it.each([
@@ -12,6 +14,29 @@ describe("unitName", () => {
     ["client::fetch_widget", "fetchWidget"],
   ])("spells %s as %s", (name, unit) => {
     expect(unitName(name)).toBe(unit);
+  });
+});
+
+describe("valueWords", () => {
+  const shapes: Array<[TypeShape, string[]]> = [
+    [{ type: "literal", value: "done" }, ['"done"']],
+    [{ type: "literal", value: 0 }, ["0"]],
+    [{ type: "null" }, ["null"]],
+    [{ type: "integer" }, ["number"]],
+    [{ type: "record", properties: { id: { type: "text" } } }, ["record"]],
+    [{ type: "array", items: { type: "unknown" } }, ["list"]],
+    [{ type: "ref", name: "status" }, ["unread"]],
+    [
+      {
+        type: "union",
+        variants: [{ type: "text" }, { type: "undefined" }],
+      },
+      ["text", "undefined"],
+    ],
+  ];
+
+  it.each(shapes)("says %j is %j", (shape, words) => {
+    expect(valueWords(shape)).toEqual(words);
   });
 });
 

@@ -1,0 +1,47 @@
+{
+  "app": "locals",
+  "bugs": [
+    {
+      "language": "typescript",
+      "row": { "kind": "body", "path": "/nowhere" },
+      "instead": { "values": ["text"] },
+      "bug": "A `let` with no value where it is declared is read by its type, which is string. The body reader asks what the writes set a local to only when it is declared with a value, so it should give the two strings."
+    },
+    {
+      "language": "typescript",
+      "row": { "kind": "body", "path": "/parameter" },
+      "instead": { "values": ["text"] },
+      "bug": "A field set to a call is read as what the function returns, and `status` there is a parameter typed string. The route passes \"pending\" and the function may write \"done\", so it should give both."
+    },
+    {
+      "language": "typescript",
+      "row": { "kind": "body", "path": "/pattern" },
+      "instead": { "values": ["text"] },
+      "bug": "A name taken out of a list by its position is read by its type, which is string. The list is written out beside the pattern, so `status` should be the two strings and `note` should be \"none\"."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "body", "path": "/pattern" },
+      "instead": { "values": ["unread"] },
+      "bug": "A multiple assignment binds neither name, though the list on its right is written out. `status` should be \"done\" or \"pending\" and `note` should be \"none\"."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "body", "path": "/counter" },
+      "instead": { "values": ["unread"] },
+      "bug": "A local a block writes is unread, even when every write keeps the kind of value it starts with. It starts at 0 and the block adds 1, so it should be a number."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "body", "path": "/flag" },
+      "instead": { "values": ["unread"] },
+      "bug": "A local a block writes is unread, even when every write keeps the kind of value it starts with. It starts false and the block sets it to true, so it should be a boolean."
+    },
+    {
+      "language": "ruby",
+      "row": { "kind": "body", "path": "/list" },
+      "instead": { "values": ["unread"] },
+      "bug": "A local that is a list on every branch is unread when the lists differ. It should be a list."
+    }
+  ]
+}

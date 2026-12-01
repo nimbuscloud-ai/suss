@@ -9,6 +9,16 @@
       "app": "orders",
       "language": "go",
       "reason": "suss has no Go adapter yet. The Go track adds the net/http, net/http client and database/sql copy with its adapter."
+    },
+    {
+      "app": "locals",
+      "language": "rust",
+      "reason": "suss has no Rust adapter yet. The Rust track adds the axum and reqwest copy with its adapter."
+    },
+    {
+      "app": "locals",
+      "language": "go",
+      "reason": "suss has no Go adapter yet. The Go track adds the net/http and net/http client copy with its adapter."
     }
   ]
 }

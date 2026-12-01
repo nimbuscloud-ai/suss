@@ -24,6 +24,10 @@ It runs the built `suss` binary, so build first. CI runs it in the behaviour job
 
 The second client, the mismatch client, reads `qty` where the server sends `quantity`. Every copy has to report one `misreadProviderResponse` there, at error severity, and nothing for the matching client. The suite tells the two clients apart by the file: any file or directory with `mismatch` in its name belongs to the mismatch client.
 
+## The locals app
+
+`apps/locals/` has one route for each way a function writes a local more than once: straight through, in a branch, in a loop, in a pattern, as a parameter. Each route sends the local back, so its `body` row says what suss takes the local to be. No value there may be one the local can't have when the route sends it. A value that says less than it could goes in `bugs.json`.
+
 ## How a copy is compared
 
 The suite extracts the copy with the packs `languages.ts` gives, runs `check --json` and each `suss ask` question in `expect.json` over the summaries, and turns everything into rows that do not depend on the language:
@@ -31,6 +35,7 @@ The suite extracts the copy with the packs `languages.ts` gives, runs `check --j
 | row | columns | read from |
 |---|---|---|
 | `route` | statuses, `bodyRequired`, `requestRead` by part of the request, `responds` by status | a handler's transitions, the declared type of its body parameter, `boundaryInputReads` |
+| `body` | for one field of a route's responses, the values it can have: a literal as JSON, or the kind of value, such as `text` or `list` | the bodies of a handler's transitions |
 | `client` | `handles`, `reads`, `when` | the statuses its conditions compare with, the fields its branches read off the body, `bindingFrom.when` |
 | `store` | system, table, `read` or `write`, columns | storage-access effects |
 | `env` | `required` or `defaulted`, and the default | config-read effects |
@@ -38,6 +43,8 @@ The suite extracts the copy with the packs `languages.ts` gives, runs `check --j
 | `ask` | how many units, and their summary kinds | `ask --json`, with the mismatch client's units left out |
 
 A path parameter is `{}`, and a read of one is left out of `requestRead`, because each copy calls the parameter by its own name. A client's unit is camel case without its receiver, so `create_order` and `OrdersClient#create_order` are both `createOrder`. A status suss could not read is `"unread"`.
+
+An app gets `body` rows only when its `expect.json` lists some. A field suss gives a type's name and nothing else for is `"unread"`.
 
 The body a client sends is not a column. Nothing in the summaries records it in a form `check` reads.
 
