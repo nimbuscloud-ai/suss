@@ -40,7 +40,7 @@ import { peelSyntax } from "../walk/unwrap.js";
 import { shapeFromNodeType } from "./typeShapes.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
-import type { ArrayLiteralExpression } from "ts-morph";
+import type { ArrayLiteralExpression, SpreadElement } from "ts-morph";
 
 // Module-local recursion guard. `extractShape` and `resolveNodeFromAst`
 // can call each other transitively (extractShape → resolveNodeFromAst →
@@ -221,16 +221,8 @@ function shapeFromArrayLiteral(arr: ArrayLiteralExpression): TypeShape {
 
   const shapes: TypeShape[] = [];
   for (const el of elements) {
-    // Spread elements inside arrays: `[...xs, y]`. The spread contributes
-    // items of whatever element type `xs` has. Unwrap to that element type.
     if (Node.isSpreadElement(el)) {
-      const inner = el.getExpression();
-      const innerShape = extractShape(inner);
-      if (innerShape?.type === "array") {
-        shapes.push(innerShape.items);
-        continue;
-      }
-      shapes.push(innerShape ?? { type: "ref", name: inner.getText() });
+      shapes.push(...spreadElementShapes(el));
       continue;
     }
 
@@ -239,6 +231,50 @@ function shapeFromArrayLiteral(arr: ArrayLiteralExpression): TypeShape {
   }
 
   return { type: "array", items: collapseVariants(shapes) };
+}
+
+/**
+ * What a spread adds to an array. The checker types a spread as what
+ * iterating its value gives, so a set, a map's values and a generator all
+ * come out as their elements.
+ */
+function spreadElementShapes(spread: SpreadElement): TypeShape[] {
+  return (
+    writtenElementShapes(spread.getExpression()) ?? [
+      shapeFromNodeType(spread) ?? { type: "unknown" },
+    ]
+  );
+}
+
+/**
+ * The elements of a value the AST can read, which keeps the literals the
+ * checker would widen. Null leaves the question to the checker.
+ */
+function writtenElementShapes(value: Node): TypeShape[] | null {
+  const unwrapped = peelSyntax(value);
+  if (Node.isConditionalExpression(unwrapped)) {
+    const whenTrue = writtenElementShapes(unwrapped.getWhenTrue());
+    const whenFalse = writtenElementShapes(unwrapped.getWhenFalse());
+    return whenTrue === null || whenFalse === null
+      ? null
+      : [...whenTrue, ...whenFalse];
+  }
+
+  if (
+    Node.isArrayLiteralExpression(unwrapped) &&
+    unwrapped.getElements().length === 0
+  ) {
+    return [];
+  }
+
+  const shape = extractShape(unwrapped);
+  if (shape?.type === "array") {
+    return [shape.items];
+  }
+
+  // A call whose overload the checker guessed reads as unknown, and asking
+  // about the spread around it would report the guess.
+  return shape?.type === "unknown" ? [shape] : null;
 }
 
 function shapeFromObjectLiteral(obj: ObjectLiteralExpression): TypeShape {
