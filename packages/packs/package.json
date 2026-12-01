@@ -105,6 +105,10 @@
       "types": "./dist/cloudflare-workers.d.ts",
       "import": "./dist/cloudflare-workers.js"
     },
+    "./connect": {
+      "types": "./dist/connect.d.ts",
+      "import": "./dist/connect.js"
+    },
     "./drizzle": {
       "types": "./dist/drizzle.d.ts",
       "import": "./dist/drizzle.js"
@@ -148,6 +152,18 @@
     "./graphql-ruby": {
       "types": "./dist/graphql-ruby.d.ts",
       "import": "./dist/graphql-ruby.js"
+    },
+    "./grpc-js": {
+      "types": "./dist/grpc-js.d.ts",
+      "import": "./dist/grpc-js.js"
+    },
+    "./grpc-ruby": {
+      "types": "./dist/grpc-ruby.d.ts",
+      "import": "./dist/grpc-ruby.js"
+    },
+    "./grpcio": {
+      "types": "./dist/grpcio.d.ts",
+      "import": "./dist/grpcio.js"
     },
     "./hey-api": {
       "types": "./dist/hey-api.d.ts",
@@ -339,6 +355,7 @@
     "@suss/framework-bullmq": "*",
     "@suss/framework-celery": "*",
     "@suss/framework-cloudflare-workers": "*",
+    "@suss/framework-connect": "*",
     "@suss/framework-drizzle": "*",
     "@suss/framework-express": "*",
     "@suss/framework-fastapi": "*",
@@ -346,6 +363,9 @@
     "@suss/framework-flask-restx": "*",
     "@suss/framework-gcs": "*",
     "@suss/framework-graphql-ruby": "*",
+    "@suss/framework-grpc-js": "*",
+    "@suss/framework-grpc-ruby": "*",
+    "@suss/framework-grpcio": "*",
     "@suss/framework-hono": "*",
     "@suss/framework-mongoose": "*",
     "@suss/framework-nestjs-graphql": "*",

@@ -94,6 +94,8 @@ export const FindingKindSchema = z.enum([
   "contractOperationUnimplemented",
   /** A REST consumer calls a method and path no provider exposes. */
   "restMethodOnUnknownPath",
+  /** An rpc client calls a method that no copy of its service in the run declares. */
+  "rpcMethodUnknown",
   /** The shipped document spreads a fragment nothing defines, so the query throws when it runs. */
   "graphqlUnknownFragment",
   /** The provider requires authentication the consumer's call lacks. */

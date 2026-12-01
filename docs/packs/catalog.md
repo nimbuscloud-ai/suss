@@ -11,7 +11,7 @@ Every pack ships inside the CLI, so there is one install and nothing else to add
 npm install --save-dev @suss/cli
 ```
 
-Sixty-four packs read code today, across fifty-one frameworks, ten HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
+Sixty-eight packs read code today, across fifty-five frameworks, ten HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
 
 Most of the packs read TypeScript and JavaScript. The rest read Python through `@suss/adapter-python` or Ruby through `@suss/adapter-ruby`: routes, database calls, outbound HTTP, background jobs and tests in each. A Python or Ruby pack's row says which language it reads, and rspec reads Ruby. `suss extract` runs those two adapters as well, and the [Python and Ruby guide](/guides/python-and-ruby) shows how.
 
@@ -60,6 +60,7 @@ A framework pack finds the units a framework defines: a route handler, a compone
 | [`bullmq`](../../packages/framework/bullmq) | BullMQ workers and queues: each worker's processor is a consumer on its queue, and each add to a queue is a message send on it. | ![](../../.github/badges/coverage-bullmq.svg) |
 | [`celery`](../../packages/framework/celery) | Celery tasks (Python). A function under `@app.task` or `@shared_task` is the consumer of its task, and `.delay`, `.apply_async` and `send_task` are sends to it, so a route that enqueues a task reaches what the task does. | ![](../../.github/badges/coverage-celery.svg) |
 | [`cloudflare-workers`](../../packages/framework/cloudflare-workers) | A Cloudflare Workers entrypoint: one unit per trigger the default export defines, and the bindings its code reads off the argument they arrive in. | ![](../../.github/badges/coverage-cloudflare-workers.svg) |
+| [`connect`](../../packages/framework/connect) | Connect services and clients written with Connect-ES. The pack has no patterns yet, so it reads nothing. | ![](../../.github/badges/coverage-connect.svg) |
 | [`express`](../../packages/framework/express) | Express handlers. | ![](../../.github/badges/coverage-express.svg) |
 | [`fabrication`](../../packages/framework/fabrication) | Fabrication builds in tests (Ruby), typed by the class each fabricator builds, so a test's calls on them are followed. | ![](../../.github/badges/coverage-fabrication.svg) |
 | [`factory-bot`](../../packages/framework/factory-bot) | factory_bot builds in tests (Ruby), typed by the class each factory builds, so a test's calls on them are followed. | ![](../../.github/badges/coverage-factory-bot.svg) |
@@ -67,6 +68,9 @@ A framework pack finds the units a framework defines: a route handler, a compone
 | [`fastify`](../../packages/framework/fastify) | Fastify handlers. | ![](../../.github/badges/coverage-fastify.svg) |
 | [`flask-restx`](../../packages/framework/flask-restx) | flask-restx `Resource` routes (Python), including a project's own wrapper module that re-exports the route decorator. A route is served under its blueprint's `url_prefix`, its `Api`'s `prefix` and its namespace's `path`. | ![](../../.github/badges/coverage-flask-restx.svg) |
 | [`graphql-ruby`](../../packages/framework/graphql-ruby) | graphql-ruby class-based field DSL (Ruby). The pack follows `mutation:` and `resolver:` wiring to the referenced class, wherever the run declares it, and reads its arguments, its payload, its `resolve` method and the `ready?` and `authorized?` hooks that run first. It follows `resolver_method:` to the type's own method. Each path through that method records what the field returns, from its declared type with null where the schema allows it and the object type's fields, and the errors it raises or returns. It also records the model a resolver reads through `dataloader`, when a storage pack in the run recognizes that model. | ![](../../.github/badges/coverage-graphql-ruby.svg) |
+| [`grpc-js`](../../packages/framework/grpc-js) | gRPC services and clients written with @grpc/grpc-js. The pack has no patterns yet, so it reads nothing. | ![](../../.github/badges/coverage-grpc-js.svg) |
+| [`grpc-ruby`](../../packages/framework/grpc-ruby) | gRPC services and clients written with the grpc gem (Ruby). The pack has no patterns yet, so it reads nothing. | ![](../../.github/badges/coverage-grpc-ruby.svg) |
+| [`grpcio`](../../packages/framework/grpcio) | gRPC services and clients written with grpcio (Python). The pack has no patterns yet, so it reads nothing. | ![](../../.github/badges/coverage-grpcio.svg) |
 | [`hono`](../../packages/framework/hono) | Hono handlers, including the `c.json(body, status)` argument order. | ![](../../.github/badges/coverage-hono.svg) |
 | [`minitest`](../../packages/framework/minitest) | Minitest and Rails test cases (Ruby), named by class and test method, so a PRD scenario can say which test covers it. | ![](../../.github/badges/coverage-minitest.svg) |
 | [`nestjs-graphql`](../../packages/framework/nestjs-graphql) | NestJS GraphQL resolvers. | ![](../../.github/badges/coverage-nestjs-graphql.svg) |

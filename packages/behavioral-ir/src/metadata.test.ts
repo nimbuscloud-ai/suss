@@ -29,6 +29,7 @@ import {
   withMountMetadata,
   withRequestSpellingMetadata,
   withRoutingMetadata,
+  withRpcMetadata,
   withRuntimeContractMetadata,
   withServedBesideMetadata,
   withSourceDocumentMetadata,
@@ -589,6 +590,79 @@ describe("the http metadata namespace", () => {
         // catches a caller that casts around the type.
         declaredResponses: [{ statusCode: 200 }],
       }),
+    ).toThrow();
+  });
+});
+
+describe("the rpc metadata namespace", () => {
+  it("takes what a .proto reader writes on a method and on its file", () => {
+    const metadata = withRpcMetadata(
+      { sourceDocument: { label: "protos/cart.proto" } },
+      {
+        streaming: "unary",
+        declaredContract: {
+          provenance: "derived",
+          request: "shop.v1.AddItemRequest",
+          reply: "shop.v1.Cart",
+          statuses: "unstated",
+        },
+        messages: {
+          "shop.v1.Cart": {
+            fields: {
+              unit_price: {
+                number: 3,
+                kind: "message",
+                type: "shop.v1.Money",
+                repeated: false,
+                presence: "explicit",
+              },
+              line_items: {
+                number: 4,
+                kind: "message",
+                type: "shop.v1.LineItem",
+                repeated: true,
+                presence: "implicit",
+                oneof: "contents",
+              },
+            },
+          },
+        },
+      },
+    );
+    expect(metadata.sourceDocument).toEqual({ label: "protos/cart.proto" });
+    expect(metadata.rpc).toMatchObject({
+      streaming: "unary",
+      declaredContract: { reply: "shop.v1.Cart", statuses: "unstated" },
+    });
+  });
+
+  it("takes what a client and a handler say about their library and registration", () => {
+    const metadata = withRpcMetadata(undefined, {
+      fieldSpelling: ["declared"],
+      readFrom: { file: "src/cart.js", line: 4, stated: "keepCase: true" },
+      loadedFrom: "protos/cart.proto",
+      registration: {
+        site: { file: "src/server.js", line: 12 },
+        service: "shop.v1.CartService",
+        readInFull: false,
+      },
+      replyHandedOn: ["resolve"],
+    });
+    expect(metadata.rpc).toMatchObject({
+      fieldSpelling: ["declared"],
+      registration: { service: "shop.v1.CartService", readInFull: false },
+    });
+  });
+
+  it("throws on a field the namespace does not declare, or a spelling no library uses", () => {
+    expect(() =>
+      withRpcMetadata(undefined, {
+        streaming: "unary",
+        package: "shop.v1",
+      } as never),
+    ).toThrow();
+    expect(() =>
+      withRpcMetadata(undefined, { fieldSpelling: ["snake"] } as never),
     ).toThrow();
   });
 });

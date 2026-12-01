@@ -301,6 +301,10 @@ export const BUILTIN_FRAMEWORKS: Record<string, string> = {
   aiohttp: "@suss/packs/aiohttp",
   faraday: "@suss/packs/faraday",
   "net-http": "@suss/packs/net-http",
+  "grpc-js": "@suss/packs/grpc-js",
+  connect: "@suss/packs/connect",
+  grpcio: "@suss/packs/grpcio",
+  "grpc-ruby": "@suss/packs/grpc-ruby",
 };
 
 /** Packs that read something other than TypeScript. */
@@ -330,6 +334,8 @@ const PACK_LANGUAGE: Record<string, Language> = {
   aiohttp: "python",
   faraday: "ruby",
   "net-http": "ruby",
+  grpcio: "python",
+  "grpc-ruby": "ruby",
 };
 
 /** Which language's adapter reads the code this pack describes. */

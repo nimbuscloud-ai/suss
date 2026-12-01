@@ -74,6 +74,7 @@ const RECEIVES_BLOCK: Record<
   "runtime-config": dottedBlock,
   metric: dottedBlock,
   io: dottedBlock,
+  rpc: dottedBlock,
 };
 
 /** Every path read across the summaries, once each, with whether it is required and its shape. */

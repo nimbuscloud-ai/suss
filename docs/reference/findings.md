@@ -654,13 +654,14 @@ Storage reports it for a container. A table declared as `{StageName}-orders-blue
 
 ## Reserved kinds
 
-These five are in the enum and no checker emits them today. Each is a failure mode different enough from the generic kinds to keep its own name.
+These six are in the enum and no checker emits them today. Each is a failure mode different enough from the generic kinds to keep its own name.
 
 - `authPolicyMismatch`: error. The provider requires authentication and the consumer's call does not supply it, so the request is rejected whenever it runs. It needs auth-policy modeling on both sides, OpenAPI security schemes against the client's own header or interceptor patterns.
 - `boundaryFieldRequired`: error. The provider declares a field as required and the consumer does not supply it, so the provider rejects the request every time: a 4xx, or a component that fails to render. The `aspect` would point at the payload. It takes the place of `requiredHeaderMissing`, `componentRequiredPropMissing` and `graphqlRequiredArgMissing`.
 - `boundaryConstraintViolation`: error. The value has the type the provider declared and breaks a value-level rule it declared, such as enum membership or a length. It takes the place of `storageEnumConstraintViolation` and `graphqlEnumValueUnknown`.
 - `envVarRequiredButUnmarked`: warning. The code treats `process.env.X` as required (`if (!process.env.X) throw …`) and the runtime contract does not mark it required. Nothing misreads while the variable is set, so tightening the contract is a judgement. Emitting it needs a required attribute on the runtime contract's env-var entries first.
 - `opaquePredicateBlocking`: info. A pairing pass refused to emit substantive findings because too many predicates on the relevant transitions are opaque. It is per pair, where `lowConfidence` is per summary.
+- `rpcMethodUnknown`: error. An rpc client calls a method that no copy of its service in the run declares, so every call fails on the stub, or with UNIMPLEMENTED when the stub is newer than the server. It is its own kind because its cause and its fix differ from a field's, as `restMethodOnUnknownPath` is for REST. It needs a reader for `.proto` files and the rpc pairing pass.
 
 ## Intent findings
 

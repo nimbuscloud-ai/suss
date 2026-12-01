@@ -1,6 +1,6 @@
 ---
 title: Boundary semantics
-description: The transport, semantics and recognition layers of a boundary binding, and the ten kinds of boundary that ship today.
+description: The transport, semantics and recognition layers of a boundary binding, and the eleven kinds of boundary that ship today.
 ---
 
 # Boundary semantics
@@ -10,13 +10,13 @@ separate fields: what bytes travel (transport), what the two sides mean by
 the exchange (semantics), and how a particular library expresses that in
 source code (recognition).
 
-Ten semantics variants ship today: `rest`, `function-call`,
+Eleven semantics variants ship today: `rest`, `function-call`,
 `graphql-resolver`, `graphql-operation`, `runtime-config`,
-`storage`, `message-bus`, `metric`, `unit-invocation`, and `io`, each as
-its own module under `packages/ir-core/src/semantics/`. To find out
-whether a protocol already works, see
+`storage`, `message-bus`, `metric`, `unit-invocation`, `io` and `rpc`,
+each as its own module under `packages/ir-core/src/semantics/`. To find
+out whether a protocol already works, see
 [What's shipped vs what's deferred](#whats-shipped-vs-whats-deferred).
-The sections before it describe the model those ten variants share.
+The sections before it describe the model those eleven variants share.
 
 ## The three layers
 
@@ -69,9 +69,9 @@ checking depends on this layer.
   multi-unit framing comes from a design record, [the React
   roadmap](https://github.com/nimbuscloud-ai/suss/blob/main/design/roadmap-react.md), which plans work still to
   come.
-- **gRPC unary call**: discriminated by gRPC status enum (its own code
-  space, not HTTP status); payload is the response message. Pairing
-  key: `(service, method)`.
+- **gRPC method**: discriminated by gRPC status (its own code space,
+  not HTTP status); payload is the reply message. Pairing key:
+  `package.Service/Method`, with case and underscores folded.
 
 One transport can serve many semantics. REST, GraphQL, and Lambda all
 travel over HTTPS but describe entirely different kinds of boundary.
@@ -105,7 +105,7 @@ describing in the end, whatever those rules look like.
 
 ```ts
 interface BoundaryBinding {
-  /** Wire protocol (http, tcp, amqp, in-process, aws-https, …). */
+  /** Wire protocol (http, grpc, tcp, amqp, in-process, aws-https, …). */
   transport: string;
 
   /**
@@ -119,7 +119,7 @@ interface BoundaryBinding {
 }
 ```
 
-`Semantics` is a discriminated union of ten variants today:
+`Semantics` is a discriminated union of eleven variants today:
 
 ```ts
 type Semantics =
@@ -132,7 +132,8 @@ type Semantics =
   | { name: "message-bus"; messageBus: "aws_sqs" | "aws.sns" | "s3" | "eventbridge" | "aws_kinesis" | "aws_firehose" | "gcp_pubsub" | "bullmq" | "activejob" | "sidekiq" | "celery" | "kafka" | "nats" | "cloudflare-queues" | "cloudflare-cron" | "cloudflare-tail"; channel: string | null }
   | { name: "metric"; metricSystem: string; metricType: string | null }
   | { name: "unit-invocation"; deploymentTarget: "lambda" | "ecs-task" | "container" | "k8s-deployment" | "worker"; instanceName: string | null }
-  | { name: "io"; target: string | null };
+  | { name: "io"; target: string | null }
+  | { name: "rpc"; package: string | null; service: string | null; method: string | null };
 ```
 
 An identity field is null when the source never states it. A queue
@@ -270,9 +271,47 @@ boundary name takes that step through `groundBinding`, so the pairing
 pass, a drafted intent document and the intent checker all arrive at
 one name. See [grounding a deploy-time name](#grounding-a-deploy-time-name).
 
+**`rpc`** is a remote procedure call: a gRPC method, or the same method
+reached over Connect, gRPC-Web or Twirp. The method's full name,
+`package.Service/Method`, is the path a gRPC call is sent to, and a
+server, a client and the `.proto` that declares the method all bind to
+it. The three parts are separate fields, because code usually says the
+service and the method and only sometimes the package. A part the code
+does not say is null. The binding's transport says which wire the
+library speaks, `grpc`, `connect`, `grpc-web` or `twirp`, and it stays
+out of the key, since a Connect client and a grpc-go server agree on
+the method whichever wire each one speaks.
+
+Each library respells the method. A `.proto` declares `AddItem`,
+grpc-js and Connect call it `addItem`, Ruby calls it `add_item`, and
+Python keeps `AddItem`. The key folds case and underscores in every
+part, `rpc:shop.v1.cartservice/additem`, so all of those are one
+boundary, and the label keeps the spelling the source wrote,
+`rpc:shop.v1.CartService/AddItem`. Two methods of one service that
+differ only in case or underscores cannot both be generated in most
+languages, so the fold never merges two methods a project can write. A
+suppression rule is folded the same way, so a rule written the way the
+label prints matches whichever spelling the code used.
+
+An rpc boundary has no pairing key, so the generic keyed pass leaves it
+alone. A client that never says its package still has to meet the
+method a `.proto` declares in a package, and a bucket by the full key
+would keep the two apart. `rpcNamesMeet` in `@suss/ir-core` says
+whether two spellings refer to one method: the service and the method
+fold to the same words, and the packages agree, where a null package
+agrees with any. `suss ask` picks out a method written in full with the
+same test, so `rpc:shop.v1.CartService/AddItem` picks out a client that
+never says `shop.v1`, and `rpc:CartService/AddItem` picks out the
+method in every package that declares it.
+
+A failure reaches a gRPC client as an error with a status code from
+gRPC's own code space, never as a reply with an HTTP status. So none of
+the REST checks run on an rpc pair, and a handler's failure stays a
+`throw` in its summary.
+
 ### Pack helpers
 
-`@suss/behavioral-ir` exports ten builder helpers so packs don't hand-roll
+`@suss/behavioral-ir` exports twelve builder helpers so packs don't hand-roll
 the three-layer structure themselves:
 
 ```ts
@@ -287,6 +326,7 @@ messageBusBinding({ recognition, messageBus, channel /* string | null */ })
 metricBinding({ recognition, metricSystem, metricType /* string | null */ })
 unitInvocationBinding({ recognition, deploymentTarget, instanceName /* string | null */ })
 ioBinding({ recognition, target /* string | null */ })
+rpcBinding({ transport, recognition, package /* string | null */, service /* string | null */, method /* string | null */ })
 ```
 
 The builders throw on an empty string in an identity field. Write null
@@ -379,6 +419,11 @@ module says which case it is in:
   `runtime-config` boundary belongs to, but `instanceName` is the
   deployment template's logical id, which is neither of those strings.
 
+An rpc method stays out for a fourth reason. OpenTelemetry writes the
+package, the service and the method together in `rpc.method`, and the
+projection takes one field to one attribute, so a reader joining a
+summary against a trace joins the three parts itself.
+
 Whole protocols are suss's own as well. A `function-call` boundary is a
 call that never leaves the process, and a `metric` has a system and a
 type string the conventions never covered. A metric's measurement words
@@ -426,7 +471,8 @@ The passes that pair through their own machinery still do so:
 modules (`message-bus/`, `runtime-config/`, `storage/`) filter by
 `semantics.name`. `identityKey` returns null for the `runtime-config`
 and `storage` variants, and `message-bus` keys and pairs
-through the generic pass as well.
+through the generic pass as well. `rpc` has an identity key and no
+pairing key, so the generic pass never buckets it.
 
 ### Grounding a deploy-time name
 
@@ -472,6 +518,10 @@ naming convention applies across all semantics:
 - `metadata.runtimeContract.*`: runtime-config env var lists
 - `metadata.storageContract.*`: the field declarations for a storage
   container, and whether they are the complete set
+- `metadata.rpc.*`: what an rpc key leaves out. A method's streaming
+  kind, the request and reply messages a `.proto` declares, each
+  message's field numbers, how the library spells a field, and which
+  registration a handler came from
 
 Keys outside those namespaces are semantics-neutral (e.g.
 `metadata.derivedFromWrapper` from the wrapper-expansion post-pass).
@@ -538,12 +588,12 @@ emit the consumer side of each infrastructure component.
 Shipped:
 
 1. `BoundaryBinding` has `transport`, `semantics`, and `recognition` as
-   top-level fields. `@suss/behavioral-ir` exports eleven binding builder
+   top-level fields. `@suss/behavioral-ir` exports twelve binding builder
    helpers, and every pack and contract source builds its bindings
    through them.
-2. Ten `semantics` variants: `rest`, `function-call`, `graphql-resolver`,
+2. Eleven `semantics` variants: `rest`, `function-call`, `graphql-resolver`,
    `graphql-operation`, `runtime-config`, `storage`, `message-bus`, `metric`,
-   `unit-invocation`, `io`.
+   `unit-invocation`, `io`, `rpc`.
 3. Metadata namespaced under `metadata.http.*` and `metadata.graphql.*`,
    with `metadata.runtimeContract.*` and `metadata.storageContract.*` for the
    newer semantics.
@@ -565,6 +615,9 @@ Deferred:
 3. Operation-level consumer-side GraphQL pairing beyond root-field selection
    (nested type checking via the SDL is wired; full variable-type comparison
    against resolver arguments is not).
+4. Everything that writes or pairs an `rpc` binding. The semantics, its
+   builder and its metadata ship, and no pack, contract reader or
+   checker pass uses them yet.
 
 ## Related decisions
 

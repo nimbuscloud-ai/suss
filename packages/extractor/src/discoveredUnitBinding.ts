@@ -1,9 +1,9 @@
 /**
  * The boundary binding a discovered unit gets from what its pack stated
- * about it: a route, a GraphQL field, a message channel, the deployed
- * unit, or nothing, in which case it is a function other code calls.
- * Every adapter builds a pack's units through these, so one unit spec
- * gives one binding in every language.
+ * about it: a route, a GraphQL field, a message channel, an rpc method,
+ * the deployed unit, or nothing, in which case it is a function other
+ * code calls. Every adapter builds a pack's units through these, so one
+ * unit spec gives one binding in every language.
  */
 
 import {
@@ -11,6 +11,7 @@ import {
   graphqlResolverBinding,
   messageBusBinding,
   restBinding,
+  rpcBinding,
   unitInvocationBinding,
 } from "@suss/behavioral-ir";
 
@@ -21,7 +22,11 @@ import type { DiscoveredCustomUnit } from "./framework.js";
 export interface StatedBoundary
   extends Pick<
     DiscoveredCustomUnit,
-    "routeInfo" | "channelInfo" | "invocationInfo" | "functionCallInfo"
+    | "routeInfo"
+    | "channelInfo"
+    | "rpcInfo"
+    | "invocationInfo"
+    | "functionCallInfo"
   > {
   readonly resolverInfo?: {
     readonly typeName: string | null;
@@ -67,6 +72,9 @@ export function bindingOfDiscoveredUnit(
       messageBus: unit.channelInfo.messageBus,
       channel: unit.channelInfo.channel,
     });
+  }
+  if (unit.rpcInfo !== undefined) {
+    return rpcBinding({ recognition: pack.name, ...unit.rpcInfo });
   }
   if (unit.invocationInfo !== undefined) {
     return unitInvocationBinding({

@@ -294,6 +294,7 @@ const PAYLOAD_INPUT: Record<Semantics["name"], CarriesPayload | null> = {
   "runtime-config": null,
   metric: null,
   io: null,
+  rpc: null,
 };
 
 /**
@@ -583,6 +584,7 @@ const BOUNDARY_INPUT_SPELLINGS: BoundaryInputSpellings = {
   "runtime-config": UNMAPPED,
   metric: UNMAPPED,
   io: UNMAPPED,
+  rpc: UNMAPPED,
 };
 
 function spellingFor(

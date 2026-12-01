@@ -121,7 +121,7 @@ Location tells you where the code is. Identity tells you what it is, whatever fi
 
 ```typescript
 interface BoundaryBinding {
-  transport: string;    // the wire: "http", "aws_sqs", "in-process", "os"
+  transport: string;    // the wire: "http", "grpc", "aws_sqs", "in-process", "os"
   semantics: Semantics; // the pairing rule, discriminated on `name`
   recognition: string;  // which pack matched, or "reachable"
 }
@@ -148,7 +148,9 @@ type Semantics =
   | { name: "metric"; metricSystem: string; metricType: string | null }
   | { name: "unit-invocation"; deploymentTarget: string;
       instanceName: string | null }
-  | { name: "io"; target: string | null };
+  | { name: "io"; target: string | null }
+  | { name: "rpc"; package: string | null; service: string | null;
+      method: string | null };
 
 type MessageBus =
   | "aws_sqs" | "aws.sns" | "s3" | "eventbridge"
@@ -165,6 +167,8 @@ A REST client that writes out an absolute URL keeps its host in `host`, such as 
 `runtime-config` and `unit-invocation` both take their two fields from `DeployableUnit`, because the pairing key is a deployed unit, and one deployed unit has both of those boundaries on it. `unit-invocation` makes `instanceName` nullable, since only the provider side always has the name.
 
 `io` is one of the process's own streams, keyed `io:stdout` or `io:stderr`. Only the writing side is ever in a run, so it never pairs. It has a key so `suss ask "what writes io:stdout"`, an intent document's `results` line and `inspect --diff` can all name the stream the same way. `target` is null when the source hands the write a stream the reader could not settle.
+
+`rpc` is a gRPC method, or the same method over Connect, gRPC-Web or Twirp, named `package.Service/Method`. A part the code does not say is null, and the package is the part code leaves out most often. The key folds case and underscores in every part, `rpc:shop.v1.cartservice/additem`, because grpc-js writes `addItem` and Ruby writes `add_item` for the `AddItem` a `.proto` declares. The label keeps the spelling the source wrote. The transport is `grpc`, `connect`, `grpc-web` or `twirp`, and it stays out of the key. An rpc binding has no pairing key, so the generic pass leaves it to a pass of its own, and a null package agrees with any package there.
 
 Storage's `container` and `accessPath` use the boundary-name syntax: a literal (`orders-v1`), a pattern with deploy-time holes (`{stage}-orders-v1`), or a reference to somewhere else that has the value (`{ORDER_TABLE}`). You can tell the three apart by the braces. `parseBoundaryName` in `@suss/ir-core` is the only function that parses that syntax, and the package's README describes the three forms. A REST `path` also uses braces, but a route parameter stops at the `/` between segments, so the two conventions do not collide.
 
