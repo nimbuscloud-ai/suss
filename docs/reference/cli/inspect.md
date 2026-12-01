@@ -285,7 +285,7 @@ A path whose test the change made impossible gets `can no longer happen` under i
 | `can happen again` | The change made the path possible again. |
 | `can never happen` | A new path can never run, or a changed path couldn't run before the change either. |
 
-In the JSON, the outcome has `cannotHappen` with the same reason, or `canHappenAgain: true`. [A branch that can never run](/reference/summary-format#a-branch-that-can-never-run) says when suss decides a test is impossible.
+In the JSON, the outcome has `cannotHappen` with the same reason, or `canHappenAgain: true`. [Unreachable branches](/reference/summary-format#a-branch-that-can-never-run) says when suss decides a test is impossible.
 
 ### Wrapper outcomes
 

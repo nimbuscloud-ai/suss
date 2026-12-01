@@ -46,7 +46,7 @@ An `-o` path ending in `.html` or `.htm` with `--json`, or in `.json` without it
 
 `suss map` reads the project the way a bare [`suss check`](/reference/cli/check) does: the reads `suss.json` lists, or the ones [`suss init`](/reference/cli/init) would pick when there is no file. Each runs in its own process, with a line on stderr as it starts and ends.
 
-A read that fails or runs past its limit is left out, and the page shows what the other reads found. See [Reading every read of a project](/reference/cli/check#reading-every-read-of-a-project).
+A read that fails or runs past its limit is left out, and the page shows what the other reads found. See [Reading the whole project](/reference/cli/check#reading-every-read-of-a-project).
 
 It keeps the summaries in `.suss/summaries`, so you can ask about anything on the page:
 
