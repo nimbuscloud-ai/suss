@@ -532,6 +532,7 @@ export class Evaluator<N extends object> {
         break;
       }
     }
+    this.escapeNamesIn(target, current);
     if (rest.length === 0) {
       return current;
     }
@@ -611,7 +612,25 @@ export class Evaluator<N extends object> {
     return { returns, completes: true };
   }
 
+  /**
+   * Runs a statement. A sound run widens what the statement may change
+   * or hand on before it, for a head that decides which arm runs, and
+   * after it, for what it bound or returned.
+   */
   private execute(stmt: N, state: State, root: N, depth: number): Outcome {
+    this.escapeNamesIn(stmt, state);
+    const outcome = this.perform(stmt, state, root, depth);
+    this.escapeNamesIn(stmt, state);
+    return outcome;
+  }
+
+  private escapeNamesIn(stmt: N, state: State): void {
+    if (this.sound) {
+      this.escapeNames(this.lowering.escapingNames?.(stmt) ?? [], state);
+    }
+  }
+
+  private perform(stmt: N, state: State, root: N, depth: number): Outcome {
     if (++this.statements > this.statementBudget) {
       this.exhausted = true;
       return { returns: [], completes: false };
@@ -692,9 +711,12 @@ export class Evaluator<N extends object> {
     state: State,
   ): Value {
     if (this.sound) {
-      return this.lowering.followsWrites?.(root, name) === true
-        ? value
-        : hole(name);
+      if (this.lowering.followsWrites?.(root, name) === true) {
+        return value;
+      }
+      // Nothing reads the name, so a change made through it goes unseen.
+      this.escape(value, state);
+      return hole(name);
     }
     if (!this.lowering.mutatedInNestedFunction(root, name)) {
       return value;
@@ -1827,7 +1849,11 @@ export class Evaluator<N extends object> {
   }
 
   private escapeFreeNames(fn: N, state: State): void {
-    for (const name of this.lowering.freeNamesOf(fn)) {
+    this.escapeNames(this.lowering.freeNamesOf(fn), state);
+  }
+
+  private escapeNames(names: readonly string[], state: State): void {
+    for (const name of names) {
       const bound = state.bindings.get(name);
       if (bound !== undefined) {
         this.escape(bound, state);

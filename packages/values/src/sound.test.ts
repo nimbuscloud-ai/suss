@@ -4,6 +4,7 @@ import { Evaluator } from "./engine.js";
 import {
   array,
   assign,
+  block,
   branch,
   call,
   cond,
@@ -456,6 +457,93 @@ describe("a sound evaluator", () => {
         ),
       ]);
       expect(truthOf(soundly(target, lowering), lowering)).toBeNull();
+    });
+
+    it("widens an object bound to a name it doesn't read", () => {
+      const target = name("d");
+      module([
+        fn(
+          [],
+          [
+            declare({ d: record({ a: lit(1) }) }),
+            declare({ other: name("d") }),
+            expr(target),
+          ],
+          { reboundNames: ["other"] },
+        ),
+      ]);
+      expect(truthOf(soundly(target, lowering), lowering)).toBeNull();
+    });
+  });
+
+  describe("around a statement the lowering says changes or hands on a name", () => {
+    const given = new Set<TestNode>();
+    const lowering: Lowering<TestNode> = {
+      ...testLowering,
+      truthiness: emptinessCounts,
+      escapingNames: (stmt) => (given.has(stmt) ? ["d"] : []),
+    };
+    const handingOn = (stmt: TestNode): TestNode => {
+      given.add(stmt);
+      return stmt;
+    };
+    const readAfter = (...statements: TestNode[]) => {
+      const target = name("d");
+      module([
+        fn(
+          ["flag"],
+          [declare({ d: record({ a: lit(1) }) }), ...statements, expr(target)],
+        ),
+      ]);
+      return truthOf(soundly(target, lowering), lowering);
+    };
+
+    it("settles with no such statement", () => {
+      expect(readAfter(expr(call(null, "use", [])))).toBe(true);
+    });
+
+    it("widens what is behind the name", () => {
+      expect(readAfter(handingOn(expr(lit(1))))).toBeNull();
+    });
+
+    it("widens it again after a write the run follows", () => {
+      const written = handingOn(assign(member(name("d"), "b"), lit(1)));
+      expect(readAfter(written)).toBeNull();
+    });
+
+    it("widens it inside a branch, a loop and a block", () => {
+      const inside = () => [handingOn(expr(lit(1)))];
+      expect(readAfter(branch(name("flag"), inside(), []))).toBeNull();
+      expect(readAfter(loop(inside()))).toBeNull();
+      expect(readAfter(block(inside()))).toBeNull();
+    });
+
+    it("widens it before the statement the target is in", () => {
+      const target = name("d");
+      const test = name("flag");
+      const head = handingOn(branch(test, [expr(target)], []));
+      module([fn(["flag"], [declare({ d: record({ a: lit(1) }) }), head])]);
+      expect(truthOf(soundly(target, lowering), lowering)).toBeNull();
+    });
+
+    it("widens what the statement returned", () => {
+      const helper = fn(
+        [],
+        [declare({ d: record({ a: lit(1) }) }), handingOn(ret(name("d")))],
+      );
+      const target = call(null, "helper", [], { calls: helper });
+      module([helper, expr(target)]);
+      expect(truthOf(soundly(target, lowering), lowering)).toBeNull();
+    });
+
+    it("leaves a plain run as it was", () => {
+      const target = name("d");
+      const stmt = handingOn(expr(lit(1)));
+      module([
+        fn([], [declare({ d: record({ a: lit(1) }) }), stmt, expr(target)]),
+      ]);
+      const value = force(new Evaluator(lowering).evaluate(target));
+      expect(truthOf(value, lowering)).toBe(true);
     });
   });
 
