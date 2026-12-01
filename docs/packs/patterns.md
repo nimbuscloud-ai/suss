@@ -5,7 +5,7 @@ description: Every pattern type a pack can use, the code each one matches, and t
 
 # Pack patterns
 
-A pack is a `PatternPack` object, and each field on it takes one of the pattern types below. [What a pack is](/packs/what-a-pack-is) explains how a run loads a pack, and [Write a pack](/packs/write-a-pack) builds one from start to finish.
+A pack is a `PatternPack` object, and each field on it takes one of the pattern types below. [How packs work](/packs/what-a-pack-is) explains how a run loads a pack, and [Write a pack](/packs/write-a-pack) builds one from start to finish.
 
 ## Every pattern type
 
