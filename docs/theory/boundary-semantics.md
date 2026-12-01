@@ -15,7 +15,7 @@ Eleven semantics variants ship today: `rest`, `function-call`,
 `storage`, `message-bus`, `metric`, `unit-invocation`, `io` and `rpc`,
 each as its own module under `packages/ir-core/src/semantics/`. To find
 out whether a protocol already works, see
-[What's shipped vs what's deferred](#whats-shipped-vs-whats-deferred).
+[What's shipped vs what's deferred](#what-s-shipped-vs-what-s-deferred).
 The sections before it describe the model those eleven variants share.
 
 ## The three layers
