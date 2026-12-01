@@ -42,6 +42,24 @@
       "row": { "kind": "body", "path": "/list" },
       "instead": { "values": ["unread"] },
       "bug": "A local that is a list on every branch is unread when the lists differ. It should be a list."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "body" },
+      "instead": { "values": ["unread"] },
+      "bug": "The reader of a returned dict stops at a name, which it records as a type called `status`, and at a call. It never asks the value engine what either comes to, and the engine can already say for a path. Every field should have the values expect.json gives it."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "body", "path": "/later" },
+      "missing": true,
+      "bug": "The route returns a name set to a dict, and the body is recorded as a type called `answer` with no fields. It should have `status`, which is \"pending\"."
+    },
+    {
+      "language": "python",
+      "row": { "kind": "route", "path": "/later" },
+      "removes": { "responds": { "200": ["status"] } },
+      "bug": "The same body recorded as a type called `answer`: it should have the field `status`."
     }
   ]
 }
