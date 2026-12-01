@@ -229,8 +229,8 @@ Options (inspect):
                    ("POST /orders"), a file (src/dao.ts), a file and a line
                    (src/dao.ts:43), a function, a boundary
                    (dynamodb:editions) or a summary id. Spelled as in
-                   check --at. Exits non-zero when it matches nothing. Does
-                   not go with --diff or --flow.
+                   check --at. Exits non-zero when it doesn't match anything.
+                   Does not go with --diff or --flow.
   --diff           Compare two summary files, or two folders of them, and
                    report what moved
   --json           With --diff, write the diff as JSON for a machine
