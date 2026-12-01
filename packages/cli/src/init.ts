@@ -54,6 +54,7 @@ import { bold, cyan, dim, green, yellow } from "./style.js";
 import { dependenciesThroughLocalPackages } from "./workspaces.js";
 
 import type {
+  Ecosystem,
   PackConfiguration,
   PackDeclaration,
   ProjectValues,
@@ -147,8 +148,6 @@ export interface EmptyExtract {
   packs: string[];
   reason: string;
 }
-
-type Ecosystem = "npm" | "pypi" | "rubygems";
 
 /**
  * Frameworks and clients that no pack reads yet. The report mentions
@@ -308,10 +307,16 @@ function textOf(file: string): string {
   }
 }
 
-const LANGUAGE_OF: Record<Ecosystem, Language> = {
+/**
+ * The language a manifest's dependencies are read in. The CLI has no
+ * Rust or Go adapter yet, so a crate or a Go module leads to no pack.
+ */
+const LANGUAGE_OF: Record<Ecosystem, Language | null> = {
   npm: "typescript",
   pypi: "python",
   rubygems: "ruby",
+  crates: null,
+  go: null,
 };
 
 export async function inspectProject(root: string): Promise<InitReport> {
@@ -337,10 +342,12 @@ export async function inspectProject(root: string): Promise<InitReport> {
           candidate.ecosystem === library.ecosystem &&
           candidate.name === library.name,
       );
+      const language = LANGUAGE_OF[library.ecosystem];
       // A read finds units only in its own files, and recognises calls in
       // every body it walks, a sibling package's included.
       if (
         dependency === undefined ||
+        language === null ||
         (library.inLocalPackage && pack.declares.kind !== "effects")
       ) {
         continue;
@@ -351,7 +358,7 @@ export async function inspectProject(root: string): Promise<InitReport> {
         packageName: pack.declares.package,
         because: `${library.name} in ${library.where}`,
         kind: pack.declares.kind,
-        language: LANGUAGE_OF[dependency.ecosystem],
+        language,
         ...(pack.declares.configuration !== undefined
           ? { configuration: pack.declares.configuration }
           : {}),
@@ -415,8 +422,10 @@ export async function inspectProject(root: string): Promise<InitReport> {
   // source in that language.
   const languages = detectLanguages(resolved);
   for (const pack of packs) {
-    const language = pack.declares.shippedWith;
-    if (language === undefined || !languages.includes(language)) {
+    const language = languages.find(
+      (detected) => detected === pack.declares.shippedWith,
+    );
+    if (language === undefined) {
       continue;
     }
 

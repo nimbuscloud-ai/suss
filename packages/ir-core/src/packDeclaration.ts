@@ -8,8 +8,17 @@
  * table to keep in step with the packs.
  */
 
-/** The manifest a dependency is declared in. */
-export type Ecosystem = "npm" | "pypi" | "rubygems";
+/**
+ * The manifest a dependency is declared in: `package.json` for npm,
+ * `pyproject.toml` or a requirements file for pypi, the Gemfile for
+ * rubygems, `Cargo.toml` for crates and `go.mod` for go. A Go dependency
+ * is named by its module path, major version suffix included, such as
+ * `github.com/jackc/pgx/v5`, because that is the name `go.mod` lists.
+ */
+export type Ecosystem = "npm" | "pypi" | "rubygems" | "crates" | "go";
+
+/** A language a pack reads, spelled the way its adapter spells it. */
+export type PackLanguage = "typescript" | "python" | "ruby" | "rust" | "go";
 
 /**
  * A value a pack cannot work out from the code, which the project has
@@ -82,7 +91,7 @@ export interface PackDeclaration {
    * lists: Ruby's Net::HTTP, the browser's fetch, Node's own surface.
    * Every project in that language is a candidate.
    */
-  shippedWith?: "typescript" | "python" | "ruby";
+  shippedWith?: PackLanguage;
   /**
    * Text in a source file that shows the project calls a library the
    * language ships. No manifest can say that a project uses fetch, so

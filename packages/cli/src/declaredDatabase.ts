@@ -61,6 +61,24 @@ const SYSTEM_OF_DRIVER: Record<Ecosystem, Record<string, StorageSystem>> = {
     "better-sqlite3": "sqlite",
     sqlite3: "sqlite",
   },
+  // sqlx and diesel are left out, since a Cargo feature picks their
+  // database and the crate name alone does not say which.
+  crates: {
+    postgres: "postgresql",
+    "tokio-postgres": "postgresql",
+    mysql: "mysql",
+    mysql_async: "mysql",
+    rusqlite: "sqlite",
+  },
+  go: {
+    "github.com/lib/pq": "postgresql",
+    "github.com/jackc/pgx": "postgresql",
+    "github.com/jackc/pgx/v4": "postgresql",
+    "github.com/jackc/pgx/v5": "postgresql",
+    "github.com/go-sql-driver/mysql": "mysql",
+    "github.com/mattn/go-sqlite3": "sqlite",
+    "modernc.org/sqlite": "sqlite",
+  },
 };
 
 /** The database behind each `DATABASE_URL` scheme, before any `+driver`. */
