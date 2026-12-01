@@ -53,7 +53,9 @@ Both files typecheck. Nobody wrote a shared type between them, and `customerName
 
 ### How is this different from TypeScript types or a generated client?
 
-A shared type or a generated client catches a wrong shape: a missing field, or a field of the wrong type. It works when both sides are TypeScript and the spec the client was generated from matches the handler. It does not say which branch of the handler returns which status and body. It does not reach a caller written in Python or Ruby, and it trusts a spec even when the handler behind it does something else.
+A shared type or a generated client catches a wrong shape: a missing field, or a field of the wrong type. It works when both sides are TypeScript and the spec the client was generated from matches the handler.
+
+It does not say which branch of the handler returns which status and body. It does not reach a caller written in Python or Ruby, and it trusts a spec even when the handler behind it does something else.
 
 suss reads the branches on both sides, in whichever language each side is written, and compares a spec with the handler as well as with the client. Here the type is the same on two branches and the behavior is not.
 
@@ -143,13 +145,26 @@ suss check --dir summaries/
   boundary: ts-rest (http) GET /accounts/:id
 ```
 
-Both 200 branches match `{ id: string; plan: string; closed: boolean }`, so the compiler has nothing to say. suss reports each 200 body the panel treats the same, the one with `closed = true` first. The panel shows `"none"` as the plan of a closed account, because it never reads `closed`.
+Both 200 branches match `{ id: string; plan: string; closed: boolean }`, so the compiler has nothing to say. suss reports each 200 body the panel treats the same, the one with `closed = true` first.
+
+The panel shows `"none"` as the plan of a closed account, because it never reads `closed`.
 
 <!-- suss:unchecked the rest of this page shows output from projects it does not build -->
 
 ### Does it work with our stack?
 
-suss reads TypeScript and JavaScript, Python and Ruby, through 64 packs. In TypeScript it reads Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates and Apollo Client on the client, Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM. In Python it reads FastAPI and flask-restx routes, SQLAlchemy and SQLModel, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby it reads Rails controllers, graphql-ruby, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. [What suss reads](/reference/coverage) looks up any technology by name and says whether suss reads it, and [Pack catalog](/packs/catalog) lists every pack.
+suss reads TypeScript and JavaScript, Python and Ruby, through 68 packs. These are the main ones:
+
+| | TypeScript and JavaScript | Python | Ruby |
+|---|---|---|---|
+| Server | Express, Fastify, Hono, NestJS, Next.js, ts-rest, Lambda handlers | FastAPI and flask-restx routes | Rails controllers, graphql-ruby |
+| Client | fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates, Apollo Client | requests, httpx and aiohttp calls | Faraday and Net::HTTP calls |
+| Storage | Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis, BigQuery | SQLAlchemy, SQLModel | ActiveRecord |
+| AWS | The AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM | | |
+| Jobs | BullMQ | Celery tasks | ActiveJob and Sidekiq jobs |
+| Tests | vitest | pytest | RSpec, Minitest |
+
+[What suss reads](/reference/coverage) looks up any technology by name and says whether suss reads it, and [Pack catalog](/packs/catalog) lists every pack.
 
 suss does not read these yet:
 
@@ -160,7 +175,11 @@ suss does not read these yet:
 
 When your project depends on one of the libraries in the first two items, `suss init` lists it as something suss does not read, so the first run tells you which part of the project went unread.
 
-suss reads TypeScript and JavaScript through ts-morph, and Python and Ruby through tree-sitter compiled to WASM. Neither Python nor Ruby needs an installed interpreter. `suss extract --lang python` and `--lang ruby` pick those adapters, and a directory with a `pyproject.toml` or a `Gemfile.lock` in it is recognized without the flag. Over this repository's own `fixtures/python-webapp`, `suss extract --dir fixtures/python-webapp -f fastapi -f flask-restx` writes 14 summaries, 8 of them routes with a path. Here are two of them, with the rest cut:
+suss reads TypeScript and JavaScript through ts-morph, and Python and Ruby through tree-sitter compiled to WASM. Neither Python nor Ruby needs an installed interpreter.
+
+`suss extract --lang python` and `--lang ruby` pick those adapters, and a directory with a `pyproject.toml` or a `Gemfile.lock` in it is recognized without the flag.
+
+Over this repository's own `fixtures/python-webapp`, `suss extract --dir fixtures/python-webapp -f fastapi -f flask-restx` writes 14 summaries, 8 of them routes with a path. Here are two of them, with the rest cut:
 
 ```
 myapp/fastapi_app.py
@@ -197,15 +216,27 @@ Two things stop a pair from forming:
 
 No. suss reads your source as it is, without decorators, JSDoc tags or annotations.
 
-`suss init` picks the packs from your dependencies and writes them to `suss.json`, and a run uses your `tsconfig.json` when there is one, so type resolution matches what your compiler sees. A pack that needs one fact your code does not state, such as which database ActiveRecord talks to, gets it from your project's config files, and `init` prints the value it found.
+`suss init` picks the packs from your dependencies and writes them to `suss.json`, and a run uses your `tsconfig.json` when there is one, so type resolution matches what your compiler sees.
+
+A pack that needs one fact your code does not state, such as which database ActiveRecord talks to, gets it from your project's config files, and `init` prints the value it found.
 
 ### What happens with our own wrapper or framework?
 
-suss follows a call into your own code, so a helper that wraps `fetch` or a base controller your routes extend is read like any other function. In FastAPI, NestJS and Rails, a status a helper raises, such as an `HTTPException(404)` in a lookup function, shows up on each route that calls the helper. A call into a library with no pack is listed as a call suss could not follow, and the rest of the unit is still described.
+suss follows a call into your own code, so a helper that wraps `fetch` or a base controller your routes extend is read like any other function.
 
-A wrapper that re-exports a framework's decorator or base class from a package of yours needs a stub, a short YAML file that says which decorator or class of the framework your package passes on. `suss infer stub <package>` drafts one from how your code calls the package. [Your own wrapper around a route decorator](/guides/python-and-ruby#your-own-wrapper-around-a-route-decorator) shows one in Python and one in Ruby.
+In FastAPI, NestJS and Rails, a status a helper raises, such as an `HTTPException(404)` in a lookup function, shows up on each route that calls the helper. A call into a library with no pack is listed as a call suss could not follow, and the rest of the unit is still described.
 
-A framework of your own needs a pack: data saying how the framework registers handlers, where a status code attaches to a response, and which of a library's calls are effects, declared with `@suss/recognize`. Most packs are 100 to 300 lines of data and none of them forks the analyzer. A pack can live in a package of yours, and `-f @your-scope/your-pack` loads it. [Write a pack](/packs/write-a-pack) walks through one.
+| What you wrote | What suss needs |
+|---|---|
+| A helper or base class in your own code | Nothing. suss follows the call. |
+| A package of yours that re-exports a framework's decorator or base class | A stub. |
+| A framework of your own | A pack. |
+
+A stub is a short YAML file that says which decorator or class of the framework your package passes on. `suss infer stub <package>` drafts one from how your code calls the package. [Your own wrapper around a route decorator](/guides/python-and-ruby#your-own-wrapper-around-a-route-decorator) shows one in Python and one in Ruby.
+
+A pack is data saying how the framework registers handlers, where a status code attaches to a response, and which of a library's calls are effects, declared with `@suss/recognize`. Most packs are 100 to 300 lines of data and none of them forks the analyzer.
+
+A pack can live in a package of yours, and `-f @your-scope/your-pack` loads it. [Write a pack](/packs/write-a-pack) walks through one.
 
 ### Does it read GraphQL, tRPC, generated clients, queues and Lambdas?
 
@@ -219,25 +250,38 @@ A framework of your own needs a pack: data saying how the framework registers ha
 
 suss lists what it could not read instead of guessing at it.
 
-A condition it cannot take apart stays in the summary as its source text, marked opaque. A call that lands somewhere suss cannot read, such as a method defined at run time, is listed under `Could not follow` in `inspect`, and every `check` ends with a line counting the units described only in part. A route whose path suss cannot read at all, such as one taken from a settings object, gets no path, prints as `GET ?`, and pairs with nothing, because a guessed path would pair it with somebody else's handler. When a route's path, an Express mount or a Rails scope starts with a base the deployment sets, such as `${process.env.ROOT}/health`, `check` does not report calls into that service as calls to a missing route, since nothing in the run says what the base is.
+| What suss cannot read | What it does instead |
+|---|---|
+| A condition it cannot take apart | Keeps it in the summary as its source text, marked opaque. |
+| A call that lands somewhere suss cannot read, such as a method defined at run time | Lists it under `Could not follow` in `inspect`. Every `check` ends with a line counting the units described only in part. |
+| A route whose path suss cannot read at all, such as one taken from a settings object | Gives it no path. It prints as `GET ?` and pairs with nothing, because a guessed path would pair it with somebody else's handler. |
+| A route's path, an Express mount or a Rails scope that starts with a base the deployment sets, such as `${process.env.ROOT}/health` | `check` does not report calls into that service as calls to a missing route, since nothing in the run says what the base is. |
 
 ### How noisy is it?
 
-Errors fail a run and warnings only print, so you can run it on an old codebase without a wall of failures. A finding needs both sides read: suss reports a disagreement only when it read the provider and the consumer. One cause that reaches many boundaries, such as a middleware that sends 401 on every route behind it, prints once. Info findings are counted rather than printed.
+Errors fail a run and warnings only print, so you can run it on an old codebase without a wall of failures. Info findings are counted rather than printed.
+
+A finding needs both sides read: suss reports a disagreement only when it read the provider and the consumer. One cause that reaches many boundaries, such as a middleware that sends 401 on every route behind it, prints once.
 
 On lobsters, a public Rails app with a JavaScript front end, a first bare `check` with no setup reports 12 warnings and no errors, and 7 of the 12 come from one shared cause. There is no measured false-positive rate yet.
 
-The output marks the places where suss was unsure. A branch condition suss could not resolve becomes an `opaque` predicate with the source text kept. A value whose origin it could not trace becomes an `unresolved` subject, and stays in the summary. Every summary has a `confidence` block. On top of those, each `check` run ends with a line saying how much of the code it could not follow:
+The output marks the places where suss was unsure. A branch condition suss could not resolve becomes an `opaque` predicate with the source text kept. A value whose origin it could not trace becomes an `unresolved` subject, and stays in the summary.
+
+Every summary has a `confidence` block. On top of those, each `check` run ends with a line saying how much of the code it could not follow:
 
 ```
 suss met a call it could not follow in one unit, of 6, so that one is described in part. `suss inspect` says which calls.
 ```
 
-You will get outright false positives sometimes, findings about something the code does not do. Usually the cause is a wrapper you wrote that the pack has no pattern for. Add that pattern to the pack and the finding goes away. A finding you decide to keep goes in `.sussignore` once, and the next run leaves it out.
+You will get outright false positives sometimes, findings about something the code does not do. Usually the cause is a wrapper you wrote that the pack has no pattern for. Add that pattern to the pack and the finding goes away.
+
+A finding you decide to keep goes in `.sussignore` once, and the next run leaves it out.
 
 ### How long does it take on a large repo?
 
-About a minute for the first read of a large TypeScript app, and seconds after that. These are cold reads, one `suss extract --no-cache` each, timed by the byte check on 2026-11-18 with a build of main between 0.40.0 and 0.40.1, on an Apple M2 Max with 12 cores and 32 GB of memory:
+About a minute for the first read of a large TypeScript app, and seconds after that.
+
+These are cold reads, one `suss extract --no-cache` each, timed by the byte check on 2026-11-18 with a build of main between 0.40.0 and 0.40.1, on an Apple M2 Max with 12 cores and 32 GB of memory:
 
 | App | Language | Summaries | Time | Peak memory |
 |---|---|---|---|---|
@@ -249,7 +293,16 @@ Later runs read only the files that changed, from a per-file cache. On lobsters,
 
 ### What if a run runs out of memory?
 
-suss runs with a heap limit of up to 8 GB. A large TypeScript server can come close to that: the largest public NestJS server suss is measured on peaks at 8.1 to 8.6 GB of memory under the 8 GB heap, and spends much of its time collecting garbage. If a run stops with "JavaScript heap out of memory", give it more with `NODE_OPTIONS=--max-old-space-size=16384` on `extract`, or `--read-memory` on a bare `check` or `map`. suss uses a size set there as it is. [Memory](/reference/cli/#memory) says how it picks the limit.
+If a run stops with "JavaScript heap out of memory", give it more:
+
+| Command | How to raise the limit |
+|---|---|
+| `extract` | `NODE_OPTIONS=--max-old-space-size=16384` |
+| A bare `check`, or `map` | `--read-memory` |
+
+suss uses a size set there as it is. [Memory](/reference/cli/#memory) says how it picks the limit.
+
+suss runs with a heap limit of up to 8 GB. A large TypeScript server can come close to that: the largest public NestJS server suss is measured on peaks at 8.1 to 8.6 GB of memory under the 8 GB heap, and spends much of its time collecting garbage.
 
 ### Which coding agents does it work with?
 
@@ -289,7 +342,9 @@ A rule can mark a finding (still shown, dropped from the exit code), downgrade i
 
 Any place where two units of code meet across a contract: an HTTP request from a client to a handler, a function exported from one package and called from another, a query against a database schema, a message on a queue, a React parent rendering a child.
 
-The contract can be implicit, such as a function signature, or written down, such as an OpenAPI document or a Prisma schema. Every boundary has a provider side that produces the value and a consumer side that acts on it, even when both are in one process. `suss check --all` opens by printing what it paired at each one:
+The contract can be implicit, such as a function signature, or written down, such as an OpenAPI document or a Prisma schema.
+
+Every boundary has a provider side that produces the value and a consumer side that acts on it, even when both are in one process. `suss check --all` opens by printing what it paired at each one:
 
 ```
 Compared 2 boundaries:
@@ -339,7 +394,9 @@ API Gateway produces those two itself, on an integration timeout and an integrat
 
 Yes. Run `suss extract` at publish time and ship the JSON in `dist/`, and consumers pair against it without needing your source.
 
-The `packageExports` discovery variant writes one provider summary per public export, resolved through your `package.json` entry points, so you never list the exports by hand. On the consumer side the `packageImport` variant finds every call site of an imported binding, and the two sides pair by `fn:<package>::<exportPath>`. [Publish summaries](/guides/publish-summaries) has the convention.
+The `packageExports` discovery variant writes one provider summary per public export, resolved through your `package.json` entry points, so you never list the exports by hand.
+
+On the consumer side the `packageImport` variant finds every call site of an imported binding, and the two sides pair by `fn:<package>::<exportPath>`. [Publish summaries](/guides/publish-summaries) has the convention.
 
 ### Is the format stable?
 
@@ -353,19 +410,31 @@ The CLI flags and the `inspect` output still change between releases, so build a
 
 A description of what each route, job and query does on every path, written from the code and kept current as it changes, and a check that the two sides of each boundary still agree.
 
-In practice that is four things. A reviewer sees what a pull request did to each route and table, in a comment beside the text diff. A frontend that reads a field its backend stopped sending, or a call to a status nobody handles, fails CI with the file and line on both sides. An agent asks what calls a route or writes a table before it edits one. A new engineer opens one page with every route, table and env var on it, from `suss map`.
+In practice that is four things:
+
+- A reviewer sees what a pull request did to each route and table, in a comment beside the text diff.
+- A frontend that reads a field its backend stopped sending, or a call to a status nobody handles, fails CI with the file and line on both sides.
+- An agent asks what calls a route or writes a table before it edits one.
+- A new engineer opens one page with every route, table and env var on it, from `suss map`.
 
 ### Does our code leave our machines? Does it use AI?
 
 No to both. suss reads your source on the machine that runs it, and the summaries it writes stay in your project unless you commit or publish them. It does not use AI: the same source gives the same answer on every run.
 
-suss sends no telemetry. The one network call it makes on its own asks the npm registry whether a newer release exists, only in an interactive terminal, and `CI` or `SUSS_NO_UPDATE_NOTICE` turns it off. `suss contract` fetches a spec only when you give it a URL instead of a file.
+suss sends no telemetry. The one network call it makes on its own asks the npm registry whether a newer release exists, only in an interactive terminal, and `CI` or `SUSS_NO_UPDATE_NOTICE` turns it off.
+
+`suss contract` fetches a spec only when you give it a URL instead of a file.
 
 ### We already have types and tests. What does this add?
 
 Each of those reads one side of a boundary, and suss reads both sides and compares them.
 
-A type checker says whether the shapes line up, and suss says which branch produced a value and under what condition. A test or a contract test checks the cases somebody wrote, and suss covers every reachable case, including the ones nobody wrote. You keep running all of them. [Compared to other tools](/why/compared) takes the type checker, the linter, the spec validator, the contract test, AI review and grep one at a time.
+| Tool | What it checks | What suss adds |
+|---|---|---|
+| A type checker | Whether the shapes line up. | Which branch produced a value, and under what condition. |
+| A test or a contract test | The cases somebody wrote. | Every reachable case, including the ones nobody wrote. |
+
+You keep running all of them. [Compared to other tools](/why/compared) takes the type checker, the linter, the spec validator, the contract test, AI review and grep one at a time.
 
 ### Will it fail our build?
 
@@ -377,7 +446,11 @@ It can. `suss check` exits non-zero when it reports any `error`-severity finding
 
 One dev dependency, one config file, and a few minutes. You add `@suss/cli`, which needs Node 20 or later, and `suss init` writes `suss.json` with the packs your project needs. There is no server to run and no account to create.
 
-After that, the upkeep is small. When the team accepts a finding, it goes in `.sussignore` with a reason, once. When the stack gains a library, `suss.json` gains a pack, and `init` says which. In CI, the `inspect-diff` action reads the base and the head of each pull request, so it costs about two reads of the project per push, and the times in [How long does it take on a large repo?](#how-long-does-it-take-on-a-large-repo) say what one read costs.
+After that, the upkeep is small:
+
+- When the team accepts a finding, it goes in `.sussignore` with a reason, once.
+- When the stack gains a library, `suss.json` gains a pack, and `init` says which.
+- In CI, the `inspect-diff` action reads the base and the head of each pull request, so it costs about two reads of the project per push. The times in [How long does it take on a large repo?](#how-long-does-it-take-on-a-large-repo) say what one read costs.
 
 [Adopt suss in steps](/guides/adopting-suss) goes from one service to a merge gate, with what each step costs.
 
@@ -387,7 +460,9 @@ suss is open source under the Apache License 2.0. The CLI, every pack, the MCP s
 
 ### Who maintains it?
 
-Nimbus Cloud AI LLC builds suss in the open at [github.com/nimbuscloud-ai/suss](https://github.com/nimbuscloud-ai/suss), where issues and pull requests go. A release has gone out about once a week since October 2026, and the [changelog](/reference/changelog) lists each one. suss is at version 0, so a release can still change a flag or the text output, and the summary format is versioned on its own. [SECURITY.md](https://github.com/nimbuscloud-ai/suss/blob/main/SECURITY.md) says how to report a vulnerability.
+Nimbus Cloud AI LLC builds suss in the open at [github.com/nimbuscloud-ai/suss](https://github.com/nimbuscloud-ai/suss), where issues and pull requests go. A release has gone out about once a week since October 2026, and the [changelog](/reference/changelog) lists each one.
+
+suss is at version 0, so a release can still change a flag or the text output, and the summary format is versioned on its own. [SECURITY.md](https://github.com/nimbuscloud-ai/suss/blob/main/SECURITY.md) says how to report a vulnerability.
 
 ### What is out of scope?
 
