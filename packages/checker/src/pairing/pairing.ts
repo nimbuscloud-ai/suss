@@ -11,6 +11,7 @@ import {
 
 import { isContractDocument } from "../contract/declaredContract.js";
 import { groundedKeys } from "./groundedPath.js";
+import { codeServing, isRoute } from "./servingCode.js";
 import { isTestCode } from "./testCode.js";
 
 import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
@@ -134,34 +135,57 @@ function servedBy(
     return [];
   }
   const home = consumer.location.workspace;
-  if (home !== undefined) {
-    // A provider with no workspace is a declared document, such as this
-    // service's OpenAPI file, so it stays beside the local provider and
-    // the contract checks still run. `servicesOf` treats it the same way.
-    const athome = agreeing.filter(
-      (provider) =>
-        provider.location.workspace === home ||
-        provider.location.workspace === undefined,
-    );
-    if (athome.length > 0) {
-      return athome;
-    }
+  if (
+    home !== undefined &&
+    agreeing.some((provider) => serviceOf(provider, agreeing) === home)
+  ) {
+    // A spec stays beside the caller's own route, so the contract checks
+    // still run.
+    return agreeing.filter((provider) => {
+      const service = serviceOf(provider, agreeing);
+      return service === home || service === null;
+    });
   }
   return servicesOf(agreeing).length > 1 ? null : agreeing;
 }
 
+/** The service whose code serves a provider's route, or null when no call reaches it, as for a spec or a client-side route. */
+function serviceOf(
+  summary: BehavioralSummary,
+  beside: readonly BehavioralSummary[],
+): string | null {
+  if (isClientSideRoute(summary)) {
+    return null;
+  }
+  const workspace = codeServing(summary, beside).location.workspace;
+  if (workspace !== undefined) {
+    return workspace;
+  }
+  // Python and Ruby give no route a workspace, so a route with none
+  // competes as the unnamed service. Only REST tells a spec from code.
+  return isRoute(summary) ? "" : null;
+}
+
+/** A component route is a page a client-side router renders, and a call's request never reaches it. */
+function isClientSideRoute(provider: BehavioralSummary): boolean {
+  return provider.kind === "component";
+}
+
 /**
- * The services a set of summaries states it came from. A summary that
- * states none is left out rather than counted as a service of its own:
- * a spec file describes an endpoint without saying who serves it, and
- * a single-project run labels nothing at all. Neither is a rival to
- * choose between.
+ * The services a set of summaries came from, as `serviceOf` counts them.
+ * The unnamed service is listed only beside a workspace, since a run
+ * where no summary has a workspace has nothing to tell apart.
  */
 export function servicesOf(summaries: readonly BehavioralSummary[]): string[] {
-  const stated = summaries
-    .map((summary) => summary.location.workspace)
-    .filter((workspace): workspace is string => workspace !== undefined);
-  return [...new Set(stated)].sort();
+  const services = new Set(
+    summaries
+      .map((summary) => serviceOf(summary, summaries))
+      .filter((service): service is string => service !== null),
+  );
+  if (services.size === 1 && services.has("")) {
+    return [];
+  }
+  return [...services].sort();
 }
 
 /**
@@ -182,12 +206,19 @@ function routesTie(providers: readonly BehavioralSummary[]): boolean {
       exchangesHttpResponses(provider.identity.boundaryBinding) &&
       !isContractDocument(provider),
   );
+  // A template's route and the handler it points at are one function.
+  const functionOf = new Map(
+    serving.map((provider) => [
+      provider,
+      servingFunction(codeServing(provider, providers)),
+    ]),
+  );
   return serving.some((one, at) =>
     serving
       .slice(at + 1)
       .some(
         (other) =>
-          servingFunction(one) !== servingFunction(other) &&
+          functionOf.get(one) !== functionOf.get(other) &&
           oneRequestReachesBoth(one, other),
       ),
   );

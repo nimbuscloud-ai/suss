@@ -32,7 +32,7 @@ import {
   originHost,
 } from "@suss/ir-core";
 
-import { isContractDocument } from "../contract/declaredContract.js";
+import { isRoute } from "../pairing/servingCode.js";
 import { servesCall } from "./servedBeside.js";
 
 import type {
@@ -503,17 +503,6 @@ function servicesIn(
     ]);
   }
   return services;
-}
-
-/** A REST route some code in the run serves. A contract document describes one and serves nothing. */
-function isRoute(summary: BehavioralSummary): boolean {
-  const binding = summary.identity.boundaryBinding;
-  return (
-    binding !== null &&
-    binding.semantics.name === "rest" &&
-    BOUNDARY_ROLE[summary.kind] === "provider" &&
-    !isContractDocument(summary)
-  );
 }
 
 function workspaceOf(summary: BehavioralSummary): string {
