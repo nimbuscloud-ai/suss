@@ -35,7 +35,7 @@ describe("suss check --at", () => {
 
   function report(
     at: string,
-    options: { json?: boolean } = {},
+    options: { json?: boolean; confidence?: "high" | "low" } = {},
   ): {
     output: string;
     result: ReturnType<typeof checkAt>;
@@ -71,6 +71,29 @@ describe("suss check --at", () => {
     expect(output).toContain("1 branch over that line");
     expect(output).toContain("wordCount");
     expect(result.findings).toHaveLength(1);
+  });
+
+  it("leaves a low-confidence finding out under --confidence high, and says so", () => {
+    const readInPart: typeof dao = {
+      ...dao,
+      confidence: { source: "inferred_static", level: "low" },
+    };
+    fs.writeFileSync(
+      path.join(dir, "app.json"),
+      JSON.stringify([readInPart, dashboard, route, routeClient]),
+    );
+
+    const every = report("src/editions/dao.ts");
+    expect(every.output).toContain("wordCount");
+    expect(every.result.hasErrors).toBe(true);
+
+    const high = report("src/editions/dao.ts", { confidence: "high" });
+    expect(high.output).not.toContain("wordCount");
+    expect(high.output).toContain(
+      "\nLeft out 1 low-confidence finding because of --confidence high. Run without it to see it.\n",
+    );
+    expect(high.result.findings).toEqual([]);
+    expect(high.result.hasErrors).toBe(false);
   });
 
   it("says the second unit in a file has nothing wrong with it", () => {

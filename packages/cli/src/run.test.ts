@@ -1217,6 +1217,16 @@ describe("runCli check", () => {
     expect(io.stderr).toContain('--fail-on takes "error"');
   });
 
+  it("rejects an invalid --confidence value, and says which ones it takes", async () => {
+    const { exit, io } = await capture(() =>
+      runCli(["check", "--confidence", "medium", "p.json", "c.json"]),
+    );
+    expect(exit).toBe(1);
+    expect(io.stderr).toContain(
+      '--confidence takes "high", to leave out the low-confidence findings, or "low", to keep every finding. It got "medium".',
+    );
+  });
+
   it("refuses a folder and files together, since the folder would win and the files go unread", async () => {
     writeJson("provider.json", [minimalSummary]);
     writeJson("consumer.json", [matchingConsumer]);
@@ -1237,6 +1247,7 @@ describe("runCli check", () => {
       ["inspect", "--flow", ""],
       ["intent", "outcomes"],
       ["check", "--fail-on", "bogus", "p.json", "c.json"],
+      ["check", "--confidence", "medium", "p.json", "c.json"],
       ["check", "--at", "src/a.ts:1", "--intent", "intent/"],
       ["check", "--at", "src/a.ts:1", "--since", "before/"],
       ["check", "--at", "src/a.ts:1", "p.json", "c.json"],
