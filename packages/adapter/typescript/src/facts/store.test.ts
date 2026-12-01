@@ -704,6 +704,60 @@ describe("a name a destructuring pattern binds", () => {
     ).toBeNull();
   });
 
+  it("reads a nested pattern off what the pattern around it takes", () => {
+    const project = projectOf({
+      "/mod.ts": `
+        const holder = {
+          handler: async () => "outer",
+          inner: { handler: async () => "nested" },
+        };
+        const { inner: { handler } } = holder;
+        export const route = handler;
+      `,
+    });
+
+    expect(
+      resolvedBody(
+        new ResolutionStore(),
+        exportValue(project, "/mod.ts", "route"),
+      ),
+    ).toContain('"nested"');
+  });
+
+  it.each([
+    ["a nested pattern", "const { inner: { handler = fallback } } = holder;"],
+    ["an array pattern", "const [handler = fallback] = holder.list;"],
+    [
+      "a pattern inside an array pattern",
+      "const [{ handler } = { handler: fallback }] = [holder];",
+    ],
+    [
+      "a pattern in a loop's head",
+      "for (const { handler = fallback } of [holder]) { exported.push(handler); }",
+    ],
+  ])("takes no default in %s the value has one for", (_, taken) => {
+    const project = projectOf({
+      "/mod.ts": `
+        const fallback = async () => "the default";
+        const supplied = async () => "the supplied one";
+        const exported: unknown[] = [];
+        const holder = {
+          handler: supplied,
+          inner: { handler: supplied },
+          list: [supplied],
+        };
+        ${taken}
+      `,
+    });
+    const file = project.getSourceFileOrThrow("/mod.ts");
+    const name = file
+      .getDescendantsOfKind(SyntaxKind.BindingElement)
+      .map((element) => element.getNameNode())
+      .find((node) => node.getText() === "handler") as Node;
+
+    expect(new ResolutionStore().resolveCallable(name)).toBeNull();
+  });
+
   it("follows a name a pattern bound in another module", () => {
     const project = projectOf({
       "/impl.ts": `

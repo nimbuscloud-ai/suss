@@ -76,7 +76,7 @@ export function functionNameOf(
  * a quoted key gives the string inside the quotes. A computed key
  * gives null, which is what a caller matching a name can do with it.
  */
-function keyNameOf(name: Node): string | null {
+export function keyNameOf(name: Node): string | null {
   if (Node.isIdentifier(name) || Node.isPrivateIdentifier(name)) {
     return name.getText();
   }

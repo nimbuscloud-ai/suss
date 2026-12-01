@@ -249,6 +249,7 @@ import {
   computeAdapterPacksDigest,
   declineWhenRunFromSource,
 } from "./version.js";
+import { propertyTakenBy } from "./walk/bindingPattern.js";
 import {
   type DescentBarriers,
   isDescentStop,
@@ -287,20 +288,40 @@ const raise = (msg: string): never => {
   throw new Error(msg);
 };
 
-function bindingPatternNames(nameNode: Node): string[] | null {
+/** A name a destructured parameter binds, and the property of the argument it comes out of. */
+interface BoundName {
+  binding: BindingElement;
+  role: string;
+  /** Which field of that property it is, when the property is taken apart too. */
+  field: string | undefined;
+}
+
+/**
+ * The names a parameter's pattern binds, or null for a parameter that is
+ * not destructured. A list has no properties, so a name one binds has
+ * itself as its role.
+ */
+function namesBoundBy(nameNode: Node): BoundName[] | null {
   if (Node.isObjectBindingPattern(nameNode)) {
-    return nameNode.getElements().map((e) => e.getName());
+    return nameNode.getElements().flatMap((element) => {
+      const role = bindingRole(element);
+      return namesBoundUnder(element).map((name) => ({ ...name, role }));
+    });
   }
+
   if (Node.isArrayBindingPattern(nameNode)) {
-    const names: string[] = [];
-    for (const element of nameNode.getElements()) {
-      if (Node.isOmittedExpression(element)) {
-        continue;
-      }
-      names.push(element.getName());
-    }
-    return names;
+    return nameNode
+      .getElements()
+      .flatMap((element) =>
+        Node.isBindingElement(element) ? namesBoundUnder(element) : [],
+      )
+      .map(({ binding }) => ({
+        binding,
+        role: binding.getName(),
+        field: undefined,
+      }));
   }
+
   return null;
 }
 
@@ -316,7 +337,7 @@ function objectParamInputs(
   position: number,
   mapping: Extract<InputMappingPattern, { type: "objectParam" }>,
 ): RawParameter[] {
-  const boundNames = bindingPatternNames(param.getNameNode());
+  const boundNames = namesBoundBy(param.getNameNode());
   if (boundNames === null) {
     return [
       {
@@ -327,12 +348,20 @@ function objectParamInputs(
       },
     ];
   }
-  return boundNames.map((name) => ({
-    name,
-    position,
-    role: mapping.knownProperties[name] ?? name,
-    typeText: null,
-  }));
+  return boundNames.map(({ binding, role, field }) => {
+    const name = binding.getName();
+    // An element of a list is no property of the request, so a read of
+    // it must not come out as a read of the list's own fields.
+    return Node.isArrayBindingPattern(binding.getParent())
+      ? { name, position, role: name, typeText: null }
+      : {
+          name,
+          position,
+          role: mapping.knownProperties[role] ?? role,
+          ...(field === undefined ? {} : { field }),
+          typeText: null,
+        };
+  });
 }
 
 function componentPropsParameters(
@@ -351,18 +380,15 @@ function componentPropsParameters(
       },
     ];
   }
-  return nameNode.getElements().flatMap((element) => {
-    const role = bindingRole(element, element.getName());
-    return namesBoundUnder(element).map(({ binding, field }) => {
-      const typeText = stableTypeText(binding.getType(), binding);
-      return {
-        name: binding.getName(),
-        position: mapping.paramPosition,
-        role,
-        ...(field === undefined ? {} : { field }),
-        typeText: typeText.length > 0 ? typeText : null,
-      };
-    });
+  return (namesBoundBy(nameNode) ?? []).map(({ binding, role, field }) => {
+    const typeText = stableTypeText(binding.getType(), binding);
+    return {
+      name: binding.getName(),
+      position: mapping.paramPosition,
+      role,
+      ...(field === undefined ? {} : { field }),
+      typeText: typeText.length > 0 ? typeText : null,
+    };
   });
 }
 
@@ -380,7 +406,7 @@ function namesBoundUnder(
     return inner.getElements().flatMap((nested) => {
       const property =
         nested.getDotDotDotToken() === undefined
-          ? bindingRole(nested, nested.getName())
+          ? bindingRole(nested)
           : undefined;
       return namesBoundUnder(nested, field ?? property);
     });
@@ -402,18 +428,14 @@ function namesBoundUnder(
  * while the boundary's word is the property's, and a rest binding
  * collects whatever was passed, so its role says so.
  */
-function bindingRole(element: BindingElement, name: string): string {
+function bindingRole(element: BindingElement): string {
   if (element.getDotDotDotToken() !== undefined) {
     return "rest";
   }
-  const property = element.getPropertyNameNode();
-  if (property === undefined) {
-    return name;
-  }
-  if (Node.isStringLiteral(property)) {
-    return property.getLiteralValue();
-  }
-  return property.getText();
+  return (
+    propertyTakenBy(element) ??
+    (element.getPropertyNameNode() ?? element.getNameNode()).getText()
+  );
 }
 
 /** The parameters, each with the default the function writes for the name it binds. */
@@ -463,25 +485,18 @@ function extractParameters(
   } else if (inputMapping.type === "allPositional") {
     for (let i = 0; i < params.length; i++) {
       const param = params[i];
-      const nameNode = param.getNameNode();
-      const boundNames = bindingPatternNames(nameNode);
-      if (Node.isObjectBindingPattern(nameNode)) {
-        for (const element of nameNode.getElements()) {
+      const boundNames = namesBoundBy(param.getNameNode());
+      if (boundNames !== null) {
+        for (const { binding, role, field } of boundNames) {
+          const ofField =
+            field === undefined || inputMapping.defaultRole !== undefined
+              ? {}
+              : { field };
           result.push({
-            name: element.getName(),
+            name: binding.getName(),
             position: i,
-            role:
-              inputMapping.defaultRole ??
-              bindingRole(element, element.getName()),
-            typeText: null,
-          });
-        }
-      } else if (boundNames !== null) {
-        for (const name of boundNames) {
-          result.push({
-            name,
-            position: i,
-            role: inputMapping.defaultRole ?? name,
+            role: inputMapping.defaultRole ?? role,
+            ...ofField,
             typeText: null,
           });
         }

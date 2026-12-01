@@ -131,6 +131,58 @@ describe("resolveSubject: destructured binding", () => {
       derivation: { type: "destructured", field: "token" },
     });
   });
+
+  /** The subject of a test on `label`, which the pattern takes out of `load()` or out of a name set to it. */
+  function subjectOfLabel(declaration: string) {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare function load(): any;
+       export function probe() {
+         ${declaration}
+         if (label) return 1;
+         return 2;
+       }`,
+    );
+    return resolveSubject(getFirstIfCondition(file, "probe"));
+  }
+
+  const loaded = { type: "dependency", name: "load", accessChain: [] };
+
+  it.each([
+    ["a rename", "const { id: label } = load();"],
+    ["a quoted key", 'const { "id": label } = load();'],
+    ["a rename off a name", "const row = load(); const { id: label } = row;"],
+  ])("reads the property %s takes", (_, declaration) => {
+    expect(subjectOfLabel(declaration)).toEqual({
+      type: "derived",
+      from: loaded,
+      derivation: { type: "destructured", field: "id" },
+    });
+  });
+
+  it("reads a nested pattern one property at a time", () => {
+    expect(subjectOfLabel("const { owner: { id: label } } = load();")).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: loaded,
+        derivation: { type: "destructured", field: "owner" },
+      },
+      derivation: { type: "destructured", field: "id" },
+    });
+  });
+
+  it.each([
+    ["the rest of an object", "const { id, ...label } = load();"],
+    ["a computed key", 'const { ["id"]: label } = load();'],
+    ["a position", "const [label] = load();"],
+    ["a position in an object", "const { items: [label] } = load();"],
+  ])("leaves a name that takes %s unresolved", (_, declaration) => {
+    expect(subjectOfLabel(declaration)).toEqual({
+      type: "unresolved",
+      sourceText: "label",
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -483,6 +535,46 @@ describe("Promise .then parameter binding", () => {
       type: "derived",
       from: { type: "dependency", name: "res.json", accessChain: [] },
       derivation: { type: "propertyAccess", property: "name" },
+    });
+  });
+
+  it("reads a name a .then callback destructures by the property it takes", () => {
+    const source = `
+      interface Resp { status: { code: number }; data: { name: string } }
+      declare function fetchUser(): Promise<Resp>;
+      function consume() {
+        fetchUser().then(({ status: { code }, data: user }) => {
+          if (!user.name) {
+            return;
+          }
+          if (!code.toFixed) {
+            return;
+          }
+        });
+      }
+    `;
+    const fetched = { type: "dependency", name: "fetchUser", accessChain: [] };
+    expect(resolveSubject(propAccess(source, "user.name"))).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: fetched,
+        derivation: { type: "destructured", field: "data" },
+      },
+      derivation: { type: "propertyAccess", property: "name" },
+    });
+    expect(resolveSubject(propAccess(source, "code.toFixed"))).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: {
+          type: "derived",
+          from: fetched,
+          derivation: { type: "destructured", field: "status" },
+        },
+        derivation: { type: "destructured", field: "code" },
+      },
+      derivation: { type: "propertyAccess", property: "toFixed" },
     });
   });
 

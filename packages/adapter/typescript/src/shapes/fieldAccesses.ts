@@ -18,6 +18,7 @@ import {
   thenParameterLink,
 } from "../promiseThen.js";
 import { siteOf } from "../resolve/invocationEffects.js";
+import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { isDescentStop } from "../walk/descent.js";
 import { peelValue } from "../walk/unwrap.js";
 
@@ -73,17 +74,10 @@ export function findResponseAccessor(
   if (Node.isObjectBindingPattern(nameNode)) {
     const bindings = new Map<string, string>();
     for (const element of nameNode.getElements()) {
-      // Skip rest patterns: `...rest` isn't a known property on the response.
-      if (element.getDotDotDotToken() !== undefined) {
-        continue;
+      const property = propertyTakenBy(element);
+      if (property !== null) {
+        bindings.set(element.getName(), property);
       }
-      const localName = element.getName();
-      // propertyNameNode is set for `{ status: code }` (renamed binding);
-      // null for the shorthand `{ data }` form.
-      const propertyNode = element.getPropertyNameNode();
-      const sourceProperty =
-        propertyNode !== undefined ? propertyNode.getText() : localName;
-      bindings.set(localName, sourceProperty);
     }
     if (bindings.size === 0) {
       return null;

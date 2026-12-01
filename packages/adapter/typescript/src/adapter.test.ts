@@ -224,6 +224,65 @@ describe("extractCodeStructure", () => {
     expect(raw.identity.kind).toBe("handler");
   });
 
+  /** The inputs of a ts-rest handler whose one parameter is written as the pattern. */
+  function inputsTakenBy(pattern: string) {
+    const file = createTestProject().createSourceFile(
+      "test.ts",
+      `
+        import { initServer } from "@ts-rest/express";
+        const s = initServer();
+        export const router = s.router({} as any, {
+          getUser: async (${pattern}) => {
+            return { status: 200, body: {} };
+          },
+        });
+      `,
+    );
+    const [unit] = discoverUnits(file, tsRestPack.discovery);
+    return extractCodeStructure(unit, tsRestPack).parameters.map(
+      ({ name, role, field }) => ({ name, role, field }),
+    );
+  }
+
+  it.each([
+    [
+      "a rename",
+      "{ params: p, body: { name: label } }",
+      [
+        { name: "p", role: "pathParams", field: undefined },
+        { name: "label", role: "requestBody", field: "name" },
+      ],
+    ],
+    [
+      "a quoted key",
+      '{ "params": p }',
+      [{ name: "p", role: "pathParams", field: undefined }],
+    ],
+    [
+      "a nested rest",
+      "{ body: { id, ...others } }",
+      [
+        { name: "id", role: "requestBody", field: "id" },
+        { name: "others", role: "requestBody", field: undefined },
+      ],
+    ],
+    [
+      "the rest of the object",
+      "{ params, ...others }",
+      [
+        { name: "params", role: "pathParams", field: undefined },
+        { name: "others", role: "rest", field: undefined },
+      ],
+    ],
+    [
+      "a position, which is none of the object's own properties",
+      "{ body: [first] }",
+      [{ name: "first", role: "first", field: undefined }],
+    ],
+  ])("gives the role of the property %s takes", (_, pattern, inputs) => {
+    expect(inputsTakenBy(pattern)).toEqual(inputs);
+  });
+
   it("names a handler written under a quoted key by the key, without its quotes", async () => {
     const project = createTestProject();
     const source = `
@@ -271,6 +330,32 @@ describe("extractCodeStructure", () => {
       { name: "state", position: 0, role: "state", typeText: null },
       { name: "setState", position: 0, role: "setState", typeText: null },
       { name: "rest", position: 0, role: "rest", typeText: null },
+    ]);
+  });
+
+  it("gives each name a nested pattern binds its own input under allPositional", () => {
+    const file = createTestProject().createSourceFile(
+      "test.ts",
+      "export const handler = ({ owner: { id: label } }: { owner: { id: string } }) => label;",
+    );
+    const pack: PatternPack = {
+      ...tsRestPack,
+      name: "all-positional",
+      discovery: [
+        { kind: "handler", match: { type: "namedExport", names: ["handler"] } },
+      ],
+      inputMapping: { type: "allPositional" },
+    };
+    const [unit] = discoverUnits(file, pack.discovery);
+
+    expect(extractCodeStructure(unit, pack).parameters).toEqual([
+      {
+        name: "label",
+        position: 0,
+        role: "owner",
+        field: "id",
+        typeText: null,
+      },
     ]);
   });
 
