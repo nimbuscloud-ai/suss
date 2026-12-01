@@ -10,7 +10,7 @@
  * as `createBrowserRouter([{ path, element }])` writes them.
  */
 
-import type { CallOps, ModuleOps, ValueOps } from "./ops.js";
+import type { CallOps, Imported, ModuleOps, ValueOps } from "./ops.js";
 
 /** What a route table's entries are called and what each one does, as one library writes them. */
 export interface RouteTableDeclaration {
@@ -105,6 +105,24 @@ export interface RootRule {
   readonly noValue?: "unstated" | "unreadable";
   /** The value a root is built within, whose path goes in front of the root's own. */
   readonly carrier?: CarrierRule;
+  /**
+   * The calls that serve a root as the app. A root that a mount reaches
+   * is walked only through that mount, since a library such as axum or
+   * chi builds an app and a router it mounts with the same call. It is
+   * walked as an app as well only when one of these serves it.
+   */
+  readonly servedBy?: ServedBy;
+}
+
+/** The calls that serve a router as the app, for a router that a mount reaches too. */
+export interface ServedBy {
+  /** The methods called on the router, or on a link of its chain, that serve it, such as axum's `into_make_service`. */
+  readonly methods?: readonly string[];
+  /** The functions the router is handed to that serve it, such as `axum::serve(listener, app)`, each with the position it is handed at. */
+  readonly handedTo?: readonly {
+    readonly call: Imported;
+    readonly at: number;
+  }[];
 }
 
 /**
@@ -142,8 +160,7 @@ export interface CarrierRule {
 /**
  * Where an entry's children are written: in its block, in the body of the
  * function it is handed at a position, as the entries of a list it is
- * handed, or as the elements written inside it. `chain` is for a builder
- * written as a chain of calls, and has no reader yet.
+ * handed, the elements written inside it, or the links of a chain.
  *
  * `receiver` is for an entry that builds a value, such as `APIRouter()`:
  * its children are the calls made on that value anywhere in the files
@@ -157,8 +174,23 @@ export type ChildrenIn =
   | { readonly in: "callback"; readonly at: number }
   | { readonly in: "list"; readonly pick: EntryPick }
   | { readonly in: "elements" }
-  | { readonly in: "chain" }
+  | ChainChildren
   | { readonly in: "receiver" };
+
+/**
+ * The links of a builder written as a chain of calls, as axum writes
+ * `Router::new().route(..).nest(..)`, each read as an entry. Without
+ * `at`, they are the calls made on what the entry returns, and on what
+ * each link returns in turn, chained on in place or made on a name the
+ * value is kept in. With `at`, they are the chain written in that
+ * argument, such as `get(list).post(create)`, from its first call.
+ */
+export interface ChainChildren {
+  readonly in: "chain";
+  readonly at?: number;
+  /** The links that hand the value on and serve nothing, such as `layer`. Any other link no role reads is unread. */
+  readonly passes?: readonly string[];
+}
 
 /**
  * One value an entry states: by position, by keyword, as the key or the
@@ -359,8 +391,11 @@ export interface IncludeRole {
  * An entry such as `mount X, at:` that serves another table under a
  * prefix, keyed under that table's namespace. With `prefix` set, the
  * table is a value the source built, such as `include_router(router)`,
- * and the call that built it is walked as an entry, through names and
- * fields. A `for` loop's variable is read as each item of its list.
+ * and the call that built it is walked as an entry, through names,
+ * fields and the project functions that return it. A value built by a
+ * chain is read from the chain's first call, and a root mounted this way
+ * is walked through its mounts alone, as `RootRule.servedBy` says. A
+ * `for` loop's variable is read as each item of its list.
  */
 export interface MountRole {
   readonly role: "mount";
@@ -416,7 +451,11 @@ export type RouteGap =
       readonly kind: "unread";
       readonly file: string;
       readonly name: string;
-      /** For a mount of something the table does not read, the path it is mounted at, when that reads. */
+      /**
+       * For a mount of something the table does not read, the path it is
+       * mounted at, and for a link of a chain no role reads, the path of
+       * the router it is made on, when that reads.
+       */
       readonly at?: string;
     }
   | {
@@ -453,6 +492,9 @@ export type RouteUnread =
   | "notAnEntry"
   | "rootListUnread"
   | "listUnread";
+
+/** Why a link of a chain gave no route: no role reads it, and the chain does not list it as one that hands the value on. */
+export type ChainUnread = "chainLinkUnread";
 
 /** Why an entry found through a receiver, or a route under a mount of a value, gave no route. */
 export type ReceiverUnread =
@@ -549,6 +591,12 @@ export type RouteOutcome =
       readonly value: ValueOps;
       /** Where to say so: the root call whose list did not read, or the value itself. */
       readonly at: { readonly call: CallOps } | { readonly value: ValueOps };
+    }
+  | {
+      readonly kind: "unread";
+      readonly reason: ChainUnread;
+      /** The link that did not read, which may serve any path under the router it is made on. */
+      readonly link: CallOps;
     };
 
 export interface RouteSet {

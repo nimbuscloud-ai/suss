@@ -835,8 +835,9 @@ inside it. An entry with no role has its children where the roots have
 theirs: a loop over a literal list in `loops` is walked once per
 element with its variable bound, a library's wrapper with entries
 inside is walked in place and reported, and anything else is reported
-unread. `ChildrenIn.chain`, for a table written as a chain of calls, is
-in the types with no reader yet.
+unread. A table written as a chain of calls reads its links through
+`ChildrenIn.chain`, as "A table written as a chain of calls" below
+says.
 
 An entry is a call, as Rails writes one, or, for a table like React
 Router's, a JSX element or an object in a list:
@@ -982,9 +983,10 @@ const FASTAPI_ROUTES: RouteTableDeclaration = {
   `returnedCall()`, with the decorator's own arguments. The outcome
   gives that call as `made`, so a reader can find what it is made on.
 - A mount role with `prefix` mounts a value. Its table pick is read
-  with `asCall({ follow: "namesAndFields" })`, so `users.router` is the
-  `APIRouter(...)` the module assigns, and the call that built it is
-  walked as an entry, named the way its own file imports the name. With
+  with `asCall({ follow: "writtenAs" })`, so `users.router` is the
+  `APIRouter(...)` the module assigns and `make_router()` is the one
+  that function returns, and the call that built it is walked as an
+  entry, named the way its own file imports the name. With
   `for` among the `loops`, a mount whose table is a loop's variable
   mounts each item of the list the loop goes over, through `element()`,
   whether the list is written out in place or returned by a call the
@@ -1053,7 +1055,7 @@ with no path where to look, so each cause has its own.
 
 | reason | when, and why the table needs it |
 |---|---|
-| `unreached` | a decorated entry whose value no root's walk reaches: nothing mounts it, it is mounted only on values nothing mounts, or it comes to no one value. A route on a router nobody mounts still gets its unit, with no path |
+| `unreached` | a decorated entry whose value no root's walk reaches: nothing mounts it, it is mounted only on values nothing mounts, or it comes to no one value. A route on a router nobody mounts still gets its unit, with no path. Every entry of a root that only mounts reach is unreached too when no walk goes through those mounts |
 | `unlistedLoop` | the same, while a mount written in a loop the table cannot list, in a directory that contains the entry's file, may mount it, so the unit can point at the loop |
 | `rivalledMount` | a mount above it is written in a function while such a loop elsewhere may mount the value instead, and which of the two the app runs is not written down |
 | `mountUnread` | a mount above it states a path that does not read, which the reader fixes at the mount and not at the router's own prefix |
@@ -1096,6 +1098,115 @@ mounts is `unlistedLoop` when a loop may mount it.
 written in Python and in TypeScript, with decorated functions and class
 methods, a router mounted twice, two mounted from a loop over a list,
 and one nobody mounts, and expects the same outcomes from each.
+
+### A root a mount reaches
+
+axum and chi build the app and every router mounted onto it with the
+same call, `Router::new()` and `chi.NewRouter()`, so each is a root. A
+root that a mount of a value reaches is walked only through that mount,
+so a route on it comes out once, under the mount's path, and never also
+at the top level. It is walked as the app as well only when the program
+serves it, as `RootRule.servedBy` says:
+
+```ts
+roots: {
+  kinds: { Router: 0 },
+  children: { in: "chain", passes: ["layer", "route_layer", "with_state"] },
+  in: "file",
+  servedBy: {
+    methods: ["into_make_service"],
+    handedTo: [{ call: imported({ from: ["axum"], named: ["serve"] }), at: 1 }],
+  },
+},
+```
+
+- A mount counts wherever it is made, on a value the table reads or
+  not, since a router something mounts is no app whether or not the
+  table can follow what mounts it.
+- `servedBy.methods` are called on the router, or on a link of its
+  chain, and `handedTo` lists the functions the router is handed to,
+  each by where its module exports it, through `CallOps.isFrom`. The
+  router is read the way a mount reads its value.
+- A root only mounts reach, none of which a walk goes through, such as
+  one of two routers that mount only each other, is walked last with
+  no path claimed, so its routes are `unreached` rather than lost or
+  served at the top level.
+- A mount of a value that is a root walks the root's own children, under
+  the mount's path, then the path the root and its carrier state.
+
+The rule changes nothing for a table whose mounts reach no root, such as
+FastAPI's, whose `include_router` mounts an `APIRouter`, and Rails',
+whose engines are tables of their own that `ownerOf` keeps apart.
+
+### A table written as a chain of calls
+
+axum writes a router as a chain: each call is made on what the one
+before it returns, and the methods a route serves are a second chain in
+its argument.
+
+```rust
+let app = Router::new()
+    .route("/users", get(list).post(create).layer(cors))
+    .nest("/api", users::router())
+    .fallback(not_found)
+    .with_state(state);
+```
+
+```ts
+roles: {
+  route: { role: "scopes", path: [{ at: 0 }], noValue: "unreadable", children: { in: "chain", at: 1, passes: ["layer", "route_layer"] } },
+  get: { role: "serves", methods: ["GET"], path: { fixed: "scope" }, handler: { value: [{ at: 0 }] } },
+  nest: { role: "mount", table: [{ at: 1 }], at: [{ at: 0 }], prefix: "inFront" },
+  merge: { role: "mount", table: [{ at: 0 }], at: [], prefix: "inFront" },
+},
+```
+
+- `{ in: "chain" }` makes an entry's children the links after it: the
+  call `chainedOn()` gives, and each call made on a name the value is
+  kept in, then the links after each of those. The calls on a name are
+  found through an index of the files' calls by the call their receiver
+  comes to, `receiver().site()`, built the first time a chain asks. It
+  takes each call to a role's method, to a link a chain passes or to a
+  method that serves the app, and each call such a call is made on, back
+  to the start of its chain, so a link no role reads is found between
+  two that are. A receiver written as two values, a name a branch
+  reassigns, is indexed under each value but the call itself, so a
+  mount the branch adds is read under the branch, and the routes before
+  it stay served.
+- `{ in: "chain", at }` reads the chain written in that argument. The
+  argument is read with `asCall({ follow: "writtenAs" })`, which gives
+  the chain's last call, and the chain is read from its first call,
+  found through `receiver()` back to a call made on nothing. That first
+  call is named the way a root is, by the name its file imports; every
+  later link is named by its method.
+- A link a role reads is an entry of that role, in the scope of the
+  entry the chain is the children of. A link `passes` lists, or one that
+  serves the app, hands the value on and serves nothing. Any other link
+  gives an outcome with the reason `chainLinkUnread` and the link, and a
+  gap at the path of the router it is made on, since a link such as
+  `fallback` may serve any path under it. The links after it are still
+  read, since a builder's methods return the router they are called on.
+- A mount of a value built by a chain reads the value from the chain's
+  first call, through `receiver()` back from the call the mount comes
+  to, so `users::router()` is the `Router::new()` that function starts
+  with. A name written as two values counts when both come to one first
+  call.
+- A route path that does not read leaves the routes under it unread,
+  as `noValue` says for a scope. Without `noValue`, a scope whose path
+  does not read adds no segment, which serves its routes at the wrong
+  path.
+
+An unread link has no word in a `routeTable` match yet, since the
+match's words are typed by the list and receiver reasons, so the
+declared discovery gives its unit with no sentence.
+
+`packages/cli/src/routeTableChainsLanguages.test.ts` writes one chain
+in TypeScript, Python and Ruby, with a router kept in a name, a nested
+router a function returns, a merged one, a link no role reads and the
+calls that serve the app, and routers mounted onto one another through
+calls made on them, and expects the same outcomes from each. A router a
+branch adds a mount to is read in Python and Ruby alone, since the
+TypeScript adapter settles no `let` assigned twice.
 
 ## Reaching a call next to this one
 

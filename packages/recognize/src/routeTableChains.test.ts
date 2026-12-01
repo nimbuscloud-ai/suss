@@ -1,0 +1,626 @@
+// The route table composer over a router built as a chain of calls, as
+// axum writes one, and over routers mounted onto one another, as chi
+// writes them, with the declarations their packs will state, by hand.
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { imported } from "./ops.js";
+import { composeAppRoutes } from "./routeTable.js";
+import { readRouteTable } from "./routeTableDiscovery.js";
+
+import type {
+  CallOps,
+  ModuleOps,
+  ReceiverOrigin,
+  RouteOutcome,
+  RouteSet,
+  RouteTableDeclaration,
+  ServesRole,
+  ValueOps,
+} from "@suss/extractor";
+
+let written = 0;
+
+interface ValueSpec {
+  readonly source: string;
+  readonly word?: string;
+  /** The call a value is written as, through names, fields and the functions that return it. */
+  readonly built?: CallOps;
+  /** The calls a name written as more than one value is written as. */
+  readonly writtenAs?: readonly CallOps[];
+}
+
+function value(spec: ValueSpec): ValueOps {
+  return {
+    source: () => spec.source,
+    form: () => "other",
+    evaluatedWith: () => spec.word ?? null,
+    literal: () => spec.word ?? null,
+    nothing: () => false,
+    asCall: (how?: { follow: string }) =>
+      how === undefined ? null : (spec.built ?? null),
+    asCalls: () => spec.writtenAs ?? [],
+    element: () => null,
+    elementPart: () => null,
+    items: () => [],
+    shape: () => null,
+  } as unknown as ValueOps;
+}
+
+const path = (word: string) => value({ source: JSON.stringify(word), word });
+const name = (source: string) => value({ source });
+const built = (call: CallOps, source = "router") =>
+  value({ source, built: call });
+
+interface CallSpec {
+  readonly name: string;
+  /** The call the receiver comes to. Unset writes the call bare. */
+  readonly on?: CallOps;
+  /** For a call chained on another in place, rather than made on a name it is kept in. */
+  readonly chained?: boolean;
+  /** The calls a receiver written as two values comes to, where it comes to no one. */
+  readonly shared?: readonly CallOps[];
+  readonly args?: readonly ValueOps[];
+  readonly file?: string;
+  /** The module and the name the call's own function is imported from, for `isFrom`. */
+  readonly from?: { readonly module: string; readonly name: string };
+  /** For ops that cannot say where the call is. */
+  readonly siteless?: true;
+}
+
+const chainedOnto = new Map<CallOps, CallOps>();
+
+/** Every call each file writes, in the order the test writes them, as `calls("file")` lists them. */
+const writtenIn = new Map<string, CallOps[]>();
+
+beforeEach(() => {
+  writtenIn.clear();
+});
+
+function call(spec: CallSpec): CallOps {
+  written += 10;
+  const file = spec.file ?? MAIN;
+  const key = `${file}:${written}-${written + 5}`;
+  const args = spec.args ?? [];
+  const bare = spec.on === undefined && spec.shared === undefined;
+  const made = {
+    method: () => (bare ? null : spec.name),
+    calleeText: () => (bare ? spec.name : `value.${spec.name}`),
+    receiver: () => spec.on ?? null,
+    receiverCalls: () => spec.shared ?? [],
+    chainedOn: () => chainedOnto.get(made) ?? null,
+    ...(spec.siteless === true ? {} : { site: () => key }),
+    file: () => file,
+    argumentCount: () => args.length,
+    valueAt: (at: number) => args[at] ?? null,
+    keywordAt: () => null,
+    isFrom: (origin: ReceiverOrigin) =>
+      spec.from !== undefined &&
+      origin.origin === "imported" &&
+      origin.importedFrom.includes(spec.from.module) &&
+      (origin.named ?? [spec.from.name]).includes(spec.from.name),
+    receiverIsFrom: () => false,
+    ast: () => `${spec.name}@${key}`,
+  } as unknown as CallOps;
+  if (spec.on !== undefined && spec.chained === true) {
+    chainedOnto.set(spec.on, made);
+  }
+  writtenIn.set(file, [...(writtenIn.get(file) ?? []), made]);
+  return made;
+}
+
+/** A call chained in place on what another returns. */
+function link(
+  on: CallOps,
+  method: string,
+  args: readonly ValueOps[] = [],
+  file?: string,
+): CallOps {
+  return call({
+    name: method,
+    on,
+    chained: true,
+    args,
+    ...(file === undefined ? {} : { file }),
+  });
+}
+
+/** A chain written in an argument, such as `get(list).post(create)`, as a value that comes to its last call. */
+function methods(
+  file: string,
+  first: readonly [string, string],
+  ...rest: readonly (readonly [string, string])[]
+): ValueOps {
+  const start = call({ name: first[0], args: [name(first[1])], file });
+  const last = rest.reduce<CallOps>(
+    (on, [method, handler]) => link(on, method, [name(handler)], file),
+    start,
+  );
+  return built(last, "methods");
+}
+
+function module(
+  file: string,
+  imports: Readonly<Record<string, string>>,
+  mentions: (word: string) => boolean = () => true,
+): { module: ModuleOps; displayPath: string } {
+  return {
+    module: {
+      path: () => file,
+      calls: () => writtenIn.get(file) ?? [],
+      decorated: () => [],
+      mentions,
+      importedNames: () => new Map(Object.entries(imports)),
+      importedWhole: () => new Set(),
+    } as unknown as ModuleOps,
+    displayPath: file,
+  };
+}
+
+function said(set: RouteSet): string[] {
+  return set.outcomes.map((outcome: RouteOutcome) => {
+    if (outcome.kind === "route") {
+      return `${outcome.method} ${outcome.path} ${outcome.handler.source?.()}`;
+    }
+    if ("link" in outcome) {
+      return `${outcome.reason} ${outcome.link.method()}`;
+    }
+    return "handler" in outcome
+      ? `${outcome.reason} ${outcome.handler.source?.()}`
+      : `${outcome.reason} ${outcome.value.source?.()}`;
+  });
+}
+
+const scoped = (method: string): ServesRole => ({
+  role: "serves",
+  methods: [method],
+  path: { fixed: "scope" },
+  handler: { value: [{ at: 0 }] },
+});
+
+const ROUTER_PASSES = ["layer", "route_layer", "with_state"];
+const METHOD_ROUTER_PASSES = ["layer", "route_layer"];
+
+/** The axum route table as the Rust design states it, with the calls that serve a router. */
+const AXUM_ROUTES: RouteTableDeclaration = {
+  roots: {
+    kinds: { Router: 0 },
+    children: { in: "chain", passes: ROUTER_PASSES },
+    in: "file",
+    servedBy: {
+      methods: ["into_make_service"],
+      handedTo: [
+        { call: imported({ from: ["axum"], named: ["serve"] }), at: 1 },
+      ],
+    },
+  },
+  from: ["axum", "axum::routing"],
+  joins: "asWritten",
+  loops: ["for"],
+  roles: {
+    route: {
+      role: "scopes",
+      path: [{ at: 0 }],
+      noValue: "unreadable",
+      children: { in: "chain", at: 1, passes: METHOD_ROUTER_PASSES },
+    },
+    get: scoped("GET"),
+    post: scoped("POST"),
+    nest: {
+      role: "mount",
+      table: [{ at: 1 }],
+      at: [{ at: 0 }],
+      prefix: "inFront",
+    },
+    merge: { role: "mount", table: [{ at: 0 }], at: [], prefix: "inFront" },
+  },
+};
+
+const AXUM_NAMES = { Router: "Router", get: "get", post: "post" };
+
+const MAIN = "/app/main.rs";
+const USERS = "/app/users.rs";
+
+function axum(): RouteSet {
+  return composeAppRoutes(
+    AXUM_ROUTES,
+    [MAIN, USERS].map((file) => module(file, AXUM_NAMES)),
+  );
+}
+
+describe("an axum router written as a chain of calls", () => {
+  it("serves each route's methods under its path, a nested router only under its mount, and says a link no role reads is unread", () => {
+    const usersRoot = call({ name: "Router", file: USERS });
+    const usersList = link(
+      usersRoot,
+      "route",
+      [
+        path("/users"),
+        methods(USERS, ["get", "list"], ["post", "create"], ["layer", "cors"]),
+      ],
+      USERS,
+    );
+    const usersEnd = link(
+      usersList,
+      "route",
+      [path("/users/{id}"), methods(USERS, ["get", "show"])],
+      USERS,
+    );
+    const root = call({ name: "Router" });
+    const health = link(root, "route", [
+      path("/health"),
+      methods(MAIN, ["get", "health"]),
+    ]);
+    const nested = link(health, "nest", [
+      path("/api"),
+      built(usersEnd, "users::router()"),
+    ]);
+    const fallback = link(nested, "fallback", [name("missing")]);
+    link(fallback, "with_state", [name("state")]);
+
+    const set = axum();
+    expect(said(set)).toEqual([
+      "GET /health health",
+      "GET /api/users list",
+      "POST /api/users create",
+      "GET /api/users/{id} show",
+      "chainLinkUnread fallback",
+    ]);
+    expect(set.gaps).toEqual([
+      { kind: "unread", file: MAIN, name: "fallback", at: "" },
+    ]);
+  });
+
+  it("reads a router rebuilt in a name as one value, and serves a merged router with no prefix of its own", () => {
+    const otherRoot = call({ name: "Router", file: USERS });
+    const otherEnd = link(
+      otherRoot,
+      "route",
+      [path("/b"), methods(USERS, ["get", "b"])],
+      USERS,
+    );
+    const root = call({ name: "Router" });
+    const first = call({
+      name: "route",
+      on: root,
+      args: [path("/a"), methods(MAIN, ["get", "a"])],
+    });
+    const merged = call({
+      name: "merge",
+      on: first,
+      args: [built(otherEnd, "other()")],
+    });
+    call({
+      name: "serve",
+      args: [name("listener"), built(merged, "app")],
+      from: { module: "axum", name: "serve" },
+    });
+
+    expect(said(axum())).toEqual(["GET /a a", "GET /b b"]);
+  });
+
+  it("serves the routes a branch adds to a router kept in a name, and the routes before it as well", () => {
+    const bRoot = call({ name: "Router", file: USERS });
+    const bEnd = link(
+      bRoot,
+      "route",
+      [path("/x"), methods(USERS, ["get", "x"])],
+      USERS,
+    );
+    const apiRoot = call({ name: "Router" });
+    const apiFirst = link(apiRoot, "route", [
+      path("/a"),
+      methods(MAIN, ["get", "a"]),
+    ]);
+    const shared: CallOps[] = [apiFirst];
+    const branch = call({
+      name: "nest",
+      shared,
+      args: [path("/b"), built(bEnd, "b_router()")],
+    });
+    shared.push(branch);
+    const app = call({ name: "Router" });
+    link(app, "nest", [
+      path("/v1"),
+      value({ source: "api", writtenAs: [apiFirst, branch] }),
+    ]);
+
+    expect(said(axum())).toEqual(["GET /v1/a a", "GET /v1/b/x x"]);
+  });
+
+  it("walks a nested router at the top level as well when the program serves it", () => {
+    const adminRoot = call({ name: "Router", file: USERS });
+    const adminEnd = link(
+      adminRoot,
+      "route",
+      [path("/stats"), methods(USERS, ["get", "stats"])],
+      USERS,
+    );
+    call({ name: "into_make_service", on: adminEnd, file: USERS });
+    const root = call({ name: "Router" });
+    link(root, "nest", [path("/admin"), built(adminEnd, "admin")]);
+
+    expect(said(axum())).toEqual([
+      "GET /admin/stats stats",
+      "GET /stats stats",
+    ]);
+  });
+
+  it("claims no path for a route whose own path does not read, or for routers that only mount each other", () => {
+    const root = call({ name: "Router" });
+    link(root, "route", [name("PATH"), methods(MAIN, ["get", "dynamic"])]);
+    const left = call({ name: "Router", file: USERS });
+    const leftEnd = link(
+      left,
+      "route",
+      [path("/l"), methods(USERS, ["get", "l"])],
+      USERS,
+    );
+    const right = call({ name: "Router", file: USERS });
+    const rightEnd = link(
+      right,
+      "route",
+      [path("/r"), methods(USERS, ["get", "r"])],
+      USERS,
+    );
+    link(leftEnd, "nest", [path("/right"), built(rightEnd)], USERS);
+    link(rightEnd, "nest", [path("/left"), built(leftEnd)], USERS);
+
+    expect(said(axum())).toEqual([
+      "prefixUnread dynamic",
+      "unreached l",
+      "unreached r",
+    ]);
+  });
+
+  it("reads each link of a router reassigned in one name several times once, in source order", () => {
+    const root = call({ name: "Router" });
+    const first = link(root, "route", [
+      path("/a"),
+      methods(MAIN, ["get", "a"]),
+    ]);
+    const shared: CallOps[] = [first];
+    const second = call({
+      name: "route",
+      shared,
+      args: [path("/b"), methods(MAIN, ["get", "b"])],
+    });
+    const third = call({
+      name: "route",
+      shared,
+      args: [path("/c"), methods(MAIN, ["get", "c"])],
+    });
+    shared.push(second, third);
+
+    expect(said(axum())).toEqual(["GET /a a", "GET /b b", "GET /c c"]);
+  });
+
+  it("serves nothing for a route whose argument comes to no call", () => {
+    const root = call({ name: "Router" });
+    link(root, "route", [path("/svc"), name("service")]);
+
+    expect(said(axum())).toEqual([]);
+  });
+
+  it("puts the path a mounted root states after the mount's, and claims none when it does not read", () => {
+    const table: RouteTableDeclaration = {
+      ...AXUM_ROUTES,
+      roots: { ...AXUM_ROUTES.roots, path: [{ at: 0 }] },
+    };
+    const stated = call({ name: "Router", args: [path("/v2")], file: USERS });
+    const statedEnd = link(
+      stated,
+      "route",
+      [path("/x"), methods(USERS, ["get", "x"])],
+      USERS,
+    );
+    const unread = call({ name: "Router", args: [name("BASE")], file: USERS });
+    const unreadEnd = link(
+      unread,
+      "route",
+      [path("/y"), methods(USERS, ["get", "y"])],
+      USERS,
+    );
+    const root = call({ name: "Router" });
+    const first = link(root, "nest", [path("/api"), built(statedEnd)]);
+    link(first, "nest", [path("/other"), built(unreadEnd)]);
+
+    expect(
+      said(
+        composeAppRoutes(
+          table,
+          [MAIN, USERS].map((file) => module(file, AXUM_NAMES)),
+        ),
+      ),
+    ).toEqual(["GET /api/v2/x x", "rootPrefixUnread y"]);
+  });
+
+  it("gives the declared discovery a unit for a link no role reads, labelled by its method", () => {
+    const root = call({ name: "Router" });
+    link(root, "fallback", [name("missing")]);
+    const units = readRouteTable(
+      { type: "routeTable", table: AXUM_ROUTES, unread: WORDS },
+      "handler",
+      module(MAIN, AXUM_NAMES).module,
+    );
+
+    expect(units).toEqual([
+      {
+        func: null,
+        announcedAt: expect.stringMatching(/^fallback@/),
+        kind: "handler",
+        name: "fallback",
+        nameKind: "label",
+        foundAt: null,
+      },
+    ]);
+  });
+});
+
+const WORDS = {
+  pathUnread: "path",
+  prefixUnread: "prefix",
+  spread: "spread",
+  notAnEntry: "entry",
+  rootListUnread: "root list",
+  listUnread: "list",
+};
+
+/** The chi route table: routes are calls made on a router, and `Mount` mounts one router onto another. */
+const CHI_ROUTES: RouteTableDeclaration = {
+  roots: {
+    kinds: { NewRouter: 0 },
+    children: { in: "receiver" },
+    in: "file",
+    servedBy: {
+      handedTo: [
+        {
+          call: imported({ from: ["net/http"], named: ["ListenAndServe"] }),
+          at: 1,
+        },
+      ],
+    },
+  },
+  from: ["github.com/go-chi/chi/v5"],
+  joins: "asWritten",
+  loops: [],
+  roles: {
+    Get: {
+      role: "serves",
+      methods: ["GET"],
+      path: [{ at: 0 }],
+      handler: { value: [{ at: 1 }] },
+    },
+    Mount: {
+      role: "mount",
+      table: [{ at: 1 }],
+      at: [{ at: 0 }],
+      prefix: "inFront",
+    },
+  },
+};
+
+const MAIN_GO = "/app/main.go";
+const API_GO = "/app/api/router.go";
+
+function chi(): RouteSet {
+  return composeAppRoutes(
+    CHI_ROUTES,
+    [MAIN_GO, API_GO].map((file) => module(file, { NewRouter: "NewRouter" })),
+  );
+}
+
+describe("a chi router mounted onto another", () => {
+  it("serves a mounted router's routes under the mount alone, and at the top level too when the program serves it", () => {
+    const apiRouter = call({ name: "NewRouter", file: API_GO });
+    call({
+      name: "Get",
+      on: apiRouter,
+      args: [path("/songs"), name("songs")],
+      file: API_GO,
+    });
+    const r = call({ name: "NewRouter", file: MAIN_GO });
+    call({
+      name: "Get",
+      on: r,
+      args: [path("/ping"), name("ping")],
+      file: MAIN_GO,
+    });
+    call({
+      name: "Mount",
+      on: r,
+      args: [path("/api"), built(apiRouter, "api.Router()")],
+      file: MAIN_GO,
+    });
+    const listen = (router: CallOps) =>
+      call({
+        name: "ListenAndServe",
+        args: [path(":4533"), built(router, "r")],
+        file: MAIN_GO,
+        from: { module: "net/http", name: "ListenAndServe" },
+      });
+
+    listen(r);
+    expect(said(chi())).toEqual(["GET /ping ping", "GET /api/songs songs"]);
+    listen(apiRouter);
+    expect(said(chi())).toEqual([
+      "GET /ping ping",
+      "GET /api/songs songs",
+      "GET /songs songs",
+    ]);
+  });
+
+  it("reads a function that serves by its module alone when the table names none of its exports, in a file whose text writes the module", () => {
+    const table: RouteTableDeclaration = {
+      ...CHI_ROUTES,
+      roots: {
+        ...CHI_ROUTES.roots,
+        servedBy: {
+          handedTo: [{ call: imported({ from: ["net/http"] }), at: 1 }],
+        },
+      },
+    };
+    const sub = call({ name: "NewRouter", file: API_GO });
+    call({ name: "Get", on: sub, args: [path("/x"), name("x")], file: API_GO });
+    const r = call({ name: "NewRouter", file: MAIN_GO });
+    call({
+      name: "Mount",
+      on: r,
+      args: [path("/s"), built(sub)],
+      file: MAIN_GO,
+    });
+    call({
+      name: "Serve",
+      args: [name("listener"), built(sub)],
+      file: API_GO,
+      from: { module: "net/http", name: "Serve" },
+    });
+    const files = (writesModule: boolean) =>
+      composeAppRoutes(table, [
+        module(MAIN_GO, { NewRouter: "NewRouter" }),
+        module(API_GO, { NewRouter: "NewRouter" }, (word) =>
+          word === "http" ? writesModule : true,
+        ),
+      ]);
+
+    expect(said(files(true))).toEqual(["GET /s/x x", "GET /x x"]);
+    expect(said(files(false))).toEqual(["GET /s/x x"]);
+  });
+
+  it("walks a mounted router only through its mount when the table says nothing serves the app", () => {
+    const { servedBy: _none, ...roots } = CHI_ROUTES.roots;
+    const sub = call({ name: "NewRouter", file: API_GO });
+    call({ name: "Get", on: sub, args: [path("/x"), name("x")], file: API_GO });
+    const r = call({ name: "NewRouter", file: MAIN_GO });
+    call({
+      name: "Mount",
+      on: r,
+      args: [path("/s"), built(sub)],
+      file: MAIN_GO,
+    });
+
+    expect(
+      said(
+        composeAppRoutes({ ...CHI_ROUTES, roots }, [
+          module(MAIN_GO, { NewRouter: "NewRouter" }),
+          module(API_GO, { NewRouter: "NewRouter" }),
+        ]),
+      ),
+    ).toEqual(["GET /s/x x"]);
+  });
+
+  it("records a mount of a root it cannot tell apart from another as unread at the mount's path", () => {
+    const sub = call({ name: "NewRouter", file: API_GO, siteless: true });
+    const r = call({ name: "NewRouter", file: MAIN_GO });
+    call({
+      name: "Mount",
+      on: r,
+      args: [path("/s"), built(sub)],
+      file: MAIN_GO,
+    });
+
+    expect(chi().gaps).toEqual([
+      { kind: "unread", file: MAIN_GO, name: "Mount", at: "/s" },
+    ]);
+  });
+});

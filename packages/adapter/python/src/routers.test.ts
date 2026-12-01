@@ -448,8 +448,8 @@ describe("router prefix composition: abstentions", () => {
     );
   });
 
-  it("abstains when the mount call reaches the router through a call, not a name", async () => {
-    const reason = await abstained(
+  it("serves a router the mount reaches through a function that returns it under the mount's prefix", async () => {
+    const units = await unitsOf(
       [
         "from fastapi import FastAPI, APIRouter",
         "",
@@ -469,11 +469,8 @@ describe("router prefix composition: abstentions", () => {
         'app.include_router(pick_router(), prefix="/api")',
         "",
       ].join("\n"),
-      "ping",
     );
-    expect(reason).toContain(
-      "is never mounted through a single variable binding",
-    );
+    expect(pathOf(units, "ping")).toBe("/api/ping");
   });
 
   it("emits one boundary per mount when the prefixes disagree", async () => {
