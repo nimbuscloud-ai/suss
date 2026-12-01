@@ -22,17 +22,26 @@ import { Node, SyntaxKind, ts, VariableDeclarationKind } from "ts-morph";
 import { valueLeftByWrites } from "@suss/resolution";
 
 import { createPerFileCache } from "../perFileCache.js";
+import { takenApartBy } from "../walk/bindingPattern.js";
+import {
+  isAssignedTo,
+  isAssignmentOperator,
+  mayWriteAName,
+  namesWrittenAt,
+  writesItsWholeValue,
+} from "../walk/nameWrites.js";
 import { forEachDescendantWhere, wrapperOf } from "../walk/rawDescent.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
+import { isTypeLevelWrapper, peelValue } from "../walk/unwrap.js";
 
 import type { NameWrite } from "@suss/resolution";
 import type {
   BinaryExpression,
+  BindingElement,
   Expression,
+  Identifier,
   MethodDeclaration,
   ParameterDeclaration,
-  PostfixUnaryExpression,
-  PrefixUnaryExpression,
   PropertyAccessExpression,
   PropertyDeclaration,
   SourceFile,
@@ -47,14 +56,22 @@ import type {
  */
 export type FieldDeclaration = PropertyDeclaration | ParameterDeclaration;
 
+/** What declares a local: a variable, a parameter, or a name in a pattern. */
+export type LocalDeclaration =
+  | VariableDeclaration
+  | BindingElement
+  | ParameterDeclaration;
+
 /** A name a write can land on: a local binding or a class field. */
-type Written = VariableDeclaration | FieldDeclaration;
+type Written = LocalDeclaration | FieldDeclaration;
 
 /** One write to a binding: the value it takes, and where it happens. */
 interface Write {
+  /** The name or the field read that is written. */
+  target: Node;
   /**
    * The value assigned, or null when the write's value cannot be read
-   * from the assignment alone (`count += 1`, `index++`).
+   * from the assignment alone (`count += 1`, `index++`, `[a, b] = pair`).
    */
   value: Expression | null;
   node: Node;
@@ -121,12 +138,19 @@ function writesToBindingUncached(
     };
   }
 
-  const writes = [
-    ...(initializer === undefined
+  const first =
+    initializer === undefined
       ? []
-      : [{ value: initializer, node: declaration }]),
-    ...assignments,
-  ].sort((left, right) => left.node.getStart() - right.node.getStart());
+      : [
+          {
+            target: declaration.getNameNode(),
+            value: initializer,
+            node: declaration,
+          },
+        ];
+  const writes = [...first, ...assignments].sort(
+    (left, right) => left.node.getStart() - right.node.getStart(),
+  );
 
   const values: Expression[] = [];
   for (const write of writes) {
@@ -369,27 +393,147 @@ function classHolding(declaration: FieldDeclaration): Node | undefined {
 }
 
 /** Whether a binding takes a second value somewhere after its declaration. */
-export function isWrittenAgain(declaration: VariableDeclaration): boolean {
+export function isWrittenAgain(declaration: LocalDeclaration): boolean {
   return assignmentsTo(declaration).length > 0;
 }
 
-function assignmentsTo(declaration: Written): Write[] {
-  if (
-    Node.isPropertyDeclaration(declaration) ||
-    Node.isParameterDeclaration(declaration)
-  ) {
-    const sourceFile = declaration.getSourceFile();
-    return sourceFile.isDeclarationFile()
-      ? []
-      : (assignmentsInFile(sourceFile).get(declaration) ?? []);
+/** Whether a name refers to a local that something writes again. */
+export function refersToReassigned(name: Node): boolean {
+  const declarations = name.getSymbol()?.getDeclarations() ?? [];
+  return declarations.some(
+    (declaration) => declaresALocal(declaration) && isWrittenAgain(declaration),
+  );
+}
+
+/** What each write after a local's declaration sets it to, null for one that doesn't write its value out. */
+export function valuesAssignedTo(
+  declaration: LocalDeclaration,
+): (Expression | null)[] {
+  return assignmentsTo(declaration).map((write) => write.value);
+}
+
+/** Where each write after a local's declaration writes it. */
+export function writeTargetsOf(declaration: LocalDeclaration): Node[] {
+  return assignmentsTo(declaration).map((write) => write.target);
+}
+
+/** What a declaration sets its name to, when nothing writes the name again. */
+export function onlyValueOf(
+  declaration: VariableDeclaration,
+): Expression | undefined {
+  const initializer = declaration.getInitializer();
+  return initializer === undefined || isWrittenAgain(declaration)
+    ? undefined
+    : initializer;
+}
+
+/**
+ * Which of the values a caller can pass are gone once a function has
+ * written its parameter. `missing` is null and undefined.
+ */
+export type ReplacedValues = "none" | "missing" | "falsy" | "any";
+
+const MOST_REPLACED_FIRST: readonly ReplacedValues[] = [
+  "any",
+  "falsy",
+  "missing",
+];
+
+/**
+ * Which values the writes to a parameter replace. `opts = opts || {}`
+ * only fills in what a caller left out, the way a default does, and any
+ * other write replaces whatever was passed.
+ */
+export function valuesReplacedIn(
+  parameter: ParameterDeclaration,
+): ReplacedValues {
+  const replaced = assignmentsTo(parameter).map(({ target, node }) =>
+    Node.isIdentifier(target) ? valuesReplacedAt(target, node) : "none",
+  );
+  return (
+    MOST_REPLACED_FIRST.find((values) => replaced.includes(values)) ?? "none"
+  );
+}
+
+/** Whether a parameter is what its callers pass, wherever they pass something. */
+export function keepsWhatCallersPass(parameter: ParameterDeclaration): boolean {
+  return valuesReplacedIn(parameter) !== "any";
+}
+
+function valuesReplacedAt(name: Identifier, write: Node): ReplacedValues {
+  if (!Node.isBinaryExpression(write)) {
+    return "any";
   }
-  // A `const` cannot be written again, and nearly every binding a pack
-  // asks about is one, so answering from the declaration keyword keeps
-  // the file walk off the common path entirely.
-  if (
-    declaration.getVariableStatement()?.getDeclarationKind() ===
-    VariableDeclarationKind.Const
-  ) {
+  const operator = write.getOperatorToken().getKind();
+  if (operator !== SyntaxKind.EqualsToken) {
+    return REPLACED_BY.get(operator) ?? "any";
+  }
+  const value = peelValue(write.getRight());
+  return Node.isBinaryExpression(value) &&
+    peelValue(value.getLeft()).getText() === name.getText()
+    ? (REPLACED_BY.get(value.getOperatorToken().getKind()) ?? "any")
+    : "any";
+}
+
+const REPLACED_BY: ReadonlyMap<SyntaxKind, ReplacedValues> = new Map([
+  [SyntaxKind.BarBarToken, "falsy"],
+  [SyntaxKind.BarBarEqualsToken, "falsy"],
+  [SyntaxKind.QuestionQuestionToken, "missing"],
+  [SyntaxKind.QuestionQuestionEqualsToken, "missing"],
+]);
+
+/**
+ * Whether the checker's type at a read leaves one of the local's writes
+ * out. It doesn't follow a write in a function nested in the one the
+ * read is in, or a write through a cast, so it goes on narrowing the
+ * local to what it was before them.
+ */
+export function checkerMissesAWrite(
+  declaration: LocalDeclaration,
+  read: Node,
+): boolean {
+  const around = bodyOwning(read);
+  return assignmentsTo(declaration).some(({ target, node }) => {
+    const body = bodyOwning(node);
+    return (
+      (body !== around && body.getAncestors().includes(around)) ||
+      isCast(target.getParent())
+    );
+  });
+}
+
+function isCast(node: Node | undefined): boolean {
+  return (
+    node !== undefined &&
+    isTypeLevelWrapper(node) &&
+    !Node.isParenthesizedExpression(node)
+  );
+}
+
+export function declaresALocal(node: Node): node is LocalDeclaration {
+  return (
+    Node.isVariableDeclaration(node) ||
+    Node.isBindingElement(node) ||
+    Node.isParameterDeclaration(node)
+  );
+}
+
+/** A `const` cannot be written again, and nearly every binding a pack asks about is one. */
+function isConst(declaration: Written): boolean {
+  const declared = Node.isBindingElement(declaration)
+    ? takenApartBy(declaration)
+    : declaration;
+  return (
+    Node.isVariableDeclaration(declared) &&
+    declared.getVariableStatement()?.getDeclarationKind() ===
+      VariableDeclarationKind.Const
+  );
+}
+
+function assignmentsTo(declaration: Written): Write[] {
+  // Answering from the declaration keyword keeps the file walk off the
+  // common path entirely.
+  if (isConst(declaration)) {
     return [];
   }
   const sourceFile = declaration.getSourceFile();
@@ -417,72 +561,25 @@ function assignmentsInFile(sourceFile: SourceFile): Map<Written, Write[]> {
   const found = new Map<Written, Write[]>();
   byFile.set(sourceFile, found);
 
-  forEachDescendantWhere(sourceFile, mayWrite, (node) => {
-    const written = writeAt(node);
-    for (const declaration of declarationsOf(written.target)) {
-      const writes = found.get(declaration);
-      if (writes === undefined) {
-        found.set(declaration, [written.write]);
-      } else {
-        writes.push(written.write);
+  forEachDescendantWhere(sourceFile, mayWriteAName, (node) => {
+    for (const { target, value } of namesWrittenAt(node)) {
+      for (const declaration of declarationsOf(target)) {
+        // A second `var` of a name is a write to the first, and none to itself.
+        if (declaration === node) {
+          continue;
+        }
+
+        const writes = found.get(declaration);
+        if (writes === undefined) {
+          found.set(declaration, [{ target, value, node }]);
+        } else {
+          writes.push({ target, value, node });
+        }
       }
     }
     return false;
   });
   return found;
-}
-
-/**
- * Whether a node writes a name: an assignment to a name or a property
- * read, or `++` and `--` on a name.
- */
-function mayWrite(raw: ts.Node): boolean {
-  if (ts.isBinaryExpression(raw)) {
-    return (
-      isAssignmentOperator(raw.operatorToken.kind) &&
-      (ts.isIdentifier(raw.left) || ts.isPropertyAccessExpression(raw.left))
-    );
-  }
-  if (ts.isPrefixUnaryExpression(raw) || ts.isPostfixUnaryExpression(raw)) {
-    return (
-      (raw.operator === SyntaxKind.PlusPlusToken ||
-        raw.operator === SyntaxKind.MinusMinusToken) &&
-      ts.isIdentifier(raw.operand)
-    );
-  }
-  return false;
-}
-
-/** Whether a token is `=` or one of the compound assignments. */
-export function isAssignmentOperator(kind: SyntaxKind): boolean {
-  return (
-    kind >= SyntaxKind.FirstAssignment && kind <= SyntaxKind.LastAssignment
-  );
-}
-
-/**
- * `??=` and `||=` only run when the left side is nullish or falsy, but
- * the value they assign when they do run is the whole right side, the
- * same as a plain `=`. `+=` and the rest combine the right side with
- * whatever is already there, so their value is not written anywhere.
- */
-function writesItsWholeValue(kind: SyntaxKind): boolean {
-  return (
-    kind === SyntaxKind.EqualsToken ||
-    kind === SyntaxKind.QuestionQuestionEqualsToken ||
-    kind === SyntaxKind.BarBarEqualsToken
-  );
-}
-
-/** The write a node `mayWrite` accepted performs, and the name it writes. */
-function writeAt(node: Node): { target: Node; write: Write } {
-  if (Node.isBinaryExpression(node)) {
-    const operator = node.getOperatorToken().getKind();
-    const value = writesItsWholeValue(operator) ? node.getRight() : null;
-    return { target: node.getLeft(), write: { value, node } };
-  }
-  const update = node as PrefixUnaryExpression | PostfixUnaryExpression;
-  return { target: update.getOperand(), write: { value: null, node } };
 }
 
 function declarationsOf(name: Node): Written[] {
@@ -491,24 +588,17 @@ function declarationsOf(name: Node): Written[] {
   const nameNode = Node.isPropertyAccessExpression(name)
     ? name.getNameNode()
     : name;
-  const symbol = nameNode.getSymbol();
-  if (symbol === undefined) {
-    return [];
-  }
-  const declarations: Written[] = [];
-  for (const declaration of symbol.getDeclarations()) {
-    if (
-      Node.isVariableDeclaration(declaration) ||
-      Node.isPropertyDeclaration(declaration) ||
-      // A parameter property is the field's only declaration, so
-      // `this.dao = other` in the constructor writes to it.
-      (Node.isParameterDeclaration(declaration) &&
-        declaration.isParameterProperty())
-    ) {
-      declarations.push(declaration);
-    }
-  }
-  return declarations;
+  const parent = nameNode.getParent();
+  // The checker gives `url` in `({ url } = row)` the property's symbol.
+  const symbol = Node.isShorthandPropertyAssignment(parent)
+    ? parent.getValueSymbol()
+    : nameNode.getSymbol();
+  // A parameter property is the field's only declaration, so
+  // `this.dao = other` in the constructor writes to it.
+  return (symbol?.getDeclarations() ?? []).filter(
+    (declaration): declaration is Written =>
+      declaresALocal(declaration) || Node.isPropertyDeclaration(declaration),
+  );
 }
 
 /**
@@ -571,7 +661,7 @@ function isReadBefore(
       return false;
     }
     const node = wrapperOf(sourceFile, raw);
-    if (node === declaration.getNameNode() || isWriteTarget(node)) {
+    if (node === declaration.getNameNode() || isAssignedTo(node)) {
       return false;
     }
     return declarationsOf(node).includes(declaration);
@@ -609,25 +699,6 @@ const OWN_BODY_KINDS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.MethodDeclaration,
   SyntaxKind.ClassDeclaration,
 ]);
-
-/** Whether a name occurrence is the target of an assignment to it. */
-function isWriteTarget(name: Node): boolean {
-  const parent = name.getParent();
-  if (parent === undefined) {
-    return false;
-  }
-  if (Node.isBinaryExpression(parent)) {
-    return (
-      parent.getLeft() === name &&
-      isAssignmentOperator(parent.getOperatorToken().getKind())
-    );
-  }
-  return (
-    (Node.isPrefixUnaryExpression(parent) ||
-      Node.isPostfixUnaryExpression(parent)) &&
-    parent.getOperand() === name
-  );
-}
 
 /**
  * The writes one body makes to a property of a plain name,
@@ -792,6 +863,6 @@ function isPropertyReadBefore(
       ts.isPropertyAccessExpression(raw) &&
       raw.name.getText(file) === property &&
       raw.expression.getText(file) === name &&
-      !isWriteTarget(wrapperOf(statements, raw)),
+      !isAssignedTo(wrapperOf(statements, raw)),
   );
 }

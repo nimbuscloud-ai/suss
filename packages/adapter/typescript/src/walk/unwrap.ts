@@ -57,7 +57,7 @@ export const VALUE_WRAPPER_KINDS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.AwaitExpression,
 ]);
 
-function isTypeLevelWrapper(node: Node): node is TypeLevelWrapper {
+export function isTypeLevelWrapper(node: Node): node is TypeLevelWrapper {
   return TYPE_LEVEL_WRAPPER_KINDS.has(node.getKind());
 }
 
