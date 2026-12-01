@@ -75,6 +75,15 @@ describe("firesOn", () => {
     expect(firesOn(cleanup, endingAt(8))).toBe(true);
     expect(firesOn(cleanup, endingAt(4))).toBe(false);
   });
+
+  it("keeps a call in one clause of a try off a branch that ends in another", () => {
+    const inFirst = { line: 5, otherClauses: [{ start: 8, end: 10 }] };
+
+    expect(firesOn(inFirst, endingAt(6))).toBe(true);
+    expect(firesOn(inFirst, endingAt(9))).toBe(false);
+    expect(firesOn(inFirst, endingAt(12))).toBe(true);
+    expect(firesOn(inFirst, endingAt(9, [], { start: 2, end: 11 }))).toBe(true);
+  });
 });
 
 describe("readsOn", () => {
@@ -105,6 +114,12 @@ describe("readsOn", () => {
         onStatus,
       ),
     ).toBe(false);
+  });
+
+  it("keeps a read in one clause of a try off a branch that ends in another", () => {
+    const read = { line: 3, otherClauses: [{ start: 5, end: 6 }] };
+    expect(readsOn(read, endingAt(5), onStatus)).toBe(false);
+    expect(readsOn(read, endingAt(8), onStatus)).toBe(true);
   });
 
   it("keeps a read written after the terminal off it", () => {

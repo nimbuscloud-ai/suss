@@ -8,11 +8,13 @@
 import {
   children,
   field,
+  isRaiseCall,
   NodeMap,
   NodeSet,
   OWN_BODY_TYPES,
   rangeOf,
 } from "../ast.js";
+import { isBareMethodCall, localNamesIn } from "./bareCalls.js";
 import {
   caseArmOf,
   caseArmText,
@@ -29,9 +31,6 @@ import type {
 } from "@suss/extractor";
 import type { RbFormatSwitch } from "../pack.js";
 import type { RbNode } from "../parser.js";
-
-/** `raise` is an ordinary method call in Ruby, and not a keyword. */
-const RAISE_NAMES = new Set(["raise", "fail"]);
 
 /**
  * A `return` written in a block belongs to the method the block is written
@@ -52,6 +51,8 @@ const KEYWORD_EXITS: Record<string, "return" | "break" | "continue"> = {
   break: "break",
   next: "continue",
   redo: "continue",
+  // It runs the body of its `begin` again, whose own ways out are read there.
+  retry: "continue",
 };
 
 export interface RubyLowering {
@@ -61,61 +62,12 @@ export interface RubyLowering {
   terminalHome: NodeMap<StructuredStatement<RbNode>>;
 }
 
-/** Whether this call is a raise, which is Ruby's throw. */
+/** Whether this call states what it raises, as a raise that leaves the method does. A bare `raise` raises again what its `rescue` caught. */
 export function isRaise(node: RbNode): boolean {
-  if (node.type !== "call") {
-    return false;
-  }
-  const receiver = field(node, "receiver");
-  const method = field(node, "method") ?? node.namedChild(0) ?? null;
-  return receiver === null && method !== null && RAISE_NAMES.has(method.text);
-}
-
-function exitOf(
-  node: RbNode,
-): "return" | "throw" | "break" | "continue" | null {
-  if (isRaise(node)) {
-    return "throw";
-  }
-  return KEYWORD_EXITS[node.type] ?? null;
+  return node.type === "call" && isRaiseCall(node);
 }
 
 const NOTHING_CLAIMED: ReadonlySet<number> = new Set<number>();
-
-/**
- * A raise anywhere in the node wins over a return anywhere, as the engine
- * expects. A `claimed` block runs as a unit of its own, so what it does
- * does not leave this body.
- */
-function exitKindOf(node: RbNode, claimed: ReadonlySet<number>): ExitKind {
-  let sawReturn = false;
-  const raises = (current: RbNode): boolean => {
-    for (const child of children(current)) {
-      if (
-        child === null ||
-        CAPTURES_RETURN.has(child.type) ||
-        claimed.has(child.id)
-      ) {
-        continue;
-      }
-      if (isRaise(child)) {
-        return true;
-      }
-      if (child.type === "return") {
-        sawReturn = true;
-      }
-      if (raises(child)) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  if (isRaise(node) || raises(node)) {
-    return "throw";
-  }
-  return node.type === "return" || sawReturn ? "return" : null;
-}
 
 function handleOf(node: RbNode | null): ConditionHandle<RbNode> {
   return node === null
@@ -181,6 +133,16 @@ function strongestExit(kinds: readonly ExitKind[]): ExitKind {
     return "throw";
   }
   return kinds.includes("return") ? "return" : null;
+}
+
+/** The clauses written after the statements of a `begin`, a method body or a block's body. */
+const TRY_CLAUSES = new Set(["rescue", "else", "ensure"]);
+
+/** Whether a body other than a `begin` rescues or cleans up after its own statements. */
+function hasTryClauses(block: RbNode): boolean {
+  return children(block).some(
+    (child) => child.type === "rescue" || child.type === "ensure",
+  );
 }
 
 /** `then`, `else` and a bare body all read as a list of statements. */
@@ -255,15 +217,67 @@ class Lowerer {
   >();
   readonly terminalHome = new NodeMap<StructuredStatement<RbNode>>();
 
+  private locals: ReadonlySet<string> | null = null;
+
   constructor(
+    private readonly body: RbNode | null,
     private readonly terminals: ReadonlyMap<number, RbNode>,
     private readonly responseCalls: NodeSet,
     private readonly formatSwitch: RbFormatSwitch | undefined,
     private readonly claimed: ReadonlySet<number>,
   ) {}
 
+  /** A bare `raise` parses as an identifier, as a local with that name would. */
+  private raisesAt(node: RbNode): boolean {
+    if (!isRaiseCall(node)) {
+      return false;
+    }
+    if (node.type === "call") {
+      return true;
+    }
+    this.locals ??= this.body === null ? new Set() : localNamesIn(this.body);
+    return isBareMethodCall(node, this.locals);
+  }
+
+  private exitOf(
+    node: RbNode,
+  ): "return" | "throw" | "break" | "continue" | null {
+    return this.raisesAt(node) ? "throw" : (KEYWORD_EXITS[node.type] ?? null);
+  }
+
+  /**
+   * A raise anywhere in the node wins over a return anywhere, as the engine
+   * expects. A claimed block runs as a unit of its own, so what it does
+   * does not leave this body.
+   */
   private exitKindOf(node: RbNode): ExitKind {
-    return exitKindOf(node, this.claimed);
+    let sawReturn = false;
+    const raises = (current: RbNode): boolean => {
+      for (const child of children(current)) {
+        if (
+          child === null ||
+          CAPTURES_RETURN.has(child.type) ||
+          this.claimed.has(child.id)
+        ) {
+          continue;
+        }
+        if (this.raisesAt(child)) {
+          return true;
+        }
+        if (child.type === "return") {
+          sawReturn = true;
+        }
+        if (raises(child)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (this.raisesAt(node) || raises(node)) {
+      return "throw";
+    }
+    return node.type === "return" || sawReturn ? "return" : null;
   }
 
   /** The block written with this call, unless a pack claims it as a unit of its own. */
@@ -321,7 +335,13 @@ class Lowerer {
   }
 
   lowerBlock(block: RbNode | null): StatementBlock<RbNode> {
-    return blockStatements(block).map((statement) => this.lower(statement));
+    return block !== null && hasTryClauses(block)
+      ? [this.lowerBegin(block)]
+      : this.lowerAll(blockStatements(block));
+  }
+
+  private lowerAll(statements: readonly RbNode[]): StatementBlock<RbNode> {
+    return statements.map((statement) => this.lower(statement));
   }
 
   /** An elsif chain reads as an if nested in the previous else arm. */
@@ -376,27 +396,54 @@ class Lowerer {
     };
   }
 
+  /** A `begin`, or the body of a method or a block that has `rescue` or `ensure` clauses of its own. */
   private lowerBegin(node: RbNode): StructuredStatement<RbNode> {
-    const rescues = children(node).filter((child) => child.type === "rescue");
+    const written = children(node);
+    const rescues = written.filter((child) => child.type === "rescue");
+    const elseClause = written.find((child) => child.type === "else") ?? null;
     const ensureClause =
-      children(node).find((child) => child.type === "ensure") ?? null;
-    const tryBody = children(node).filter(
-      (child): child is RbNode =>
-        child !== null &&
-        child.type !== "rescue" &&
-        child.type !== "ensure" &&
-        child.type !== "else",
-    );
+      written.find((child) => child.type === "ensure") ?? null;
 
     return {
       kind: "try",
       lines: rangeOf(node),
-      tryBody: tryBody.map((statement) => this.lower(statement)),
-      catchBody:
-        rescues.length > 0
-          ? rescues.flatMap((clause) => this.lowerBlock(field(clause, "body")))
-          : null,
+      tryBody: this.lowerAll(
+        written.filter((child) => !TRY_CLAUSES.has(child.type)),
+      ),
+      handlers: rescues.map((clause) => [
+        ...this.lowerBlock(field(clause, "body")),
+        ...this.endOf(clause),
+      ]),
+      elseBody: [...this.lowerBlock(elseClause), ...this.endOf(node)],
+      clauseLines: [
+        ...rescues,
+        ...(elseClause === null ? [] : [elseClause]),
+      ].map(rangeOf),
       finallyBody: ensureClause === null ? null : this.lowerBlock(ensureClause),
+      exitKind: this.exitKindOf(node),
+    };
+  }
+
+  /** Where a clause, or the body it belongs to, runs to its end, for a caller that asked for paths to that. */
+  private endOf(node: RbNode): StatementBlock<RbNode> {
+    return this.terminals.has(node.id)
+      ? [this.attach({ kind: "opaque", exitKind: null }, [node])]
+      : [];
+  }
+
+  /** `find_order rescue render_missing`, whose handler is one expression. */
+  private lowerRescueModifier(node: RbNode): StructuredStatement<RbNode> {
+    const [tried, handler] = ["body", "handler"].map((name) => {
+      const written = field(node, name);
+      return written === null ? [] : this.lowerAll([written]);
+    });
+    return {
+      kind: "try",
+      lines: rangeOf(node),
+      tryBody: tried ?? [],
+      handlers: [handler ?? []],
+      elseBody: null,
+      finallyBody: null,
       exitKind: this.exitKindOf(node),
     };
   }
@@ -539,7 +586,7 @@ class Lowerer {
   }
 
   lower(node: RbNode): StructuredStatement<RbNode> {
-    const exit = exitOf(node);
+    const exit = this.exitOf(node);
     if (exit !== null) {
       const statement = this.attach(
         { kind: "exit", exit, exitKind: this.exitKindOf(node) },
@@ -597,8 +644,12 @@ class Lowerer {
       );
     }
 
-    if (node.type === "begin" || node.type === "rescue_modifier") {
-      return this.attach(this.lowerBegin(node), []);
+    if (node.type === "begin") {
+      return this.lowerBegin(node);
+    }
+
+    if (node.type === "rescue_modifier") {
+      return this.lowerRescueModifier(node);
     }
 
     if (node.type === "case" || node.type === "case_match") {
@@ -649,6 +700,7 @@ export function lowerRubyBody(
   claimed: ReadonlySet<number> = NOTHING_CLAIMED,
 ): RubyLowering {
   const lowerer = new Lowerer(
+    body,
     new Map(terminals.map((terminal) => [terminal.id, terminal])),
     new NodeSet(responseCalls),
     formatSwitch,

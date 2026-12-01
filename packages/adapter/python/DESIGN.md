@@ -141,13 +141,24 @@ A route produces a transition for each place it returns or raises. To find those
 | --- | --- |
 | `if` / `elif` / `else` | one `if` per test, with the elif chain nested into the else arm the way Python reads it |
 | `while`, `for` | `loop` |
-| `try` / `except` / `finally` | `try`, with every except arm as the catch body |
+| a loop's `else` | the statements after the loop. When the loop has a `break` of its own, they are in an `if` on `loop ended without break` |
+| `try` / `except` / `else` / `finally` | `try`, with one handler per `except` or `except*`, and `else` as the else body |
+| `with`, `async with` | an `opaque` for what it enters, then its body's statements in the list around it |
+| `with suppress(...)` | an `opaque`, then a `try` with one empty handler |
 | `match` / `case` | `switch`, one group per case that never falls into the next, with `case _` or a case that binds a bare name as the default group |
 | `return`, `raise` | `exit`, so each of them gets its own transition |
 | `break`, `continue` | `exit`, which the engine uses for reachability and does not report as an outcome |
 | anything else | `opaque` |
 
 A case's condition compares the subject with its pattern, so `case "put" | "patch"` under `match verb` reads `verb == "put" or verb == "patch"`. A literal or a dotted name is compared with `==`, and `None` with `is`. A class, a sequence or a mapping pattern matches some other way, which the condition vocabulary cannot say, so it stays opaque and quotes the source, `verb matches Point(x=0)`. A guard is joined with `and`. `paths/caseArms.ts` reads a case once for the lowering, which writes the text, and for `predicateOf`, which writes the comparison.
+
+A context manager may swallow what its body raises, and only `contextlib.suppress` is known to. A raise under any other manager is an outcome of the function, which is right for a lock, a file or a session and wrong for a project's own manager whose `__exit__` returns true. When a `with` leaves on every path and code follows it, that code can only run after a swallowed raise, so the `with` is lowered as a `try` with one empty handler and the code after it stays an outcome, under `catch`:
+
+```python
+with session.begin() as tx:
+    return save(tx)
+return None  # reached under catch
+```
 
 A statement's exit kind comes from scanning its own subtree for a return or a raise. The scan stops at a nested `def` or `lambda`, because those belong to the function they declare. When the subtree has both, the raise wins, wherever each of them is.
 

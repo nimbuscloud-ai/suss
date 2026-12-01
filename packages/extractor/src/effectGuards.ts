@@ -13,6 +13,7 @@
  */
 
 import type { RawBranch, RawCondition } from "./index.js";
+import type { LineRange } from "./paths/structuredStatement.js";
 
 /** The spelling of a condition that two lists are compared by. */
 const keyOf = (condition: RawCondition): string =>
@@ -33,6 +34,12 @@ export interface EffectSite {
    * that try, including one that returned or threw before reaching it.
    */
   cleansUpFrom?: number | undefined;
+  /**
+   * For a call in an `except` or `rescue` clause or in a try's `else`,
+   * the lines of that try's other clauses. A path that ends in one of
+   * those did not run the call.
+   */
+  otherClauses?: readonly LineRange[] | undefined;
 }
 
 /** An effect, and where it was written. */
@@ -58,7 +65,10 @@ export function firesOn(site: EffectSite, branch: BranchEnding): boolean {
   if (inLoopAround(site, branch)) {
     return true;
   }
-  if (!guardsHoldOn(site.preconditions, branch.conditions)) {
+  if (
+    !guardsHoldOn(site.preconditions, branch.conditions) ||
+    endsInAnotherClause(site, branch)
+  ) {
     return false;
   }
   return runsBefore(
@@ -86,6 +96,7 @@ export function readsOn(
       : !onBranch.has(opposite(guard));
   return (
     (site.preconditions ?? []).every(holds) &&
+    !endsInAnotherClause(site, branch) &&
     runsBefore(site.cleansUpFrom ?? site.line, branch.terminal.location.end)
   );
 }
@@ -161,6 +172,14 @@ export function guardsAsReached(
     }
   }
   return preconditions.map((guard) => stated.get(keyOf(guard)) ?? guard);
+}
+
+/** Whether the branch's terminal is in a clause that runs instead of the one the call is in. */
+function endsInAnotherClause(site: EffectSite, branch: BranchEnding): boolean {
+  const { start, end } = branch.terminal.location;
+  return (site.otherClauses ?? []).some(
+    (clause) => start >= clause.start && end <= clause.end,
+  );
 }
 
 /**

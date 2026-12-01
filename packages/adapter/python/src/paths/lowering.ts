@@ -4,7 +4,11 @@
  * package's DESIGN.md, under "What a body lowers to".
  */
 
+import { leavesOnEveryPath } from "@suss/extractor";
+
 import { children, field, NodeMap, NodeSet, rangeOf } from "../ast.js";
+import { moduleOf } from "../values/evaluator.js";
+import { originOf } from "../values/origin.js";
 import { caseArmOf, caseArmText, matchesAnything } from "./caseArms.js";
 
 import type {
@@ -77,12 +81,81 @@ function childBlock(node: PyNode): PyNode | null {
   return children(node).find((child) => child.type === "block") ?? null;
 }
 
+function elseClauseOf(node: PyNode): PyNode | null {
+  return children(node).find((child) => child.type === "else_clause") ?? null;
+}
+
+const LOOP_TYPES = new Set(["while_statement", "for_statement"]);
+
+function loopHeader(loop: PyNode): PyNode | null {
+  return field(loop, loop.type === "while_statement" ? "condition" : "right");
+}
+
+/** A `break` written in one of these doesn't end a loop around it. */
+const NESTED_BODY_TYPES = new Set([
+  ...NESTED_FUNCTION_TYPES,
+  "class_definition",
+]);
+
+/**
+ * Whether a `break` written under this node ends the loop the node is the
+ * body of. An inner loop's `else` runs after it, so a `break` there ends
+ * the outer one.
+ */
+function breaksOut(node: PyNode): boolean {
+  return children(node).some((child) => {
+    if (child.type === "break_statement") {
+      return true;
+    }
+    if (NESTED_BODY_TYPES.has(child.type)) {
+      return false;
+    }
+    const part = LOOP_TYPES.has(child.type) ? elseClauseOf(child) : child;
+    return part !== null && breaksOut(part);
+  });
+}
+
+/** Whether the statement is a `with` or has one in it, outside any function it defines. */
+function entersManager(statement: PyNode): boolean {
+  return (
+    statement.type === "with_statement" ||
+    (!NESTED_BODY_TYPES.has(statement.type) &&
+      children(statement).some(entersManager))
+  );
+}
+
+/** The managers that end a `with` normally when its body raised. */
+const SWALLOWING_MANAGERS = new Set(["contextlib.suppress"]);
+
+/** The expressions a `with` enters, each without its `as` target. */
+function managersOf(node: PyNode): PyNode[] {
+  const clause = children(node).find((child) => child.type === "with_clause");
+  return children(clause ?? null)
+    .filter((item) => item.type === "with_item")
+    .flatMap((item) => {
+      const value = field(item, "value") ?? item.namedChild(0);
+      const entered =
+        value?.type === "as_pattern" ? value.namedChild(0) : value;
+      return entered === null || entered === undefined ? [] : [entered];
+    });
+}
+
+function swallows(manager: PyNode): boolean {
+  const callee = manager.type === "call" ? field(manager, "function") : null;
+  const origin = callee === null ? null : originOf(callee, moduleOf(callee));
+  return (
+    origin !== null &&
+    SWALLOWING_MANAGERS.has(`${origin.module}.${origin.name}`)
+  );
+}
+
 class Lowerer {
   readonly terminalsByStmt = new Map<
     StructuredStatement<PyNode>,
     readonly PyNode[]
   >();
   readonly terminalHome = new NodeMap<StructuredStatement<PyNode>>();
+  private managersMaySwallow = false;
 
   constructor(
     private readonly terminals: ReadonlyMap<number, PyNode>,
@@ -107,7 +180,94 @@ class Lowerer {
   }
 
   lowerBlock(block: PyNode | null): StatementBlock<PyNode> {
-    return blockStatements(block).map((statement) => this.lower(statement));
+    const written = blockStatements(block);
+    return written.flatMap((statement, at) => {
+      const lowered = this.lowerInBlock(statement);
+      const endsTheBlock = written
+        .slice(at + 1)
+        .every((later) => later.type === "comment");
+      const strandsTheRest =
+        !endsTheBlock && entersManager(statement) && leavesOnEveryPath(lowered);
+      return strandsTheRest ? this.lowerAsSwallowing(statement) : lowered;
+    });
+  }
+
+  /** The statement lowered again, with each `with` whose body leaves taken to swallow what it raised. */
+  private lowerAsSwallowing(statement: PyNode): StatementBlock<PyNode> {
+    const before = this.managersMaySwallow;
+    this.managersMaySwallow = true;
+    const lowered = this.lowerInBlock(statement);
+    this.managersMaySwallow = before;
+    return lowered;
+  }
+
+  /** What one statement puts in the list it is written in. A `with` and a loop's `else` put several there. */
+  private lowerInBlock(node: PyNode): StatementBlock<PyNode> {
+    if (node.type === "with_statement") {
+      return this.lowerWith(node);
+    }
+    const otherwise = LOOP_TYPES.has(node.type) ? elseClauseOf(node) : null;
+    return otherwise === null
+      ? [this.lower(node)]
+      : [this.lower(node), ...this.lowerLoopElse(node, otherwise)];
+  }
+
+  /**
+   * A `with` runs its body in order, so the body is spliced into the list
+   * around it. A manager may also swallow what the body raises. A raise
+   * under one that suss doesn't know is taken to leave the function, and
+   * the swallowing is only assumed for the sake of code that couldn't run
+   * otherwise.
+   */
+  private lowerWith(node: PyNode): StatementBlock<PyNode> {
+    const header = this.attach({ kind: "opaque", exitKind: null }, [node]);
+    const body = this.lowerBlock(field(node, "body"));
+    if (
+      managersOf(node).some(swallows) ||
+      (this.managersMaySwallow && leavesOnEveryPath(body))
+    ) {
+      return [header, this.tryThatSwallows(node, body)];
+    }
+    return [header, ...body];
+  }
+
+  private tryThatSwallows(
+    node: PyNode,
+    tryBody: StatementBlock<PyNode>,
+  ): StructuredStatement<PyNode> {
+    return {
+      kind: "try",
+      lines: rangeOf(node),
+      tryBody,
+      handlers: [[]],
+      elseBody: null,
+      finallyBody: null,
+      exitKind: exitKindOf(node, this.thrown),
+    };
+  }
+
+  /** A loop's `else` runs when the loop ended and no `break` ended it. */
+  private lowerLoopElse(
+    loop: PyNode,
+    otherwise: PyNode,
+  ): StatementBlock<PyNode> {
+    const body = field(loop, "body");
+    const statements = this.lowerBlock(childBlock(otherwise));
+    if (body === null || !breaksOut(body)) {
+      return statements;
+    }
+    return [
+      {
+        kind: "if",
+        condition: {
+          sourceText: `loop ended without break: ${loopHeader(loop)?.text ?? ""}`,
+          expression: null,
+        },
+        thenBody: statements,
+        elseBody: null,
+        exitKind: exitKindOf(otherwise, this.thrown),
+      },
+    ];
   }
 
   /** An elif chain reads as an if nested in the previous else arm. */
@@ -161,15 +321,19 @@ class Lowerer {
         (child): child is PyNode =>
           child !== null && child.type === "finally_clause",
       ) ?? null;
+    const elseClause = elseClauseOf(node);
 
     return {
       kind: "try",
       lines: rangeOf(node),
       tryBody: this.lowerBlock(field(node, "body")),
-      catchBody:
-        excepts.length > 0
-          ? excepts.flatMap((clause) => this.lowerBlock(childBlock(clause)))
-          : null,
+      handlers: excepts.map((clause) => this.lowerBlock(childBlock(clause))),
+      elseBody:
+        elseClause === null ? null : this.lowerBlock(childBlock(elseClause)),
+      clauseLines: [
+        ...excepts,
+        ...(elseClause === null ? [] : [elseClause]),
+      ].map(rangeOf),
       finallyBody:
         finallyClause === null
           ? null
@@ -218,18 +382,15 @@ class Lowerer {
       return this.attach(this.lowerIf(node), [field(node, "condition")]);
     }
 
-    if (node.type === "while_statement" || node.type === "for_statement") {
-      const header =
-        node.type === "while_statement"
-          ? field(node, "condition")
-          : field(node, "right");
+    if (LOOP_TYPES.has(node.type)) {
+      const header = loopHeader(node);
       const body = field(node, "body");
       return this.attach(
         {
           kind: "loop",
           condition: handleOf(header),
           body: this.lowerBlock(body),
-          exitKind: exitKindOf(node, this.thrown),
+          exitKind: exitKindOf(body ?? node, this.thrown),
           // An `else` clause runs once the loop is done, so it is no part
           // of what repeats.
           lines: {

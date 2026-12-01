@@ -68,6 +68,27 @@ describe("ruby invocation effects", () => {
     ]);
   });
 
+  it("gates the calls in a method's rescue, and not the ones its ensure runs", async () => {
+    const effects = await effectsFor([
+      "def total(discounted, event)",
+      "  return 1 if discounted",
+      "  publish(event)",
+      "rescue Lost",
+      "  report(event)",
+      "rescue Taken",
+      "  release(event)",
+      "ensure",
+      "  audit(event)",
+      "end",
+    ]);
+    expect(shape(effects)).toEqual([
+      ["publish", ["!discounted"]],
+      ["report", ["catch"]],
+      ["release", ["catch"]],
+      ["audit", []],
+    ]);
+  });
+
   it("writes the receiver into the callee, the way it is written", async () => {
     const effects = await effectsFor([
       "def total(metrics, name)",

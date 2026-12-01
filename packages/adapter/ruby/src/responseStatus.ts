@@ -564,8 +564,7 @@ export function returnPathBranches(
   facts?: Database,
   keepsArms?: KeepsArms<RbNode>,
   raises: readonly EndingCall[] = [],
-  endingOfReturn: ReturnEnding = (_statement, location) =>
-    returnTerminal(location),
+  endingOfReturn?: ReturnEnding,
   reached: readonly EndingCall[] = [],
 ): RawBranch[] | null {
   const body = statementsOf(method);
@@ -574,10 +573,19 @@ export function returnPathBranches(
   }
   const returns = collectReturns(body, []);
   const exitCalls = exits.map((exit) => exit.call);
+  const rescues = rescuesOf(body);
+  // A path that runs off the end of a clause ends on that clause's value,
+  // which only matters to a caller that reads one.
+  const clauseEnds =
+    endingOfReturn === undefined || rescues.length === 0
+      ? []
+      : [body, ...rescues];
+  const endingAt = endingOfReturn ?? ((_at, range) => returnTerminal(range));
   const terminals = [
     ...returns,
     ...exitCalls,
     ...raises.map((raise) => raise.call),
+    ...clauseEnds,
   ];
   const claimed = claimedIn(method, facts);
   // The lowering already knows a raise leaves the method, so only an
@@ -630,7 +638,7 @@ export function returnPathBranches(
   for (const statement of returns) {
     push(
       enumerated.byTerminal.get(statement) ?? [],
-      endingOfReturn(statement, rangeOf(statement)),
+      endingAt(statement, rangeOf(statement)),
       statement,
     );
   }
@@ -641,7 +649,20 @@ export function returnPathBranches(
       ending.call,
     );
   }
-  push(enumerated.fallthrough, endingOfReturn(null, rangeOf(method)), null);
+  for (const rescue of clauseEnds.length === 0 ? [] : rescues) {
+    push(
+      enumerated.byTerminal.get(rescue) ?? [],
+      endingAt(rescue, rangeOf(rescue)),
+      rescue,
+    );
+  }
+  push(
+    clauseEnds.length === 0
+      ? enumerated.fallthrough
+      : (enumerated.byTerminal.get(body) ?? []),
+    endingAt(null, rangeOf(method)),
+    null,
+  );
   reached.forEach((one, index) => {
     const key = enumerated.keys[index];
     if (key !== undefined) {
@@ -649,6 +670,11 @@ export function returnPathBranches(
     }
   });
   return branches.length === 0 ? null : branches;
+}
+
+/** The `rescue` clauses a method or a block has of its own. */
+function rescuesOf(body: RbNode): RbNode[] {
+  return children(body).filter((child) => child.type === "rescue");
 }
 
 /** A call that ends the method's run, with the terminal it ends on. */
@@ -659,8 +685,9 @@ export interface EndingCall {
 
 /**
  * The terminal for a path that returns at `statement`, or runs off the
- * end of the body when it is null. A caller whose library reads the
- * value a method returns decides what each path ends on.
+ * end of a `rescue` clause when `statement` is one, or of the body when
+ * it is null. A caller whose library reads the value a method returns
+ * decides what each path ends on.
  */
 export type ReturnEnding = (
   statement: RbNode | null,

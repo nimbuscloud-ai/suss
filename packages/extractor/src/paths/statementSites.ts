@@ -177,13 +177,13 @@ export function statementSites<
     preconditions: readonly RawCondition[],
   ): EffectSite => {
     const statement = statementOfNode.get(node);
+    const placement =
+      statement === undefined ? undefined : enumerated.placement.get(statement);
     return {
       line: reading.firstLine(statement ?? node),
       preconditions,
-      cleansUpFrom:
-        statement === undefined
-          ? undefined
-          : enumerated.placement.get(statement)?.cleansUpFrom,
+      cleansUpFrom: placement?.cleansUpFrom,
+      otherClauses: placement?.otherClauses,
     };
   };
   return {

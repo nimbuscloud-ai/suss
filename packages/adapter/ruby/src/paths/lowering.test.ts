@@ -173,6 +173,130 @@ describe("ruby lowering feeds the shared path engine", () => {
     expect(result.byTerminal.has(returns[1] as RbNode)).toBe(true);
   });
 
+  /** Each return's text with the conditions on every path that reaches it, for a body written in `def get`. */
+  async function returnsIn(
+    ...lines: string[]
+  ): Promise<Record<string, string[]>> {
+    const { returns, result } = await pathsFor(
+      ["def get", ...lines, "end"].join("\n"),
+    );
+    return Object.fromEntries(
+      returns.map((written) => [
+        written.text,
+        (result.byTerminal.get(written) ?? []).map((path) =>
+          path
+            .map(
+              (c) => (c.polarity === "positive" ? "" : "not ") + c.sourceText,
+            )
+            .join(" and "),
+        ),
+      ]),
+    );
+  }
+
+  it("walks the body before a method's own rescue, and each rescue after it", async () => {
+    expect(
+      await returnsIn(
+        "  read",
+        "  return 200 if a",
+        "rescue Lost",
+        "  return 404",
+        "rescue Taken, Gone => e",
+        "  log(e)",
+        "rescue",
+        "  return 500",
+      ),
+    ).toEqual({
+      "return 200": ["a"],
+      "return 404": ["catch"],
+      "return 500": ["catch"],
+    });
+  });
+
+  it("runs a method's else after its body, and its ensure on the way out", async () => {
+    expect(
+      await returnsIn(
+        "  read",
+        "rescue Lost",
+        "  return 404",
+        "else",
+        "  return 201",
+        "ensure",
+        "  close",
+      ),
+    ).toEqual({ "return 404": ["catch"], "return 201": [""] });
+  });
+
+  it("reads the rescue of a block the same way", async () => {
+    expect(
+      await returnsIn(
+        "  items.each do |item|",
+        "    send_one(item)",
+        "  rescue Lost",
+        "    return 404",
+        "  rescue Taken",
+        "    return 409",
+        "  end",
+        "  return 200",
+      ),
+    ).toEqual({
+      "return 404": ["some iteration of: items.each and catch"],
+      "return 409": ["some iteration of: items.each and catch"],
+      "return 200": ["not loop exited via return: items.each"],
+    });
+  });
+
+  it("runs a rescue modifier's handler only when its expression raised", async () => {
+    expect(await returnsIn("  read rescue return 404", "  return 200")).toEqual(
+      { "return 404": ["catch"], "return 200": [""] },
+    );
+  });
+
+  it("reaches the else of a begin, and every rescue in it", async () => {
+    expect(
+      await returnsIn(
+        "  begin",
+        "    read",
+        "  rescue Lost",
+        "    return 404",
+        "  rescue Taken",
+        "    return 409",
+        "  else",
+        "    return 201",
+        "  end",
+        "  return 200",
+      ),
+    ).toEqual({
+      "return 404": ["catch"],
+      "return 409": ["catch"],
+      "return 201": [""],
+      "return 200": [],
+    });
+  });
+
+  it("doesn't reach the code after a begin from a rescue that raises again or retries", async () => {
+    const expected = { "return 200": [""] };
+    for (const ending of ["raise", "fail", "retry", "raise Lost"]) {
+      expect(
+        await returnsIn(
+          "  begin",
+          "    read",
+          "  rescue Lost",
+          "    log",
+          `    ${ending}`,
+          "  end",
+          "  return 200",
+        ),
+      ).toEqual(expected);
+    }
+  });
+
+  it("reads a local called fail as the local", async () => {
+    expect(
+      await returnsIn("  fail = read", "  log", "  fail", "  return 200"),
+    ).toEqual({ "return 200": [""] });
+  });
+
   it("runs one when arm and never the next, so the arms rejoin before the return after the case", async () => {
     const { returns, result } = await pathsFor(
       [

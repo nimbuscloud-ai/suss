@@ -80,7 +80,13 @@ export interface LoweredStatementParts<Cond> {
    * end of its body. Without them, a branch cannot say which calls in a
    * loop may have run before its terminal.
    */
-  readonly lines?: { readonly start: number; readonly end: number };
+  readonly lines?: LineRange;
+}
+
+/** The first and the last line something is written on, counting from one. */
+export interface LineRange {
+  readonly start: number;
+  readonly end: number;
 }
 
 /**
@@ -111,7 +117,20 @@ export type StructuredStatement<Cond = unknown> =
   | (LoweredStatementParts<Cond> & {
       readonly kind: "try";
       readonly tryBody: StatementBlock<Cond>;
-      readonly catchBody: StatementBlock<Cond> | null;
+      /**
+       * One body per `catch`, `except` or `rescue`, in source order. One
+       * of them runs, so each is walked from the start of the try. Empty
+       * when the try only cleans up.
+       */
+      readonly handlers: readonly StatementBlock<Cond>[];
+      /** What runs once the try body is done without raising. The handlers do not cover it. */
+      readonly elseBody: StatementBlock<Cond> | null;
+      /**
+       * The lines each handler is written on, in the same order, and then
+       * the else body's. One of them runs, and without the lines a branch
+       * out of one cannot say that the calls in another did not.
+       */
+      readonly clauseLines?: readonly LineRange[];
       /** Kept only for validation. The engine does not model a finally that exits or contains one of the caller's terminals, and never enumerates its conditions. */
       readonly finallyBody: StatementBlock<Cond> | null;
     })

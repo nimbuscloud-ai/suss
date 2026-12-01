@@ -20,6 +20,7 @@ import type {
   ConditionInfo,
   ConditionSource,
   ExitKind,
+  LineRange,
   StatementBlock,
   StructuredStatement,
 } from "./structuredStatement.js";
@@ -188,7 +189,8 @@ function ownBlocksOf<Cond>(
   if (stmt.kind === "try") {
     return [
       ...stmt.tryBody,
-      ...(stmt.catchBody ?? []),
+      ...(stmt.elseBody ?? []),
+      ...stmt.handlers.flat(),
       ...(stmt.finallyBody ?? []),
     ];
   }
@@ -438,13 +440,39 @@ function stepTry<Cond, Terminal>(
     }
   }
 
-  const out: PathCond<Cond>[][] = [];
-  out.push(...enumerate(ctx, stmt.tryBody, path));
-  if (stmt.catchBody !== null) {
-    const catchPath = [...path, catchEntryCond<Cond>()];
-    out.push(...enumerate(ctx, stmt.catchBody, catchPath));
+  const unraised = enumerate(
+    ctx,
+    [...stmt.tryBody, ...(stmt.elseBody ?? [])],
+    path,
+  );
+  const catchPath = [...path, catchEntryCond<Cond>()];
+  const handled = stmt.handlers.flatMap((handler) =>
+    enumerate(ctx, handler, catchPath),
+  );
+  return [...unraised, ...withoutRepeats(handled)];
+}
+
+/**
+ * The paths with each different one once. Handlers that run to their end
+ * without a test of their own all leave the same path behind, so a try
+ * with several of them opens as many paths as a try with one.
+ */
+function withoutRepeats<Cond>(paths: PathCond<Cond>[][]): PathCond<Cond>[][] {
+  if (paths.length < 2) {
+    return paths;
   }
-  return out;
+  const kept: PathCond<Cond>[][] = [];
+  for (const path of paths) {
+    const repeats = kept.some(
+      (other) =>
+        other.length === path.length &&
+        other.every((cond, at) => cond === path[at]),
+    );
+    if (!repeats) {
+      kept.push(path);
+    }
+  }
+  return kept;
 }
 
 /**
@@ -620,7 +648,7 @@ function mergeRejoined<Cond>(
     const next =
       mergePairs(current, keepsArms) ?? foldSwitchArms(current, keepsArms);
     if (next === null) {
-      return current;
+      return withoutRepeats(current);
     }
     current = next;
   }
@@ -800,8 +828,27 @@ function isArmOf<Cond>(
  * so a guard that ended one arm early leaves no such claim behind.
  */
 function withRejoined<Cond>(paths: PathCond<Cond>[][]): PathCond<Cond>[][] {
-  const merged = mergeRejoined(paths);
-  return merged.length === paths.length ? paths : [...merged, ...paths];
+  const walked = withoutRepeats(paths);
+  const merged = mergeRejoined(walked);
+  return merged.length === walked.length ? walked : [...merged, ...walked];
+}
+
+/** Whether every path through these statements ends before what is written after them. */
+export function leavesOnEveryPath<Cond>(
+  statements: StatementBlock<Cond>,
+): boolean {
+  try {
+    const { fallthrough } = enumerateStructuredPaths<Cond, never>({
+      statements,
+      terminalsByStmt: new Map(),
+    });
+    return fallthrough.length === 0;
+  } catch (error) {
+    if (reasonToDegrade(error) === null) {
+      throw error;
+    }
+    return false;
+  }
 }
 
 /**
@@ -883,6 +930,11 @@ export interface TerminalPlacement {
    * that far, including one that left the try early.
    */
   cleansUpFrom?: number;
+  /**
+   * For a terminal in a handler or an else body, the lines of the other
+   * clauses of each try it is in. Only one clause of a try runs.
+   */
+  otherClauses?: readonly LineRange[];
 }
 
 function buildParentMap<Cond>(
@@ -926,7 +978,7 @@ export function placeTerminals<Cond, Terminal>(
   const placement = new Map<Terminal, TerminalPlacement>();
   for (const [home, terminals] of input.terminalsByStmt) {
     const placed = placementOf(home, parentOf);
-    if (placed.loopAround === undefined && placed.cleansUpFrom === undefined) {
+    if (Object.keys(placed).length === 0) {
       continue;
     }
     for (const terminal of terminals) {
@@ -943,6 +995,7 @@ function placementOf<Cond>(
 ): TerminalPlacement {
   let loopAround = home.kind === "loop" ? home.lines : undefined;
   let cleansUpFrom: number | undefined;
+  const otherClauses: LineRange[] = [];
   let child = home;
   let parent = parentOf.get(home) ?? null;
   while (parent !== null) {
@@ -956,6 +1009,9 @@ function placementOf<Cond>(
     ) {
       cleansUpFrom = parent.lines.start;
     }
+    if (parent.kind === "try") {
+      otherClauses.push(...clausesBesides(child, parent));
+    }
     child = parent;
     parent = parentOf.get(parent) ?? null;
   }
@@ -964,7 +1020,20 @@ function placementOf<Cond>(
       ? {}
       : { loopAround: { start: loopAround.start, end: loopAround.end } }),
     ...(cleansUpFrom === undefined ? {} : { cleansUpFrom }),
+    ...(otherClauses.length === 0 ? {} : { otherClauses }),
   };
+}
+
+/** The lines of a try's other clauses, for a statement of one of them. Empty for a statement of the try body or the cleanup. */
+function clausesBesides<Cond>(
+  child: StructuredStatement<Cond>,
+  tried: Extract<StructuredStatement<Cond>, { kind: "try" }>,
+): LineRange[] {
+  const clauses = [...tried.handlers, tried.elseBody ?? []];
+  const own = clauses.findIndex((clause) => clause.includes(child));
+  return own === -1
+    ? []
+    : (tried.clauseLines ?? []).filter((_lines, at) => at !== own);
 }
 
 /**

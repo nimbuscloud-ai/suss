@@ -134,6 +134,7 @@ export {
 export {
   enumerateOrDegrade,
   enumerateStructuredPaths,
+  leavesOnEveryPath,
   MAX_PATHS,
   PathBudgetExceeded,
   placeTerminals,
@@ -302,6 +303,7 @@ export type {
   ConditionInfo,
   ConditionSource,
   ExitKind,
+  LineRange,
   LoweredStatementParts,
   StatementBlock,
   StructuredStatement,
