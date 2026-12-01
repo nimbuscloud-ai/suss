@@ -739,6 +739,30 @@ describe("parseConditionExpression — call inlining", () => {
     });
   });
 
+  it.each([
+    "user.deletedAt && (user = null)",
+    "!(user.deletedAt || (user = null))",
+    "(user = other()) && user.deletedAt",
+    "[user.deletedAt, user = null][0]",
+  ])(
+    "leaves a parameter the inlined function writes unresolved, in %s",
+    (body) => {
+      const file = createTestProject().createSourceFile(
+        "/probe.ts",
+        `declare function other(): any;
+       const isDeleted = (user: any) => ${body};
+       export function probe(user: any) {
+         if (isDeleted(user)) return 1;
+         return 2;
+       }`,
+      );
+      const result = parseConditionExpression(
+        getFirstIfCondition(file, "probe"),
+      );
+      expect(JSON.stringify(result)).not.toContain('"input"');
+    },
+  );
+
   it("inlines both sides of a compound: isDeleted(user) && isVerified(user)", () => {
     const cond = getFirstIfCondition(
       sourceFile,

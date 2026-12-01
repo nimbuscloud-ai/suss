@@ -9,10 +9,24 @@ import { resolveSubject as subjectIn } from "./subjects.js";
 
 import type { Expression } from "ts-morph";
 
+/** The functions around an expression, nearest first. */
+function functionsAround(expr: Expression): Node[] {
+  return expr
+    .getAncestors()
+    .filter(
+      (node) =>
+        Node.isFunctionLikeDeclaration(node) || Node.isFunctionExpression(node),
+    );
+}
+
 /** The subject of an expression in the body of the outermost function around it. */
 function resolveSubject(expr: Expression) {
-  const around = expr.getAncestors().filter(Node.isFunctionLikeDeclaration);
-  return subjectIn(expr, around.at(-1) ?? null);
+  return subjectIn(expr, functionsAround(expr).at(-1) ?? null);
+}
+
+/** The same when the unit is the nearest function around it, such as a handler written into a call. */
+function subjectInNearest(expr: Expression) {
+  return subjectIn(expr, functionsAround(expr).at(0) ?? null);
 }
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../../fixtures/subjects");
@@ -306,7 +320,11 @@ describe("resolveSubject: a name written again", () => {
 
 describe("resolveSubject: a name read before it is written again", () => {
   /** The subject of each argument passed to `seen`, in the order they are written. */
-  function subjectsIn(source: string, others: Record<string, string> = {}) {
+  function subjectsIn(
+    source: string,
+    others: Record<string, string> = {},
+    subjectOf = resolveSubject,
+  ) {
     const project = createTestProject();
     for (const [name, text] of Object.entries(others)) {
       project.createSourceFile(name, text);
@@ -316,18 +334,26 @@ describe("resolveSubject: a name read before it is written again", () => {
     return file
       .getDescendantsOfKind(SyntaxKind.CallExpression)
       .filter((call) => call.getExpression().getText() === "seen")
-      .map((call) => resolveSubject(call.getArguments()[0] as Expression));
+      .map((call) => subjectOf(call.getArguments()[0] as Expression));
   }
 
-  function subjectsSeen(body: string, parameters = "") {
-    return subjectsIn(`
+  function subjectsSeen(
+    body: string,
+    parameters = "",
+    subjectOf = resolveSubject,
+  ) {
+    return subjectsIn(
+      `
       declare function load(id?: string): any;
       declare function other(value?: any): any;
       declare function seen(value: any): any;
       declare const flag: any, rows: any;
       export function probe(${parameters}) {
         ${body}
-      }`);
+      }`,
+      {},
+      subjectOf,
+    );
   }
 
   const loaded = { type: "dependency", name: "load", accessChain: [] };
@@ -541,6 +567,89 @@ describe("resolveSubject: a name read before it is written again", () => {
   ])("keeps a name declared each time, in %s", (around) => {
     const body = "let row = load(); if (seen(row)) { } row = null;";
     expect(subjectsSeen(around.replace("BODY", body))).toEqual([loaded]);
+  });
+
+  describe.each([
+    "rows.map((ROW) => { BODY });",
+    "rows.find(function (ROW) { BODY });",
+    "rows.forEach((ROW, at) => { BODY });",
+    "rows.reduce((kept, ROW) => { BODY }, {});",
+    "other((ROW = load()) => { BODY });",
+    "other(((ROW) => { BODY }) as any);",
+    "other(async (...ROW) => { BODY });",
+    "new Set((ROW) => { BODY });",
+    "((ROW) => { BODY })(load());",
+    'other("/orders", async (ROW, res) => { BODY });',
+    "const Row = React.forwardRef((ROW, ref) => { BODY });",
+    "const find = cache(async (id, ROW) => { BODY });",
+    "const run = (ROW) => { BODY };",
+    "function run(ROW) { BODY }",
+    "class Box { run(ROW) { BODY } }",
+    "const box = { run(ROW) { BODY } };",
+  ])("a parameter of %s", (around) => {
+    const PATTERNS = ["row", "{ row }", "[row]", "{ a: { row } }"];
+    const written = (pattern: string, body: string) =>
+      around.replace("BODY", body).replace("ROW", pattern);
+    const body = "if (seen(row)) { }";
+
+    it.each(["row", "{ row }"])(
+      "is an input when that is the unit, as %s",
+      (pattern) => {
+        const again = written(pattern, `${body} row = null;`);
+        expect(subjectsSeen(again, "", subjectInNearest)).toEqual([passed]);
+      },
+    );
+
+    it.each(PATTERNS)(
+      "is what it is without the write when that is the unit, as %s",
+      (pattern) => {
+        const once = written(pattern, body);
+        const again = written(pattern, `${body} row = null;`);
+        expect(subjectsSeen(again, "", subjectInNearest)).toEqual(
+          subjectsSeen(once, "", subjectInNearest),
+        );
+      },
+    );
+
+    it.each(PATTERNS)("is unresolved in another unit, as %s", (pattern) => {
+      const again = written(pattern, `${body} row = null;`);
+      expect(subjectsSeen(again)).toEqual([unresolved]);
+    });
+  });
+
+  it("leaves what a component's callback is passed unresolved", () => {
+    const [subject] = subjectsIn(`
+      declare const form: any;
+      declare function seen(value: any): any;
+      export function Form() {
+        const { fields } = form.useFields();
+        return fields.map((field, index) => {
+          if (seen(field.hidden)) { return null; }
+          field = { ...field, index };
+          return field.name;
+        });
+      }`);
+    expect(subject).toEqual({
+      type: "derived",
+      from: { type: "unresolved", sourceText: "field" },
+      derivation: { type: "propertyAccess", property: "hidden" },
+    });
+  });
+
+  it.each([
+    ["(row) => { if (seen(row)) { } row = null; }", [loaded]],
+    ["async (row) => { if (seen(row)) { } row = null; }", [loaded]],
+    ["(at, row) => { if (seen(row)) { } row = null; }", [unresolved]],
+    ["(...row) => { if (seen(row)) { } row = null; }", [loaded]],
+  ])("reads what a promise resolves to in .then(%s)", (callback, expected) => {
+    expect(
+      subjectsIn(`
+        declare function load(): Promise<any>;
+        declare function seen(value: any): any;
+        export function probe() {
+          load().then(${callback});
+        }`),
+    ).toEqual(expected);
   });
 
   it.each([

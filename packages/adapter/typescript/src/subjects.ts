@@ -13,7 +13,7 @@ import {
   thenLikeCall,
   thenParameterLink,
 } from "./promiseThen.js";
-import { bindingPathOf } from "./walk/bindingPattern.js";
+import { bindingPathOf, takenApartBy } from "./walk/bindingPattern.js";
 import { peelValue } from "./walk/unwrap.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
@@ -247,9 +247,31 @@ function resolveLocal(
   decl: LocalDeclaration,
   place: Place,
 ): ValueRef | null {
-  return !isWrittenAgain(decl) || isReadBeforeWrites(name, decl)
+  return !isWrittenAgain(decl) || isStillItsStart(name, decl, place.unit)
     ? resolveStart(decl, place)
     : resolveReassigned(decl, place);
+}
+
+function isStillItsStart(
+  name: Identifier,
+  decl: LocalDeclaration,
+  unit: Node | null,
+): boolean {
+  return !isPassedByAnother(decl, unit) && isReadBeforeWrites(name, decl);
+}
+
+/**
+ * Whether a call the unit's own caller doesn't make decides what the name
+ * starts as: it's in the parameters of a function other than the unit. The
+ * callback of a `.then` is left out, since what it's passed is known.
+ */
+function isPassedByAnother(decl: LocalDeclaration, unit: Node | null): boolean {
+  const declared = Node.isBindingElement(decl) ? takenApartBy(decl) : decl;
+  return (
+    Node.isParameterDeclaration(declared) &&
+    declared.getParent() !== unit &&
+    thenParameterLink(declared) === null
+  );
 }
 
 /**

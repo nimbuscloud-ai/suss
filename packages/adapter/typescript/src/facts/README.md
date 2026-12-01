@@ -507,6 +507,15 @@ both, the read runs again after the write unless the next statement is a
 `return`, a `throw` or the loop's own `break`. A `try` inside the loop
 counts as going round again, since it may catch what left.
 
+A subject can only write a parameter as an input of the unit, so a
+parameter of any other function stays unresolved once it's written. In
+`fields.map((field) => ...)` the component's caller never passed
+`field`. In `app.get("/orders", (req, res) => ...)` the callback is the
+unit, and `req` is its input. What a `.then` passes its callback is
+known, and it's read as a local is. A predicate that is read in place of
+its call counts as another function too, since its parameters are what
+the call passes.
+
 Every reader that follows a declaration to its value asks
 `isWrittenAgain` or `onlyValueOf` first. A pattern, the head of a
 `for ... of`, a cast and a second `var` all write a name, and
