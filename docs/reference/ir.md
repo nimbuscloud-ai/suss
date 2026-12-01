@@ -12,7 +12,7 @@ import { readSummaryFile } from "@suss/behavioral-ir/files";
 
 for (const summary of readSummaryFile(".suss/code.json")) {
   for (const transition of summary.transitions) {
-    console.log(summary.identity.name, transition.id, transition.output.type);
+    console.log(summary.identity.name, transition.output.type);
   }
 }
 ```

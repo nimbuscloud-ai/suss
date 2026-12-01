@@ -9,7 +9,8 @@ A summary file is a JSON array of objects, one per code unit:
 
 ```json
 [
-  { "schemaVersion": 7, "kind": "handler", "identity": { }, "transitions": [ ] }
+  { "schemaVersion": 7, "kind": "handler",
+    "identity": { }, "transitions": [ ] }
 ]
 ```
 
