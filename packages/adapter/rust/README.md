@@ -23,15 +23,20 @@ import {
 
 const project = discoverRustProject("/path/to/app");
 const modules = await readModules(project);
-for (const [file, [module]] of modules.modulesByFile) {
+for (const [file, inFile] of modules.modulesByFile) {
   const tree = await parseRust(await readFile(file, "utf8"));
-  for (const use of usePathsIn(tree.rootNode)) {
-    const from = innerModule(module, use.inlineModules);
-    if (from !== null) {
-      resolveUsePath(use, from, project);
-      // { kind: "module", via: "crate", module, rest: ["Basket"] }
-      // { kind: "external", dependency: { package: "axum", requirement: "0.8", locked: "0.8.4" }, rest }
-      // { kind: "local", via: "path", package, target, rest }, { kind: "standard", crate: "std", rest }, ...
+  const uses = usePathsIn(tree.rootNode);
+  // Two crates can read one file, and it is then a module of each.
+  for (const module of inFile.filter(({ inline }) => !inline)) {
+    for (const use of uses) {
+      const from = innerModule(module, use.inlineModules);
+      if (from !== null) {
+        resolveUsePath(use, from, project);
+        // { kind: "module", via: "crate", module, rest: ["Basket"] }
+        // { kind: "external", dependency: { package: "axum", requirement: "0.8", locked: "0.8.4" }, rest }
+        // { kind: "local", via: "path", package, target, rest }, { kind: "standard", crate: "std", rest }, ...
+        // { kind: "several", targets }, when the answer depends on the platform or the features
+      }
     }
   }
 }

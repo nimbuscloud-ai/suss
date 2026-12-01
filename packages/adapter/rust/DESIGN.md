@@ -222,7 +222,8 @@ Two kinds of file are not followed. A `mod` written inside a macro call
 is part of the macro's tokens. A file brought in with `include!` is not
 a module, and the design leaves `include!` for pack health to list.
 Each lands in `unreached`, which lists every project file that no
-crate's module tree reaches.
+crate's module tree reaches. So does the file of a module that is in no
+build.
 
 ## Which files are test code
 

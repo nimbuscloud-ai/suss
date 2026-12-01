@@ -18,8 +18,7 @@ Both are fixed in v0.24.2, which was published only as a GitHub release.
 - Release: [tree-sitter/tree-sitter-rust v0.24.2](https://github.com/tree-sitter/tree-sitter-rust/releases/tag/v0.24.2),
   published 2026-03-27, tag commit
   `77a3747266f4d621d0757825e6b11edcbf991ca5`.
-- Asset: `tree-sitter-rust.wasm`, built and uploaded by upstream's
-  release workflow. It is used as downloaded, with no change.
+- Asset: `tree-sitter-rust.wasm`, used as downloaded.
 - Result: 1,118,099 bytes, SHA-256
   `24c89bd9252255e4aebbcbd7d2d308bd92c86dd95a130fdc80efa49577b8d738`,
   ABI 15. The checksum matches the digest GitHub lists for the asset. It
@@ -42,15 +41,13 @@ Check the checksum against the one above before copying the file here.
 ## What a reader of the tree needs to know
 
 Across seven public Rust apps (3,440 files outside `target/`), eight
-files have a syntax error. Each ERROR node stays inside one item or
-statement, and the rest of the file parses. The forms the grammar does
-not read yet:
+files have a syntax error. The forms the grammar does not read yet:
 
 - two or more attributes on one function parameter, as rstest writes
   `#[future(awt)] #[from(db)] db: Db` (one attribute parses),
 - a negative const generic argument, `Clamped<i8, -10, 10, 0>`,
 - a struct pattern written with a turbofish,
-  `ListeningTrigger::<T> { workspace_id, .. }`,
+  `Order::<T> { total, .. }`,
 - an attribute on a tuple element after the first, `(a, #[allow(x)] b)`.
 
 ## Replacing it
