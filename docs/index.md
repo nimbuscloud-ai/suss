@@ -1,7 +1,7 @@
 ---
 layout: home
-title: suss, see what each change does to your routes, tables and queues
-description: suss reads TypeScript, Python and Ruby and writes down what each route, job and query does on every path. Your coding agent asks it what calls a route or writes a table before it edits, and you see what each change did. It runs on your machine and gives the same answer for the same code every run.
+title: Your agent changed two lines. suss shows what they broke.
+description: See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python and Ruby without using AI.
 ---
 
 <div class="sh">
@@ -167,6 +167,11 @@ npx @suss/cli check
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-5"/></svg>
     <strong>Read a pull request</strong>
     <span>The behavior diff as a comment.</span>
+  </a>
+  <a class="suss-card" href="/start/map">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+    <strong>Map a project</strong>
+    <span>Every route and table on one page.</span>
   </a>
   <a class="suss-card" href="/why/the-problem#where-suss-stops">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v6M12 16.5v.5"/></svg>
