@@ -352,7 +352,7 @@ A unit's behavior is its set of transitions, and every execution path through th
 
 | Field | What it is |
 |---|---|
-| `id` | Content-addressed. It survives branch reordering. See [Transition ids](#transition-ids). |
+| `id` | Built from the transition's content, and the same after the branches are reordered. See [Transition ids](#transition-ids). |
 | `conditions` | A flat AND. `OR` composition happens inside a `Predicate`, through the `compound` variant. |
 | `output` | What the terminal produces. See [`Output`](#output). |
 | `effects` | What the transition does besides producing a value. See [`Effect`](#effect). |

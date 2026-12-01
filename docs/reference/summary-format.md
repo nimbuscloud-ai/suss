@@ -234,7 +234,7 @@ A transition whose conditions can never all be true keeps its place, and says wh
 
 `condition` is the position in `conditions` of the one that can never be true, here `!loadOrder()`. `values` is every value its subject can have, an object that has `id` and `total` or has neither.
 
-`every` says what the language makes of each. In JavaScript every object is truthy. The 404 never happens.
+`every` says what the language makes of each. The 404 never happens, because in JavaScript every object is truthy.
 
 suss sets the field only for a test of a value's truth, such as `x`, `!x` or `not x`, and only when it read every value that can reach the test. It follows the value through names written once and through calls to project functions it can see whole, under each language's rule:
 
@@ -402,7 +402,7 @@ An identity field is null when the source never said what it is. A send whose qu
 { "name": "message-bus", "messageBus": "aws_sqs", "channel": null }
 ```
 
-That summary doesn't pair with anything, on purpose. Pairing a null against whatever the source text happened to spell would put two unrelated boundaries together.
+suss leaves that summary unpaired. Pairing a null against whatever the source text happened to spell would put two unrelated boundaries together.
 
 A REST `method` of `"*"` means the handler responds to every method, and it pairs with whatever method each consumer uses.
 

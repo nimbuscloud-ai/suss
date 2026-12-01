@@ -289,7 +289,7 @@ Without a `suss.json`, a pack whose config `suss init` can work out by itself ge
 
 A read that runs past `--read-timeout` is stopped, and one that grows past its `--read-memory` heap dies. Either one, or one that exits with an error, is left out while the others carry on.
 
-The check compares what the finished reads wrote. The report gets a `readFailed` run finding for each read that didn't finish. It's a warning. It fails the run only under `--fail-on warning`.
+The check compares what the finished reads wrote. The report gets a `readFailed` run finding for each read that didn't finish. That finding is a warning, and it fails the run only under `--fail-on warning`.
 
 The same note is left in an `--out-dir` folder, beside the file the read would have written. A later `check --dir` over that folder reports it too.
 
