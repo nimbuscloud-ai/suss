@@ -23,7 +23,7 @@ Every boundary suss records is a `BoundaryBinding`, and the binding keeps the th
 |---|---|---|
 | Transport | `transport` | what bytes travel on the wire |
 | Semantics | `semantics` | what the two sides mean by the exchange, which is what the checker pairs and compares on |
-| Recognition | `recognition` | which pack read it, and so how one library expresses that exchange in source code |
+| Recognition | `recognition` | the pack that read it. The pack says how one library expresses that exchange in source code. |
 
 Eleven semantics variants ship today, each as its own module under `packages/ir-core/src/semantics/`:
 
@@ -37,11 +37,11 @@ Eleven semantics variants ship today, each as its own module under `packages/ir-
 | [`storage`](#storage) | a table, a bucket, a collection or an index | the system, scope, container and access path, in its own pass |
 | [`message-bus`](#message-bus) | a queue, a topic or a subject | the bus and the channel |
 | [`metric`](#metric) | a named series of measurements | the metric system and its type string |
-| [`io`](#io) | standard output or standard error | nothing, because only the writing side is ever in a run |
+| [`io`](#io) | standard output or standard error | they don't pair, because only the writing side is ever in a run |
 | [`unit-invocation`](#unit-invocation) | a deployed unit that something calls by name | the platform and the unit's name |
-| [`rpc`](#rpc) | a gRPC method | the service and the method, though no pass pairs it yet |
+| [`rpc`](#rpc) | a gRPC method | the service and the method, though it isn't paired yet |
 
-To find out whether a protocol already works, see [What's shipped vs what's deferred](#what-s-shipped-vs-what-s-deferred). The sections before it describe the model those eleven variants share.
+To find out whether a protocol already works, see [Shipped and deferred](#shipped-and-deferred). The sections before it describe the model those eleven variants share.
 
 ## The three layers
 
@@ -56,11 +56,11 @@ Transport is what bytes travel on the wire:
 - In-process function call
 - AWS SDK over HTTPS (to an AWS service API)
 
-Transport matters for tooling concerns such as authentication, retries, transport-level errors, TLS and timeouts. It does not affect whether the provider's contract matches what the consumer reads, so cross-boundary checking mostly ignores it.
+Transport matters for tooling concerns such as authentication, retries, transport-level errors, TLS and timeouts. It doesn't affect whether the provider's contract matches what the consumer reads. Cross-boundary checking mostly ignores it.
 
 ### Semantics
 
-Semantics is what the two sides mean by the exchange. Cross-boundary checking depends on this layer. Each kind of exchange tells its cases apart in its own way, and pairs on its own key:
+Semantics is what the two sides mean by the exchange. Cross-boundary checking depends on this layer. Each kind of exchange tells its cases apart differently, and has a different pairing key:
 
 | Semantics | Cases are told apart by | Payload | Pairing key |
 |---|---|---|---|
@@ -70,7 +70,7 @@ Semantics is what the two sides mean by the exchange. Cross-boundary checking de
 | Kafka consume | the topic and the message headers | `value` plus headers | the topic |
 | Queue job (SQS, BullMQ, …) | the job type | the job arguments | the queue name and the job name |
 | In-process function call | the thrown exception type, or a normal return | the return value | |
-| gRPC method | the gRPC status, which has its own code space and is not an HTTP status | the reply message | `package.Service/Method`, with case and underscores folded |
+| gRPC method | the gRPC status, which has its own code space and isn't an HTTP status | the reply message | `package.Service/Method`, with case and underscores folded |
 | React component and the DOM | the unit kind | the tree or the effect it produces | `(component identity, unit kind, unit name?)` |
 
 The HTTP layer is invisible to an `aws-sdk` consumer of a Lambda.
@@ -102,7 +102,7 @@ axios, fetch and ts-rest are all REST packs with different recognition rules. A 
 
 Each pack has its own recognition rules. Semantics says what the pack is describing in the end, whatever those rules look like.
 
-## Shipped shape
+## Types
 
 `@suss/ir-core` defines `BoundaryBinding` in `packages/ir-core/src/schemas.ts`, and `@suss/behavioral-ir` exports it. As a type it reads:
 
@@ -139,7 +139,7 @@ type Semantics =
   | { name: "rpc"; package: string | null; service: string | null; method: string | null };
 ```
 
-### When the source never states a name
+### Null identity fields
 
 An identity field is null when the source never states it. A queue URL that comes from a variable is the common case:
 
@@ -147,7 +147,7 @@ An identity field is null when the source never states it. A queue URL that come
 { "name": "message-bus", "messageBus": "aws_sqs", "channel": null }
 ```
 
-The send is recorded, and it pairs with nothing. The empty string is invalid in these fields, and the builders throw on it. REST's method also allows `"*"`, which means the handler responds to every method.
+The send is recorded, and it doesn't pair with anything. The empty string is invalid in these fields, and the builders throw on it. REST's method also allows `"*"`, which means the handler responds to every method.
 
 ## Semantics in use today
 
@@ -159,11 +159,11 @@ A null method or path means the source never stated one. `boundaryKey` returns `
 
 A client that writes out an absolute URL keeps the host in `host`. A host that can be the project's own, such as `localhost:3000` or a container's service name, is dropped before pairing.
 
-Any other host stays in the pairing key, so a call to another company's API never meets the project's routes, a catch-all included. A client whose host or base URL suss could not read still pairs on its path, but never with a catch-all route such as `/{url+}`.
+Any other host stays in the pairing key. A call to another company's API never meets the project's routes, a catch-all included. A client whose host or base URL suss couldn't read still pairs on its path, but never with a catch-all route such as `/{url+}`.
 
 When a call meets several routes, the route that spells out more of the segments the call spells out wins.
 
-A route that spells out a word where the call has a hole, such as `/follows/bulk_show` for a call to `/follows/{id}`, meets the call only if the id is that word. So it does not pair at all.
+A route that spells out a word where the call has a hole, such as `/follows/bulk_show` for a call to `/follows/{id}`, doesn't pair with the call at all. The two meet only when the id is that word.
 
 ### `function-call`
 
@@ -176,7 +176,7 @@ A route that spells out a word where the call has a hole, such as `/follows/bulk
 
 The checker pairs package exports on the package key. A unit inside the repo that gives its module and its export name, such as a server action or a public export of a module `suss.json` lists, pairs on the module key.
 
-Components and plain handlers give neither, so they have no key and pair through call edges instead.
+Components and plain handlers give neither. They have no key, and they pair through call edges instead.
 
 A React component found in the repo and the same component imported from a shipped package are different bindings. Treating them as one would lose track of where each came from.
 
@@ -212,9 +212,9 @@ Whether a field the code touches can be called unknown depends on what the provi
 | `"partial"` | a store that declares its keys and lets the rest vary | no |
 | `"none"` | a blob | no |
 
-`metadata.storageContract.identifies` says what picks one item out of the container. It is either the key fields, in the order the store keys on them, or a convention the key follows.
+`metadata.storageContract.identifies` says what picks one item out of the container. It's either the key fields, in the order the store keys on them, or a convention the key follows.
 
-Two declared stores on the same key are two declarations of one table, and they are compared with each other column by column. Each field's `column` is the name the database stores it under when that differs from `name`. `type`, `nullable`, `primary`, `default` and `foreignKey` are what is compared.
+Two declared stores on the same key are two declarations of one table, and they're compared with each other column by column. Each field's `column` is the name the database stores it under when that differs from `name`. The comparison covers `type`, `nullable`, `primary`, `default` and `foreignKey`.
 
 `origin` says whether a declaration is a dump of the database or a schema with its own migrations, which decides the side that speaks for the database.
 
@@ -228,35 +228,35 @@ A send whose queue the code works out at runtime has a null channel. A receive e
 
 ### `metric`
 
-`metric` is a named series of measurements. One side declares it, and another side reads it back by the type string the monitoring system gives it. Neither side can see the other's declaration, so the type string is the whole identity. It pairs on `(metricSystem, metricType)`.
+`metric` is a named series of measurements. One side declares it, and another side reads it back by the type string the monitoring system gives it. Neither side can see the other's declaration. The type string is the whole identity. It pairs on `(metricSystem, metricType)`.
 
-Whether a measurement is one number or a histogram is something only the declaring side can state. So it goes on that summary's metadata, the way a storage contract's field list does.
+Whether a measurement is one number or a histogram is something only the declaring side can state. It goes on that summary's metadata, the way a storage contract's field list does.
 
 ### `io`
 
-`io` is one of the process's own streams, standard output or standard error. Only the side that writes is ever in a run, since whoever reads the stream is a person, a shell or a test, so nothing pairs with it.
+`io` is one of the process's own streams, standard output or standard error. Only the side that writes is ever in a run, since whoever reads the stream is a person, a shell or a test. An `io` boundary never pairs.
 
-It is keyed `io:stdout` anyway, so a question, an intent document and a review diff all spell the stream the same way. A write to a stream the reader could not settle has a null target and no key.
+It's keyed `io:stdout` anyway. That lets a question, an intent document and a review diff all spell the stream the same way. A write to a stream the reader couldn't settle has a null target and no key.
 
 ### `unit-invocation`
 
 `unit-invocation` is a deployed unit something else calls by name: a Lambda another Lambda invokes, a Cloud Function, a state machine. Its identity is the platform plus the name the platform knows the unit by.
 
-That is exactly a `DeployableUnit`, so the two fields come from `DeployableUnitSchema`, and a unit's config channel and its invoke channel key the same way. It pairs on `(deploymentTarget, instanceName)`, spelled `unit:lambda ReportBuilder`.
+That's exactly a `DeployableUnit`. The two fields come from `DeployableUnitSchema`, and a unit's config channel and its invoke channel key the same way. It pairs on `(deploymentTarget, instanceName)`, spelled `unit:lambda ReportBuilder`.
 
-An ARN is one way of spelling that name. It has an account and a region in it, so a dev ARN and a prod ARN refer to one function.
+An ARN is one way of spelling that name. It also has an account and a region in it. A dev ARN and a prod ARN can refer to the same function.
 
-`resourceNameIn` reduces one to the name where the effect is recorded, so the two sides compare the part both can know.
+`resourceNameIn` reduces an ARN to the name where the effect is recorded. The two sides compare the part both can know.
 
 A name that only exists at deploy time reaches the code as an env var. `deployedRefs` collapses that chain against the invoking unit's own environment, the same way a queue URL is collapsed.
 
-Every reader of a boundary name takes that step through `groundBinding`, so the pairing pass, a drafted intent document and the intent checker all arrive at one name. See [grounding a deploy-time name](#grounding-a-deploy-time-name).
+Every reader of a boundary name takes that step through `groundBinding`. The pairing pass, a drafted intent document and the intent checker all arrive at one name. See [grounding a deploy-time name](#grounding-a-deploy-time-name).
 
 ### `rpc`
 
 `rpc` is a remote procedure call: a gRPC method, or the same method reached over Connect, gRPC-Web or Twirp. The method's full name, `package.Service/Method`, is the path a gRPC call is sent to. A server, a client and the `.proto` that declares the method all bind to it.
 
-The three parts are separate fields, because code usually says the service and the method and only sometimes the package. A part the code does not say is null.
+The three parts are separate fields, because code usually says the service and the method and only sometimes the package. A part the code doesn't say is null.
 
 The binding's transport says which wire the library speaks: `grpc`, `connect`, `grpc-web` or `twirp`. It stays out of the key, since a Connect client and a grpc-go server agree on the method whichever wire each one speaks.
 
@@ -269,23 +269,23 @@ Each library respells the method:
 | Ruby | `add_item` |
 | Python | `AddItem` |
 
-The key folds case and underscores in every part, `rpc:shop.v1.cartservice/additem`, so all of those are one boundary. The label keeps the spelling the source wrote, `rpc:shop.v1.CartService/AddItem`.
+The key folds case and underscores in every part. All of those are one boundary, `rpc:shop.v1.cartservice/additem`. The label keeps the spelling the source wrote, `rpc:shop.v1.CartService/AddItem`.
 
-Two methods of one service that differ only in case or underscores cannot both be generated in most languages, so the fold never merges two methods a project can write.
+Most languages can't generate two methods of one service that differ only in case or underscores. The fold never merges two methods a project can write.
 
-A suppression rule is folded the same way, so a rule written the way the label prints matches whichever spelling the code used.
+A suppression rule is folded the same way. A rule written the way the label prints matches whichever spelling the code used.
 
-An rpc boundary has no pairing key, so the generic keyed pass leaves it alone. A client that never says its package still has to meet the method a `.proto` declares in a package, and a bucket by the full key would keep the two apart.
+The generic keyed pass leaves an rpc boundary alone, because it has no pairing key. A client that never says its package still has to meet the method a `.proto` declares in a package, and a bucket by the full key would keep the two apart.
 
 `rpcNamesMeet` in `@suss/ir-core` says whether two spellings refer to one method. The service and the method have to fold to the same words, and the packages have to agree, where a null package agrees with any.
 
-`suss ask` picks out a method written in full with the same test. So `rpc:shop.v1.CartService/AddItem` picks out a client that never says `shop.v1`, and `rpc:CartService/AddItem` picks out the method in every package that declares it.
+`suss ask` picks out a method written in full with the same test. `rpc:shop.v1.CartService/AddItem` picks out a client that never says `shop.v1`, and `rpc:CartService/AddItem` picks out the method in every package that declares it.
 
-A failure reaches a gRPC client as an error with a status code from gRPC's own code space, never as a reply with an HTTP status. So none of the REST checks run on an rpc pair, and a handler's failure stays a `throw` in its summary.
+A failure reaches a gRPC client as an error with a status code from gRPC's own code space, never as a reply with an HTTP status. The REST checks don't run on an rpc pair, and a handler's failure stays a `throw` in its summary.
 
 ## Pack helpers
 
-`@suss/behavioral-ir` exports thirteen builder helpers, so packs don't hand-roll the three-layer structure themselves:
+`@suss/behavioral-ir` exports thirteen builder helpers. Packs build the three layers through them rather than by hand:
 
 ```ts
 restBinding({ transport, method /* string | null */, path /* string | null */, recognition, declaredResponses?, host?, optionalFormat? })
@@ -303,17 +303,17 @@ ioBinding({ recognition, target /* string | null */ })
 rpcBinding({ transport, recognition, package /* string | null */, service /* string | null */, method /* string | null */ })
 ```
 
-The builders throw on an empty string in an identity field. Write null when the source does not state a value.
+The builders throw on an empty string in an identity field. Write null when the source doesn't state a value.
 
 `packageExportBinding` is a thin wrapper over `functionCallBinding` that makes call sites declarative. It defaults `transport` to `"in-process"`. `moduleExportBinding` wraps it the same way for a public export of a module `suss.json` lists, and its transport is always `"in-process"`.
 
-## Where the words come from
+## OpenTelemetry vocabulary {#where-the-words-come-from}
 
 A summary says what a unit can reach, and a trace says what it did reach. Neither static analysis nor observability compares the two today, and comparing them needs both sides to spell a boundary the same way.
 
-So wherever OpenTelemetry's semantic conventions have a word for something in a binding, suss uses their word, and the rest of the vocabulary is suss's own. suss does not emit traces. A span is still a record of one execution, and a summary is still a statement about a unit.
+Wherever OpenTelemetry's semantic conventions have a word for something in a binding, suss uses their word. The rest of the vocabulary is suss's own. suss doesn't emit traces. A span is still a record of one execution, and a summary is still a statement about a unit.
 
-### Values suss borrows
+### Borrowed values
 
 | suss field | values | OpenTelemetry attribute |
 | --- | --- | --- |
@@ -327,21 +327,21 @@ So wherever OpenTelemetry's semantic conventions have a word for something in a 
 | `graphql-operation.operationType` | `query`, `mutation`, `subscription` | `graphql.operation.type` |
 | `graphql-operation.operationName` | the document's name | `graphql.operation.name` |
 
-`aws_sqs` has an underscore and `aws.sns` has a dot because that is how the conventions spell them, one predating the other.
+`aws_sqs` has an underscore and `aws.sns` has a dot because that's how the conventions spell them, one predating the other.
 
-### Names from before the conventions
+### Earlier names
 
 Summaries written before this used `postgres`, `dynamodb`, `sqs` and `sns`. They read back with the new names through the normalizer in `@suss/behavioral-ir`, which brought the format to schema version 5. The metric words followed at version 6.
 
 Pack config takes the new name too. A project that passed `{ "storageSystem": "postgres" }` to the sqlalchemy, activerecord, prisma or drizzle pack now writes `postgresql`.
 
-The CLI parses a pack config against the pack's own declaration, so the old spelling stops the run with a sentence telling you to change it.
+The CLI parses a pack config against the pack's own declaration. An old spelling stops the run with a sentence telling you to change it.
 
-### Field names suss keeps
+### Field names
 
 An attribute name is a flat namespaced key (`db.system.name`), and an identity field is a member of a union that `semantics.name` already namespaces. Renaming the fields would leave a consumer working out the prefix anyway.
 
-So the fields keep their names, and each protocol module declares which attribute each field goes under:
+The fields keep their names, and each protocol module declares which attribute each field goes under:
 
 ```ts
 semconv: {
@@ -359,29 +359,29 @@ semconvAttributes(binding);
 //   "db.collection.name": "users" }
 ```
 
-A field is in that projection only when suss's value is the value a span gets. So a consumer joining a summary against a trace compares strings and keeps no table of its own.
+A field is in that projection only when suss's value is the value a span gets. A consumer joining a summary against a trace compares strings, and doesn't need a separate mapping table.
 
-### What stays out of the projection
+### Fields outside the projection
 
-Three kinds of field stay out of the projection, and every protocol module says which case it is in:
+Three kinds of field stay out of the projection, and every protocol module says which case it's in:
 
 | Why it stays out | Example |
 |---|---|
 | The conventions never named it. | A secondary index (`storage.accessPath`) is one. A `graphql-resolver` is another: the conventions describe the operation a client sent, not the resolver the server ran for one field of it. |
-| suss supplied the value because no source stated one. | `storage.scope` is `"default"` when nothing said which database, and `rest.method` is `"*"` for a route that responds to every method. A span says neither, so emitting them would produce nothing but mismatches. |
+| suss supplied the value because the source didn't state one. | `storage.scope` is `"default"` when the source didn't say which database, and `rest.method` is `"*"` for a route that responds to every method. A span says neither. Emitting them would only produce mismatches. |
 | The same thing under a different string. | `service.name` and `cloud.resource_id` both point at the deployable that a `runtime-config` boundary belongs to, but `instanceName` is the deployment template's logical id, which is neither of those strings. |
 
-An rpc method stays out for a fourth reason. OpenTelemetry writes the package, the service and the method together in `rpc.method`, and the projection takes one field to one attribute. So a reader joining a summary against a trace joins the three parts itself.
+An rpc method stays out for a fourth reason. OpenTelemetry writes the package, the service and the method together in `rpc.method`, and the projection takes one field to one attribute. A reader joining a summary against a trace joins the three parts itself.
 
-### Protocols the conventions do not cover
+### Protocols outside the conventions
 
 Whole protocols are suss's own as well. A `function-call` boundary is a call that never leaves the process, and a `metric` has a system and a type string the conventions never covered.
 
 A metric's measurement words in its contract metadata do come from OpenTelemetry, though from the metrics data model rather than an attribute registry. `histogram` is a bucketed measurement, and `gauge`, `delta` and `cumulative` say what one measurement covers.
 
-The conventions also miss several stores and buses: `s3`, `gcs`, `r2`, `d1` and `cloudflare-kv` on one side, and `eventbridge`, `bullmq`, `nats` and the Cloudflare triggers on the other. `transport` is a suss axis too, since a span does not report the wire behind an AWS SDK call.
+The conventions also miss several stores and buses: `s3`, `gcs`, `r2`, `d1` and `cloudflare-kv` on one side, and `eventbridge`, `bullmq`, `nats` and the Cloudflare triggers on the other. `transport` is a suss axis too, since a span doesn't report the wire behind an AWS SDK call.
 
-A boundary that nothing crosses at run time never gets a span, so no convention outside suss has had to give it a name, and suss reads plenty of those. When you add a protocol, fill in its `semconv`, even when it is empty. The compiler requires it.
+A boundary that isn't crossed at run time never gets a span, and suss reads plenty of those. Conventions outside suss have never had to give them a name. When you add a protocol, fill in its `semconv`, even when it's empty. The compiler requires it.
 
 ## Dispatching on semantics
 
@@ -390,7 +390,7 @@ Each protocol is one module under `@suss/ir-core`'s `semantics/` directory, whic
 | Behavior | What it gives | Example |
 |---|---|---|
 | `identityKey` | the name a reader sees and a suppression targets, or null when the source never stated one | `"GET /users/{id}"`, `"* /api/users"`, `"bus:aws_sqs order.placed"` |
-| `pairingKey` | the bucket that pairing groups by, which contains what both sides always know | A REST bucket contains the path alone, so `GET /users` and `* /users` both land in `rest /users`. |
+| `pairingKey` | the bucket that pairing groups by, which contains what both sides always know | A REST bucket contains the path alone. `GET /users` and `* /users` both land in `rest /users`. |
 | `sidesAgree` | a check on the part the bucket left out | `GET` agrees with `GET` and with `"*"`. `default#order.placed` agrees with `order.placed` and disagrees with `staging#order.placed`. |
 
 `boundaryKey`, `pairingKey` and `semanticsAgree` in `packages/ir-core/src/boundaryKey.ts` are thin lookups over the registry. Adding a protocol means adding one module and one line in each registry list, and a compile-time check fails when the two lists differ.
@@ -399,11 +399,11 @@ The definitions ship with ir-core rather than with packs, because a published su
 
 The passes that pair through their own machinery still do so. `pairGraphqlOperations` walks selection sets, and the per-domain checker modules (`message-bus/`, `runtime-config/`, `storage/`) filter by `semantics.name`.
 
-`identityKey` returns null for the `runtime-config` and `storage` variants, and `message-bus` keys and pairs through the generic pass as well. `rpc` has an identity key and no pairing key, so the generic pass never buckets it.
+`identityKey` returns null for the `runtime-config` and `storage` variants, and `message-bus` keys and pairs through the generic pass as well. The generic pass never buckets `rpc`, because it has an identity key but no pairing key.
 
 ### Grounding a deploy-time name
 
-A queue URL, a function name and a table name only exist once a stack is deployed. So the source reaches them through a variable, and the template says what that variable is. Two more behaviors cover that:
+A queue URL, a function name and a table name only exist once a stack is deployed. The source reaches them through a variable, and the template says what that variable is. Two more behaviors cover that:
 
 | Behavior | What it gives |
 |---|---|
@@ -422,7 +422,7 @@ What `groundName` fills in depends on the variant:
 
 If only one of them took that step, the drafter would write a name the checker then disagreed with.
 
-A run with no template in it resolves nothing, and neither does a run where two deployments of the same code set a variable differently. Both leave the boundary spelled the way the source spells it, and a document drafted from that run spells it the same way.
+A run without a template doesn't resolve anything, and neither does a run where two deployments of the same code set a variable differently. Both leave the boundary spelled the way the source spells it, and a document drafted from that run spells it the same way.
 
 ### Metadata namespaced by semantics
 
@@ -432,9 +432,9 @@ Two sets of keys are already namespaced this way: `metadata.http.{declaredContra
 |---|---|
 | `metadata.http.*` | keys scoped to REST |
 | `metadata.graphql.*` | keys scoped to GraphQL |
-| `metadata.sourceDocument.label` | which document a summary was read out of, so summaries from one document can find each other. The GraphQL schema goes on the summary standing for the schema document, and its resolvers reach it through the shared label. |
+| `metadata.sourceDocument.label` | which document a summary was read out of. Summaries from one document find each other through it. The GraphQL schema goes on the summary standing for the schema document, and its resolvers reach it through the shared label. |
 | `metadata.runtimeContract.*` | runtime-config env var lists |
-| `metadata.storageContract.*` | the field declarations for a storage container, and whether they are the complete set |
+| `metadata.storageContract.*` | the field declarations for a storage container, and whether they're the complete set |
 | `metadata.rpc.*` | what an rpc key leaves out: a method's streaming kind, the request and reply messages a `.proto` declares, each message's field numbers, how the library spells a field, and which registration a handler came from |
 
 Keys outside those namespaces are semantics-neutral, such as `metadata.derivedFromWrapper` from the wrapper-expansion post-pass. `metadata.codeScope` is semantics-neutral too. It says which source files a boundary covers, for any boundary whose provider and consumer need pairing that takes scope into account.
@@ -445,9 +445,9 @@ One variant is still to come: `{ name: "kafka-message"; topic: string }` for Kaf
 
 A `lambda-invoke` variant was planned here, and `unit-invocation` shipped in its place. Keying on a function name plus a qualifier would have made one identity per cloud and per published copy of a function, and what both sides of an invoke can spell is the platform and the name.
 
-A new variant ships as another member of the discriminated union, and the variants already there do not change. Anything that would move REST's method and path out of `semantics` needs a variant of its own.
+A new variant ships as another member of the discriminated union, and the variants already there don't change. Anything that would move REST's method and path out of `semantics` needs a new variant.
 
-## Boundaries compose
+## Boundary composition
 
 A production invocation often crosses more than one boundary. An HTTP client hitting Route53 → ALB → API Gateway → Lambda → Express handler crosses five boundaries, one composed on the next.
 
@@ -456,16 +456,16 @@ Each hop has a provider side, which is what it exposes upstream, and a consumer 
 The plan is to model each cloud-infra component as a separate code unit with its own `BoundaryBinding` on each side. For that to work, three things need to be true:
 
 1. **Binding identities need to be composable.** An API Gateway binding's `path: "/users/*"` needs to match against an Express server's mount point. Today's exact-path matching doesn't handle wildcards or prefix rewrites across hops.
-2. **Contract packs need to emit both sides.** Today's `contract-aws-apigateway` only emits the public-facing side. Richer versions need to emit what API Gateway calls downstream as well, so the checker can pair the downstream side of one hop against the upstream side of the next.
-3. **Transformations between hops have no IR representation.** Path rewrites, header additions, and changes to the body's structure between a unit's input binding and its output binding are the missing IR primitive. A proxy that strips a path prefix before forwarding changes the binding identity across the hop, and there is currently no way to declare that mapping.
+2. **Contract packs need to emit both sides.** Today's `contract-aws-apigateway` only emits the public-facing side. Richer versions need to emit what API Gateway calls downstream as well. The checker needs that to pair the downstream side of one hop against the upstream side of the next.
+3. **Transformations between hops have no IR representation.** Path rewrites, header additions, and changes to the body's structure between a unit's input binding and its output binding are the missing IR primitive. A proxy that strips a path prefix before forwarding changes the binding identity across the hop, and there's currently no way to declare that mapping.
 
-A `binding.role: "proxy" | "handler" | "transform"` enum was considered and rejected. Transformation is a continuum, so it is better modelled as a transformation descriptor, such as path-rewrite rules or a list of headers to add, than as a category enum.
+A `binding.role: "proxy" | "handler" | "transform"` enum was considered and rejected. Transformation is a continuum. A transformation descriptor, such as path-rewrite rules or a list of headers to add, models it better than a category enum does.
 
 Assembling multi-hop chains belongs in the query layer. Once pairing works two sides at a time over binding identities detailed enough to describe each hop, walking a chain is graph traversal over the pairing results. An MCP tool or a query CLI can do that over the summary store.
 
 The work ahead is in the IR: a transformation descriptor, and contract packs that emit the consumer side of each infrastructure component.
 
-## What's shipped vs what's deferred
+## Shipped and deferred
 
 Shipped:
 
@@ -481,8 +481,8 @@ Deferred:
 
 1. A `kafka-message` semantics variant.
 2. Composable binding identities and transformation descriptors for multi-hop infra chains, described in the section above.
-3. Operation-level consumer-side GraphQL pairing beyond root-field selection. Nested type checking through the SDL is wired, and full variable-type comparison against resolver arguments is not.
-4. Everything that writes or pairs an `rpc` binding. The semantics, its builder and its metadata ship, and no pack, contract reader or checker pass uses them yet.
+3. Operation-level consumer-side GraphQL pairing beyond root-field selection. Nested type checking through the SDL is wired, and full variable-type comparison against resolver arguments isn't.
+4. Everything that writes or pairs an `rpc` binding. The semantics, its builder and its metadata ship, but packs, contract readers and checker passes don't use them yet.
 
 ## Related decisions
 

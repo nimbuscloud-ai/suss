@@ -147,7 +147,7 @@ export const sidebar: SidebarItem[] = [
         link: "/theory/extraction-algorithm",
       },
       {
-        text: "How suss follows a value",
+        text: "Value resolution",
         link: "/theory/resolving-values",
       },
       { text: "Facts and rules", link: "/theory/facts-and-rules" },

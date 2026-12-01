@@ -7,11 +7,11 @@ description: How the checker pairs two summaries across a boundary and reports w
 
 `suss check` reads the handler on one side of a boundary and the call site on the other, and reports where the two disagree. suss reads each side into a behavioral summary, and the checker compares the two.
 
-You do not need a spec. If you have one, suss compares it against both sides as well.
+You don't need a spec. If you have one, suss compares it against both sides as well.
 
 ## An example
 
-Here is the handler, an Express route:
+Here's the handler, an Express route:
 
 ```ts
 // src/routes.ts
@@ -38,7 +38,7 @@ declare const db: {
 };
 ```
 
-Here is the caller, written before either of those branches existed:
+Here's the caller, written before either of those branches existed:
 
 ```ts
 // src/userCard.ts
@@ -52,7 +52,7 @@ export async function getUser(id: string) {
 }
 ```
 
-Both files typecheck, and they will keep typechecking however many branches the handler grows. `response.data` is `any`, and each of the handler's three replies is valid Express. Read both sides, then compare them:
+Both files typecheck, and they'll keep typechecking however many branches the handler grows. `response.data` is `any`, and each of the handler's three replies is valid Express. Read both sides, then compare them:
 
 ```bash
 suss extract -f express -f axios -o summaries/all.json
@@ -92,26 +92,26 @@ Compared 1 boundary:
 suss met a call it could not follow in one unit, of 2, so that one is described in part. `suss inspect` says which calls.
 ```
 
-### Reading the run
+### Reading the output
 
 Two comparisons produced those two findings:
 
 | Finding | What was compared | What it found |
 |---|---|---|
 | the `[INFO]` one | sub-cases within a status | The handler returns 200 in two different situations, and one path in the caller receives both. suss reports that at info. |
-| the `[WARNING]` one | a body field the handler varies, against the conditions the caller tests | nothing that tests `admin` |
+| the `[WARNING]` one | a body field the handler varies, against the conditions the caller tests | the caller doesn't test `admin` |
 
-The 404 gets no finding here. axios throws on a status outside 2xx, so the 404 goes to a `catch`, or out of `getUser` to whoever called it. No branch written for a success receives it.
+The 404 doesn't get a finding here. axios throws on a status outside 2xx. The 404 goes to a `catch`, or out of `getUser` to whoever called it. A branch written for a success never receives it.
 
 A `fetch` caller written the same way gets an `unhandledProviderCase` for the 404, because `fetch` hands every status back as a response.
 
 Each finding gives you the file and the line on both sides, plus a `.sussignore` rule to paste for any one you decide to live with. See [Accept a finding](/guides/accept-a-finding) for that format.
 
-`db.findById` is declared here and never defined, so the last line of the run reports that part of the handler went unread.
+`db.findById` is declared here and never defined. The last line of the run reports that part of the handler went unread.
 
-## Which summaries face each other
+## Pairing
 
-Two summaries pair up when they are on the same boundary. What counts as the same boundary depends on its kind:
+Two summaries pair up when they're on the same boundary. What counts as the same boundary depends on its kind:
 
 | Boundary | The two sides pair on | Example |
 |---|---|---|
@@ -124,25 +124,25 @@ Two summaries pair up when they are on the same boundary. What counts as the sam
 
 [Boundary semantics](/theory/boundary-semantics) explains how the pairing key is built for each of them.
 
-## What gets compared
+## Checks
 
-For each pair the checker runs seven checks. Each check reads only that pair, and it cannot see what the other checks found.
+For each pair the checker runs seven checks. Each check reads only that pair, and it can't see what the other checks found.
 
 | Check | What it finds |
 |---|---|
-| Provider coverage | A status the provider produces that no consumer branch handles, and sub-cases within one status that the consumer treats as one. The first finding above is one of these. |
+| Provider coverage | A status the provider produces that the consumer doesn't handle on any branch, and sub-cases within one status that the consumer treats as one. The first finding above is one of these. |
 | Consumer satisfaction | A consumer branch for a status the provider never produces. That branch is dead. |
-| Misread responses | A consumer path that reads a field off a response that does not include it, when nothing on that path tells it apart from the response that does. |
+| Misread responses | A consumer path that reads a field off a response that doesn't include it, without anything on that path to tell it apart from the response that does. |
 | Contract consistency | A handler that never produces a status its contract declares, or that produces one the contract never declared. |
-| Consumer contract | A consumer that reads a field the declared contract never promised, so the consumer depends on an implementation detail. |
+| Consumer contract | A consumer that reads a field the declared contract never promised. That consumer depends on an implementation detail. |
 | Body compatibility | The consumer's body-field reads against the bodies the provider produces, per status. |
-| Semantic bridging | The provider puts `admin: true` in a 200 body on the `user.role === "admin"` branch, and the consumer never tests `admin`. That is the second finding above. |
+| Semantic bridging | The provider puts `admin: true` in a 200 body on the `user.role === "admin"` branch, and the consumer never tests `admin`. That's the second finding above. |
 
 All seven compare subjects and ignore how the source text spells them. A condition written on an intermediate variable still counts, because `const data = result.body` resolves back to the response before anything is compared.
 
 Where several sources describe one boundary, say an OpenAPI document and a CloudFormation template for the same endpoint, `checkContractAgreement` compares those declarations against each other and emits `contractDisagreement` when they differ.
 
-The [findings catalog](/reference/findings) lists every finding kind by domain, with its severity and an example. [Kinds of contract](/why/kinds-of-contract#severity-follows-the-kind-of-truth) explains where each severity comes from.
+The [findings catalog](/reference/findings) lists every finding kind by domain, with its severity and an example. [Kinds of contract](/why/kinds-of-contract#severity) explains where each severity comes from.
 
 ## The three contracts at a boundary
 
@@ -191,14 +191,14 @@ Every boundary has three behavioral contracts: the declared one, which somebody 
 
 [Kinds of contract](/why/kinds-of-contract#the-three-contracts-at-a-boundary) defines the three and works through a run where all of them appear.
 
-## What the checker abstains from
+## Limitations
 
-Every comparison assumes something about how the protocol behaves. When suss reports an unhandled 404, it is treating the status the handler wrote as the status the caller receives, and a middleware or an API gateway can make that untrue.
+Every comparison assumes something about how the protocol behaves. When suss reports an unhandled 404, it's treating the status the handler wrote as the status the caller receives, and a middleware or an API gateway can make that untrue.
 
 [Protocol assumptions](/theory/protocol-assumptions) lists those assumptions for each protocol, and explains what a finding means once one of them is no longer true.
 
 Where suss read a side only in part and still has a finding to make, it makes the finding at its own severity and marks it [low confidence](/reference/findings#confidence), with the reason.
 
-Where it read too little to make one, such as a condition it could not compare or a `return` matching none of the pack's terminal patterns, it says so with a `lowConfidence` note at info severity.
+Where it read too little to make one, such as a condition it couldn't compare or a `return` that didn't match any of the pack's terminal patterns, it reports a `lowConfidence` note at info severity instead.
 
 The checker compares two summaries at a time. Work above that, such as aggregating summaries across an organization or tracking one boundary over a series of commits, belongs to a separate layer. That layer takes `BehavioralSummary[]` and pairwise findings as its input.
