@@ -131,6 +131,42 @@ describe("reading a local response helper", () => {
     });
   });
 
+  it.each([
+    ["a rename", "{ status: code = 200 }", "{ status: 404 }"],
+    ["a quoted key", '{ "status": code = 200 }', "{ status: 404 }"],
+    ["a quoted key at the call", "{ status: code }", '{ "status": 404 }'],
+  ])("reads the property a parameter takes under %s", (_, pattern, passed) => {
+    const terminals = terminalsFor(`
+      function respond(${pattern}: { status?: number }) {
+        return { statusCode: code, body: "" };
+      }
+      export function handler() {
+        return respond(${passed});
+      }
+    `);
+
+    expect(terminals[0]?.terminal.statusCode).toEqual({
+      type: "literal",
+      value: 404,
+    });
+  });
+
+  it("does not take the default for a property the source computes", () => {
+    const terminals = terminalsFor(`
+      function respond({ ["status"]: code = 200 }: { status?: number }) {
+        return { statusCode: code, body: "" };
+      }
+      export function handler() {
+        return respond({ status: 404 });
+      }
+    `);
+
+    expect(terminals[0]?.terminal.statusCode).not.toEqual({
+      type: "literal",
+      value: 200,
+    });
+  });
+
   it("reads an arrow-function helper", () => {
     const terminals = terminalsFor(`
       const json = (statusCode: number, payload: unknown) => ({

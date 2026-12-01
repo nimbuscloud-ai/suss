@@ -1,15 +1,22 @@
 // subjects.ts: ValueRef resolution from ts-morph Expression nodes (Task 2.2)
 
-import { type Expression, Node, type ParameterDeclaration } from "ts-morph";
+import { Node } from "ts-morph";
 
 import {
   callbackReturnExpression,
   thenLikeCall,
   thenParameterLink,
 } from "./promiseThen.js";
+import { bindingPathOf } from "./walk/bindingPattern.js";
 import { peelValue } from "./walk/unwrap.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
+import type {
+  BindingElement,
+  Expression,
+  ParameterDeclaration,
+  VariableDeclaration,
+} from "ts-morph";
 
 /**
  * Unwrap an initializer expression (stripping await) to extract a dependency
@@ -210,79 +217,81 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
       return { type: "input", inputRef: decl.getName(), path: [] };
     }
 
-    // BindingElement: `const { user } = expr`: the declaration IS the binding element.
-    // Navigate to the parent VariableDeclaration's initializer for the RHS.
     if (Node.isBindingElement(decl)) {
-      const bindingName = decl.getName();
-      const objectPattern = decl.getParent();
-      if (Node.isObjectBindingPattern(objectPattern)) {
-        // Destructured *parameter* (`function C({ user }: Props)`): the
-        // binding is an input, same as a plain parameter. Input mappings
-        // that destructure (React componentProps, react-router and
-        // ts-rest objectParam) emit one Input per destructured name, so
-        // `input(name)` is the encoding that lines up with the summary's
-        // inputs table; `unresolved` here made every prop-gated condition
-        // opaque to downstream consumers.
-        const patternParent = objectPattern.getParent();
-        if (Node.isParameterDeclaration(patternParent)) {
-          return { type: "input", inputRef: bindingName, path: [] };
-        }
-        const varDecl = objectPattern.getParent();
-        if (Node.isVariableDeclaration(varDecl)) {
-          const init = varDecl.getInitializer();
-          if (init !== undefined) {
-            const dep = resolveCallInitializer(init);
-            if (dep !== null) {
-              return {
-                type: "derived",
-                from: dep,
-                derivation: { type: "destructured", field: bindingName },
-              };
-            }
-            // Follow through non-call initializers for binding elements too
-            if (Node.isExpression(init)) {
-              const resolved = resolveSubject(init, depth + 1);
-              if (resolved.type !== "unresolved") {
-                return {
-                  type: "derived",
-                  from: resolved,
-                  derivation: { type: "destructured", field: bindingName },
-                };
-              }
-            }
-          }
-        }
-      }
-      return { type: "unresolved", sourceText };
+      return (
+        resolveBoundName(decl, depth) ?? { type: "unresolved", sourceText }
+      );
     }
 
     if (Node.isVariableDeclaration(decl)) {
-      const init = decl.getInitializer();
-      if (init === undefined) {
-        return { type: "unresolved", sourceText };
-      }
-
-      const dep = resolveCallInitializer(init);
-      if (dep !== null) {
-        return dep;
-      }
-
-      // Follow through intermediate assignments:
-      //   const data = result.body  → resolveSubject(result.body)
-      //   const x = y               → resolveSubject(y)
-      //   const d = await promise    → resolveSubject(promise)
-      if (Node.isExpression(init)) {
-        const resolved = resolveSubject(init, depth + 1);
-        if (resolved.type !== "unresolved") {
-          return resolved;
-        }
-      }
-
-      return { type: "unresolved", sourceText };
+      return resolveDeclared(decl, depth) ?? { type: "unresolved", sourceText };
     }
 
     return { type: "unresolved", sourceText };
   }
 
   return { type: "unresolved", sourceText };
+}
+
+/** What a name in a destructuring pattern is set to, or null when nothing says. */
+function resolveBoundName(
+  element: BindingElement,
+  depth: number,
+): ValueRef | null {
+  // An input mapping that destructures emits one input per name, so
+  // `input(name)` is the reference the summary's inputs table has.
+  if (isTakenOffAnInput(element)) {
+    return { type: "input", inputRef: element.getName(), path: [] };
+  }
+
+  const path = bindingPathOf(element);
+  const takenApart =
+    path === null ? null : resolveDeclared(path.declaration, depth);
+  if (path === null || takenApart === null) {
+    return null;
+  }
+  return path.properties.reduce<ValueRef>(
+    (from, field) => ({
+      type: "derived",
+      from,
+      derivation: { type: "destructured", field },
+    }),
+    takenApart,
+  );
+}
+
+/** Whether the pattern is written as a parameter that a unit's caller supplies, which a promise callback's is not. */
+function isTakenOffAnInput(element: BindingElement): boolean {
+  const pattern = element.getParent();
+  const declaration = pattern.getParent();
+  return (
+    Node.isObjectBindingPattern(pattern) &&
+    Node.isParameterDeclaration(declaration) &&
+    thenParameterLink(declaration) === null
+  );
+}
+
+/**
+ * What a declaration's value is, through any name in between. Null when
+ * nothing says, and for a parameter that isn't a promise callback's.
+ */
+function resolveDeclared(
+  declaration: VariableDeclaration | ParameterDeclaration,
+  depth: number,
+): ValueRef | null {
+  const value = Node.isParameterDeclaration(declaration)
+    ? resolveThenParameter(declaration, depth)
+    : resolveInitializer(declaration, depth);
+  return value?.type === "unresolved" ? null : value;
+}
+
+function resolveInitializer(
+  declaration: VariableDeclaration,
+  depth: number,
+): ValueRef | null {
+  const initializer = declaration.getInitializer();
+  return initializer === undefined
+    ? null
+    : (resolveCallInitializer(initializer) ??
+        resolveSubject(initializer, depth + 1));
 }
