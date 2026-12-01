@@ -5,18 +5,18 @@ description: Install suss in a repository you already have, run it once, and rea
 
 # Add suss to a project
 
-Install suss in a repository you already have and get a first answer out of it. You do not annotate anything or start any servers.
+Install suss in a repository you already have and get a first answer out of it. You don't annotate anything or start any servers.
 
-suss writes a folder of summary files and a small `suss.json` to disk, and nothing else.
+suss writes only a folder of summary files and a small `suss.json` to disk.
 
 ```bash
 npm install --save-dev @suss/cli
 npx @suss/cli init
 ```
 
-Everything ships inside `@suss/cli`, so there is one install, and you refer to each pack by name after that.
+Everything ships inside `@suss/cli`. After the one install, you refer to each pack by name.
 
-## What `init` finds
+## Running `init`
 
 <!-- suss:unchecked it runs in a repository of your own, and this one checks none in -->
 
@@ -46,7 +46,7 @@ Then it asks five questions, one at a time:
 | Add a GitHub Actions workflow that runs this on every pull request? | no | Writes `.github/workflows/suss.yml`. |
 | Write `suss.json`, so later runs know what this project declares? | yes | Writes `suss.json` at the repository root. |
 
-`init` writes nothing to disk unless you say yes.
+`init` doesn't write anything to disk unless you say yes.
 
 If the output is piped, if the run is in CI, or if you pass `--plain`, `init` prints the commands instead of asking:
 
@@ -74,7 +74,7 @@ npx @suss/cli init --plain
 
 `--json` prints everything `init` found instead, including why it picked each pack, for a script or an agent to read.
 
-## What `init` writes
+## Generated files
 
 `init` writes `suss.json` at the repository root. It lists which packs this project needs and which documents it declares:
 
@@ -99,13 +99,13 @@ npx @suss/cli init --plain
 
 Commit it. It records what the project contains, which is the same for everybody working on it.
 
-With the file committed, a later run tells you when a document stops being compared, so the document does not go unpaired without anyone noticing.
+With the file committed, a later run tells you when a document stops being compared.
 
 `init` can also write a `.sussignore` with one example rule, as `.sussignore.json` ([Accept a finding](/guides/accept-a-finding) has the syntax) and `.github/workflows/suss.yml` ([Run suss in CI](/guides/ci-integration) has the whole thing). Both are off by default.
 
 ## Run it
 
-With `suss.json` in place, `extract`, `inspect` and `check` need no flags. Each one prints the command it worked out before it runs it:
+With `suss.json` in place, `extract`, `inspect` and `check` don't need any flags. Each one prints the command it worked out before it runs it:
 
 ```bash
 npx @suss/cli check
@@ -120,7 +120,7 @@ Reading what suss.json says.
   [2/2] suss extract --lang typescript -p tsconfig.json -f express -f fetch -f node: 2 summaries in 509ms
 ```
 
-If there is no `suss.json`, they pick what `init` would have picked and print that, so your first run works before you have written anything down:
+If there's no `suss.json`, they pick what `init` would have picked and print that. Your first run works before you've written anything down:
 
 ```
 No suss.json in /home/you/articles, so this reads what `suss init` would pick. Run `suss init` to write that down.
@@ -133,7 +133,7 @@ No suss.json in /home/you/articles, so this reads what `suss init` would pick. R
 
 ## Read the first run
 
-`inspect` describes what each unit does, with no findings to triage:
+`inspect` describes what each unit does, without any findings to triage:
 
 ```
 src/articles.ts
@@ -218,28 +218,28 @@ Compared 1 boundary.
 suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
 ```
 
-The error is the handler's 410, which `openapi.yaml` does not declare. Errors fail the run and warnings do not, so a first pass over an old codebase does not have to be all or nothing.
+The error is the handler's 410, which `openapi.yaml` doesn't declare. Errors fail the run and warnings don't. On an old codebase, you can start with the errors and leave the warnings for later.
 
-`--all` lists every pair suss made and every boundary it skipped, so you can tell "no findings" apart from "nothing got compared". `--at src/articles.ts:9` narrows a run to one file, line, boundary or summary.
+`--all` lists every pair suss made and every boundary it skipped. When a run comes back empty, it shows whether anything was compared. `--at src/articles.ts:9` narrows a run to one file, line, boundary or summary.
 
-To see the whole project at once, run `npx @suss/cli map`. It writes `.suss/map.html`, a page of every route, table and env var, what `check` compared, and the calls suss could not follow. [`suss map`](/reference/cli/map) has the details.
+To see the whole project at once, run `npx @suss/cli map`. It writes `.suss/map.html`, a page of every route, table and env var, what `check` compared, and the calls suss couldn't follow. [`suss map`](/reference/cli/map) has the details.
 
-When a run turns up nothing, every command prints where it stopped. [Troubleshooting](/guides/fix-an-empty-run) goes through each case.
+When a run comes back empty, every command prints where it stopped. [Troubleshooting](/guides/fix-an-empty-run) goes through each case.
 
-## Choose the packs yourself
+## Choose packs with `-f`
 
 | Flag | What it does |
 |---|---|
 | `-f <pack>` | Picks a pack to read with. You can repeat it. |
 | `-p <tsconfig>` | Points at the tsconfig that covers the code you want read. |
 
-`-p` gives suss the same type resolution your compiler has, including your `paths` aliases and your `lib` set. Without it, an import that crosses a package boundary does not resolve, and most of the type information is lost.
+`-p` gives suss the same type resolution your compiler has, including your `paths` aliases and your `lib` set. Without it, an import that crosses a package boundary doesn't resolve, and most of the type information is lost.
 
 ```bash
 # The service
 npx @suss/cli extract -p tsconfig.json -f express -o summaries/api.json
 
-# The web client that calls it, from its own tsconfig
+# The web client, with a separate tsconfig
 npx @suss/cli extract -p apps/web/tsconfig.json -f fetch -o summaries/web.json
 ```
 
@@ -252,19 +252,19 @@ npx @suss/cli contract --from cloudformation template.yaml -o summaries/infra.js
 
 The [pack catalog](/packs/catalog) lists every `-f` name and every `--from` source with what each one reads.
 
-A Python or Ruby project has no tsconfig, so point suss at the directory with `--dir` instead. [Read Python or Ruby](/guides/python-and-ruby) covers both.
+A Python or Ruby project has no tsconfig. Point suss at the directory with `--dir` instead. [Read Python or Ruby](/guides/python-and-ruby) covers both.
 
-## Where the files go
+## File locations
 
-`summaries/` is derived, so leave it out of the repository and let CI regenerate it. The exception is a library that publishes its summaries for whoever consumes it, and [Publish summaries](/guides/publish-summaries) covers that.
+`summaries/` is derived. Leave it out of the repository and let CI regenerate it. The exception is a library that publishes its summaries for whoever consumes it, and [Publish summaries](/guides/publish-summaries) covers that.
 
 Commit both `suss.json` and `.sussignore`. `suss.json` records what the project contains. `.sussignore` lists the findings your team decided to accept.
 
 ### The extraction cache
 
-suss keeps a per-file extraction cache in `.suss` under the project, so a second run reads only the files that changed.
+suss keeps a per-file extraction cache in `.suss` under the project. A second run reads only the files that changed.
 
-In a git worktree it uses the main checkout's cache, so every worktree of a repository shares one. The first run in a new worktree reads only the files that differ from what another checkout already stored.
+In a git worktree it uses the main checkout's cache. The first run in a new worktree reads only the files that differ from what another checkout already stored.
 
 | Setting | What it does | Default |
 |---|---|---|
@@ -272,7 +272,7 @@ In a git worktree it uses the main checkout's cache, so every worktree of a repo
 | `--cache-dir <path>` on `init`, `extract`, `inspect`, `check`, `ask` or `map` | Puts the cache somewhere else, to keep it out of the checkout, as when you read one you may not write to. | `.suss` under the project |
 | `SUSS_CACHE_DIR` | The same as `--cache-dir`. The flag wins over the variable. | none |
 
-## Next
+## Next steps
 
 At a repository root with a workspace declaration, `init` asks which packages to set up. [Work across services](/guides/work-across-services) covers that, and what happens when two services serve the same path.
 
