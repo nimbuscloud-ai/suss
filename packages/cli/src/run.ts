@@ -84,8 +84,8 @@ import type { ReadLimits } from "./readLimits.js";
 
 export const USAGE = `
 Usage:
-  suss init [directory] [--plain | --json | --write [--overwrite]]
-  suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby] [-f <framework>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
+  suss init [<directory>] [--plain | --json | --write [--overwrite]]
+  suss extract [-p <tsconfig> | --dir <directory>] [--lang typescript|python|ruby] [-f <pack>[=<config.json>] ...] [-o <output.json>] [--files <f1> <f2> ...] [--gaps strict|permissive|silent]
   suss extract --out-dir <directory> [--dir <project>]
   suss inspect [<summaries.json> | --dir <directory>]
   suss inspect [<summaries.json> | --dir <directory>] --at <route | file[:line] | function | boundary | summary-id>
@@ -96,10 +96,10 @@ Usage:
   suss check [--dir <directory>] --at <file[:line] | boundary | summary-id> [--json]
   suss check [--dir <directory>] --since <earlier-directory> [--changed-files <file>] [--json]
   suss check [--dir <directory>] --base <git ref> [--json]
-  suss ask "<question>" [--dir <directory> | <summaries.json>] [--all] [--json]
-  suss map [directory] [--dir <summaries>] [-o <page.html>] [--json] [--confidence high|low] [--links editor|github]
+  suss ask "<question>" [--dir <directory> | <summaries.json>] [--project <directory>] [--all] [--json]
+  suss map [<directory>] [--dir <summaries>] [-o <page.html>] [--json] [--confidence high|low] [--links editor|github]
   suss contract --from <source> <spec> [-o <output.json>]
-  suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <framework> ...] [-o <output.json>]
+  suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <pack> ...] [-o <output.json>]
   suss infer stub <package> [-p <tsconfig> | --dir <directory>] [-o <file | ->]
   suss infer intent --from <summaries.json | directory> [-o <directory> | --into <directory>]
   suss infer prd --from <intent-directory> [-o <directory> | --into <directory>]
@@ -160,13 +160,16 @@ Options (a bare check or map, and extract --out-dir, which run every read):
                    on a machine without the cores or memory for that many
   --read-timeout   Minutes one read may run before it is stopped and the
                    rest carry on. 20 by default, and 0 turns it off
-  --read-memory    The heap one read may grow to, in megabytes
+  --read-memory    The heap one read may grow to, in megabytes. By default
+                   the heap one suss run gets, at most 8192
+  A bare extract runs every read too when suss.json lists several, and
+  takes the same three.
 
 Options (init):
   --plain          Print the commands instead of asking, even in a terminal
   --json           Print everything init found as JSON, including why each
-                   pack was picked, and write nothing
-  --write         Print the commands, then write suss.json and each pack's
+                   pack was picked, and write nothing. Not with --write
+  --write          Print the commands, then write suss.json and each pack's
                    config file without asking, so an agent can finish
                    setting a project up. A suss.json that is already there
                    is left alone.
@@ -181,12 +184,12 @@ Options (extract):
                    what the directory holds, and says so when it cannot.
   -f, --framework  Which pack to use. Repeatable. Without it, suss reads
                    the packs from suss.json, or picks the ones init
-                   would when there is no file. Built in: hono, express,
-                   fastify, ts-rest, nestjs-rest, nestjs-graphql, apollo,
-                   aws-lambda, react, react-router, fetch, axios,
-                   apollo-client, node, and for the other two languages
-                   fastapi, flask-restx, graphql-ruby, and rails.
-                   Other packs resolve as @suss/framework-<name>.
+                   would when there is no file. Built in are express,
+                   fastapi, rails, react, fetch, axios, pg and many more.
+                   Any other name is imported: as written when it has an
+                   @ or a /, or else as @suss/packs/<name>, then
+                   @suss/framework-<name>, then @suss/<name>. A name that
+                   does not import prints every built-in pack.
                    Write -f <pack>=<config.json> to configure a pack, for
                    example to name the dispatcher your project sends
                    messages through. Each pack documents its own options.
@@ -208,7 +211,9 @@ Options (extract):
                    pack. Shown automatically when a run finds nothing.
   --allow-empty    A run that finds nothing exits non-zero by default;
                    this opts back into exiting 0
-  --fail-on-pack-error  Exit non-zero when a pack throws while it reads
+  --fail-on-pack-error  Exit non-zero when a pack throws while it reads,
+                   was left out for want of an option, or has a path in
+                   its config that points at nothing
   --intent         A directory of intent documents. With a test pack such
                    as -f vitest, read only the test files its PRDs list
                    under coveredBy, instead of every test.
@@ -224,13 +229,14 @@ Options (check):
                    read as summaries, instead of skipping it
 
 Options (inspect):
-  --dir            Folder of summary files to read, instead of one file
+  --dir            Report how the summaries in a folder pair up, instead of
+                   rendering one file. With --at, the folder to look in.
   --at             Print one thing instead of every summary: a route
                    ("POST /orders"), a file (src/dao.ts), a file and a line
                    (src/dao.ts:43), a function, a boundary
                    (dynamodb:editions) or a summary id. Spelled as in
                    check --at. Exits non-zero when it doesn't match anything.
-                   Does not go with --diff or --flow.
+                   Doesn't go with --diff or --flow.
   --diff           Compare two summary files, or two folders of them, and
                    report what moved
   --json           With --diff, write the diff as JSON for a machine
@@ -238,11 +244,14 @@ Options (inspect):
                    one per line. Those files come last in the report and are
                    marked, since their own diff is in front of the reader
   --budget         With --diff, how many characters the report may come to.
-                   Whole files are written until the next one does not fit
+                   Each block is written whole or left out, and the last
+                   line counts what was left out
   --chain          With --diff, how many calls to print between a boundary
                    and something it reaches before the middle collapses
-                   into a count. "full" prints every call, 0 prints none
-  --types          Spell out the types a summary names, rather than naming them
+                   into a count. 3 by default; "full" prints every call,
+                   0 prints none
+  --types          Spell out the types a summary names, rather than naming
+                   them. A --diff run ignores it
 
 Options (inspect --flow):
   --flow           The request to ask about, as a method and a URL:
@@ -297,8 +306,9 @@ Options (check):
   --no-suppressions  Report every finding, ignoring any .sussignore
 
 Options (ask):
-  The question is one of ten, in these words:
-    what can I project from <boundary>   what the boundary declares
+  It takes eleven questions, in these words:
+    what can I project from <boundary>   what the boundary declares; also
+                                         "what does <boundary> declare"
     what reads <boundary>                which units read it
     what writes <boundary>               which units write it
     what invokes <boundary>              which units invoke it
@@ -308,20 +318,27 @@ Options (ask):
     what reaches <target>                which boundaries end up going
                                          through the target, however
                                          many calls away
-    what does <package or unit> provide  every boundary it provides
+    what does <package or unit> provide  every boundary it provides; also
+                                         "what does <package> export"
+    how is <unit or boundary> used       every call into it, grouped by
+                                         what each passes, and the callers
+                                         with what reaches them
     why does <unit> reach <boundary>     the call chain that gets there,
                                          with each hop's resolution
     why does <name> at <file>:<line> resolve to <target>
                                          the chain from a written name
                                          to the function it comes to
-  A boundary is written the way reports write it, and a shorter spelling
-  matches more: "dynamodb:editions" covers every index on that table. A
-  route written out in full, such as "POST /orders", matches only that
-  route.
+  Five of them also have a symbol form, which suss ask with no question
+  lists. A boundary is written the way reports write it, and a shorter
+  spelling matches more: "dynamodb:editions" covers every index on that
+  table. A route written out in full, such as "POST /orders", matches only
+  that route.
   --dir            Folder of summary files to read, instead of one file.
                    Given neither, ask reads the project first, the way
                    a bare check does
-  --project        Where the source is, for a why question (default: cwd)
+  --project        Where the source is, for a why question, and the
+                   project to read when no summaries are given (default:
+                   cwd)
   --all            List every unit an answer picked out. Without it a
                    long answer stops after ten and says how many are
                    left. --json is unaffected and always lists all.
@@ -333,19 +350,26 @@ Options (map):
                    of reading the project
   -o, --out        Where to write the page. Default: .suss/map.html, or
                    under --cache-dir when that is given
+  --json           Write the map as JSON instead of a page, to map.json
+                   beside where the page would go unless -o says where
+  --links          What each line links to: editor (default), the file on
+                   disk, or github, the file at the commit that was read,
+                   which leaves this machine's folders out of the page
   --confidence     high leaves the low-confidence findings off the page and
                    out of its counts. low, the default, keeps every finding
   The summaries it reads stay in a summaries folder next to the default
   page, so the suss ask commands the page shows run as written. It exits
-  0 when nothing paired, and 1 only when no pack matched the project.
+  0 when nothing paired, and 1 when no pack matched the project or a flag
+  was wrong.
 
 Options (contract):
   --from           What kind of file to read: openapi, cloudformation,
                    terraform, serverless, storybook, appsync, prisma,
-                   graphql, graphql-documents, wrangler. A terraform path
-                   may be one .tf file or the directory a module lives
-                   in, and a wrangler path may be the directory a Worker
-                   lives in
+                   graphql, graphql-documents, wrangler. The spec after
+                   it is a local path or an http(s) URL. A terraform
+                   path may be one .tf file or the directory a module
+                   lives in, and serverless, wrangler, prisma, storybook
+                   and graphql-documents take a directory too
   --code-scope     Where a deployable unit's code is, written
                    <instance>=<dir>. Repeatable. Terraform only: a
                    configuration never says which directory a
@@ -364,6 +388,7 @@ Options (corroborate):
   -p, --project    Path to the tsconfig covering the code to read
   --dir            Directory to read when there is no tsconfig
   -f, --framework  Which pack to use. Repeatable, same names as extract.
+                   Without it, the packs from suss.json, as for extract.
   --runs           Verdict runs to aim for per claim (default 25)
   --attempts       Sampling attempts per claim before giving up (default 300)
   -o, --output     Write the annotated summaries to a file
@@ -378,14 +403,23 @@ Options (infer stub):
                    module; -o then has to be left off.
 
 Options (infer intent):
-  --from           The summaries file to read, from suss extract. Pick the
-                   boundaries there, with extract's own --files and -f;
-                   infer writes a doc for every boundary it is given.
+  --from           The summaries file to read, from suss extract, or a
+                   folder of them. Pick the boundaries there, with
+                   extract's own --files and -f; infer writes a doc for
+                   every boundary it is given.
   -o, --out        Folder the docs go in. Default: intent/. Docs already
                    there are written over, with a warning first.
   --into           The same folder, for a re-inference you want kept apart
                    from what you have curated: it refuses to write where
                    intent docs already are.
+
+Options (infer prd):
+  --from           The folder of curated boundary intent to read. A draft
+                   still in it stops the run, since a PRD links to its
+                   outcome ids.
+  -o, --out        Folder the PRDs go in. Default: the --from folder.
+  --into           The same folder, for a re-draft you want kept apart: it
+                   refuses to write where PRDs already are.
 
 Options (intent outcomes):
   --from           The folder of intent docs to read. A PRD in it is
@@ -400,8 +434,9 @@ Options (intent check):
                    files pair with --after's by name, or one file.
   --after          The summaries from after it.
   --prompts        The developer's messages, to check each entry's quote
-                   against: one JSON object with a prompt per line, or
-                   plain text.
+                   against. A .jsonl file has one JSON object per line
+                   with the message under prompt; any other file is one
+                   message.
   --json           Write the verdicts as JSON.
 
 Options (intent keep):
@@ -414,9 +449,13 @@ Options (intent keep):
 Exit codes:
   check exits non-zero when it finds anything at error severity.
   corroborate exits non-zero when a claim is refuted by execution.
+  extract and contract exit non-zero when they read nothing, unless
+  --allow-empty is given.
+  map exits non-zero when no pack matched the project.
   infer stub exits non-zero when the project shows no evidence of the
   package: no calls, no imports, no requires, no superclass.
   infer intent exits non-zero when no boundary could be drafted.
+  infer prd exits non-zero when it writes no PRD.
   intent outcomes exits non-zero when the folder declares no outcome a
   PRD can link to yet.
   intent check exits non-zero when an entry is not done, or when a
