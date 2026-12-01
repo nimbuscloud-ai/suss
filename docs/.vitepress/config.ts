@@ -181,6 +181,7 @@ export default defineConfig({
     nav: [
       { text: "Get started", link: "/start/quickstart" },
       { text: "Guides", link: "/guides/add-to-project" },
+      { text: "Map", link: "/start/map" },
       { text: "Reference", link: "/reference/cli/" },
       { text: "Packs", link: "/packs/catalog" },
       { text: "Why suss", link: "/why/the-problem" },

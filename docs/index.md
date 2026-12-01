@@ -168,6 +168,11 @@ npx @suss/cli check
     <strong>Read a pull request</strong>
     <span>The behavior diff as a comment.</span>
   </a>
+  <a class="suss-card" href="/start/map">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+    <strong>Map a project</strong>
+    <span>Every route and table on one page.</span>
+  </a>
   <a class="suss-card" href="/why/the-problem#where-suss-stops">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v6M12 16.5v.5"/></svg>
     <strong>Where suss stops</strong>
