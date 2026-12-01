@@ -1616,6 +1616,7 @@ const WHAT_KEYS: Record<Semantics["name"], string> = {
   "unit-invocation":
     "an invoked unit needs a deployment target and the name the platform knows it by",
   io: "a stream is never a boundary of its own: write it as `- writes: io:stdout` on an outcome of the unit that prints",
+  rpc: "an rpc method needs a service and a method",
 };
 
 function describeOutcome(outcome: IntentOutcome): string {

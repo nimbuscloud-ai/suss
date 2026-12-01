@@ -226,6 +226,7 @@ export type {
   FieldMeaning,
   FileSelection,
   ForkArm,
+  GeneratedFileSpec,
   GeneratedModuleSpec,
   GlobalPrefixCall,
   HandedInParameter,
@@ -249,10 +250,13 @@ export type {
   RequestClaim,
   RequestRead,
   RequestRecognizer,
+  ResponseDelivery,
   ResponsePropertyMapping,
   ResponsePropertyMeaning,
   RouteTableMatch,
   RouteVersioning,
+  RpcClaim,
+  RpcRecognizer,
   RunnerCalls,
   RunsPick,
   ServedBesideDeclaration,
@@ -1473,6 +1477,7 @@ export {
 } from "./extractionReport.js";
 export {
   declaredMatchOf,
+  generatedFileLibrary,
   pooledWords,
   stampClaimMetadata,
 } from "./framework.js";

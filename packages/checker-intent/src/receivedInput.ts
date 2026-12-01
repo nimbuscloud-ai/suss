@@ -126,6 +126,7 @@ const DESCRIBED_WITHOUT_LISTING: Record<
   "runtime-config": LISTS_EVERYTHING,
   metric: LISTS_EVERYTHING,
   io: LISTS_EVERYTHING,
+  rpc: LISTS_EVERYTHING,
 };
 
 function unreadFinding(

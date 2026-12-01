@@ -404,6 +404,7 @@ const BOUNDARY_BLOCKS: BoundaryBlocks = {
   "runtime-config": NO_BLOCK,
   metric: NO_BLOCK,
   io: NO_BLOCK,
+  rpc: NO_BLOCK,
 };
 
 /** The protocols boundary intent can declare. */

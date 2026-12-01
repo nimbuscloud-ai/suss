@@ -84,6 +84,10 @@ export const coveragePackages = [
   ["packages/framework/sidekiq", "sidekiq"],
   ["packages/framework/fabrication", "fabrication"],
   ["packages/framework/minitest", "minitest"],
+  ["packages/framework/grpc-js", "grpc-js"],
+  ["packages/framework/connect", "connect"],
+  ["packages/framework/grpcio", "grpcio"],
+  ["packages/framework/grpc-ruby", "grpc-ruby"],
   // Clients
   ["packages/client/web", "web"],
   ["packages/client/axios", "axios"],

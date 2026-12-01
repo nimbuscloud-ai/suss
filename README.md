@@ -237,7 +237,7 @@ Reference and theory: [Summary format](./docs/reference/summary-format.md), [IR 
 
 The behavioral summary format and the IR types in `@suss/behavioral-ir` are stable. The extraction pipeline and the cross-boundary checker are still in active development, and the set of packs keeps growing.
 
-Sixty-four packs read code today. You pick them by name with `-f`:
+Sixty-eight packs read code today. You pick them by name with `-f`:
 
 | What it reads | Packs |
 |---|---|
@@ -255,6 +255,7 @@ Sixty-four packs read code today. You pick them by name with `-f`:
 | Secrets and parameters | `aws-secrets-manager` `aws-ssm` |
 | Messaging | `aws-sqs` `aws-sns` `aws-eventbridge` `nestjs-microservices` |
 | Background jobs | `activejob` `sidekiq` `celery` `bullmq` |
+| gRPC and Connect, registered with no patterns yet | `grpc-js` `connect` `grpcio` `grpc-ruby` |
 | Runtime surface | `node`, which includes `process.env` |
 | In-process, between workspace packages | `package-exports` |
 | Tests a PRD scenario lists as covering it | `vitest` `pytest` `rspec` `minitest`, with `factory-bot` and `fabrication` for what a Ruby test builds |

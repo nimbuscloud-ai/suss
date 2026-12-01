@@ -20,6 +20,8 @@ import type {
   Effect,
   MessageBusSemantics,
   RequestSpellingMetadata,
+  RpcMetadata,
+  RpcTransport,
 } from "@suss/behavioral-ir";
 import type { LibraryEnvVars } from "./libraryEnvReads.js";
 import type {
@@ -1577,6 +1579,29 @@ export type FailureDelivery = "response" | "exception";
 export type RedirectDelivery = "followed" | "response";
 
 /**
+ * Where a call's reply reaches the caller, for a library whose reply is
+ * not an HTTP response read through its members. A gRPC stub hands the
+ * reply message over as the call's value, through a callback the call
+ * is given, or as each element of a stream. Python's `with_call` hands
+ * over a tuple whose first element is the reply.
+ */
+export type ResponseDelivery =
+  /** The call's value is the reply: `const cart = await client.addItem(req)`. */
+  | { readonly type: "value" }
+  /** A callback the call is given receives the reply: `client.addItem(req, (err, cart) => ...)`. */
+  | {
+      readonly type: "callbackParameter";
+      /** Which argument is the callback. grpc-js takes metadata and options before it, so it is the last. */
+      readonly argument: number | "last";
+      /** Which of the callback's parameters is the reply. */
+      readonly parameter: number;
+    }
+  /** The call's value is a stream, and each element is a reply: `for await (const item of client.listItems(req))`. */
+  | { readonly type: "elements" }
+  /** The call's value is a tuple, and the reply is one element of it: `cart, call = stub.AddItem.with_call(req)`. */
+  | { readonly type: "tupleElement"; readonly at: number };
+
+/**
  * The request option that decides, for one call, whether the client
  * follows a redirect: `redirect` for fetch, `maxRedirects` for axios,
  * `allow_redirects` for requests. A call that sets it to one of
@@ -1809,6 +1834,51 @@ export interface GeneratedModuleSpec {
    * output directories the configuration governing that file gives.
    */
   dirs?: (fromDir: string) => readonly string[];
+  /**
+   * Files the generator writes among the project's own, told apart by
+   * the end of their name and the header the generator writes at the
+   * top, such as gRPC's `_pb2_grpc.py`. A file that matches counts as
+   * the library its entry says, and no units are built from it. Its
+   * facts are still stated, so a pack can read a service's full name.
+   */
+  files?: readonly GeneratedFileSpec[];
+}
+
+/** One kind of file a generator writes, and the library it counts as. */
+export interface GeneratedFileSpec {
+  /** The end of the file's name, `"_pb2_grpc.py"`. */
+  suffix: string;
+  /** The text the generator starts one of the file's first lines with. */
+  header: string;
+  /** The library the file counts as when it is not the spec's `of`, such as protobuf's for the messages beside a gRPC stub. */
+  of?: string;
+}
+
+/** How far down a generator writes its header, after an encoding comment or a frozen-string one. */
+const GENERATED_HEADER_LINES = 10;
+
+/**
+ * The library a file counts as when the spec's generator wrote it, or
+ * null for any other file. Every adapter asks this, so a file counts as
+ * generated in one language exactly when it would in another.
+ */
+export function generatedFileLibrary(
+  spec: GeneratedModuleSpec,
+  filePath: string,
+  text: string,
+): string | null {
+  const entry = spec.files?.find(
+    (file) => filePath.endsWith(file.suffix) && headedBy(text, file.header),
+  );
+  return entry === undefined ? null : (entry.of ?? spec.of);
+}
+
+/** Whether one of the text's first lines starts with the header. */
+function headedBy(text: string, header: string): boolean {
+  return text
+    .replace(/^﻿/, "")
+    .split("\n", GENERATED_HEADER_LINES)
+    .some((line) => line.startsWith(header));
 }
 
 /**
@@ -2153,6 +2223,8 @@ export interface PatternPack {
   accessRecognizers?: AccessRecognizer[];
   /** The HTTP requests the library's calls send, which an adapter's client walk reads. */
   requestRecognizers?: RequestRecognizer[];
+  /** The rpcs the library's calls send, which an adapter's client walk reads. */
+  rpcRecognizers?: RpcRecognizer[];
   /**
    * What the pack wrote as data, for the pack health report. A pack
    * written as a hand-rolled walk leaves it out, and the report says so.
@@ -2323,6 +2395,12 @@ export interface ClientResponse {
    * getters on its class.
    */
   readonly plainObject?: true;
+  /**
+   * Where the reply reaches the caller. Absent means off the value the
+   * call returns, through the members above, which is how an HTTP
+   * client's response is read.
+   */
+  readonly delivery?: ResponseDelivery;
 }
 
 /**
@@ -2354,6 +2432,42 @@ export type RequestRecognizer<TCtx = unknown> = ((
    * both, and `CallOps.propertyWrites` gives them back.
    */
   readonly baseReset?: readonly string[];
+};
+
+/**
+ * One rpc a call sends: the method it calls on a stub, and the service
+ * the stub was built for. The adapter builds a client unit around each
+ * claim, with an `rpc` binding made from these parts.
+ */
+export interface RpcClaim {
+  /** The wire the library speaks. */
+  readonly transport: RpcTransport;
+  /** Null when the code never says the proto package. */
+  readonly package: string | null;
+  /** Null when the code does not say which service the stub is for, as with a stub a container injects. */
+  readonly service: string | null;
+  /** The method as the call spells it, `addItem` in grpc-js for the `AddItem` a `.proto` declares. */
+  readonly method: string | null;
+  /** How this call's reply reaches the caller, when it differs from the recognizer's `response.delivery`. A server stream gives `elements`. */
+  readonly delivery?: ResponseDelivery;
+  /** The sentence saying why the claim has no service or no method, for the list of calls nothing pairs. */
+  readonly unread?: string;
+  /** What the claim's unit says under `metadata.rpc`, such as the streaming kind and how its library spells a field. */
+  readonly metadata?: RpcMetadata;
+}
+
+/**
+ * Per-call hook for a library that sends rpcs. The adapter calls it on
+ * every call its client walk visits, as it calls a `RequestRecognizer`,
+ * and builds a client unit around each claim from the function the call
+ * is written in. Null, or none, is no rpc.
+ */
+export type RpcRecognizer<TCtx = unknown> = ((
+  call: unknown,
+  ctx: TCtx,
+) => readonly RpcClaim[] | null) & {
+  /** What a caller reads off the reply, which every claim's unit says. */
+  readonly response: ClientResponse;
 };
 
 /**
@@ -2445,6 +2559,18 @@ export interface DiscoveredCustomUnit {
     messageBus: MessageBusSemantics["messageBus"];
     /** Null when the pack knows the wire but not the channel on it. */
     channel: string | null;
+  };
+  /**
+   * The rpc method a handler serves, for a unit a pack found registered
+   * for a service. The adapter builds an `rpc` binding from it. A part
+   * the source does not state is null, and a binding with no service or
+   * no method pairs with nothing.
+   */
+  rpcInfo?: {
+    transport: RpcTransport;
+    package: string | null;
+    service: string | null;
+    method: string | null;
   };
   /**
    * The deployed unit this one is, for a unit nothing else routes to.

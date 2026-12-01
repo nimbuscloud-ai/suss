@@ -73,6 +73,39 @@ export function metricIdentityKey(
   return `metric:${metricSystem} ${metricType}` as MetricIdentityKey;
 }
 
+/**
+ * `rpc:package.service/method`, the key every spelling of one rpc method
+ * shares. Each part is folded, since grpc-js writes `sayHello`, Ruby
+ * `say_hello` and Python `SayHello` for the method the `.proto` declares
+ * as `SayHello`. The package is left out when the code never says it.
+ */
+export type RpcIdentityKey = `rpc:${string}/${string}` & {
+  readonly [IdentityKeyBrand]: "rpc";
+};
+
+export function rpcIdentityKey(name: {
+  package: string | null;
+  service: string;
+  method: string;
+}): RpcIdentityKey {
+  const service = foldedRpcName(name.service);
+  const qualified =
+    name.package === null
+      ? service
+      : `${foldedRpcName(name.package)}.${service}`;
+  return `rpc:${qualified}/${foldedRpcName(name.method)}` as RpcIdentityKey;
+}
+
+/**
+ * One part of an rpc name the way every library's spelling of it
+ * compares: lowercase, with underscores dropped. Two methods of one
+ * service that differ only that way cannot both be generated in most
+ * languages, so folding never merges two methods a project can write.
+ */
+export function foldedRpcName(part: string): string {
+  return part.toLowerCase().replaceAll("_", "");
+}
+
 /** `io:stream`, the key a write to one of the process's streams has. */
 export type IoIdentityKey = `io:${string}` & {
   readonly [IdentityKeyBrand]: "io";
