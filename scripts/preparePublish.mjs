@@ -233,6 +233,31 @@ function prepare(manifest, { write }) {
   return changes;
 }
 
+/**
+ * The docs pages, the agent setup prompt and each action's README. The
+ * changelog is left out, since its old entries quote the tags of their day,
+ * and so is the built site under `.vitepress`.
+ */
+function filesThatPinTheAction() {
+  const docs = path.join(ROOT, "docs");
+  const changelog = path.join("reference", "changelog.md");
+  const pages = fs
+    .readdirSync(docs, { recursive: true })
+    .filter(
+      (rel) =>
+        /\.(md|txt)$/.test(rel) &&
+        !rel.startsWith(".vitepress") &&
+        rel !== changelog,
+    )
+    .map((rel) => path.join(docs, rel));
+  const actions = path.join(ROOT, ".github", "actions");
+  const readmes = fs
+    .readdirSync(actions)
+    .map((name) => path.join(actions, name, "README.md"))
+    .filter((file) => fs.existsSync(file));
+  return [...pages, ...readmes];
+}
+
 const check = process.argv.includes("--check");
 const manifests = findManifests(PACKAGES_DIR);
 let problems = 0;
@@ -367,6 +392,25 @@ function serverJsonProblem(server, mcpPackage, mcpName) {
   }
 
   return null;
+}
+
+// The docs pin the GitHub Action to a release tag, so a workflow copied
+// from them runs the action from the same release as the CLI it installs.
+// Those tags move with every release, as the plugin's version does.
+const ACTION_PIN =
+  /(nimbuscloud-ai\/suss\/\.github\/actions\/[\w-]+@v|`@v)\d+\.\d+\.\d+/g;
+for (const file of filesThatPinTheAction()) {
+  const text = fs.readFileSync(file, "utf8");
+  const pinned = text.replace(ACTION_PIN, `$1${VERSION}`);
+  keepInStep(
+    file,
+    pinned === text
+      ? null
+      : `pins the action to a release other than ${VERSION}`,
+    () => {
+      fs.writeFileSync(file, pinned);
+    },
+  );
 }
 
 for (const manifest of manifests) {
