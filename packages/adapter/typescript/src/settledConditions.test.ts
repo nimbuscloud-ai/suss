@@ -1,4 +1,4 @@
-// Each test writes the condition of an `if` inside `check` one way
+// Each test writes the condition of the last `if` inside `check` one way
 // production code writes it, and asks whether the condition comes out
 // the same on every run.
 import { Node } from "ts-morph";
@@ -13,8 +13,8 @@ function settled(source: string) {
   const project = createTestProject();
   const file = project.createSourceFile("/repo.ts", source);
   const check = file.getFunctionOrThrow("check");
-  const test = check.getDescendants().find((node) => Node.isIfStatement(node));
-  if (!Node.isIfStatement(test)) {
+  const test = check.getDescendants().filter(Node.isIfStatement).at(-1);
+  if (test === undefined) {
     throw new Error("check has no if");
   }
   return settledConditionOf(test.getExpression(), new ResolutionStore());
@@ -89,6 +89,8 @@ function check() {
     ["{}", "row = row || null;", "truthy"],
     ["{}", "row &&= null;", "falsy"],
     ["null", "row = row && {};", "falsy"],
+    ["{}", "(row as any) = null;", "falsy"],
+    ["null", "(row as any) = {};", "truthy"],
   ])("reads a name that starts as %s, after %s", (start, write, every) => {
     expect(
       settled(`
@@ -224,6 +226,216 @@ function check(flag: boolean, rows: any[]) {
   ${write}
   if (!order) {}
 }`);
+  });
+
+  it("leaves a name a try writes alone, read in its cleanup", () => {
+    unsettled(`
+function check(rows: any[]) {
+  let order: object | null = {};
+  try { order = rows.pop(); } finally { if (!order) {} }
+}`);
+  });
+
+  it.each([
+    [
+      "a loop writes after the test",
+      "while (flag) { if (found) {} found = null; }",
+    ],
+    [
+      "a loop writes before it goes round again",
+      "for (const row of rows) { if (found) {} if (row) { found = null; } }",
+    ],
+    ["a loop's step writes", "for (;; found = null) { if (found) {} }"],
+    [
+      "a loop's test writes",
+      "do { if (found) {} } while ((found = rows.pop()));",
+    ],
+    [
+      "a later line writes, read in a function",
+      "use(() => { if (found) {} }); found = null;",
+    ],
+    [
+      "a later line writes, read in a declared function",
+      "found = null; use(run); function run() { if (found) {} }",
+    ],
+    ["the left of the test writes", "if (use((found = null)) || found) {}"],
+    ["the right of an && writes", "if (flag && (found = null)) {}"],
+    ["the test writes itself", "if ((found = rows.pop())) {}"],
+    ["the test adds to", "if (found++) {}"],
+  ])("leaves a local %s alone", (_, body) => {
+    unsettled(`
+declare function use(...values: any[]): any;
+function check(flag: boolean, rows: any[]) {
+  let found: any = {};
+  ${body}
+}`);
+  });
+
+  it.each([
+    "use(flag);",
+    "flag && use(rows);",
+    "flag ? (other = null) : 0;",
+    "for (const row of [(other = rows)]) {}",
+    "const { a = (other = null) } = rows[0];",
+  ])("reads a local that %s does not write", (written) => {
+    expect(
+      settled(`
+declare function use(...values: any[]): any;
+function check(flag: boolean, rows: any[], other: any) {
+  let found: any = {};
+  ${written}
+  if (found) {}
+}`),
+    ).toMatchObject({ truth: true, every: "truthy" });
+  });
+
+  describe.each([
+    ["the right of an &&", "flag && (PLACE = VALUE);"],
+    ["the left of an &&", "(PLACE = VALUE) && flag;"],
+    ["the right of an ||", "flag || (PLACE = VALUE);"],
+    ["the right of a ??", "rows ?? (PLACE = VALUE);"],
+    ["an arm of a ternary", "flag ? (PLACE = VALUE) : 0;"],
+    ["the test of a ternary", "(PLACE = VALUE) ? 1 : 0;"],
+    ["a comma", "rows.pop(), (PLACE = VALUE);"],
+    ["the left of a comma", "(PLACE = VALUE), rows.pop();"],
+    ["a call's argument", "use((PLACE = VALUE));"],
+    ["a spread argument", "use(...[(PLACE = VALUE)]);"],
+    ["a constructor's argument", "new Set([(PLACE = VALUE)]);"],
+    ["the callee of a call", "(flag ? use : (PLACE = VALUE))(rows);"],
+    ["an optional call's argument", "rows?.push((PLACE = VALUE));"],
+    ["an index", "rows[(PLACE = VALUE)];"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: TypeScript source
+    ["a template", "`${(PLACE = VALUE)}`;"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: TypeScript source
+    ["a tagged template", "use`${(PLACE = VALUE)}`;"],
+    ["an array literal", "[(PLACE = VALUE)];"],
+    ["an object literal", "({ a: (PLACE = VALUE) });"],
+    ["a computed key", "({ [(PLACE = VALUE) as any]: 1 });"],
+    ["an object literal's spread", "({ ...(PLACE = VALUE) });"],
+    ["a declaration", "const kept = (PLACE = VALUE);"],
+    ["a second assignment", "other = PLACE = VALUE;"],
+    ["a field's assignment", "rows[0] = PLACE = VALUE;"],
+    ["a not", "!(PLACE = VALUE);"],
+    ["a typeof", "typeof (PLACE = VALUE);"],
+    ["a void", "void (PLACE = VALUE);"],
+    ["an await", "await (PLACE = VALUE);"],
+    ["a comparison", "(PLACE = VALUE) === other;"],
+    ["an if's head", "if ((PLACE = VALUE)) { rows.pop(); }"],
+    ["an else if's head", "if (flag) {} else if ((PLACE = VALUE)) {}"],
+    ["a while's head", "while ((PLACE = VALUE)) { break; }"],
+    ["a while's head, after a test", "while (flag && (PLACE = VALUE)) {}"],
+    ["a do's head", "do { rows.pop(); } while ((PLACE = VALUE));"],
+    ["a for's first part", "for (PLACE = VALUE; flag; ) { break; }"],
+    ["a for's test", "for (; (PLACE = VALUE); ) { break; }"],
+    ["a for's step", "for (; flag; PLACE = VALUE) { rows.pop(); }"],
+    ["what a for goes over", "for (const row of [(PLACE = VALUE)]) {}"],
+    ["what a for goes over by key", "for (const key in (PLACE = VALUE)) {}"],
+    ["a switch's head", "switch ((PLACE = VALUE)) { default: }"],
+    ["a case", "switch (other) { case (PLACE = VALUE): }"],
+    ["a return", "if (flag) { return (PLACE = VALUE); }"],
+    ["a caught throw", "try { if (flag) { throw (PLACE = VALUE); } } catch {}"],
+    ["a pattern's default", "const { a = (PLACE = VALUE) } = rows[0];"],
+    ["a list pattern's default", "const [a = (PLACE = VALUE)] = rows;"],
+    [
+      "a pattern's default in an assignment",
+      "({ a: other = (PLACE = VALUE) } = rows[0]);",
+    ],
+    ["a parameter's default", "use((a = (PLACE = VALUE)) => a);"],
+    ["a pattern's target", "({ a: PLACE } = { a: VALUE });"],
+    ["a pattern's target with a default", "({ a: PLACE = VALUE } = rows[0]);"],
+    ["a list pattern's target", "[PLACE] = [VALUE];"],
+    ["a list pattern's rest", "[...PLACE] = rows as any;"],
+    ["a nested pattern's target", "({ a: [PLACE] } = { a: [VALUE] });"],
+    ["what a pattern is read from", "const [a] = [(PLACE = VALUE)];"],
+    ["a for's variable", "for (PLACE of [VALUE]) {}"],
+    ["a for's variable by key", "for (PLACE in rows) {}"],
+    ["a for's pattern", "for ({ a: PLACE } of [{ a: VALUE }]) {}"],
+    ["a class's field", "new (class { a = (PLACE = VALUE); })();"],
+    ["a class's static block", "class Kept { static { PLACE = VALUE; } }"],
+    ["a class's heritage", "class Kept extends use((PLACE = VALUE)) {}"],
+    ["a function called in place", "(() => { PLACE = VALUE; })();"],
+    ["a function kept and called", "const run = () => (PLACE = VALUE); run();"],
+    ["a declared function", "function run() { PLACE = VALUE; } run();"],
+    ["a compound assignment", "flag && (PLACE &&= VALUE);"],
+  ])("written in %s", (_, write) => {
+    const body = (place: string, value: string) =>
+      write.replaceAll("PLACE", place).replaceAll("VALUE", value);
+
+    const local = (start: string, written: string) => `
+declare function use(...values: any[]): any;
+async function check(flag: boolean, rows: any[], other: any) {
+  ${start}
+  ${written}
+  if (found) {}
+}`;
+
+    it("is TypeScript", () => {
+      const project = createTestProject();
+      const file = project.createSourceFile(
+        "/repo.ts",
+        local("let found: any = {};", body("found", "null")),
+      );
+      expect(project.getProgram().getSyntacticDiagnostics(file)).toEqual([]);
+    });
+
+    it.each([
+      ["starts as an object", "let found: any = {};", "null"],
+      ["starts as null", "let found: any = null;", "{}"],
+      ["starts with no value", "let found: any;", "{}"],
+      ["a branch declares", "if (flag) { var found: any = {}; }", "{}"],
+    ])("leaves a local that %s alone", (_, start, value) => {
+      unsettled(local(start, body("found", value)));
+    });
+
+    it("leaves a local a helper gives back alone", () => {
+      unsettled(`
+declare function use(...values: any[]): any;
+declare const rows: any[];
+async function load(flag: boolean, other: any) {
+  let found: any = {};
+  ${body("found", "null")}
+  return found;
+}
+async function check(flag: boolean) {
+  const found = await load(flag, rows);
+  if (found) {}
+}`);
+    });
+
+    it.each([
+      ["0", "found++"],
+      ["1", "--found"],
+      ["1", "found -= 1"],
+      ["0", "found ||= 1"],
+    ])("leaves a number that starts as %s, with %s, alone", (start, step) => {
+      const counted = body("found", start).replace(`found = ${start}`, step);
+      unsettled(local(`let found: any = ${start};`, counted));
+    });
+
+    it("leaves a field alone", () => {
+      unsettled(`
+declare function use(...values: any[]): any;
+async function check(flag: boolean, rows: any[], other: any) {
+  const box: any = { found: {} };
+  ${body("box.found", "null")}
+  if (box.found) {}
+}`);
+    });
+
+    it("leaves a field a helper gives back alone", () => {
+      unsettled(`
+declare function use(...values: any[]): any;
+declare const flag: boolean, rows: any[], other: any;
+async function load() {
+  const box: any = { found: {} };
+  ${body("box.found", "null")}
+  return box.found;
+}
+async function check() {
+  const found = await load();
+  if (found) {}
+}`);
+    });
   });
 
   describe.each([

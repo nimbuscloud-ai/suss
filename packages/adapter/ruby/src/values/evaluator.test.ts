@@ -107,15 +107,17 @@ async function projectValues(files: Record<string, string>) {
   return { db, subject, parsed };
 }
 
-/** The condition of the first `if` or `unless` in `def check`, and what it comes to on every run. */
+/** The condition of the last `if` or `unless` in `def check`, and what it comes to on every run. */
 async function settledCheck(files: Record<string, string>) {
   const { db, parsed } = await projectValues(files);
   const check = parsed
     .flatMap(({ root }) => root.descendantsOfType("method"))
     .find((method) => field(method, "name")?.text === "check");
-  const test = check?.descendantsOfType(["if", "unless"])[0];
-  const condition = test === undefined ? null : field(test, "condition");
-  if (condition === null) {
+  const condition = check
+    ?.descendantsOfType(["if", "unless"])
+    .map((test) => field(test, "condition"))
+    .findLast((read) => read !== null);
+  if (condition === undefined || condition === null) {
     throw new Error("check has no if");
   }
   return settledConditionOf(condition, db);
@@ -415,6 +417,221 @@ end
 `,
       }),
     ).toBeNull();
+  });
+
+  it.each([
+    "use(flag)",
+    "flag && use(rows)",
+    "kept = 1 if flag",
+    'use("#{flag}")',
+  ])("reads a local that %s does not write", async (written) => {
+    expect(
+      await settledCheck({
+        "app/orders.rb": `
+class Orders
+  def check(flag, rows)
+    found = {}
+    ${written}
+    unless found
+      nil
+    end
+  end
+end
+`,
+      }),
+    ).toMatchObject({ truth: true, every: "truthy" });
+  });
+
+  describe.each([
+    ["the right of an &&", "flag && (PLACE = VALUE)"],
+    ["the left of an &&", "(PLACE = VALUE) && flag"],
+    ["the right of an ||", "flag || (PLACE = VALUE)"],
+    ["the right of an and", "flag and PLACE = VALUE"],
+    ["the right of an or", "flag or PLACE = VALUE"],
+    ["a statement with an if after it", "PLACE = VALUE if flag"],
+    ["a statement with an unless after it", "PLACE = VALUE unless flag"],
+    ["a statement with a while after it", "PLACE = VALUE while flag"],
+    ["a statement with an until after it", "PLACE = VALUE until flag"],
+    [
+      "a statement with a rescue after it",
+      "PLACE = rows.fetch(0) rescue VALUE",
+    ],
+    [
+      "what a rescue after a statement gives",
+      "rows.pop rescue (PLACE = VALUE)",
+    ],
+    ["an arm of a ternary", "flag ? (PLACE = VALUE) : 0"],
+    ["the test of a ternary", "(PLACE = VALUE) ? 1 : 0"],
+    ["a not", "!(PLACE = VALUE)"],
+    ["a not in words", "not (PLACE = VALUE)"],
+    ["a comparison", "(PLACE = VALUE) == rows"],
+    ["an argument", "use((PLACE = VALUE))"],
+    ["an argument with no parentheses", "use PLACE = VALUE"],
+    ["a keyword argument", "use(a: (PLACE = VALUE))"],
+    ["a spread argument", "use(*[(PLACE = VALUE)])"],
+    ["a spread keyword argument", "use(**{ a: (PLACE = VALUE) })"],
+    ["a block's argument", "use(&(PLACE = VALUE))"],
+    ["a block", "rows.each { PLACE = VALUE }"],
+    ["a do block", "rows.each do\n      PLACE = VALUE\n    end"],
+    ["a block that runs once", "tap { PLACE = VALUE }"],
+    ["a lambda", "-> { PLACE = VALUE }.call"],
+    ["a proc", "proc { PLACE = VALUE }.call"],
+    ["a string", '"#{PLACE = VALUE}"'],
+    ["a symbol", ':"a#{PLACE = VALUE}"'],
+    ["a regular expression", "/#{PLACE = VALUE}/"],
+    ["a command", "`#{PLACE = VALUE}`"],
+    ["a heredoc", "use(<<~TEXT)\n      #{PLACE = VALUE}\n    TEXT"],
+    ["an array", "[(PLACE = VALUE)]"],
+    ["a hash", "{ a: (PLACE = VALUE) }.to_a"],
+    ["a hash's key", "use({ (PLACE = VALUE) => 1 })"],
+    ["an index", "rows[(PLACE = VALUE)]"],
+    ["a range", "use((PLACE = VALUE)..)"],
+    ["a second assignment", "kept = PLACE = VALUE"],
+    ["an index's assignment", "rows[0] = PLACE = VALUE"],
+    ["an assignment of two", "kept, PLACE = 1, VALUE"],
+    ["an assignment of a rest", "kept, *PLACE = rows"],
+    ["an assignment's nested names", "kept, (PLACE, other) = rows"],
+    ["an ||=", "flag && (PLACE ||= VALUE)"],
+    ["an &&=", "flag && (PLACE &&= VALUE)"],
+    ["an augmented assignment's value", "kept += (PLACE = VALUE)"],
+    ["an if's head", "if (PLACE = VALUE)\n      use(rows)\n    end"],
+    [
+      "an elsif's head",
+      "if flag\n      1\n    elsif (PLACE = VALUE)\n      2\n    end",
+    ],
+    ["an if's body", "if flag\n      PLACE = VALUE\n    end"],
+    ["an unless's body", "unless flag\n      PLACE = VALUE\n    end"],
+    ["a while's head", "while (PLACE = VALUE)\n      break\n    end"],
+    ["a while's body", "while flag\n      PLACE = VALUE\n    end"],
+    ["an until's head", "until (PLACE = VALUE)\n      break\n    end"],
+    ["a begin with a while", "begin\n      PLACE = VALUE\n    end while flag"],
+    ["a for's variable", "for PLACE in rows\n    end"],
+    ["what a for goes over", "for row in [(PLACE = VALUE)]\n    end"],
+    ["a case's head", "case (PLACE = VALUE)\n    when 1 then 2\n    end"],
+    ["a when", "case flag\n    when (PLACE = VALUE) then 2\n    end"],
+    ["a when's body", "case flag\n    when 1 then PLACE = VALUE\n    end"],
+    [
+      "an else",
+      "case flag\n    when 1 then 2\n    else PLACE = VALUE\n    end",
+    ],
+    ["a guard", "case flag\n    in Integer if (PLACE = VALUE) then 2\n    end"],
+    ["a return", "return (PLACE = VALUE) if flag"],
+    ["a next", "rows.each { next (PLACE = VALUE) }"],
+    ["a raise", "raise (PLACE = VALUE) if flag"],
+    ["a yield", "yield (PLACE = VALUE)"],
+    [
+      "a rescue",
+      "begin\n      use(rows)\n    rescue\n      PLACE = VALUE\n    end",
+    ],
+    [
+      "a begin that rescues",
+      "begin\n      PLACE = VALUE\n    rescue\n      0\n    end",
+    ],
+    ["a rescue's name", "begin\n      use(rows)\n    rescue => PLACE\n    end"],
+    [
+      "a rescue's class",
+      "begin\n      use(rows)\n    rescue (PLACE = VALUE)\n      0\n    end",
+    ],
+    [
+      "an else of a begin",
+      "begin\n      use(rows)\n    rescue\n      0\n    else\n      PLACE = VALUE\n    end",
+    ],
+    [
+      "a begin with a retry",
+      "begin\n      use(rows)\n      PLACE = VALUE\n    rescue\n      retry\n    end",
+    ],
+    ["a defined?", "defined?(PLACE = VALUE)"],
+    ["a safe call's argument", "rows&.push((PLACE = VALUE))"],
+    ["a receiver", "(PLACE = VALUE).to_s"],
+    ["a super's argument", "super((PLACE = VALUE))"],
+  ])("written in %s", (_, write) => {
+    const body = (place: string, value: string) =>
+      write.replaceAll("PLACE", place).replaceAll("VALUE", value);
+
+    const local = (start: string, value: string) => ({
+      "app/orders.rb": `
+class Orders
+  def check(flag, rows)
+    kept = 0
+    ${start}
+    ${body("found", value)}
+    unless found
+      nil
+    end
+  end
+end
+`,
+    });
+
+    it("is Ruby", async () => {
+      const { parsed } = await projectValues(local("found = {}", "nil"));
+      expect(parsed.map(({ root }) => root.hasError)).toEqual([false]);
+    });
+
+    it.each([
+      ["starts as {}", "found = {}", "nil"],
+      ["starts as nil", "found = nil", "{}"],
+      ["has no other write", "rows.pop", "{}"],
+      ["is also written by a parameter", "rows.each { |found| found }", "{}"],
+    ])("leaves a local that %s alone", async (_, start, value) => {
+      await unsettled(local(start, value));
+    });
+
+    it("leaves a local a helper gives back alone", async () => {
+      await unsettled({
+        "app/orders.rb": `
+class Orders
+  def check(flag, rows)
+    order = load_order(flag, rows)
+    unless order
+      nil
+    end
+  end
+
+  def load_order(flag, rows)
+    kept = 0
+    found = {}
+    ${body("found", "nil")}
+    found
+  end
+end
+`,
+      });
+    });
+
+    it("leaves a hash's entry alone", async () => {
+      await unsettled({
+        "app/orders.rb": `
+class Orders
+  def check(flag, rows)
+    kept = 0
+    box = { found: {} }
+    ${body("box[:found]", "nil")}
+    unless box[:found]
+      nil
+    end
+  end
+end
+`,
+      });
+    });
+
+    it("leaves an instance variable alone", async () => {
+      await unsettled({
+        "app/orders.rb": `
+class Orders
+  def check(flag, rows)
+    kept = 0
+    @found = {}
+    ${body("@found", "nil")}
+    unless @found
+      nil
+    end
+  end
+end
+`,
+      });
+    });
   });
 
   it("leaves a method that ends on an append or a multiple assignment alone", async () => {
