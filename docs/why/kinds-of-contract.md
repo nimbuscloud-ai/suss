@@ -7,7 +7,13 @@ description: What kind of truth an artifact about code can tell you, the three c
 
 "Contract" is the most overloaded word in suss. At one boundary it means three different things, and the severity of a finding depends on which of the three it was compared against.
 
-Take an invoice endpoint. The API document declares that `GET /invoices/:id` returns 200, 404 or 500. The handler never produces a 500, and somebody in the web app wrote a retry path for one anyway. The panel that renders the invoice treats every 200 as a live invoice, and the handler returns voided invoices as 200 too. Each of those statements is true on its own. The trouble shows up when you put two of them side by side.
+Take an invoice endpoint:
+
+- The API document declares that `GET /invoices/:id` returns 200, 404 or 500.
+- The handler never produces a 500, and somebody in the web app wrote a retry path for one anyway.
+- The panel that renders the invoice treats every 200 as a live invoice, and the handler returns voided invoices as 200 too.
+
+Each of those statements is true on its own. The trouble shows up when you put two of them side by side.
 
 ## The three contracts, in one run
 
@@ -106,7 +112,15 @@ src/invoicePanel.ts
 3 summaries.
 ```
 
-All three contracts are in that output. `Contract: 200, 404, 500` is the declaration, read off the router. The lines under the handler are the branches it takes, and the lines under the client are the ones the panel depends on. `check` compares them pairwise:
+All three contracts are in that output:
+
+| Contract | Where it is in the output |
+|---|---|
+| the declaration | `Contract: 200, 404, 500`, read off the router |
+| the handler's | the branches listed under the handler |
+| the panel's | the branches listed under the client, the ones the panel depends on |
+
+`check` compares them pairwise:
 
 ```bash
 suss check --dir summaries/
@@ -175,7 +189,9 @@ Compared 1 of 2 boundaries.
 Not shown: 1 unhandledProviderCase (info). Run the same command with --all to see it.
 ```
 
-The 500 is an error, five findings are warnings, and the one at info says the handler returns 200 in two different situations that the panel treats the same. The difference comes from what each side of the comparison is: a specification, an observation or a derivation.
+The 500 is an error, and five findings are warnings. The one at info says the handler returns 200 in two different situations that the panel treats the same.
+
+The difference comes from what each side of the comparison is: a specification, an observation or a derivation.
 
 ## Three kinds of truth
 
@@ -200,15 +216,44 @@ The findings come from comparing one kind against another:
 
 Every boundary has all three of these, whether or not anyone writes them down. [Cross-boundary checking](/why/cross-boundary-checking) lists which checker function fires for which comparison.
 
-**The declared contract** is the one a person wrote, and a project does not have to have one. It might be ts-rest `responses` or an OpenAPI schema, and it declares which statuses and body structures are supposed to exist. This is a specification, and it is what most tools check against. Because a person wrote it, it can be wrong, incomplete or out of date. Where it does exist, it is the one artifact the provider team and the consumer team both point at. In the run above it is `Contract: 200, 404, 500`, read straight off the router.
+| Contract | Kind of truth | Who writes it |
+|---|---|---|
+| The declared contract | specification | a person, if anyone |
+| The provider's inferred contract | derivation | suss, from the handler |
+| The consumer's inferred contract | derivation | suss, from the caller |
 
-**The provider's inferred contract** is a derivation. It is the set of transitions the handler produces: under condition A it returns X, and under condition B it returns Y. It covers more ground than the declaration. It separates sub-cases inside one status code, so 200 is `{ total: 0, state: "void" }` when `invoice.voidedAt` is set and `{ total, state: "open" }` otherwise, where the declaration collapses both of those into a single entry with one body. It also turns up gaps, such as a declared 500 that no branch produces, or a 418 the declaration never mentions.
+### The declared contract
 
-**The consumer's inferred contract** is the other derivation. It is which status codes the caller branches on, which body fields it reads and which conditions it tests on the response. Nobody writes this one down. The only place it exists is the consumer's own source, and that is where suss reads it from. `if (response.status === 200)` means the consumer expects 200 and, in the run above, nothing else. Reading `invoice.total` means it depends on `total` being there. Had the code tested `if (invoice.state === "void")`, suss would have recorded that the consumer separates a sub-case by a body field. This consumer does not test the body, so the run reports the two 200s as one.
+**The declared contract** is the one a person wrote, and a project does not have to have one. It might be ts-rest `responses` or an OpenAPI schema, and it declares which statuses and body structures are supposed to exist.
+
+This is a specification, and it is what most tools check against. Because a person wrote it, it can be wrong, incomplete or out of date. Where it does exist, it is the one artifact the provider team and the consumer team both point at.
+
+In the run above it is `Contract: 200, 404, 500`, read straight off the router.
+
+### The provider's inferred contract
+
+**The provider's inferred contract** is a derivation. It is the set of transitions the handler produces: under condition A it returns X, and under condition B it returns Y. It covers more ground than the declaration.
+
+It separates sub-cases inside one status code. So 200 is `{ total: 0, state: "void" }` when `invoice.voidedAt` is set and `{ total, state: "open" }` otherwise, where the declaration collapses both of those into a single entry with one body.
+
+It also turns up gaps, such as a declared 500 that no branch produces, or a 418 the declaration never mentions.
+
+### The consumer's inferred contract
+
+**The consumer's inferred contract** is the other derivation. It is which status codes the caller branches on, which body fields it reads and which conditions it tests on the response.
+
+Nobody writes this one down. The only place it exists is the consumer's own source, and that is where suss reads it from. In the run above:
+
+- `if (response.status === 200)` means the consumer expects 200 and nothing else.
+- Reading `invoice.total` means it depends on `total` being there.
+
+Had the code tested `if (invoice.state === "void")`, suss would have recorded that the consumer separates a sub-case by a body field. This consumer does not test the body, so the run reports the two 200s as one.
 
 ## Contract shapes
 
-The three contracts above are all HTTP. In other domains a contract can take more shapes than a schema, and a large domain usually uses several of them. Four of the shapes below are one of the three kinds of truth. Design is intent, which suss treats as a kind of its own.
+The three contracts above are all HTTP. In other domains a contract can take more shapes than a schema, and a large domain usually uses several of them.
+
+Four of the shapes below are one of the three kinds of truth. Design is intent, which suss treats as a kind of its own.
 
 | Shape | What it declares | Kind of truth |
 |---|---|---|
@@ -218,9 +263,19 @@ The three contracts above are all HTTP. In other domains a contract can take mor
 | **Snapshots** | what the output looked like for one input: Jest and Vitest `.snap` files, visual-regression baselines | observation |
 | **Design** | what the output should look like or do: Figma files, design tokens, accessibility specifications | intent |
 
-Everything suss reads today is schema-shaped, across the HTTP, GraphQL, AppSync, message-bus, storage and component domains. Point `suss contract --from <source>` at one and you get summaries in the same form `extract` produces; [Contract sources](/packs/contract-sources) lists the readers that ship.
+Everything suss reads today is schema-shaped, across the HTTP, GraphQL, AppSync, message-bus, storage and component domains. Point `suss contract --from <source>` at one and you get summaries in the same form `extract` produces. [Contract sources](/packs/contract-sources) lists the readers that ship.
 
-The other shapes have no reader. The one observation that reaches a summary comes from `suss corroborate --experimental`, which runs your code. It generates inputs that satisfy a claim's own conditions, runs the handler on them, and records the verdict in `confidence.corroboration` as `observed`, as `refuted` along with the input that disagreed, or as `untested`. Design shapes are left out on purpose. Design files are rarely in the repository, and reading them through the Figma or design-token APIs would cost more than it gives back.
+### Shapes with no reader
+
+The other shapes have no reader. The one observation that reaches a summary comes from `suss corroborate --experimental`, which runs your code. It generates inputs that satisfy a claim's own conditions, and runs the handler on them. It records the verdict in `confidence.corroboration` as one of these:
+
+| Verdict | Meaning |
+|---|---|
+| `observed` | every run agreed with the claim |
+| `refuted` | at least one run disagreed, and the input that disagreed is recorded with it |
+| `untested` | no run produced a verdict |
+
+Design shapes are left out on purpose. Design files are rarely in the repository, and reading them through the Figma or design-token APIs would cost more than it gives back.
 
 Intent your team writes is a kind of truth of its own, and suss reads it separately from the contract sources. [Check against your intent](/guides/check-against-intent) covers the two document kinds and the commands that read them.
 
@@ -228,10 +283,16 @@ Intent your team writes is a kind of truth of its own, and suss reads it separat
 
 A finding's severity depends on which kinds of truth were compared. The file format the contract came in makes no difference:
 
-- A derivation violates a specification: `error`. The code has drifted from what it promised. That is the `providerContractViolation` in the invoice run, where the router promises a 500 and no branch produces one.
-- An observation violates a specification: `warning`. Something happened that the specification said could not happen.
-- An observation is missing for a specification case: `info`. That is a gap in coverage and not a bug.
-- Two specifications disagree: `warning`. Somebody has to reconcile them. This is the `contractDisagreement` finding.
-- Two derivations disagree: `warning`. That is why the other findings in the invoice run are warnings. Whether an uncovered status is a bug depends on intent the code does not state, so the run reports it and leaves the call to you. The one exception is a status the provider returns in several situations that the consumer treats the same, when the consumer tests nothing beyond the status. That finding is reported at `info`.
+| Comparison | Severity | What it means |
+|---|---|---|
+| A derivation violates a specification | `error` | The code has drifted from what it promised. That is the `providerContractViolation` in the invoice run, where the router promises a 500 and no branch produces one. |
+| An observation violates a specification | `warning` | Something happened that the specification said could not happen. |
+| An observation is missing for a specification case | `info` | That is a gap in coverage and not a bug. |
+| Two specifications disagree | `warning` | Somebody has to reconcile them. This is the `contractDisagreement` finding. |
+| Two derivations disagree | `warning` | That is why the other findings in the invoice run are warnings. |
+
+Whether an uncovered status is a bug depends on intent the code does not state, so the run reports it and leaves the call to you.
+
+The one exception is a status the provider returns in several situations that the consumer treats the same, when the consumer tests nothing beyond the status. That finding is reported at `info`.
 
 The same rule assigns intent severities: a derivation that violates declared system intent is an error, and a derivation that exceeds open intent is info.

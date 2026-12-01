@@ -5,7 +5,17 @@ description: Trace extract, contract, check and ask end to end, with a run at ea
 
 # Pipelines
 
-Say a run gave you something you did not expect: a summary with no branches in it, or a route that paired with nothing. Nearly always, one step between your files and the output is the cause, and you should be able to find that step without reading the source. Each command below is traced end to end, with a run at every stage for you to compare yours against.
+Say a run gave you something you did not expect: a summary with no branches in it, or a route that paired with nothing. Nearly always, one step between your files and the output is the cause, and you should be able to find that step without reading the source.
+
+Each command below is traced end to end, with a run at every stage for you to compare yours against:
+
+| Command | What it does | Section |
+|---|---|---|
+| `suss extract` | turns a project into `BehavioralSummary[]` | [`suss extract`](#suss-extract) |
+| `suss inspect` | renders summaries for people to read | [`suss inspect`](#suss-inspect) |
+| `suss check` | pairs providers with consumers and emits findings | [`suss check`](#suss-check) |
+| `suss contract --from openapi` | turns an OpenAPI 3.x document into summaries | [`suss contract --from openapi`](#suss-contract-from-openapi) |
+| `suss contract --from cloudformation` | turns a CloudFormation or SAM template into summaries | [`suss contract --from cloudformation`](#suss-contract-from-cloudformation) |
 
 [Architecture](/theory/architecture) has the static package picture, and [Cross-boundary checking](/why/cross-boundary-checking) explains what a finding means.
 
@@ -13,13 +23,21 @@ Say a run gave you something you did not expect: a summary with no branches in i
 
 `suss extract` turns a project into `BehavioralSummary[]`.
 
+### What happens inside
+
 The CLI parses the flags and hands off. `@suss/adapter-typescript` builds a ts-morph `Project` from the given `tsconfig`, walks the source files, and looks for discovery matches from each pack it was given. A discovery match identifies one code unit: a handler, a client call site, a loader.
 
-Each matched unit then goes through the five extraction steps in [Extraction algorithm](/theory/extraction-algorithm). The adapter finds the terminals, enumerates the paths that reach each one, reads the conditions along each path, turns those conditions into predicates, and assembles a branch. It reads the contract too, when the pack declares one. What comes out per unit is a `RawCodeStructure`: plain data with no AST references, ready to be serialized or tested against a fixture.
+Each matched unit then goes through the five extraction steps in [Extraction algorithm](/theory/extraction-algorithm). The adapter finds the terminals, enumerates the paths that reach each one, reads the conditions along each path, turns those conditions into predicates, and assembles a branch. It reads the contract too, when the pack declares one.
 
-`@suss/extractor.assembleSummary` then normalizes each `RawCodeStructure` into a `BehavioralSummary`. It wraps un-decomposed conditions as `opaque` and records a gap wherever the contract and the code disagree, or wherever a return didn't match any terminal pattern. Then it assesses confidence and assembles the summary. The CLI collects the array, parses it back through the IR validator as a sanity check, and writes it to disk.
+What comes out per unit is a `RawCodeStructure`: plain data with no AST references, ready to be serialized or tested against a fixture.
 
-Python and Ruby take the same route through `@suss/adapter-python` and `@suss/adapter-ruby`, which parse with tree-sitter instead of ts-morph and emit the same `RawCodeStructure`. `--lang` says which one to use, and when you leave the flag off suss works it out from what the directory contains.
+`@suss/extractor.assembleSummary` then normalizes each `RawCodeStructure` into a `BehavioralSummary`. It wraps un-decomposed conditions as `opaque`, and records a gap wherever the contract and the code disagree, or wherever a return didn't match any terminal pattern. Then it assesses confidence and assembles the summary.
+
+The CLI collects the array, parses it back through the IR validator as a sanity check, and writes it to disk.
+
+Python and Ruby take the same route through `@suss/adapter-python` and `@suss/adapter-ruby`. They parse with tree-sitter instead of ts-morph, and emit the same `RawCodeStructure`. `--lang` says which one to use, and when you leave the flag off, suss works it out from what the directory contains.
+
+### A run with `--explain`
 
 <!-- suss:unchecked it runs against gothinkster/node-express-realworld-example-app, which this repository does not check in -->
 
@@ -51,7 +69,13 @@ Pack health (1):
 
 Above that, `extract` prints one success line, `Wrote 52 summaries to <path> in 1.48s`, with the absolute path of the file it wrote and an elapsed time that moves from run to run.
 
-Read the funnel from the top. 26 files were in the tsconfig and 13 survived the pre-filter, which skips a file when it imports nothing any pack is looking for. Seven of those import express, and express found 21 routes in them. The axios column is all zeroes, in the shape a pack that found nothing always prints, because this repository lists axios in its `package.json` and never calls it. Pack health says the same thing in one line. Prisma discovers no boundaries of its own, because it is made of recognizers: it looked inside the 21 units express found and recognized 79 database calls in them.
+Read the funnel from the top. 26 files were in the tsconfig, and 13 survived the pre-filter, which skips a file when it imports nothing any pack is looking for. Seven of those import express, and express found 21 routes in them.
+
+The axios column is all zeroes, in the shape a pack that found nothing always prints, because this repository lists axios in its `package.json` and never calls it. Pack health says the same thing in one line.
+
+Prisma discovers no boundaries of its own, because it is made of recognizers. It looked inside the 21 units express found, and recognized 79 database calls in them.
+
+### Where the time goes
 
 `--timing` shows where the time went, one row per phase, ordered by cost. The milliseconds differ on every run and the rows below a millisecond swap places, so read the shares rather than the numbers:
 
@@ -81,7 +105,13 @@ Timing:
   cache: miss (no-manifest)
 ```
 
-In this run, deciding which files a pack could match costs about as much as extracting from the files that pass. The pre-filter reads the imports of all 26 files. When a file's own imports name nothing a pack looks for, it also follows that file's re-export chains, because a local barrel file can re-export the package a pack is looking for. The last line says whether the run reused a previous one; `--no-cache` forces the miss shown here.
+In this run, deciding which files a pack could match costs about as much as extracting from the files that pass. The pre-filter reads the imports of all 26 files.
+
+When a file's own imports mention nothing a pack looks for, the pre-filter also follows that file's re-export chains, because a local barrel file can re-export the package a pack is looking for.
+
+The last line says whether the run reused a previous one. `--no-cache` forces the miss shown here.
+
+### The run as a sketch
 
 The same run as a sketch, from the command down to the file it writes:
 
@@ -113,13 +143,17 @@ User
 BehavioralSummary[] → write out.json
 ```
 
-The whole pipeline depends on the split between the two. The adapter does everything that touches the AST, and the extractor never sees a node. Adding a language means writing a new adapter that emits `RawCodeStructure`, and the extractor does not change. Python and Ruby were added that way.
+The whole pipeline depends on the split between the two. The adapter does everything that touches the AST, and the extractor never sees a node.
+
+Adding a language means writing a new adapter that emits `RawCodeStructure`, and the extractor does not change. Python and Ruby were added that way.
 
 ## `suss inspect`
 
 `suss inspect` renders summaries for people to read.
 
-`suss inspect summaries.json` loads the file, runs it through `safeParseSummaries` so any malformed JSON fails with a path-pointed error before anything renders, then formats each summary as a tree of transitions with their conditions, outputs and gaps. One summary out of a three-summary file, with the other two cut:
+`suss inspect summaries.json` loads the file and runs it through `safeParseSummaries`, so any malformed JSON fails with a path-pointed error before anything renders. Then it formats each summary as a tree of transitions with their conditions, outputs and gaps.
+
+Here is one summary out of a three-summary file, with the other two cut:
 
 ```
 src/handler.ts
@@ -138,15 +172,32 @@ src/handler.ts
        !! Declared response 500 is never produced by the handler
 ```
 
-Three things in that block are notation, and they appear in every rendering.
+### Reading the notation
 
-A line starting `+` is an **effect**: something the branch does besides producing its output. `+ src/db.findInvoice →` says each branch calls `findInvoice`, since the call runs before the handler decides which one to take, and the arrow says that callee has a summary of its own in the same run, so you can go and read it. The name has a path in front when the callee is in another file, so this one reads `src/db.findInvoice` instead of plain `findInvoice`. A query the branch runs itself prints the same way, as `+ reads postgresql:invoices`.
+Three things in that block are notation, and they appear in every rendering:
+
+| Notation | What it is |
+|---|---|
+| a line starting `+` | an **effect**: something the branch does besides producing its output |
+| a **Reaches** block | what a handler touches through something it calls: a store, a bus or another service |
+| a line starting `!!` | a **gap**: something suss could not work out, written down where you can see it |
+
+`+ src/db.findInvoice →` says each branch calls `findInvoice`, since the call runs before the handler decides which one to take. The arrow says that callee has a summary of its own in the same run, so you can go and read it.
+
+The name has a path in front when the callee is in another file, so this one reads `src/db.findInvoice` instead of plain `findInvoice`. A query the branch runs itself prints the same way, as `+ reads postgresql:invoices`.
 
 A **Reaches** block appears under a handler when something it calls touches a store, a bus or another service. `reads postgresql:invoices  through findInvoice` says the read happens inside `findInvoice`, so you can see what a request touches without reading down the chain of calls.
 
-A line starting `!!` is a **gap**: something suss could not work out, written down where you can see it. This one is the contract promising a 500 that no branch produces. Gaps separate "there is nothing here" from "suss could not tell", so you do not mistake an empty answer for an all-clear.
+The gap in this block is the contract promising a 500 that no branch produces. Gaps separate "there is nothing here" from "suss could not tell", so you do not mistake an empty answer for an all-clear.
 
-`suss inspect --diff before.json after.json` and `suss inspect --dir summaries/` are variants over the same load-and-parse plumbing. The first uses `diffSummaries` to compute added, removed and changed transitions per summary pair. The second uses `pairSummaries` to show which summaries face which, and which ones matched nothing.
+### Comparing two runs
+
+`suss inspect --diff before.json after.json` and `suss inspect --dir summaries/` are variants over the same load-and-parse plumbing:
+
+| Command | Built on | What it shows |
+|---|---|---|
+| `suss inspect --diff before.json after.json` | `diffSummaries` | added, removed and changed transitions per summary pair |
+| `suss inspect --dir summaries/` | `pairSummaries` | which summaries face which, and which ones matched nothing |
 
 <!-- suss:unchecked the two summary files it compares are a sketch, so there is nothing on disk to run it over -->
 
@@ -171,11 +222,31 @@ src/routes/users.ts
   ~ get
 ```
 
-One added `if` made two changes. The admin case is new, and the plain 200 is the same response under a narrower condition: it is now the case where the user exists and is not an admin. A `~` line is a path that moved. When the status and the test stayed the same, it prints as one line with a marker on each field of the body that moved: a `-` on a field that went, a `+` and its type on one that arrived, and a `~` with both types on one whose type changed. Anything else prints as a `was` line and a `now` line, so a reader can tell a narrowed branch from a branch that went away.
+One added `if` made two changes. The admin case is new, and the plain 200 is the same response under a narrower condition: it is now the case where the user exists and is not an admin.
 
-The report is organized by boundary. It opens with how many boundaries moved and how many of their outcomes and effects went with them, then gives one block per route, queue consumer or Lambda. Inside a block, `outcomes` is what it returns and under what test, and `effects` is what a request touches on its way through: a line such as `+ reads postgresql:users  through loadUser` means this route now gets to a table it did not before, whichever function down the chain does the reading. The files with units that moved come last, with a unit's own lines written out when there are a few of them and counted when there are more.
+A `~` line is a path that moved. When the status and the test stayed the same, it prints as one line, with a marker on each field of the body that moved:
 
-A handler is paired with the one before it by its route, so a renamed handler on the same route pairs, and a route that moved to another path prints as removed and added. A client is paired by its own name under the route it calls, since several callers share one route, and its key reads `client:GET /pet/{petId}::getPetById`.
+| Marker | Field |
+|---|---|
+| `-` | a field that went |
+| `+` and its type | a field that arrived |
+| `~` with both types | a field whose type changed |
+
+Anything else prints as a `was` line and a `now` line, so a reader can tell a narrowed branch from a branch that went away.
+
+### How the diff report is laid out
+
+The report is organized by boundary. It opens with how many boundaries moved and how many of their outcomes and effects went with them, then gives one block per route, queue consumer or Lambda.
+
+Inside a block, `outcomes` is what it returns and under what test, and `effects` is what a request touches on its way through. A line such as `+ reads postgresql:users  through loadUser` means this route now gets to a table it did not before, whichever function down the chain does the reading.
+
+The files with units that moved come last. A unit's own lines are written out when there are a few of them, and counted when there are more.
+
+A handler is paired with the one before it by its route. So a renamed handler on the same route pairs, and a route that moved to another path prints as removed and added.
+
+A client is paired by its own name under the route it calls, since several callers share one route. Its key reads `client:GET /pet/{petId}::getPetById`.
+
+### When a file does not parse
 
 All three modes share one failure path. If `safeParseSummaries` reports issues, the CLI prints `Invalid summary file <path>: <issue paths>` and exits non-zero, and nothing renders.
 
@@ -183,19 +254,77 @@ All three modes share one failure path. If `safeParseSummaries` reports issues, 
 
 `suss check` pairs providers with consumers and emits findings.
 
-The CLI loads the files through `safeParseSummaries`, the same validation path `inspect` uses, then calls `checkPair(provider, consumer)`. That runs seven independent check functions one after another and concatenates their findings:
+<svg class="suss-diagram" viewBox="0 0 660 356" role="img" aria-labelledby="check-title check-desc">
+  <title id="check-title">How a folder of summaries becomes findings</title>
+  <desc id="check-desc">Every summary in the folder is grouped by its boundary key and by whether it provides or consumes. Groups holding both sides become pairs, which run through seven independent checks. Groups holding one side are reported as waiting for a counterpart.</desc>
 
-- `checkProviderCoverage`: does the consumer handle every status code the provider produces? It also looks at sub-cases within one status, where the provider's branches are told apart by a predicate the consumer never tests.
-- `checkResponseMisread`: does a consumer path read a body field off a response that does not include it, with nothing on that path telling that response apart from the one that does? The read comes back undefined and nothing throws.
-- `checkConsumerSatisfaction`: does the consumer handle status codes the provider never produces? Those are dead branches.
-- `checkContractConsistency`: is the handler's behavior consistent with the contract attached to it, a ts-rest `responses` block or an OpenAPI schema?
-- `checkConsumerContract`: does the consumer read fields the declared contract never promised, so it depends on an undeclared implementation detail?
-- `checkBodyCompatibility`: do the consumer's body-field reads line up with the bodies the provider produces, per status?
-- `checkSemanticBridging`: does the provider produce a distinguishing literal or a field-presence discriminator that the consumer collapses into one branch?
+  <defs>
+    <marker id="check-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path class="arrow-head" d="M0,1 L7,4 L0,7 Z" />
+    </marker>
+  </defs>
+
+  <text class="axis" x="330" y="14" text-anchor="middle">summaries/</text>
+  <rect class="box-data" x="150" y="24" width="80" height="30" rx="5" />
+  <text class="label-mono" x="190" y="43" text-anchor="middle">api.json</text>
+  <rect class="box-data" x="240" y="24" width="80" height="30" rx="5" />
+  <text class="label-mono" x="280" y="43" text-anchor="middle">web.json</text>
+  <rect class="box-data" x="330" y="24" width="90" height="30" rx="5" />
+  <text class="label-mono" x="375" y="43" text-anchor="middle">stripe.json</text>
+  <rect class="box-data" x="430" y="24" width="80" height="30" rx="5" />
+  <text class="note" x="470" y="43" text-anchor="middle">and so on</text>
+
+  <line class="arrow" x1="330" y1="54" x2="330" y2="76" marker-end="url(#check-arrow)" />
+
+  <rect class="box" x="140" y="82" width="380" height="56" rx="6" />
+  <text class="label" x="330" y="102" text-anchor="middle">Group every summary by the boundary it describes</text>
+  <text class="note" x="330" y="119" text-anchor="middle">the key is (method, path) for HTTP, and each summary is</text>
+  <text class="note" x="330" y="133" text-anchor="middle">either the side that provides it or the side that calls it</text>
+
+  <line class="arrow" x1="260" y1="138" x2="220" y2="176" marker-end="url(#check-arrow)" />
+  <line class="arrow" x1="400" y1="138" x2="490" y2="176" marker-end="url(#check-arrow)" />
+
+  <rect class="box" x="30" y="182" width="380" height="40" rx="6" />
+  <text class="label" x="220" y="200" text-anchor="middle">Both sides present</text>
+  <text class="note" x="220" y="215" text-anchor="middle">one pair per group</text>
+
+  <rect class="box" x="430" y="182" width="210" height="40" rx="6" />
+  <text class="label" x="535" y="200" text-anchor="middle">One side only</text>
+  <text class="note" x="535" y="215" text-anchor="middle">reported, not compared</text>
+
+  <line class="arrow" x1="220" y1="222" x2="220" y2="244" marker-end="url(#check-arrow)" />
+
+  <rect class="box" x="30" y="250" width="380" height="70" rx="6" />
+  <text class="label" x="220" y="269" text-anchor="middle">Seven checks, each reading only this pair</text>
+  <text class="note" x="220" y="286" text-anchor="middle">statuses in both directions, sub-cases within a status, body</text>
+  <text class="note" x="220" y="300" text-anchor="middle">fields, misread fields, the contract, and semantic bridging</text>
+  <text class="note" x="220" y="314" text-anchor="middle">none of them can see what another found</text>
+
+  <line class="arrow" x1="220" y1="320" x2="220" y2="340" marker-end="url(#check-arrow)" />
+  <text class="label" x="220" y="352" text-anchor="middle">Findings</text>
+</svg>
+
+The CLI loads the files through `safeParseSummaries`, the same validation path `inspect` uses, then calls `checkPair(provider, consumer)`. That runs seven independent check functions one after another and concatenates their findings.
+
+### The seven checks
+
+| Check | What it asks |
+|---|---|
+| `checkProviderCoverage` | Does the consumer handle every status code the provider produces? It also looks at sub-cases within one status, where the provider's branches are told apart by a predicate the consumer never tests. |
+| `checkResponseMisread` | Does a consumer path read a body field off a response that does not include it, with nothing on that path telling that response apart from the one that does? The read comes back undefined and nothing throws. |
+| `checkConsumerSatisfaction` | Does the consumer handle status codes the provider never produces? Those are dead branches. |
+| `checkContractConsistency` | Is the handler's behavior consistent with the contract attached to it, a ts-rest `responses` block or an OpenAPI schema? |
+| `checkConsumerContract` | Does the consumer read fields the declared contract never promised, so it depends on an undeclared implementation detail? |
+| `checkBodyCompatibility` | Do the consumer's body-field reads line up with the bodies the provider produces, per status? |
+| `checkSemanticBridging` | Does the provider produce a distinguishing literal or a field-presence discriminator that the consumer collapses into one branch? |
 
 Each check is pure over `(provider, consumer)`, emits `Finding[]`, and runs without reference to the other six. The findings are then rendered, human-readable or JSON, and the exit code comes from `--fail-on`: `error`, `warning`, `info` or `none`.
 
-`suss check --dir summaries/` is the same flow with a step in front. `pairSummaries` groups every summary by its boundary key and by its role from `BOUNDARY_ROLE[kind]`, and produces matched pairs plus buckets of unmatched providers, unmatched consumers, and summaries that took no part. `checkPair` runs on each matched pair.
+### A folder of summaries
+
+`suss check --dir summaries/` is the same flow with a step in front. `pairSummaries` groups every summary by its boundary key, and by its role from `BOUNDARY_ROLE[kind]`.
+
+It produces matched pairs, plus buckets of unmatched providers, unmatched consumers, and summaries that took no part. `checkPair` runs on each matched pair.
 
 <!-- suss:unchecked it runs against gothinkster/node-express-realworld-example-app, which this repository does not check in -->
 
@@ -268,67 +397,40 @@ Compared 7 of 37 boundaries.
 suss met a call it could not follow in 19 units, of 59, so those are described in part. `suss inspect` says which calls.
 ```
 
-The seven boundaries compared are the four Prisma models and the three tables Prisma adds for many-to-many relations, each against every query that reads or writes it. The 20 uncompared providers are the HTTP routes: the front end for this API is in another repository, so nothing in this run is on the other side of them. Nine of the ten that paired with nothing are `function-call:reachable` helpers, functions a route or the seed script reaches and no file imports, so no boundary key addresses them. The tenth is the `app.use` call in `main.ts`. Each of those lines gives a different reason nothing was compared, and the run reports each one separately. The eight warnings are foreign-key columns that code writes and no query selects or filters on.
+### Reading that run
 
-The grouping in `pairSummaries` reads the method and the path and nothing else, so a store, a queue and a runtime's configuration all come back unpaired from it. Each of those has a pass of its own, and each records what it compared into the same `pairs` list. `checkAll` then drops those from the unmatched buckets, so one table is never reported as compared and unpaired in the same run.
+The seven boundaries compared are the four Prisma models and the three tables Prisma adds for many-to-many relations, each against every query that reads or writes it.
 
-<svg class="suss-diagram" viewBox="0 0 660 356" role="img" aria-labelledby="check-title check-desc">
-  <title id="check-title">How a folder of summaries becomes findings</title>
-  <desc id="check-desc">Every summary in the folder is grouped by its boundary key and by whether it provides or consumes. Groups holding both sides become pairs, which run through seven independent checks. Groups holding one side are reported as waiting for a counterpart.</desc>
+The 20 uncompared providers are the HTTP routes. The front end for this API is in another repository, so nothing in this run is on the other side of them.
 
-  <defs>
-    <marker id="check-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-      <path class="arrow-head" d="M0,1 L7,4 L0,7 Z" />
-    </marker>
-  </defs>
+Nine of the ten that paired with nothing are `function-call:reachable` helpers: functions a route or the seed script reaches and no file imports, so no boundary key addresses them. The tenth is the `app.use` call in `main.ts`.
 
-  <text class="axis" x="330" y="14" text-anchor="middle">summaries/</text>
-  <rect class="box-data" x="150" y="24" width="80" height="30" rx="5" />
-  <text class="label-mono" x="190" y="43" text-anchor="middle">api.json</text>
-  <rect class="box-data" x="240" y="24" width="80" height="30" rx="5" />
-  <text class="label-mono" x="280" y="43" text-anchor="middle">web.json</text>
-  <rect class="box-data" x="330" y="24" width="90" height="30" rx="5" />
-  <text class="label-mono" x="375" y="43" text-anchor="middle">stripe.json</text>
-  <rect class="box-data" x="430" y="24" width="80" height="30" rx="5" />
-  <text class="note" x="470" y="43" text-anchor="middle">and so on</text>
+Each of those lines gives a different reason nothing was compared, and the run reports each one separately. The eight warnings are foreign-key columns that code writes and no query selects or filters on.
 
-  <line class="arrow" x1="330" y1="54" x2="330" y2="76" marker-end="url(#check-arrow)" />
+### Stores, queues and configuration
 
-  <rect class="box" x="140" y="82" width="380" height="56" rx="6" />
-  <text class="label" x="330" y="102" text-anchor="middle">Group every summary by the boundary it describes</text>
-  <text class="note" x="330" y="119" text-anchor="middle">the key is (method, path) for HTTP, and each summary is</text>
-  <text class="note" x="330" y="133" text-anchor="middle">either the side that provides it or the side that calls it</text>
+The grouping in `pairSummaries` reads the method and the path and nothing else, so a store, a queue and a runtime's configuration all come back unpaired from it. Each of those has a pass of its own, and each records what it compared into the same `pairs` list.
 
-  <line class="arrow" x1="260" y1="138" x2="220" y2="176" marker-end="url(#check-arrow)" />
-  <line class="arrow" x1="400" y1="138" x2="490" y2="176" marker-end="url(#check-arrow)" />
+`checkAll` then drops those from the unmatched buckets, so one table is never reported as compared and unpaired in the same run.
 
-  <rect class="box" x="30" y="182" width="380" height="40" rx="6" />
-  <text class="label" x="220" y="200" text-anchor="middle">Both sides present</text>
-  <text class="note" x="220" y="215" text-anchor="middle">one pair per group</text>
+### What decides a pair
 
-  <rect class="box" x="430" y="182" width="210" height="40" rx="6" />
-  <text class="label" x="535" y="200" text-anchor="middle">One side only</text>
-  <text class="note" x="535" y="215" text-anchor="middle">reported, not compared</text>
+A boundary's **semantics** is what kind of meeting point it is: a REST route, a GraphQL field, a queue subject, a database table. Each kind declares two things: the key its two sides pair by, and what counts as those two sides agreeing.
 
-  <line class="arrow" x1="220" y1="222" x2="220" y2="244" marker-end="url(#check-arrow)" />
-
-  <rect class="box" x="30" y="250" width="380" height="70" rx="6" />
-  <text class="label" x="220" y="269" text-anchor="middle">Seven checks, each reading only this pair</text>
-  <text class="note" x="220" y="286" text-anchor="middle">statuses in both directions, sub-cases within a status, body</text>
-  <text class="note" x="220" y="300" text-anchor="middle">fields, misread fields, the contract, and semantic bridging</text>
-  <text class="note" x="220" y="314" text-anchor="middle">none of them can see what another found</text>
-
-  <line class="arrow" x1="220" y1="320" x2="220" y2="340" marker-end="url(#check-arrow)" />
-  <text class="label" x="220" y="352" text-anchor="middle">Findings</text>
-</svg>
-
-A boundary's **semantics** is what kind of meeting point it is: a REST route, a GraphQL field, a queue subject, a database table. Each kind declares two things: the key its two sides pair by, and what counts as those two sides agreeing. The pairing code gets both from the semantics and does not branch on the protocol, so adding a kind of boundary never touches it. See [Boundary semantics](/theory/boundary-semantics).
+The pairing code gets both from the semantics and does not branch on the protocol, so adding a kind of boundary never touches it. See [Boundary semantics](/theory/boundary-semantics).
 
 ## `suss contract --from openapi`
 
 `suss contract --from openapi` turns an OpenAPI 3.x document into `BehavioralSummary[]` marked `confidence.source: "derived"`. The output is in the same form `suss extract` produces, and it pairs with extracted consumers.
 
-`@suss/contract-openapi` walks every `(path, operation)` in the document. For each operation it emits one handler summary with one transition per declared response, and each transition has the status code plus the body schema converted to a `TypeShape`. The summary gets `metadata.http.declaredContract`, so `checkContractConsistency` can cross-check a provider you extract later, and `confidence.source: "derived"`, so a downstream reader can tell where it came from.
+`@suss/contract-openapi` walks every `(path, operation)` in the document. For each operation it emits one handler summary with one transition per declared response. Each transition has the status code, plus the body schema converted to a `TypeShape`.
+
+The summary gets two markings:
+
+| Marking | Why |
+|---|---|
+| `metadata.http.declaredContract` | so `checkContractConsistency` can cross-check a provider you extract later |
+| `confidence.source: "derived"` | so a downstream reader can tell where it came from |
 
 <!-- suss:unchecked the command that writes the file it reads is in the prose above rather than in a block, so there is nothing to run first -->
 
@@ -360,17 +462,56 @@ openapi:examples/petstore-axios-openapi/openapi.json
 
 The run ends with `19 summaries.` When a route goes missing, compare that number against the operation count in your own document.
 
-The lines with no shape after the status are the responses Petstore declares with no schema. They still become transitions, because a caller has to handle a 400 whether or not anybody wrote down what is in it. Each path starts with `/api/v3`, the path of the document's `servers` URL, because a client calls the operation under that prefix. The summaries came out of a document rather than out of source, so the line is the line in `openapi.json` where the operation is declared, and the label in front gives the document's path from the top of the repository.
+### Reading the output
+
+The lines with no shape after the status are the responses Petstore declares with no schema. They still become transitions, because a caller has to handle a 400 whether or not anybody wrote down what is in it.
+
+Each path starts with `/api/v3`, the path of the document's `servers` URL, because a client calls the operation under that prefix.
+
+The summaries came out of a document rather than out of source. So the line is the line in `openapi.json` where the operation is declared, and the label in front gives the document's path from the top of the repository.
 
 The CLI writes the result to disk after round-tripping it through `safeParseSummaries`, to catch any drift in the structure.
 
 ## `suss contract --from cloudformation`
 
-This is the most layered of the contract readers, because one physical API can be written several ways in CloudFormation and all of them should produce the same summaries.
+This is the most layered of the contract readers, because one physical API can be written several ways in CloudFormation, and all of them should produce the same summaries. It has three layers, kept separate on purpose:
 
-It has three layers, kept separate on purpose. Parsing the raw template, turning a file on disk into plain data and resolving CloudFormation's intrinsic YAML tags, lives in `@suss/manifest-aws`, shared with the manifest-driven framework packs. On top of it, the **manifest-reader** layer in `@suss/contract-cloudformation` walks the parsed tree and builds normalized `RestApiConfig` and `HttpApiConfig` values: which API this is, which endpoints, which authorizer, CORS, throttle, and integration config. That happens in `buildRestApiConfigs`, `buildHttpApiConfigs`, `readSamApiEvents`, `readSamHttpApiEvents` and `readCors`, and it is pure grouping. It handles `AWS::ApiGateway::RestApi` plus `AWS::ApiGateway::Method`, `AWS::ApiGatewayV2::Api` plus `Route` plus `Integration`, the SAM `AWS::Serverless::Api` and `AWS::Serverless::HttpApi` shorthand, and SAM `Events.Api` and `Events.HttpApi` blocks. It also handles an inline OpenAPI body on a RestApi.
+| Layer | Package | What it does |
+|---|---|---|
+| Parsing | `@suss/manifest-aws` | turns the raw template, a file on disk, into plain data, and resolves CloudFormation's intrinsic YAML tags. It is shared with the manifest-driven framework packs. |
+| Manifest reader | `@suss/contract-cloudformation` | walks the parsed tree and builds normalized `RestApiConfig` and `HttpApiConfig` values. It is pure grouping. |
+| Resource semantics | `@suss/contract-aws-apigateway` | turns each normalized config into `BehavioralSummary[]`, with the transitions the platform injects |
 
-The **resource-semantics** layer turns each normalized config into `BehavioralSummary[]` with the transitions the platform injects: 401 and 403 from an authorizer, 403 from an API key, 400 from a request validator, 429 from a throttle, 502 and 504 from the integration, and an OPTIONS preflight for CORS. That logic is `restApiToSummaries` and `httpApiToSummaries` in `@suss/contract-aws-apigateway`, which you can use on its own, so a hand-authored API Gateway path with no CloudFormation involved would go straight into the semantics layer. When the manifest has an inline OpenAPI body, the CloudFormation reader hands that part to `@suss/contract-openapi` instead.
+### The manifest reader
+
+The **manifest-reader** layer works out which API this is, which endpoints, which authorizer, and the CORS, throttle and integration config. That happens in `buildRestApiConfigs`, `buildHttpApiConfigs`, `readSamApiEvents`, `readSamHttpApiEvents` and `readCors`.
+
+It handles these ways of writing an API:
+
+- `AWS::ApiGateway::RestApi` plus `AWS::ApiGateway::Method`
+- `AWS::ApiGatewayV2::Api` plus `Route` plus `Integration`
+- the SAM `AWS::Serverless::Api` and `AWS::Serverless::HttpApi` shorthand
+- SAM `Events.Api` and `Events.HttpApi` blocks
+- an inline OpenAPI body on a RestApi
+
+### The resource-semantics layer
+
+The **resource-semantics** layer adds the transitions the platform injects:
+
+| Comes from | Transition |
+|---|---|
+| an authorizer | 401 and 403 |
+| an API key | 403 |
+| a request validator | 400 |
+| a throttle | 429 |
+| the integration | 502 and 504 |
+| CORS | an OPTIONS preflight |
+
+That logic is `restApiToSummaries` and `httpApiToSummaries` in `@suss/contract-aws-apigateway`, which you can use on its own. So a hand-authored API Gateway path with no CloudFormation involved would go straight into the semantics layer.
+
+When the manifest has an inline OpenAPI body, the CloudFormation reader hands that part to `@suss/contract-openapi` instead.
+
+### A run over a SAM template
 
 Over the SAM template in `fixtures/aws-lambda`:
 
@@ -395,7 +536,9 @@ cloudformation:fixtures/aws-lambda/template.yaml:ListWidgetsFunction:List
          -> 502  !! undeclared
 ```
 
-Neither status is in the Lambda. API Gateway produces the 504 on an integration timeout and the 502 on an integration failure, and a caller receives both the same as any other response. The template is the only place they are written down, and this reader exists to read them from there. `Contract:` is empty because this route declares no responses of its own, and `!! undeclared` on each line says the same thing from the other side: the declaration never mentions the status.
+Neither status is in the Lambda. API Gateway produces the 504 on an integration timeout and the 502 on an integration failure, and a caller receives both the same as any other response. The template is the only place they are written down, and this reader exists to read them from there.
+
+`Contract:` is empty because this route declares no responses of its own. `!! undeclared` on each line says the same thing from the other side: the declaration never mentions the status.
 
 The other 25 are the template's own resources, printed as one tree under the template's name. Here is where that tree starts:
 
@@ -422,7 +565,15 @@ and where it ends:
 31 summaries.
 ```
 
-A Lambda becomes a `library` summary for the environment the template gives it, printed as `runtime-config:<function>`, and a queue becomes one too. The wiring between them becomes a `consumer` summary that says which function reads which queue, and one of those reads `OrderIndexerFunction.Orders → aws_sqs default#order.placed`: the template routes that EventBridge subject into a queue, and that queue feeds that Lambda, so the reader followed the rule to the queue to the function. The rule's delivery into each queue is a summary of its own, `OrderPlacedRule.indexer#order.placed`, which `writes bus:aws_sqs OrderIndexerQueue`. Each summary's line is the line its resource starts on. The `31 summaries.` line at the end is the count to check when a resource you expected goes missing.
+A Lambda becomes a `library` summary for the environment the template gives it, printed as `runtime-config:<function>`, and a queue becomes one too. The wiring between them becomes a `consumer` summary that says which function reads which queue.
+
+One of those reads `OrderIndexerFunction.Orders → aws_sqs default#order.placed`. The template routes that EventBridge subject into a queue, and that queue feeds that Lambda, so the reader followed the rule to the queue to the function.
+
+The rule's delivery into each queue is a summary of its own, `OrderPlacedRule.indexer#order.placed`, which `writes bus:aws_sqs OrderIndexerQueue`.
+
+Each summary's line is the line its resource starts on. The `31 summaries.` line at the end is the count to check when a resource you expected goes missing.
+
+### Why the layers are separate
 
 The three layers, and why each one is separate:
 
@@ -468,11 +619,22 @@ See [Contract sources](/packs/contract-sources) for the reasoning behind this sp
 
 ## Internal: `RawCodeStructure` → `BehavioralSummary`
 
-`assembleSummary` runs one level below `suss extract`. It reads the raw branches and produces one `Transition` per branch. Structured predicates pass through, and a condition it could not take apart is wrapped as `opaque`, which keeps the source text and marks the branch as one suss read but did not understand.
+`assembleSummary` runs one level below `suss extract`. It reads the raw branches and produces one `Transition` per branch.
 
-Each transition gets an ID built from `(function, terminal kind, status, conditionHash)`. Because the condition is hashed into the ID, reordering two branches changes nothing, and rewriting one condition counts as a change. The `--diff` above shows that behaviour.
+Structured predicates pass through. A condition it could not take apart is wrapped as `opaque`, which keeps the source text and marks the branch as one suss read but did not understand.
 
-Then it looks for gaps, and there are two kinds. An `unhandledCase` gap means the contract and the code disagree, in either direction: a declared response the handler never produces, or a produced response the contract never declared. It describes the code, and the checker reports it as an error. An `unreadOutcome` gap means a `return` matched none of the pack's terminal patterns, so suss could not tell what that path produces. It describes what suss could read. It forces confidence to `low`, and the checker reports it as info, because failing a build over what the analyzer could not read would punish working code.
+Each transition gets an ID built from `(function, terminal kind, status, conditionHash)`. Because the condition is hashed into the ID, reordering two branches changes nothing, and rewriting one condition counts as a change. The `--diff` in the `suss inspect` section shows that behaviour.
+
+### Gaps and confidence
+
+Then it looks for gaps, and there are two kinds:
+
+| Gap | What it means | What it describes | The checker reports it as |
+|---|---|---|---|
+| `unhandledCase` | The contract and the code disagree, in either direction: a declared response the handler never produces, or a produced response the contract never declared. | the code | error |
+| `unreadOutcome` | A `return` matched none of the pack's terminal patterns, so suss could not tell what that path produces. | what suss could read | info |
+
+An `unreadOutcome` gap forces confidence to `low`. The checker reports it as info, because failing a build over what the analyzer could not read would punish working code.
 
 With no `unreadOutcome` gap, confidence comes from the ratio of opaque predicates to structured ones. Finally it assembles the summary object, nesting any HTTP-scoped metadata under `metadata.http.*` per the [boundary-semantics](/theory/boundary-semantics) namespacing convention.
 
@@ -482,12 +644,27 @@ Every step here is pure over `RawCodeStructure` and testable on its own, so the 
 
 Before `suss check --dir` runs `checkPair`, it has to work out which summaries face each other. `pairSummaries` does that in three passes.
 
-1. Bucket each summary. `pairingKey(binding)` gives the bucket. A summary with no boundary binding at all goes to `unmatched.unpairable` with the reason `noBoundary`. A binding whose semantics declares no key goes there too, with `unnamedBoundary`. `BOUNDARY_ROLE[summary.kind]` then says which side it is on: provider for a handler, loader, action, middleware, resolver, worker, component or hook, and consumer for a client or a consumer. An unrecognized kind goes to `unpairable` with `unknownKind`, and that guard stays until the zod IR migration makes it unreachable.
+1. **Bucket each summary.** `pairingKey(binding)` gives the bucket, and `BOUNDARY_ROLE[summary.kind]` then says which side it is on. A summary that cannot be bucketed goes to `unmatched.unpairable`, with a reason.
+2. **Within a bucket, decide the rest.** Sharing a key is not enough on its own: two REST sides can share a normalized path and use different methods, and two message-bus sides can share a subject and use different buses. `semanticsAgree` decides that, per semantics variant.
+3. **Collect what is left.** A key with providers and no consumers populates `unmatched.providers`, and the other way round for `unmatched.consumers`.
 
-2. Within a bucket, decide the rest. Sharing a key is not enough on its own: two REST sides can share a normalized path and use different methods, and two message-bus sides can share a subject and use different buses. `semanticsAgree` decides that, per semantics variant. A consumer that several services all serve produces an `ambiguousProvider` finding and no pair, because pairing it with one of them would compare a caller against a handler it may never reach.
+`BOUNDARY_ROLE` puts each kind of summary on one side:
 
-3. Collect what is left. A key with providers and no consumers populates `unmatched.providers`, and the other way round for `unmatched.consumers`.
+| Side | Summary kinds |
+|---|---|
+| provider | handler, loader, action, middleware, resolver, worker, component, hook |
+| consumer | client, consumer |
 
-The result is `{ pairs, unmatched }`. `checkPair` runs on each pair, and the unmatched lists reach the CLI output. That is where the "20 provider-side boundaries have no client" line in the run above comes from.
+The reasons a summary goes to `unmatched.unpairable`:
+
+| Reason | When |
+|---|---|
+| `noBoundary` | the summary has no boundary binding at all |
+| `unnamedBoundary` | the binding's semantics declares no key |
+| `unknownKind` | the summary's kind is not one `BOUNDARY_ROLE` knows. That guard stays until the zod IR migration makes it unreachable. |
+
+A consumer that several services all serve produces an `ambiguousProvider` finding and no pair, because pairing it with one of them would compare a caller against a handler it may never reach.
+
+The result is `{ pairs, unmatched }`. `checkPair` runs on each pair, and the unmatched lists reach the CLI output. That is where the "20 provider-side boundaries have no client" line in the `suss check` run comes from.
 
 The key function and the agreement check both come from the binding's semantics variant, imported from `@suss/ir-core`. REST buckets by path and decides the method inside the bucket, GraphQL pairs by the parent type name plus the field, and message-bus pairs by the channel's subject. See [Boundary semantics](/theory/boundary-semantics).

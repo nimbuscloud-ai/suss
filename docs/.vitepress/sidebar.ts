@@ -1,7 +1,7 @@
 /**
  * The editorial order of the site: run it for the first time, then a task,
- * then look something up. Theory comes last and starts collapsed, since
- * nobody needs it to use the tool.
+ * then look something up. How suss works comes last and starts collapsed,
+ * since nobody needs it to use the tool.
  *
  * scripts/generateLlmsTxt.ts reads this too, so llms-full.txt concatenates
  * the pages in the order a reader meets them.
@@ -130,9 +130,10 @@ export const sidebar: SidebarItem[] = [
     ],
   },
   {
-    // How the pieces are built, for contributors. Design records
-    // live in design/ at the repository root instead.
-    text: "Theory",
+    // How the pieces are built, for contributors. The pages keep their
+    // theory/ URLs. Design records live in design/ at the repository
+    // root instead.
+    text: "How suss works",
     collapsed: true,
     items: [
       { text: "Architecture", link: "/theory/architecture" },
