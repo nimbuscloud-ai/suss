@@ -102,6 +102,11 @@ export {
 } from "./effectGuards.js";
 export { markReturnsAsExitCode } from "./exitCode.js";
 export {
+  type HandlerSyntax,
+  type HandlersAround,
+  handlersAround,
+} from "./handlersAround.js";
+export {
   type HandOffCall,
   type HandOffSite,
   handOffAt,

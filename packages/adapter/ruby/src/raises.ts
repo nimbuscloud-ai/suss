@@ -14,6 +14,7 @@ import {
 } from "./ast.js";
 import { isClaimed } from "./claims.js";
 import { MESSAGE_ONLY_EXCEPTION } from "./exceptionClasses.js";
+import { rescuesAround } from "./handlers.js";
 import { isRaise } from "./paths/lowering.js";
 import { constantRefCandidates } from "./scope.js";
 import { writtenNodeOf } from "./values/evaluator.js";
@@ -21,12 +22,6 @@ import { writtenNodeOf } from "./values/evaluator.js";
 import type { Database } from "@suss/datalog";
 import type { RbNode } from "./parser.js";
 import type { ConstantRef } from "./scope.js";
-
-/** Bodies whose `rescue` clauses catch what the statements before them raise. */
-const RESCUING_BODIES = new Set(["begin", "body_statement"]);
-
-/** The parts of a rescuing body that run after a raise is caught, where a raise is not caught again. */
-const AFTER_CATCH = new Set(["rescue", "else", "ensure"]);
 
 /**
  * Every raise in the body of a method, or of a block or lambda a pack
@@ -58,29 +53,7 @@ export function escapingRaises(
 
 /** Whether a rescue between the raise and the method catches it. */
 function caughtLocally(raise: RbNode, method: RbNode): boolean {
-  let child = raise;
-  for (
-    let parent = raise.parent;
-    parent !== null && parent.id !== method.id;
-    parent = parent.parent
-  ) {
-    if (rescues(parent, child)) {
-      return true;
-    }
-    child = parent;
-  }
-  return false;
-}
-
-function rescues(parent: RbNode, child: RbNode): boolean {
-  if (parent.type === "rescue_modifier") {
-    return field(parent, "body")?.id === child.id;
-  }
-  return (
-    RESCUING_BODIES.has(parent.type) &&
-    !AFTER_CATCH.has(child.type) &&
-    children(parent).some((one) => one?.type === "rescue")
-  );
+  return rescuesAround(raise, (node) => node.id === method.id).length > 0;
 }
 
 /**

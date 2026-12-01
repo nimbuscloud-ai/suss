@@ -7,6 +7,7 @@
 import { leavesOnEveryPath } from "@suss/extractor";
 
 import { children, field, NodeMap, NodeSet, rangeOf } from "../ast.js";
+import { exceptClausesOf } from "../handlers.js";
 import { moduleOf } from "../values/evaluator.js";
 import { originOf } from "../values/origin.js";
 import { caseArmOf, caseArmText, matchesAnything } from "./caseArms.js";
@@ -484,12 +485,7 @@ class Lowerer {
   }
 
   private lowerTry(node: PyNode): StructuredStatement<PyNode> {
-    const excepts = children(node).filter(
-      (child): child is PyNode =>
-        child !== null &&
-        (child.type === "except_clause" ||
-          child.type === "except_group_clause"),
-    );
+    const excepts = exceptClausesOf(node);
     const finallyClause =
       children(node).find(
         (child): child is PyNode =>

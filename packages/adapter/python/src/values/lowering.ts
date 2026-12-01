@@ -21,6 +21,7 @@ import {
 } from "../ast.js";
 import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
 import { parameterShapes } from "../facts/values.js";
+import { exceptsAround } from "../handlers.js";
 import { declaredValueOf } from "./declaredType.js";
 import { pythonTruthiness } from "./truthiness.js";
 
@@ -518,8 +519,6 @@ export function isRoot(node: PyNode): boolean {
   return ROOT_TYPES.has(node.type);
 }
 
-const EXCEPT_CLAUSE_TYPES = new Set(["except_clause", "except_group_clause"]);
-
 /**
  * Whether a `try` with an `except` in the same function surrounds the
  * statement. A `try` lowers to its body and its `finally`, and leaves
@@ -527,20 +526,7 @@ const EXCEPT_CLAUSE_TYPES = new Set(["except_clause", "except_group_clause"]);
  * statements after the `try` still run.
  */
 function caughtInSameFunction(node: PyNode): boolean {
-  let child = node;
-  let parent = node.parent;
-  while (parent !== null && !isRoot(parent)) {
-    if (
-      parent.type === "try_statement" &&
-      field(parent, "body")?.id === child.id &&
-      children(parent).some((clause) => EXCEPT_CLAUSE_TYPES.has(clause.type))
-    ) {
-      return true;
-    }
-    child = parent;
-    parent = parent.parent;
-  }
-  return false;
+  return exceptsAround(node, isRoot).length > 0;
 }
 
 /**
