@@ -79,7 +79,7 @@ src/api.ts
 │          + findUser
 │  
 │    Could not follow:
-│      The call to findUser lands on a declaration with no body, so whatever runs there is missing from this summary
+│      The call to findUser lands on a declaration without a body. What runs there is missing from this summary
 │
 └─ POST /users  (hono handler | line 19)
        if  !c.req.json().name

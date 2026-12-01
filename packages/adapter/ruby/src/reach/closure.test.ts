@@ -329,7 +329,7 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
       expect.objectContaining({
         type: "unfollowedCall",
         callee: "send",
-        description: expect.stringContaining("could not settle"),
+        description: expect.stringContaining("couldn't work out"),
       }),
     );
   });
@@ -1661,7 +1661,7 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
     );
     expect(gap).toBeDefined();
     expect(gap?.description).toContain(
-      "no caller in this run passes it a function by name",
+      "the callers in this run don't pass it a function by name",
     );
   });
 

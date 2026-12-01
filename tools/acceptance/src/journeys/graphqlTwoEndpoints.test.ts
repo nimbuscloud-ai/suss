@@ -119,7 +119,7 @@ describe("check a frontend whose own hook picks one of two GraphQL services", ()
         key: "query EventListing",
         reason: "unknownService",
         detail:
-          "it passes the client built with https://events.appsync-api.example.com/graphql, the project builds more than one client, and no `clients` entry in the pack options says which service https://events.appsync-api.example.com/graphql talks to",
+          "it passes the client built with https://events.appsync-api.example.com/graphql, the project builds more than one client, and the pack options have no `clients` entry that says which service https://events.appsync-api.example.com/graphql talks to",
       });
     });
   });

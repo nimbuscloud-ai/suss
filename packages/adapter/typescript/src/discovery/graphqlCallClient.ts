@@ -114,7 +114,7 @@ export function clientChosenAt(
     return {
       kind: "unresolved",
       reference,
-      reason: `${passes}, ${reference}, can be any of ${picked.length} clients, and nothing the call passes settles which`,
+      reason: `${passes}, ${reference}, can be any of ${picked.length} clients, and what the call passes doesn't say which`,
     };
   }
   return {

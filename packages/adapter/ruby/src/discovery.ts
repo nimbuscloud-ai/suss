@@ -1632,7 +1632,7 @@ function methodBehindField(
   const name = runs?.methodName ?? null;
   if (name === null) {
     return methodNotSettled(
-      `This field is resolved by the method ${written.text}, which is worked out at run time, so nothing about what it does was read here`,
+      `This field is resolved by the method ${written.text}, which is worked out at run time, so what it does wasn't read here`,
       range,
     );
   }
@@ -1641,7 +1641,7 @@ function methodBehindField(
     range,
     "This field",
     methodNotSettled(
-      `This field is resolved by ${name}, which nothing in its type's ancestry defines, so nothing about what it does was read here`,
+      `This field is resolved by ${name}, which its type's ancestry doesn't define, so what it does wasn't read here`,
       range,
     ),
     ctx.bodyRead,
@@ -1668,8 +1668,8 @@ async function readWiredClass(
       contract: await fieldContract(own, null, ctx),
       body: methodNotSettled(
         candidates.length === 0
-          ? `This field is wired to ${ref.text}, which is not a constant path this reader follows, so nothing about what it does was read here`
-          : `This field is wired to ${ref.text}, which this run did not read, so nothing about what it does was read here`,
+          ? `This field is wired to ${ref.text}, which is not a constant path this reader follows, so what it does wasn't read here`
+          : `This field is wired to ${ref.text}, which this run did not read, so what it does wasn't read here`,
         range,
       ),
     };
@@ -1686,7 +1686,7 @@ async function readWiredClass(
     range,
     `This field's ${targetQualifiedName}`,
     methodNotSettled(
-      `This field is wired to ${targetQualifiedName}, which defines no ${ctx.pattern.resolverMethodName} method anywhere in its ancestry, so nothing about what it does was read here`,
+      `This field is wired to ${targetQualifiedName}, which defines no ${ctx.pattern.resolverMethodName} method anywhere in its ancestry, so what it does wasn't read here`,
       range,
     ),
     ctx.bodyRead,

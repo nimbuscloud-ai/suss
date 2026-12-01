@@ -95,7 +95,7 @@ describe("a frontend that wraps Apollo's hooks in one of its own", () => {
     ).toEqual({
       reference: "document",
       reason:
-        "the document argument is this function's parameter, and no call of the function was found in the files read",
+        "the document argument is this function's parameter, and the files read have no call of the function",
     });
   });
 

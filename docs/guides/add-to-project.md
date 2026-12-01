@@ -149,7 +149,7 @@ src/articles.ts
            + db.bySlug
 
      Could not follow:
-       The call to db.bySlug lands on a declaration with no body, so whatever runs there is missing from this summary
+       The call to db.bySlug lands on a declaration without a body. What runs there is missing from this summary
 
 web/articleView.ts
 └─ GET /articles/{slug}  (fetch client | line 1)

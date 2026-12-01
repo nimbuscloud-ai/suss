@@ -821,7 +821,7 @@ function emitRuleSummaries(opts: EmitRuleOpts): void {
           declaredAt: rule.declaredAt,
           place,
           recognition,
-          unresolvableReason: "the rule declares no EventPattern",
+          unresolvableReason: "the rule has no EventPattern",
           ...(rule.enabled !== undefined ? { enabled: rule.enabled } : {}),
         }),
       );

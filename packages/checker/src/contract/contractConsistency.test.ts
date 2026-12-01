@@ -46,7 +46,7 @@ describe("checkContractConsistency", () => {
       [200],
       [
         unreadOutcomeGap(
-          "One return in this function matches none of the terminal shapes this pack looks for",
+          "One return in this function doesn't match any of the terminal shapes this pack looks for",
         ),
       ],
     );

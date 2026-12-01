@@ -143,8 +143,8 @@ The helper's file doesn't have to mention express. A parameter typed with your o
 ```
 Could not follow:
   The call to target.get is made on a receiver this run reads as 2 different
-  values, so nothing says which one it registers on and the registration is
-  left out
+  values. The registration is left out, since suss can't tell which one it's
+  on
 ```
 
 **Two services in one folder.** suss identifies an HTTP boundary by its method and path alone. Two services that both expose `GET /users` count as one boundary.

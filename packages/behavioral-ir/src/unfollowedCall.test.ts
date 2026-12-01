@@ -33,21 +33,22 @@ describe("unfollowed calls", () => {
 
   it("writes a gap that names the callee and says why the walk stopped", () => {
     const sentences: Record<UnfollowedReason, string> = {
-      noBody: "lands on a declaration with no body",
-      unsettledValue: "goes through a value this run could not settle",
+      noBody: "lands on a declaration without a body",
+      unsettledValue: "goes through a value suss couldn't work out",
       multipleSources: "more than one possible source",
-      outsideRun: "lands in a package whose source is not in this run",
+      outsideRun: "lands in a package whose source isn't in this run",
       noDeclaration: "has no declaration this run could find",
       callerSupplied: "runs the function this unit's caller passed in",
       multipleReceivers: "reads as 3 different values",
-      unboundParameter: "no caller in this run passes it a function by name",
+      unboundParameter:
+        "the callers in this run don't pass it a function by name",
       unresolvedWrapper:
-        "registers middleware this run could not follow to one function",
+        "registers middleware suss couldn't follow to one function",
       definedAtLoadTime:
         "lands on a method the project defines with define_method",
       behindUnreadAncestor: "could land in an ancestor this run did not read",
       selfCallInMixin: "runs whatever the class that mixes it in provides",
-      unsettledJob: "could not settle which job",
+      unsettledJob: "couldn't work out which job",
       handedBlock: "decides whether the block runs",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {

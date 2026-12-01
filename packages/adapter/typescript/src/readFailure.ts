@@ -10,7 +10,7 @@ export function reportReadFailure(
 ): string {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(
-    `[suss] could not read ${unitName} in ${file}, so its summary describes none of its body: ${message}\n`,
+    `[suss] could not read ${unitName} in ${file}, so its summary doesn't describe any of its body: ${message}\n`,
   );
-  return `Reading this unit's body failed with "${message}", so nothing about what it does is described here`;
+  return `Reading this unit's body failed with "${message}", so what it does is not described here`;
 }

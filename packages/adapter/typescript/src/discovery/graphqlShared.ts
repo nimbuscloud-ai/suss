@@ -393,7 +393,7 @@ function assembledDocumentResolution(
     return {
       unresolved: {
         reference: singleLine(arg.getText()),
-        reason: `the document did not parse after dropping interpolated ${describeInterpolations(interpolations)} that resolved to no GraphQL document`,
+        reason: `the document did not parse after dropping interpolated ${describeInterpolations(interpolations)} that didn't resolve to a GraphQL document`,
       },
     };
   }

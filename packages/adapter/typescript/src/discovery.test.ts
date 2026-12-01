@@ -4449,8 +4449,8 @@ describe("decoratedRoute discovery", () => {
       { method: "GET", path: null },
     ]);
     expect(units.map((u) => u.unreadBinding)).toEqual([
-      expect.stringContaining("does not settle to one string"),
-      expect.stringContaining("does not settle to one string"),
+      expect.stringContaining("does not come to one string"),
+      expect.stringContaining("does not come to one string"),
     ]);
   });
 
@@ -5157,7 +5157,7 @@ describe("a project hook that passes its document parameter to the library's", (
 
     expect(units.map((u) => u.name)).toEqual(["useAppQuery.query"]);
     expect(units[0].operationInfo?.unresolved?.reason).toBe(
-      "the document argument is this function's parameter, and no call of the function was found in the files read",
+      "the document argument is this function's parameter, and the files read have no call of the function",
     );
   });
 
@@ -5193,7 +5193,7 @@ describe("a project hook that passes its document parameter to the library's", (
 
     expect(units.map((u) => u.name)).toEqual(["useAppQuery.query"]);
     expect(units[0].operationInfo?.unresolved?.reason).toBe(
-      "the document argument is this function's parameter, and no call of the function was found in the files read",
+      "the document argument is this function's parameter, and the files read have no call of the function",
     );
   });
 

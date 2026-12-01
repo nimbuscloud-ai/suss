@@ -274,7 +274,7 @@ describe("reactRouterFramework: declared route trees", () => {
       name: "function-call",
     });
     expect(settings?.gaps.map((g) => g.description)).toContain(
-      "The path this route declares is not written as a string literal, so no path is claimed and this route pairs with nothing",
+      "The path this route declares is not written as a string literal, so this route has no path and doesn't pair with anything",
     );
   });
 
@@ -284,7 +284,7 @@ describe("reactRouterFramework: declared route trees", () => {
       name: "function-call",
     });
     expect(spread?.gaps.map((g) => g.description)).toContain(
-      "A spread stands in for routes declared elsewhere in this array, and they are not read here, so no path is claimed for any of them",
+      "A spread stands in for routes declared elsewhere in this array, and they are not read here, so none of them has a path here",
     );
   });
 

@@ -103,13 +103,13 @@ export const REACT_ROUTER_ROUTES: RouteTableDeclaration = {
 /** Why a route element or a route object claims no route, said to whoever reads the unit. */
 export const JSX_ROUTE_UNREAD: Readonly<Record<RouteUnread, string>> = {
   pathUnread:
-    "The path this route declares is not written as a string literal, so no path is claimed and this route pairs with nothing",
+    "The path this route declares is not written as a string literal, so this route has no path and doesn't pair with anything",
   prefixUnread:
-    "A route this one is nested under declares its path as something other than a string literal, so the full path is not claimed and this route pairs with nothing",
+    "A route this one is nested under declares its path as something other than a string literal, so this route has no full path and doesn't pair with anything",
   spread:
-    "A spread stands in for routes declared elsewhere in this array, and they are not read here, so no path is claimed for any of them",
+    "A spread stands in for routes declared elsewhere in this array, and they are not read here, so none of them has a path here",
   notAnEntry:
-    "This route is built by a call rather than written out where the router is created, so nothing of it is read and no path is claimed",
+    "This route is built by a call rather than written out where the router is created, so none of it is read and it has no path here",
   rootListUnread:
     "The routes this router is created from are not written as an array literal within reach, so none of them are read here",
   listUnread:

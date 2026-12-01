@@ -24,7 +24,7 @@ fixtures/express/handlers.ts
 │          + db.findById
 │
 │    Could not follow:
-│      The call to db.findById lands on a declaration with no body, so whatever runs there is missing from this summary
+│      The call to db.findById lands on a declaration without a body. What runs there is missing from this summary
 │
 ├─ GET /old-profile  (express handler | line 42)
 │      -> 302

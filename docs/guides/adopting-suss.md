@@ -62,7 +62,7 @@ To see the whole project on one page instead, run `npx @suss/cli map`. It writes
 **What a wrong answer looks like.** A unit with this line under it:
 
 ```
-!! Nothing this unit's body does matches a shape this pack looks for, so what it does is not described here
+!! What this unit's body does doesn't match any shape this pack looks for, so what it does is not described here
 ```
 
 means suss found the unit and couldn't read its body, usually because the response goes through a helper the pack doesn't recognize.

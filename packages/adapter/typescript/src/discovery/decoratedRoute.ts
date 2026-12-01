@@ -79,10 +79,10 @@ function routePathOf(
 }
 
 const PREFIX_NOT_READ =
-  "The path this controller or route declares does not settle to one string, so no path is claimed and this route pairs with nothing";
+  "The path this controller or route declares does not come to one string, so this route has no path and doesn't pair with anything";
 
 const VERSION_NOT_READ =
-  "This route serves an API version, and the run cannot read the version or how the application serves versions, so no path is claimed and this route pairs with nothing";
+  "This route serves an API version, and the run cannot read the version or how the application serves versions, so this route has no path and doesn't pair with anything";
 
 /**
  * Join a controller's class-prefix with a method-suffix. NestJS

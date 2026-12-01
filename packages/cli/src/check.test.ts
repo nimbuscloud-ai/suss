@@ -2019,7 +2019,7 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
         conditions: [],
         consequence: "unknown",
         description:
-          "The call to this.dao.getEditions lands on a declaration with no body, so whatever runs there is missing from this summary",
+          "The call to this.dao.getEditions lands on a declaration without a body. What runs there is missing from this summary",
       },
     ];
     fs.writeFileSync(

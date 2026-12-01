@@ -1154,8 +1154,8 @@ export function detectGaps(
       consequence: "unknown",
       description:
         count === 1
-          ? "One return in this function matches none of the terminal shapes this pack looks for, so what it produces is not described here"
-          : `${count} returns in this function match none of the terminal shapes this pack looks for, so what they produce is not described here`,
+          ? "One return in this function doesn't match any of the terminal shapes this pack looks for, so what it produces is not described here"
+          : `${count} returns in this function don't match any of the terminal shapes this pack looks for, so what they produce is not described here`,
     });
   }
 
@@ -1235,16 +1235,16 @@ function describeUnreadBody(raw: RawCodeStructure): string | null {
     return null;
   }
   if (raw.bodyContent === "absent") {
-    return "This unit is a declaration with no body behind it, so nothing about what it does was read here";
+    return "This unit is a declaration without a body behind it, so what it does wasn't read here";
   }
   if (raw.bodyContent === "elsewhere") {
-    return "The handler on this boundary comes from outside the code that registers it, so nothing about what it does was read here";
+    return "The handler on this boundary comes from outside the code that registers it, so what it does wasn't read here";
   }
   // Unmatched returns already say this, in more detail.
   if ((raw.unmatchedReturns ?? 0) > 0) {
     return null;
   }
-  return "Nothing this unit's body does matches a shape this pack looks for, so what it does is not described here";
+  return "What this unit's body does doesn't match any shape this pack looks for, so what it does is not described here";
 }
 
 /**
@@ -1263,8 +1263,8 @@ export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
       level: "low",
       reason:
         unmatched === 1
-          ? "one of its returns matches nothing its pack reads"
-          : `${unmatched} of its returns match nothing its pack reads`,
+          ? "one of its returns doesn't match anything its pack reads"
+          : `${unmatched} of its returns don't match anything its pack reads`,
     };
   }
 
@@ -1298,12 +1298,12 @@ function unreadBodyReason(raw: RawCodeStructure): string {
     return `reading its body failed with "${firstLine(raw.readFailure)}"`;
   }
   if (raw.bodyContent === "absent") {
-    return "it is a declaration with no body to read";
+    return "it is a declaration without a body to read";
   }
   if (raw.bodyContent === "elsewhere") {
     return "its body is outside the code that was read";
   }
-  return "nothing its body does matches what its pack reads";
+  return "what its body does doesn't match anything its pack reads";
 }
 
 function firstLine(text: string): string {

@@ -69,7 +69,7 @@ function readRoute(
     const space = asString.value.trim().indexOf(" ");
     if (space === -1) {
       return {
-        abstain: `route "${asString.value}" names no method and path`,
+        abstain: `route "${asString.value}" has no method and path`,
       };
     }
     return {
@@ -85,7 +85,7 @@ function readRoute(
   const method = readString(map.method, ctx);
   const path = readString(map.path, ctx);
   if (method === null || path === null) {
-    return { abstain: "event names no method or no path" };
+    return { abstain: "event has no method or no path" };
   }
   if (method.symbolic || path.symbolic) {
     return {
@@ -151,7 +151,7 @@ const sqsEvent = (raw: unknown, ctx: EventContext): EventTranslation => {
   const arn = map === null ? raw : map.arn;
   const queue = readReference(arn, ctx);
   if (queue === undefined || queue === null || queue === "") {
-    return { kind: "abstained", reason: "sqs event names no queue" };
+    return { kind: "abstained", reason: "sqs event has no queue" };
   }
 
   return {
@@ -165,7 +165,7 @@ const snsEvent = (raw: unknown, ctx: EventContext): EventTranslation => {
   const named = map === null ? raw : (map.arn ?? map.topicName);
   const topic = readReference(named, ctx);
   if (topic === undefined || topic === null || topic === "") {
-    return { kind: "abstained", reason: "sns event names no topic" };
+    return { kind: "abstained", reason: "sns event has no topic" };
   }
   const filterPolicy = map?.filterPolicy;
 

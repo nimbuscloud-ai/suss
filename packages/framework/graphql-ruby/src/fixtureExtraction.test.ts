@@ -57,7 +57,7 @@ function operation(
 
 /** What the extractor says about a summary whose body nobody read at all. */
 const NO_BODY =
-  "This unit is a declaration with no body behind it, so nothing about what it does was read here";
+  "This unit is a declaration without a body behind it, so what it does wasn't read here";
 
 async function extractFixture() {
   const files = findRubyFiles(graphqlRoot);

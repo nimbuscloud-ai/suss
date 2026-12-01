@@ -76,7 +76,7 @@ The `no-output` line in the health report means the pack claimed a unit without 
 routes.ts
 └─ GET /users/{id}  (itty-router handler | line 7 | confidence: low)
    
-       !! 2 returns in this function match none of the terminal shapes this pack looks for, so what they produce is not described here
+       !! 2 returns in this function don't match any of the terminal shapes this pack looks for, so what they produce is not described here
 ```
 
 The method and path are already right, and the confidence is low because the pack doesn't yet describe what the route returns. [The troubleshooting guide](/guides/fix-an-empty-run) covers the other health codes.

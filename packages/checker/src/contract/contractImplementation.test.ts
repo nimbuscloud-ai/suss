@@ -722,7 +722,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
           conditions: [],
           consequence: "unknown",
           description:
-            "The call to next goes through a value this run could not settle",
+            "The call to next goes through a value suss couldn't work out",
           callee: "next",
         },
       ]),
@@ -754,7 +754,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
           conditions: [],
           consequence: "unknown" as const,
           description:
-            "The call to db.findById lands on a declaration with no body",
+            "The call to db.findById lands on a declaration without a body",
           callee: "db.findById",
         },
       ],

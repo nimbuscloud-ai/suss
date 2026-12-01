@@ -1372,7 +1372,7 @@ describe("apolloClientPack — a project hook wrapping the library's", () => {
       s.identity.name.startsWith("useAppQuery."),
     );
     expect(reasonOf(wrapper)).toBe(
-      "the document argument is this function's parameter, and no call of the function was found in the files read",
+      "the document argument is this function's parameter, and the files read have no call of the function",
     );
   });
 
@@ -1538,7 +1538,7 @@ describe("apolloClientPack — the client a call passes", () => {
     expect(clientOf(summaries, "FeaturePanel.FeaturePanel")).toEqual({
       client: undefined,
       unresolved:
-        "the client it passes, nextGen ? appSyncClient : railsClient, can be any of 2 clients, and nothing the call passes settles which",
+        "the client it passes, nextGen ? appSyncClient : railsClient, can be any of 2 clients, and what the call passes doesn't say which",
     });
   });
 
@@ -1546,7 +1546,7 @@ describe("apolloClientPack — the client a call passes", () => {
     const summaries = await runInMemoryFiles(files);
 
     expect(clientOf(summaries, "EventListing.EventListing").unresolved).toBe(
-      "it passes the client built with https://appsync.example.com/graphql, the project builds more than one client, and no `clients` entry in the pack options says which service https://appsync.example.com/graphql talks to",
+      "it passes the client built with https://appsync.example.com/graphql, the project builds more than one client, and the pack options have no `clients` entry that says which service https://appsync.example.com/graphql talks to",
     );
   });
 
@@ -1614,7 +1614,7 @@ describe("apolloClientPack — the client a call passes", () => {
       "schema/appsync.graphql",
     );
     expect(clientOf(summaries, "Either.Account").unresolved).toBe(
-      "the client it passes, preferNew ? appSyncClient : railsClient, can be any of 2 clients, and nothing the call passes settles which",
+      "the client it passes, preferNew ? appSyncClient : railsClient, can be any of 2 clients, and what the call passes doesn't say which",
     );
     // The provider's client is left to the project-wide rule, which
     // abstains for a project with two clients.

@@ -2984,7 +2984,7 @@ describe("createTypeScriptAdapter: reachable closure", () => {
     );
     expect(unfollowed).toHaveLength(1);
     expect(unfollowed[0]?.description).toContain("this.dao.getEditions");
-    expect(unfollowed[0]?.description).toContain("no body");
+    expect(unfollowed[0]?.description).toContain("without a body");
   });
 
   it("says a value has more than one possible source when two wirings reach the same call", async () => {
@@ -3213,7 +3213,7 @@ describe("createTypeScriptAdapter: reachable closure", () => {
     );
     expect(gap).toBeDefined();
     expect(gap?.description).toContain(
-      "no caller in this run passes it a function by name",
+      "the callers in this run don't pass it a function by name",
     );
   });
 
@@ -7500,7 +7500,7 @@ describe("the client a GraphQL operation's call passes", () => {
       workspace: "two-api",
     });
     expect(metaOf("EitherPage.Either")?.unresolvedClient?.reason).toBe(
-      "the client it passes, next ? two : one, can be any of 2 clients, and nothing the call passes settles which",
+      "the client it passes, next ? two : one, can be any of 2 clients, and what the call passes doesn't say which",
     );
   });
 });

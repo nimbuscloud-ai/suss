@@ -78,7 +78,7 @@ src/routes.ts
            + db.findOrder
 
      Could not follow:
-       The call to db.findOrder lands on a declaration with no body, so whatever runs there is missing from this summary
+       The call to db.findOrder lands on a declaration without a body. What runs there is missing from this summary
 
 2 summaries.
 ```
