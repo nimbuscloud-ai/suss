@@ -115,7 +115,7 @@ suss extract -f hono -f prisma -o summaries/code.json
 
 The [pack catalog](/packs/catalog) lists everything that ships inside `@suss/cli`. If your library is missing from that list, [Write a pack](/packs/write-a-pack) walks you through adding it.
 
-## Where next
+## Next steps
 
 | You are | Read |
 |---|---|
