@@ -565,7 +565,7 @@ function assignmentsInFile(sourceFile: SourceFile): Map<Written, Write[]> {
     for (const { target, value } of namesWrittenAt(node)) {
       for (const declaration of declarationsOf(target)) {
         // A second `var` of a name is a write to the first, and none to itself.
-        if (declaration === node) {
+        if (declaration.getNameNode() === target) {
           continue;
         }
 

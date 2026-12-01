@@ -99,13 +99,56 @@ describe("isWrittenAgain", () => {
     expect(isWrittenAgain(bindingOf(project, "url"))).toBe(false);
   });
 
-  it("counts a second var of the name as a write to the first", () => {
-    const project = projectOf(`
-      var url = "/first";
-      var url = "/second";
+  it.each([
+    'var url = "/second";',
+    "var { url } = row;",
+    "var { path: url } = row;",
+    "var { path: { to: url } } = row;",
+    "var [url] = row;",
+    "var [, ...url] = row;",
+    "for (var url of row) {}",
+    "for (var url in row) {}",
+    "for (var { url } of row) {}",
+    'if (row) { var url = "/second"; }',
+  ])(
+    "counts a second var of the name as a write to the first, in %s",
+    (second) => {
+      const project = projectOf(`
+      declare const row: any;
+      var url: any = "/first";
+      ${second}
     `);
 
-    expect(isWrittenAgain(bindingOf(project, "url"))).toBe(true);
+      expect(isWrittenAgain(bindingOf(project, "url"))).toBe(true);
+    },
+  );
+
+  it.each([
+    "var url;",
+    "var { url: path } = row;",
+    "var { path = ({ url }) => url } = row;",
+    "for (var path of row) {}",
+  ])("counts no write to a var in %s", (second) => {
+    const project = projectOf(`
+      declare const row: any;
+      var url: any = "/first";
+      ${second}
+    `);
+
+    expect(isWrittenAgain(bindingOf(project, "url"))).toBe(false);
+  });
+
+  it.each([
+    "var { url } = row;",
+    "var [url] = row;",
+    "for (var [url] of row) {}",
+  ])("counts no write to the only name that %s declares", (only) => {
+    const project = projectOf(`declare const row: any; ${only}`);
+    const [element] = project
+      .getSourceFileOrThrow("/mod.ts")
+      .getDescendantsOfKind(SyntaxKind.BindingElement);
+
+    expect(element === undefined || isWrittenAgain(element)).toBe(false);
   });
 
   it("counts a write to a parameter and to a name a pattern binds", () => {

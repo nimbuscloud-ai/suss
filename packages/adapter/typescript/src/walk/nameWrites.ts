@@ -9,7 +9,7 @@ import { Node, SyntaxKind, ts } from "ts-morph";
 
 import { isTypeLevelWrapper, peelSyntax } from "./unwrap.js";
 
-import type { Expression } from "ts-morph";
+import type { Expression, VariableDeclaration } from "ts-morph";
 
 /** One name a node writes, or one read of a field it writes. */
 export interface WrittenName {
@@ -59,7 +59,7 @@ export function mayWriteAName(raw: ts.Node): boolean {
 }
 
 /** A `var` can be declared twice, and the second declaration writes the first one's name. */
-function isVarDeclaration(raw: ts.Node): boolean {
+export function isVarDeclaration(raw: ts.Node): boolean {
   return (
     ts.isVariableDeclaration(raw) &&
     ts.isVariableDeclarationList(raw.parent) &&
@@ -90,14 +90,30 @@ export function namesWrittenAt(node: Node): WrittenName[] {
     const head = node.getInitializer();
     return Node.isVariableDeclarationList(head) ? [] : namesIn(head, null);
   }
-  if (Node.isVariableDeclaration(node) && isVarDeclaration(node.compilerNode)) {
-    const name = node.getNameNode();
-    const value = node.getInitializer();
-    return Node.isIdentifier(name) && value !== undefined
-      ? [{ target: name, value }]
-      : [];
+  return Node.isVariableDeclaration(node) && isVarDeclaration(node.compilerNode)
+    ? namesSetByVar(node)
+    : [];
+}
+
+/** What a `var` sets, with a value, in a pattern or as the head of a loop. One that only declares a name sets nothing. */
+function namesSetByVar(node: VariableDeclaration): WrittenName[] {
+  const name = node.getNameNode();
+  const value = node.getInitializer();
+  if (value === undefined && !isLoopHead(node)) {
+    return [];
   }
-  return [];
+  return Node.isIdentifier(name)
+    ? [{ target: name, value: value ?? null }]
+    : name
+        .getDescendantsOfKind(SyntaxKind.BindingElement)
+        .map((element) => element.getNameNode())
+        .filter(Node.isIdentifier)
+        .map((target) => ({ target, value: null }));
+}
+
+function isLoopHead(node: VariableDeclaration): boolean {
+  const owner = node.getParent().getParent();
+  return Node.isForOfStatement(owner) || Node.isForInStatement(owner);
 }
 
 /** The names an assignment's target writes: the target, or each name in a pattern. */
