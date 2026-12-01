@@ -69,7 +69,7 @@ means suss found the unit and could not read its body, usually because the respo
 
 A `Could not follow` line under a unit means one call in it landed somewhere suss could not read, so whatever is behind that call is missing. In both cases suss tells you.
 
-When most of your units look like this, [Fix a run that found nothing](/guides/fix-an-empty-run) explains how to tell a setup problem from a stack suss cannot read, and `extract --explain` prints what each pack matched, file by file.
+When most of your units look like this, [Troubleshooting](/guides/fix-an-empty-run) explains how to tell a setup problem from a stack suss cannot read, and `extract --explain` prints what each pack matched, file by file.
 
 ## 2. Question it
 

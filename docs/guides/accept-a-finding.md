@@ -51,7 +51,7 @@ When one middleware or filter gives the same finding at many routes, `check` pri
 
 To accept it at one route only, add that route's `boundary` to the rule. See [One cause at many boundaries](/reference/cli/check#one-cause-at-many-boundaries).
 
-## Where the file goes
+## File location
 
 Most people keep it at the project root, beside `package.json`. suss walks up from a starting directory until it finds one:
 
@@ -71,7 +71,7 @@ In each directory suss takes the first of these it finds:
 
 All four work the same way, and the rest of the docs call the file `.sussignore`. The hint `check` prints under a finding says `.sussignore.yml`, and `suss init` writes `.sussignore.json`.
 
-suss reads a `.sussignore.json` in the summaries directory as suppression config and does not load it as summaries.
+suss reads a `.sussignore.json` in the summaries directory as suppression config and doesn't load it as summaries.
 
 Two flags override the search. `--sussignore <path>` points at a file directly. `--no-suppressions` ignores every file, so you can see what the run would report if the list were empty.
 
@@ -124,7 +124,7 @@ rules:
 
 | Field | Required | Notes |
 |---|---|---|
-| `version` | yes | Always `1`. A file without it does not load, and `check` prints the line to add. |
+| `version` | yes | Always `1`. A file without it doesn't load, and `check` prints the line to add. |
 | `kind` | see matching | Any behavioral or intent finding kind. The [findings catalog](/reference/findings) lists them. An unknown kind is rejected when the file loads. |
 | `boundary` | see matching | `"METHOD /path"`, with `:id` and `{id}` both accepted, or a non-REST key verbatim (`"fn:@acme/api::getUser"`, `"gql:Query.user"`). A store is its engine and container, such as `"postgresql:users"`. |
 | `consumer.transitionId` | optional | Matches the consumer side's branch. |
@@ -139,7 +139,7 @@ rules:
 | `reason` | yes | Free text. It shows in the report next to the suppressed finding. |
 | `effect` | optional, default `mark` | `mark`, `downgrade` or `hide`. |
 
-No other keys are accepted, and there is no `expires`.
+suss rejects any other key, and there is no `expires`.
 
 ## Matching
 
@@ -158,7 +158,7 @@ A finding between two declarations of a table has no transition, so its rule giv
       reason: TODO say why you accept this
 ```
 
-A finding with neither a transition nor a field on either side gets no printed rule, since `kind` plus `boundary` would silence every other finding of that kind on that boundary.
+suss doesn't print a rule for a finding with neither a transition nor a field on either side, since `kind` plus `boundary` would silence every other finding of that kind on that boundary.
 
 For a whole category, `scope: broad` opts in to a rule keyed on `kind` alone:
 
@@ -177,7 +177,7 @@ A broad rule also silences regressions in that category later on, so the `reason
 
 Intent findings from `suss check --intent` take the same rules. `kind` and `boundary` match the same way; `consumer` and `provider` never match an intent finding, which has neither side.
 
-A PRD scenario finding that resolves to no boundary is keyed `prd:<title>`, so match it on that string or with `scope: broad`.
+A PRD scenario finding that doesn't resolve to a boundary is keyed `prd:<title>`, so match it on that string or with `scope: broad`.
 
 That key covers every scenario in the PRD, so a rule on it alone also accepts a scenario somebody adds next month. Give the scenario's title under `scenario` to accept that one and leave the rest reported:
 
@@ -190,30 +190,30 @@ rules:
     reason: The test is skipped until the payment sandbox is back.
 ```
 
-A rule that sets `scenario` never matches a behavioral finding, which is about no scenario.
+A rule that sets `scenario` never matches a behavioral finding, which isn't about a scenario.
 
-## When a rule stops matching
+## Stale rules
 
-Rules do not expire. What changes under a rule is the transition id. suss builds that id from the enclosing function's name, the terminal kind, the status and a hash of the branch's conditions.
+Rules don't expire. What changes under a rule is the transition id. suss builds that id from the enclosing function's name, the terminal kind, the status and a hash of the branch's conditions.
 
 | You change | The id | The rule |
 |---|---|---|
 | The body of a branch | stays the same | still matches |
 | The function's name, the status, or a guard | is new | stops matching, and the finding comes back so you can look at the branch again |
 
-### A rule on a deploy template's summary
+### Deploy template summaries
 
 A rule that points at a summary read from a deploy template can also behave unexpectedly. The name of one of those summaries includes the document's path, as in `cloudformation:services/orders/template.yaml::GetOrders`.
 
 A rule written the older way, with the file name alone, still matches, and it matches every document that reader reads with that file name. suss prints a note on stderr when that happens. Write the full path to tie the rule to one document.
 
-## The review habit
+## Maintenance
 
 The next maintainer has to read every finding you accept, so keep the list short and review it from time to time.
 
-- **Write the reason for a stranger.** "legacy" tells them nothing. "the load balancer is the only caller and it does not read the body" tells them why you accepted it.
+- **Write the reason for a stranger.** "legacy" doesn't tell them anything. "the load balancer is the only caller and it doesn't read the body" tells them why you accepted it.
 - **Audit with `--no-suppressions`.** It reports everything the rules currently remove. Run it before a release, or whenever the file has grown.
-- **Delete the rule with the fix.** When the migration ships or the endpoint goes away, delete the rule too. Nothing reminds you, so do it in the pull request that does the work.
+- **Delete the rule with the fix.** When the migration ships or the endpoint goes away, delete the rule too. suss doesn't remind you, so do it in the pull request that does the work.
 - **Watch the count.** A suppressed finding is still in the report and still in `--json`, so CI can publish how many there are. If that number only ever goes up, the list needs attention.
 
-If you cannot write a reason, fix the finding instead. Suppress only drift you have decided to live with. If you are not ready for a whole severity yet, use `--fail-on error`.
+If you can't write a reason, fix the finding instead. Suppress only drift you've decided to live with. If you aren't ready for a whole severity yet, use `--fail-on error`.

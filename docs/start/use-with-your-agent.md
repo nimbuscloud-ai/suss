@@ -107,7 +107,7 @@ When the repository uses GitHub Actions, the prompt also adds the workflow from 
 
 `suss init` asks before it writes `suss.json`, and an agent has no way to answer, so the prompt runs `suss init --write`. That prints what `init` found and writes `suss.json` without asking. If your repository already has a `suss.json`, `init` leaves it alone, and the agent tells you so.
 
-When nothing pairs, the agent stops and says so. A report with no findings looks the same when both sides agreed and when nothing was compared, and [Fix an empty run](/guides/fix-an-empty-run) goes through the causes.
+When nothing pairs, the agent stops and says so. A report with no findings looks the same when both sides agreed and when nothing was compared, and [Troubleshooting](/guides/fix-an-empty-run) goes through the causes.
 
 ## Set it up by hand
 

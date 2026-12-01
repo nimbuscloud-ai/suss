@@ -224,7 +224,7 @@ The error is the handler's 410, which `openapi.yaml` does not declare. Errors fa
 
 To see the whole project at once, run `npx @suss/cli map`. It writes `.suss/map.html`, a page of every route, table and env var, what `check` compared, and the calls suss could not follow. [`suss map`](/reference/cli/map) has the details.
 
-When a run turns up nothing, every command prints where it stopped. [Fix a run that found nothing](/guides/fix-an-empty-run) goes through each case.
+When a run turns up nothing, every command prints where it stopped. [Troubleshooting](/guides/fix-an-empty-run) goes through each case.
 
 ## Choose the packs yourself
 

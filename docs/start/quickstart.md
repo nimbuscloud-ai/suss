@@ -303,7 +303,7 @@ Every finding gives you the boundary, both sides, a file and line to open, and a
 
 - [Add suss to a project](/guides/add-to-project) for a repository with
   more than one service, or a language other than TypeScript.
-- [Fix a run that found nothing](/guides/fix-an-empty-run) if `init` did
+- [Troubleshooting](/guides/fix-an-empty-run) if `init` did
   not match a pack, or `extract` came back empty.
 - [Read a pull request](/start/read-a-pull-request) diffs two of these
   runs and posts what changed as a comment.
