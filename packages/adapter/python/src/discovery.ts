@@ -31,7 +31,9 @@ import {
   aliasValueOf,
   annotationToShape,
   collectedDefinitions,
+  collectedUnsettled,
   createAnnotationContext,
+  readAs,
   shapeFromExpression,
 } from "./annotations.js";
 import {
@@ -48,6 +50,7 @@ import { clientCallReceivers, clientCallUnits } from "./clientCalls.js";
 import { readCallArguments } from "./decorators.js";
 import { nodeId } from "./facts/values.js";
 import { enqueueEffects, enqueuesAmong } from "./jobQueues.js";
+import { plainResponse, REQUEST, responseReadingOf } from "./modelKeys.js";
 import {
   bodyTerminals,
   enumerateBodyBranches,
@@ -97,6 +100,7 @@ import type {
 import type { HoleRange } from "@suss/ir-core";
 import type { DecoratorClassification } from "./decorators.js";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
+import type { ResponseReading } from "./modelKeys.js";
 import type {
   DecoratedClassRoute,
   DecoratedFunctionRoute,
@@ -973,6 +977,33 @@ function readResponseModel(
     : writtenReading(shape, classification.range);
 }
 
+/** How a route sends its response model. One that turns the model off sends what it returns as the library does without one. */
+function responseReadingOfRoute(
+  pattern: DecoratedFunctionRoute,
+  classification: RouteDecorator,
+  facts: Database | undefined,
+): ResponseReading {
+  const { responseModelOptions } = pattern;
+  return modelIsTurnedOff(pattern, classification)
+    ? plainResponse(responseModelOptions)
+    : responseReadingOf(
+        responseModelOptions,
+        classification.keywordArgs,
+        facts,
+      );
+}
+
+/** Whether the decorator states `None`, which sends what the handler returns without a model. */
+function modelIsTurnedOff(
+  pattern: DecoratedFunctionRoute,
+  classification: RouteDecorator,
+): boolean {
+  const keyword = pattern.responseModelKeyword;
+  const model =
+    keyword === undefined ? undefined : classification.keywordArgs[keyword];
+  return model?.kind === "none";
+}
+
 function readReturnAnnotation(
   definitionNode: PyNode,
   scope: Scope,
@@ -1006,6 +1037,12 @@ function functionRouteUnits(
   const ctx = createAnnotationContext(
     module.scopeFor,
     options.importedDefinition ?? null,
+    options.facts,
+    pattern.models ?? null,
+  );
+  const responseReading = responseReadingOfRoute(
+    pattern,
+    classification,
     options.facts,
   );
   const wrappers = wrappersAround(
@@ -1056,7 +1093,13 @@ function functionRouteUnits(
         module,
         filePath: options.filePath,
         skipReceiverParam: false,
-        responseShape: readResponseModel(pattern, classification, module, ctx),
+        responseShape: readResponseModel(
+          pattern,
+          classification,
+          module,
+          readAs(ctx, responseReading),
+        ),
+        responseReading,
         statusCode: defaultedStatus(
           declaredOrReturnedStatus(
             readStatusCode(pattern, classification, {
@@ -1213,6 +1256,8 @@ interface BuildRouteUnitOptions {
   storage?: StorageLookup | undefined;
   importedDefinition?: ImportedDefinitionLookup | undefined;
   definitionsCtx?: ReturnType<typeof createAnnotationContext>;
+  /** How the route sends its response model, which the return annotation is when the decorator doesn't state one. */
+  responseReading?: ResponseReading;
   /** Set when several mounts serve the router and this unit is one of them. */
   mount?: { siblings: number; prefix: string };
 }
@@ -1335,8 +1380,12 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     skipReceiverParam,
   );
 
+  const responseContext =
+    options.responseReading === undefined
+      ? ctx
+      : readAs(ctx, options.responseReading);
   const responseShape = readResponseShape(options.responseShape, () =>
-    readReturnAnnotation(definitionNode, enclosingScope, ctx),
+    readReturnAnnotation(definitionNode, enclosingScope, responseContext),
   );
 
   const calls = invocationSites(definitionNode, options.facts);
@@ -1415,6 +1464,7 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
   }
 
   const bodyNode = field(definitionNode, "body");
+  const unsettledKeys = collectedUnsettled(ctx);
 
   return {
     identity: {
@@ -1448,6 +1498,7 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     ...(collectedDefinitions(ctx) !== null
       ? { definitions: collectedDefinitions(ctx) }
       : {}),
+    ...(unsettledKeys.length > 0 ? { packMetadata: { unsettledKeys } } : {}),
     ...(options.mount !== undefined ? { mount: options.mount } : {}),
     ...(options.wrappers !== undefined && options.wrappers.length > 0
       ? { wrappers: options.wrappers }
@@ -1715,17 +1766,16 @@ function readParameter(
     return null;
   }
   const { name, typeNode } = info;
+  const injected =
+    isInjectedParameter(param, reading) || isInjectedType(typeNode, reading);
+  // Nothing in the request is validated into what the library supplies.
+  const ctx = injected ? reading.ctx : readAs(reading.ctx, REQUEST);
   const shape =
-    typeNode !== null
-      ? annotationToShape(typeNode, reading.scope, reading.ctx)
-      : null;
+    typeNode !== null ? annotationToShape(typeNode, reading.scope, ctx) : null;
   const typeText = typeNode !== null ? typeNode.text : null;
   const fallback = reading.defaults.get(name);
   const withDefault = fallback === undefined ? {} : { default: fallback };
-  if (
-    isInjectedParameter(param, reading) ||
-    isInjectedType(typeNode, reading)
-  ) {
+  if (injected) {
     return { name, position, role: null, typeText, ...withDefault };
   }
   const declared = declaringCall(
