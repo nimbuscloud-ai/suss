@@ -20,6 +20,7 @@ export const sidebar: SidebarItem[] = [
     collapsed: false,
     items: [
       { text: "Quickstart", link: "/start/quickstart" },
+      { text: "Map a project", link: "/start/map" },
       {
         text: "Read a pull request",
         link: "/start/read-a-pull-request",

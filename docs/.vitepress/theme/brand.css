@@ -101,3 +101,23 @@
 html:not(.dark) .suss-dark-only {
   display: none !important;
 }
+
+/* The bar shows every nav item from 768px, and below about 1100px the
+   items and a labelled search box run past the right edge. There the
+   search button keeps only its icon, as it does on a phone. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .VPNavBarSearch .DocSearch-Button {
+    justify-content: center;
+    width: 40px;
+    padding: 0;
+  }
+
+  .VPNavBarSearch .DocSearch-Button .DocSearch-Search-Icon {
+    margin-right: 0;
+  }
+
+  .VPNavBarSearch .DocSearch-Button .DocSearch-Button-Placeholder,
+  .VPNavBarSearch .DocSearch-Button .DocSearch-Button-Keys {
+    display: none;
+  }
+}

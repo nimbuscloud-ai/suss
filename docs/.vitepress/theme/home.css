@@ -617,10 +617,11 @@
   letter-spacing: -0.015em;
 }
 
-/* Where to go next, as cards with an icon, each one link. */
+/* Where to go next, as cards with an icon, each one link. At 200px the
+   landing page's five fit in one row at the widest layout. */
 .vp-doc .suss-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 16px;
   margin: 28px 0;
 }
