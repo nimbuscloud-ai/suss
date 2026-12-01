@@ -33,7 +33,7 @@ Install `@suss/behavioral-ir` (one peer dependency on `zod`) and call `parseSumm
 | [`RenderNode`](#rendernode) | The tree a component renders. |
 | [`Effect`](#effect) | What a transition does besides producing a value. |
 | [`Input`](#input) | One way a value reaches a code unit. |
-| [`Gap`](#gap) | Something the summary could not account for. |
+| [`Gap`](#gap) | Something the summary couldn't account for. |
 | [`ValueRef`](#valueref) | Where a value inside a code unit came from. |
 | [`TypeShape`](#typeshape) | The shape of a response body, a return value or a message. |
 | [`ConfidenceInfo`](#confidenceinfo) | How much of the behavior suss read, and where the claim came from. |
@@ -68,7 +68,7 @@ interface BehavioralSummary {
 }
 ```
 
-suss writes one of these per code unit. It is flat JSON with no cycles, apart from the recursive `ValueRef`, `Predicate`, `TypeShape` and `RenderNode` trees.
+suss writes one of these per code unit. It's flat JSON without cycles, apart from the recursive `ValueRef`, `Predicate`, `TypeShape` and `RenderNode` trees.
 
 | Field | What it is |
 |---|---|
@@ -78,38 +78,38 @@ suss writes one of these per code unit. It is flat JSON with no cycles, apart fr
 | `bindingFrom` | Set on a client whose request takes its method or host from one of the function's own parameters. See [`bindingFrom`](#bindingfrom). |
 | `inputs` | How values reach the unit. See [`Input`](#input). |
 | `transitions` | One per execution path. See [`Transition`](#transition). |
-| `gaps` | What the summary could not account for. See [`Gap`](#gap). |
+| `gaps` | What the summary couldn't account for. See [`Gap`](#gap). |
 | `confidence` | How much of the behavior was read. See [`ConfidenceInfo`](#confidenceinfo). |
 | `definitions` | The table a `ref` shape points into. See [`definitions`](#definitions). |
 | `inputReads` | What the unit read out of the values it was given, once each, as an input name and a property path. |
 | `receiverClass` | Set on a summary of a method running on a subclass that inherits it. See [`receiverClass`](#receiverclass). |
-| `metadata` | Framework-specific data that does not fit the universal structure. See [`metadata`](#metadata). |
+| `metadata` | Framework-specific data that doesn't fit the universal structure. See [`metadata`](#metadata). |
 
 #### `definitions`
 
 `definitions` is keyed the way `typeDefinitionKey` in `@suss/ir-core` builds a key. `withDefinitionsInlined` puts a definition back into a shape, and every comparison reads the inlined form.
 
-It substitutes definitions down to `MAX_SHAPE_DEPTH` levels below the top of a shape, so an extractor can leave out a type that no ref that close to a top points at.
+It substitutes definitions down to `MAX_SHAPE_DEPTH` levels below the top of a shape. An extractor can leave out a type that isn't referenced that close to the top of any shape.
 
 The TypeScript adapter leaves such types out. A ref to a type it left out has `from` and no `def`, the same as a ref where its walk stopped at that depth.
 
 #### `bindingFrom`
 
-A client that takes its method from a parameter still has a binding with the method the library sends when none is given. `method` says the method is really that parameter, so a reader puts each caller's argument, or the parameter's default, in its place.
+A client that takes its method from a parameter still has a binding with the method the library sends when the caller doesn't give one. `method` says the method actually comes from that parameter. A reader puts each caller's argument, or the parameter's default, in its place.
 
 `host` does the same for the host, as the `host` of a URL parameter when the request reads its host out of a URL. `when` lists the conditions on the parameters that pick this request, for a helper that sends a different request for each verb it is passed.
 
-The unit then lists the function's parameters under `inputs`. [Summary format](/reference/summary-format#where-a-client-gets-its-method) has an example.
+The unit then lists the function's parameters under `inputs`. [Summary format](/reference/summary-format#bindingfrom) has an example.
 
 #### `receiverClass`
 
-`receiverClass` is set when the method does something else on the subclass than on the class it is written in. `BaseService.call` doing `new(...).call` runs the subclass's `call` when the caller sent it to `Invoices::CreateService`, so that caller links to a summary with `receiverClass` set to `Invoices::CreateService`.
+`receiverClass` is set when the method does something else on the subclass than on the class it's written in. `BaseService.call` doing `new(...).call` runs the subclass's `call` when the caller sent it to `Invoices::CreateService`. That caller links to a summary with `receiverClass` set to `Invoices::CreateService`.
 
-`location` is still where the method is written, and the export path starts with the subclass. The summary without it describes the method on its own class.
+`location` is still where the method is written, and the export path starts with the subclass. The summary without it describes the method on the class it's written in.
 
 #### `metadata`
 
-Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadata.http.*`, GraphQL under `metadata.graphql.*`. Semantics-neutral keys such as `metadata.derivedFromWrapper` stay at the top level. A tool that does not need any of it can ignore the field.
+Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadata.http.*`, GraphQL under `metadata.graphql.*`. Semantics-neutral keys such as `metadata.derivedFromWrapper` stay at the top level. A tool that doesn't need any of it can ignore the field.
 
 ### `CodeUnitKind`
 
@@ -148,19 +148,19 @@ The `packageImport` variant produces the `caller` side, one per (enclosing funct
 
 #### Module loads, callbacks and tests
 
-`module-init` is what a source file does at import time, one per file, and it is always a consumer: it reads channels other units declare. `scheduled-callback` is a function the runtime calls at some later point, and what it reaches is recorded on its own summary.
+`module-init` is what a source file does at import time, one per file. It's always a consumer, because it reads channels other units declare. `scheduled-callback` is a function the runtime calls at some later point, and what it reaches is recorded on a separate summary.
 
-`test` is one test case, named by its suite titles and its own joined with ` > `, so a PRD scenario can list it under `coveredBy`. It has no boundary binding and pairs with nothing. A test pack records these under `metadata.test`:
+`test` is one test case, named by its suite titles and its own title joined with ` > `. A PRD scenario lists it under `coveredBy` by that name. It has no boundary binding and doesn't pair with anything. A test pack records these under `metadata.test`:
 
 | Key | When it is set |
 |---|---|
 | `skipped` | The test is marked to be skipped. |
 | `mocks` | What the test replaces before it runs. |
-| `unresolvedTitle` | The title is not a string the adapter could read. |
+| `unresolvedTitle` | The title isn't a string the adapter could read. |
 
-#### Why a pack cannot add a kind
+#### Adding a kind
 
-The union is closed, so a pack cannot add a kind. The rest of extraction makes assumptions about each kind, and a new framework that needs a new kind needs an IR change first.
+The union is closed. A pack can't add a kind, because the rest of extraction makes assumptions about each one. A new framework that needs a new kind needs an IR change first.
 
 ### `SourceLocation` and `CodeUnitIdentity`
 
@@ -191,7 +191,7 @@ interface DeployableUnit {
 }
 ```
 
-Location tells you where the code is. Identity tells you what it is, whatever file somebody moves it to. Move `services/api/handlers/users.ts` to `services/api/routes/users/index.ts` and the location changes, while the identity, a `getUser` handler bound to `GET /users/:id`, stays the same.
+Location tells you where the code is. Identity tells you what it is, whatever file someone moves it to. Move `services/api/handlers/users.ts` to `services/api/routes/users/index.ts` and the location changes, while the identity, a `getUser` handler bound to `GET /users/:id`, stays the same.
 
 #### Location fields
 
@@ -202,18 +202,18 @@ Location tells you where the code is. Identity tells you what it is, whatever fi
 | `span` | The character span, which identity and joins measure with, because two functions can share a line and never an offset range. |
 | `workspace` | The name of the project the file is in, from its `package.json`. |
 | `module` | The module of the application the unit is in, by the name the project's `suss.json` gives it. |
-| `inTests` | True when the unit is test code and `file` does not show it, because the file's own project starts below the directory `file` is measured from. |
+| `inTests` | True when the unit is test code and `file` doesn't show it, because the file's own project starts below the directory `file` is measured from. |
 | `repository` | The git repository the extract ran in: its folder name, `path` from the repository's top to where `file` is measured from, its remote and the commit. |
 
-A summary with no source position behind it, such as one read from a contract artifact, has no `span`.
+A summary without a source position behind it, such as one read from a contract artifact, has no `span`.
 
-`file` is the path from that project's root, so two services in one repository both report `src/handlers.ts`. Once their summaries are merged, the workspace is how you tell them apart.
+`file` is the path from that project's root. Two services in one repository can both report `src/handlers.ts`. Once their summaries are merged, the workspace tells them apart.
 
 A file an extract reached outside its own project, such as a sibling package in a monorepo, has that package's name and its path inside that package.
 
-The adapter writes `module` on every unit under a module's root, so a reader groups by module without working out which folder is which. See [Modules of one application](/reference/cli/extract#modules-of-one-application).
+The adapter writes `module` on every unit under a module's root. A reader can group by module without working out which folder is which. See [Modules of one application](/reference/cli/extract#modules-of-one-application).
 
-Summaries from two repositories can share a folder and both have `src/index.ts::handler`, and `repository` says which one each came from, so a link opens the file that was read. It is absent outside a repository.
+Summaries from two repositories can share a folder and both have `src/index.ts::handler`. `repository` says which one each came from. A link uses it to open the file that was read. It's absent outside a repository.
 
 #### Identity fields
 
@@ -225,15 +225,15 @@ Summaries from two repositories can share a folder and both have `src/index.ts::
 | `boundaryBinding` | Nullable on purpose. A utility function or an internal helper doesn't take part in any contract. An explicit `null` forces a consumer to handle that case. |
 | `deployableUnit` | What runs this code, where the pack can work it out: the Lambda's logical id from a SAM template, or the container or deployment name elsewhere. |
 
-A name on its own collides with other names too often to identify a unit, so `id` adds the workspace and file.
+A name by itself collides with other names too often to identify a unit. `id` adds the workspace and file.
 
-When two units would still get one id, each gets its boundary key added after a `#`, and if that does not tell them apart, the second in the file gets `@2`, the third `@3`.
+When two units would still get one id, each gets its boundary key added after a `#`, and if that doesn't tell them apart, the second in the file gets `@2`, the third `@3`.
 
-A unit whose boundary has no key, such as a helper a route calls, gets nothing after a `#` and is told apart by the number alone. The number is an order, not a line, so the id stays the same when the code moves.
+A unit whose boundary has no key, such as a helper a route calls, doesn't get anything after a `#`, and is told apart by the number alone. The number is an order, not a line. The id stays the same when the code moves.
 
 The checker joins on `deployableUnit`. Several Lambdas can each subscribe to one channel with their own handler, and the channel alone doesn't tell you which handler runs where.
 
-The field is optional, because a React component or a library export is never deployed on its own, so there is nothing to record.
+The field is optional, because a React component or a library export is never deployed by itself.
 
 ## Boundaries
 
@@ -247,7 +247,7 @@ interface BoundaryBinding {
 }
 ```
 
-`recognition: "reachable"` marks a unit found through the transitive closure of a unit a pack recognised. No pack pattern matched it directly. Such a unit has no pairing identity, so nothing cross-checks it, and its transitions and effects are extracted in full.
+`recognition: "reachable"` marks a unit found through the transitive closure of a unit a pack recognised. It didn't match a pack pattern directly. Such a unit has no pairing identity and isn't cross-checked against anything. Its transitions and effects are extracted in full.
 
 Each protocol is one module under `packages/ir-core/src/semantics`, which defines its schema, its pairing key and its agreement rule:
 
@@ -282,17 +282,17 @@ type MessageBus =
 
 [Boundary semantics](/theory/boundary-semantics) describes each variant's pairing rule and the builder helpers packs use.
 
-#### A field the source does not state
+#### Unstated fields
 
-An identity field is null when the source does not say what it is. The empty string is invalid there, because every empty string would pair with every other.
+An identity field is null when the source doesn't say what it is. The empty string is invalid there, because every empty string would pair with every other.
 
 REST's `method` also takes `"*"`, for a handler that serves every method, and it pairs with whatever method each consumer uses.
 
 #### REST hosts and formats
 
-A REST client that writes out an absolute URL keeps its host in `host`, such as `api.example.com:8443`, with a piece suss could not read written `{name}`.
+A REST client that writes out an absolute URL keeps its host in `host`, such as `api.example.com:8443`, with a piece suss couldn't read written `{name}`.
 
-A call to a loopback or private address, a name with no dot, or a name under a suffix kept for private networks or examples pairs with the project's routes. A call to any other host does not, unless `suss.json` lists the host under `hosts`.
+A call to a loopback or private address, a name without a dot, or a name under a suffix kept for private networks or examples pairs with the project's routes. A call to any other host doesn't, unless `suss.json` lists the host under `hosts`.
 
 `optionalFormat` is true on a route the framework also serves with `.{format}` after its path, the way Rails serves `/search.json` from `get "search"`.
 
@@ -302,17 +302,17 @@ A call to a loopback or private address, a name with no dot, or a name under a s
 
 #### Standard output and standard error
 
-`io` is one of the process's own streams, keyed `io:stdout` or `io:stderr`. Only the writing side is ever in a run, so it never pairs.
+`io` is one of the process's own streams, keyed `io:stdout` or `io:stderr`. It never pairs, because only the writing side is ever in a run.
 
-It has a key so `suss ask "what writes io:stdout"`, an intent document's `results` line and `inspect --diff` can all name the stream the same way. `target` is null when the source hands the write a stream the reader could not settle.
+It has a key so `suss ask "what writes io:stdout"`, an intent document's `results` line and `inspect --diff` can all refer to the stream the same way. `target` is null when the source hands the write a stream the reader couldn't settle.
 
 #### gRPC methods
 
-`rpc` is a gRPC method, or the same method over Connect, gRPC-Web or Twirp, named `package.Service/Method`. A part the code does not say is null, and the package is the part code leaves out most often.
+`rpc` is a gRPC method, or the same method over Connect, gRPC-Web or Twirp, named `package.Service/Method`. A part the code doesn't say is null, and the package is the part code leaves out most often.
 
 The key folds case and underscores in every part, `rpc:shop.v1.cartservice/additem`, because grpc-js writes `addItem` and Ruby writes `add_item` for the `AddItem` a `.proto` declares. The label keeps the spelling the source wrote.
 
-The transport is `grpc`, `connect`, `grpc-web` or `twirp`, and it stays out of the key. An rpc binding has no pairing key, so the generic pass leaves it to a pass of its own, and a null package agrees with any package there.
+The transport is `grpc`, `connect`, `grpc-web` or `twirp`, and it stays out of the key. An rpc binding has no pairing key. The generic pass leaves it to a separate pass, where a null package agrees with any package.
 
 #### Store names
 
@@ -324,7 +324,7 @@ Storage's `container` and `accessPath` use the boundary-name syntax. You can tel
 | A pattern with deploy-time holes | `{stage}-orders-v1` |
 | A reference to somewhere else that has the value | `{ORDER_TABLE}` |
 
-`parseBoundaryName` in `@suss/ir-core` is the only function that parses that syntax, and the package's README describes the three forms. A REST `path` also uses braces, but a route parameter stops at the `/` between segments, so the two conventions do not collide.
+`parseBoundaryName` in `@suss/ir-core` is the only function that parses that syntax, and the package's README describes the three forms. A REST `path` also uses braces, but a route parameter stops at the `/` between segments. The two conventions don't collide.
 
 ## Behavior
 
@@ -348,20 +348,20 @@ interface Transition {
 
 One transition records that when all of these conditions hold, this output comes out and these effects fire.
 
-A unit's behavior is its set of transitions, and every execution path through the unit maps to exactly one of them. Where the set is not exhaustive, the hole is recorded as a `Gap`.
+A unit's behavior is its set of transitions, and every execution path through the unit maps to exactly one of them. Where the set isn't exhaustive, the hole is recorded as a `Gap`.
 
 | Field | What it is |
 |---|---|
-| `id` | Content-addressed, so it survives branch reordering. See [Transition ids](#transition-ids). |
+| `id` | Content-addressed. It survives branch reordering. See [Transition ids](#transition-ids). |
 | `conditions` | A flat AND. `OR` composition happens inside a `Predicate`, through the `compound` variant. |
 | `output` | What the terminal produces. See [`Output`](#output). |
 | `effects` | What the transition does besides producing a value. See [`Effect`](#effect). |
-| `isDefault` | Marks the fall-through case, the one with no explicit conditions or only early-return guards. |
-| `expectedInput` | Set on `client` transitions. See [What a client expects](#what-a-client-expects). |
+| `isDefault` | Marks the fall-through case, the one without explicit conditions, or with only early-return guards. |
+| `expectedInput` | Set on `client` transitions. See [`expectedInput`](#expectedinput). |
 | `provenance` | Where each value an effect writes, or picks rows by, came from. See [`provenance`](#provenance). |
 | `unreachable` | Set when the transition can never run. See [`unreachable`](#unreachable). |
 
-Because `conditions` is flat, two transitions have the same precondition when their condition lists are structurally equal, with nothing else to work out.
+Because `conditions` is flat, two transitions have the same precondition exactly when their condition lists are structurally equal.
 
 Most handlers have one default transition. Some have none, because every path is gated, and some have several, one per early return.
 
@@ -371,9 +371,9 @@ The `id` reads `${functionName}:${terminalKind}:${statusKey}:${hash7}`, where th
 
 `diffSummaries` then survives branch reordering, while changing a status, a condition or a terminal kind gives you a new id.
 
-Condition order is part of the identity, because short-circuit evaluation makes `a && b` and `b && a` behave differently. Source offsets are left out, so reformatting a file doesn't change an id.
+Condition order is part of the identity, because short-circuit evaluation makes `a && b` and `b && a` behave differently. Source offsets are left out. Reformatting a file doesn't change an id.
 
-#### What a client expects
+#### `expectedInput`
 
 After branching on a status the client reads fields off the body, `result.body.name` and the like. Those reads are collected into a `TypeShape` under `expectedInput`, saying what this client expects for this status. The checker compares it against the provider's body:
 
@@ -393,19 +393,19 @@ After branching on a status the client reads fields off the body, `result.body.n
 }
 ```
 
-The client reads `body.name` and `body.email`, so a provider `200` without `email` is a mismatch. The field is absent on provider transitions, and on client transitions where the field tracking could not resolve the accesses.
+The client reads `body.name` and `body.email`. A provider `200` without `email` is a mismatch. The field is absent on provider transitions, and on client transitions where the field tracking couldn't resolve the accesses.
 
 #### `provenance`
 
 `provenance` says where the value in each column an effect writes, or picks rows by, came from: a path off one of the unit's inputs, a literal, or the place suss stopped following it.
 
-Each entry is `{ at, from }`, where `at` gives the effect's position in `effects` and the column, and `from` is a list of `ValueRef`s. It is absent when no effect of the transition has such a column. [Where a value came from](/reference/summary-format#where-a-value-came-from) has an example.
+Each entry is `{ at, from }`, where `at` gives the effect's position in `effects` and the column, and `from` is a list of `ValueRef`s. It's absent when the transition's effects don't have such a column. [Provenance](/reference/summary-format#provenance) has an example.
 
 #### `unreachable`
 
 `unreachable` is set when the transition can never run, because one of its conditions can never be true. `condition` is that condition's position in `conditions`, `values` is every value the condition's subject can have, and `every` says what the language makes of each of them.
 
-The transition stays in the list, so the summary still shows the code. [A branch that can never run](/reference/summary-format#a-branch-that-can-never-run) says when suss sets it.
+The transition stays in the list. [Unreachable branches](/reference/summary-format#a-branch-that-can-never-run) says when suss sets it.
 
 ### `Predicate`
 
@@ -431,8 +431,8 @@ type OpaqueReason =
 Each variant has exactly the fields it needs.
 
 - **`truthinessCheck` against `nullCheck`.** JavaScript's `if (x)` tests truthiness, which is a different test from `x != null`, since `0`, `""` and `false` are falsy too. A nullness check is about whether the value is there at all. Treating the two as one condition would pair up branches that guard against different things.
-- **`compound` against `negation`.** `compound` covers `and` and `or`, and leaves `not` to its own variant. A `not` of a `not` collapses to the operand, and keeping negation separate makes that rewrite straightforward. `compound` takes any number of operands, so there is no separate binary form.
-- **`opaque` is a normal variant.** When the extractor cannot take a condition apart, it keeps the source text and records why. A downstream tool then knows the branch exists and decides for itself how to treat it.
+- **`compound` against `negation`.** `compound` covers `and` and `or`, and leaves `not` to its own variant. A `not` of a `not` collapses to the operand, and keeping negation separate makes that rewrite straightforward. `compound` takes any number of operands. There's no separate binary form.
+- **`opaque` is a normal variant.** When the extractor can't take a condition apart, it keeps the source text and records why. A downstream tool then knows the branch exists and decides for itself how to treat it.
 
 ### `Output`
 
@@ -462,30 +462,30 @@ type Output =
 | `return` | A plain return. `value` is a `TypeShape`, because for a hook or a utility the shape is the contract. |
 | `delegate` | Passes control on, to the next middleware or handler. `to` is a symbolic name such as `"next"`. |
 | `emit` | Puts an event or a message on a channel. |
-| `void` | An explicit void return, or a fall-through producing nothing observable. |
+| `void` | An explicit void return, or a fall-through that doesn't produce anything observable. |
 | `exit` | Ends the process, as `process.exit(1)` does. See [Exit codes](#exit-codes). |
 
-`root` is filled in by packs that read their language's render form, so a checker can compare structural output against a contract source such as a Storybook story.
+`root` is filled in by packs that read their language's render form. A checker can compare it against a contract source such as a Storybook story.
 
 #### Throws
 
-`throw` keeps the constructor expression as text (`"HttpError.NotFound"`), because the class itself cannot be resolved statically in general.
+`throw` keeps the constructor expression as text (`"HttpError.NotFound"`), because the class itself can't be resolved statically in general.
 
-Where an adapter reads the class's ancestry, as the Ruby adapter does for a `raise`, `exceptionAncestors` lists the classes and modules it inherits from. `ancestryIncomplete` says the list stops at a class the run did not read. Composition uses them to pick the `rescue_from` handler that catches the throw.
+Where an adapter reads the class's ancestry, as the Ruby adapter does for a `raise`, `exceptionAncestors` lists the classes and modules it inherits from. `ancestryIncomplete` says the list stops at a class the run didn't read. Composition uses them to pick the `rescue_from` handler that catches the throw.
 
-`statusWhenUncaught` is the status the framework sends by itself when no handler catches the exception, such as the 404 Rails sends for a record `find` did not find.
+`statusWhenUncaught` is the status the framework sends by itself when the exception isn't caught, such as the 404 Rails sends for a record `find` didn't find.
 
-On a route where no handler catches the throw, composition replaces it with that response, and where a handler only may catch it, keeps both.
+On a route where the throw isn't caught, composition replaces it with that response. Where a handler only may catch it, composition keeps both.
 
 #### Exit codes
 
 `code` on an `exit` is a `ValueRef` for the same reason a status is one: `process.exit(code)` computes it, and comes out as the source text it came from.
 
-Nothing runs after an exit, so the path ends there. `process.exitCode = 1` lets the function keep going, and is a `stateChange` effect instead.
+The path ends at an exit. `process.exitCode = 1` lets the function keep going, and is a `stateChange` effect instead.
 
 A function whose return value becomes the process's exit code, however many callers pass it up, keeps its `return` outputs and gets `metadata.process.exitCodeFrom: "return"`. The summary still says what the function's own code does, and a check of an exit code reads the mark beside it.
 
-A command that returns `failed ? 1 : 0` gets one transition per arm, each guarded by the test, so the two codes can be told apart.
+A command that returns `failed ? 1 : 0` gets one transition per arm, each guarded by the test.
 
 ### `RenderNode`
 
@@ -503,7 +503,7 @@ type RenderNode =
 
 `target` records where the tag's component is declared, when the walk managed to resolve it, using the file and name that child's summary is keyed on. A checker can then join this render edge to that summary. A host tag leaves `target` unset.
 
-On a `conditional`, a null `whenFalse` covers both `{cond && <X/>}` and an else written as `null`, since React renders nothing either way.
+On a `conditional`, a null `whenFalse` covers both `{cond && <X/>}` and an else written as `null`, since React doesn't render anything either way.
 
 ### `Effect`
 
@@ -540,17 +540,17 @@ An effect is what a transition does besides producing a value. Effects come in t
 
 #### `count` and `location`
 
-A transition lists each effect once. `count` says how many sites on that path produced it, so a path that validates the same schema thirteen times has one effect with `count: 13`.
+A transition lists each effect once. `count` says how many sites on that path produced it. A path that validates the same schema thirteen times has one effect with `count: 13`.
 
 `count` is absent when there was only one, and a call written across several lines counts with the same call written on one, since `callee` is the source text with its whitespace collapsed.
 
 `location` is the first and last line of the call or read that produced the effect, numbered the way the transition's `location` is and in the same file. A folded effect keeps the first site's lines.
 
-It is absent on an effect that no line of source produced, such as a call a test framework makes on the unit's behalf. Two effects that differ only in `location` are the same effect, and `diffSummaries` leaves it out the way it leaves out a transition's own `location`.
+It's absent on an effect that doesn't come from a line of source, such as a call a test framework makes on the unit's behalf. Two effects that differ only in `location` are the same effect, and `diffSummaries` leaves it out the way it leaves out a transition's own `location`.
 
-#### Which effects a transition lists
+#### Listed effects
 
-A transition lists only the effects that can run before its terminal. A write after an early return is not on that return's transition.
+A transition lists only the effects that can run before its terminal. A write after an early return isn't on that return's transition.
 
 A call written inside the loop the terminal is in stays, since an earlier pass may have run it, and so does a call in a `finally` or `ensure` around the terminal.
 
@@ -560,7 +560,7 @@ A call written inside the loop the terminal is in stays, since an earlier pass m
 
 `mutation`, `invocation`, `emission` and `stateChange` record that something happened: a call fired, a state variable was set, an event went out. They are there for impact analysis, the kind where you want to say "this change edits a handler that writes `users`, and here is who reads `users`".
 
-#### What an `invocation` reaches
+#### `invocation` targets
 
 An `invocation` says which summary the call reaches, when suss could tell:
 
@@ -573,11 +573,11 @@ An `invocation` says which summary the call reaches, when suss could tell:
 | `receiverClass` | The file and qualified name of the class the call was sent to: the receiver's class, or the class itself for a class method. |
 | `declaredAt`, `argsDeclaredAt`, `possibleDeclaredAt` | The raw declaration places an adapter sets while extracting. |
 
-`summary` is absent when the callee is declared outside the run, when more than one summary describes that unit, or when nothing resolved and no summary in the same file has that name.
+`summary` is absent when the callee is declared outside the run, when more than one summary describes that unit, or when the callee didn't resolve and the same file doesn't have a summary by that name.
 
-`declaredAt` and `argsDeclaredAt` are the raw declaration places an adapter sets while extracting; naming turns them into `summary` and `argsSummary` and removes them, so you see them only in the extraction cache. `possibleDeclaredAt` is the raw form of `possibleSummaries`, with the same lifecycle as `declaredAt`.
+`declaredAt` and `argsDeclaredAt` are the raw declaration places an adapter sets while extracting. Naming turns them into `summary` and `argsSummary` and removes them. You see them only in the extraction cache. `possibleDeclaredAt` is the raw form of `possibleSummaries`, with the same lifecycle as `declaredAt`.
 
-`possibleSummaries` covers a call such as `COMMANDS[name](args)` or Ruby's `send(kind)`. One of them runs, and the source does not say which, so the call has no `summary`. A call the source narrows to one entry gets `summary` instead.
+`possibleSummaries` covers a call such as `COMMANDS[name](args)` or Ruby's `send(kind)`. One of them runs, and the source doesn't say which. The call has no `summary`. A call the source narrows to one entry gets `summary` instead.
 
 With `calleeParameter` set, a caller that passes a function into that parameter reaches this call through it.
 
@@ -589,11 +589,11 @@ Only a test unit's calls have `receiverClass`, and the intent check reads it to 
 
 A method that every repository in a project shares can read the table its constructor stored, as `select(self.model)` does. Which table that is depends on which repository the call ran on.
 
-The storage read in that method then has `container: null`, and `containerByConstruction` lists the table each construction gives. It is keyed by where the construction is written as `file:line:column`, such as `"repos/factory.py:215:16": "Tool"`.
+The storage read in that method then has `container: null`, and `containerByConstruction` lists the table each construction gives. It's keyed by where the construction is written as `file:line:column`, such as `"repos/factory.py:215:16": "Tool"`.
 
 A call whose receiver can only have been made at known constructions lists them in `receiverConstructions`, and a call on the method's own `self` has `onOwnReceiver`.
 
-Both appear only on calls into a method that does something different on some construction, either through such a read or through a call on its own `self` into one that does.
+Both appear only on calls into a method that does something different on some construction, either through such a read or through a call on `self` into one that does.
 
 `suss ask`, `suss map` and the MCP server copy the method once for each construction a caller passes, with that construction's table filled in. So the answer to `what does GET /tools reach` includes `Tool`.
 
@@ -619,15 +619,15 @@ type Argument =
   | null;
 ```
 
-A Python or Ruby call's keyword arguments come last, in one `keywords` entry keyed by the name each is written with, since a keyword fills the parameter of its name and its place in the call says nothing.
+A Python or Ruby call's keyword arguments come last, in one `keywords` entry keyed by the name each is written with, since a keyword fills the parameter of its name, whatever its place in the call.
 
 `send(url, verb: :post)` records `[url, { kind: "keywords", fields: { verb: ... } }]`.
 
-`{ "kind": "null" }` is a caller that wrote `null`, `None` or `nil`. `{ "kind": "undefined" }` is a JavaScript caller that wrote `undefined`, which a parameter default replaces and `null` does not.
+`{ "kind": "null" }` is a caller that wrote `null`, `None` or `nil`. `{ "kind": "undefined" }` is a JavaScript caller that wrote `undefined`, which a parameter default replaces and `null` doesn't.
 
-A JSON `null` entry is an argument the TypeScript adapter could not read, such as arithmetic, so `[{ "kind": "null" }]` says the caller passed null and `[null]` says suss does not know.
+A JSON `null` entry is an argument the TypeScript adapter couldn't read, such as arithmetic. `[{ "kind": "null" }]` says the caller passed null, and `[null]` says suss doesn't know.
 
-Python and Ruby write an argument they could not read as an `identifier` whose `name` is its source text, such as `count + 1`.
+Python and Ruby write an argument they couldn't read as an `identifier` whose `name` is its source text, such as `count + 1`.
 
 #### `interaction` effects
 
@@ -663,45 +663,45 @@ type Interaction =
 | `message-receive` | The fields a consumer pulls out of a message. | It takes its channel from the enclosing summary's binding. |
 | `unit-invoke` | Calling a deployed unit by name. | `(deploymentTarget, instanceName)`. |
 | `config-read` | A `process.env.X` access or its equivalent. | A runtime-config provider on the variable name plus the code scope. |
-| `metadata-read` | A read of something the runtime provides on its own: `__dirname`, `import.meta.url`, `process.cwd`, `process.platform`. | Nothing, because no deploy file declares these. |
+| `metadata-read` | A read of something the runtime provides by itself: `__dirname`, `import.meta.url`, `process.cwd`, `process.platform`. | Nothing, because deploy files don't declare these. |
 | `schedule` | A callback handed to `setTimeout`, `process.nextTick` or a library hook. | Nothing. |
-| `stream-write` | A write to one of the process's own streams: `console.log`, `process.stdout.write`, Python's `print`, Ruby's `puts`. | Nothing, since whoever reads a stream is a person, a shell or a test that no run declares. |
+| `stream-write` | A write to one of the process's own streams: `console.log`, `process.stdout.write`, Python's `print`, Ruby's `puts`. | Nothing. Whoever reads a stream is a person, a shell or a test that a run doesn't declare. |
 
-A `message-receive` doesn't state a channel, because a handler signature never tells you which channel it is for, so the checker reads the channel off the enclosing summary's binding instead.
+A `message-receive` doesn't state a channel, because a handler signature never tells you which channel it's for. The checker reads the channel off the enclosing summary's binding instead.
 
 A `unit-invoke` pairs once the invoking unit's environment resolves a name that only exists at deploy time.
 
 A `metadata-read` goes on the same runtime-config boundary as a config read.
 
-Nothing pairs against a `schedule`, so the enclosing binding uses `function-call` semantics and the interaction is there for dataflow and for `inspect`. `hasDelay` records only that a delay argument was passed, without its value.
+A `schedule` doesn't pair against anything. The enclosing binding uses `function-call` semantics, and the interaction is there for dataflow and for `inspect`. `hasDelay` records only that a delay argument was passed, without its value.
 
 #### `storage-access`
 
 A provider whose `storageSystem` is null, which is a store whose deploy configuration picks its engine from a variable, meets an access on any engine.
 
-`relationPath` is the relation fields the access travelled through from the container in the binding. Only the provider's contract says where a relation points, so the pairing pass resolves the path and moves the access to the container it arrives at.
+`relationPath` is the relation fields the access travelled through from the container in the binding. Only the provider's contract says where a relation points. The pairing pass resolves the path and moves the access to the container it arrives at.
 
 `relationKey` marks an access whose columns come from the contract's own declaration for the last relation in the path, instead of from columns the call spells out. A Prisma `connect` is the usual case.
 
 #### `config-read`
 
-`name` is null when the code works the name out at run time, as a helper reading `process.env[name]` does. Each call to such a helper records its own read with the name it passes, so a read with no name pairs with nothing.
+`name` is null when the code works the name out at run time, as a helper reading `process.env[name]` does. Each call to such a helper records a separate read with the name it passes. A read without a name doesn't pair with anything.
 
-`defaulted` says the code has a value to use when the variable is not set. `default` is the value the read falls back to, as the code writes it: `"dev"` for `process.env.STAGE ?? "dev"`, 60 for `ENV.fetch("TIMEOUT", 60)`.
+`defaulted` says the code has a value to use when the variable isn't set. `default` is the value the read falls back to, as the code writes it: `"dev"` for `process.env.STAGE ?? "dev"`, 60 for `ENV.fetch("TIMEOUT", 60)`.
 
-For `os.environ.get("X", "").strip() or "anon"` it is `""`, the read's own fallback, before the code strips it and falls back again. `default` is absent when the fallback does not settle to one string, number or boolean.
+For `os.environ.get("X", "").strip() or "anon"` it's `""`, the read's own fallback, before the code strips it and falls back again. `default` is absent when the fallback doesn't settle to one string, number or boolean.
 
 #### `stream-write`
 
 The binding uses `io` semantics, whose `target` says which stream. `payload` is the shape of what was written. `serialized` says whether the code wrote it through `JSON.stringify`, `json.dumps` or `JSON.generate` first, in which case `payload` is the shape of the value it serialized.
 
-`groupId` is required on this class, and says which call site the write came from. It is the callee and a hash of the rest of the effect, such as `console.warn:3f2a1bc`.
+`groupId` is required on this class, and says which call site the write came from. It's the callee and a hash of the rest of the effect, such as `console.warn:3f2a1bc`.
 
-A second site in the unit that writes the same thing gets `console.warn:3f2a1bc#2`. The id never has a line number, so code that moves without changing keeps its ids.
+A second site in the unit that writes the same thing gets `console.warn:3f2a1bc#2`. The id never has a line number. Code that moves without changing keeps its ids.
 
 #### Adding an interaction class
 
-Adding a class is an additive IR change. By convention each class goes on a binding of the matching semantics, such as `storage-access` on `storage` and `config-read` on `runtime-config`. The IR does not enforce that, but every shipped recognizer follows it. See [Pack patterns](/packs/patterns#recognizers) for the recognizers that emit them.
+Adding a class is an additive IR change. By convention each class goes on a binding of the matching semantics, such as `storage-access` on `storage` and `config-read` on `runtime-config`. The IR doesn't enforce that, but every shipped recognizer follows it. See [Pack patterns](/packs/patterns#recognizers) for the recognizers that emit them.
 
 ### `Input`
 
@@ -718,15 +718,15 @@ type Input =
 
 An `Input` is one way a value reaches a code unit. An HTTP handler usually has only `parameter` inputs; the rest are mostly for components and hooks.
 
-`role` records what the parameter means to the framework (`"request"`, `"response"`, `"pathParams"`, `"requestBody"`), and `InputMappingPattern` in the pack sets it. When suss cannot work out a parameter's role, it writes null and records a gap saying why.
+`role` records what the parameter means to the framework (`"request"`, `"response"`, `"pathParams"`, `"requestBody"`), and `InputMappingPattern` in the pack sets it. When suss can't work out a parameter's role, it writes null and records a gap saying why.
 
-A role often depends on something the reader had to work out first. If the route's path went unread, for instance, there is no way to separate a path parameter from a query parameter.
+A role often depends on something the reader had to work out first. If the route's path went unread, for instance, there's no way to separate a path parameter from a query parameter.
 
-`default` is what the parameter takes when a caller passes nothing for it, as the source writes it.
+`default` is what the parameter takes when a caller doesn't pass anything for it, as the source writes it.
 
-A default that settles to a string, a number, a boolean or null is a `literal`, so Ruby's `method = :get` is `{ "type": "literal", "value": "get" }`, the way a caller's `:get` argument is written.
+A default that settles to a string, a number, a boolean or null is a `literal`. Ruby's `method = :get` is `{ "type": "literal", "value": "get" }`, the way a caller's `:get` argument is written.
 
-A default the program works out when it runs, such as `Time.now` or `{}`, is an `unresolved` that quotes it. A name a destructured parameter binds has the default written beside it, so `{ method = "get" } = {}` gives `method` the default `"get"`.
+A default the program works out when it runs, such as `Time.now` or `{}`, is an `unresolved` that quotes it. A name a destructured parameter binds has the default written beside it. `{ method = "get" } = {}` gives `method` the default `"get"`.
 
 `const [user, setUser] = useUser()` produces a `hookReturn` input with `destructuredFields: ["user", "setUser"]`. The React pack discovers components, hooks and event handlers and fills these in.
 
@@ -743,17 +743,17 @@ interface Gap {
 }
 ```
 
-A gap is something the summary could not account for. The run keeps going and the gap goes into the output, so you can see that a case exists even where suss could not work out what happens in it.
+A gap is something the summary couldn't account for. The run keeps going, and the gap goes into the output. You can see that a case exists even where suss couldn't work out what happens in it.
 
 | Type | What it means |
 |---|---|
 | `unhandledCase` | A hole in the code, where the code and its declared contract disagree about a response. |
-| `unreadOutcome` | A `return` suss could not read. |
-| `unfollowedCall` | A call suss could not resolve to a function with a body. |
+| `unreadOutcome` | A `return` suss couldn't read. |
+| `unfollowedCall` | A call suss couldn't resolve to a function with a body. |
 
 #### `unhandledCase`
 
-`unhandledCase` is about the code. The declared contract lists a response no transition produces, or a transition produces a status the contract never declared. The checker turns each one into a `providerContractViolation` at error severity.
+`unhandledCase` is about the code. The declared contract lists a response the transitions never produce, or a transition produces a status the contract never declared. The checker turns each one into a `providerContractViolation` at error severity.
 
 #### `unreadOutcome`
 
@@ -767,11 +767,11 @@ A gap is something the summary could not account for. The run keeps going and th
 }
 ```
 
-The handler may well be responding correctly, in a form the pack has no pattern for yet, so the checker reports `lowConfidence` at info severity. Add that terminal shape to the pack and the gap goes away.
+The handler may well be responding correctly, in a form the pack has no pattern for yet. The checker reports `lowConfidence` at info severity. Add that terminal shape to the pack and the gap goes away.
 
 #### `unfollowedCall`
 
-`unfollowedCall` is the other one about how suss read the code. The walk met a call it could not resolve to a function with a body, so whatever runs behind it is missing from this summary and from every effect derived from it. `callee` gives the call as the source writes it:
+`unfollowedCall` is the other one about how suss read the code. The walk met a call it couldn't resolve to a function with a body. Whatever runs behind it is missing from this summary and from every effect derived from it. `callee` gives the call as the source writes it:
 
 ```json
 {
@@ -792,7 +792,7 @@ A block Ruby itself runs before the method returns, such as one passed to `each`
 
 `usedAsValue` is true when every place the unit makes the call uses what it returns: assigns it, compares or tests it, passes it on, or calls a method on it.
 
-Such a call hands a value back, so it is not where the unit sends a response, and the checker still judges a filter or a dependency that makes it as read. The Ruby and Python adapters set it.
+Such a call hands a value back. It isn't where the unit sends a response, and the checker still judges a filter or a dependency that makes it as read. The Ruby and Python adapters set it.
 
 #### `consequence`
 
@@ -803,7 +803,7 @@ Such a call hands a value back, so it is not where the unit sends a response, an
 | `frameworkDefault` | The framework produces something (Express serves a 500 page). |
 | `implicitThrow` | An unhandled rejection propagates up. |
 | `fallthrough` | Control passes to the next middleware or handler. |
-| `unknown` | The extractor could not tell. |
+| `unknown` | The extractor couldn't tell. |
 
 ## Values and shapes
 
@@ -835,15 +835,15 @@ A `ValueRef` points at a value inside a code unit. Each variant records where th
 | `derived` | A composed reference. `from` is the parent and `derivation` is how this one was produced. |
 | `literal` | A constant, usually the right-hand side of a comparison. |
 | `state` | Component state, a closure variable or a module-level variable. |
-| `unresolved` | The extractor could not work out where the value came from. It keeps the source text, so the reference still shows you what was tested. |
+| `unresolved` | The extractor couldn't work out where the value came from. The reference keeps the source text that was tested. |
 
 The `from` and `derivation` pairing is what makes a `ValueRef` a tree: `container.repository.lastCommit` is a `derived` of a `derived` of a `dependency`.
 
-#### Why references stay shallow
+#### Shallow references
 
-The structure is shallow on purpose. Two predicates that both test the result of `db.findById(id).deletedAt` have to be recognizable as the same subject, even though the IR records nothing about what `findById` does.
+The structure is shallow on purpose. Two predicates that both test the result of `db.findById(id).deletedAt` have to be recognizable as the same subject, even though the IR doesn't record anything about what `findById` does.
 
-Shallow references survive a mechanical rename and cost nothing to compute. They also mean the same thing in another language: Python's `db.find_by_id(id)` produces an analogous `ValueRef`.
+Shallow references survive a mechanical rename and are cheap to compute. They also mean the same thing in another language: Python's `db.find_by_id(id)` produces an analogous `ValueRef`.
 
 ### `TypeShape`
 
@@ -865,29 +865,29 @@ type TypeShape =
   | { type: "unknown" };
 ```
 
-A `TypeShape` has enough structure to describe a response body or a return value without reproducing a whole type system. The Python adapter produces these same shapes. Serializing each language's compiler types instead would leave nothing that compares across languages.
+A `TypeShape` has enough structure to describe a response body or a return value without reproducing a whole type system. The Python adapter produces these same shapes. Serializing each language's compiler types instead would leave you with shapes that don't compare across languages.
 
 **Record against dictionary.** A `record` is a closed struct with a fixed set of named fields. A `dictionary` is an index signature (`Record<string, T>`), where the key set is open and every access returns a `T`. A comparison has to keep them apart, because a dictionary accepts any key and a record accepts only the ones listed.
 
-**`ref` is the escape hatch.** It means the extractor got as far as "this is typed as `User`" and did not inline the definition.
+**`ref` is the escape hatch.** It means the extractor got as far as "this is typed as `User`" and didn't inline the definition.
 
-A name on its own does not identify a type: two modules can each declare a `User`, and every instantiation of one generic reports the generic's own name, so `Omit<User, "secret">` and `Omit<Order, "total">` are both `Omit`.
+A name by itself doesn't identify a type. Two modules can each declare a `User`, and every instantiation of one generic reports the generic's name. `Omit<User, "secret">` and `Omit<Order, "total">` are both `Omit`.
 
 `from` says which file declares the type, when the project declares it, and `def` is the key into the summary's `definitions` table, built from what the type actually is. A type the language or a dependency declares has neither.
 
-#### What crosses the wire
+#### Wire format
 
-`TypeShape` describes values as they cross a serialization boundary: HTTP bodies, messages on a queue, return values a caller reads. It does not model the source language's in-memory types. Four things follow from that.
+`TypeShape` describes values as they cross a serialization boundary: HTTP bodies, messages on a queue, return values a caller reads. It doesn't model the source language's in-memory types. Four things follow from that.
 
 **Numeric precision.** JavaScript's `number` is an IEEE 754 double. Integers past `Number.MAX_SAFE_INTEGER`, high-precision decimals, hex and scientific notation, and underscore separators all lose information through it.
 
-A numeric `literal` keeps the exact source text in `raw`, so a consumer that needs the precision never has to guess. Strings and booleans round-trip and have no `raw`.
+A numeric `literal` keeps the exact source text in `raw` for a consumer that needs the precision. Strings and booleans round-trip and have no `raw`.
 
-**Types with no wire form.** `BigInt`, `Date`, `Map`, `Set`, `Buffer`, a regex: none of these has a canonical JSON representation. The extractor records them as a `ref` with the declared name. What goes on the wire is up to the producer and consumer: a `Date` may be an ISO string from `toJSON`, an epoch number, or absent.
+**Types without a wire form.** `BigInt`, `Date`, `Map`, `Set`, `Buffer`, a regex: none of these has a canonical JSON representation. The extractor records them as a `ref` with the declared name. What goes on the wire is up to the producer and consumer: a `Date` may be an ISO string from `toJSON`, an epoch number, or absent.
 
-**`undefined`.** It is modelled for source fidelity, for optional fields and explicit `undefined` returns, and JSON omits it. A record with `email: undefined` serializes to a body where `email` is absent, so a contract checker should treat `{ value: T | undefined }` and `{ value?: T }` as the same thing at the wire boundary.
+**`undefined`.** It's modelled for source fidelity, for optional fields and explicit `undefined` returns, and JSON omits it. A record with `email: undefined` serializes to a body where `email` is absent. A contract checker should treat `{ value: T | undefined }` and `{ value?: T }` as the same thing at the wire boundary.
 
-**Codecs are out of scope for v0.** The IR describes what data flows, without recording which codec produced it, so all it can tell you is that a `Date`-shaped thing was referenced.
+**Codecs are out of scope for v0.** The IR describes what data flows, without recording which codec produced it. All it can tell you is that a `Date`-shaped thing was referenced.
 
 A future direction is an explicit serde variant such as `{ type: "serialized"; wire: TypeShape; reconstructs: TypeShape }`, which would let a checker ask whether a producer writing an ISO string satisfies a consumer expecting a `Date`.
 
@@ -916,21 +916,21 @@ interface Corroboration {
 | `source` | Where the claim came from |
 |---|---|
 | `inferred_static` | Structural analysis of the source, which is the common case. |
-| `inferred_ai` | Reserved for LLM-assisted labels on opaque predicates. Nothing writes it today. |
-| `declared` | A summary somebody wrote by hand, such as a stub for a dependency suss cannot read. |
+| `inferred_ai` | Reserved for LLM-assisted labels on opaque predicates. suss doesn't write it today. |
+| `declared` | A summary someone wrote by hand, such as a stub for a dependency suss can't read. |
 | `derived` | The behavior a contract source states, such as an OpenAPI document's responses, a GraphQL schema's fields, an AppSync resolver, an API Gateway route or a Storybook story. |
 
 The contract readers for Prisma, Terraform, wrangler and GraphQL operation documents write `declared` too, and so does the CloudFormation reader for the tables, queues, environment and load balancer routing a template declares.
 
-#### How the level is set
+#### Level
 
-A return the pack could not read sets the level to `low` on its own, and suss applies that rule before any other. A function whose returns all went unread has no conditions either, and counting zero opaque predicates out of zero would otherwise come out `high`.
+A return the pack couldn't read sets the level to `low` by itself, and suss applies that rule before any other. A function whose returns all went unread has no conditions either, and counting zero opaque predicates out of zero would otherwise come out `high`.
 
-Where no return went unread, the level is the share of predicates that came out opaque: `0` gives `high`, under half gives `medium`, and half or more gives `low`. A condition the framework tests before the unit runs, such as request validation, is not counted.
+Where every return was read, the level is the share of predicates that came out opaque: `0` gives `high`, under half gives `medium`, and half or more gives `low`. A condition the framework tests before the unit runs, such as request validation, isn't counted.
 
 A level below `high` has a `reason`, such as ``suss could not read 1 of the 3 conditions it tests, such as `complex()` ``.
 
-The checker does not change a finding's severity because of confidence. A finding that rests on something suss did not read is marked [low confidence](/reference/findings#confidence) with the reason, and `check --confidence high` leaves those out. A high-confidence mismatch is almost certainly a bug your users will hit. Look at a low-confidence one before you break the build over it.
+The checker doesn't change a finding's severity because of confidence. A finding that rests on something suss didn't read is marked [low confidence](/reference/findings#confidence) with the reason, and `check --confidence high` leaves those out. A high-confidence mismatch is almost certainly a bug your users will hit. Look at a low-confidence one before you break the build over it.
 
 #### `corroboration`
 
@@ -992,7 +992,7 @@ Even when only the provider is at fault, as with `providerContractViolation`, th
 
 For `aspect`, `send` and `receive` are a payload's two directions, `construct` is a scenario setting an input, and `selector` is a query's `where` clause.
 
-Each entry of `sources` matches a `FindingSide.summary`, so a tool can surface every contributor without re-running the checker.
+Each entry of `sources` matches a `FindingSide.summary`. A tool can list every contributor without re-running the checker.
 
 | Suppression `effect` | What it does |
 |---|---|
@@ -1000,7 +1000,7 @@ Each entry of `sources` matches a `FindingSide.summary`, so a tool can surface e
 | `downgrade` | Drops the severity one level and still counts it. |
 | `hide` | Keeps it out of both, and it survives only in the JSON. |
 
-Findings live in `@suss/behavioral-ir`, because diff viewers, aggregation layers and other downstream tools read findings the same way they read summaries, and none of them should have to depend on `@suss/checker` to do it.
+Findings live in `@suss/behavioral-ir`, because diff viewers, aggregation layers and other downstream tools read findings the same way they read summaries, and they shouldn't have to depend on `@suss/checker` to do it.
 
 Severity drives the exit code. `suss check` exits non-zero when any `error` finding is present; `--fail-on warning` or `--fail-on info` raises the gate. See [Exit codes](/reference/cli/exit-codes).
 
@@ -1025,7 +1025,7 @@ interface RunFinding {
 }
 ```
 
-A `RunFinding` reports a problem with the run itself. A boundary finding points at two sides that disagree. A run finding has no two sides to point at, so these go in their own list under `run`, each with a `remedy` telling you what to do next.
+A `RunFinding` reports a problem with the run itself. A boundary finding points at two sides that disagree. A run finding has no two sides to point at. These go in a separate list under `run`, each with a `remedy` telling you what to do next.
 
 ### `SummaryDiff`
 
@@ -1043,7 +1043,7 @@ interface SummaryDiff {
 
 ### `RawCodeStructure`
 
-An adapter reads source and produces this; the extractor turns it into a `BehavioralSummary`. It is defined in `@suss/extractor`, because it is a boundary inside the pipeline and it changes more often than the published output does.
+An adapter reads source and produces this; the extractor turns it into a `BehavioralSummary`. It's defined in `@suss/extractor`, because it's a boundary inside the pipeline and it changes more often than the published output does.
 
 ```typescript
 interface RawCodeStructure {
@@ -1074,10 +1074,10 @@ interface RawBranch {
 }
 ```
 
-Every field is plain JSON, with no AST nodes or compiler types in it. Three things follow from that split.
+Every field is plain JSON, without AST nodes or compiler types in it. Three things follow from that split.
 
 1. **The extractor can be tested without a compiler.** Hand-written `RawCodeStructure` values drive its whole test suite in milliseconds.
-2. **The hard parts happen in one place.** The extractor does the opaque wrapping, gap detection, confidence and the final summary structure, so no adapter reimplements them.
-3. **Adding a language is adding an adapter.** The Python adapter produces the same structure, and nothing in the extractor depends on which compiler filled it in.
+2. **The hard parts happen in one place.** The extractor does the opaque wrapping, gap detection, confidence and the final summary structure. Adapters don't reimplement any of it.
+3. **Adding a language is adding an adapter.** The Python adapter produces the same structure, and the extractor doesn't depend on which compiler filled it in.
 
 [The extraction algorithm](/theory/extraction-algorithm) describes how the TypeScript adapter produces one from source files.

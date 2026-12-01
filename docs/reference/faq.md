@@ -402,7 +402,7 @@ On the consumer side the `packageImport` variant finds every call site of an imp
 
 The IR (`@suss/behavioral-ir`) and its JSON Schema are versioned, and a breaking change gets a major version bump.
 
-The CLI flags and the `inspect` output still change between releases, so build any tool of yours on the JSON. [Summary format](/reference/summary-format#what-a-consumer-can-rely-on) lists what is guaranteed.
+The CLI flags and the `inspect` output still change between releases, so build any tool of yours on the JSON. [Summary format](/reference/summary-format#stability-guarantees) lists what is guaranteed.
 
 ## For team leads
 
