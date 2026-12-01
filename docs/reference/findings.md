@@ -42,6 +42,7 @@ Look up the kind a run reported, then open its entry to decide whether it is a b
 | [`boundaryConstraintViolation`](#reserved-kinds) | error | Reserved, not reported yet. |
 | [`envVarRequiredButUnmarked`](#reserved-kinds) | warning | Reserved, not reported yet. |
 | [`opaquePredicateBlocking`](#reserved-kinds) | info | Reserved, not reported yet. |
+| [`rpcMethodUnknown`](#reserved-kinds) | error | Reserved, not reported yet. |
 
 ### Code and an intent doc disagree, under `intent`
 
