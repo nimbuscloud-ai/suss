@@ -288,12 +288,305 @@ describe("resolveSubject: a name written again", () => {
     ).toEqual(loaded);
   });
 
-  it("stops at two names that are set off each other", () => {
+  it("stops at two names that a loop sets off each other", () => {
+    const body =
+      "let next = load(); let row = next; for (;;) { next = row; row = next; }";
+    expect(subjectOfRow(body)).toEqual({
+      type: "unresolved",
+      sourceText: "row",
+    });
+  });
+});
+
+describe("resolveSubject: a name read before it is written again", () => {
+  /** The subject of each argument passed to `seen`, in the order they are written. */
+  function subjectsIn(source: string, others: Record<string, string> = {}) {
+    const project = createTestProject();
+    for (const [name, text] of Object.entries(others)) {
+      project.createSourceFile(name, text);
+    }
+    const file = project.createSourceFile("/probe.ts", source);
+    expect(project.getProgram().getSyntacticDiagnostics(file)).toEqual([]);
+    return file
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((call) => call.getExpression().getText() === "seen")
+      .map((call) => resolveSubject(call.getArguments()[0] as Expression));
+  }
+
+  function subjectsSeen(body: string, parameters = "") {
+    return subjectsIn(`
+      declare function load(id?: string): any;
+      declare function other(value?: any): any;
+      declare function seen(value: any): any;
+      declare const flag: any, rows: any;
+      export function probe(${parameters}) {
+        ${body}
+      }`);
+  }
+
+  const loaded = { type: "dependency", name: "load", accessChain: [] };
+  const passed = { type: "input", inputRef: "row", path: [] };
+  const unresolved = { type: "unresolved", sourceText: "row" };
+
+  // Each is run with `row` as a local and as a parameter.
+  const BEFORE = [
+    "seen(row); row = null;",
+    "if (seen(row)) { row = other(); }",
+    "if (!seen(row)) row = other();",
+    "if (flag) { if (seen(row)) return 1; } row = null;",
+    "seen(row) && (row = other());",
+    "seen(row) ?? (row = other());",
+    "seen(row) ? (row = other()) : 0;",
+    "seen(row), (row = other());",
+    "other(seen(row), (row = null));",
+    "other({ a: seen(row), b: (row = null) });",
+    "seen(row)[(row = other())];",
+    "flag[seen(row)] = row = null;",
+    "[seen(row)] === (row = null);",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: TypeScript source
+    "`${seen(row)} ${(row = null)}`;",
+    "row = seen(row);",
+    "row = other(seen(row));",
+    "row += seen(row);",
+    "row ??= seen(row);",
+    "(row as any) = seen(row);",
+    "({ row } = seen(row));",
+    "[row] = seen(row);",
+    "seen(row); row++;",
+    "seen(row); [row] = rows;",
+    "seen(row); for (row of rows) {}",
+    "seen(row); while (flag) { row = other(); }",
+    "seen(row); do { row = other(); } while (row);",
+    "seen(row); for (; row; row = row.next) {}",
+    "seen(row); for (row = other(); flag; ) {}",
+    "while (seen(row)) { break; } row = null;",
+    "for (const one of rows) { if (seen(row)) continue; } row = null;",
+    "switch (seen(row)) { case 1: row = null; }",
+    "switch (flag) { case 1: seen(row); break; default: row = null; }",
+    "switch (flag) { case seen(row): row = null; }",
+    "switch (flag) { case seen(row): break; case (row = 1): }",
+    "switch (flag) { case 1: seen(row) } row = null;",
+    "switch (flag) { case 1: switch (rows) { case seen(row): row = null; } }",
+    "try { seen(row); } catch { row = null; }",
+    "try { seen(row); row = other(); } catch {}",
+    "try { seen(row); } finally { row = null; }",
+    "out: { if (seen(row)) break out; row = other(); }",
+    "const { a = seen(row) } = flag; row = null;",
+    "const { [seen(row)]: a = (row = null) } = flag;",
+    "const { a = seen(row), b = (row = null) } = flag;",
+    "let a = seen(row), b = (row = null);",
+    "const kept = { a: [seen(row)] }; row = null;",
+    "return seen(row) || (row = other());",
+  ];
+
+  it.each(BEFORE)("keeps what the name starts as, in %s", (body) => {
+    expect(subjectsSeen(`let row = load(); ${body}`)).toEqual([loaded]);
     expect(
-      subjectOfRow(
-        "let next = load(); let row = next; next = row; row = next;",
+      subjectsSeen(`const start = load(); let row = start; ${body}`),
+    ).toEqual([loaded]);
+    expect(subjectsSeen(`var row = load(); ${body}`)).toEqual([loaded]);
+    expect(subjectsSeen(body, "row: any")).toEqual([passed]);
+    expect(subjectsSeen(`let { row } = load(); ${body}`)).toEqual([
+      {
+        type: "derived",
+        from: loaded,
+        derivation: { type: "destructured", field: "row" },
+      },
+    ]);
+  });
+
+  it.each([
+    "(row = other()) && seen(row);",
+    "if ((row = other()) && seen(row)) {}",
+    "(row = null), seen(row);",
+    "other((row = null), seen(row));",
+    "row = other(); seen(row);",
+    "if (flag) { row = other(); } seen(row);",
+    "for (; seen(row); row = row.next) {}",
+    "for (; flag; row = other()) { seen(row); }",
+    "for (row = other(); seen(row); ) {}",
+    "while (seen(row)) { row = row.next; }",
+    "while (flag) { if (seen(row)) {} row = other(); }",
+    "do { row = other(); } while (seen(row));",
+    "do { seen(row); row = other(); } while (flag);",
+    "do { seen(row); } while ((row = other()));",
+    "for (row of rows) { seen(row); }",
+    "for (row in rows) { seen(row); }",
+    "for (row of seen(row)) {}",
+    "for (;;) { switch (flag) { case 1: seen(row); break; default: row = 1; } }",
+    "outer: for (;;) { for (;;) { if (seen(row)) continue outer; break; } row = 1; }",
+    "for (const one of rows) { if (seen(row)) { row = other(); } }",
+    "for (const one of rows) { const kept = row; seen(row); row = one; }",
+    "const run = () => { row = null; }; run(); seen(row);",
+    "function run() { row = null; } run(); seen(row);",
+    "seen(row); const run = () => { row = null; };",
+    "seen(row); function run() { row = null; }",
+    "const run = () => seen(row); row = null; run();",
+    "function run() { seen(row); } row = null; run();",
+    "rows.map(() => { seen(row); row = null; });",
+    "const box = { get a() { return seen(row); } }; row = null; box.a;",
+    "const box = { a() { return seen(row); } }; row = null; box.a();",
+    "class Box { a = seen(row); } row = null; new Box();",
+    "new (class { a = (row = null); })(); seen(row);",
+    "class Box { static { seen(row); row = null; } }",
+    "switch (flag) { default: seen(row); break; case (row = 1): }",
+    "switch (flag) { case 1: seen(row); break; case (row = 1): }",
+    "switch (flag) { default: { seen(row); } case 1: break; case other((row = 1)): }",
+    "switch (flag) { default: switch (rows) { case seen(row): } break; case (row = 1): }",
+    "const { a = seen(row) } = (row = other());",
+    "const { a: { b = seen(row) } } = (row = other());",
+    "const { a: { b = seen(row) } = (row = other()) } = flag;",
+    "const { [seen(row)]: a } = (row = other());",
+    "const [a = seen(row)] = [(row = other())];",
+    "let kept; ({ a: kept = seen(row) } = (row = other()));",
+    "let kept; ({ a: { b: kept = seen(row) } = (row = other()) } = flag);",
+    "let kept; ({ [seen(row)]: kept } = (row = other()));",
+    "[flag[seen(row)]] = [(row = null)];",
+    "([flag[seen(row)]] as any) = [(row = null)];",
+    "[row, flag.kept = seen(row)] = rows;",
+    "({ row, kept: flag.kept = seen(row) } = rows);",
+    "[row = seen(row)] = rows;",
+    "row = (row = other()) && seen(row);",
+    "try { row = other(); } catch { seen(row); }",
+  ])("leaves the name unresolved, in %s", (body) => {
+    expect(subjectsSeen(`let row = load(); ${body}`)).toEqual([unresolved]);
+    expect(subjectsSeen(`var row = load(); ${body}`)).toEqual([unresolved]);
+    expect(subjectsSeen(body, "row: any")).toEqual([unresolved]);
+  });
+
+  it("keeps the first test of a name and leaves the one after the write", () => {
+    expect(
+      subjectsSeen(`
+        let row = rows.get(flag);
+        if (seen(row) === undefined) { row = other(); }
+        if (seen(row).ready) { return 1; }`),
+    ).toEqual([
+      { type: "dependency", name: "rows.get", accessChain: [] },
+      unresolved,
+    ]);
+  });
+
+  it("reads another name set off it before the write as what it starts as", () => {
+    expect(
+      subjectsSeen(
+        "let row = load(); const kept = row; row = null; seen(kept);",
       ),
-    ).toEqual({ type: "unresolved", sourceText: "row" });
+    ).toEqual([loaded]);
+    expect(
+      subjectsSeen(
+        "let row = load(); row = null; const kept = row; seen(kept);",
+      ),
+    ).toEqual([{ type: "unresolved", sourceText: "kept" }]);
+  });
+
+  it.each([
+    "row = null;",
+    "for (const one of rows) { row = one; }",
+    "rows.map(() => { row = null; });",
+  ])("leaves a name set off it unresolved in a loop with %s", (write) => {
+    expect(
+      subjectsSeen(
+        `let row = load(); while (flag) { const kept = row; seen(kept); ${write} }`,
+      ),
+    ).toEqual([{ type: "unresolved", sourceText: "kept" }]);
+  });
+
+  it.each([
+    "for (const one of rows) { BODY }",
+    "for (const key in rows) { BODY }",
+    "for (let at = 0; at < 3; at++) { BODY }",
+    "while (flag) { BODY }",
+    "do { BODY } while (flag);",
+    "for (;;) { if (flag) { BODY } }",
+    "for (;;) { try { BODY } catch {} }",
+    "for (;;) { switch (flag) { case 1: BODY } }",
+    "outer: for (;;) { for (;;) { BODY if (flag) continue outer; } }",
+    "rows.map(() => { BODY });",
+    "const run = function () { BODY };",
+    "class Box { run() { BODY } }",
+  ])("keeps a name declared each time, in %s", (around) => {
+    const body = "let row = load(); if (seen(row)) { } row = null;";
+    expect(subjectsSeen(around.replace("BODY", body))).toEqual([loaded]);
+  });
+
+  it.each([
+    "for (;;) { let row = load(); while (seen(row)) { row = row.next; } }",
+    "for (;;) { let row = load(); for (;;) { seen(row); row = other(); } }",
+    "for (let row = load(); ; ) { if (seen(row)) {} row = other(); }",
+    "for (let row = load(); seen(row); row = row.next) {}",
+    "for (;;) { var row = load(); seen(row); row = null; }",
+    "for (var row = load(); ; ) { seen(row); row = null; }",
+  ])("leaves a name a loop goes round with unresolved, in %s", (body) => {
+    expect(subjectsSeen(body)).toEqual([unresolved]);
+  });
+
+  it.each([
+    "if (flag) { var row = load(); } seen(row); row = null;",
+    "if (flag) var row = load(); else seen(row); row = null;",
+    "if (flag) var row = load(); seen(row); row = null;",
+    "seen(row); var row = load(); row = null;",
+    "out: { if (flag) break out; var row = load(); } seen(row); row = null;",
+    "switch (flag) { case 1: var row = load(); break; default: seen(row); } row = null;",
+    "try { var row = load(); } catch { seen(row); } row = null;",
+    "seen(row); for (var row = load(); ; ) { row = null; }",
+  ])(
+    "leaves a var whose declaration may not have run unresolved, in %s",
+    (body) => {
+      expect(subjectsSeen(body)).toEqual([unresolved]);
+    },
+  );
+
+  it.each([
+    "if (flag) { var row = load(); seen(row); } row = null;",
+    "if (flag) { var row = load(); if (flag) { seen(row); } row = null; }",
+    "switch (flag) { case 1: var row = load(); seen(row); row = null; }",
+    "for (;;) { var row = load(); seen(row); } row = null;",
+  ])(
+    "keeps a var read in the statements after its declaration, in %s",
+    (body) => {
+      expect(subjectsSeen(body)).toEqual([loaded]);
+    },
+  );
+
+  it.each(["let", "var"])("keeps a module's own %s", (keyword) => {
+    expect(
+      subjectsIn(`
+        declare function load(): any;
+        declare function seen(value: any): any;
+        ${keyword} row = load();
+        if (seen(row)) { row = null; }
+        export function probe() { seen(row); }`),
+    ).toEqual([loaded, unresolved]);
+  });
+
+  it("leaves a name that another file declares and writes unresolved", () => {
+    expect(
+      subjectsIn("declare function seen(value: any): any; seen(row);", {
+        "/shared.ts":
+          "declare function load(): any; var row = load(); row = null;",
+      }),
+    ).toEqual([unresolved]);
+  });
+
+  it.each([
+    ["row: any, kept = (row = null)", "seen(row);"],
+    ["row: any, kept = (row = null), last = seen(row)", ""],
+    ["row: any, { kept = seen(row) } = (row = null)", ""],
+    ["row: any, [kept = seen(row)] = [(row = null)]", ""],
+  ])(
+    "leaves a parameter unresolved, with the parameters (%s)",
+    (parameters, body) => {
+      expect(subjectsSeen(body, parameters)).toEqual([unresolved]);
+    },
+  );
+
+  it.each([
+    ["row: any, kept = seen(row)", "row = null;"],
+    ["row: any, kept = seen(row), last = (row = null)", ""],
+    ["row: any, { [seen(row)]: kept = (row = null) }", ""],
+    ["row: any, kept = seen(row) || (row = null)", ""],
+  ])("keeps a parameter, with the parameters (%s)", (parameters, body) => {
+    expect(subjectsSeen(body, parameters)).toEqual([passed]);
   });
 });
 

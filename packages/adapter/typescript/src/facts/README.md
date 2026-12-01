@@ -494,6 +494,16 @@ gives it what the caller passed, as long as the run follows every write.
 A response helper's status parameter is what the call site wrote out,
 when that value is one the writes keep.
 
+The subject of a condition is read where the condition is, so it can
+come before any write. `let row = cache.get(id); if (row === undefined)
+{ row = load(id); }` tests what the cache gave. `isReadBeforeWrites`
+says so when the declaration, the read and every write are in one body,
+the read runs first, and no loop runs it again on the same local. The
+source order is the run order except in two places: a pattern runs after
+the value it takes apart, and a `switch` tests every `case` before it
+runs its `default`. A nested function or a class can run at any time, so
+a read or a write inside one counts as after.
+
 Every reader that follows a declaration to its value asks
 `isWrittenAgain` or `onlyValueOf` first. A pattern, the head of a
 `for ... of`, a cast and a second `var` all write a name, and

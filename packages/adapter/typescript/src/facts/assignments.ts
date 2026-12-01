@@ -417,6 +417,11 @@ export function writeTargetsOf(declaration: LocalDeclaration): Node[] {
   return assignmentsTo(declaration).map((write) => write.target);
 }
 
+/** The expression or statement that makes each write after a local's declaration. */
+export function writeNodesOf(declaration: LocalDeclaration): Node[] {
+  return assignmentsTo(declaration).map((write) => write.node);
+}
+
 /** What a declaration sets its name to, when nothing writes the name again. */
 export function onlyValueOf(
   declaration: VariableDeclaration,
@@ -827,7 +832,7 @@ function declarationHere(name: Node, owner: Node): Node | null {
 }
 
 /** The function or file whose body a node is written in. */
-function bodyOwning(node: Node): Node {
+export function bodyOwning(node: Node): Node {
   for (let at = node.getParent(); at !== undefined; at = at.getParent()) {
     if (Node.isSourceFile(at) || runsAsItsOwnBody(at)) {
       return at;
@@ -836,7 +841,7 @@ function bodyOwning(node: Node): Node {
   return node.getSourceFile();
 }
 
-function runsAsItsOwnBody(node: Node): boolean {
+export function runsAsItsOwnBody(node: Node): boolean {
   return (
     Node.isFunctionDeclaration(node) ||
     Node.isFunctionExpression(node) ||

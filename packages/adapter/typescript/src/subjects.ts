@@ -7,6 +7,7 @@ import {
   isWrittenAgain,
   valuesAssignedTo,
 } from "./facts/assignments.js";
+import { isReadBeforeWrites } from "./facts/readOrder.js";
 import {
   callbackReturnExpression,
   thenLikeCall,
@@ -19,6 +20,7 @@ import type { ValueRef } from "@suss/behavioral-ir";
 import type {
   BindingElement,
   Expression,
+  Identifier,
   ParameterDeclaration,
   VariableDeclaration,
 } from "ts-morph";
@@ -212,17 +214,23 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
       return { type: "unresolved", sourceText };
     }
 
-    const resolved = declaresALocal(decl) ? resolveLocal(decl, depth) : null;
+    const resolved = declaresALocal(decl)
+      ? resolveLocal(expr, decl, depth)
+      : null;
     return resolved ?? { type: "unresolved", sourceText };
   }
 
   return { type: "unresolved", sourceText };
 }
 
-function resolveLocal(decl: LocalDeclaration, depth: number): ValueRef | null {
-  return isWrittenAgain(decl)
-    ? resolveReassigned(decl, depth)
-    : resolveStart(decl, depth);
+function resolveLocal(
+  name: Identifier,
+  decl: LocalDeclaration,
+  depth: number,
+): ValueRef | null {
+  return !isWrittenAgain(decl) || isReadBeforeWrites(name, decl)
+    ? resolveStart(decl, depth)
+    : resolveReassigned(decl, depth);
 }
 
 /**
