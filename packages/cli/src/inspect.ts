@@ -84,7 +84,8 @@ import type { CausedLine, SharedCause } from "./sharedCause.js";
 // Body shape rendering
 // ---------------------------------------------------------------------------
 
-function spelledOutIfAsked(
+/** The summaries as they print, with each named type spelled out when `--types` asks for it. */
+export function spelledOutIfAsked(
   summaries: BehavioralSummary[],
   types: boolean | undefined,
 ): BehavioralSummary[] {
@@ -1455,12 +1456,36 @@ export function inspect(options: InspectOptions): void {
   }
 
   const summaries = spelledOutIfAsked(readSummaries(filePath), options.types);
-  const ctx = buildRenderCtx(summaries);
+  const { text, units } = renderSummaryTrees(summaries, summaries);
+  process.stdout.write(`${text}${summaryCountLine(units)}`);
+}
+
+export interface RenderedTrees {
+  text: string;
+  /** How many summaries the text prints. */
+  units: number;
+}
+
+/**
+ * Renders the summaries in `shown` as a tree per source file. The context
+ * the renderer follows calls and wrappers through is built from every
+ * summary in `all`, so a unit prints the same lines whether the rest of
+ * its file prints or not.
+ */
+export function renderSummaryTrees(
+  all: BehavioralSummary[],
+  shown: readonly BehavioralSummary[],
+): RenderedTrees {
+  const ctx = buildRenderCtx(all);
+  const printed = new Set(shown);
 
   // Files print in the order the extractor walked them, and the summaries
   // in each file by line number.
   const byFile = new Map<string, BehavioralSummary[]>();
-  for (const s of summaries) {
+  for (const s of all) {
+    if (!printed.has(s)) {
+      continue;
+    }
     const list = byFile.get(s.location.file);
     if (list === undefined) {
       byFile.set(s.location.file, [s]);
@@ -1472,13 +1497,15 @@ export function inspect(options: InspectOptions): void {
     list.sort((a, b) => a.location.range.start - b.location.range.start);
   }
 
+  let text = "";
   let first = true;
+  let units = 0;
   for (const [file, group] of byFile) {
     if (!first) {
-      process.stdout.write("\n");
+      text += "\n";
     }
     first = false;
-    process.stdout.write(`${file}\n`);
+    text += `${file}\n`;
     for (let i = 0; i < group.length; i++) {
       const isLast = i === group.length - 1;
       const layout: SummaryLayout = {
@@ -1487,20 +1514,22 @@ export function inspect(options: InspectOptions): void {
         inFileGroup: true,
       };
       const rendered = renderSummary(group[i], ctx, layout);
-      process.stdout.write(
-        `${injectContinuationMarkers(rendered, layout, file)}\n`,
-      );
+      text += `${injectContinuationMarkers(rendered, layout, file)}\n`;
+      units++;
       // The spacer line between siblings keeps the `│` going, so the
       // tree stays joined up.
       if (!isLast) {
-        process.stdout.write("│\n");
+        text += "│\n";
       }
     }
   }
 
-  process.stdout.write(
-    `\n${plural(summaries.length, "summary", "summaries")}.\n`,
-  );
+  return { text, units };
+}
+
+/** The line that ends a render of `units` summaries. */
+export function summaryCountLine(units: number): string {
+  return `\n${plural(units, "summary", "summaries")}.\n`;
 }
 
 function buildRenderCtx(summaries: BehavioralSummary[]): RenderCtx {
@@ -3423,6 +3452,11 @@ export function inspectDiff(options: DiffOptions): void {
 // ---------------------------------------------------------------------------
 
 export function readSummariesFromDir(dir: string): BehavioralSummary[] {
+  return readSummaryFilesFromDir(dir).flat();
+}
+
+/** The summaries of each file in a folder, one list per file. */
+export function readSummaryFilesFromDir(dir: string): BehavioralSummary[][] {
   const resolved = path.resolve(dir);
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
     throw new UsageError(
@@ -3437,12 +3471,12 @@ export function readSummariesFromDir(dir: string): BehavioralSummary[] {
     );
   }
 
-  const all: BehavioralSummary[] = [];
+  const all: BehavioralSummary[][] = [];
   const skipped: string[] = [];
   for (const file of files) {
     const filePath = path.join(resolved, file);
     try {
-      all.push(...readSummaries(filePath));
+      all.push(readSummaries(filePath));
     } catch (error) {
       // A folder of summaries can pick up other JSON, most often a report
       // written back into it. The file is listed as skipped and the rest

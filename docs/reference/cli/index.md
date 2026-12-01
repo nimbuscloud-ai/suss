@@ -61,7 +61,7 @@ The summary JSON is the artifact every other command works from. `inspect` rende
 
 | Flag | What it does |
 |---|---|
-| `-h`, `--help` | Print the usage above and exit `0`. Running `suss` with no command, or any command with `--help`, prints the same thing. |
+| `-h`, `--help` | Print the usage above and exit `0`. Running `suss` without a command prints all of it. Running a command with `--help`, as in `suss inspect --help`, prints only that command's usage lines and its options. |
 | `-v`, `--version` | Print the installed version and exit `0`. |
 
 ## Environment variables
