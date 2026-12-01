@@ -105,7 +105,7 @@ The step that connects suss to the agent depends on the agent:
 
 When the repository uses GitHub Actions, the prompt also adds the workflow from [Run suss in CI](/guides/ci-integration), which posts what each pull request changes about each boundary as a comment.
 
-`suss init` asks before it writes `suss.json`, and an agent has no way to answer. The prompt runs `suss init --write` instead, which prints what `init` found and writes `suss.json` without asking. If your repository already has a `suss.json`, `init` leaves it alone, and the agent tells you it kept your file.
+`suss init` asks before it writes `suss.json`, and an agent has no way to answer. The prompt runs `suss init --write` instead. That prints what `init` found and writes `suss.json` without asking. If your repository already has a `suss.json`, `init` leaves it alone, and the agent tells you it kept your file.
 
 When the run doesn't pair any boundaries, the agent stops and tells you suss didn't compare anything. A report without findings looks the same when both sides agreed and when suss didn't compare anything, and [Troubleshooting](/guides/fix-an-empty-run) goes through the causes.
 
@@ -198,7 +198,7 @@ An agent uses it to get oriented in an unfamiliar project. When `suss_check` com
 
 `suss_intent_outcomes` lists the outcomes your boundary intent documents declare. Each one comes back as `<intent-name>.<outcome-id>`, the string a PRD scenario puts in its `link`. Pass an `intentDir` when the documents are somewhere other than `intent/`.
 
-An agent calls it before it writes or edits a `link`. A link made up from the feature description is a guess, because the intent name and the outcome id are both declared in a boundary intent document. A link to an undeclared outcome comes back from `suss_check` as `danglingScenarioLink`.
+An agent calls it before it writes or edits a `link`. The intent name and the outcome id are both declared in a boundary intent document. A link made up from the feature description is a guess. A link to an undeclared outcome comes back from `suss_check` as `danglingScenarioLink`.
 
 ### `suss_status`
 
@@ -247,7 +247,7 @@ suss_ask { "question": "what can I project from GET /orders/{reference}" }
 
 ## File watching
 
-The server runs one extract when it starts, then watches the tree. When a source file changes, it re-runs the part of the extract that file affects. Every answer describes your working tree as it is now, and editing one file only costs one file's worth of work.
+The server runs one extract when it starts, then watches the tree. When a source file changes, it re-runs the part of the extract that file affects. Every answer describes your working tree as it is now. Editing one file only costs one file's worth of work.
 
 ## Agent instructions
 

@@ -58,7 +58,7 @@ No summaries to write in 0.43s.
   Install this project's dependencies, then run the command again.
 ```
 
-Several packs need the package on disk, because they resolve symbols through the library's own types. Install the project's dependencies and run it again.
+Several packs need the installed package to resolve symbols through the library's own types. Install the project's dependencies and run it again.
 
 Packs that read a file instead of a symbol work without an install, including the AWS pack reading your SAM template.
 
@@ -80,7 +80,7 @@ The tsconfig is right and the pack is wrong for this project. Re-run `init` to s
 npx @suss/cli init --plain
 ```
 
-suss reads through a module in your project that wraps the framework. That module imports the framework itself and counts in the line above. suss follows the app object through it, and a route written inside `registerHealth(app)` still comes out as a route.
+suss reads through a module in your project that wraps the framework. That module imports the framework itself. It counts in the line above. suss follows the app object through it. A route written inside `registerHealth(app)` still comes out as a route.
 
 When the framework import is inside a package suss can't read at all, write a [dependency stub](/guides/teach-a-dependency) for that package.
 
@@ -143,14 +143,14 @@ Each line has three columns: a code for what happened, the pack, and the counts.
 
 The `prisma` pack matches a call by the type of the thing it's called on. It classifies `db.user.findUnique(...)` only when `db` resolves to the generated `PrismaClient` with a `user` model on it. Two things break that resolution and give you this line:
 
-- **The `@prisma/client` your code imports has no model types in it.** The package is still the stub a fresh install ships, where `PrismaClient` is `any`, because `npx prisma generate` hasn't run. Generate, then extract again:
+- **The `@prisma/client` your code imports has no model types in it.** `npx prisma generate` hasn't run. The package is still the stub a fresh install ships, where `PrismaClient` is `any`. Generate, then extract again:
 
   ```bash
   npx prisma generate
   npx @suss/cli extract -p tsconfig.json -f hono -f prisma -o summaries/code.json
   ```
 
-- **A cast on the receiver.** The pack can't match `(db as any).user.findUnique(...)` even with the client generated, because the cast hides the type.
+- **A cast on the receiver.** The cast in `(db as any).user.findUnique(...)` hides the client's type. The pack can't match the call, even with the client generated.
 
 ### Prisma client in a custom location
 
@@ -231,7 +231,7 @@ error: nothingPaired
   Check that both sides of at least one boundary are in the directory. A provider extracted from code needs its consumer extracted too, or its contract read with `suss contract`. `suss inspect --dir` over the same files lists the boundaries each side claims, and two spellings of one boundary is the usual cause.
 ```
 
-This run exits `3`, a code findings never use, and a CI job can check for it to catch an empty run. `--json` has the same `nothingPaired` entry under `run`. Pass `--allow-empty` when you expect only one side.
+This run exits `3`, a code findings never use. A CI job can check for it to catch an empty run. `--json` has the same `nothingPaired` entry under `run`. Pass `--allow-empty` when you expect only one side.
 
 `check` needs both sides of a boundary to compare anything. If you have Express routes and no `fetch` or axios call site next to them, the callers were never extracted. Either they live in another repository, or the pack that reads them was left off the command.
 

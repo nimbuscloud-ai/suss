@@ -182,7 +182,7 @@ Three things in that block are notation, and they appear in every rendering:
 | a **Reaches** block | what a handler touches through something it calls: a store, a bus or another service |
 | a line starting `!!` | a **gap**: something suss couldn't work out, written down where you can see it |
 
-`+ src/db.findInvoice →` says each branch calls `findInvoice`, since the call runs before the handler decides which one to take. The arrow says that callee has a separate summary in the same run, which you can go and read.
+`+ src/db.findInvoice →` says each branch calls `findInvoice`, since the call runs before the handler decides which one to take. The arrow says that callee has a separate summary in the same run.
 
 The name has a path in front when the callee is in another file, as in `src/db.findInvoice` instead of plain `findInvoice`. A query the branch runs itself prints the same way, as `+ reads postgresql:invoices`.
 
@@ -232,7 +232,7 @@ A `~` line is a path that moved. When the status and the test stayed the same, i
 | `+` and its type | a field that arrived |
 | `~` with both types | a field whose type changed |
 
-Anything else prints as a `was` line and a `now` line, which shows whether a branch narrowed or went away.
+Anything else prints as a `was` line and a `now` line.
 
 ### Diff report layout
 
@@ -314,7 +314,7 @@ The CLI loads the files through `safeParseSummaries`, the same validation path `
 | `checkResponseMisread` | Does a consumer path read a body field off a response that doesn't include it, without anything on that path to tell that response apart from the one that does? The read comes back undefined and doesn't throw. |
 | `checkConsumerSatisfaction` | Does the consumer handle status codes the provider never produces? Those are dead branches. |
 | `checkContractConsistency` | Is the handler's behavior consistent with the contract attached to it, a ts-rest `responses` block or an OpenAPI schema? |
-| `checkConsumerContract` | Does the consumer read fields the declared contract never promised, which makes it depend on an undeclared implementation detail? |
+| `checkConsumerContract` | Does the consumer read fields the declared contract never promised? |
 | `checkBodyCompatibility` | Do the consumer's body-field reads line up with the bodies the provider produces, per status? |
 | `checkSemanticBridging` | Does the provider produce a distinguishing literal or a field-presence discriminator that the consumer collapses into one branch? |
 
@@ -401,7 +401,7 @@ suss met a call it could not follow in 19 units, of 59, so those are described i
 
 The seven boundaries compared are the four Prisma models and the three tables Prisma adds for many-to-many relations, each against every query that reads or writes it.
 
-The 20 uncompared providers are the HTTP routes. Their callers are the front end for this API, which is in another repository.
+The 20 uncompared providers are the HTTP routes. Their callers are in the front end for this API, in another repository.
 
 Nine of the ten that didn't pair with anything are `function-call:reachable` helpers: functions that a route or the seed script reaches but that aren't imported anywhere. They don't have a boundary key to pair by. The tenth is the `app.use` call in `main.ts`.
 
@@ -600,7 +600,7 @@ The three layers, and why each one is separate:
   <rect class="box" x="120" y="146" width="420" height="70" rx="6" />
   <text class="label" x="330" y="166" text-anchor="middle">Group it into one shape per API</text>
   <text class="note" x="330" y="183" text-anchor="middle">a REST API, an HTTP API, and the SAM shorthand for either</text>
-  <text class="note" x="330" y="198" text-anchor="middle">all describe the same thing and normalize to one config</text>
+  <text class="note" x="330" y="198" text-anchor="middle">each normalizes to the same config</text>
   <text class="label-mono" x="330" y="213" text-anchor="middle">@suss/contract-cloudformation</text>
   <line class="arrow" x1="330" y1="216" x2="330" y2="236" marker-end="url(#cfn-arrow)" />
 
@@ -632,7 +632,7 @@ Then it looks for gaps, and there are two kinds:
 | Gap | What it means | What it describes | The checker reports it as |
 |---|---|---|---|
 | `unhandledCase` | The contract and the code disagree, in either direction: a declared response the handler never produces, or a produced response the contract never declared. | the code | error |
-| `unreadOutcome` | suss couldn't tell what a path produces, because its `return` didn't match any of the pack's terminal patterns. | what suss could read | info |
+| `unreadOutcome` | A `return` didn't match any of the pack's terminal patterns. suss couldn't tell what that path produces. | what suss could read | info |
 
 An `unreadOutcome` gap forces confidence to `low`. The checker reports it as info, because failing a build over what the analyzer couldn't read would punish working code.
 

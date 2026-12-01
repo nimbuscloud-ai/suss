@@ -5,7 +5,7 @@ description: Six questions a developer asks in a week, each run against a small 
 
 # Ask about a codebase
 
-Ask one question about code you have already extracted. suss works the answer out from the summaries on disk. It doesn't read your code again, and the answer takes milliseconds.
+Ask one question about code you have already extracted. suss works the answer out from the summaries on disk. It doesn't read your code again. The answer takes milliseconds.
 
 ```bash
 npx @suss/cli ask 'what reads aws.dynamodb:OrdersTable' --dir summaries/

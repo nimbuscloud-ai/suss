@@ -35,7 +35,7 @@ The file works on any machine, because `extract` writes every path in it relativ
 }
 ```
 
-`repository` appears when the extract runs inside a git checkout. It says which repository and commit the summary was read from. A summary from your repository and one from a consumer's can then share a folder and still link to the right file.
+`repository` appears when the extract runs inside a git checkout. It says which repository and commit the summary was read from. A summary from your repository and one from a consumer's can share a folder and still link to the right file.
 
 Regenerate it in CI on every change to the service, the same way you regenerate a client or an OpenAPI document, to keep the committed file in step with the code.
 
@@ -49,7 +49,7 @@ npx @suss/cli extract -p tsconfig.json -f fetch -o summaries/web.json
 npx @suss/cli check --dir summaries/
 ```
 
-It doesn't matter which run wrote which file, because `check --dir` pairs summaries by boundary. The two sides can come from different repositories and different languages, and they don't have to be written on the same day.
+`check --dir` pairs summaries by boundary. It doesn't matter which run wrote which file. The two sides can come from different repositories and different languages, and they don't have to be written on the same day.
 
 You can also pass both files to check one pair:
 

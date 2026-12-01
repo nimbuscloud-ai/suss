@@ -204,9 +204,9 @@ When `suss.json` lists more than one read, such as a Python API and a TypeScript
 
 Add `-o summaries/code.json` to write that array to a file, or `--out-dir summaries` to get one file per read.
 
-That's why the run at the top of this page wrote 3 summaries. Without a `suss.json`, the bare `extract` there also ran the contract read `init` found, and its output lists `prisma/schema.prisma`. The command above passes the packs with `-f` and reads only the code.
+That's why the run at the top of this page wrote 3 summaries. Without a `suss.json`, the bare `extract` there also ran the contract read `init` found. Its output lists `prisma/schema.prisma`. The command above passes the packs with `-f`. It reads only the code.
 
-On a Prisma project, run `npx prisma generate` before `extract`. The Prisma pack needs the client that command writes, because it knows a query by the type of the client it runs on.
+On a Prisma project, run `npx prisma generate` before `extract`. The Prisma pack knows a query by the type of the client it runs on. It needs the client that command writes.
 
 Without the generated client, `extract` lists `prisma` under Pack health as not having read anything, and the schema doesn't pair with anything.
 
@@ -295,7 +295,7 @@ Two boundaries had both sides in this run:
 - At the route, `loadOrder` treats every status other than 200 the same way. A missing order and a failed request both end up on the screen as one generic error.
 - At the table, both handlers are compared against the schema. `POST /orders` writes `placedAt`, and the project never selects or filters on it.
 
-`POST /orders` has no caller here. suss didn't compare anything across that route, and an empty finding list doesn't, by itself, mean the two sides agreed.
+`POST /orders` has no caller here. suss didn't compare anything across that route. An empty finding list doesn't by itself mean the two sides agreed.
 
 Every finding gives you the boundary, both sides, a file and line to open, and a rule you can paste if you decide to live with it. The [findings catalog](/reference/findings) explains what each kind means.
 

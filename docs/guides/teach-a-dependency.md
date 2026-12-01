@@ -1,6 +1,6 @@
 ---
 title: Teach suss a dependency
-description: Write a dependency stub for a package suss can't read. Extraction then sees the queue it publishes to or the framework it re-exports.
+description: Write a dependency stub that tells suss which queue a package it can't read publishes to, or which framework it re-exports.
 ---
 
 # Teach suss a dependency
@@ -145,7 +145,7 @@ When `from:` has a version in it, the loader compares that version against the i
 
 - **Not type information.** `.d.ts` files already describe types.
 - **Not for your own code.** Extraction reads your code directly. For a route helper or a factory of yours, suss reads the body and fills the parameters in at each call site.
-- **Not verified.** A statement is a claim with a note of where it came from. Fill in `authored` and `from`, because a check of claims against readable package source is designed but not built.
+- **Not verified.** A statement is a claim with a note of where it came from. Fill in `authored` and `from`. A check of claims against readable package source is designed but not built yet.
 
 ## Replaced pack options
 
@@ -153,6 +153,6 @@ Before stubs existed, nine pack options described dependencies, among them `clas
 
 An option configures one pack. A statement is read once and goes to every pack that uses it.
 
-For now your project writes the stub. The plan is for a package to ship its own and point at it from `package.json`, the way `types` points at declarations. A consumer then wouldn't have anything to configure.
+For now your project writes the stub. The plan is for a package to ship its own and point at it from `package.json`, the way `types` points at declarations. A consumer wouldn't have anything to configure.
 
 The loader would get a second place to look, and the format would stay the same.

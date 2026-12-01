@@ -73,7 +73,7 @@ All four work the same way, and the rest of the docs call the file `.sussignore`
 
 suss reads a `.sussignore.json` in the summaries directory as suppression config and doesn't load it as summaries.
 
-Two flags override the search. `--sussignore <path>` points at a file directly. `--no-suppressions` ignores every file and shows what the run would report if the list were empty.
+Two flags override the search. `--sussignore <path>` points at a file directly. `--no-suppressions` ignores every file. Use it to see what the run would report with an empty list.
 
 ## Effects
 
