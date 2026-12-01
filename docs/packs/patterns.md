@@ -480,6 +480,10 @@ React Router declares its routes this way, as `REACT_ROUTER_ROUTES`, and every a
 
 The same `RouteTableDeclaration` describes routes that are written across files. The FastAPI and flask-restx packs give one to their decorated route patterns under `routes`, so a router's prefix and every mount above it compose over the whole run.
 
+A table that sets `deploymentBase: true` reads a value the deployment sets at the front of a path, such as the `process.env.ROOT` in `app.group(process.env.ROOT)`, as the base every route under it is served from. Without the flag, a route under that base is left without a path.
+
+With it, the route's path opens with that value as a hole, `{ROOT}/orders`. Pairing reads an opening hole as the origin, the way it reads a client's `${API_URL}/orders`, so the route pairs as `/orders` would.
+
 The Rails pack declares its routes grammar as one, `RAILS_ROUTES`, and reads `config/routes.rb` with it through `composeRoutes` from `@suss/recognize`. Each Rails route goes on the controller action it points at, which the pack's own `controllerActions` pattern finds, so that table does not build any units itself.
 
 ### Exports, classes and callbacks
