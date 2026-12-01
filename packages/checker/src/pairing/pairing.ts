@@ -11,7 +11,7 @@ import {
 
 import { isContractDocument } from "../contract/declaredContract.js";
 import { groundedKeys } from "./groundedPath.js";
-import { isRoute } from "./servingCode.js";
+import { codeServing, isRoute } from "./servingCode.js";
 import { isTestCode } from "./testCode.js";
 
 import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
@@ -137,21 +137,24 @@ function servedBy(
   const home = consumer.location.workspace;
   if (
     home !== undefined &&
-    agreeing.some((provider) => serviceOf(provider) === home)
+    agreeing.some((provider) => serviceOf(provider, agreeing) === home)
   ) {
     // A spec stays beside the caller's own route, so the contract checks
     // still run.
     return agreeing.filter((provider) => {
-      const service = serviceOf(provider);
+      const service = serviceOf(provider, agreeing);
       return service === home || service === null;
     });
   }
   return servicesOf(agreeing).length > 1 ? null : agreeing;
 }
 
-/** The service a provider belongs to, or null for a spec, which serves nothing itself. */
-function serviceOf(summary: BehavioralSummary): string | null {
-  const workspace = summary.location.workspace;
+/** The service whose code serves a provider's route, or null for a spec, which serves nothing itself. */
+function serviceOf(
+  summary: BehavioralSummary,
+  beside: readonly BehavioralSummary[],
+): string | null {
+  const workspace = codeServing(summary, beside).location.workspace;
   if (workspace !== undefined) {
     return workspace;
   }
@@ -168,7 +171,7 @@ function serviceOf(summary: BehavioralSummary): string | null {
 export function servicesOf(summaries: readonly BehavioralSummary[]): string[] {
   const services = new Set(
     summaries
-      .map(serviceOf)
+      .map((summary) => serviceOf(summary, summaries))
       .filter((service): service is string => service !== null),
   );
   if (services.size === 1 && services.has("")) {
@@ -195,12 +198,19 @@ function routesTie(providers: readonly BehavioralSummary[]): boolean {
       exchangesHttpResponses(provider.identity.boundaryBinding) &&
       !isContractDocument(provider),
   );
+  // A template's route and the handler it points at are one function.
+  const functionOf = new Map(
+    serving.map((provider) => [
+      provider,
+      servingFunction(codeServing(provider, providers)),
+    ]),
+  );
   return serving.some((one, at) =>
     serving
       .slice(at + 1)
       .some(
         (other) =>
-          servingFunction(one) !== servingFunction(other) &&
+          functionOf.get(one) !== functionOf.get(other) &&
           oneRequestReachesBoth(one, other),
       ),
   );
