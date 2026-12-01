@@ -9,9 +9,25 @@ A summary file is a JSON array of objects, one per code unit:
 
 ```json
 [
-  { "schemaVersion": 7, "kind": "handler", "identity": { }, "transitions": [ ] }
+  { "schemaVersion": 7, "kind": "handler",
+    "identity": { }, "transitions": [ ] }
 ]
 ```
+
+`suss extract` writes one, `suss contract` writes one from a schema or a deploy template, and `suss check`, `suss inspect` and `suss ask` all read them.
+
+The zod schemas in [`packages/behavioral-ir/src/schemas.ts`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/behavioral-ir/src/schemas.ts) are the one place the format is written by hand. [IR types](/reference/ir) goes through every type field by field.
+
+## Reading a file
+
+| From | Do this |
+|---|---|
+| TypeScript or JavaScript | Install `@suss/behavioral-ir` (one peer dependency on `zod`) and call `parseSummaries(json)` to validate and narrow in one step, or `safeParseSummaries(json)` to handle errors without throwing. The types come from the same schemas through `z.infer`. |
+| Anything else | Validate against [`behavioral-summary.schema.json`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/behavioral-ir/schema/behavioral-summary.schema.json), after putting back the [values written once](#values-written-once). |
+
+The build generates the JSON Schema from the zod schemas, so it always matches the runtime parsers and nobody edits it by hand.
+
+### One summary per line
 
 The file has one summary per line and no indentation. The `[` and the `]` are on lines of their own, and each line in between is one summary followed by a comma, except the last:
 
@@ -22,20 +38,33 @@ The file has one summary per line and no indentation. The `[` and the `]` are on
 ]
 ```
 
-Any JSON parser reads it. A tool that reads a file too large for one string can read it a line at a time and parse each line, after dropping the trailing comma. suss writes the file under a temporary name and renames it into place at the end, so a run killed while writing leaves the previous file. Files written by releases before 0.34.1 are indented, and suss still reads them when they are under about 512 MB.
+Any JSON parser reads it. A tool that reads a file too large for one string can read it a line at a time and parse each line, after dropping the trailing comma.
+
+suss writes the file under a temporary name and renames it into place at the end, so a run killed while writing leaves the previous file.
+
+Files written by releases before 0.34.1 are indented, and suss still reads them when they are under about 512 MB.
 
 ### Values written once
 
-Summaries repeat a lot of what they say. A GraphQL client summary has a copy of its component's transitions, and a transition lists every effect reached before it returns. From version 7, a file writes an object or array that appears more than once, and prints to 32 characters or more, in full the first time and as a reference after that:
+Summaries repeat a lot of what they say. A GraphQL client summary has a copy of its component's transitions, and a transition lists every effect reached before it returns.
+
+From version 7, a file writes an object or array that appears more than once, and prints to 32 characters or more, in full the first time and as a reference after that:
 
 ```
 {"schemaVersion":7,"kind":"client","transitions":[{"id":"Orders.list:return:none:a57768c","effects":[{"$def":1,"$value":{"type":"invocation","callee":"fetchOrders","args":[]}}]}]},
 {"schemaVersion":7,"kind":"client","transitions":[{"id":"Orders.refresh:return:none:a57768c","effects":[{"$ref":1}]}]}
 ```
 
-A reader replaces `{"$def":n,"$value":v}` with `v`, and `{"$ref":n}` with the `v` of the `$def` that has the same `n`, which comes earlier in the same file. A summary itself is never a reference, so each line is still one summary. `parseSummaries`, and `readSummaryFile` from `@suss/behavioral-ir/files`, put every value back before they validate, so what they return is the same as for a file written without references. A tool that parses the JSON itself has to do the same, reading the lines in order. On a 6,000-file frontend this took the file from 653 MB to 52 MB.
+| The file has | A reader replaces it with |
+|---|---|
+| `{"$def":n,"$value":v}` | `v` |
+| `{"$ref":n}` | The `v` of the `$def` that has the same `n`, which comes earlier in the same file. |
 
-`suss extract` writes one, `suss contract` writes one from a schema or a deploy template, and `suss check`, `suss inspect` and `suss ask` all read them. The zod schemas in [`packages/behavioral-ir/src/schemas.ts`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/behavioral-ir/src/schemas.ts) are the one place the format is written by hand. [IR types](/reference/ir) goes through every type field by field.
+A summary itself is never a reference, so each line is still one summary.
+
+`parseSummaries`, and `readSummaryFile` from `@suss/behavioral-ir/files`, put every value back before they validate, so what they return is the same as for a file written without references. A tool that parses the JSON itself has to do the same, reading the lines in order.
+
+On a 6,000-file frontend this took the file from 653 MB to 52 MB.
 
 ## Top-level fields
 
@@ -43,7 +72,7 @@ A reader replaces `{"$def":n,"$value":v}` with `v`, and `{"$ref":n}` with the `v
 |---|---|---|
 | `schemaVersion` | number, optional | The format version. Absent means 1. |
 | `kind` | `CodeUnitKind` | What sort of unit this is: a handler, a client, a component, and twelve more. |
-| `location` | `SourceLocation` | File, line range, character span, export name, workspace, the module when `suss.json` lists modules, and `repository`, the git repository and commit the extract ran in. `inTests` is true when the unit is test code and the file's path does not show it, because the file's own project starts below the directory the path is measured from, as `packages/api/test/app.js` does in an extract of the whole repository. |
+| `location` | `SourceLocation` | File, line range, character span, export name, workspace, the module when `suss.json` lists modules, and `repository`, the git repository and commit the extract ran in. |
 | `identity` | `CodeUnitIdentity` | The name, the export path, the boundary binding, the deployed unit. |
 | `bindingFrom` | object, optional | Where the binding's method and host came from, for a client that takes one from its own parameters. |
 | `inputs` | `Input[]` | How values reach the unit, one per parameter, injection, hook return or closure. |
@@ -54,6 +83,8 @@ A reader replaces `{"$def":n,"$value":v}` with `v`, and `{"$ref":n}` with the `v
 | `inputReads` | array, optional | What the unit read out of the values it was given, once each. |
 | `receiverClass` | object, optional | The subclass an inherited method runs on, for a summary of the method on that subclass. |
 | `metadata` | record, optional | Framework-specific data, namespaced by boundary semantics. |
+
+`location.inTests` is true when the unit is test code and the file's path does not show it, because the file's own project starts below the directory the path is measured from, as `packages/api/test/app.js` does in an extract of the whole repository.
 
 ## One unit
 
@@ -108,11 +139,21 @@ Here is a whole summary, from `suss extract --dir fixtures/express -f express`, 
 
 The handler is 23 lines of Express with two guards and a nested condition. The `db` it calls is declared with no body, so the walk stopped there and the gap records which call it was.
 
-The `id` is the workspace, the file and the name. Discovery made the name `get` up from the route's method, so `nameKind` is `label`, and a summary named by a label always has its boundary on the end of its id. A callback a pack claims inside that handler, such as the timer `get.setTimeout#0`, is named by a label too, and since it has no boundary key of its own its id ends with its handler's boundary. Any other summary gets the boundary only when another summary in the run would have the same id and its boundary has a key, and a later one in the same file that still matches gets `@2`, `@3`.
+### The id
+
+The `id` is the workspace, the file and the name. Discovery made the name `get` up from the route's method, so `nameKind` is `label`, and a summary named by a label always has its boundary on the end of its id.
+
+A callback a pack claims inside that handler, such as the timer `get.setTimeout#0`, is named by a label too. It has no boundary key of its own, so its id ends with its handler's boundary.
+
+Any other summary gets the boundary only when another summary in the run would have the same id and its boundary has a key, and a later one in the same file that still matches gets `@2`, `@3`.
+
+### Parameters
 
 A parameter the library fills with one field of the request says which field under `field`. FastAPI's `x_tenant_id: str = Header()` is `{ "role": "headers", "field": "x-tenant-id" }`, with the underscores written the way FastAPI sends them.
 
-A parameter with a default says what it is under `default`, in the value references a condition uses. Ruby's `def fetch(url, method = :get)` gives `method` the default `{ "type": "literal", "value": "get" }`, spelled the way a caller's `:get` argument is. A default the program works out when it runs, such as `Time.now`, is an `unresolved` that quotes it.
+A parameter with a default says what it is under `default`, in the value references a condition uses. Ruby's `def fetch(url, method = :get)` gives `method` the default `{ "type": "literal", "value": "get" }`, spelled the way a caller's `:get` argument is.
+
+A default the program works out when it runs, such as `Time.now`, is an `unresolved` that quotes it.
 
 ## One transition
 
@@ -191,9 +232,19 @@ A transition whose conditions can never all be true keeps its place, and says wh
 }
 ```
 
-`condition` is the position in `conditions` of the one that can never be true, here `!loadOrder()`. `values` is every value its subject can have, an object that has `id` and `total` or has neither, and `every` says what the language makes of each: in JavaScript every object is truthy, so the 404 never happens.
+`condition` is the position in `conditions` of the one that can never be true, here `!loadOrder()`. `values` is every value its subject can have, an object that has `id` and `total` or has neither.
 
-suss sets the field only for a test of a value's truth, such as `x`, `!x` or `not x`, and only when it read every value that can reach the test. It follows the value through names written once and through calls to project functions it can see whole, under each language's own rule: JavaScript counts every object and array as true, Python counts an empty dict, list, tuple or string as false, and Ruby counts everything but `nil` and `false` as true. A value read off an input, a member, a name from outside the function, or a call it cannot follow leaves the transition alone.
+`every` says what the language makes of each: in JavaScript every object is truthy, so the 404 never happens.
+
+suss sets the field only for a test of a value's truth, such as `x`, `!x` or `not x`, and only when it read every value that can reach the test. It follows the value through names written once and through calls to project functions it can see whole, under each language's own rule:
+
+| Language | The rule suss applies |
+|---|---|
+| JavaScript | Every object and array counts as true. |
+| Python | An empty dict, list, tuple or string counts as false. |
+| Ruby | Everything but `nil` and `false` counts as true. |
+
+A value read off an input, a member, a name from outside the function, or a call it cannot follow leaves the transition alone.
 
 ## One effect
 
@@ -225,13 +276,29 @@ The transition above has an `invocation` effect, which records that a call fired
 }
 ```
 
-`location` gives the first and last line of the call or read that produced the effect, in the same file as the transition's own `location`. The `dynamo.send(...)` above is written across six lines. A tool that wants to point at the call reads the lines here instead of searching the file for `callee`, which finds every other `dynamo.send` too. An effect no line of source produced, such as one a contract declares or a call a test framework makes on the unit's behalf, has no `location`.
+### Where the effect is in the source
 
-A transition lists each effect once, however many sites on that path produced it. The repeats become `count`, so a path that calls the same validator thirteen times has one effect with `"count": 13`, and a path that calls it once has no `count` at all. The folded effect keeps the first site's `location`. `callee` is the source text with its whitespace collapsed, so a chain broken across lines and the same chain written on one line are one effect.
+`location` gives the first and last line of the call or read that produced the effect, in the same file as the transition's own `location`. The `dynamo.send(...)` above is written across six lines.
 
-A transition lists only the effects that can run before it ends. A route that returns 404 when the read finds nothing does not list the write it makes after that check on the 404. An effect written inside the loop that the transition ends in stays on it, since an earlier pass may have run it, and so does cleanup in a `finally` or `ensure` around the place it ends.
+A tool that wants to point at the call reads the lines here instead of searching the file for `callee`, which finds every other `dynamo.send` too. An effect no line of source produced, such as one a contract declares or a call a test framework makes on the unit's behalf, has no `location`.
 
-Every `interaction` includes the `BoundaryBinding` of the resource it reaches, so the checker can pair it against whatever declares that thing, such as a Prisma schema or a CloudFormation table. The nine classes are `storage-access`, `service-call`, `message-send`, `message-receive`, `unit-invoke`, `config-read`, `metadata-read`, `schedule` and `stream-write`. [IR types](/reference/ir#effect) has each one's fields.
+### An effect repeated on one path
+
+A transition lists each effect once, however many sites on that path produced it. The repeats become `count`, so a path that calls the same validator thirteen times has one effect with `"count": 13`, and a path that calls it once has no `count` at all.
+
+The folded effect keeps the first site's `location`. `callee` is the source text with its whitespace collapsed, so a chain broken across lines and the same chain written on one line are one effect.
+
+### Which effects a transition lists
+
+A transition lists only the effects that can run before it ends. A route that returns 404 when the read finds nothing does not list the write it makes after that check on the 404.
+
+An effect written inside the loop that the transition ends in stays on it, since an earlier pass may have run it, and so does cleanup in a `finally` or `ensure` around the place it ends.
+
+### Boundary crossings
+
+Every `interaction` includes the `BoundaryBinding` of the resource it reaches, so the checker can pair it against whatever declares that thing, such as a Prisma schema or a CloudFormation table.
+
+The nine classes are `storage-access`, `service-call`, `message-send`, `message-receive`, `unit-invoke`, `config-read`, `metadata-read`, `schedule` and `stream-write`. [IR types](/reference/ir#effect) has each one's fields.
 
 A read in a method that many objects share, which reads the table its constructor stored, has `"container": null` and lists the table for each construction in `containerByConstruction`. The calls that run it list where their receiver was made in `receiverConstructions`. [IR types](/reference/ir#effect) says how a reader puts the two together.
 
@@ -248,11 +315,30 @@ A transition whose effects write a column or pick rows by one records where each
 ]
 ```
 
-`at` says which column of which effect: `effect` is the effect's position in the transition's `effects`, and `slot` is `field` for a column the access writes and `selector` for one it picks rows by. `from` lists every place the value could have come from, in the value references a condition uses. An `input` is a path off one of the unit's inputs, a `literal` is a value written in the source, and an `unresolved` is where suss stopped following the value, with the source text it stopped at: a call into a library no pack describes, or a parameter of a helper function. A value the language converted on the way, as `Number(req.params.id)` or `params[:id].to_i`, is a `derived` reference whose `derivation` is a `methodCall` naming the conversion, with the input under it. A transition with no such column has no `provenance` field.
+`at` says which column of which effect:
 
-## Where a client's method came from
+| Field | What it is |
+|---|---|
+| `effect` | The effect's position in the transition's `effects`. |
+| `slot` | `field` for a column the access writes, and `selector` for one it picks rows by. |
+| `name` | The column. |
 
-A helper that sends whatever method its caller passes is a client like any other. Its binding has the method the library sends when the call gives none, or null when the library has no such method, and `bindingFrom` says where the method and the host really came from, in the same value references. This Python helper:
+`from` lists every place the value could have come from, in the value references a condition uses:
+
+| Reference | What it means |
+|---|---|
+| `input` | A path off one of the unit's inputs. |
+| `literal` | A value written in the source. |
+| `unresolved` | Where suss stopped following the value, with the source text it stopped at: a call into a library no pack describes, or a parameter of a helper function. |
+| `derived` | A value the language converted on the way, as `Number(req.params.id)` or `params[:id].to_i`. Its `derivation` is a `methodCall` naming the conversion, with the input under it. |
+
+A transition with no such column has no `provenance` field.
+
+## Where a client gets its method
+
+A helper that sends whatever method its caller passes is a client like any other. Its binding has the method the library sends when the call gives none, or null when the library has no such method.
+
+`bindingFrom` says where the method and the host really came from, in the same value references. This Python helper:
 
 ```python
 def send(url, method="GET"):
@@ -274,7 +360,11 @@ gives a client whose binding is `{ "name": "rest", "method": null, "path": null 
 }
 ```
 
-The `host` of the `url` parameter is where the request goes. A client with a `bindingFrom` lists the function's parameters under `inputs`, each with its `default`, so a reader can take a caller's argument at the parameter's `position`, or the default when the caller leaves it out, and put it in the binding's place. Any other client lists no inputs.
+The `host` of the `url` parameter is where the request goes. A client with a `bindingFrom` lists the function's parameters under `inputs`, each with its `default`.
+
+A reader can then take a caller's argument at the parameter's `position`, or the default when the caller leaves it out, and put it in the binding's place. Any other client lists no inputs.
+
+### A helper that picks its request by the verb
 
 A helper that picks its request by the verb it is passed gives one client per request, and `when` says which value picks each. This Ruby helper:
 
@@ -288,11 +378,23 @@ def fetch(url, method = :get)
 end
 ```
 
-gives the `POST` client `"when": [{ "type": "negation", "operand": <method == "get"> }, <method == "post">]`, each a `comparison` of the input with a `literal`. `when` lists the conditions every path to the request passes, as a branch records them, and appears only when one of them is about an input. A `case` on the verb gives none, since suss does not read its arms as comparisons. A client whose method and host are written out in the call has no `bindingFrom`.
+gives the `POST` client `"when": [{ "type": "negation", "operand": <method == "get"> }, <method == "post">]`, each a `comparison` of the input with a `literal`.
+
+`when` lists the conditions every path to the request passes, as a branch records them, and appears only when one of them is about an input. A `case` on the verb gives none, since suss does not read its arms as comparisons.
+
+A client whose method and host are written out in the call has no `bindingFrom`.
 
 ## How two summaries pair
 
-Two summaries describe opposite sides of one boundary when their `semantics` match, and each protocol matches its own way. REST pairs on `(method, normalizedPath)`. `function-call` pairs on `package::exportPath`. Storage pairs on `(storageSystem, scope, container, accessPath)`. [Boundary semantics](/theory/boundary-semantics) has the whole set.
+Two summaries describe opposite sides of one boundary when their `semantics` match, and each protocol matches its own way:
+
+| Semantics | Pairs on |
+|---|---|
+| REST | `(method, normalizedPath)` |
+| `function-call` | `package::exportPath` |
+| Storage | `(storageSystem, scope, container, accessPath)` |
+
+[Boundary semantics](/theory/boundary-semantics) has the whole set.
 
 An identity field is null when the source never said what it is. A send whose queue URL comes from a variable still appears:
 
@@ -300,11 +402,15 @@ An identity field is null when the source never said what it is. A send whose qu
 { "name": "message-bus", "messageBus": "aws_sqs", "channel": null }
 ```
 
-That summary pairs with nothing on purpose. Pairing a null against whatever the source text happened to spell would put two unrelated boundaries together. A REST `method` of `"*"` means the handler responds to every method, and it pairs with whatever method each consumer uses.
+That summary pairs with nothing on purpose. Pairing a null against whatever the source text happened to spell would put two unrelated boundaries together.
+
+A REST `method` of `"*"` means the handler responds to every method, and it pairs with whatever method each consumer uses.
 
 ### Route paths
 
-A REST `path` is the route as the pack read it. A path the route declares outright keeps its own spelling, so an Express route keeps `:id`. A path suss had to work out, from a prefix a variable supplies or pieces the code joins together, is written in the pattern grammar below, and pairing normalizes every path to that grammar first. A tool that reads paths should expect either form.
+A REST `path` is the route as the pack read it. A path the route declares outright keeps its own spelling, so an Express route keeps `:id`.
+
+A path suss had to work out, from a prefix a variable supplies or pieces the code joins together, is written in the pattern grammar below, and pairing normalizes every path to that grammar first. A tool that reads paths should expect either form.
 
 | Spelling | Meaning |
 | --- | --- |
@@ -315,7 +421,11 @@ A REST `path` is the route as the pack read it. A path the route declares outrig
 | `(/api\|/api/v2)/orders` | one of the options, and an option may contain a slash |
 | `{RootPath}/api/repos` | a base path the deployment sets in front of the route, which pairing reads as the origin |
 
-A hole's name is what the code called it, or a placeholder such as `value` where the expression had no name. Two paths pair when some request satisfies both, so `/api/orders/{rest*}` pairs with a consumer of `/api/orders`, and `(/api|/api/v2)/orders` pairs with a consumer of either option. A hole at the very front, with no slash before it, is a base: a client's base URL the code leaves open, or a route's base path that the deployment sets. Pairing reads it as the origin on either side, so `{RootPath}/api/repos` pairs with a consumer of `/api/repos` or `{API_URL}/api/repos`.
+A hole's name is what the code called it, or a placeholder such as `value` where the expression had no name.
+
+Two paths pair when some request satisfies both, so `/api/orders/{rest*}` pairs with a consumer of `/api/orders`, and `(/api|/api/v2)/orders` pairs with a consumer of either option.
+
+A hole at the very front, with no slash before it, is a base: a client's base URL the code leaves open, or a route's base path that the deployment sets. Pairing reads it as the origin on either side, so `{RootPath}/api/repos` pairs with a consumer of `/api/repos` or `{API_URL}/api/repos`.
 
 ## Versions
 
@@ -345,10 +455,7 @@ The format is stable enough to build on. These are the guarantees:
 - **Paths are relative.** Every path is measured from the root of the project it is in, so two checkouts of one project write the same summaries. A path a summary records for a file in another project, such as an import of a sibling package, starts with that project's name, as in `@acme/shared::src/routes.ts`.
 - **The JSON is the canonical artifact.** The text `suss inspect` prints is written for people to read, and it changes with the CLI, so build your tool on the JSON. [Format stability](/reference/cli/inspect#format-stability) lists the parts of the text that do stay put.
 
-Two ways to read a file:
-
-- **TypeScript or JavaScript.** Install `@suss/behavioral-ir` (one peer dependency on `zod`) and call `parseSummaries(json)` to validate and narrow in one step, or `safeParseSummaries(json)` to handle errors without throwing. The types come from the same schemas through `z.infer`.
-- **Anything else.** Validate against [`behavioral-summary.schema.json`](https://github.com/nimbuscloud-ai/suss/blob/main/packages/behavioral-ir/schema/behavioral-summary.schema.json). The build generates it from the zod schemas, so it always matches the runtime parsers and nobody edits it by hand.
+[Reading a file](#reading-a-file) says how to parse one from TypeScript or any other language.
 
 ## Publishing summaries with a package
 
