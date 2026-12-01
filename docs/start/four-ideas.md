@@ -5,9 +5,16 @@ description: "Boundary, summary, check and pack: the four words the rest of the 
 
 # Four ideas
 
-Almost everything suss does comes down to four words. Here they are on
-the project from the [Quickstart](/start/quickstart): a route, and the
-client that calls it.
+Almost everything suss does comes down to four words:
+
+| Word | What it means |
+|---|---|
+| [Boundary](#boundary) | Where two units of code meet and neither one can see the other. |
+| [Summary](#summary) | What suss worked out about one unit of code. |
+| [Check](#check) | A comparison of the summaries on either side of one boundary. |
+| [Pack](#pack) | A description of one library, which tells suss what its calls do. |
+
+Here they are on the project from the [Quickstart](/start/quickstart): a route, and the client that calls it.
 
 <svg class="suss-diagram" viewBox="0 0 660 310" role="img" aria-labelledby="ideas-title ideas-desc">
   <title id="ideas-title">Pack, summary, boundary and check on one route and its client</title>
@@ -53,10 +60,9 @@ client that calls it.
 
 ## Boundary
 
-A boundary is where two units of code meet and neither one can see the
-other. A route and the client that calls it are a boundary, and so are a
-query and the table it reads. suss records every boundary in the same
-format. `check` prints the two sides it paired on each one:
+A boundary is where two units of code meet and neither one can see the other. A route and the client that calls it are a boundary, and so are a query and the table it reads.
+
+suss records every boundary in the same format. `check` prints the two sides it paired on each one:
 
 ```
 Compared 2 of 3 boundaries:
@@ -69,9 +75,8 @@ Compared 2 of 3 boundaries:
 
 ## Summary
 
-A summary is what suss worked out about one unit of code. It records the
-branches the code takes and the condition that picks each one, what each
-branch produces, and everything the code touched along the way.
+A summary is what suss worked out about one unit of code. It records the branches the code takes and the condition that picks each one, what each branch produces, and everything the code touched along the way.
+
 `inspect` prints one summary per unit:
 
 ```
@@ -88,9 +93,7 @@ branch produces, and everything the code touched along the way.
 
 ## Check
 
-A check compares the summaries on either side of one boundary and reports
-where the two disagree. Every finding gives you the boundary, both sides
-of it, and a file and line to open:
+A check compares the summaries on either side of one boundary and reports where the two disagree. Every finding gives you the boundary, both sides of it, and a file and line to open:
 
 ```
 [WARNING] unhandledProviderCase
@@ -102,26 +105,24 @@ of it, and a file and line to open:
 
 ## Pack
 
-A pack describes one library to suss. It lists which calls in that
-library create a route and which run a query, and what each of those
-calls does. You pick the packs for a run with `-f`, and `suss init`
-works out which ones your project needs:
+A pack describes one library to suss. It lists which calls in that library create a route and which run a query, and what each of those calls does.
+
+You pick the packs for a run with `-f`, and `suss init` works out which ones your project needs:
 
 ```bash
 suss extract -f hono -f prisma -o summaries/code.json
 ```
 
-The [pack catalog](/packs/catalog) lists everything that ships inside
-`@suss/cli`. If your library is missing from that list, [Write a
-pack](/packs/write-a-pack) walks you through adding it.
+The [pack catalog](/packs/catalog) lists everything that ships inside `@suss/cli`. If your library is missing from that list, [Write a pack](/packs/write-a-pack) walks you through adding it.
 
 ## Where next
 
-- **Running it for the first time:** [Quickstart](/start/quickstart).
-- **Adopting it one step at a time:** [Adopt it step by step](/guides/adopting-suss), then [Run suss in CI](/guides/ci-integration).
-- **Looking something up:** [CLI reference](/reference/cli/) · [Findings catalog](/reference/findings) · [Glossary](/reference/glossary) · [FAQ](/reference/faq).
-- **Python or Ruby:** [Read Python or Ruby](/guides/python-and-ruby).
-- **Consuming the output:** [Summary format](/reference/summary-format), then [IR types](/reference/ir).
+| You are | Read |
+|---|---|
+| Running it for the first time | [Quickstart](/start/quickstart) |
+| Adopting it one step at a time | [Adopt it step by step](/guides/adopting-suss), then [Run suss in CI](/guides/ci-integration) |
+| Looking something up | [CLI reference](/reference/cli/), [Findings catalog](/reference/findings), [Glossary](/reference/glossary), [FAQ](/reference/faq) |
+| Reading Python or Ruby | [Read Python or Ruby](/guides/python-and-ruby) |
+| Consuming the output | [Summary format](/reference/summary-format), then [IR types](/reference/ir) |
 
-The [Glossary](/reference/glossary) has the rest of the vocabulary:
-transition, predicate, subject, effect, gap.
+The [Glossary](/reference/glossary) has the rest of the vocabulary: transition, predicate, subject, effect, gap.
