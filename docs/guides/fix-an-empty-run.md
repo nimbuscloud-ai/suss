@@ -47,7 +47,7 @@ suss took the nearest `tsconfig.json`, and that one doesn't cover any source. In
 npx @suss/cli extract -p tsconfig.app.json -f express -o summaries/code.json
 ```
 
-suss follows a solution-style root on its own. That is a root with `"files": []` and a `references` array, and suss reads every file the referenced configs list. This message comes from a root that has neither files nor references.
+suss follows a solution-style root without being told to. That's a root with `"files": []` and a `references` array, and suss reads every file the referenced configs list. This message comes from a root that has neither files nor references.
 
 ## Missing dependency
 
@@ -58,7 +58,7 @@ No summaries to write in 0.43s.
   Install this project's dependencies, then run the command again.
 ```
 
-Several packs resolve symbols through the library's own types, so they need the package on disk. Install the project's dependencies and run it again.
+Several packs need the package on disk, because they resolve symbols through the library's own types. Install the project's dependencies and run it again.
 
 Packs that read a file instead of a symbol work without an install, including the AWS pack reading your SAM template.
 
@@ -80,7 +80,7 @@ The tsconfig is right and the pack is wrong for this project. Re-run `init` to s
 npx @suss/cli init --plain
 ```
 
-suss reads through a module of your own that wraps the framework. That module imports the framework itself, so it counts in the line above. suss follows the app object through it, so a route written inside `registerHealth(app)` still comes out as a route.
+suss reads through a module in your project that wraps the framework. That module imports the framework itself and counts in the line above. suss follows the app object through it, and a route written inside `registerHealth(app)` still comes out as a route.
 
 When the framework import is inside a package suss can't read at all, write a [dependency stub](/guides/teach-a-dependency) for that package.
 
@@ -98,7 +98,7 @@ Four packs can't find anything until the project says one thing about itself:
 | `graphql-ruby` | `root` | The directory its classes are looked up under. |
 | `activerecord`, `sqlalchemy`, `sqlmodel` | `storageSystem` | Which database is behind the connection. |
 
-When you name the pack with a bare `-f` and don't give it a config file, suss leaves the pack out of the run, and this line says so. When the other packs in the run didn't produce any summaries either, the run exits non-zero. Otherwise it succeeds with the pack's boundaries missing, which is why the line prints either way. The MCP server's `suss_status` repeats the line.
+When you name the pack with a bare `-f` and don't give it a config file, suss leaves the pack out of the run and prints this line. When the other packs in the run didn't produce any summaries either, the run exits non-zero. Otherwise it succeeds with the pack's boundaries missing, which is why the line prints either way. The MCP server's `suss_status` repeats the line.
 
 `suss init` writes `storageSystem` for you whenever the project declares its database, in `database.yml`, a driver dependency or a `DATABASE_URL`. So when you see this line for one of the database packs, `init` didn't find any of them.
 
@@ -137,26 +137,26 @@ Pack health (1):
   no-output  prisma  1 unit bodies -> 0 effects
 ```
 
-Each line has three columns: a code for what happened, the pack, and the counts. The codes are a fixed list, so `grep no-output` over a CI log finds every one with its counts on the same line.
+Each line has three columns: a code for what happened, the pack, and the counts. The codes are a fixed list. `grep no-output` over a CI log finds every one, with its counts on the same line.
 
 ### Untyped Prisma client
 
 The `prisma` pack matches a call by the type of the thing it's called on. It classifies `db.user.findUnique(...)` only when `db` resolves to the generated `PrismaClient` with a `user` model on it. Two things break that resolution and give you this line:
 
-- **The `@prisma/client` your code imports has no model types in it.** `npx prisma generate` hasn't run, so the package is still the stub a fresh install ships, where `PrismaClient` is `any`. Generate, then extract again:
+- **The `@prisma/client` your code imports has no model types in it.** The package is still the stub a fresh install ships, where `PrismaClient` is `any`, because `npx prisma generate` hasn't run. Generate, then extract again:
 
   ```bash
   npx prisma generate
   npx @suss/cli extract -p tsconfig.json -f hono -f prisma -o summaries/code.json
   ```
 
-- **A cast on the receiver.** `(db as any).user.findUnique(...)` is a call on an opaque value, so the pack has nothing to match even with the client generated.
+- **A cast on the receiver.** The pack can't match `(db as any).user.findUnique(...)` even with the client generated, because the cast hides the type.
 
 ### Prisma client in a custom location
 
 Check separately for a client generated somewhere else, because that goes wrong more quietly. The pack treats a type as Prisma's when the file declaring it is under `@prisma/client/` or `.prisma/client/`, and it only looks at files that import `@prisma/client` in the first place.
 
-A generated client imported by a bare path through `baseUrl` or `paths` in the tsconfig counts as `@prisma/client`. A generator block with an `output` of its own, imported by relative path, doesn't. In that case the pack reports `no-files`:
+A generated client imported by a bare path through `baseUrl` or `paths` in the tsconfig counts as `@prisma/client`. A generator block that sets `output`, imported by relative path, doesn't. In that case the pack reports `no-files`:
 
 ```
 Pack health (1):
@@ -172,18 +172,18 @@ The run succeeds, and the calls come back as plain calls without a table under t
          + db.user.findUnique
 ```
 
-When the pack does match, it adds `+ reads postgresql:User` under that call, so that's the line to look for.
+When the pack does match, it adds `+ reads postgresql:User` under that call. That's the line to look for.
 
 ### Missing framework pack
 
-The other line you'll often see comes from running a recognizer pack on its own:
+The other line you'll often see comes from running a recognizer pack without a framework pack:
 
 ```
 Pack health (1):
   no-units  prisma  1 gated files, and no pack in this run discovered a unit in them. prisma reads calls inside units another pack finds, so add the pack that finds this project's handlers (-f express, -f fastify, ...), or run suss init to work out which.
 ```
 
-A recognizer pack labels the calls inside boundaries that some other pack discovers, so on its own it has nothing to look at. Add the framework pack for this project.
+A recognizer pack labels the calls inside boundaries that another pack discovers. Without that pack it has nothing to look at. Add the framework pack for this project.
 
 ### Health codes
 
@@ -195,11 +195,11 @@ Seven codes describe the run in front of you and always print. The other four ar
 | `no-output` | always | A pack got as far as one stage and didn't produce anything at the next. |
 | `no-files` | always | The pack's library is installed, but the files in the run don't import it, either directly or through the project's own modules. |
 | `no-units` | always | A recognizer pack had nothing to look inside, because the run doesn't include a pack that discovers units. |
-| `no-helper` | always | A registration helper the pack read didn't match any call in the run, so whatever it registers is missing. |
+| `no-helper` | always | A registration helper the pack read didn't match any call in the run. Whatever it registers is missing. |
 | `no-config` | always | A pack was left out because it needs an option you didn't give. The line has the option and an example value. |
 | `no-path` | always | A path in a pack's config file points at something that doesn't exist. The line has the path suss looked at, and the one to use when it exists under the project. |
-| `no-version` | `--explain` | The pack doesn't declare a version, so a cache entry can't tell two builds of it apart. |
-| `fn-link` | `--explain` | A declared pack wrote a link as a function instead of data, so only the TypeScript adapter can run it. |
+| `no-version` | `--explain` | The pack doesn't declare a version. After you edit the pack, a re-run can return what the old build produced, from the cache. |
+| `fn-link` | `--explain` | A declared pack wrote a link as a function instead of data. Only the TypeScript adapter can run a function. |
 | `ast-link` | `--explain` | A declared pack reaches into the syntax tree, with the same consequence. |
 | `no-example` | `--explain` | A declaration doesn't ship with anything that runs when it stops matching. |
 
@@ -231,9 +231,9 @@ error: nothingPaired
   Check that both sides of at least one boundary are in the directory. A provider extracted from code needs its consumer extracted too, or its contract read with `suss contract`. `suss inspect --dir` over the same files lists the boundaries each side claims, and two spellings of one boundary is the usual cause.
 ```
 
-This run exits `3`. Findings never use that code, so a CI job can tell it from a run that found an error. `--json` has the same `nothingPaired` entry under `run`. Pass `--allow-empty` when one side on its own is what you expect.
+This run exits `3`, a code findings never use, and a CI job can check for it to catch an empty run. `--json` has the same `nothingPaired` entry under `run`. Pass `--allow-empty` when you expect only one side.
 
-`check` compares two sides, so it can't do anything with one side on its own. If you have Express routes and no `fetch` or axios call site next to them, the callers were never extracted. Either they live in another repository, or the pack that reads them was left off the command.
+`check` needs both sides of a boundary to compare anything. If you have Express routes and no `fetch` or axios call site next to them, the callers were never extracted. Either they live in another repository, or the pack that reads them was left off the command.
 
 Extract the other side into the same folder:
 

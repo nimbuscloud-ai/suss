@@ -73,11 +73,11 @@ Read the funnel from the top. 26 files were in the tsconfig, and 13 survived the
 
 The axios column is all zeroes because this repository lists axios in its `package.json` and never calls it. Any pack that doesn't find anything prints a column like that. Pack health says the same thing in one line.
 
-Prisma doesn't discover any boundaries of its own, because it's made of recognizers. It looked inside the 21 units express found, and recognized 79 database calls in them.
+Prisma doesn't discover any boundaries itself, because it's made of recognizers. It looked inside the 21 units express found, and recognized 79 database calls in them.
 
 ### Timing
 
-`--timing` shows where the time went, one row per phase, ordered by cost. The milliseconds differ on every run and the rows below a millisecond swap places, so read the shares rather than the numbers:
+`--timing` shows where the time went, one row per phase, ordered by cost. The milliseconds differ on every run, and the rows below a millisecond swap places. Read the shares rather than the numbers:
 
 ```
 Timing:
@@ -151,7 +151,7 @@ Adding a language means writing a new adapter that emits `RawCodeStructure`, and
 
 `suss inspect` renders summaries for people to read.
 
-`suss inspect summaries.json` loads the file and runs it through `safeParseSummaries`, so any malformed JSON fails with a path-pointed error before anything renders. Then it formats each summary as a tree of transitions with their conditions, outputs and gaps.
+`suss inspect summaries.json` loads the file and runs it through `safeParseSummaries`. Malformed JSON fails there with a path-pointed error, before anything renders. Then it formats each summary as a tree of transitions with their conditions, outputs and gaps.
 
 Here is one summary out of a three-summary file, with the other two cut:
 
@@ -182,13 +182,13 @@ Three things in that block are notation, and they appear in every rendering:
 | a **Reaches** block | what a handler touches through something it calls: a store, a bus or another service |
 | a line starting `!!` | a **gap**: something suss couldn't work out, written down where you can see it |
 
-`+ src/db.findInvoice →` says each branch calls `findInvoice`, since the call runs before the handler decides which one to take. The arrow says that callee has a summary of its own in the same run, so you can go and read it.
+`+ src/db.findInvoice →` says each branch calls `findInvoice`, since the call runs before the handler decides which one to take. The arrow says that callee has a separate summary in the same run, which you can go and read.
 
-The name has a path in front when the callee is in another file, so this one reads `src/db.findInvoice` instead of plain `findInvoice`. A query the branch runs itself prints the same way, as `+ reads postgresql:invoices`.
+The name has a path in front when the callee is in another file, as in `src/db.findInvoice` instead of plain `findInvoice`. A query the branch runs itself prints the same way, as `+ reads postgresql:invoices`.
 
-A **Reaches** block appears under a handler when something it calls touches a store, a bus or another service. `reads postgresql:invoices  through findInvoice` says the read happens inside `findInvoice`, so you can see what a request touches without reading down the chain of calls.
+A **Reaches** block appears under a handler when something it calls touches a store, a bus or another service. `reads postgresql:invoices  through findInvoice` says the read happens inside `findInvoice`. You see what a request touches without reading down the chain of calls.
 
-The gap in this block is the contract promising a 500 that the handler never produces. Gaps separate "there is nothing here" from "suss couldn't tell", so you don't mistake an empty answer for an all-clear.
+The gap in this block is the contract promising a 500 that the handler never produces. Gaps separate "there is nothing here" from "suss couldn't tell". An empty answer is an all-clear only when it doesn't come with a gap.
 
 ### Comparing two runs
 
@@ -232,7 +232,7 @@ A `~` line is a path that moved. When the status and the test stayed the same, i
 | `+` and its type | a field that arrived |
 | `~` with both types | a field whose type changed |
 
-Anything else prints as a `was` line and a `now` line, so a reader can tell a narrowed branch from a branch that went away.
+Anything else prints as a `was` line and a `now` line, which shows whether a branch narrowed or went away.
 
 ### Diff report layout
 
@@ -314,7 +314,7 @@ The CLI loads the files through `safeParseSummaries`, the same validation path `
 | `checkResponseMisread` | Does a consumer path read a body field off a response that doesn't include it, without anything on that path to tell that response apart from the one that does? The read comes back undefined and doesn't throw. |
 | `checkConsumerSatisfaction` | Does the consumer handle status codes the provider never produces? Those are dead branches. |
 | `checkContractConsistency` | Is the handler's behavior consistent with the contract attached to it, a ts-rest `responses` block or an OpenAPI schema? |
-| `checkConsumerContract` | Does the consumer read fields the declared contract never promised, so it depends on an undeclared implementation detail? |
+| `checkConsumerContract` | Does the consumer read fields the declared contract never promised, which makes it depend on an undeclared implementation detail? |
 | `checkBodyCompatibility` | Do the consumer's body-field reads line up with the bodies the provider produces, per status? |
 | `checkSemanticBridging` | Does the provider produce a distinguishing literal or a field-presence discriminator that the consumer collapses into one branch? |
 
@@ -401,23 +401,23 @@ suss met a call it could not follow in 19 units, of 59, so those are described i
 
 The seven boundaries compared are the four Prisma models and the three tables Prisma adds for many-to-many relations, each against every query that reads or writes it.
 
-The 20 uncompared providers are the HTTP routes. The front end for this API is in another repository, so their callers aren't in this run.
+The 20 uncompared providers are the HTTP routes. Their callers are the front end for this API, which is in another repository.
 
-Nine of the ten that didn't pair with anything are `function-call:reachable` helpers: functions that a route or the seed script reaches but that aren't imported anywhere, so they don't have a boundary key. The tenth is the `app.use` call in `main.ts`.
+Nine of the ten that didn't pair with anything are `function-call:reachable` helpers: functions that a route or the seed script reaches but that aren't imported anywhere. They don't have a boundary key to pair by. The tenth is the `app.use` call in `main.ts`.
 
 Each of those lines gives a different reason suss didn't compare anything, and the run reports each one separately. The eight warnings are foreign-key columns that code writes but never selects or filters on.
 
 ### Stores, queues and configuration
 
-The grouping in `pairSummaries` reads only the method and the path, so a store, a queue and a runtime's configuration all come back unpaired from it. Each of those has a pass of its own, and each records what it compared into the same `pairs` list.
+The grouping in `pairSummaries` reads only the method and the path. A store, a queue and a runtime's configuration all come back unpaired from it. Each of those has a separate pass, and each records what it compared into the same `pairs` list.
 
-`checkAll` then drops those from the unmatched buckets, so one table is never reported as compared and unpaired in the same run.
+`checkAll` then drops those from the unmatched buckets. One table is never reported as compared and unpaired in the same run.
 
 ### Pairing rules
 
 A boundary's **semantics** is what kind of meeting point it is: a REST route, a GraphQL field, a queue subject, a database table. Each kind declares two things: the key its two sides pair by, and what counts as those two sides agreeing.
 
-The pairing code gets both from the semantics and doesn't branch on the protocol, so adding a kind of boundary never touches it. See [Boundary semantics](/theory/boundary-semantics).
+The pairing code gets both from the semantics and doesn't branch on the protocol. Adding a kind of boundary never touches it. See [Boundary semantics](/theory/boundary-semantics).
 
 ## `suss contract --from openapi`
 
@@ -507,7 +507,7 @@ The **resource-semantics** layer adds the transitions the platform injects:
 | the integration | 502 and 504 |
 | CORS | an OPTIONS preflight |
 
-That logic is `restApiToSummaries` and `httpApiToSummaries` in `@suss/contract-aws-apigateway`, which you can use on its own. So a hand-authored API Gateway path without any CloudFormation involved would go straight into the semantics layer.
+That logic is `restApiToSummaries` and `httpApiToSummaries` in `@suss/contract-aws-apigateway`, which you can use without the CloudFormation reader. So a hand-authored API Gateway path without any CloudFormation involved would go straight into the semantics layer.
 
 When the manifest has an inline OpenAPI body, the CloudFormation reader hands that part to `@suss/contract-openapi` instead.
 
@@ -538,7 +538,7 @@ cloudformation:fixtures/aws-lambda/template.yaml:ListWidgetsFunction:List
 
 Neither status is in the Lambda. API Gateway produces the 504 on an integration timeout and the 502 on an integration failure, and a caller receives both the same as any other response. The template is the only place they're written down, and this reader exists to read them from there.
 
-`Contract:` is empty because this route doesn't declare any responses of its own. `!! undeclared` on each line says the same thing from the other side: the declaration never mentions the status.
+`Contract:` is empty because this route doesn't declare any responses. `!! undeclared` on each line says the same thing from the other side: the declaration never mentions the status.
 
 The other 25 are the template's own resources, printed as one tree under the template's name. Here is where that tree starts:
 
@@ -567,9 +567,9 @@ and where it ends:
 
 A Lambda becomes a `library` summary for the environment the template gives it, printed as `runtime-config:<function>`, and a queue becomes one too. The wiring between them becomes a `consumer` summary that says which function reads which queue.
 
-One of those reads `OrderIndexerFunction.Orders → aws_sqs default#order.placed`. The template routes that EventBridge subject into a queue, and that queue feeds that Lambda, so the reader followed the rule to the queue to the function.
+One of those reads `OrderIndexerFunction.Orders → aws_sqs default#order.placed`. The template routes that EventBridge subject into a queue, and that queue feeds that Lambda. The reader followed the rule to the queue and on to the function.
 
-The rule's delivery into each queue is a summary of its own, `OrderPlacedRule.indexer#order.placed`, which `writes bus:aws_sqs OrderIndexerQueue`.
+The rule's delivery into each queue is a separate summary, `OrderPlacedRule.indexer#order.placed`, which `writes bus:aws_sqs OrderIndexerQueue`.
 
 Each summary's line is the line its resource starts on. The `31 summaries.` line at the end is the count to check when a resource you expected goes missing.
 
@@ -600,7 +600,7 @@ The three layers, and why each one is separate:
   <rect class="box" x="120" y="146" width="420" height="70" rx="6" />
   <text class="label" x="330" y="166" text-anchor="middle">Group it into one shape per API</text>
   <text class="note" x="330" y="183" text-anchor="middle">a REST API, an HTTP API, and the SAM shorthand for either</text>
-  <text class="note" x="330" y="198" text-anchor="middle">all describe the same thing, so they normalize to one config</text>
+  <text class="note" x="330" y="198" text-anchor="middle">all describe the same thing and normalize to one config</text>
   <text class="label-mono" x="330" y="213" text-anchor="middle">@suss/contract-cloudformation</text>
   <line class="arrow" x1="330" y1="216" x2="330" y2="236" marker-end="url(#cfn-arrow)" />
 
@@ -632,20 +632,20 @@ Then it looks for gaps, and there are two kinds:
 | Gap | What it means | What it describes | The checker reports it as |
 |---|---|---|---|
 | `unhandledCase` | The contract and the code disagree, in either direction: a declared response the handler never produces, or a produced response the contract never declared. | the code | error |
-| `unreadOutcome` | A `return` didn't match any of the pack's terminal patterns, so suss couldn't tell what that path produces. | what suss could read | info |
+| `unreadOutcome` | suss couldn't tell what a path produces, because its `return` didn't match any of the pack's terminal patterns. | what suss could read | info |
 
 An `unreadOutcome` gap forces confidence to `low`. The checker reports it as info, because failing a build over what the analyzer couldn't read would punish working code.
 
 Without an `unreadOutcome` gap, confidence comes from the ratio of opaque predicates to structured ones. Finally it assembles the summary object, nesting any HTTP-scoped metadata under `metadata.http.*` per the [boundary-semantics](/theory/boundary-semantics) namespacing convention.
 
-Every step here is pure over `RawCodeStructure` and testable on its own, so the extractor test suite runs in milliseconds and doesn't depend on the compiler.
+Every step here is pure over `RawCodeStructure` and testable by itself. The extractor test suite runs in milliseconds and doesn't depend on the compiler.
 
 ## Internal: cross-boundary pairing
 
 Before `suss check --dir` runs `checkPair`, it has to work out which summaries face each other. `pairSummaries` does that in three passes.
 
 1. **Bucket each summary.** `pairingKey(binding)` gives the bucket, and `BOUNDARY_ROLE[summary.kind]` then says which side it's on. A summary that can't be bucketed goes to `unmatched.unpairable`, with a reason.
-2. **Within a bucket, decide the rest.** Sharing a key isn't enough on its own: two REST sides can share a normalized path and use different methods, and two message-bus sides can share a subject and use different buses. `semanticsAgree` decides that, per semantics variant.
+2. **Within a bucket, decide the rest.** Sharing a key isn't enough: two REST sides can share a normalized path and use different methods, and two message-bus sides can share a subject and use different buses. `semanticsAgree` decides that, per semantics variant.
 3. **Collect what's left.** A key that has providers and no consumers populates `unmatched.providers`, and the other way round for `unmatched.consumers`.
 
 `BOUNDARY_ROLE` puts each kind of summary on one side:

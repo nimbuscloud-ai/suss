@@ -60,7 +60,7 @@ Most people keep it at the project root, beside `package.json`. suss walks up fr
 | `suss check --dir summaries/` | Inside `summaries/` |
 | `suss check provider.json consumer.json` | The working directory |
 
-Either search stops at the first directory that has a `package.json` or a `.git` in it, so suss never picks up a file from outside your project.
+Either search stops at the first directory that has a `package.json` or a `.git` in it. suss never picks up a file from outside your project.
 
 In each directory suss takes the first of these it finds:
 
@@ -73,7 +73,7 @@ All four work the same way, and the rest of the docs call the file `.sussignore`
 
 suss reads a `.sussignore.json` in the summaries directory as suppression config and doesn't load it as summaries.
 
-Two flags override the search. `--sussignore <path>` points at a file directly. `--no-suppressions` ignores every file, so you can see what the run would report if the list were empty.
+Two flags override the search. `--sussignore <path>` points at a file directly. `--no-suppressions` ignores every file and shows what the run would report if the list were empty.
 
 ## Effects
 
@@ -105,7 +105,7 @@ rules:
 
 `error` drops to `warning`, `warning` to `info`, and `info` stays where it is. `--fail-on` still counts a downgraded finding, at its new severity.
 
-`hide` takes the finding out of the output entirely, `--json` included, so it disappears from every dashboard and every reviewer's report. `mark` is the better default.
+`hide` takes the finding out of the output entirely, `--json` included, and it disappears from every dashboard and every reviewer's report. `mark` is the better default.
 
 ## Fields
 
@@ -149,7 +149,7 @@ The first rule that matches wins, so order matters when two rules overlap.
 
 A narrow rule, which is the default, needs `kind` plus one of `boundary`, `scenario`, `consumer.transitionId` or `provider.transitionId`. The rule suss prints always satisfies that, because it identifies the transition on whichever side has one.
 
-A finding between two declarations of a table has no transition, so its rule gives the store as the boundary and the column's field on one side:
+A finding between two declarations of a table has no transition. Its rule gives the store as the boundary and the column's field on one side:
 
 ```yaml
     - kind: boundaryShapeMismatch
@@ -171,15 +171,15 @@ rules:
     reason: low-confidence meta-findings are informational; inspect still shows them
 ```
 
-A broad rule also silences regressions in that category later on, so the `reason` is all anyone will have to go on.
+A broad rule also silences regressions in that category later on. Its `reason` is all anyone will have to go on.
 
 ### Intent findings
 
 Intent findings from `suss check --intent` take the same rules. `kind` and `boundary` match the same way; `consumer` and `provider` never match an intent finding, which has neither side.
 
-A PRD scenario finding that doesn't resolve to a boundary is keyed `prd:<title>`, so match it on that string or with `scope: broad`.
+A PRD scenario finding that doesn't resolve to a boundary is keyed `prd:<title>`. Match it on that string or with `scope: broad`.
 
-That key covers every scenario in the PRD, so a rule on it alone also accepts a scenario somebody adds next month. Give the scenario's title under `scenario` to accept that one and leave the rest reported:
+That key covers every scenario in the PRD. A rule on it alone also accepts a scenario somebody adds next month. Give the scenario's title under `scenario` to accept that one and leave the rest reported:
 
 ```yaml
 version: 1
@@ -209,11 +209,11 @@ A rule written the older way, with the file name alone, still matches, and it ma
 
 ## Maintenance
 
-The next maintainer has to read every finding you accept, so keep the list short and review it from time to time.
+Keep the list short and review it from time to time. The next maintainer has to read every finding you accept.
 
 - **Write the reason for a stranger.** "legacy" doesn't tell them anything. "the load balancer is the only caller and it doesn't read the body" tells them why you accepted it.
 - **Audit with `--no-suppressions`.** It reports everything the rules currently remove. Run it before a release, or whenever the file has grown.
 - **Delete the rule with the fix.** When the migration ships or the endpoint goes away, delete the rule too. suss doesn't remind you, so do it in the pull request that does the work.
-- **Watch the count.** A suppressed finding is still in the report and still in `--json`, so CI can publish how many there are. If that number only ever goes up, the list needs attention.
+- **Watch the count.** A suppressed finding is still in the report and still in `--json`, where CI can count them and publish the number. If that number only ever goes up, the list needs attention.
 
 If you can't write a reason, fix the finding instead. Suppress only drift you've decided to live with. If you aren't ready for a whole severity yet, use `--fail-on error`.
