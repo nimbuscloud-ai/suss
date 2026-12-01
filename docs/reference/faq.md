@@ -308,7 +308,7 @@ suss runs with a heap limit of up to 8 GB. A large TypeScript server can come cl
 
 Any agent that can run a command or call an MCP tool.
 
-- **Claude Code.** The suss plugin starts the MCP server, checks each edit the agent makes against both sides of every boundary it touches, and when the agent stops, compares what changed with the list of changes the agent wrote before its first edit. [Check an agent's edits as it works](/guides/supervise-an-agent) covers it.
+- **Claude Code.** The suss plugin starts the MCP server, checks each edit the agent makes against both sides of every boundary it touches, and when the agent stops, compares what changed with the list of changes the agent wrote before its first edit. [Check an agent's edits](/guides/supervise-an-agent) covers it.
 - **Cursor, Codex and other MCP clients.** `npx @suss/mcp` takes the same questions `suss ask` takes, and reads the tree again whenever a file changes. [Use suss with your coding agent](/start/use-with-your-agent) has one prompt that sets it up in each.
 - **CI.** The `inspect-diff` action posts what a pull request did to each route and table as a comment, and `suss check --base origin/main` fails the job on an error the branch introduced, whoever wrote the code. [Run suss in CI](/guides/ci-integration) has the workflow.
 

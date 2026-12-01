@@ -27,7 +27,7 @@ It is built for Claude Code, where the checks after each edit, the stop report, 
 
 ## Learn more
 
-- [Check an agent's edits as it works](https://suss.sh/guides/supervise-an-agent) shows each hook, the stop report and the change list.
+- [Check an agent's edits](https://suss.sh/guides/supervise-an-agent) shows each hook, the stop report and the change list.
 - [Use suss with your coding agent](https://suss.sh/start/use-with-your-agent) lists the MCP server's tools and how to read an answer.
 - Report a problem at [github.com/nimbuscloud-ai/suss/issues](https://github.com/nimbuscloud-ai/suss/issues).
 - [DESIGN.md](DESIGN.md) explains how the hooks and the background worker share the work, for anyone changing the plugin.
