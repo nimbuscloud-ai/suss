@@ -5,7 +5,7 @@ description: Six questions a developer asks in a week, each run against a small 
 
 # Ask about a codebase
 
-Ask one question about code you have already extracted. suss works the answer out from the summaries on disk, so it does not read your code again and the answer takes milliseconds.
+Ask one question about code you have already extracted. suss works the answer out from the summaries on disk. It doesn't read your code again, and the answer takes milliseconds.
 
 ```bash
 npx @suss/cli ask 'what reads aws.dynamodb:OrdersTable' --dir summaries/
@@ -24,14 +24,14 @@ The [`suss ask` reference](/reference/cli/ask) lists the question grammar and th
 
 | You want to know | Ask |
 |---|---|
-| [What a route touches](#what-does-this-route-touch) | `what does <route> reach` |
-| [What reads or writes a table](#who-reads-this-table) | `what reads <table>`, `what writes <table>` |
-| [Who calls a file or a function](#who-calls-this-file) | `what calls <unit>` |
-| [Which boundaries a change would break](#which-boundaries-would-i-break) | `what reaches <unit>` |
-| [What a table or a contract declares](#what-can-i-ask-this-table-for) | `what can I project from <boundary>` |
-| [How a unit gets to a boundary](#how-does-it-get-there) | `why does <unit> reach <boundary>` |
+| [What a route touches](#boundaries-behind-a-route) | `what does <route> reach` |
+| [What reads or writes a table](#readers-of-a-table) | `what reads <table>`, `what writes <table>` |
+| [Who calls a file or a function](#callers-of-a-file) | `what calls <unit>` |
+| [Which boundaries a change would break](#affected-boundaries) | `what reaches <unit>` |
+| [What a table or a contract declares](#declared-fields) | `what can I project from <boundary>` |
+| [How a unit gets to a boundary](#call-chains) | `why does <unit> reach <boundary>` |
 
-## What does this route touch?
+## Boundaries behind a route
 
 Ask this before you change a handler.
 
@@ -44,9 +44,9 @@ GET /orders/{customer}, 1 summary, reaches 1 boundary:
   reads aws.dynamodb:{location.table}  through client.send, by calling readRow
 ```
 
-The route's own code does not mention a table. The table name comes from an argument passed to the storage layer, and `by calling readRow` shows the call that leads there.
+The route's own code doesn't mention a table. The table name comes from an argument passed to the storage layer, and `by calling readRow` shows the call that leads there.
 
-## Who reads this table?
+## Readers of a table
 
 Before you rename a column or retire a table, find out what reads it.
 
@@ -63,7 +63,7 @@ aws.dynamodb:OrdersTable is provided by cloudformation:fixtures/storage-wrapper/
 
 The table has two spellings here: `OrdersTable`, the resource in the template, and `{location.table}`, the argument the storage layer reads. Either spelling finds the same unit, and the answer shows how the two connect. Ask `what writes` the same way for the other direction.
 
-## Who calls this file?
+## Callers of a file
 
 A signature change needs this list first.
 
@@ -76,11 +76,11 @@ suss ask 'what calls src/orderStore.ts' --dir summaries/
   storage-wrapper::src/orders.ts::GetOrderFunction.getOrder (src/orders.ts:6, provides GET /orders/{customer}) calls readRow
 ```
 
-suss lists each caller with the boundary it serves, so you can see which route the change reaches without following the call chain yourself.
+suss lists each caller with the boundary it serves. You see which route the change reaches without following the call chain yourself.
 
 You write a unit the same way `--at` takes one: a file, a `file:line`, a summary id or a function name. If a bare name matches two functions in two places, suss refuses the question and lists both.
 
-## Which boundaries would I break?
+## Affected boundaries
 
 This is the last question again, followed through every hop until it reaches a boundary.
 
@@ -95,9 +95,9 @@ suss ask 'what reaches readRow' --dir summaries/
 warning: 3 calls here resolved to no unit, so a boundary reaching readRow through one of them is missing from this answer.
 ```
 
-`what calls` follows one hop and `what reaches` follows every hop, so this answer gives you routes and queues instead of the functions in between.
+`what calls` follows one hop and `what reaches` follows every hop. This answer gives you routes and queues instead of the functions in between.
 
-Read the warning at the end. The answer is complete as far as suss could follow the calls, and the warning says how many calls it could not follow.
+Read the warning at the end. The answer is complete as far as suss could follow the calls, and the warning says how many calls it couldn't follow.
 
 ### Jobs and GraphQL fields
 
@@ -107,7 +107,7 @@ A route that enqueues the job is listed with the hop in between: `PATCH /exports
 
 For a GraphQL field, `what calls gql:Query.listing` lists each client operation that selects the field, the same operations `check` pairs with it.
 
-## What can I ask this table for?
+## Declared fields
 
 ```bash
 suss ask 'what can I project from aws.dynamodb:OrdersTable' --dir summaries/
@@ -118,11 +118,11 @@ aws.dynamodb:OrdersTable declares 1 thing you can ask it for:
   field orderId (S)  from cloudformation:fixtures/storage-wrapper/template.yaml::OrdersTable
 ```
 
-The attributes a DynamoDB table declares are in terraform or in a SAM template, where TypeScript cannot see them. Ask the same question about a contract and you get the statuses it declares. Ask it about a runtime and you get the environment variables it takes.
+The attributes a DynamoDB table declares are in terraform or in a SAM template, where TypeScript can't see them. Ask the same question about a contract and you get the statuses it declares. Ask it about a runtime and you get the environment variables it takes.
 
-When nothing on disk declares the answer, suss says which file would. It does not build an answer out of whatever the call sites happen to ask for.
+When the answer isn't declared anywhere on disk, suss says which file would declare it. It doesn't build an answer out of whatever the call sites happen to ask for.
 
-## How does it get there?
+## Call chains
 
 ```bash
 suss ask 'why does getOrder reach aws.dynamodb' --dir summaries/ --project fixtures/storage-wrapper
@@ -138,17 +138,17 @@ GetOrderFunction.getOrder reaches aws.dynamodb:
   readRow reads aws.dynamodb:{location.table} through client.send (src/orderStore.ts:14)
 ```
 
-suss builds the chain from the summaries, then re-reads the source to prove the steps under each hop. This is the only question that goes back to the files, so it takes `--project` to say where they are.
+suss builds the chain from the summaries, then re-reads the source to prove the steps under each hop. This is the only question that goes back to the files. `--project` says where they are.
 
-suss proves each hop with the adapter for that hop's language, so a project that mixes TypeScript, Python and Ruby gets each hop proved the right way.
+suss proves each hop with the adapter for that hop's language. In a project that mixes TypeScript, Python and Ruby, each hop gets the right adapter.
 
-When a hop comes only from an import, with no call written in the code, it prints without resolution steps.
+When a hop comes only from an import, and there's no call written in the code, it prints without resolution steps.
 
 A hop through a wrapper that a pack declares prints the assumption it depends on, as in `assuming a pack declares that withSentry from @sentry/serverless passes argument 0 through to its result`.
 
 [How suss follows a value](/theory/resolving-values) walks through the facts and the rules behind one of these chains.
 
-## The same questions in symbols
+## Symbol forms
 
 Five questions have a symbol form, for asking the same thing often. The arrows point the way the calls go.
 
@@ -171,9 +171,9 @@ suss ask 'r<- aws.dynamodb:OrdersTable' --dir summaries/
 aws.dynamodb:OrdersTable is provided by cloudformation:fixtures/storage-wrapper/template.yaml::OrdersTable.
 ```
 
-Both forms take the same spellings and give the same answer, in text and under `--json`. suss splits the parts on spaces, because no key, id or path contains `<-`, `->` or a trailing `?`.
+Both forms take the same spellings and give the same answer, in text and under `--json`. suss splits the parts on spaces, because keys, ids and paths never contain `<-`, `->` or a trailing `?`.
 
-## Long answers, and answers for something other than a person
+## Long answers and JSON
 
 A long answer stops after ten items and prints how many are left:
 
@@ -190,8 +190,8 @@ A long answer stops after ten items and prints how many are left:
 |---|---|
 | `--all` | Writes every item out. |
 | `-o FILE` | Writes the answer to a file instead of stdout. |
-| `--json` | Gives the same answer as `{ question, shape, subject, found, headline, items, needs, caveats }`, with the chain and the hops added for a why question. It always lists everything, so `--all` changes nothing there. |
+| `--json` | Gives the same answer as `{ question, shape, subject, found, headline, items, needs, caveats }`, with the chain and the hops added for a why question. It always lists everything, with or without `--all`. |
 
-## From an agent
+## MCP
 
-Your agent can ask the same questions over MCP before it edits a table or changes a signature. [Use suss with your coding agent](/start/use-with-your-agent) sets that up. The server keeps its summaries current as files change, so every answer describes your working tree as it is now.
+Your agent can ask the same questions over MCP before it edits a table or changes a signature. [Use suss with your coding agent](/start/use-with-your-agent) sets that up. The server keeps its summaries current as files change. Every answer describes your working tree as it is now.

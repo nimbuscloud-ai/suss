@@ -1,6 +1,6 @@
 ---
 title: Teach suss a dependency
-description: Write a dependency stub for a package suss cannot read, so extraction sees the queue it publishes to or the framework it re-exports.
+description: Write a dependency stub for a package suss can't read. Extraction then sees the queue it publishes to or the framework it re-exports.
 ---
 
 # Teach suss a dependency
@@ -23,18 +23,18 @@ With that file in place, suss records every call to `publishEntry(queue, body)` 
 
 - A call counts whether the code imports `publishEntry` by name or calls it as `ledger.publishEntry` through `import * as ledger`.
 - A queue kept in a constant is read as the string it settles to.
-- When nothing in the source settles the queue, suss records the send with no queue, because a guessed queue would pair the call with the wrong consumer.
+- When the source doesn't settle the queue, suss records the send without one. A guessed queue would pair the call with the wrong consumer.
 
-You need a stub for a package that extraction cannot see inside. A napi-rs crate compiles to a binary before npm ever sees it, and a private wrapper ships only its build output. Extraction follows a call as far as the package's exports and stops there, so the queue the wrapper publishes to never shows up in a summary.
+You need a stub for a package that extraction can't see inside. A napi-rs crate compiles to a binary before npm ever sees it, and a private wrapper ships only its build output. Extraction follows a call as far as the package's exports and stops there. The queue the wrapper publishes to never shows up in a summary.
 
-## Draft one from the code
+## Draft a stub
 
 ```
 $ suss infer stub @acme/ledger-native
 Drafted suss/stubs/acme-ledger-native.yaml: 2 exports from 3 call sites. Fill the blanks, then re-run extract.
 ```
 
-suss builds the draft from the calls your project already makes. It leaves the semantics blank, because your code does not contain them:
+suss builds the draft from the calls your project already makes. It leaves the semantics blank, because your code doesn't contain them:
 
 ```yaml
 # Draft stub for @acme/ledger-native, from 3 observed call sites.
@@ -59,9 +59,9 @@ statements:
     spec: {}  # aws.sqs and aws.events take { subject: { at: 0 }, payload: { at: 1 } }; axios takes {}
 ```
 
-Filled in, the `publishEntry` statement is the one at the top of this page. A statement for an export that sends nothing, like `closeLedger` here, can be deleted.
+Filled in, the `publishEntry` statement is the one at the top of this page. A statement for an export that doesn't send anything, like `closeLedger` here, can be deleted.
 
-### What each language drafts from
+### Drafts by language
 
 The draft is built from different evidence in each language:
 
@@ -80,9 +80,9 @@ Drafted suss/stubs/myapp-behaviors.yaml, suss/stubs/myapp-exports.yaml, suss/stu
 
 In Ruby, suss skips a class that extends the root class of one of the shipped Ruby packs, because that pack already handles it.
 
-### Who fills the blanks
+### Filling in the blanks
 
-Filling the blanks takes the package's own source, so whoever can read that source should do it. An agent usually can, even for a Rust crate. It drafts the stub from the evidence, reads the dependency, fills in the semantics, records where the claims came from, and commits the file.
+Filling the blanks takes the package's own source. Whoever can read that source should do it. An agent usually can, even for a Rust crate. It drafts the stub from the evidence, reads the dependency, fills in the semantics, records where the claims came from, and commits the file.
 
 `-o -` prints the draft instead of writing it, and an MCP host gets the same skeleton from the `suss_stub_draft` tool.
 
@@ -101,31 +101,31 @@ Each file has a `package` and at least one statement. It can also have `authored
 | `re-exports` | `of` | the package re-exports a framework |
 | `extends-base` | `class`, `extends` | a class in the package a project extends, and the root class it descends from |
 
-### Which pack reads each statement
+### Packs by statement
 
 | Statement | Goes to |
 |---|---|
 | `performs-call` with `system: aws.sqs` | the aws-sqs pack |
 | `performs-call` with `system: aws.events` | aws-eventbridge |
 | `performs-call` with `system: axios` | axios |
-| `performs-call` with any other `system` | nowhere. It parses and is not read. |
+| `performs-call` with any other `system` | nowhere. It parses and isn't read. |
 | `composes-decorator` | the NestJS packs, for `@nestjs/common`'s `Controller` and `@nestjs/graphql`'s `Resolver` |
 | `re-exports` | the fastapi and flask-restx packs, for a Python module of yours that wraps either one |
 | `extends-base` | graphql-ruby, rails, or both. The value of `extends:` picks which, and a root class in neither pack's list goes to both. |
 
-### What goes in spec
+### The `spec` field
 
 What goes in `spec` depends on the system:
 
 | system | `export` | `spec` |
 |---|---|---|
-| `aws.sqs`, `aws.events` | the function that sends | `{ subject: { at: 0 }, payload: { at: 1 } }`, the positions of the subject and the body. Leave `payload` out when no single argument is the body. |
+| `aws.sqs`, `aws.events` | the function that sends | `{ subject: { at: 0 }, payload: { at: 1 } }`, the positions of the subject and the body. Leave `payload` out when the body isn't a single argument. |
 | `aws.sqs`, `aws.events` | not needed | `{ receiver: CommandDispatcher, method: dispatch, subjectArg: 0, bodyArg: 1 }`, for a method called on any value of that type |
 | `axios` | the function that builds a client, the way `axios.create` does | `{}` |
 
-An export can be a method on an instance the package's class makes. The draft writes it as `Ledger.append`, and a call on a `new Ledger()` the code made counts. A call on a `Ledger` the code received as a parameter does not, so for that case use the second form.
+An export can be a method on an instance the package's class makes. The draft writes it as `Ledger.append`, and a call on a `new Ledger()` the code made counts. A call on a `Ledger` the code received as a parameter doesn't. For that case, use the second form.
 
-When the pack in the run cannot read a statement, extract stops and prints which field is wrong and the forms that pack takes:
+When the pack in the run can't read a statement, extract stops and prints which field is wrong and the forms that pack takes:
 
 ```
 /work/shop/suss/stubs/acme-ledger-native.yaml has a statement the aws-sqs pack cannot read:
@@ -135,24 +135,24 @@ The aws-sqs pack reads a performs-call statement written one of these ways:
   spec: { receiver: <type>, method: <method>, subjectArg: 0, bodyArg: 1 }
 ```
 
-### How a stub joins the run
+### Loading
 
 The options your project sets come first, and suss appends the statements after them. Editing a stub invalidates the extraction cache, the same way editing a pack config does.
 
 When `from:` has a version in it, the loader compares that version against the installed package and prints one line on stderr when they differ. A stub written against 1.2.0 then gets flagged for a second look when the project moves to 1.4.2.
 
-## What a stub is not
+## Limitations
 
 - **Not type information.** `.d.ts` files already describe types.
 - **Not for your own code.** Extraction reads your code directly. For a route helper or a factory of yours, suss reads the body and fills the parameters in at each call site.
-- **Not verified.** A statement is a claim with a note of where it came from. A check of claims against readable package source is designed but not built, so fill in `authored` and `from`.
+- **Not verified.** A statement is a claim with a note of where it came from. Fill in `authored` and `from`, because a check of claims against readable package source is designed but not built.
 
-## The options stubs replaced
+## Replaced pack options
 
 Before stubs existed, nine pack options described dependencies, among them `classDecorators` on the NestJS packs and `baseClassNames` on graphql-ruby. When a config file sets one of those now, the run stops and prints which statement kind replaced it.
 
 An option configures one pack. A statement is read once and goes to every pack that uses it.
 
-For now your project writes the stub. The plan is for a package to ship its own and point at it from `package.json`, the way `types` points at declarations, so a consumer has nothing to configure.
+For now your project writes the stub. The plan is for a package to ship its own and point at it from `package.json`, the way `types` points at declarations. A consumer then wouldn't have anything to configure.
 
 The loader would get a second place to look, and the format would stay the same.
