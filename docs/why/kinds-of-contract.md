@@ -218,9 +218,9 @@ Every boundary has all three of these, whether or not anyone writes them down. [
 
 | Contract | Kind of truth | Who writes it |
 |---|---|---|
-| [The declared contract](#the-declared-contract) | specification | a person, if anyone |
-| [The provider's inferred contract](#the-provider-s-inferred-contract) | derivation | suss, from the handler |
-| [The consumer's inferred contract](#the-consumer-s-inferred-contract) | derivation | suss, from the caller |
+| The declared contract | specification | a person, if anyone |
+| The provider's inferred contract | derivation | suss, from the handler |
+| The consumer's inferred contract | derivation | suss, from the caller |
 
 ### The declared contract
 
