@@ -21,7 +21,9 @@ The Python and Ruby adapters parse with tree-sitter compiled to WASM, so neither
 
 ## Frameworks and libraries
 
-Everything suss recognizes in a library comes from a pack, and the packs ship inside `@suss/cli`. [Pack catalog](/packs/catalog) lists them all, with the libraries each one reads, and [What suss reads](/reference/coverage) looks up any technology by name, including the ones no pack reads yet. `suss init` matches your dependencies against that list and prints the commands for your project.
+Everything suss recognizes in a library comes from a pack, and the packs ship inside `@suss/cli`. [Pack catalog](/packs/catalog) lists them all, with the libraries each one reads, and [What suss reads](/reference/coverage) looks up any technology by name, including the ones no pack reads yet.
+
+`suss init` matches your dependencies against that list and prints the commands for your project.
 
 What each language has a pack for:
 
@@ -122,9 +124,15 @@ const app = express();
 registerHealth(app);
 ```
 
-suss reads `GET /health` here. The receiver is a parameter, the parameter comes from whatever each caller passed, and the walk ends at the `express()` that built the app. It follows the app through however many helpers you hand it to, and it resolves the path and the handler the same way.
+suss reads `GET /health` here. The receiver is a parameter, the parameter comes from whatever each caller passed, and the walk ends at the `express()` that built the app.
 
-A helper called from several places with different arguments would leave those values undecided, so suss works from the other direction. Before extraction it writes down what each such function registers in terms of its own parameters, then fills those parameters in at every call site. Given a helper that writes ``app.get(`/${name}`, handlers.list)``, the call `registerCrud(app, "users", handlers)` gives you `GET /users` and `POST /users`. The helper's own file doesn't have to mention express, so a parameter typed with an interface of your own works here too.
+It follows the app through however many helpers you hand it to, and it resolves the path and the handler the same way.
+
+A helper called from several places with different arguments would leave those values undecided, so suss works from the other direction. Before extraction it writes down what each such function registers in terms of its own parameters, then fills those parameters in at every call site.
+
+Given a helper that writes ``app.get(`/${name}`, handlers.list)``, the call `registerCrud(app, "users", handlers)` gives you `GET /users` and `POST /users`.
+
+The helper's own file doesn't have to mention express, so a parameter typed with an interface of your own works here too.
 
 ## Where it stops
 
@@ -139,7 +147,9 @@ Could not follow:
   left out
 ```
 
-**Two services in one folder.** suss identifies an HTTP boundary by its method and path and nothing else, so two services that both expose `GET /users` count as one boundary. A client inside one of those services is compared with its own service's route. A client anywhere else gets an `ambiguousProvider` warning and is compared with neither, so check it against one service per run; [Work across services](/guides/work-across-services#two-services-that-serve-the-same-path) has the commands.
+**Two services in one folder.** suss identifies an HTTP boundary by its method and path and nothing else, so two services that both expose `GET /users` count as one boundary.
+
+A client inside one of those services is compared with its own service's route. A client anywhere else gets an `ambiguousProvider` warning and is compared with neither, so check it against one service per run; [Work across services](/guides/work-across-services#two-services-that-serve-the-same-path) has the commands.
 
 **Routes registered at runtime.** suss gets nothing out of `registerRoutes(configBuiltAtRuntime)`, because it reads what the code says without running it.
 
