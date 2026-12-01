@@ -67,17 +67,48 @@ function hasScheme(link) {
   return /^[a-z][a-z0-9+.-]*:/i.test(link);
 }
 
-/** The anchor GitHub gives a heading: lowercased, punctuation dropped, spaces to hyphens. */
-function slugOf(heading) {
+/**
+ * A heading's text as a reader sees it: a code span keeps its characters,
+ * and emphasis marks and link targets go.
+ */
+function renderedText(heading) {
   return heading
-    .trim()
-    .toLowerCase()
-    .replace(/[`*_]/g, "")
-    .replace(/[^\p{L}\p{N}\s-]/gu, "")
-    .replace(/\s+/g, "-");
+    .split(/(`[^`]+`)/)
+    .map((part) =>
+      part.startsWith("`")
+        ? part.slice(1, -1)
+        : part.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_]/g, ""),
+    )
+    .join("");
 }
 
-function anchorsOf(file) {
+/** The anchor GitHub gives a heading: lowercased, punctuation dropped, each space a hyphen. */
+function githubSlug(text) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\s-]/gu, "")
+    .replace(/\s/g, "-");
+}
+
+/**
+ * The anchor the docs site gives a heading. These are VitePress's default
+ * slug rules, which it does not export: a run of punctuation or spaces is
+ * one hyphen, and a slug that opens with a digit gets an underscore first.
+ */
+function siteSlug(text) {
+  return text
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0000-\u001f]/g, "")
+    .replace(/[\s~`!@#$%^&*()\-_+=[\]{}|\\;:"'“”‘’<>,.?/]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/^(\d)/, "_$1")
+    .toLowerCase();
+}
+
+function anchorsOf(file, slugOf) {
   const anchors = new Set();
   const seen = new Map();
   let inFence = false;
@@ -94,15 +125,29 @@ function anchorsOf(file) {
     if (explicit !== null) {
       anchors.add(explicit[1].toLowerCase());
     }
-    const base = slugOf(heading[1].replace(/\{#[^}]+\}\s*$/, ""));
+    const base = slugOf(renderedText(heading[1].replace(/\{#[^}]+\}\s*$/, "")));
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
-    const slug = count === 0 ? base : `${base}-${count}`;
-    anchors.add(slug);
-    // VitePress collapses hyphen runs where GitHub keeps them; accept both.
-    anchors.add(slug.replace(/-{2,}/g, "-"));
+    anchors.add(count === 0 ? base : `${base}-${count}`);
   }
   return anchors;
+}
+
+/**
+ * A link between two pages of the site opens on the site. Any other link
+ * opens on GitHub, since the site sends a link out of docs/ there.
+ */
+function slugRulesFor(file, target, siteRoot) {
+  if (onSite(file, siteRoot) && onSite(target, siteRoot)) {
+    return siteSlug;
+  }
+
+  return githubSlug;
+}
+
+function onSite(file, siteRoot) {
+  const rel = path.relative(siteRoot, file);
+  return !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
 function isFile(candidate) {
@@ -164,7 +209,9 @@ export function findBrokenLinks({ root, siteRoot = path.join(root, "docs") }) {
         anchor !== undefined &&
         anchor !== "" &&
         resolved.endsWith(".md") &&
-        !anchorsOf(resolved).has(anchor.toLowerCase())
+        !anchorsOf(resolved, slugRulesFor(file, resolved, siteRoot)).has(
+          anchor.toLowerCase(),
+        )
       ) {
         problems.push(
           `${where}: ${link} points at a heading ${path.relative(root, resolved)} does not contain`,

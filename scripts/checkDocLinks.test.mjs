@@ -29,3 +29,16 @@ test("reports an anchor the directory's index page does not contain", () => {
     "design/notes.md: /boundary-semantics points at a file that does not exist",
   ]);
 });
+
+test("checks a link between two site pages against the site's anchors", () => {
+  assert.deepEqual(problemsIn(path.join("docs", "anchors.md")), [
+    "docs/anchors.md: #1-read-one-service points at a heading docs/anchors.md does not contain",
+    "docs/anchors.md: #sussask points at a heading docs/anchors.md does not contain",
+  ]);
+});
+
+test("checks a link from outside the site against GitHub's anchors", () => {
+  assert.deepEqual(problemsIn(path.join("design", "githubAnchors.md")), [
+    "design/githubAnchors.md: ../docs/anchors.md#_1-read-one-service points at a heading docs/anchors.md does not contain",
+  ]);
+});
