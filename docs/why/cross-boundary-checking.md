@@ -5,7 +5,9 @@ description: How the checker pairs two summaries across a boundary and reports w
 
 # Cross-boundary checking
 
-`suss check` reads the handler on one side of a boundary and the call site on the other, and reports where the two disagree. suss reads each side into a behavioral summary, and the checker compares the two. You do not need a spec. If you have one, suss compares it against both sides as well.
+`suss check` reads the handler on one side of a boundary and the call site on the other, and reports where the two disagree. suss reads each side into a behavioral summary, and the checker compares the two.
+
+You do not need a spec. If you have one, suss compares it against both sides as well.
 
 ## An example
 
@@ -90,9 +92,18 @@ Compared 1 boundary:
 suss met a call it could not follow in one unit, of 2, so that one is described in part. `suss inspect` says which calls.
 ```
 
-Two comparisons produced those two findings. The first compares sub-cases within a status: the handler returns 200 in two different situations, and one path in the caller receives both. suss reports that at info. The second compares a body field the handler varies against the conditions the caller tests, and finds nothing that tests `admin`.
+### Reading the run
 
-The 404 gets no finding here. axios throws on a status outside 2xx, so the 404 goes to a `catch`, or out of `getUser` to whoever called it, and no branch written for a success receives it. A `fetch` caller written the same way gets an `unhandledProviderCase` for the 404, because `fetch` hands every status back as a response.
+Two comparisons produced those two findings:
+
+| Finding | What was compared | What it found |
+|---|---|---|
+| the `[INFO]` one | sub-cases within a status | The handler returns 200 in two different situations, and one path in the caller receives both. suss reports that at info. |
+| the `[WARNING]` one | a body field the handler varies, against the conditions the caller tests | nothing that tests `admin` |
+
+The 404 gets no finding here. axios throws on a status outside 2xx, so the 404 goes to a `catch`, or out of `getUser` to whoever called it. No branch written for a success receives it.
+
+A `fetch` caller written the same way gets an `unhandledProviderCase` for the 404, because `fetch` hands every status back as a response.
 
 Each finding gives you the file and the line on both sides, plus a `.sussignore` rule to paste for any one you decide to live with. See [Accept a finding](/guides/accept-a-finding) for that format.
 
@@ -117,13 +128,15 @@ Two summaries pair up when they are on the same boundary. What counts as the sam
 
 For each pair the checker runs seven checks. Each check reads only that pair, and it cannot see what the other checks found.
 
-- **Provider coverage.** A status the provider produces that no consumer branch handles, and sub-cases within one status that the consumer treats as one. The first finding above is one of these.
-- **Consumer satisfaction.** A consumer branch for a status the provider never produces. That branch is dead.
-- **Misread responses.** A consumer path that reads a field off a response that does not include it, when nothing on that path tells it apart from the response that does.
-- **Contract consistency.** A handler that never produces a status its contract declares, or that produces one the contract never declared.
-- **Consumer contract.** A consumer that reads a field the declared contract never promised, so the consumer depends on an implementation detail.
-- **Body compatibility.** The consumer's body-field reads against the bodies the provider produces, per status.
-- **Semantic bridging.** The provider puts `admin: true` in a 200 body on the `user.role === "admin"` branch, and the consumer never tests `admin`. That is the second finding above.
+| Check | What it finds |
+|---|---|
+| Provider coverage | A status the provider produces that no consumer branch handles, and sub-cases within one status that the consumer treats as one. The first finding above is one of these. |
+| Consumer satisfaction | A consumer branch for a status the provider never produces. That branch is dead. |
+| Misread responses | A consumer path that reads a field off a response that does not include it, when nothing on that path tells it apart from the response that does. |
+| Contract consistency | A handler that never produces a status its contract declares, or that produces one the contract never declared. |
+| Consumer contract | A consumer that reads a field the declared contract never promised, so the consumer depends on an implementation detail. |
+| Body compatibility | The consumer's body-field reads against the bodies the provider produces, per status. |
+| Semantic bridging | The provider puts `admin: true` in a 200 body on the `user.role === "admin"` branch, and the consumer never tests `admin`. That is the second finding above. |
 
 All seven compare subjects and ignore how the source text spells them. A condition written on an intermediate variable still counts, because `const data = result.body` resolves back to the response before anything is compared.
 
@@ -180,8 +193,12 @@ Every boundary has three behavioral contracts: the declared one, which somebody 
 
 ## What the checker abstains from
 
-Every comparison assumes something about how the protocol behaves. When suss reports an unhandled 404, it is treating the status the handler wrote as the status the caller receives, and a middleware or an API gateway can make that untrue. [Protocol assumptions](/theory/protocol-assumptions) lists those assumptions for each protocol and explains what a finding means once one of them is no longer true.
+Every comparison assumes something about how the protocol behaves. When suss reports an unhandled 404, it is treating the status the handler wrote as the status the caller receives, and a middleware or an API gateway can make that untrue.
 
-Where the extractor could not take a condition apart, the checker emits `lowConfidence` at info severity instead of a finding it cannot support. A gap that records a `return` matching none of the pack's terminal patterns comes out the same way: the handler may well be returning the right thing, and suss could not read it.
+[Protocol assumptions](/theory/protocol-assumptions) lists those assumptions for each protocol, and explains what a finding means once one of them is no longer true.
+
+Where the extractor could not take a condition apart, the checker emits `lowConfidence` at info severity instead of a finding it cannot support.
+
+A gap that records a `return` matching none of the pack's terminal patterns comes out the same way. The handler may well be returning the right thing, and suss could not read it.
 
 The checker compares two summaries at a time. Work above that, such as aggregating summaries across an organization or tracking one boundary over a series of commits, belongs to a separate layer. That layer takes `BehavioralSummary[]` and pairwise findings as its input.

@@ -5,20 +5,28 @@ description: The graph query behind value resolution, the hops it walks, and wha
 
 # How suss follows a value
 
-Reading `router.post('/users', createUser)` leaves suss with a name and
-no function. `createUser` might be a local `const`, an import, a
-re-export through a barrel, a property on an object, the result of a
-factory call, or several of those one after another. Working out what
-the name comes down to is most of what an extraction run does, and
-`suss ask why` prints the working.
+Reading `router.post('/users', createUser)` leaves suss with a name and no function. `createUser` might be a local `const`, an import, a re-export through a barrel, a property on an object, the result of a factory call, or several of those one after another.
 
-The machinery is a graph query. The nodes are values written in the
-source, the edges are single hops from one value to another, and a
-question is a walk over those edges with a rule about where to stop.
-No pass ever stores an edge. Nothing in the database says "this
-parameter comes from that argument" until a rule joins three facts and
-derives it, and the rule only fires where some question needed the
-answer.
+Working out what the name comes down to is most of what an extraction run does, and `suss ask why` prints the working:
+
+```
+$ suss ask 'why does createUser at src/app/routes/auth/auth.controller.ts:16 resolve to createUser' --dir .
+createUser at src/app/routes/auth/auth.controller.ts:16 resolves to createUser (src/app/routes/auth/auth.service.ts:38):
+  createUser (src/app/routes/auth/auth.controller.ts:16) -> createUser (src/app/routes/auth/auth.controller.ts:3) -> createUser (src/app/routes/auth/auth.service.ts:38) -> createUser (src/app/routes/auth/auth.service.ts:38)
+  createUser (src/app/routes/auth/auth.controller.ts:16) is declared as createUser (src/app/routes/auth/auth.controller.ts:3)
+  createUser (src/app/routes/auth/auth.controller.ts:3) is imported from src/app/routes/auth/auth.service.ts under the name createUser
+  createUser (src/app/routes/auth/auth.service.ts:38) is declared as createUser (src/app/routes/auth/auth.service.ts:38)
+```
+
+The first line is the chain. The three lines under it are one reason per hop, and each reason is the rule that took that hop: `alias`, then `import`, then `alias`.
+
+`--json` adds the rule behind each hop, the assumptions a pack-declared wrapper contributed, and what the re-evaluation cost.
+
+## A graph query in three layers
+
+The machinery is a graph query. The nodes are values written in the source, the edges are single hops from one value to another, and a question is a walk over those edges with a rule about where to stop.
+
+No pass ever stores an edge. Nothing in the database says "this parameter comes from that argument" until a rule joins three facts and derives it, and the rule only fires where some question needed the answer.
 
 Three layers do the work.
 
@@ -84,15 +92,13 @@ Three layers do the work.
 
 ## Layer 1: the adapter writes down what a file says
 
-`packages/adapter/typescript/src/facts/extract.ts` walks one file and
-records what it contains. No resolution happens here. A node is
-identified by `absolutePath:start-end`, and the extractor keeps a side
-table from that id back to the ts-morph node so an answer can come back
-as something the rest of the adapter can use.
+`packages/adapter/typescript/src/facts/extract.ts` walks one file and records what it contains. No resolution happens here.
 
-Here is the whole of one file from the
-[node-express-realworld-example-app](https://github.com/gothinkster/node-express-realworld-example-app),
-`src/prisma/prisma-client.ts`:
+A node is identified by `absolutePath:start-end`. The extractor keeps a side table from that id back to the ts-morph node, so an answer can come back as something the rest of the adapter can use.
+
+### The facts for one file
+
+Here is the whole of one file from the [node-express-realworld-example-app](https://github.com/gothinkster/node-express-realworld-example-app), `src/prisma/prisma-client.ts`:
 
 ```ts
 import { PrismaClient } from '@prisma/client';
@@ -110,8 +116,7 @@ if (process.env.NODE_ENV === 'development') {
 export default prisma;
 ```
 
-and here is every fact the adapter emits for it, with each node id
-printed as the source text it points at and its line number:
+Here is every fact the adapter emits for it. Each node id is printed as the source text it points at, with its line number:
 
 ```
 binds("global"@17, "global: CustomNodeJsGlobal"@15)
@@ -128,106 +133,89 @@ readsProperty("global.prisma"@17, "global"@17, prisma)
 writtenValue("new PrismaClient()"@17)
 ```
 
-Every one of those is a restatement of syntax. `binds` says a name is
-declared as something. `fallbackBranch` says `a || b` is one of its two
-branches, without saying which. `readsProperty` says an expression is
-`o.n`. None of them says what anything resolves to.
+Every one of those is a restatement of syntax, and none of them says what anything resolves to:
 
-A signature can supply one too. `returnsClass` says a function is
-annotated as giving back a class, and an adapter emits it only when the
-function's body states no value of its own, so a body that says what it
-returns is never contradicted by its annotation.
+| Fact | What it says |
+|---|---|
+| `binds` | a name is declared as something |
+| `fallbackBranch` | `a \|\| b` has this as one of its two branches, without saying which |
+| `readsProperty` | an expression is `o.n` |
 
-The rules read relations that no rule derives, so something has to
-supply them. Each adapter reads them out of source. All three adapters
-write `extends` and `extendsNamed`, the Ruby adapter writes `prepends`,
-and `callKeywordArg` comes from the Python and Ruby adapters.
-`unwrapsByName` and the `givesBackOne` family
-come from a pack's declarations, so no source file contains them at
-all. An adapter declares some of those words itself, for its language.
-In TypeScript, `Object.assign` hands back its first argument and `.bind`
-hands back the function it was called on. In Ruby, `freeze` and `dup`
-hand back their receiver. Those last three are `returnsReceiver` words.
+### Facts from a signature or a pack
 
-Some of them take both. Python's `with httpx.Client() as client` gives
-`entersAs(client, the call)` from the adapter, which says only that the
-block opened over that call. What `__enter__` returns depends on the
-library, so the pack declares `entersAsSelf(httpx, Client)`. A
-rule joins the two and `client` resolves to the client.
+A signature can supply a fact too. `returnsClass` says a function is annotated as giving back a class. An adapter emits it only when the function's body states no value of its own, so a body that says what it returns is never contradicted by its annotation.
 
-`packages/resolution/DESIGN.md`, under "The facts an adapter supplies",
-lists the whole vocabulary with a line of explanation each and the
-adapters that emit each fact. `npm run check:fact-vocabulary` fails when
-an adapter emits a relation, or a rule reads one, that the list leaves
-out.
+The rules read relations that no rule derives, so something has to supply them. Each adapter reads them out of source, and a pack supplies the rest:
+
+| Relation | Supplied by |
+|---|---|
+| `extends`, `extendsNamed` | all three adapters |
+| `prepends` | the Ruby adapter |
+| `callKeywordArg` | the Python and Ruby adapters |
+| `unwrapsByName`, and the `givesBackOne` family | a pack's declarations, so no source file contains them at all |
+
+An adapter declares some of those words itself, for its language. In TypeScript, `Object.assign` hands back its first argument and `.bind` hands back the function it was called on. In Ruby, `freeze` and `dup` hand back their receiver. Those last three are `returnsReceiver` words.
+
+Some of them take both. Python's `with httpx.Client() as client` gives `entersAs(client, the call)` from the adapter, which says only that the block opened over that call.
+
+What `__enter__` returns depends on the library, so the pack declares `entersAsSelf(httpx, Client)`. A rule joins the two, and `client` resolves to the client.
+
+`packages/resolution/DESIGN.md`, under "The facts an adapter supplies", lists the whole vocabulary, with a line of explanation for each fact and the adapters that emit it. `npm run check:fact-vocabulary` fails when an adapter emits a relation, or a rule reads one, that the list leaves out.
 
 ## Layer 2: one rule set makes a graph
 
-`RESOLUTION_RULES` in `packages/resolution/src/index.ts` is 298 rules.
-19 of them derive `stepsTo(x, y, kind)`, which says the value `x` leads
-to the value `y` in one hop. Two of them, for an argument and a
-property read, are written as `stepsTo` directly. The other seventeen
-are written as `hop`, and each gets a `stepsTo` twin, since a walk
-under a receiver context reads `hop`. An adapter can add hops of its
-own, each with its twin, and those are not among the 298. The Ruby
-adapter adds one, for `Const.new`.
+`RESOLUTION_RULES` in `packages/resolution/src/index.ts` is 298 rules. 19 of them derive `stepsTo(x, y, kind)`, which says the value `x` leads to the value `y` in one hop.
+
+Two of them, for an argument and a property read, are written as `stepsTo` directly. The other seventeen are written as `hop`, and each gets a `stepsTo` twin, since a walk under a receiver context reads `hop`.
+
+An adapter can add hops of its own, each with its twin, and those are not among the 298. The Ruby adapter adds one, for `Const.new`.
 
 ```ts
 rule("nameHop", [v("x"), v("y")], [lit("binds", v("x"), v("y"))], "alias"),
 ```
 
-Read that as `nameHop(x, y) :- binds(x, y)`. The fourth
-argument is the rule's name. Nothing in the evaluation uses that name.
-It is there so that when suss explains an answer it can say which rule
-took each hop, and this one prints as `alias`.
+Read that as `nameHop(x, y) :- binds(x, y)`. The fourth argument is the rule's name. Nothing in the evaluation uses that name. It is there so that when suss explains an answer it can say which rule took each hop, and this one prints as `alias`.
+
+### Name hops
 
 A name hop goes from a name to a value it has without running anything:
-what it is declared as, what its last write leaves, each of several
-writes, or each branch of a fallback. One `hop` rule takes every name
-hop as a value step. Every other rule that follows a name, to a
-parameter, an object, an import, a class or a call, takes `nameHop`
-too, so a new kind of name hop reaches all of them at once.
 
-The `kind` column separates three sorts of hop. A value step goes to what
-`x` is written as. An instance step goes from an instance to the class it
-is one of, so `new App()` steps to `App`; `isWrittenAs` does not follow
-that hop, because `app` was written as the construction and not as the
-class. A result step runs the call `x` is and goes to what that call
-handed back. Eight more rules turn those single hops into
-`reaches(x, z, kind)`, which is true when you can get from `x` to `z` by
-taking one hop after another, however many that takes. A walk records
-the strongest kind of hop it took. Value is the weakest and result the
-strongest.
+- what the name is declared as
+- what its last write leaves
+- each of several writes
+- each branch of a fallback
 
-A construction is an object in its own right, called an allocation site.
-It contains whatever the class's constructor and its other methods put
-on the receiver, and the facts say which function did the storing
-(`storesProperty`) rather than putting a value on the class under a
-field name. The class contains the same things, so a class nothing in
-the run makes one of still resolves a read through the receiver. A
-write through a name for the construction, `client.timeout = 5`, goes
-on the construction alone, and the class and its other constructions
-never see it.
+One `hop` rule takes every name hop as a value step. Every other rule that follows a name, to a parameter, an object, an import, a class or a call, takes `nameHop` too. So a new kind of name hop reaches all of them at once.
 
-A field default is different. In Python, `is_admin: bool = False` on a
-dataclass or a pydantic model is only the value an instance starts with
-when its constructor is not given one, and the library that generates
-the constructor is not in the run. The adapter records it as
-`declaresDefault` rather than `holdsProperty`, so it is not something every
-instance contains. A construction written with no arguments contains it.
-A receiver or a parameter, whose construction the run cannot see, finds
-the class's methods and plain attributes and none of its field defaults.
-A plain class is different again. When a class is written with no
-decorator and no base except `object` or another plain class, nothing
-generates its constructor, so every instance shares the annotated
-value and the rules read it as they read `holdsProperty`.
+### Three kinds of hop
+
+The `kind` column separates three sorts of hop:
+
+| Kind | Where the hop goes |
+|---|---|
+| value | to what `x` is written as |
+| instance | from an instance to the class it is one of, so `new App()` steps to `App` |
+| result | it runs the call `x` is, and goes to what that call handed back |
+
+`isWrittenAs` does not follow an instance hop, because `app` was written as the construction and not as the class.
+
+Eight more rules turn those single hops into `reaches(x, z, kind)`. It is true when you can get from `x` to `z` by taking one hop after another, however many that takes. A walk records the strongest kind of hop it took. Value is the weakest and result the strongest.
+
+### Constructions and field defaults
+
+A construction is an object in its own right, called an allocation site. It contains whatever the class's constructor and its other methods put on the receiver. The facts say which function did the storing (`storesProperty`), rather than putting a value on the class under a field name.
+
+The class contains the same things, so a class nothing in the run makes one of still resolves a read through the receiver. A write through a name for the construction, `client.timeout = 5`, goes on the construction alone, and the class and its other constructions never see it.
+
+A field default is different. In Python, `is_admin: bool = False` on a dataclass or a pydantic model is only the value an instance starts with when its constructor is not given one. The library that generates the constructor is not in the run.
+
+So the adapter records it as `declaresDefault` rather than `holdsProperty`, and it is not something every instance contains. A construction written with no arguments contains it. A receiver or a parameter, whose construction the run cannot see, finds the class's methods and plain attributes and none of its field defaults.
+
+A plain class is different again. When a class is written with no decorator and no base except `object` or another plain class, nothing generates its constructor. So every instance shares the annotated value, and the rules read it as they read `holdsProperty`.
 
 ### Asking under one allocation site
 
-Two constructions of one class share their class's facts, so a field
-read off either of them comes down to the same expression. Which
-argument built it is a different question, and the answer differs per
-construction:
+Two constructions of one class share their class's facts, so a field read off either of them comes down to the same expression. Which argument built it is a different question, and the answer differs per construction:
 
 ```ts
 class Api {
@@ -239,56 +227,39 @@ const v1 = new Api("https://a.example.com/v1");
 const v2 = new Api("https://b.example.com/v2");
 ```
 
-Asked what `base` is written as, the rules give both literals. Asked
-under `v1`'s construction they give `https://a.example.com/v1`, and
-under `v2`'s they give `https://b.example.com/v2`.
+Asked what `base` is written as, the rules give both literals. Asked under `v1`'s construction they give `https://a.example.com/v1`, and under `v2`'s they give `https://b.example.com/v2`.
 
-`reachesUnder(x, c, z, c2, kind)` is the closure again, with the site
-the walk started under and the site it arrived under. The receiver read
-under a site is that site, so `this.client` inside `items` is the client
-that construction built. A property read goes on under the site the
-object was made at, whichever site the question named. A parameter goes
-on at the arguments of the calls that run its function under that site:
-a construction runs its constructor under the site it makes, a method
-call runs under the site its receiver is, and a call written as a plain
-name runs under the site the body around it has.
+`reachesUnder(x, c, z, c2, kind)` is the closure again, with the site the walk started under and the site it arrived under. The receiver read under a site is that site, so `this.client` inside `items` is the client that construction built.
 
-The last rule is how a site survives a call to a plain function. In
-`this.client = axios.create(url(base))` the call to `url` is written in
-the constructor, so `url` runs under the site being made and its
-parameter comes back to that construction's argument alone. A plain
-function calling another passes the site along the same way, however
-many of them there are. The site is lost only where a call is made
-outside every method body, and then the walk takes every caller.
+A property read goes on under the site the object was made at, whichever site the question named. A parameter goes on at the arguments of the calls that run its function under that site:
 
-The rules track only one level of receiver. They do not read a
-condition either:
-`env === "prod" ? a : b` gives both branches under a site, because the
-rules record the branches and do not evaluate the comparison.
+| Call | Runs its function under |
+|---|---|
+| a construction | the site it makes |
+| a method call | the site its receiver is |
+| a call written as a plain name | the site the body around it has |
 
-`askResolutionUnder` asks the question, and `isWrittenAsUnder`,
-`comesToUnder` and `objectOfUnder` read the results. A question asked
-without a site gets the same result as before, because the two
-closures share their hops and `reaches` is untouched. The three questions run on a program of their own, so a run
-that never mentions a context is rewritten without the second closure
-and pays nothing for it.
+The last rule is how a site survives a call to a plain function. In `this.client = axios.create(url(base))` the call to `url` is written in the constructor. So `url` runs under the site being made, and its parameter comes back to that construction's argument alone.
 
-Applying the rules over and over until nothing new appears is the whole
-of what the engine does. It matches every rule against everything known
-so far, adds whatever comes out, and goes again. Eventually a pass adds
-nothing, because each rule can only produce facts from facts and there
-are finitely many values in the file. That point is the fixpoint, and
-the answer is whatever is in the database when the engine arrives at
-it.
+A plain function calling another passes the site along the same way, however many of them there are. The site is lost only where a call is made outside every method body, and then the walk takes every caller.
 
-Every construct states its hops once. Adding a language construct means
-writing one `stepsTo` rule, and every question picks it up. Adding a
-question means writing a stopping condition and no hop rules at all.
+The rules track only one level of receiver. They do not read a condition either: `env === "prod" ? a : b` gives both branches under a site, because the rules record the branches and do not evaluate the comparison.
+
+`askResolutionUnder` asks the question, and `isWrittenAsUnder`, `comesToUnder` and `objectOfUnder` read the results. A question asked without a site gets the same result as before, because the two closures share their hops and `reaches` is untouched.
+
+The three questions run on a program of their own. So a run that never mentions a context is rewritten without the second closure, and pays nothing for it.
+
+### Running the rules to a fixpoint
+
+Applying the rules over and over until nothing new appears is the whole of what the engine does. It matches every rule against everything known so far, adds whatever comes out, and goes again.
+
+Eventually a pass adds nothing, because each rule can only produce facts from facts and there are finitely many values in the file. That point is the fixpoint, and the answer is whatever is in the database when the engine arrives at it.
+
+Every construct states its hops once. Adding a language construct means writing one `stepsTo` rule, and every question picks it up. Adding a question means writing a stopping condition and no hop rules at all.
 
 ## Layer 3: a question is a stopping condition
 
-The closure by itself has no answer in it. A question is `reaches` plus
-a condition on where the walk ended.
+The closure by itself has no answer in it. A question is `reaches` plus a condition on where the walk ended.
 
 | Question | Where the walk stops |
 |---|---|
@@ -303,18 +274,13 @@ a condition on where the walk ended.
 
 `resolves` is the one `suss ask why` proves.
 
-At the bottom of the same file, `RESOLUTION_QUESTIONS` turns each of
-those into an answer keyed by the value somebody asked about. It is 148
-question rules feeding 93 answer relations. They are written as rules
-rather than as loops in the caller
-because `deriveOnDemand` reads them to work out how far to follow each
-chain.
+At the bottom of the same file, `RESOLUTION_QUESTIONS` turns each of those into an answer keyed by the value somebody asked about. It is 148 question rules feeding 93 answer relations.
+
+They are written as rules rather than as loops in the caller, because `deriveOnDemand` reads them to work out how far to follow each chain.
 
 ## A worked value graph: the Prisma singleton
 
-`const prisma = global.prisma || new PrismaClient()` is the smallest
-case that shows how this works. The facts above give three edges over four
-nodes.
+`const prisma = global.prisma || new PrismaClient()` is the smallest case that shows how this works. The facts for `prisma-client.ts` give three edges over four nodes.
 
 <svg class="suss-diagram" viewBox="0 0 660 336" role="img" aria-labelledby="prisma-title prisma-desc">
   <title id="prisma-title">The value graph for a Prisma singleton</title>
@@ -359,21 +325,19 @@ nodes.
   <text class="note" x="330" y="318" text-anchor="middle">comesTo derives nothing here: a construction is neither a function nor an object literal</text>
 </svg>
 
-Evaluating the rules over those facts and asking about the declaration
-gives one answer:
+Evaluating the rules over those facts and asking about the declaration gives one answer:
 
 ```
 wantedIsWrittenAs("prisma = global.prisma || new PrismaClie"@17, "new PrismaClient()"@17)
 ```
 
-Two branches, and one answer came out without anything having to rank
-them. The left branch makes no claim because `global` is declared and
-never written out as an object literal, so `objectOf` finds nothing to
-look inside and `contains` never fires. Two branches that both settled,
-on different things, would give two answers, and a caller wanting one
-function back treats that the same as none.
+Two branches, and one answer came out without anything having to rank them. The left branch makes no claim, because `global` is declared and never written out as an object literal. So `objectOf` finds nothing to look inside, and `contains` never fires.
 
-The same walk under `comesTo` derives nothing at all, which is why
+Two branches that both settled, on different things, would give two answers. A caller wanting one function back treats that the same as none.
+
+### Where each question stops
+
+The same walk under `comesTo` derives nothing at all. That is why `suss ask why` cannot follow `prisma` down to one function:
 
 ```
 $ suss ask 'why does prisma at src/app/routes/auth/auth.service.ts:10 resolve to PrismaClient' --dir .
@@ -382,16 +346,13 @@ suss cannot follow prisma at src/app/routes/auth/auth.service.ts:10 down to one 
 The chain either leaves the source suss can read, or more than one value can end it.
 ```
 
-`new PrismaClient()` is a construction, neither a function nor an
-object literal, so a question that stops only at those two walks past
-it and off the end. A question that stops at anything written out in
-source lands on it. Both questions walk the same edges to the same
-place, and they differ only in where they are allowed to stop.
+`new PrismaClient()` is a construction, neither a function nor an object literal. So a question that stops only at those two walks past it and off the end.
+
+A question that stops at anything written out in source lands on it. Both questions walk the same edges to the same place, and they differ only in where they are allowed to stop.
 
 ## Most edges come out of a join
 
-The alias and fallback edges above each came from a single fact. Most
-do not. Take the edge from a parameter to what a caller passed it:
+The alias and fallback edges in the Prisma graph each came from a single fact. Most do not. Take the edge from a parameter to what a caller passed it:
 
 ```ts
 rule(
@@ -408,9 +369,7 @@ rule(
 passesArgument(r, p, a) :- paramOf(f, k, p), callsFunction(r, f), callArg(r, k, a).
 ```
 
-and `callsFunction` is derived too. Here is one instance from the same
-project, `bcrypt.hash(password, 10)` on line 58 of `auth.service.ts`,
-printed as the stored derivation tree:
+`callsFunction` is derived too. Here is one instance from the same project, `bcrypt.hash(password, 10)` on line 58 of `auth.service.ts`, printed as the stored derivation tree:
 
 ```
 passesArgument(bcrypt.hash(password, 10)@58, s: string@50, password@58)   [passesArgument :- paramOf, callsFunction, callArg]
@@ -421,54 +380,33 @@ passesArgument(bcrypt.hash(password, 10)@58, s: string@50, password@58)   [passe
   callArg(bcrypt.hash(password, 10)@58, 0, password@58)   <fact>
 ```
 
-Four base facts, from two different files, produce one edge that then
-produces a `stepsTo` hop. The join is what connects `password` to
-`bcrypt.hash`'s first parameter. The extractor emitted the four facts
-without working that out.
+Four base facts, from two different files, produce one edge that then produces a `stepsTo` hop. The join is what connects `password` to `bcrypt.hash`'s first parameter. The extractor emitted the four facts without working that out.
 
-`callsFunction` also covers a callee a factory returned. With
-`const requireEnv = makeReader(prefix)`, a call on `requireEnv` runs
-what `makeReader` returns, so one more rule joins the call on the name
-to the call that filled it:
+`callsFunction` also covers a callee a factory returned. With `const requireEnv = makeReader(prefix)`, a call on `requireEnv` runs what `makeReader` returns. So one more rule joins the call on the name to the call that filled it:
 
 ```
 callsFunction(r, f) :- returnsValue(g, f), callsFunction(r0, g), callsNamed(r, r0).
 ```
 
-That is also where multiple answers come from. bcryptjs declares `hash`
-twice, so the join fires against both declarations and `password`
-reaches two different parameter nodes. A caller that needs the call
-sites told apart asks `passesArgument`, which keeps the call in the
-tuple.
+That is also where multiple answers come from. bcryptjs declares `hash` twice, so the join fires against both declarations, and `password` reaches two different parameter nodes. A caller that needs the call sites told apart asks `passesArgument`, which keeps the call in the tuple.
 
 ## Deriving only what a question needs
 
-Deriving every conclusion the facts support is affordable on a fixture
-and not on a project. Profiling these rules turned up one rule
-attempting a hundred and fifty joins to produce fourteen tuples, and
-for every tuple a question went on to read, roughly ten more were
-derived that no question ever touched.
+Deriving every conclusion the facts support is affordable on a fixture and not on a project. Profiling these rules turned up one rule attempting a hundred and fifty joins to produce fourteen tuples. For every tuple a question went on to read, roughly ten more were derived that no question ever touched.
 
-So `deriveOnDemand` in `packages/datalog/src/onDemand.ts` rewrites the
-program before it ever runs. This is the magic sets transform. Each
-derived relation gets a companion relation listing the rows somebody is
-waiting on, and every rule gets that companion as its first literal.
-Demand then propagates down each rule body the way the join binds
-variables. A rule that needs `comesTo(y, z)` to derive `comesTo(x, z)`
-puts in a demand for it, and the engine derives the inner pair because
-the outer one was asked for. A relation nothing asks for is not derived
-at all.
+So `deriveOnDemand` in `packages/datalog/src/onDemand.ts` rewrites the program before it ever runs. This is the magic sets transform. Each derived relation gets a companion relation listing the rows somebody is waiting on, and every rule gets that companion as its first literal.
 
-The rewrite turns every rule `RESOLUTION_RULES` and `RESOLUTION_QUESTIONS`
-contain into several rules of its own, one for each way a demand fact
-can reach it. Demand is an ordinary fact, `wanted(x)`. Asking something
-new adds one more fact to the set, so the engine continues from where
-it was instead of starting the fixpoint over, and a caller that has
-read its answer can retract the question again.
+Demand then propagates down each rule body the way the join binds variables.
 
-What that saves, measured on the `createUser` question in the next
-section, over the same base facts and with the same one answer coming
-out of both:
+A rule that needs `comesTo(y, z)` to derive `comesTo(x, z)` puts in a demand for it, and the engine derives the inner pair because the outer one was asked for. A relation nothing asks for is not derived at all.
+
+The rewrite turns every rule `RESOLUTION_RULES` and `RESOLUTION_QUESTIONS` contain into several rules of its own, one for each way a demand fact can reach it.
+
+Demand is an ordinary fact, `wanted(x)`. Asking something new adds one more fact to the set, so the engine continues from where it was instead of starting the fixpoint over. A caller that has read its answer can retract the question again.
+
+### What it saves
+
+Here is what that saves, measured on the `createUser` question at the top of this page, over the same base facts and with the same one answer coming out of both:
 
 | | facts |
 |---|---|
@@ -476,61 +414,40 @@ out of both:
 | derived by the rules as written | 535 |
 | derived by the rewritten rules | 45 |
 
-Setting `SUSS_RESOLUTION_ON_DEMAND=0` runs the rules unrewritten, which
-is how that comparison was taken. Both settings give the same answer to
-every question. They differ in how much never gets computed.
+Setting `SUSS_RESOLUTION_ON_DEMAND=0` runs the rules unrewritten, which is how that comparison was taken. Both settings give the same answer to every question. They differ in how much never gets computed.
 
 ## Witnesses, and the proof behind an answer
 
-A Datalog engine normally hands back a set of facts and nothing else.
-`resolves(createUser@16, createUser@38)` is either in the database or
-it is not. Once the fixpoint has been reached the engine cannot say
-which rule put it there or which facts that rule matched, because it
-never wrote any of that down.
+A Datalog engine normally hands back a set of facts and nothing else. `resolves(createUser@16, createUser@38)` is either in the database or it is not.
 
-A witness is that missing record. Give a derived fact a witness and the
-fact stores the rule that produced it and the facts that rule matched.
-Each of those is a derived fact with a witness of its own, so following
-them down arrives at the facts the adapter emitted from source. The
-database then contains the derivation of every fact in it alongside
-the fact itself.
+Once the fixpoint has been reached, the engine cannot say which rule put that fact there or which facts that rule matched, because it never wrote any of that down.
 
-What to record is a choice, so the engine takes it as a parameter. A
-tag algebra is three things: what tag a base fact starts with, how to
-combine the tags of a rule's body into a tag for its head, and what to
-do when two derivations produce the same fact.
-`packages/datalog/src/witness.ts` supplies one where the tag is the
-derivation itself. `confidence.ts` supplies another where the tag is
-how far to trust the fact, combining as the weakest link along a rule
-body and the strongest across competing derivations. The evaluator
-cannot tell the two apart.
+A witness is that missing record. Give a derived fact a witness, and the fact stores the rule that produced it and the facts that rule matched.
 
-Under the witness algebra the merge keeps whichever derivation arrived
-first, so a fact derived nine ways records one of those nine,
-and the engine reaches the same set of facts it reaches untagged.
-`proofOf` walks the stored records backward into a tree when somebody
-asks for one, without re-running a rule.
+Each of those is a derived fact with a witness of its own, so following them down arrives at the facts the adapter emitted from source. The database then contains the derivation of every fact in it alongside the fact itself.
 
-`suss ask why` is that walk. It re-reads the relevant files, evaluates
-the rules under the witness algebra, and rebuilds the proof of the one
-answer. None of it happens during a normal extraction run.
+### Tag algebras
 
-```
-$ suss ask 'why does createUser at src/app/routes/auth/auth.controller.ts:16 resolve to createUser' --dir .
-createUser at src/app/routes/auth/auth.controller.ts:16 resolves to createUser (src/app/routes/auth/auth.service.ts:38):
-  createUser (src/app/routes/auth/auth.controller.ts:16) -> createUser (src/app/routes/auth/auth.controller.ts:3) -> createUser (src/app/routes/auth/auth.service.ts:38) -> createUser (src/app/routes/auth/auth.service.ts:38)
-  createUser (src/app/routes/auth/auth.controller.ts:16) is declared as createUser (src/app/routes/auth/auth.controller.ts:3)
-  createUser (src/app/routes/auth/auth.controller.ts:3) is imported from src/app/routes/auth/auth.service.ts under the name createUser
-  createUser (src/app/routes/auth/auth.service.ts:38) is declared as createUser (src/app/routes/auth/auth.service.ts:38)
-```
+What to record is a choice, so the engine takes it as a parameter. A tag algebra is three things:
 
-The first line is the chain. The three lines under it are one reason per
-hop, and each reason is the rule that took that hop: `alias`, then
-`import`, then `alias`. `--json` adds the rule behind each hop, the
-assumptions a pack-declared wrapper contributed, and what the
-re-evaluation cost.
+- what tag a base fact starts with
+- how to combine the tags of a rule's body into a tag for its head
+- what to do when two derivations produce the same fact
 
-Underneath, the proof is the whole derivation, seventeen nodes of it.
+Two algebras ship, and the evaluator cannot tell them apart:
+
+| File | The tag is | Across a rule body | Across competing derivations |
+|---|---|---|---|
+| `packages/datalog/src/witness.ts` | the derivation itself | the rule and the facts it matched | the merge keeps whichever derivation arrived first |
+| `confidence.ts` | how far to trust the fact | the weakest link | the strongest |
+
+Under the witness algebra, a fact derived nine ways records one of those nine, and the engine reaches the same set of facts it reaches untagged. `proofOf` walks the stored records backward into a tree when somebody asks for one, without re-running a rule.
+
+### What `suss ask why` rebuilds
+
+`suss ask why` is that walk. It re-reads the relevant files, evaluates the rules under the witness algebra, and rebuilds the proof of the one answer. None of it happens during a normal extraction run.
+
+The `createUser` question at the top of this page printed three reasons. Underneath, the proof is the whole derivation, seventeen nodes of it.
 
 <svg class="suss-diagram" viewBox="0 0 660 592" role="img" aria-labelledby="proof-title proof-desc">
   <title id="proof-title">The proof tree behind one ask why answer</title>
@@ -633,25 +550,17 @@ Underneath, the proof is the whole derivation, seventeen nodes of it.
   <text class="note" x="16" y="578" text-anchor="start">decl@38 the declaration in auth.service.ts, fn@38 the arrow function itself</text>
 </svg>
 
-The three highlighted rows are the three lines the command printed. A
-step through a name prints the reason of the `nameHop` row under it,
-since the `stepsTo` rule above says only that a name hop was taken. The
-other fourteen rows are the joins that produced those hops and the
-facts they rest on.
+The three highlighted rows are the three lines the command printed. A step through a name prints the reason of the `nameHop` row under it, since the `stepsTo` rule above says only that a name hop was taken.
 
-A proof node marked `fact` is a leaf. No rule derived it, because the
-adapter emitted it from source. That makes an answer checkable: follow
-the tree down and you arrive at lines of source, and where the answer
-is wrong the tree says which fact to doubt.
+The other fourteen rows are the joins that produced those hops and the facts they rest on.
+
+A proof node marked `fact` is a leaf. No rule derived it, because the adapter emitted it from source.
+
+That makes an answer checkable. Follow the tree down and you arrive at lines of source, and where the answer is wrong, the tree says which fact to doubt.
 
 ## Where to look next
 
-- `packages/resolution/DESIGN.md` for the fact vocabulary, one line
-  each, and the cases the rules leave unresolved on purpose.
-- `packages/datalog/README.md` for the evaluator: semi-naive fixpoint,
-  stratified negation, rules as plain data.
-- [Facts and rules](/theory/facts-and-rules) for the
-  other rule sets over the same engine, the ones that answer
-  whole-program questions about reachability and effects.
-- [`suss ask`](/reference/cli/ask) for all eleven questions `suss ask`
-  takes.
+- `packages/resolution/DESIGN.md` for the fact vocabulary, one line each, and the cases the rules leave unresolved on purpose.
+- `packages/datalog/README.md` for the evaluator: semi-naive fixpoint, stratified negation, rules as plain data.
+- [Facts and rules](/theory/facts-and-rules) for the other rule sets over the same engine, the ones that answer whole-program questions about reachability and effects.
+- [`suss ask`](/reference/cli/ask) for all eleven questions `suss ask` takes.
