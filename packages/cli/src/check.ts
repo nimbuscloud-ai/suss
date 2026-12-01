@@ -668,7 +668,9 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
   // the exit code.
   const reported = since === null ? result.findings : since.added;
   const leftOut =
-    since === null ? unfiltered.findings.length - result.findings.length : 0;
+    since === null
+      ? unfiltered.findings.length - result.findings.length
+      : since.leftOut.added;
 
   // Intent findings have their own type, so they get their own section
   // of the report. The same .sussignore rules apply to both lists.
@@ -730,13 +732,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
     }
     return (
       renderDirHuman(result, scopeOf(options), since, allSummaries) +
-      linesOf(
-        leftOutLine(
-          unfiltered.findings.length,
-          result.findings.length,
-          options.confidence,
-        ),
-      ) +
+      (since === null ? linesOf(leftOutLine(leftOut)) : "") +
       renderRuntimeNamedCrossings(runtimeNamedCrossings) +
       renderGapCoverage(allSummaries) +
       renderCollisions(collisions) +
@@ -775,6 +771,8 @@ export interface SinceReport extends ChangesSince {
   dir: string;
   /** Present when the report narrows to one change, with `--changed-files` or `--base`. */
   change?: ChangeReport;
+  /** How many new and resolved findings `--confidence high` left out. */
+  leftOut: { added: number; resolved: number };
 }
 
 /** The part of a narrowed report that the narrowing left out, and what it narrowed to. */
@@ -796,7 +794,7 @@ function compareWithEarlierRun(
   dir: string,
   options: CheckDirOptions,
   later: CheckedRun,
-): SinceReport {
+): Omit<SinceReport, "leftOut"> {
   const earlier = earlierRun(dir, options);
   if (options.changedFiles === undefined) {
     return { dir: path.resolve(dir), ...changesSince(earlier, later) };
@@ -903,6 +901,7 @@ function renderSince(since: SinceReport, scope: ReportScope): string[] {
       ? "  No boundary changed."
       : `  ${changed.length} boundar${changed.length === 1 ? "y" : "ies"} changed: ${changed.map((b) => b.key).join(", ")}`,
     `  ${newFindingsCount(countFindings(since.added))}, ${since.resolved.length} resolved.`,
+    ...sinceLeftOutLine(since.leftOut).map((line) => `  ${line}`),
     ...elsewhereLines(since.change),
   ];
   if (since.added.length > 0) {
@@ -924,20 +923,34 @@ function newFindingsCount(counts: FindingCounts): string {
   return counts.low > 0 ? `${said} (${counts.low} low confidence)` : said;
 }
 
+function sinceLeftOutLine({
+  added,
+  resolved,
+}: SinceReport["leftOut"]): string[] {
+  const said = [
+    ...(added > 0 ? [`${added} new`] : []),
+    ...(resolved > 0 ? [`${resolved} resolved`] : []),
+  ];
+  return leftOutLine(added + resolved, said.join(" and "));
+}
+
 /** The earlier run compared at the confidence the report asks for, so `--since` and `--base` filter as a bare run does. */
 function sinceAtConfidence(
-  since: SinceReport,
+  since: Omit<SinceReport, "leftOut">,
   filter: ConfidenceFilter | undefined,
 ): SinceReport {
-  if (filter !== "high") {
-    return since;
-  }
   const keep = (findings: readonly Finding[]): Finding[] =>
     atConfidence(findings, filter);
+  const added = keep(since.added);
+  const resolved = keep(since.resolved);
   return {
     ...since,
-    added: keep(since.added),
-    resolved: keep(since.resolved),
+    added,
+    resolved,
+    leftOut: {
+      added: since.added.length - added.length,
+      resolved: since.resolved.length - resolved.length,
+    },
     ...(since.change === undefined
       ? {}
       : {
@@ -1365,7 +1378,7 @@ function emitFindings(
   const rendered = options.json
     ? `${JSON.stringify(twoFileJson(findings, run), null, 2)}\n`
     : renderFindings(findings, scopeOf(options)) +
-      linesOf(leftOutLine(every.length, findings.length, options.confidence)) +
+      linesOf(leftOutLine(every.length - findings.length)) +
       renderRunFindings(run);
 
   writeReport(rendered, options.output);

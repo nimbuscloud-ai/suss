@@ -37,17 +37,12 @@ export function atConfidence<T extends Finding>(
   return findings.filter((f) => confidenceOf(f).level === "high");
 }
 
-/** How many findings the filter left out, for the line that says so. */
-export function leftOutLine(
-  before: number,
-  after: number,
-  filter: ConfidenceFilter | undefined,
-): string[] {
-  const left = before - after;
-  if (filter !== "high" || left === 0) {
+/** The line that says how many findings `--confidence high` left out, or none when it left out nothing. */
+export function leftOutLine(count: number, said = String(count)): string[] {
+  if (count === 0) {
     return [];
   }
   return [
-    `Left out ${left} low-confidence finding${left === 1 ? "" : "s"} because of --confidence high. Run without it to see ${left === 1 ? "it" : "them"}.`,
+    `Left out ${said} low-confidence finding${count === 1 ? "" : "s"} because of --confidence high. Run without it to see ${count === 1 ? "it" : "them"}.`,
   ];
 }

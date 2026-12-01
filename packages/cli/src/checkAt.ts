@@ -93,11 +93,7 @@ export function checkAt(options: CheckAtOptions): CheckAtResult {
   const rendered = options.json
     ? `${JSON.stringify(asJson(target, view), null, 2)}\n`
     : renderScoped(target, view) +
-      leftOutLine(
-        unfiltered.findings.length,
-        view.findings.length,
-        options.confidence,
-      )
+      leftOutLine(unfiltered.findings.length - view.findings.length)
         .map((line) => `\n${line}\n`)
         .join("");
   writeReport(rendered, options.output);

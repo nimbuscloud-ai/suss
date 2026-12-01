@@ -2605,6 +2605,63 @@ describe("findings one filter gives at many routes", () => {
     }
   });
 
+  it("leaves the low-confidence findings a change brings out of --since under --confidence high", () => {
+    const before = fs.mkdtempSync(path.join(os.tmpdir(), "suss-since-high-"));
+    try {
+      writeRoutes(before, false);
+      writeRoutes();
+      const apiPath = path.join(tmpDir, "api.json");
+      const handlers = JSON.parse(
+        fs.readFileSync(apiPath, "utf8"),
+      ) as BehavioralSummary[];
+      fs.writeFileSync(
+        apiPath,
+        JSON.stringify(
+          handlers.map((handler) =>
+            ["orders", "teams"].includes(handler.identity.name)
+              ? {
+                  ...handler,
+                  confidence: { source: "inferred_static", level: "low" },
+                }
+              : handler,
+          ),
+        ),
+      );
+      const changedFiles = BEHIND_FILTER.map(
+        (name) => `src/handlers/${name}.ts`,
+      );
+      const run = (options: Partial<Parameters<typeof checkDir>[0]>): string =>
+        captureQuietly(() =>
+          checkDir({ dir: tmpDir, since: before, ...options }),
+        ).output;
+
+      expect(run({ changedFiles })).toContain(
+        "5 new findings (2 low confidence), 0 resolved.",
+      );
+      const twoNew =
+        "  Left out 2 new low-confidence findings because of --confidence high. Run without it to see them.";
+      for (const narrowed of [{}, { changedFiles }]) {
+        const output = run({ ...narrowed, confidence: "high" });
+        expect(output).toContain(`3 new findings, 0 resolved.\n${twoNew}\n`);
+        expect(output.match(/Left out 2/g)).toHaveLength(1);
+      }
+      const { counts } = JSON.parse(run({ json: true, confidence: "high" }));
+      expect(counts).toMatchObject({ leftOut: 2, findings: { total: 3 } });
+
+      const undone = run({
+        dir: before,
+        since: tmpDir,
+        confidence: "high",
+        allowEmpty: true,
+      });
+      expect(undone).toContain(
+        "  0 new findings, 3 resolved.\n  Left out 2 resolved low-confidence findings because of --confidence high. Run without it to see them.\n",
+      );
+    } finally {
+      fs.rmSync(before, { recursive: true, force: true });
+    }
+  });
+
   it("still matches a rule written against one of the routes", () => {
     writeRoutes();
     const ignore = path.join(tmpDir, ".sussignore.yml");
