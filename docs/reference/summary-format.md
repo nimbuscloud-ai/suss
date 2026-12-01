@@ -334,7 +334,7 @@ A transition whose effects write a column or pick rows by one records where each
 
 A transition with no such column has no `provenance` field.
 
-## Where a client's method came from
+## Where a client gets its method
 
 A helper that sends whatever method its caller passes is a client like any other. Its binding has the method the library sends when the call gives none, or null when the library has no such method.
 

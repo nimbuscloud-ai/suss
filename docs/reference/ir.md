@@ -99,7 +99,7 @@ A client that takes its method from a parameter still has a binding with the met
 
 `host` does the same for the host, as the `host` of a URL parameter when the request reads its host out of a URL. `when` lists the conditions on the parameters that pick this request, for a helper that sends a different request for each verb it is passed.
 
-The unit then lists the function's parameters under `inputs`. [Summary format](/reference/summary-format#where-a-clients-method-came-from) has an example.
+The unit then lists the function's parameters under `inputs`. [Summary format](/reference/summary-format#where-a-client-gets-its-method) has an example.
 
 #### `receiverClass`
 
