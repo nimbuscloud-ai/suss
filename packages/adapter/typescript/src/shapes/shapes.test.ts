@@ -296,6 +296,117 @@ describe("extractShape", () => {
         },
       });
     });
+
+    describe("a spread contributes what iterating it gives", () => {
+      const TEXT = { type: "text" };
+      const prelude = [
+        "declare const prices: Map<string, number>;",
+        "declare const tags: Set<string>;",
+        "declare const frozenTags: ReadonlySet<string>;",
+        "declare const label: string;",
+        "declare const lines: Iterable<string>;",
+        "declare const either: string[] | Set<string>;",
+        "declare const maybe: string[] | undefined;",
+        "declare const open: boolean;",
+        "declare const untyped: any;",
+        "declare const query: URLSearchParams;",
+        "declare function* codes(): Generator<string>;",
+        "class Shelf { *[Symbol.iterator](): Iterator<string> { yield 'a'; } }",
+        "declare const shelf: Shelf;",
+      ].join("\n");
+
+      function itemsOf(src: string): unknown {
+        const shape = extractShape(parseExpressionWithPrelude(prelude, src));
+        return shape?.type === "array" ? shape.items : shape;
+      }
+
+      it.each([
+        ["a map's values", "[...prices.values()]", { type: "number" }],
+        ["a map's keys", "[...prices.keys()]", TEXT],
+        ["a set", "[...tags]", TEXT],
+        ["a read-only set", "[...frozenTags]", TEXT],
+        ["a set made in place", "[...new Set(['a', label])]", TEXT],
+        ["a string", "[...label]", TEXT],
+        ["a declared iterable", "[...lines]", TEXT],
+        ["a generator's result", "[...codes()]", TEXT],
+        ["a class that iterates", "[...shelf]", TEXT],
+        ["an array or a set", "[...either]", TEXT],
+        ["a fallback", "[...(maybe ?? [])]", TEXT],
+        ["a library collection", "[...query.keys()]", TEXT],
+        [
+          "a wrapped spread",
+          "[...(prices.values() as Iterable<number>)!]",
+          { type: "number" },
+        ],
+      ])("%s", (_name, src, items) => {
+        expect(itemsOf(src)).toEqual(items);
+      });
+
+      it("a map's entries come out as pairs", () => {
+        const pair = {
+          type: "array",
+          items: {
+            type: "union",
+            variants: [{ type: "text" }, { type: "number" }],
+          },
+        };
+        expect(itemsOf("[...prices]")).toEqual(pair);
+        expect(itemsOf("[...prices.entries()]")).toEqual(pair);
+      });
+
+      it("a spread beside a written element keeps both", () => {
+        expect(itemsOf('["none", ...prices.values()]')).toEqual({
+          type: "union",
+          variants: [{ type: "literal", value: "none" }, { type: "number" }],
+        });
+      });
+
+      it("an array written out keeps its literals", () => {
+        expect(itemsOf('[...["a", "b"]]')).toEqual({
+          type: "union",
+          variants: [
+            { type: "literal", value: "a" },
+            { type: "literal", value: "b" },
+          ],
+        });
+      });
+
+      it("a conditional spread contributes each branch's elements", () => {
+        expect(itemsOf('["a", ...(open ? ["b"] : [])]')).toEqual({
+          type: "union",
+          variants: [
+            { type: "literal", value: "a" },
+            { type: "literal", value: "b" },
+          ],
+        });
+        expect(itemsOf("[...(open ? tags : lines)]")).toEqual(TEXT);
+      });
+
+      it("an empty array contributes nothing", () => {
+        expect(itemsOf('["a", ...[]]')).toEqual({
+          type: "literal",
+          value: "a",
+        });
+        expect(itemsOf("[...[]]")).toEqual({ type: "unknown" });
+      });
+
+      it("a call whose overload is a guess stays unknown", () => {
+        const guess = [
+          "declare function pick(key: 'one'): string[];",
+          "declare function pick(key: 'two'): number[];",
+          "declare const key: any;",
+        ].join("\n");
+        const shape = extractShape(
+          parseExpressionWithPrelude(guess, "[...pick(key)]"),
+        );
+        expect(shape).toEqual({ type: "array", items: { type: "unknown" } });
+      });
+
+      it("a value the checker cannot type contributes an unknown element", () => {
+        expect(itemsOf("[...untyped]")).toEqual({ type: "unknown" });
+        expect(itemsOf("[...missing.values()]")).toEqual({ type: "unknown" });
+      });
+    });
   });
 
   describe("wrappers", () => {
