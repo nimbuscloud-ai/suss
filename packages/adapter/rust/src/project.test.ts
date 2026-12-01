@@ -447,6 +447,123 @@ describe("discoverRustProject", () => {
     ).toEqual(["a", "b"]);
   });
 
+  it.each([
+    ["services/**", ["eu", "us", "west"]],
+    ["services/**/*", ["eu", "us", "west"]],
+    ["services/*/", ["eu", "us"]],
+    ["services/[!e]*", ["us"]],
+    ["services/?s", ["us"]],
+    ["**", ["eu", "services", "us", "west"]],
+  ])("matches members with %s", (entry, names) => {
+    write({
+      "Cargo.toml": cargo(["[workspace]", `members = ["${entry}"]`]),
+      "services/Cargo.toml": cargo(["[package]", 'name = "services"']),
+      "services/eu/Cargo.toml": cargo(["[package]", 'name = "eu"']),
+      "services/eu/west/Cargo.toml": cargo(["[package]", 'name = "west"']),
+      "services/us/Cargo.toml": cargo(["[package]", 'name = "us"']),
+    });
+    const project = discoverRustProject(root);
+
+    expect(
+      project.workspaces[0]?.members.map((member) => member.name).sort(),
+    ).toEqual(names);
+    expect(project.unread).toEqual([]);
+  });
+
+  it("puts a package in the workspace its package.workspace gives, past a nearer one", () => {
+    write({
+      "app/Cargo.toml": cargo([
+        "[workspace]",
+        'members = ["tools/fmt", "../shared"]',
+      ]),
+      "app/tools/Cargo.toml": cargo(["[workspace]"]),
+      "app/tools/fmt/Cargo.toml": cargo([
+        "[package]",
+        'name = "fmt"',
+        'workspace = "../.."',
+      ]),
+      "shared/Cargo.toml": cargo([
+        "[package]",
+        'name = "shared"',
+        'workspace = "../app"',
+      ]),
+      "other/Cargo.toml": cargo([
+        "[package]",
+        'name = "other"',
+        'workspace = "../missing"',
+      ]),
+    });
+    const project = discoverRustProject(root);
+
+    expect(
+      project.workspaces.map((ws) => [
+        relative(ws.root),
+        ws.members.map((member) => member.name).sort(),
+      ]),
+    ).toEqual([["app", ["fmt", "shared"]]]);
+    expect(packageAt(project, "other").workspace).toBeNull();
+  });
+
+  it("takes the build script from the path Cargo.toml writes", () => {
+    write({
+      "Cargo.toml": cargo([
+        "[package]",
+        'name = "shop"',
+        'build = "tools/generate.rs"',
+      ]),
+      "build.rs": "",
+      "src/lib.rs": "",
+      "tools/generate.rs": "",
+    });
+    const project = discoverRustProject(root);
+
+    expect(project.buildScripts.map(relative)).toEqual(["tools/generate.rs"]);
+  });
+
+  it("reports a lock file it cannot read once, and leaves the locked versions unknown", () => {
+    const member = (name: string): string =>
+      cargo(["[package]", `name = "${name}"`, "[dependencies]", 'http = "1"']);
+    write({
+      "Cargo.toml": cargo(["[workspace]", 'members = ["basket", "ledger"]']),
+      "Cargo.lock": "[[package\nname = ",
+      "basket/Cargo.toml": member("basket"),
+      "ledger/Cargo.toml": member("ledger"),
+    });
+    const project = discoverRustProject(root);
+
+    expect(project.unread).toEqual([
+      {
+        where: "Cargo.lock",
+        reason: expect.stringContaining("it is not valid TOML"),
+      },
+    ]);
+    expect(
+      ["basket", "ledger"].map(
+        (dir) => packageAt(project, dir).dependencies[0]?.locked,
+      ),
+    ).toEqual([null, null]);
+  });
+
+  it("reports a version the workspace does not have", () => {
+    write({
+      "Cargo.toml": cargo(["[workspace]", 'members = ["basket"]']),
+      "basket/Cargo.toml": cargo([
+        "[package]",
+        'name = "basket"',
+        "version.workspace = true",
+      ]),
+    });
+    const project = discoverRustProject(root);
+
+    expect(project.unread).toEqual([
+      {
+        where: "basket/Cargo.toml",
+        reason:
+          "it takes package.version from its workspace, which has no value for them",
+      },
+    ]);
+  });
+
   it("puts a package in the nearest workspace above it, and a nested workspace's packages in that one", () => {
     write({
       "Cargo.toml": cargo([

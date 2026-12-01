@@ -176,7 +176,16 @@ describe("lockedVersion", () => {
     expect(lockedVersion(lock, basket, on("serde", "1"))).toBe("1.0.210");
   });
 
-  it("gives nothing for a dependency the package's entry does not list", () => {
+  it("leaves out the parts of a lock file it cannot use", () => {
+    const entries = ["[[package]]", 'name = "basket"', "", "[[package]]"];
+
+    expect(parseLockFile("version = 4\n")).toEqual([]);
+    expect(
+      parseLockFile([...entries, 'version = "1.0.0"', ""].join("\n")),
+    ).toEqual([]);
+  });
+
+  it("gives null for a dependency the package's entry does not list", () => {
     const basket = { name: "basket", version: "0.3.0" };
     const missing = { name: "missing", version: null };
     expect(lockedVersion(lock, basket, on("tokio", "1"))).toBeNull();

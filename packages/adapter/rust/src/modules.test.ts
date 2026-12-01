@@ -764,6 +764,22 @@ describe("crateModules", () => {
     });
   });
 
+  it.each([
+    "#[cfg_attr()]",
+    "#[cfg_attr]",
+    "#[cfg_attr(unix)]",
+    "#[path]",
+    "#[path = 1]",
+    '#[path = concat!("other", ".rs")]',
+  ])("reads past %s, which rustc rejects", async (attribute) => {
+    const crate = await libraryOf([attribute, "mod basket;"], {
+      "src/basket.rs": [],
+      "src/other.rs": [],
+    });
+
+    expect(moduleFiles(crate)["crate::basket"]).toBe("src/basket.rs");
+  });
+
   it("takes a path written inside an inline module", async () => {
     const crate = await libraryOf(
       ['mod outer { #![path = "elsewhere"] mod deep; }'],
@@ -851,6 +867,7 @@ describe("testCodeIn", () => {
       "src/tests.rs": "",
       "src/basket.rs": "",
       "src/support.rs": "",
+      "src/orphan.rs": "",
       "tests/orders.rs": lines('#[path = "../src/support.rs"]', "mod support;"),
     });
     const project = discoverRustProject(root);
@@ -937,6 +954,10 @@ describe("usePathsIn", () => {
         "use rstest::rstest;",
         "#[cfg(not(test))]",
         "use hyper::Client;",
+        "#[cfg(test)]",
+        "// Only for tests.",
+        "/* And this. */",
+        "use wiremock::Mock;",
       ),
     );
 
@@ -953,6 +974,7 @@ describe("usePathsIn", () => {
       ["nix", false],
       ["rstest", true],
       ["hyper", false],
+      ["wiremock", true],
     ]);
   });
 });
@@ -1333,9 +1355,14 @@ describe("resolveUsePath", () => {
         "src/fake.rs": [],
         "src/api.rs": [],
       });
-      const target = resolveIn(moduleAt(crate, "crate::api"), "crate::fake::X");
+      const api = moduleAt(crate, "crate::api");
 
-      expect(target).toMatchObject({ kind: "module", rest: ["X"] });
+      for (const target of [
+        resolveIn(api, "crate::fake::X"),
+        resolveIn(crate.root as RustModule, "fake::X"),
+      ]) {
+        expect(target).toMatchObject({ kind: "module", rest: ["X"] });
+      }
     });
 
     it("leads to both in a test crate, where the harness decides", async () => {
