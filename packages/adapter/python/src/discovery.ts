@@ -32,7 +32,7 @@ import {
   annotationToShape,
   collectedDefinitions,
   createAnnotationContext,
-  shapeFromName,
+  shapeFromExpression,
 } from "./annotations.js";
 import {
   bodyStatements,
@@ -958,21 +958,19 @@ function readResponseModel(
   }
 
   const arg = classification.keywordArgs[pattern.responseModelKeyword];
-  if (arg === undefined) {
+  // `None` turns the model off, which leaves what the annotation returns.
+  if (arg === undefined || arg.kind === "none") {
     return absentReading;
   }
 
-  if (arg.kind === "identifier") {
-    return writtenReading(
-      shapeFromName(arg.name, module.moduleScope, ctx),
-      classification.range,
-    );
-  }
-
-  return unreadableReading(
-    "The response model this route's decorator states is not a name, so the response has no body shape here",
-    classification.range,
-  );
+  // A name such as `Any` says that the body is unknown, which is a type.
+  const shape = shapeFromExpression(arg.node, module.moduleScope, ctx);
+  return shape.type === "unknown" && arg.kind !== "identifier"
+    ? unreadableReading(
+        "The response model this route's decorator states isn't a type suss reads, so the response is left without a body shape",
+        classification.range,
+      )
+    : writtenReading(shape, classification.range);
 }
 
 function readReturnAnnotation(
@@ -1008,6 +1006,7 @@ function functionRouteUnits(
   const ctx = createAnnotationContext(
     module.scopeFor,
     options.importedDefinition ?? null,
+    options.facts,
   );
   const wrappers = wrappersAround(
     pattern,
@@ -1317,6 +1316,7 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     createAnnotationContext(
       module.scopeFor,
       options.importedDefinition ?? null,
+      options.facts,
     );
   const parameters = readParameters(
     definitionNode,

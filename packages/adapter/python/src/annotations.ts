@@ -70,7 +70,8 @@ function scopeOfNode(ctx: AnnotationContext, node: PyNode): Scope | undefined {
       return scope;
     }
   }
-  return undefined;
+  // A class that an alias in another file refers to comes without its file's scopes.
+  return moduleOf(node).scopeFor.get(node.id);
 }
 
 /** The value assigned to a name, in this file or an imported one. */
@@ -169,7 +170,8 @@ const EXPRESSION_SHAPERS: Record<string, ExpressionShaper> = {
   call: shapeFromCall,
 };
 
-function shapeFromExpression(
+/** A type written as a value, as a decorator's keyword writes it. The grammar has no `type` node around it there. */
+export function shapeFromExpression(
   node: PyNode,
   scope: Scope,
   ctx: AnnotationContext,
@@ -180,7 +182,7 @@ function shapeFromExpression(
     : { type: "unknown" };
 }
 
-/** Exported so a decorator keyword that gives a class name reads the same way as that name written in annotation position. */
+/** What a name written in annotation position reads as. */
 export function shapeFromName(
   name: string,
   scope: Scope,
