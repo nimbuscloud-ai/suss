@@ -146,7 +146,7 @@ When a hop comes only from an import, and there's no call written in the code, i
 
 A hop through a wrapper that a pack declares prints the assumption it depends on, as in `assuming a pack declares that withSentry from @sentry/serverless passes argument 0 through to its result`.
 
-[How suss follows a value](/theory/resolving-values) walks through the facts and the rules behind one of these chains.
+[Value resolution](/theory/resolving-values) walks through the facts and the rules behind one of these chains.
 
 ## Symbol forms
 
