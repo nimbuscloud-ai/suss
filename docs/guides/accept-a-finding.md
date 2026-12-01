@@ -45,11 +45,22 @@ Run `check` again. The finding is still there, marked, with your reason under it
   boundary: hono (http) GET /reports/:id
 ```
 
-When one middleware or filter gives the same finding at many routes, `check` prints it once and the rule under it has no `boundary` line, so pasting it accepts the finding at every one of those routes. To accept it at one route only, add that route's `boundary` to the rule. See [One cause at many boundaries](/reference/cli/check#one-cause-at-many-boundaries).
+### One cause at many routes
+
+When one middleware or filter gives the same finding at many routes, `check` prints it once and the rule under it has no `boundary` line. Pasting it accepts the finding at every one of those routes.
+
+To accept it at one route only, add that route's `boundary` to the rule. See [One cause at many boundaries](/reference/cli/check#one-cause-at-many-boundaries).
 
 ## Where the file goes
 
-Most people keep it at the project root, beside `package.json`. `suss check --dir summaries/` starts looking inside `summaries/` and walks up until it finds one. `suss check provider.json consumer.json` starts in the working directory and walks up the same way. Either search stops at the first directory that has a `package.json` or a `.git` in it, so suss never picks up a file from outside your project.
+Most people keep it at the project root, beside `package.json`. suss walks up from a starting directory until it finds one:
+
+| Command | Where the search starts |
+|---|---|
+| `suss check --dir summaries/` | Inside `summaries/` |
+| `suss check provider.json consumer.json` | The working directory |
+
+Either search stops at the first directory that has a `package.json` or a `.git` in it, so suss never picks up a file from outside your project.
 
 In each directory suss takes the first of these it finds:
 
@@ -132,9 +143,13 @@ No other keys are accepted, and there is no `expires`.
 
 ## Matching
 
-A finding matches a rule when every field the rule states equals the finding's. Fields the rule leaves out match anything, and there is no wildcard syntax: `boundary: "GET /legacy/*"` matches a route literally spelled `/legacy/*`, not everything under `/legacy`. The first rule that matches wins, so order matters when two rules overlap.
+A finding matches a rule when every field the rule states equals the finding's. Fields the rule leaves out match anything, and there is no wildcard syntax: `boundary: "GET /legacy/*"` matches a route literally spelled `/legacy/*`, not everything under `/legacy`.
 
-A narrow rule, which is the default, needs `kind` plus one of `boundary`, `scenario`, `consumer.transitionId` or `provider.transitionId`. The rule suss prints always satisfies that, because it identifies the transition on whichever side has one. A finding between two declarations of a table has no transition, so its rule gives the store as the boundary and the column's field on one side:
+The first rule that matches wins, so order matters when two rules overlap.
+
+A narrow rule, which is the default, needs `kind` plus one of `boundary`, `scenario`, `consumer.transitionId` or `provider.transitionId`. The rule suss prints always satisfies that, because it identifies the transition on whichever side has one.
+
+A finding between two declarations of a table has no transition, so its rule gives the store as the boundary and the column's field on one side:
 
 ```yaml
     - kind: boundaryShapeMismatch
@@ -158,7 +173,11 @@ rules:
 
 A broad rule also silences regressions in that category later on, so the `reason` is all anyone will have to go on.
 
-Intent findings from `suss check --intent` take the same rules. `kind` and `boundary` match the same way; `consumer` and `provider` never match an intent finding, which has neither side. A PRD scenario finding that resolves to no boundary is keyed `prd:<title>`, so match it on that string or with `scope: broad`.
+### Intent findings
+
+Intent findings from `suss check --intent` take the same rules. `kind` and `boundary` match the same way; `consumer` and `provider` never match an intent finding, which has neither side.
+
+A PRD scenario finding that resolves to no boundary is keyed `prd:<title>`, so match it on that string or with `scope: broad`.
 
 That key covers every scenario in the PRD, so a rule on it alone also accepts a scenario somebody adds next month. Give the scenario's title under `scenario` to accept that one and leave the rest reported:
 
@@ -175,9 +194,18 @@ A rule that sets `scenario` never matches a behavioral finding, which is about n
 
 ## When a rule stops matching
 
-Rules do not expire. What changes under a rule is the transition id. suss builds that id from the enclosing function's name, the terminal kind, the status and a hash of the branch's conditions. If you edit the body of a branch, the id stays the same. If you rename the function, change the status or change a guard, the id is new, the rule stops matching, and the finding comes back so you can look at the branch again.
+Rules do not expire. What changes under a rule is the transition id. suss builds that id from the enclosing function's name, the terminal kind, the status and a hash of the branch's conditions.
 
-A rule that points at a summary read from a deploy template can also behave unexpectedly. The name of one of those summaries includes the document's path, as in `cloudformation:services/orders/template.yaml::GetOrders`. A rule written the older way, with the file name alone, still matches, and it matches every document that reader reads with that file name. suss prints a note on stderr when that happens. Write the full path to tie the rule to one document.
+| You change | The id | The rule |
+|---|---|---|
+| The body of a branch | stays the same | still matches |
+| The function's name, the status, or a guard | is new | stops matching, and the finding comes back so you can look at the branch again |
+
+### A rule on a deploy template's summary
+
+A rule that points at a summary read from a deploy template can also behave unexpectedly. The name of one of those summaries includes the document's path, as in `cloudformation:services/orders/template.yaml::GetOrders`.
+
+A rule written the older way, with the file name alone, still matches, and it matches every document that reader reads with that file name. suss prints a note on stderr when that happens. Write the full path to tie the rule to one document.
 
 ## The review habit
 
