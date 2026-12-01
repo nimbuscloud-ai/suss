@@ -1668,7 +1668,6 @@ export function emitAssignedValue(
   fact(db, "assigns", nodeId(site), valueId);
 }
 
-/** The expression an object pattern takes its properties apart from. */
 /**
  * What a name refers to. `{ Panel }` writes one identifier where two
  * things meet: the property on the object, and the local the value
