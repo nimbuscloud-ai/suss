@@ -583,6 +583,64 @@ describe("checkStorage", () => {
     );
   });
 
+  it("gives the fields of one store that no query reads one cause, so they print as one group", () => {
+    const findings = checkStorage([
+      makeProvider({
+        container: "LinkedAccount",
+        fields: [
+          { name: "id" },
+          { name: "accessToken" },
+          { name: "refreshToken" },
+        ],
+      }),
+      makeAccessSummary({
+        name: "saveTokens",
+        file: "src/saveTokens.ts",
+        accesses: [
+          {
+            container: "LinkedAccount",
+            kind: "write",
+            fields: ["accessToken", "refreshToken"],
+          },
+        ],
+      }),
+    ]);
+    const unused = findings.filter((f) => f.kind === "boundaryFieldUnused");
+
+    expect(unused).toHaveLength(3);
+    expect(new Set(unused.map((f) => f.causes?.[0]?.key))).toEqual(
+      new Set(["store postgresql:LinkedAccount"]),
+    );
+    expect(unused[0]?.causes?.[0]?.description).toBe(
+      "no query here reads 3 of the fields LinkedAccount declares. A library that reads the table where suss cannot see it, such as an auth adapter, would explain all of them",
+    );
+  });
+
+  it("gives one unused field of a store no cause of its own", () => {
+    const findings = checkStorage([
+      makeProvider({
+        container: "User",
+        fields: [{ name: "id" }, { name: "lastLoginAt" }],
+      }),
+      makeAccessSummary({
+        name: "recordLogin",
+        file: "src/recordLogin.ts",
+        accesses: [
+          { container: "User", kind: "write", fields: ["lastLoginAt"] },
+        ],
+      }),
+      makeAccessSummary({
+        name: "getUser",
+        file: "src/getUser.ts",
+        accesses: [{ container: "User", kind: "read", fields: ["id"] }],
+      }),
+    ]);
+
+    expect(
+      findings.filter((f) => f.kind === "boundaryFieldUnused")[0]?.causes,
+    ).toBeUndefined();
+  });
+
   it("counts a column a query filters on as read, on a write as well as a read", () => {
     const findings = checkStorage([
       makeProvider({

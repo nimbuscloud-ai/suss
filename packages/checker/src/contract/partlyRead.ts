@@ -19,11 +19,8 @@ import {
   wrapperFor,
 } from "@suss/behavioral-ir";
 
-import {
-  hasOpaqueStatus,
-  makeBoundary,
-  makeSide,
-} from "../coverage/responseMatch.js";
+import { markedLow } from "../confidence.js";
+import { hasOpaqueStatus } from "../coverage/responseMatch.js";
 
 import type {
   BehavioralSummary,
@@ -44,31 +41,49 @@ function conditionUnread(handler: BehavioralSummary, p: Predicate): boolean {
 }
 
 /**
- * The finding a consumer gets in place of coverage findings when no pack
- * terminal matched part of what it does. The part suss did not read may
- * be where it handles a status, so no status is called unhandled.
+ * Why a finding that a consumer leaves a status unhandled is low
+ * confidence, when no pack terminal matched part of what the consumer
+ * does. The part suss did not read may be where it handles the status.
+ * Null when suss read all of it.
  */
-export function consumerReadInPart(
-  provider: BehavioralSummary,
-  consumer: BehavioralSummary,
-): Finding | null {
+export function consumerReadInPart(consumer: BehavioralSummary): string | null {
   if (!consumer.gaps.some((gap) => gap.type === "unreadOutcome")) {
     return null;
   }
-  return {
-    kind: "lowConfidence",
-    boundary: makeBoundary(provider, consumer),
-    provider: makeSide(provider),
-    consumer: makeSide(consumer),
-    description:
-      "Part of the consumer could not be read, so whether it handles each status the provider sends cannot be confirmed",
-    severity: "info",
-  };
+  return "part of the consumer could not be read, so it may handle this status there";
+}
+
+/** Each finding marked low with the reason, or left alone when there is none. */
+export function allMarkedLow(
+  findings: readonly Finding[],
+  reason: string | null,
+): Finding[] {
+  return reason === null
+    ? [...findings]
+    : findings.map((finding) => markedLow(finding, reason));
 }
 
 /** Whether an error handler added this outcome without the run knowing it catches the throw. */
 export function catchIsUncertain(transition: Transition): boolean {
   return readWrapperMetadata(transition)?.catchUncertain === true;
+}
+
+/**
+ * Why a path may never run on this route, or null when suss read what
+ * decides it. A reader checks the reason against the code.
+ */
+export function unreadConditionReason(
+  handler: BehavioralSummary,
+  transition: Transition,
+): string | null {
+  if (catchIsUncertain(transition)) {
+    return "an error handler adds this outcome, and suss could not tell whether it catches what the route throws";
+  }
+  const unread = transition.conditions.find((p) => conditionUnread(handler, p));
+  if (unread === undefined) {
+    return null;
+  }
+  return "the path depends on something other code sets before the handler runs, such as a field a middleware puts on the request, and suss did not read that code";
 }
 
 /**
@@ -86,40 +101,63 @@ export function reachedThroughUnreadCondition(
   );
 }
 
+/** The statuses a handler may send on a path no transition describes, and why. */
+export interface UnreadStatuses {
+  /** The lowest of them. Every status from it up is in doubt. */
+  from: number;
+  /** Why, as a reason a finding about one of those statuses gives. */
+  reason: string;
+}
+
 /**
- * The lowest status the handler may send on a path no transition
- * describes, so every status from it up is in doubt. Any status, when no
- * pack terminal matched part of what it produces or one of its statuses
- * could not be read. A redirect or a failure, when a wrapper in front of
- * it was not read, since a filter that stops a request does not send a
- * success. A failure, when it throws something no error handler on the
- * route surely catches, since the framework turns that into a status.
- * A call the walk could not follow in the handler itself is left out,
- * since a dependency it calls does not send the response. Infinity when
- * every path was read.
+ * The statuses in doubt for a handler, or null when every path was read.
+ * Any status, when no pack terminal matched part of what it produces or
+ * one of its statuses could not be read. A redirect or a failure, when a
+ * wrapper in front of it was not read, since a filter that stops a
+ * request does not send a success. A failure, when it throws something
+ * no error handler on the route surely catches, since the framework
+ * turns that into a status. A call the walk could not follow in the
+ * handler itself is left out, since a dependency it calls does not send
+ * the response.
  */
-export function lowestStatusSentUnread(
+export function statusesSentUnread(
   handler: BehavioralSummary,
   wrappers: WrapperIndex,
-): number {
-  if (
-    handler.gaps.some((gap) => gap.type === "unreadOutcome") ||
-    handler.transitions.some(hasOpaqueStatus)
-  ) {
-    return 0;
+): UnreadStatuses | null {
+  if (handler.gaps.some((gap) => gap.type === "unreadOutcome")) {
+    return {
+      from: 0,
+      reason:
+        "part of the handler could not be read, and it may send this status there",
+    };
+  }
+  if (handler.transitions.some(hasOpaqueStatus)) {
+    return {
+      from: 0,
+      reason:
+        "one of the handler's statuses could not be read, and it may be this one",
+    };
   }
 
-  const unreadWrapper = (readWrapperMetadata(handler)?.applied ?? []).some(
+  const unreadWrapper = (readWrapperMetadata(handler)?.applied ?? []).find(
     (reference) =>
       runsOnARoutePath(handler, reference, wrappers) &&
       wrapperUnread(wrapperFor(wrappers, reference)),
   );
-  if (unreadWrapper) {
-    return 300;
+  if (unreadWrapper !== undefined) {
+    return {
+      from: 300,
+      reason: `suss did not read all of ${unreadWrapper.name} (${unreadWrapper.file}), which runs on the route and may send this status`,
+    };
   }
-  return handler.transitions.some(reachesTheFramework)
-    ? 400
-    : Number.POSITIVE_INFINITY;
+  if (handler.transitions.some(reachesTheFramework)) {
+    return {
+      from: 400,
+      reason:
+        "the handler throws something no error handler on the route surely catches, and the framework turns that into a status suss does not know",
+    };
+  }
+  return null;
 }
 
 /**

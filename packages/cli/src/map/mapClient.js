@@ -301,6 +301,7 @@
     kind: S[x[0]],
     severity: S[x[1]],
     entry: x[2],
+    confidence: x[3] === undefined ? "high" : S[x[3]],
     group: S[x[0]],
     text: `${S[x[0]]} ${S[x[1]]} ${x[2] === null ? "" : S[D.e[x[2]].p]}`.toLowerCase(),
   }));
@@ -505,6 +506,13 @@
         title: "Severity",
         values: (f) => [f.severity],
         order: ["error", "warning", "info"],
+      },
+      {
+        id: "confidence",
+        title: "Confidence",
+        values: (f) => [f.confidence],
+        order: ["high", "low"],
+        labels: { high: "High", low: "Low" },
       },
       { id: "kind", title: "Kind", values: (f) => [f.kind], limit: 8 },
       {
@@ -863,7 +871,16 @@
     ]
       .filter(Boolean)
       .join(" · ");
-    return `<div class="item finding-item"><span class="item-main"><span class="status ${SEVERITY_PILL[row[1]] ?? "s-unknown"}">${esc(row[1])}</span><span class="finding-text">${esc(row[2])}</span></span>${where ? `<span class="site-meta">${where}</span>` : ""}</div>`;
+    return `<div class="item finding-item"><span class="item-main"><span class="status ${SEVERITY_PILL[row[1]] ?? "s-unknown"}">${esc(row[1])}</span><span class="finding-text">${esc(row[2])}</span></span>${lowConfidenceNote(row)}${where ? `<span class="site-meta">${where}</span>` : ""}</div>`;
+  }
+
+  /** Why a finding is low confidence, under its text. A high one says nothing. */
+  function lowConfidenceNote(row) {
+    if (row[7] !== "low") {
+      return "";
+    }
+    const reasons = row[8] || [];
+    return `<span class="site-meta">low confidence${reasons.length > 0 ? `: ${esc(reasons.join("; "))}` : ""}</span>`;
   }
 
   /** The findings of a kind past the ones the page lists. */

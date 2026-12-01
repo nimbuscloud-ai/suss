@@ -45,6 +45,7 @@ import type {
   BoundaryBinding,
   BoundaryName,
   Finding,
+  FindingCause,
   Semantics,
   StorageContractMetadata,
   StorageSemantics,
@@ -175,6 +176,7 @@ export function checkStorage(
     // So is a store no code in this run reaches, since a template read
     // alone would warn about every field of every table.
     if (!anyDefaultShapeRead && inScope.length > 0) {
+      const unused: Finding[] = [];
       for (const field of contract.fields ?? []) {
         // The store computes a derived field, so nobody writes it and
         // neither check applies.
@@ -186,15 +188,44 @@ export function checkStorage(
         // An unknown write may have written this field, so nobody can
         // say it went unused.
         if (!isRead && !isWritten && !anyUnknownWrite) {
-          findings.push(makeFieldUnusedFinding(provider, binding, field.name));
+          unused.push(makeFieldUnusedFinding(provider, binding, field.name));
         } else if (isWritten && !isRead) {
-          findings.push(makeWriteOnlyFinding(provider, binding, field.name));
+          unused.push(makeWriteOnlyFinding(provider, binding, field.name));
         }
       }
+      findings.push(...withStoreCause(unused, provider, binding));
     }
   }
 
   return findings;
+}
+
+/**
+ * Several fields of one store that no query reads share a cause: a
+ * library that reads the table where suss cannot see it explains all of
+ * them, and one rule accepts them together.
+ */
+function withStoreCause(
+  unused: readonly Finding[],
+  provider: BehavioralSummary,
+  binding: BoundaryBinding,
+): Finding[] {
+  if (unused.length < 2) {
+    return [...unused];
+  }
+  const semantics = binding.semantics as StorageSemantics;
+  const store = storageContainerLabel(semantics);
+  const cause: FindingCause = {
+    kind: "store",
+    key: `store ${storageBoundaryKey(semantics) ?? store}`,
+    description: `no query here reads ${unused.length} of the fields ${store} declares. A library that reads the table where suss cannot see it, such as an auth adapter, would explain all of them`,
+    location: {
+      file: provider.location.file,
+      line: provider.location.range.start,
+      name: store,
+    },
+  };
+  return unused.map((finding) => ({ ...finding, causes: [cause] }));
 }
 
 /**

@@ -73,7 +73,7 @@ describe("checkProviderCoverage", () => {
     expect(findings[0].provider.transitionId).toBe("t-410");
   });
 
-  it("asks nothing about an error handler's status when the run could not tell whether it catches the throw", () => {
+  it("reports an error handler's status at low confidence when the run could not tell whether it catches the throw", () => {
     const uncertain = {
       ...transition("t-403", { output: response(403) }),
       metadata: withWrapperMetadata(undefined, {
@@ -91,7 +91,18 @@ describe("checkProviderCoverage", () => {
         output: { type: "return", value: null },
       }),
     ]);
-    expect(checkProviderCoverage(p, c)).toEqual([]);
+    expect(checkProviderCoverage(p, c)).toEqual([
+      expect.objectContaining({
+        kind: "unhandledProviderCase",
+        severity: "warning",
+        confidence: {
+          level: "low",
+          reasons: [
+            "an error handler adds this outcome, and suss could not tell whether it catches what the route throws",
+          ],
+        },
+      }),
+    ]);
   });
 
   it("treats a consumer default branch as covering 2xx statuses", () => {
@@ -558,7 +569,7 @@ describe("checkProviderCoverage", () => {
     expect(findings[0].description).toContain("404");
   });
 
-  it("calls no status unhandled by a consumer suss could not read", () => {
+  it("reports a status unhandled by a consumer suss could not read at low confidence", () => {
     const p = provider("getUser", [
       transition("t-404", { output: response(404) }),
       transition("t-200", { output: response(200), isDefault: true }),
@@ -568,12 +579,15 @@ describe("checkProviderCoverage", () => {
       gaps: [unreadOutcomeGap("Reading this unit threw: boom")],
     };
     const findings = checkProviderCoverage(p, crashed);
-    expect(findings).toEqual([
-      expect.objectContaining({ kind: "lowConfidence", severity: "info" }),
-    ]);
+    expect(findings.map((f) => [f.kind, f.severity, f.confidence?.level])).toEqual(
+      [
+        ["unhandledProviderCase", "warning", "low"],
+        ["unhandledProviderCase", "warning", "low"],
+      ],
+    );
   });
 
-  it("calls no status unhandled by a consumer suss read in part", () => {
+  it("reports a status unhandled by a consumer suss read in part at its own severity, marked low", () => {
     const p = provider("getUser", [
       transition("t-404", { output: response(404) }),
       transition("t-200", { output: response(200), isDefault: true }),
@@ -584,11 +598,19 @@ describe("checkProviderCoverage", () => {
       ]),
       gaps: [unreadOutcomeGap("No terminal matched a return in UserPage")],
     };
-    expect(
-      checkProviderCoverage(p, partly).filter(
-        (f) => f.kind === "unhandledProviderCase",
-      ),
-    ).toEqual([]);
+    expect(checkProviderCoverage(p, partly)).toEqual([
+      expect.objectContaining({
+        kind: "unhandledProviderCase",
+        severity: "warning",
+        description: "Provider produces status 404 but no consumer branch handles it",
+        confidence: {
+          level: "low",
+          reasons: [
+            "part of the consumer could not be read, so it may handle this status there",
+          ],
+        },
+      }),
+    ]);
   });
 
   it("emits a lowConfidence finding for opaque provider statuses", () => {

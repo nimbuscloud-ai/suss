@@ -76,7 +76,12 @@ export function checkConsumerContract(
           : [];
 
     for (const { label, body } of toCheck) {
-      const result = providerCoversConsumerFields(body, consumerBodyShape);
+      const missing: string[] = [];
+      const result = providerCoversConsumerFields(
+        body,
+        consumerBodyShape,
+        missing,
+      );
 
       if (result === "nomatch") {
         findings.push({
@@ -84,7 +89,7 @@ export function checkConsumerContract(
           boundary,
           provider: makeSide(provider),
           consumer: makeSide(consumer, ct.id),
-          description: `Consumer reads fields on status ${label} that the declared contract does not promise, so it relies on something the provider never agreed to keep`,
+          description: `Consumer reads ${missing.map((field) => `"${field}"`).join(", ")} on status ${label}, which the declared contract does not promise, so it relies on something the provider never agreed to keep`,
           severity: "warning",
         });
       } else if (result === "unknown") {

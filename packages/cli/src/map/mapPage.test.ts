@@ -2,6 +2,8 @@ import { gunzipSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
+import { countFindings } from "@suss/checker";
+
 import {
   envRead,
   modelOf,
@@ -78,6 +80,7 @@ function everyCard(): MapModel {
     {
       kind: "unhandledProviderCase",
       severity: "warning",
+      confidence: { level: "high", reasons: [] },
       description:
         "Provider produces status 404 but no consumer branch handles it",
       entry: 0,
@@ -85,6 +88,7 @@ function everyCard(): MapModel {
       consumer: { unit: 1, line: null },
     },
   ];
+  model.check.counts = countFindings(model.findings);
   return model;
 }
 
@@ -179,6 +183,7 @@ function manyFindings(count: number): MapModel {
   const placed = Array.from({ length: count }, (_, at) => ({
     kind: "unhandledProviderCase" as const,
     severity: "warning" as const,
+    confidence: { level: "high" as const, reasons: [] },
     description: `Provider produces status ${400 + at} but no consumer branch handles it`,
     entry: 0,
     provider: { unit: 0, line: 12 },
@@ -189,6 +194,7 @@ function manyFindings(count: number): MapModel {
     {
       kind: "providerContractViolation",
       severity: "error",
+      confidence: { level: "high", reasons: [] },
       description: "placed on no route",
       entry: null,
       provider: { unit: null, line: null },
@@ -198,6 +204,7 @@ function manyFindings(count: number): MapModel {
   (model.entries[0] as MapModel["entries"][number]).findings = placed.map(
     (_, at) => at,
   );
+  model.check.counts = countFindings(model.findings);
   return model;
 }
 
@@ -263,6 +270,8 @@ describe("the map page's findings", () => {
       12,
       1,
       null,
+      "high",
+      [],
     ]);
   });
 

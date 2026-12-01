@@ -137,6 +137,9 @@ function ruleMatchesBesidesDeployments(
   if (rule.scenario !== undefined) {
     return false;
   }
+  if (rule.cause !== undefined && !causesAccepted(rule.cause, finding)) {
+    return false;
+  }
 
   if (
     rule.boundary !== undefined &&
@@ -148,6 +151,21 @@ function ruleMatchesBesidesDeployments(
     mergedSideMatches(rule.consumer, finding, "consumer") &&
     mergedSideMatches(rule.provider, finding, "provider")
   );
+}
+
+/**
+ * Whether the causes a rule accepts explain the finding. A body finding
+ * is explained only by every place it differs at, so each has to be
+ * accepted. Any other cause explains a finding on its own.
+ */
+function causesAccepted(keys: string | string[], finding: Finding): boolean {
+  const accepted = new Set(typeof keys === "string" ? [keys] : keys);
+  const causes = finding.causes ?? [];
+  const places = causes.filter((cause) => cause.kind === "shape");
+  if (places.length > 0) {
+    return places.every((cause) => accepted.has(cause.key));
+  }
+  return causes.some((cause) => accepted.has(cause.key));
 }
 
 /**

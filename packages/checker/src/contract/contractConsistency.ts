@@ -1,4 +1,10 @@
-import { bodyShapesMatch } from "../body/bodyMatch.js";
+import { compareBodyShapes } from "../body/bodyMatch.js";
+import {
+  CODE_AGAINST_SCHEMA,
+  differencesText,
+  lowWhenOnlyUnevaluated,
+  shapeCauses,
+} from "../body/shapeDifferences.js";
 import { coverageOf } from "../coverage/providerCoverage.js";
 import {
   consumerExpectedStatuses,
@@ -13,9 +19,12 @@ import {
   statusAccessorsFor,
 } from "./declaredContract.js";
 import {
+  allMarkedLow,
   consumerReadInPart,
-  reachedThroughUnreadCondition,
+  unreadConditionReason,
 } from "./partlyRead.js";
+
+const DECLARED = CODE_AGAINST_SCHEMA;
 
 import type {
   BehavioralSummary,
@@ -73,13 +82,11 @@ export function checkContractConsistency(
       consumerExplicit.add(s);
     }
   }
-  // The coverage check leaves a consumer suss read in part alone the same
-  // way, since the part it did not read may handle the status.
-  const readInPart = consumerReadInPart(provider, consumer);
   findings.push(
-    ...(readInPart === null
-      ? declaredButUnhandled(provider, consumer, contract, boundary)
-      : [readInPart]),
+    ...allMarkedLow(
+      declaredButUnhandled(provider, consumer, contract, boundary),
+      consumerReadInPart(consumer),
+    ),
   );
 
   for (const expected of consumerExplicit) {
@@ -182,10 +189,7 @@ export function checkBodiesAgainstDeclared(
       continue;
     }
     for (const pt of provider.transitions) {
-      if (
-        pt.output.type !== "response" ||
-        reachedThroughUnreadCondition(provider, pt)
-      ) {
+      if (pt.output.type !== "response") {
         continue;
       }
       const status = extractResponseStatus(pt);
@@ -196,19 +200,29 @@ export function checkBodiesAgainstDeclared(
       if (actualBody === null) {
         continue;
       }
-      const result = bodyShapesMatch(actualBody, declared.body);
-      if (result === "match") {
+      const { verdict, differences } = compareBodyShapes(
+        actualBody,
+        declared.body,
+      );
+      if (verdict === "match") {
         continue;
       }
-      if (result === "nomatch") {
-        findings.push({
+      if (verdict === "nomatch") {
+        const finding: Finding = {
           kind: "providerContractViolation",
           boundary,
           provider: makeSide(provider, pt.id),
           consumer: makeSide(other),
-          description: `Handler returns a body on status ${declared.statusCode} that does not match the declared schema`,
+          description: `Handler returns a body on status ${declared.statusCode} that does not match the declared schema: ${differencesText(differences, DECLARED)}`,
           severity: "error",
-        });
+          causes: shapeCauses(differences, other.location.file, DECLARED),
+        };
+        findings.push(
+          ...allMarkedLow(
+            [lowWhenOnlyUnevaluated(finding, differences, DECLARED)],
+            unreadConditionReason(provider, pt),
+          ),
+        );
         continue;
       }
       findings.push({

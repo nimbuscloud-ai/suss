@@ -7,9 +7,11 @@ import {
   successAccessorsFor,
 } from "../contract/declaredContract.js";
 import {
+  allMarkedLow,
   catchIsUncertain,
   consumerReadInPart,
   reachedThroughUnreadCondition,
+  unreadConditionReason,
 } from "../contract/partlyRead.js";
 import { predicatesMatch } from "../match.js";
 import { bodiesTellApart } from "./bodyDifferences.js";
@@ -110,11 +112,16 @@ export function checkProviderCoverage(
     return [];
   }
 
-  const readInPart = consumerReadInPart(provider, consumer);
-  if (readInPart !== null) {
-    return [readInPart];
-  }
+  return allMarkedLow(
+    coverageFindings(provider, consumer),
+    consumerReadInPart(consumer),
+  );
+}
 
+function coverageFindings(
+  provider: BehavioralSummary,
+  consumer: BehavioralSummary,
+): Finding[] {
   const findings: Finding[] = [];
   const boundary = makeBoundary(provider, consumer);
   const statusAccessors = statusAccessorsFor(consumer);
@@ -126,10 +133,10 @@ export function checkProviderCoverage(
   const providerByStatus = new Map<number, Transition[]>();
 
   for (const pt of provider.transitions) {
-    // The provider may never send it, so a consumer is not asked to handle it.
-    if (catchIsUncertain(pt)) {
-      continue;
-    }
+    // The provider may never send it, so a finding about it is low confidence.
+    const mayNeverSend = catchIsUncertain(pt)
+      ? unreadConditionReason(provider, pt)
+      : null;
 
     if (hasOpaqueStatus(pt)) {
       findings.push({
@@ -150,14 +157,21 @@ export function checkProviderCoverage(
       // so covering any member covers the range, and an uncovered range
       // gets one finding.
       if (range !== null && !rangeIsCovered(range, covers)) {
-        findings.push({
-          kind: "unhandledProviderCase",
-          boundary,
-          provider: makeSide(provider, pt.id),
-          consumer: makeSide(consumer),
-          description: `Provider produces statuses in the ${range.spec} range but no consumer branch handles any of them`,
-          severity: "warning",
-        });
+        findings.push(
+          ...allMarkedLow(
+            [
+              {
+                kind: "unhandledProviderCase",
+                boundary,
+                provider: makeSide(provider, pt.id),
+                consumer: makeSide(consumer),
+                description: `Provider produces statuses in the ${range.spec} range but no consumer branch handles any of them`,
+                severity: "warning",
+              },
+            ],
+            mayNeverSend,
+          ),
+        );
       }
       continue;
     }
@@ -168,16 +182,23 @@ export function checkProviderCoverage(
     }
 
     if (!covers(status)) {
-      findings.push({
-        kind: "unhandledProviderCase",
-        boundary,
-        provider: makeSide(provider, pt.id),
-        consumer: makeSide(consumer),
-        description: `Provider produces status ${status} but no consumer branch handles it`,
-        // Whether the missing branch is a defect depends on intent the
-        // repository does not state, so a person judges it (#471).
-        severity: "warning",
-      });
+      findings.push(
+        ...allMarkedLow(
+          [
+            {
+              kind: "unhandledProviderCase",
+              boundary,
+              provider: makeSide(provider, pt.id),
+              consumer: makeSide(consumer),
+              description: `Provider produces status ${status} but no consumer branch handles it`,
+              // Whether the missing branch is a defect depends on intent the
+              // repository does not state, so a person judges it (#471).
+              severity: "warning",
+            },
+          ],
+          mayNeverSend,
+        ),
+      );
       continue;
     }
 

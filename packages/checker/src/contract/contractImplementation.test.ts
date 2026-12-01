@@ -17,6 +17,7 @@ import { checkContractImplementation } from "./contractImplementation.js";
 
 import type {
   BehavioralSummary,
+  Finding,
   Predicate,
   Transition,
   TypeShape,
@@ -332,7 +333,87 @@ describe("checkContractImplementation", () => {
     ]);
     expect(findings).toHaveLength(1);
     expect(findings[0].kind).toBe("providerContractViolation");
-    expect(findings[0].description).toContain("body on status 200");
+    expect(findings[0].description).toBe(
+      "Handler returns a body on status 200 that does not match the declared schema: name: the code leaves it out, and the declared schema requires a value whose type suss could not read",
+    );
+  });
+
+  it("names the field where the code may return null, and gives each handler returning that model one cause", () => {
+    const courier: TypeShape = {
+      type: "record",
+      properties: { id: { type: "integer" } },
+    };
+    const parcel = (courierShape: TypeShape): TypeShape => ({
+      type: "record",
+      properties: { id: { type: "integer" }, courier: courierShape },
+    });
+    const returnsParcel = (path: string) =>
+      handler("GET", path, [
+        transition("t-200", {
+          output: response(
+            200,
+            parcel({ type: "union", variants: [courier, { type: "null" }] }),
+          ),
+          isDefault: true,
+        }),
+      ]);
+    const findings = checkContractImplementation([
+      document("GET", "/parcels/{id}", [
+        { statusCode: 200, body: parcel(courier) },
+      ]),
+      document("GET", "/parcels/latest", [
+        { statusCode: 200, body: parcel(courier) },
+      ]),
+      returnsParcel("/parcels/{id}"),
+      returnsParcel("/parcels/latest"),
+    ]);
+
+    expect(findings.map((f) => f.description)).toEqual([
+      "Handler returns a body on status 200 that does not match the declared schema: courier: the code may return null, and the declared schema says an object",
+      "Handler returns a body on status 200 that does not match the declared schema: courier: the code may return null, and the declared schema says an object",
+    ]);
+    const [first, second] = findings.map((f) => f.causes);
+    expect(first).toHaveLength(1);
+    expect(first).toEqual(second);
+  });
+
+  it("keeps an enum compared with a value suss could not evaluate an error, marked low", () => {
+    const status: TypeShape = {
+      type: "union",
+      variants: [
+        { type: "literal", value: "queued" },
+        { type: "literal", value: "sent" },
+      ],
+    };
+    const findings = checkContractImplementation([
+      document("GET", "/labels", [
+        {
+          statusCode: 200,
+          body: { type: "record", properties: { status } },
+        },
+      ]),
+      handler("GET", "/labels", [
+        transition("t-200", {
+          output: response(200, {
+            type: "record",
+            properties: { status: { type: "text" } },
+          }),
+          isDefault: true,
+        }),
+      ]),
+    ]);
+
+    expect(findings.map((f) => [f.severity, f.confidence])).toEqual([
+      [
+        "error",
+        {
+          level: "low",
+          reasons: [
+            "suss could not evaluate the value the code returns at status, so it may be one the declared schema allows",
+          ],
+        },
+      ],
+    ]);
   });
 
   it("says nothing when the handler matches the document", () => {
@@ -415,6 +496,10 @@ describe("checkContractImplementation", () => {
 });
 
 describe("checkContractImplementation, on a handler suss read in part", () => {
+  /** Each finding's description beside its confidence. */
+  const said = (findings: readonly Finding[]): string[][] =>
+    findings.map((f) => [f.description, f.confidence?.level ?? "high"]);
+
   /** `req.<path>` or `res.<path>`, as a chain of property reads. */
   const readOf = (input: "req" | "res", ...path: string[]): ValueRef =>
     path.reduce<ValueRef>(
@@ -462,7 +547,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     };
   }
 
-  it("does not report a status reached only through state other code set", () => {
+  it("reports a status reached only through state other code set at low confidence", () => {
     const findings = checkContractImplementation([
       document("DELETE", "/items", [{ statusCode: 200 }]),
       expressHandler([
@@ -479,7 +564,19 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
         transition("t-200", { output: response(200), isDefault: true }),
       ]),
     ]);
-    expect(findings).toEqual([]);
+    expect(said(findings)).toEqual([
+      [
+        "Handler produces status 204 which the openapi document does not declare",
+        "low",
+      ],
+      [
+        "Handler produces status 201 which the openapi document does not declare",
+        "low",
+      ],
+    ]);
+    expect(findings[0]?.confidence?.reasons).toEqual([
+      "the path depends on something other code sets before the handler runs, such as a field a middleware puts on the request, and suss did not read that code",
+    ]);
   });
 
   it("still reports a status a request field decides", () => {
@@ -566,15 +663,21 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     gaps,
   });
 
-  it("does not claim a declared failure is never sent past middleware the run has no summary for", () => {
+  const NEVER_SENT_401 =
+    "The openapi document declares response 401, and no path in the handler produces it";
+
+  it("claims a declared failure is never sent past middleware the run has no summary for, at low confidence", () => {
     const findings = checkContractImplementation([
       document("GET", "/users", [{ statusCode: 200 }, { statusCode: 401 }]),
       routedThrough,
     ]);
-    expect(findings).toEqual([]);
+    expect(said(findings)).toEqual([[NEVER_SENT_401, "low"]]);
+    expect(findings[0]?.confidence?.reasons).toEqual([
+      "suss did not read all of requireUser (src/auth.ts), which runs on the route and may send this status",
+    ]);
   });
 
-  it("does not claim a declared failure is never sent past middleware suss read in part", () => {
+  it("claims a declared failure is never sent past middleware suss read in part, at low confidence", () => {
     const findings = checkContractImplementation([
       document("GET", "/users", [{ statusCode: 200 }, { statusCode: 401 }]),
       routedThrough,
@@ -587,10 +690,10 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
         },
       ]),
     ]);
-    expect(findings).toEqual([]);
+    expect(said(findings)).toEqual([[NEVER_SENT_401, "low"]]);
   });
 
-  it("does not claim a declared failure is never sent past middleware with a call suss could not follow", () => {
+  it("claims a declared failure is never sent past middleware with a call suss could not follow, at low confidence", () => {
     // A filter that responds through `render_unauthorized`, which the walk did not reach.
     const findings = checkContractImplementation([
       document("GET", "/users", [{ statusCode: 200 }, { statusCode: 401 }]),
@@ -605,7 +708,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
         },
       ]),
     ]);
-    expect(findings).toEqual([]);
+    expect(said(findings)).toEqual([[NEVER_SENT_401, "low"]]);
   });
 
   it("claims a declared failure is never sent past middleware whose only unfollowed call hands the request on", () => {
@@ -668,7 +771,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     ]);
   });
 
-  it("still claims a declared success is never sent past middleware suss read in part", () => {
+  it("claims a declared success is never sent past middleware suss read in part at high confidence", () => {
     // A filter that stops a request sends a failure or a redirect, so only those are in doubt.
     const findings = checkContractImplementation([
       document("GET", "/users", [
@@ -680,8 +783,16 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       routedThrough,
       requireUser([unreadOutcomeGap("No terminal matched a return")]),
     ]);
-    expect(findings.map((f) => f.description)).toEqual([
-      "The openapi document declares response 204, and no path in the handler produces it",
+    expect(said(findings)).toEqual([
+      [
+        "The openapi document declares response 204, and no path in the handler produces it",
+        "high",
+      ],
+      [
+        "The openapi document declares response 302, and no path in the handler produces it",
+        "low",
+      ],
+      [NEVER_SENT_401, "low"],
     ]);
   });
 
@@ -734,7 +845,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ]);
     });
 
-    it("counts the route as read in part where composition added the handler's outcome", () => {
+    it("marks the claim low where composition added the handler's outcome", () => {
       const findings = checkContractImplementation([
         document("GET", "/users", [{ statusCode: 200 }, { statusCode: 404 }]),
         route([
@@ -753,7 +864,12 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
         ]),
         limitHandler,
       ]);
-      expect(findings).toEqual([]);
+      expect(said(findings)).toEqual([
+        [
+          "The openapi document declares response 404, and no path in the handler produces it",
+          "low",
+        ],
+      ]);
     });
   });
 
@@ -778,7 +894,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     ]);
   });
 
-  it("compares nothing with a handler suss could not read, and says so", () => {
+  it("claims every declared status is never sent by a handler suss could not read, at low confidence", () => {
     const unread = {
       ...handler("GET", "/users", []),
       gaps: [unreadOutcomeGap("Reading this unit threw: boom")],
@@ -791,17 +907,19 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ]),
       unread,
     ]);
-    expect(findings).toEqual([
-      expect.objectContaining({
-        kind: "lowConfidence",
-        severity: "info",
-        description:
-          "The handler could not be read, so it was not compared with the openapi document",
-      }),
+    expect(findings.map((f) => [f.kind, f.severity])).toEqual([
+      ["providerContractViolation", "warning"],
+      ["providerContractViolation", "warning"],
+      ["providerContractViolation", "warning"],
+    ]);
+    expect(findings.map((f) => f.confidence?.reasons)).toEqual([
+      ["suss read nothing of the handler, so it may send this status"],
+      ["suss read nothing of the handler, so it may send this status"],
+      ["suss read nothing of the handler, so it may send this status"],
     ]);
   });
 
-  it("does not claim a declared success or redirect is never sent by a handler suss read in part", () => {
+  it("claims a declared success or redirect is never sent by a handler suss read in part, at low confidence", () => {
     const partly = {
       ...handler("GET", "/users", [
         transition("t-200", { output: response(200), isDefault: true }),
@@ -816,7 +934,16 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ]),
       partly,
     ]);
-    expect(findings).toEqual([]);
+    expect(said(findings)).toEqual([
+      [
+        "The openapi document declares response 201, and no path in the handler produces it",
+        "low",
+      ],
+      [
+        "The openapi document declares response 302, and no path in the handler produces it",
+        "low",
+      ],
+    ]);
   });
 
   it("claims a declared failure is never sent when an error handler surely catches the handler's throw", () => {
@@ -851,7 +978,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     ]);
   });
 
-  it("does not claim a declared failure is never sent by a handler that throws", () => {
+  it("claims a declared failure is never sent by a handler that throws, at low confidence", () => {
     const findings = checkContractImplementation([
       document("GET", "/users", [{ statusCode: 200 }, { statusCode: 404 }]),
       handler("GET", "/users", [
@@ -865,10 +992,18 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
         transition("t-200", { output: response(200), isDefault: true }),
       ]),
     ]);
-    expect(findings).toEqual([]);
+    expect(said(findings)).toEqual([
+      [
+        "The openapi document declares response 404, and no path in the handler produces it",
+        "low",
+      ],
+    ]);
+    expect(findings[0]?.confidence?.reasons).toEqual([
+      "the handler throws something no error handler on the route surely catches, and the framework turns that into a status suss does not know",
+    ]);
   });
 
-  it("does not compare a body on a path reached through an unread condition", () => {
+  it("compares a body on a path reached through an unread condition at low confidence", () => {
     const findings = checkContractImplementation([
       document("DELETE", "/items", [
         { statusCode: 200, body: recordBody("id") },
@@ -885,7 +1020,12 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ]),
     ]);
     expect(
-      findings.filter((f) => f.kind === "providerContractViolation"),
-    ).toEqual([]);
+      said(findings.filter((f) => f.kind === "providerContractViolation")),
+    ).toEqual([
+      [
+        "Handler returns a body on status 200 that does not match the declared schema: the body: the code returns a string, and the declared schema says an object",
+        "low",
+      ],
+    ]);
   });
 });

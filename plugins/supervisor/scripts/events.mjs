@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   blocksOnIntent,
   blocksStop,
+  confidenceArgs,
   mergeResults,
   saysAnything,
   stillCounts,
@@ -291,6 +292,7 @@ async function stopReport(session, context, deadline) {
     "--since",
     baseline,
     "--json",
+    ...confidenceArgs(),
   ]);
   const since = parseSinceReport(checked.stdout);
   if (since === null) {

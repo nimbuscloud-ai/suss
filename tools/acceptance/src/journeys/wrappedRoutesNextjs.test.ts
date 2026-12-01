@@ -91,18 +91,24 @@ describe("read a Next.js app whose routes are wrapped in calls", () => {
     );
   });
 
-  it("does not call a branch dead when a wrapper the run could not read may send its status", () => {
+  it("calls a branch dead at low confidence when a wrapper the run could not read may send its status", () => {
     const check = runSuss(["check", "--dir", out, "--json"]);
     const findings = (JSON.parse(check.stdout) as { findings: Finding[] })
       .findings;
 
     expect(
-      findings.map((finding) => `${finding.kind} ${finding.description}`),
+      findings.map(
+        (finding) =>
+          `${finding.kind} ${finding.confidence?.level} ${finding.description}`,
+      ),
     ).toEqual([
-      "lowConfidence Consumer expects status 401, and part of the provider went unread, such as a wrapper around it, so this cannot be confirmed either way",
-      "unhandledProviderCase Provider produces status 403 but no consumer branch handles it",
-      "deadConsumerBranch Consumer expects status 410 but provider never produces it",
+      "deadConsumerBranch low Consumer expects status 401 but provider never produces it",
+      "unhandledProviderCase high Provider produces status 403 but no consumer branch handles it",
+      "deadConsumerBranch high Consumer expects status 410 but provider never produces it",
     ]);
+    expect(findings[0]?.confidence?.reasons[0]).toMatch(
+      /^suss did not read all of withAxiom \(.+\/lib\/axiom\/server\.ts\), which runs on the route and may send this status$/,
+    );
   });
 });
 

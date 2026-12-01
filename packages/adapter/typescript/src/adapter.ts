@@ -2634,7 +2634,11 @@ function buildCallerSummary(
       name: wrapper.summary.identity.name,
     },
   };
-  summary.confidence = { source: "inferred_static", level: "low" };
+  summary.confidence = {
+    source: "inferred_static",
+    level: "low",
+    reason: `suss read this call through the client helper ${wrapper.summary.identity.name}, so what it sends and handles is inferred from the helper's code`,
+  };
   return summary;
 }
 

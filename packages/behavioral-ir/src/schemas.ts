@@ -982,6 +982,49 @@ export const FindingSuppressionSchema = z.object({
   originalSeverity: FindingSeveritySchema.optional(),
 });
 
+/**
+ * How sure the run is of a finding. It is low when something the finding
+ * rests on went unread, such as a value suss could not evaluate or a side
+ * it read only in part. It never changes the severity, and a reader
+ * filters by it.
+ */
+export const FindingConfidenceSchema = z.object({
+  level: z.enum(["high", "low"]),
+  /** Why it is low, each a sentence a reader can check against the code. Empty when high. */
+  reasons: z.array(z.string()),
+});
+
+export const FindingCauseKindSchema = z.enum([
+  /** A provider outcome written in one place, such as a middleware, which every route it runs on shares. */
+  "outcome",
+  /** A client helper whose handling every call through it shares. */
+  "handling",
+  /** One difference between the shape the code gives and the shape a contract declares. */
+  "shape",
+  /** A store with several fields that no query in the run reads. */
+  "store",
+]);
+
+/**
+ * One fact that explains a finding. Two findings share a cause when one
+ * fact explains both, and a report prints them once.
+ */
+export const FindingCauseSchema = z.object({
+  kind: FindingCauseKindSchema,
+  /** Equal on two findings exactly when one fact explains both. A `.sussignore` rule's `cause` matches it. */
+  key: z.string(),
+  /** The fact, in a few words. */
+  description: z.string(),
+  /** Where the fact is written, when one place in the code or a contract writes it. */
+  location: z
+    .object({
+      file: z.string(),
+      line: z.number().optional(),
+      name: z.string().optional(),
+    })
+    .optional(),
+});
+
 export const FindingSchema = z.object({
   kind: FindingKindSchema,
   boundary: BoundaryBindingSchema,
@@ -989,6 +1032,10 @@ export const FindingSchema = z.object({
   consumer: FindingSideSchema,
   description: z.string(),
   severity: FindingSeveritySchema,
+  /** Absent on a finding a pass made before `checkAll` settled it, which counts as high. */
+  confidence: FindingConfidenceSchema.optional(),
+  /** What explains the finding, when the run knows. A finding can have more than one cause. */
+  causes: z.array(FindingCauseSchema).optional(),
   aspect: BoundaryAspectSchema.optional(),
   /**
    * Every summary that contributed, when identical findings were

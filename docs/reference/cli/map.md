@@ -10,7 +10,7 @@ description: Write one HTML page that shows a project's routes, GraphQL fields, 
 <a href="/examples/lobsters.html" target="_blank">See an example</a>: lobsters at a pinned commit, with every link going to that commit on GitHub. There is also <a href="/examples/full-stack-fastapi-template.html" target="_blank">the FastAPI template</a>.
 
 ```
-suss map [<directory>] [--dir <summaries>] [-o <page.html>] [--json] [--links editor|github] [--cache-dir <path>] [--jobs <n>] [--read-timeout <minutes>] [--read-memory <MB>]
+suss map [<directory>] [--dir <summaries>] [-o <page.html>] [--json] [--confidence high|low] [--links editor|github] [--cache-dir <path>] [--jobs <n>] [--read-timeout <minutes>] [--read-memory <MB>]
 ```
 
 ```
@@ -19,9 +19,11 @@ suss map wrote .suss/map.html
   Routes        200 · 83 write a table
   Tables        30
   Env vars      17
-  Checked       1 pair · 1 finding
+  Checked       1 of 212 boundaries · 1 finding
   Not followed  143 calls in 90 functions · 200 routes affected
 ```
+
+The `Checked` line counts what `check` compared and found over the same summaries, the way `check` counts them: boundaries compared out of every one read, and every finding, with how many are low confidence.
 
 | Flag or argument | Default | What it does |
 |---|---|---|
@@ -29,6 +31,7 @@ suss map wrote .suss/map.html
 | `--dir <path>` | none | Map summaries already in this folder, instead of reading the project. The summaries can come from several repositories. |
 | `-o`, `--out <path>` | `.suss/map.html`, or a folder for the project under `map` in the cache directory when `--cache-dir` or `SUSS_CACHE_DIR` moves it | Where to write the page. |
 | `--json` | off | Write the map as JSON instead of a page, to `.suss/map.json` unless `-o` says where. An `-o` path ending in `.html` or `.htm` with `--json`, or in `.json` without it, is a usage error, so a file never contains the other format. See [The map as JSON](#the-map-as-json). |
+| `--confidence <level>` | `low` | `high` leaves the findings suss marked low confidence off the page and out of its counts. `low` keeps every finding, and the page's Findings tab can filter by confidence either way. |
 | `--links <target>` | `editor` | `editor` links each line to the file on disk, in VS Code, Cursor or the browser, which the page lets you pick. `github` links to the file on GitHub at the commit that was read, and leaves this machine's folders out of the page. Use `github` for a page you publish. |
 | `--cache-dir <path>` | `.suss` in the project | Where the page, the summaries and the extraction cache go. See [Where suss writes](/reference/cli/#where-suss-writes). |
 | `--jobs <n>` | up to 4 | How many reads run at once. |
@@ -45,9 +48,9 @@ suss ask "what does app/controllers/comments_controller.rb::CommentsController.c
 
 The page opens from disk and loads nothing from the network. Its styles, script and data are inside the file.
 
-- **Tiles** count the routes and GraphQL fields the code serves, the tables, the env vars, the pairs `check` compared, and the calls suss could not follow. Each count opens the list filtered to it.
+- **Tiles** count the routes and GraphQL fields the code serves, the tables, the env vars, the boundaries `check` compared, and the calls suss could not follow. Each count opens the list filtered to it.
 - **Worth knowing** lists up to five cards. Each card kind has a fixed rule over the facts below, and the rule shows on hover.
-- **Browse** lists every route, field, GraphQL type, page, table and env var, with filters. Clicking one opens it: a route's statuses and the conditions on each, the tables and variables it reaches, its callers, and the calls on the way suss could not follow. The Findings tab lists every finding `check` reported, errors first and grouped by kind, each with the route it is on and the lines on each side. Past 200 of one kind, it gives the rest as a count.
+- **Browse** lists every route, field, GraphQL type, page, table and env var, with filters. Clicking one opens it: a route's statuses and the conditions on each, the tables and variables it reaches, its callers, and the calls on the way suss could not follow. The Findings tab lists every finding `check` reported, errors first and grouped by kind, each with the route it is on, the lines on each side, and why it is low confidence when it is. It filters by severity, confidence and kind. Past 200 of one kind, it gives the rest as a count.
 - **Coverage** lists each read and what it found, each spec and how much of it the code serves, what `check` compared, and the calls suss could not follow most often.
 
 Press `/` or Cmd-K to jump to anything by name.

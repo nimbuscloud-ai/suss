@@ -10,7 +10,8 @@
 
 import { summaryRef } from "@suss/behavioral-ir";
 
-import { bodyShapesMatch } from "../body/bodyMatch.js";
+import { compareBodyShapes } from "../body/bodyMatch.js";
+import { differencesText } from "../body/shapeDifferences.js";
 import { makeSide } from "../coverage/responseMatch.js";
 import { boundaryKey } from "../pairing/pairing.js";
 import {
@@ -106,17 +107,21 @@ function compareGraphqlSources(
       continue;
     }
 
-    const returnMatch = bodyShapesMatch(
+    const nouns = {
+      actual: baseline.summary.identity.name,
+      declared: other.summary.identity.name,
+    };
+    const returnMatch = compareBodyShapes(
       baseline.contract.returnType,
       other.contract.returnType,
     );
-    if (returnMatch === "nomatch") {
+    if (returnMatch.verdict === "nomatch") {
       findings.push({
         kind: "contractDisagreement",
         boundary,
         provider: makeSide(baseline.summary),
         consumer: makeSide(other.summary),
-        description: `GraphQL sources disagree on return type at ${key}: ${baseline.summary.identity.name} and ${other.summary.identity.name} declare incompatible types`,
+        description: `GraphQL sources disagree on return type at ${key}: ${baseline.summary.identity.name} and ${other.summary.identity.name} declare incompatible types. ${differencesText(returnMatch.differences, nouns)}`,
         severity: "warning",
         sources: [
           summaryRef(baseline.summary),
@@ -133,14 +138,14 @@ function compareGraphqlSources(
       const a = baseArgs.get(name);
       const b = otherArgs.get(name);
       if (a !== undefined && b !== undefined) {
-        const argMatch = bodyShapesMatch(a.type, b.type);
-        if (argMatch === "nomatch") {
+        const argMatch = compareBodyShapes(a.type, b.type);
+        if (argMatch.verdict === "nomatch") {
           findings.push({
             kind: "contractDisagreement",
             boundary,
             provider: makeSide(baseline.summary),
             consumer: makeSide(other.summary),
-            description: `GraphQL sources disagree on argument "${name}" type at ${key}: ${baseline.summary.identity.name} and ${other.summary.identity.name} declare incompatible argument types`,
+            description: `GraphQL sources disagree on argument "${name}" type at ${key}: ${baseline.summary.identity.name} and ${other.summary.identity.name} declare incompatible argument types. ${differencesText(argMatch.differences, nouns)}`,
             severity: "warning",
             sources: [
               summaryRef(baseline.summary),

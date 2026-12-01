@@ -1,8 +1,14 @@
 // The package's public exports. The `suss` executable has its own entry
 // point, so importing this module runs nothing.
 
+// The counts and the confidence every surface shows, for the MCP server
+// and the plugin, which reach the checker through this package.
 export {
+  boundaryKeyOf,
   type CallFacts,
+  confidenceOf,
+  countCompared,
+  countFindings,
   type FunctionKey,
   functionOf,
   readCallFacts,
@@ -21,6 +27,7 @@ export {
   checkDir,
   checkDirectory,
   findingInOneLine,
+  reportedGroups,
 } from "./check.js";
 export { type CheckAtOptions, type CheckAtResult, checkAt } from "./checkAt.js";
 export { type BaseRead, type BaseRevision, readBase } from "./checkBase.js";
@@ -30,6 +37,10 @@ export {
   emptyProjectFinding,
   exitCodeOf,
 } from "./checkOutcome.js";
+export {
+  type ConfidenceFilter,
+  parseConfidenceFlag,
+} from "./confidenceFilter.js";
 export { contract } from "./contract.js";
 export { type CorroborateOptions, corroborateSummary } from "./corroborate.js";
 export {
@@ -134,6 +145,9 @@ export type {
   CheckOptions,
   CheckResult,
   FailOn,
+  GroupMark,
+  GroupRule,
+  ReportedGroup,
 } from "./check.js";
 export type { ContractOptions, ContractSource } from "./contract.js";
 export type { ExtractOptions } from "./extract.js";

@@ -386,14 +386,15 @@ describe("check CLI command", () => {
     ).toThrow(/could not read/);
   });
 
-  it("human output annotates sub-`high` confidence alongside the finding", () => {
-    // Confidence is informational only: the checker's severity logic
-    // doesn't look at it. The renderer surfaces it so reviewers can weigh
-    // findings themselves.
+  it("keeps a finding on a side read with low confidence at its severity, with the reason, and filters it out with --confidence high", () => {
     const prov = provider("getUser", [
       transition("t-200", { statusCode: 200, isDefault: true }),
     ]);
-    prov.confidence = { source: "inferred_static", level: "medium" };
+    prov.confidence = {
+      source: "inferred_static",
+      level: "low",
+      reason: "one of its returns matches nothing its pack reads",
+    };
     const cons = consumer("UserPage", [
       transition("ct-410", { conditionStatus: 410 }),
       transition("ct-default", { isDefault: true }),
@@ -402,25 +403,36 @@ describe("check CLI command", () => {
     fs.writeFileSync(providerPath, JSON.stringify([prov]));
     fs.writeFileSync(consumerPath, JSON.stringify([cons]));
 
+    let unfiltered: ReturnType<typeof check> | undefined;
     const output = captureStdout(() => {
-      check({
+      unfiltered = check({
         providerFile: providerPath,
         consumerFile: consumerPath,
-        all: true,
+        failOn: "warning",
+      });
+    });
+    let filtered: ReturnType<typeof check> | undefined;
+    const filteredOutput = captureStdout(() => {
+      filtered = check({
+        providerFile: providerPath,
+        consumerFile: consumerPath,
+        failOn: "warning",
+        confidence: "high",
       });
     });
 
-    // Provider is medium → annotation expected on the provider line.
-    // Consumer is high (default) → no annotation.
-    const providerLine = output
-      .split("\n")
-      .find((line) => line.includes("provider:"));
-    const consumerLine = output
-      .split("\n")
-      .find((line) => line.includes("consumer:"));
-
-    expect(providerLine).toMatch(/\(confidence: medium\)/);
-    expect(consumerLine).not.toMatch(/confidence:/);
+    expect(output).toContain("[WARNING] deadConsumerBranch");
+    expect(output).toContain(
+      `  confidence: low, because suss read ${prov.location.file}::getUser with low confidence: one of its returns matches nothing its pack reads`,
+    );
+    expect(output).toContain(
+      "1 finding: 0 error, 1 warning (1 low confidence), 0 info",
+    );
+    expect(unfiltered?.hasErrors).toBe(true);
+    expect(filteredOutput).toContain(
+      "Left out 1 low-confidence finding because of --confidence high.",
+    );
+    expect(filtered?.hasErrors).toBe(false);
   });
 
   it("human output does not annotate when both sides are high confidence", () => {
@@ -2329,10 +2341,9 @@ describe("the collapsed report", () => {
   }
 
   it("counts an info finding it leaves out, and names the flag that shows it", () => {
-    const output = renderFindings(
-      [infoFinding("boundaryFieldUnused", "orders")],
-      new Map(),
-    );
+    const output = renderFindings([
+      infoFinding("boundaryFieldUnused", "orders"),
+    ]);
 
     expect(output).not.toContain("[INFO]");
     expect(output).toContain("1 finding: 0 error, 0 warning, 1 info");
@@ -2341,32 +2352,33 @@ describe("the collapsed report", () => {
     );
   });
 
-  it("leaves a lowConfidence note out of the tally and says it left it out", () => {
-    const output = renderFindings(
-      [infoFinding("lowConfidence", "orders")],
-      new Map(),
-    );
+  it("counts a lowConfidence note as the info finding it is, with how many are low", () => {
+    const output = renderFindings([
+      {
+        ...infoFinding("lowConfidence", "orders"),
+        confidence: { level: "low", reasons: ["a body went unread"] },
+      },
+    ]);
 
     expect(output).not.toContain("[INFO]");
-    expect(output).not.toContain("1 finding");
-    expect(output).toBe(
-      "No findings.\n\nNot shown: 1 lowConfidence note on something suss read but could not compare. Run the same command with --all to see it.\n",
+    expect(output).toContain(
+      "1 finding: 0 error, 0 warning, 1 info (1 low confidence)",
+    );
+    expect(output).toContain(
+      "Not shown: 1 lowConfidence (info). Run the same command with --all to see it.",
     );
   });
 
-  it("names the notes after the findings it did not print", () => {
-    const output = renderFindings(
-      [
-        infoFinding("lowConfidence", "orders"),
-        infoFinding("lowConfidence", "accounts"),
-        infoFinding("boundaryFieldUnused", "invoices"),
-      ],
-      new Map(),
-    );
+  it("counts the notes by kind with the findings it did not print", () => {
+    const output = renderFindings([
+      infoFinding("lowConfidence", "orders"),
+      infoFinding("lowConfidence", "accounts"),
+      infoFinding("boundaryFieldUnused", "invoices"),
+    ]);
 
-    expect(output).toContain("1 finding: 0 error, 0 warning, 1 info");
+    expect(output).toContain("3 findings: 0 error, 0 warning, 3 info");
     expect(output).toContain(
-      "Not shown: 1 boundaryFieldUnused (info), 2 lowConfidence notes on things suss read but could not compare. Run the same command with --all to see them.",
+      "Not shown: 2 lowConfidence (info), 1 boundaryFieldUnused (info). Run the same command with --all to see them.",
     );
   });
 
@@ -2374,7 +2386,7 @@ describe("the collapsed report", () => {
     const findings = [infoFinding("lowConfidence", "orders")];
 
     for (const scope of [{ all: true }, { failOn: "info" as const }]) {
-      const output = renderFindings(findings, new Map(), scope);
+      const output = renderFindings(findings, scope);
       expect(output).toContain("[INFO] lowConfidence");
       expect(output).toContain("1 finding: 0 error, 0 warning, 1 info");
       expect(output).not.toContain("Not shown:");
@@ -2587,6 +2599,63 @@ describe("findings one filter gives at many routes", () => {
       );
       expect(output).toContain(
         "comes from: require_login (app/controllers/base_controller.rb:15)",
+      );
+    } finally {
+      fs.rmSync(before, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the low-confidence findings a change brings out of --since under --confidence high", () => {
+    const before = fs.mkdtempSync(path.join(os.tmpdir(), "suss-since-high-"));
+    try {
+      writeRoutes(before, false);
+      writeRoutes();
+      const apiPath = path.join(tmpDir, "api.json");
+      const handlers = JSON.parse(
+        fs.readFileSync(apiPath, "utf8"),
+      ) as BehavioralSummary[];
+      fs.writeFileSync(
+        apiPath,
+        JSON.stringify(
+          handlers.map((handler) =>
+            ["orders", "teams"].includes(handler.identity.name)
+              ? {
+                  ...handler,
+                  confidence: { source: "inferred_static", level: "low" },
+                }
+              : handler,
+          ),
+        ),
+      );
+      const changedFiles = BEHIND_FILTER.map(
+        (name) => `src/handlers/${name}.ts`,
+      );
+      const run = (options: Partial<Parameters<typeof checkDir>[0]>): string =>
+        captureQuietly(() =>
+          checkDir({ dir: tmpDir, since: before, ...options }),
+        ).output;
+
+      expect(run({ changedFiles })).toContain(
+        "5 new findings (2 low confidence), 0 resolved.",
+      );
+      const twoNew =
+        "  Left out 2 new low-confidence findings because of --confidence high. Run without it to see them.";
+      for (const narrowed of [{}, { changedFiles }]) {
+        const output = run({ ...narrowed, confidence: "high" });
+        expect(output).toContain(`3 new findings, 0 resolved.\n${twoNew}\n`);
+        expect(output.match(/Left out 2/g)).toHaveLength(1);
+      }
+      const { counts } = JSON.parse(run({ json: true, confidence: "high" }));
+      expect(counts).toMatchObject({ leftOut: 2, findings: { total: 3 } });
+
+      const undone = run({
+        dir: before,
+        since: tmpDir,
+        confidence: "high",
+        allowEmpty: true,
+      });
+      expect(undone).toContain(
+        "  0 new findings, 3 resolved.\n  Left out 2 resolved low-confidence findings because of --confidence high. Run without it to see them.\n",
       );
     } finally {
       fs.rmSync(before, { recursive: true, force: true });

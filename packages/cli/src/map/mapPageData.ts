@@ -28,9 +28,10 @@ export const FINDINGS_LISTED_PER_KIND = 10;
 
 /**
  * One finding as the inspector shows it: [kind, severity, description,
- * provider unit, provider line, consumer unit, consumer line]. The rows
- * go in a compressed block of their own, so they carry their text rather
- * than places in the string table.
+ * provider unit, provider line, consumer unit, consumer line, confidence,
+ * the reasons it is low]. The rows go in a compressed block of their
+ * own, so they have their text in them rather than places in the string
+ * table.
  */
 export type FindingRow = [
   string,
@@ -40,6 +41,8 @@ export type FindingRow = [
   number | null,
   number | null,
   number | null,
+  string,
+  string[],
 ];
 
 export interface PageData {
@@ -102,8 +105,8 @@ export interface PageData {
   >;
   cov: MapModel["coverage"];
   chk: MapModel["check"];
-  /** Per finding row: [kind, severity, the entry it is on or null], for the findings list. */
-  fi: Array<[number, number, number | null]>;
+  /** Per finding row: [kind, severity, the entry it is on or null, confidence], for the findings list. */
+  fi: Array<[number, number, number | null, number]>;
 }
 
 export interface EntryData {
@@ -241,6 +244,8 @@ function findingRow(finding: MapFinding): FindingRow {
     finding.provider.line,
     finding.consumer.unit,
     finding.consumer.line,
+    finding.confidence.level,
+    finding.confidence.reasons,
   ];
 }
 
@@ -387,7 +392,12 @@ function pageDataWith(model: MapModel, listed: ListedFindings): PageData {
     chk: model.check,
     fi: listed.findings.map((at) => {
       const finding = model.findings[at] as MapFinding;
-      return [s(finding.kind), s(finding.severity), finding.entry];
+      return [
+        s(finding.kind),
+        s(finding.severity),
+        finding.entry,
+        s(finding.confidence.level),
+      ];
     }),
   };
 }

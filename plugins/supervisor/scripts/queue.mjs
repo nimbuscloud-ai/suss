@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { editResult, saysAnything } from "./policy.mjs";
+import { confidenceArgs, editResult, saysAnything } from "./policy.mjs";
 import { whyItFailed } from "./suss.mjs";
 
 /** @typedef {import("./session.mjs").Session} Session */
@@ -181,6 +181,7 @@ async function readEdits(session, run, target) {
     "--since",
     session.snapshotDir("current"),
     "--json",
+    ...confidenceArgs(),
   ]);
   const report = parseSinceReport(checked.stdout);
   if (report === null) {

@@ -28,6 +28,20 @@ export const WAIT_FOR_STOP = new Set([
 ]);
 
 /**
+ * The `--confidence` flag every check the hooks run takes, from
+ * `SUSS_SUPERVISOR_CONFIDENCE`. `high` leaves the low-confidence findings
+ * out of what the agent is told and of what stops it. Without it the
+ * agent hears every finding, each low one with its reason.
+ *
+ * @returns {string[]}
+ */
+export function confidenceArgs() {
+  return process.env.SUSS_SUPERVISOR_CONFIDENCE === "high"
+    ? ["--confidence", "high"]
+    : [];
+}
+
+/**
  * Whether a finding still counts once `.sussignore` has had its say. A
  * rule that marks or hides a finding means somebody accepted it; a rule
  * that downgrades it leaves it counting at the lower severity.

@@ -223,7 +223,7 @@ suss map wrote .suss/map.html
   Routes        2 · 1 write a table
   Tables        1
   Env vars      0
-  Checked       3 pairs · 1 finding
+  Checked       1 of 3 boundaries · 1 finding
   Not followed  0 calls in 0 functions · 0 routes affected
 ```
 
