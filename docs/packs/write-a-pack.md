@@ -68,7 +68,7 @@ Pack health (1):
   no-output  itty-router  1 summaries -> 0 transitions
 ```
 
-Discovery works. This is a good place to check your work: the pack finds the right units without describing what happens inside them, and the CLI reports exactly that.
+Discovery works. The pack finds the right units without describing what happens inside them, and the CLI reports exactly that. This is a good place to check your work.
 
 The `no-output` line in the health report means the pack claimed a unit without describing anything inside it. `suss inspect` reports the same thing under the route it applies to:
 
@@ -91,7 +91,7 @@ A framework pack has three required fields, and you fill each one in from what t
 | What does producing a response look like? | returning `json(body)` or `error(status, message)`, both imported from the library | `terminals`, as `functionCall` matches |
 | How do inputs arrive? | one object the handler destructures, `({ params })` | `inputMapping`, as `objectParam` with `params` mapped to the path parameters |
 
-[Pack patterns](/packs/patterns) has every variant of each field. `json(user)` and `error(404, "no such user")` are both `functionCall` matches: each is a call to an imported function, and neither is a method on a parameter.
+[Pack patterns](/packs/patterns) has every variant of each field. `json(user)` and `error(404, "no such user")` are calls to imported functions, and neither is a method on a parameter. Both are `functionCall` matches.
 
 Set `requiresImport` on each. `json` and `error` are ordinary names, and without the gate the pack would read a project's own `json` helper as itty-router's, get the argument order wrong, and report high confidence while doing it.
 
@@ -193,7 +193,7 @@ An HTTP client is declared the same way with `httpRequests`, and its pack lists 
 
 ## Hardcoded names
 
-Every identifier written into a pack has to be one the library itself declares. `Router`, `json` and `error` come from itty-router and belong in the pack.
+Every identifier written into a pack has to be one the library itself declares. `Router`, `json` and `error` come from itty-router. They belong in the pack.
 
 A wrapper your own team wrote doesn't. It goes in the pack's options, which the CLI fills from `-f <pack>=config.json` or from a [dependency stub](/guides/teach-a-dependency). In TypeScript, with the factory typed against the options interface, that looks like this:
 

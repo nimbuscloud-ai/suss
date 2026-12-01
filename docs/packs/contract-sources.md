@@ -75,7 +75,7 @@ The first summary is the schema file itself. It has the SDL text under `metadata
 
 Committed `.graphql` and `.gql` operation documents, one file or a directory walked recursively. Every query, mutation and subscription becomes a client-kind summary on the consumer side.
 
-Use this when your repo keeps its operations in files, since then suss doesn't have to trace anything through the code.
+Use this when your repo keeps its operations in files. suss reads each operation from its file instead of tracing it through the code.
 
 ```bash
 $ suss contract --from graphql-documents src/queries -o operations.json
@@ -90,7 +90,7 @@ src/queries/productList.graphql
        !! Fragment spread "...ProductListItem" has no matching fragment definition in the read set; its selections are not part of this summary.
 ```
 
-The reader resolves each fragment spread against every fragment definition in the files it read. It inlines the fragment into the stored document, where pairing reads the selected fields.
+The reader resolves each fragment spread against every fragment definition in the files it read. It inlines the fragment into the stored document. Pairing reads the selected fields from that document.
 
 A spread the reader can't expand stays in the document as written and becomes a gap on that summary. The warning in the output above is one of these. Pass the whole directory and the reader finds the fragment.
 
@@ -177,7 +177,7 @@ infra/main.tf
      Table: acme-uploads
 ```
 
-The reader loads both the AWS and the Google Cloud provider, and one command covers a configuration that uses either. A resource whose name the configuration computes comes out unnamed.
+The reader loads both the AWS and the Google Cloud provider. One command covers a configuration that uses either one, or both. A resource whose name the configuration computes comes out unnamed.
 
 ## `wrangler`
 
@@ -270,7 +270,7 @@ A contract source marks what it writes with `confidence: { source: "derived", le
 
 `derived` marks a transition that came from a declaration, and `level` says how precisely the source stated it. Every OpenAPI operation is `high`. A transition a reader adds that the source doesn't state is lower: the error a GraphQL resolver can throw is `low`, and the error path of an AppSync resolver is `medium`.
 
-Read `derived` as a note about where the summary came from. A well-formed OpenAPI document is often more precise than the TypeScript behind it, and then the derived summary is the better description of the two.
+Read `derived` as a note about where the summary came from. A derived summary can be the better description of the two. A well-formed OpenAPI document is often more precise than the TypeScript behind it.
 
 The checker pairs by method and normalized path whatever the source. `:id` on one side matches `{id}` on the other. `confidence.source` stays on both sides for anybody who wants to filter by it.
 
@@ -282,7 +282,7 @@ A contract source leaves four things out on purpose:
 |---|---|
 | Validating its own input | A malformed template or a broken `$ref` produces best-effort output. Validation is a job for the format's own tooling. |
 | Predicting runtime state | A throttled endpoint can return 429, and whether it does depends on traffic. The summary covers every behavior that is possible. |
-| Modeling authorization per caller | The reader records that an authorizer is attached, which makes 401 and 403 possible. Whether user X is denied on resource Z is runtime state. |
+| Modeling authorization per caller | The reader records that an authorizer is attached. A route with an authorizer can return 401 and 403. Whether user X is denied on resource Z is runtime state. |
 | Backfilling a field the source left out | An OpenAPI response without a body schema emits a null body. |
 
 ## Adding a source
