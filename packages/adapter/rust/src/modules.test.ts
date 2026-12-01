@@ -1295,6 +1295,18 @@ describe("resolveUsePath", () => {
       },
     );
 
+    it("keeps them apart when the test module is declared last", async () => {
+      const [fake, live] = [fakeAndLive.slice(0, 3), fakeAndLive.slice(3, 6)];
+      const crate = await libraryOf([...live, ...fake, "mod api;"], theirs);
+      const api = moduleAt(crate, "crate::api");
+      const files = [false, true].map((cfgTest) => {
+        const target = resolveIn(api, "crate::client::send", cfgTest);
+        return target.kind === "module" ? relative(target.module.file) : null;
+      });
+
+      expect(files).toEqual(["src/live_client.rs", "src/fake_client.rs"]);
+    });
+
     it("leaves a test module out of normal code when the other is read in every build", async () => {
       const crate = await libraryOf(
         [
