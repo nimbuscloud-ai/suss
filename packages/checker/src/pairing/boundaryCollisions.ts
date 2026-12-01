@@ -13,14 +13,15 @@
  * serves its route, so neither is a second claim.
  */
 
-import { BOUNDARY_ROLE, readHttpMetadata } from "@suss/behavioral-ir";
+import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 import { operationKey } from "@suss/ir-core";
 
 import { readDeclaredContract } from "../contract/declaredContract.js";
 import { readGraphqlDeclaredContract } from "../contract/graphqlContract.js";
 import { servicesOf } from "./pairing.js";
+import { codeServing } from "./servingCode.js";
 
-import type { BehavioralSummary, HttpMetadata } from "@suss/behavioral-ir";
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 
 /** A summary, and the summaries file it was read from. */
 export interface SummaryClaim {
@@ -83,55 +84,13 @@ function providedKey(summary: BehavioralSummary): string | null {
   return operationKey(binding);
 }
 
-type HandlerPointer = NonNullable<HttpMetadata["implementingHandler"]>;
-
-/**
- * Whether a route a deployment template declares is served by code read
- * from another file. The template says which handler implements the
- * route, as SAM does for a Lambda behind API Gateway.
- */
+/** Whether a route a deployment template declares is served by code read from another file. */
 function implementedIn(
   claim: SummaryClaim,
   claims: readonly SummaryClaim[],
 ): boolean {
-  const pointer = readHttpMetadata(claim.summary)?.implementingHandler;
-  return (
-    pointer !== undefined &&
-    claims.some(
-      (other) => other.file !== claim.file && deploys(pointer, other.summary),
-    )
-  );
-}
-
-/** Whether the handler the template points at is this code: the same deployable, or the same module and export. */
-function deploys(pointer: HandlerPointer, code: BehavioralSummary): boolean {
-  const unit = code.identity.deployableUnit;
-  if (
-    pointer.functionLogicalId !== undefined &&
-    unit?.instanceName === pointer.functionLogicalId
-  ) {
-    return true;
-  }
-  const module = joinedPath(pointer.codeUri ?? "", pointer.modulePath);
-  return (
-    code.location.exportName === pointer.exportName &&
-    code.location.file.replace(/\.[^./]+$/, "") === module
-  );
-}
-
-/** Joins two forward-slash paths the way a template's `CodeUri` and handler path combine, dropping `.` and empty segments. */
-function joinedPath(base: string, rest: string): string {
-  const segments: string[] = [];
-  for (const segment of `${base}/${rest}`.split("/")) {
-    if (segment === "" || segment === ".") {
-      continue;
-    }
-
-    if (segment === ".." && segments.length > 0) {
-      segments.pop();
-      continue;
-    }
-    segments.push(segment);
-  }
-  return segments.join("/");
+  const elsewhere = claims
+    .filter((other) => other.file !== claim.file)
+    .map((other) => other.summary);
+  return codeServing(claim.summary, elsewhere) !== claim.summary;
 }
