@@ -178,9 +178,9 @@ function startsAtDefaultedParameter(value: Node): boolean {
 
 /**
  * The parameter a name is, when its own function writes it again and the
- * run follows every one of those writes. The facts say nothing of such a
- * name, and a run asks only where it has reached no write, so what the
- * name is there is what the caller passed.
+ * run follows every one of those writes. The facts leave such a name out.
+ * A run asks only where it hasn't reached a write, and there the name is
+ * what the caller passed.
  */
 function parameterReadBefore(name: Node): ParameterDeclaration | null {
   const [declared] = Node.isIdentifier(name)
@@ -203,7 +203,7 @@ function parameterReadBefore(name: Node): ParameterDeclaration | null {
     : null;
 }
 
-/** The statement a write is, or null for one inside an expression or a pattern, which no run reads. */
+/** The statement a write is, or null for one inside an expression or a pattern, which a run doesn't read. */
 export function assignmentStatementOf(written: Node): Node | null {
   const assignment = climbSyntax(written).getParent();
   const statement =

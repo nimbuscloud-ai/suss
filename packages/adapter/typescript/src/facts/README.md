@@ -477,32 +477,35 @@ could not see, which is less code to keep correct.
 
 `writesToBinding` lists a variable's writes, and the rules settle on one
 only when the function runs them in order and the last one wins. A name
-a pattern binds gets no such list, so the emitter states nothing about
-one that is written again.
+a pattern binds doesn't get that list. The emitter leaves one that is
+written again out of the facts.
 
 A parameter's value comes from its callers. Most functions that write a
 parameter write `opts = opts || {}`, which fills in what a caller left
 out, and the emitter states that such a parameter is what its callers
 pass. `valuesReplacedIn` says which values a write replaces: `??` and
 `??=` replace null and undefined, `||` and `||=` replace every falsy
-value, and any other write replaces whatever was passed. For that last
-kind the emitter states nothing.
+value, and any other write replaces whatever was passed. The emitter
+leaves that last kind out of the facts.
 
 Two readers can still say what such a parameter is. The evaluator asks
-for it only where a run has reached no write, so `parameterReadBefore`
-gives it what the caller passed, as long as the run follows every write.
+for it only where a run hasn't reached a write yet. `parameterReadBefore`
+gives it what the caller passed there, when the run follows every write.
 A response helper's status parameter is what the call site wrote out,
 when that value is one the writes keep.
 
 The subject of a condition is read where the condition is, so it can
 come before any write. `let row = cache.get(id); if (row === undefined)
 { row = load(id); }` tests what the cache gave. `isReadBeforeWrites`
-says so when the declaration, the read and every write are in one body,
-the read runs first, and no loop runs it again on the same local. The
-source order is the run order except in two places: a pattern runs after
-the value it takes apart, and a `switch` tests every `case` before it
-runs its `default`. A nested function or a class can run at any time, so
-a read or a write inside one counts as after.
+is true when the declaration, the read and every write are in one body,
+the read runs first, and a loop doesn't run it again on the same local.
+The source order is the run order except in two places: a pattern runs
+after the value it takes apart, and a `switch` tests every `case` before
+it runs its `default`. A nested function or a class can run at any time.
+A read or a write inside one counts as after. In a loop that contains
+both, the read runs again after the write unless the next statement is a
+`return`, a `throw` or the loop's own `break`. A `try` inside the loop
+counts as going round again, since it may catch what left.
 
 Every reader that follows a declaration to its value asks
 `isWrittenAgain` or `onlyValueOf` first. A pattern, the head of a

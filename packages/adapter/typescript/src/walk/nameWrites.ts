@@ -95,7 +95,7 @@ export function namesWrittenAt(node: Node): WrittenName[] {
     : [];
 }
 
-/** What a `var` sets, with a value, in a pattern or as the head of a loop. One that only declares a name sets nothing. */
+/** What a `var` sets, with a value, in a pattern or as the head of a loop. One that only declares a name doesn't write it. */
 function namesSetByVar(node: VariableDeclaration): WrittenName[] {
   const name = node.getNameNode();
   const value = node.getInitializer();

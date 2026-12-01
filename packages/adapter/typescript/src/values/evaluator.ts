@@ -44,9 +44,9 @@ export function soundValueOf(
 }
 
 /**
- * The same, for a caller that wants a string or a constant and nothing
- * out of a list or an object. Code the run can't see may change a field
- * of one, so a field read is a hole here.
+ * The same, for a caller that wants only a string or a constant. Code the
+ * run can't see may change what is in a list or an object. A field read
+ * is a hole here.
  */
 export function scalarValueOf(node: Node): Value {
   const project: Project = node.getProject();

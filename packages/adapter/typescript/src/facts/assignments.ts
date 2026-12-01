@@ -422,7 +422,7 @@ export function writeNodesOf(declaration: LocalDeclaration): Node[] {
   return assignmentsTo(declaration).map((write) => write.node);
 }
 
-/** What a declaration sets its name to, when nothing writes the name again. */
+/** What a declaration sets its name to, when the name isn't written again. */
 export function onlyValueOf(
   declaration: VariableDeclaration,
 ): Expression | undefined {

@@ -113,8 +113,8 @@ value would not cover every run. A sound run:
 - reads only names bound in the function it runs and the functions it
   inlines, and only names `followsWrites` is true of. A name may be
   written again, as long as every write is an assignment statement the
-  run reaches in order. A name from outside, a parameter nobody passed, a
-  member and a declared type are holes.
+  run reaches in order. A name from outside, a parameter the call didn't
+  pass, a member and a declared type are holes.
 - makes every call when it reaches it, and inlines only what `callable`
   returns. A sound lowering returns a function there only when the call
   runs that function and nothing else.

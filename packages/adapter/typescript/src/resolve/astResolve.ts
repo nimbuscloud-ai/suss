@@ -146,8 +146,8 @@ function resolveIdentifier(
 
 /**
  * What a local written more than once is where it is read, or null when
- * the checker's type at the read is the answer. A local with no value to
- * start from is left to the checker, which follows the writes to it.
+ * the checker's type at the read is the answer. A local declared without
+ * a value is left to the checker, which follows the writes to it.
  */
 function shapeOfReassigned(
   read: Identifier,

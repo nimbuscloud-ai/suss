@@ -1,10 +1,10 @@
 /**
  * Whether a read of a local comes before every write to it, so that the
  * local is still what its declaration set it to. JavaScript runs a body
- * in the order it is written, so the source is enough to tell wherever
- * nothing goes back: the declaration, the read and the write are in one
- * body, and no loop runs the read again after the write. Anything this
- * can't see to be before a write counts as after it.
+ * in the order it is written. The source is enough to tell when the
+ * declaration, the read and the write are in one body and a loop doesn't
+ * run the read again after the write. Anything this can't see to be
+ * before a write counts as after it.
  */
 
 import { Node, SyntaxKind } from "ts-morph";
@@ -99,11 +99,51 @@ function loopRunsBoth(read: Place, write: Place, declared: Declared): boolean {
     (node) =>
       Node.isIterationStatement(node) &&
       isWithin(write, node) &&
-      !isDeclaredEachTime(declared, node),
+      !isDeclaredEachTime(declared, node) &&
+      !leavesLoopAfter(write, node),
   );
 }
 
-/** Whether each time round a loop has a local of its own. */
+/** Whether the statement after a write ends the loop. A `try` inside the loop could keep it going. */
+function leavesLoopAfter(write: Place, loop: IterationStatement): boolean {
+  const inside = write.around.slice(0, write.around.indexOf(loop));
+  const next = statementAfter(write);
+  if (next === undefined || inside.some(Node.isTryStatement)) {
+    return false;
+  }
+
+  const isOwnBreak =
+    Node.isBreakStatement(next) &&
+    next.getLabel() === undefined &&
+    !inside.some((node) => isBreakable(node));
+  return (
+    Node.isReturnStatement(next) || Node.isThrowStatement(next) || isOwnBreak
+  );
+}
+
+function isBreakable(node: Node): boolean {
+  return Node.isIterationStatement(node) || Node.isSwitchStatement(node);
+}
+
+/** The statement that always runs after the one a write is in, when the source has it next in the same list. */
+function statementAfter(write: Place): Node | undefined {
+  const statement = write.around.find(Node.isStatement);
+  const list = statement?.getParent();
+  if (
+    !(
+      Node.isExpressionStatement(statement) ||
+      Node.isVariableStatement(statement)
+    ) ||
+    !Node.isStatemented(list)
+  ) {
+    return undefined;
+  }
+
+  const statements: Node[] = list.getStatements();
+  return statements[statements.indexOf(statement) + 1];
+}
+
+/** Whether each time round a loop has a separate local. */
 function isDeclaredEachTime(
   declared: Declared,
   loop: IterationStatement,
@@ -115,7 +155,7 @@ function isDeclaredEachTime(
   );
 }
 
-/** Whether the read runs before the write, where nothing goes back. */
+/** Whether the read runs before the write, where the source order is the run order. */
 function runsBefore(read: Place, write: Place): boolean {
   const value = valueWrittenBy(write.node);
   if (value !== undefined && isWithin(read, value)) {
