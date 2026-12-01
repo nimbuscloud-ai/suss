@@ -58,11 +58,24 @@ The action runs `suss extract` at the head of the pull request, checks the base 
 >
 > <sub>Read by suss at 3f2a1c9. The summaries it compared are the `suss-diff` artifact of the run.</sub>
 
-The first line counts what moved: how many boundaries, how many of their outcomes and effects, and how many units further in are different too. After that there is a block for each boundary that moved. `outcomes` covers what it returns and under what test, and `effects` covers what a request now reaches or has stopped reaching. A unit deeper in the project gets no block of its own, because the boundaries that reach it already show what its change did.
+The first line counts what moved: how many boundaries, how many of their outcomes and effects, and how many units further in are different too.
 
-When one filter, middleware or error handler gives the same outcome to several routes, the comment prints it once under `From <wrapper>`, with the routes that have it and the routes the wrapper runs on that still do not. A batch of routes gaining a 401 prints as the single edit that caused it.
+After that there is a block for each boundary that moved:
 
-Last come the files whose units moved. When a unit has only a couple of changed lines, the comment writes them out. When it has more, the comment prints a count instead. A unit in a file the pull request edited gets the count either way, because the reviewer already has that file's diff in front of them. A comment stops at 65,536 characters, so the action renders it with `--budget`, and the report counts what it left out. The whole diff is in the run's artifact.
+| Part | What it covers |
+|---|---|
+| `outcomes` | What the boundary returns, and under what test. |
+| `effects` | What a request now reaches, or has stopped reaching. |
+
+A unit deeper in the project gets no block of its own, because the boundaries that reach it already show what its change did.
+
+When one filter, middleware or error handler gives the same outcome to several routes, the comment prints it once under `From <wrapper>`. It lists the routes that have it and the routes the wrapper runs on that still do not. A batch of routes gaining a 401 prints as the single edit that caused it.
+
+### Changes by file
+
+Last come the files whose units moved. When a unit has only a couple of changed lines, the comment writes them out. When it has more, the comment prints a count instead. A unit in a file the pull request edited gets the count either way, because the reviewer already has that file's diff in front of them.
+
+A comment stops at 65,536 characters, so the action renders it with `--budget`, and the report counts what it left out. The whole diff is in the run's artifact.
 
 ## Choosing the packs
 
@@ -85,10 +98,16 @@ For Python that is `--dir src -f fastapi`, and for Ruby `--dir app -f rails`.
 | `version` | `latest` | The version of `@suss/cli` to install. |
 | `install` | empty | A shell command that installs dependencies in the base checkout, such as `pnpm install --frozen-lockfile` or `npm ci && npm run build`. When it is empty the base checkout shares the head's `node_modules` directories, and that works as long as the pull request does not change dependencies. |
 | `comment` | `true` | Whether to post the comment. Set it to `false` to read the outputs and do something else with them. |
-| `findings` | `false` | Whether to add the findings the pull request introduced to the comment, after the diff. The action runs `suss check --since` over the two summary files with `--changed-files`, so the comment lists the findings that are new since the base and touch a changed file, a unit whose behavior moved, or a changed boundary, and the ones it resolved. Errors and warnings print in full and info findings are counted. The whole report is `findings.txt` in the run's artifact. See [Checking a pull request](/reference/cli/check#checking-a-pull-request). |
+| `findings` | `false` | Whether to add the findings the pull request introduced to the comment, after the diff. See [Findings in the comment](#findings-in-the-comment). |
 | `artifact-name` | `suss-diff` | The name of the run artifact that keeps both summary files and the diff. Two uses of the action in one workflow need two names. |
 | `cache` | `true` | Whether to keep suss's per-file cache and each commit's summaries in the repository's actions cache. |
 | `token` | `github.token` | The token used to post the comment. It needs `pull-requests: write`. |
+
+### Findings in the comment
+
+With `findings: true`, the action runs `suss check --since` over the two summary files with `--changed-files`. The comment then lists the findings that are new since the base and touch a changed file, a unit whose behavior moved, or a changed boundary, and the ones the pull request resolved.
+
+Errors and warnings print in full and info findings are counted. The whole report is `findings.txt` in the run's artifact. See [Checking a pull request](/reference/cli/check#checking-a-pull-request).
 
 ## The action's outputs
 
@@ -116,7 +135,9 @@ Reading a large project takes a while, and the action reads it twice. Two caches
 
 The first is suss's own per-file cache, so a file the pull request did not touch is not read again. A run that changes one file reads that file and whatever depends on it.
 
-The second cache keeps the summaries of each commit, and that is why the workflow at the top has a `push` trigger. On a push to the default branch, the action reads the commit, saves its summaries under it and stops. It posts no diff and no comment, and `changed` comes back empty. A pull request whose base is that commit restores those summaries and skips the base checkout. A pull request whose base was never read this way reads the base itself and saves it for its own later pushes.
+The second cache keeps the summaries of each commit, and that is why the workflow at the top has a `push` trigger. On a push to the default branch, the action reads the commit, saves its summaries under it and stops. It posts no diff and no comment, and `changed` comes back empty.
+
+A pull request whose base is that commit restores those summaries and skips the base checkout. A pull request whose base was never read this way reads the base itself and saves it for its own later pushes.
 
 Both caches are keyed on the installed version of `@suss/cli` and on `extract` and `working-directory`, so a new release or a change to the packs starts them from empty. Set `cache: false` to read everything on every run.
 
@@ -160,7 +181,9 @@ jobs:
         run: npx @suss/cli check --dir summaries/ --fail-on error
 ```
 
-`check --dir` pairs every provider summary with every consumer summary that shares a boundary key, `GET /users/:id` or `bus:aws_sqs PaidQueue`. The two sides do not have to come from the same kind of source: a provider read out of an OpenAPI document pairs with a consumer read out of axios call sites.
+`check --dir` pairs every provider summary with every consumer summary that shares a boundary key, `GET /users/:id` or `bus:aws_sqs PaidQueue`.
+
+The two sides do not have to come from the same kind of source: a provider read out of an OpenAPI document pairs with a consumer read out of axios call sites.
 
 With a `suss.json` committed, `npx @suss/cli check` does all of that. It runs every extract and every contract read that the file lists, then compares the results. [Add suss to a project](/guides/add-to-project) covers what `init` writes.
 
@@ -168,7 +191,16 @@ With a `suss.json` committed, `npx @suss/cli check` does all of that. It runs ev
 
 `check` exits 1 when it finds something at or above the severity you give `--fail-on`, and `error` is the default. Warnings and info findings print without failing the build. Move to `--fail-on warning` once every accepted finding is in `.sussignore` and a new warning means something.
 
-Three other exits matter here. A run that paired nothing exits 3, because having nothing to report looks the same as both sides agreeing, and a step can tell that from a finding. Pass `--allow-empty` when you expect an empty run, such as checking one side before the other has been extracted. A bare `check` in a project where no pack matched the source exits 4. A repository with no source suss reads, such as a dbt project, exits 0 with one line saying suss does not cover it, so a check shared across repositories stays green there. `--at` exits 1 when it matches nothing. [Exit codes](/reference/cli/exit-codes) lists what every command returns.
+Other exits matter here too:
+
+| Exit | When | What to do |
+|---|---|---|
+| `3` | The run paired nothing. Having nothing to report looks the same as both sides agreeing, so a step can tell this apart from a finding. | Pass `--allow-empty` when you expect an empty run, such as checking one side before the other has been extracted. |
+| `4` | A bare `check` ran in a project where no pack matched the source. | Run `suss init` to see what it looked for. |
+| `0` | The repository has no source suss reads, such as a dbt project. It prints one line saying suss does not cover it, so a check shared across repositories stays green there. | Nothing. |
+| `1` | `--at` matched nothing. | Check the file, line, boundary or summary you passed. |
+
+[Exit codes](/reference/cli/exit-codes) lists what every command returns.
 
 Do not gate on `--fail-on info`. Info findings are advisory. Failing the build on them causes churn without telling you anything.
 
@@ -186,7 +218,15 @@ Do not gate on `--fail-on info`. Info findings are advisory. Failing the build o
   run: node -e 'const r = require("./findings.json"); console.log(r.findings.filter((f) => f.severity === "error").length)'
 ```
 
-`check --json` writes one object, not a bare array. `findings` is the IR's `Finding[]`, the same type the checker exports, and the other keys describe the run around it: `run`, `pairs`, `unmatched`, `unchecked`, `skipped`, `runtimeNamedCrossings`, `summariesWithGaps` and `collisions`. `run` lists the reasons a run could not compare anything, such as `nothingPaired`, so a tool that reads only `.findings` misses a run that failed that way. A downstream tool reads `.findings` and `.run`, and it can validate the findings against the schema `@suss/behavioral-ir` exports.
+`check --json` writes one object, not a bare array:
+
+| Key | What it has |
+|---|---|
+| `findings` | The IR's `Finding[]`, the same type the checker exports. |
+| `run` | The reasons a run could not compare anything, such as `nothingPaired`. |
+| `pairs`, `unmatched`, `unchecked`, `skipped`, `runtimeNamedCrossings`, `summariesWithGaps`, `collisions` | The run around the findings. |
+
+A tool that reads only `.findings` misses a run that failed because it compared nothing. A downstream tool reads `.findings` and `.run`, and it can validate the findings against the schema `@suss/behavioral-ir` exports.
 
 A red check with nothing parseable behind it gives an automated fixer nothing to act on, so write the JSON somewhere the same job can read it.
 
