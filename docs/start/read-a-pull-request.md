@@ -95,20 +95,20 @@ src/routes/users.ts
   ~ get
 ```
 
-## What the diff shows
+## Diff output
 
 The text diff is two edited lines in one file, and those two lines change what callers get:
 
 - A caller that treated `200` as a usable account now receives deleted accounts as well.
 - A caller that read `email` gets `undefined`.
 
-The response still matches the `User` type and the OpenAPI document still lists `200 | 404 | 410`, so the compiler and the schema both pass.
+The compiler and the schema both pass. The response still matches the `User` type, and the OpenAPI document still lists `200 | 404 | 410`.
 
 `--diff` reports the units whose behavior moved, whatever lines the pull request touched. When a large change moves the behavior of one unit, you get a report about that one unit.
 
 <!-- suss:unchecked check --base reads git history, and the example runner works in a folder that is not a repository -->
 
-## The findings it introduced
+## New findings
 
 `inspect --diff` says what moved. `check --base` says which of those moves break something on the other side of a boundary. Say the project also has a client for the route, in `src/web/profile.ts`:
 
@@ -148,14 +148,14 @@ Compared with eb902e5, where this branch left origin/main. 1 file changed:
   boundary: hono (http) GET /users/:id
 ```
 
-The client still waits for a `410` that the route stopped sending. The report goes on to say that nothing in the client tells the new `status: "deleted"` body apart from a live account. Each finding gives the file and line on both sides.
+The client still waits for a `410` that the route stopped sending. The report goes on to say that the client can't tell the new `status: "deleted"` body apart from a live account. Each finding gives the file and line on both sides.
 
 | Finding | In the report |
 |---|---|
 | New since the base | listed in full |
 | Fixed by the branch | listed after the new ones, one line each |
 | Already on the base | left out |
-| Touches nothing the branch changed | left out |
+| Doesn't touch anything the branch changed | left out |
 
 The checkout is left alone: the base is written out of git into a temporary folder and read there with the same packs. An agent reviewing the branch gets the same result from the MCP server's `suss_check` with `base: "origin/main"`.
 
@@ -190,13 +190,13 @@ jobs:
 
 `@v0.41.0` pins the action to a release. A commit SHA in place of the tag pins it to code you have read.
 
-The action reads the packs from your `suss.json`, the file `suss init` writes. If you do not have one, it picks the packs `init` would have picked. Five inputs cover most projects:
+The action reads the packs from your `suss.json`, the file `suss init` writes. If you don't have one, it picks the packs `init` would have picked. Five inputs cover most projects:
 
 | Input | What it does | Default |
 |---|---|---|
-| `extract` | Takes the arguments you would pass to `suss extract` after the command, so you can choose your own packs: `-p tsconfig.json -f hono -f prisma`. | empty |
+| `extract` | Takes the arguments you would pass to `suss extract` after the command, to choose your own packs: `-p tsconfig.json -f hono -f prisma`. | empty |
 | `working-directory` | The directory to run `suss extract` in, for a service kept in a subdirectory of the repository. | `.` |
-| `install` | A shell command that installs dependencies in the base checkout, such as `pnpm install --frozen-lockfile`. If you leave it empty, the base checkout shares the head checkout's `node_modules`, and that works as long as the pull request does not change dependencies. | empty |
+| `install` | A shell command that installs dependencies in the base checkout, such as `pnpm install --frozen-lockfile`. If you leave it empty, the base checkout shares the head checkout's `node_modules`, and that works as long as the pull request doesn't change dependencies. | empty |
 | `findings` | Adds the findings the pull request introduced to the comment, after the diff, the way `check --base` reports them. | `false` |
 | `comment` | Whether to post the comment. See [A pull request from a fork](#a-pull-request-from-a-fork). | `true` |
 
@@ -211,7 +211,7 @@ If you would rather not see that failure, turn the comment off for pull requests
           comment: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
 ```
 
-### What the comment looks like
+### Example comment
 
 The comment on the change above looks like this:
 

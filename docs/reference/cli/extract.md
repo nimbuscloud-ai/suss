@@ -182,7 +182,7 @@ Pack health (1):
   no-config  graphql-ruby  reads nothing until root is set, for example {"root":"app/graphql"}. Write that to a JSON file and pass -f graphql-ruby=<config.json>.
 ```
 
-When no other pack in the run produced a summary, the run fails like any other empty one. See [Fix a run that found nothing](/guides/fix-an-empty-run#a-pack-needs-an-option-you-did-not-give).
+When no other pack in the run produced a summary, the run fails like any other empty one. See [Missing pack option](/guides/fix-an-empty-run#missing-pack-option).
 
 Most packs have nothing to configure. `aws-dynamodb` takes `requiresImport`, the modules whose presence, directly or through a file the project imports, makes a file one the pack should read. `react-router` takes `errorHelpers`, the project's own helpers that turn an error into a response.
 

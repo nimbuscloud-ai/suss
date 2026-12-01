@@ -58,10 +58,7 @@ export const sidebar: SidebarItem[] = [
         link: "/guides/work-across-services",
       },
       { text: "Accept a finding", link: "/guides/accept-a-finding" },
-      {
-        text: "Fix a run that found nothing",
-        link: "/guides/fix-an-empty-run",
-      },
+      { text: "Troubleshooting", link: "/guides/fix-an-empty-run" },
       {
         text: "Teach suss a dependency",
         link: "/guides/teach-a-dependency",

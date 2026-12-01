@@ -8,7 +8,7 @@ aside: false
 
 <figure class="suss-shot">
   <a href="/examples/lobsters.html" target="_blank" rel="noopener">
-    <img class="suss-light-only" src="/images/map-lobsters-light.png" width="1280" height="580" alt="The suss map of lobsters: 200 routes, 31 tables, 19 env vars, 26 pairs checked with 12 findings, and 176 calls suss could not follow. Below the counts, a finding: POST /stories/check_url_dupe returns 400 and its caller never checks for it.">
+    <img class="suss-light-only" src="/images/map-lobsters-light.png" width="1280" height="580" alt="The suss map of lobsters: 200 routes, 31 tables, 19 env vars, 26 pairs checked with 12 findings, and 176 calls suss couldn't follow. Below the counts, a finding: POST /stories/check_url_dupe returns 400 and its caller never checks for it.">
     <img class="suss-dark-only" src="/images/map-lobsters-dark.png" width="1280" height="580" alt="The suss map of lobsters in dark mode, with the same counts and finding.">
   </a>
 </figure>
@@ -32,12 +32,12 @@ aside: false
 npx @suss/cli map
 ```
 
-It writes `.suss/map.html`. The page opens from disk and loads nothing from the network.
+It writes `.suss/map.html`. The page opens from disk and doesn't load anything from the network.
 
-## What the map shows
+## Map contents
 
 - **Routes:** what each one returns and when, and the tables and env vars it reaches.
 - **Tables:** every route that reads or writes each one, with the line that does it.
-- **Calls not followed:** the calls suss could not read, and the routes they affect.
+- **Calls not followed:** the calls suss couldn't read, and the routes they affect.
 
 Every flag is in the [`suss map` reference](/reference/cli/map).

@@ -1,6 +1,6 @@
 ---
 title: Work across services
-description: Extract each service into one folder and check them together, so a handler in one repo and the client that calls it in another are compared against each other.
+description: Extract each service into one folder and check them together. suss compares a handler in one repo with the client that calls it from another.
 ---
 
 # Work across services
@@ -13,9 +13,9 @@ npx @suss/cli extract -p apps/storefront/tsconfig.json -f fetch -o summaries/sto
 npx @suss/cli check --dir summaries/
 ```
 
-suss pairs summaries by boundary, so it compares a handler in one service with the client that calls it in another, whichever run wrote them.
+suss pairs summaries by boundary. It compares a handler in one service with the client that calls it in another, whichever run wrote them.
 
-Order does not matter, because `check` reads whatever is in the folder. Each team writes the extract command for its own service. The pipeline runs all of them.
+Order doesn't matter, because `check` reads whatever is in the folder. Each team writes the extract command for its own service. The pipeline runs all of them.
 
 ## Two repos
 
@@ -36,7 +36,7 @@ npx @suss/cli extract -p tsconfig.json -f fetch -o summaries/storefront.json
 npx @suss/cli check --dir summaries/
 ```
 
-`extract` writes file paths relative to the project it read, and the format has nothing machine-specific in it, so the file means the same thing in the consumer's repo as it did in the provider's. [Publish summaries](/guides/publish-summaries) shows how to ship the file inside the package instead of copying it.
+The file means the same thing in the consumer's repo as it did in the provider's. `extract` writes file paths relative to the project it read, and the format has nothing machine-specific in it. [Publish summaries](/guides/publish-summaries) shows how to ship the file inside the package instead of copying it.
 
 You can also pass both files, when the folder has more in it than the pair you want:
 
@@ -44,7 +44,7 @@ You can also pass both files, when the folder has more in it than the pair you w
 npx @suss/cli check summaries/catalog.json summaries/storefront.json
 ```
 
-## When the provider stops sending a field
+## Removed field
 
 The catalog service used to send a discounted price and no longer does:
 
@@ -72,7 +72,7 @@ export function loadProduct(sku: string) {
 }
 ```
 
-Neither repository imports the other, and no type connects them. `check` reports it anyway:
+Neither repository imports the other, and they don't share a type. `check` reports it anyway:
 
 ```
 Compared 1 boundary.
@@ -105,9 +105,9 @@ Compared 1 boundary.
 suss met a call it could not follow in one unit, of 2, so that one is described in part. `suss inspect` says which calls.
 ```
 
-The error gives a file and a line for each side, so the fix is a two-line diff in whichever repo was wrong. The warning above it comes from the same pair, seen from the other direction. The catalog service returns 404, and the storefront has no branch for it.
+The error gives a file and a line for each side. The fix is a two-line diff in whichever repo was wrong. The warning above it comes from the same pair, seen from the other direction. The catalog service returns 404, and the storefront has no branch for it.
 
-## Set them all up at once
+## Workspace setup
 
 At a repo root, `init` reads the workspace declaration, from `package.json` workspaces, `pnpm-workspace.yaml`, `lerna.json` or `turbo.json`, and reports on each package under it:
 
@@ -138,9 +138,9 @@ You get one line per package with the packs it needs, and one set of steps with 
 
 Without `--plain`, `init` asks which packages to set up and then writes one `suss.json` for all of them. When the output is piped or the run is in CI, it prints the commands instead.
 
-## Two services that serve the same path
+## Two services on one path {#two-services-that-serve-the-same-path}
 
-When two services both serve `GET /users`, suss sees one boundary. A client inside one of those services is compared with its own service's route. A client anywhere else could reach either one, so `check` compares it with neither and says so:
+When two services both serve `GET /users`, suss sees one boundary. A client inside one of those services is compared with its own service's route. A client anywhere else could reach either one. `check` doesn't compare it with either, and prints an `ambiguousProvider` warning:
 
 ```
 [WARNING] ambiguousProvider
@@ -173,7 +173,7 @@ Tell it which service each client talks to, by the endpoint the client is built 
 }
 ```
 
-Each operation then pairs with its own service's schema. An operation whose client suss cannot tie to one service is listed as not checked, with the reason, instead of being compared with a schema it may never reach.
+Each operation then pairs with its own service's schema. An operation whose client suss can't tie to one service is listed as not checked, with the reason, instead of being compared with a schema it may never reach.
 
 Set `"unboundClients": "pairWithAll"` in the same options to compare such an operation with every schema that has its fields instead, with a warning that says the match is ambiguous. The [Apollo pack](https://github.com/nimbuscloud-ai/suss/blob/main/packages/client/apollo/README.md#which-service-an-operation-goes-to) shows the spellings it reads.
 

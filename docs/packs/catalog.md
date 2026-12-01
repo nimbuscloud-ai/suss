@@ -169,7 +169,7 @@ If the framework you use is not in a table above, [open an issue](https://github
 
 You do not have to wait for one. A pack is a data object of about a hundred lines that can live in a package of your own, and `-f @your-scope/your-pack` loads it with nothing else to configure. [Write a pack](/packs/write-a-pack) goes through building one from start to finish.
 
-If a pack exists and comes back with nothing, that is a different problem: [Fix a run that found nothing](/guides/fix-an-empty-run).
+If a pack exists and comes back with nothing, that is a different problem: [Troubleshooting](/guides/fix-an-empty-run).
 
 ## Everything else in the box
 

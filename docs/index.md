@@ -57,7 +57,7 @@ npx @suss/cli check
 </div>
 </div>
 
-## What it does for your team
+## Use cases
 
 <div class="bn">
   <div class="bn-item">
@@ -99,7 +99,7 @@ npx @suss/cli check
   </div>
 </div>
 
-## Where it runs
+## Workflows
 
 <div class="wr">
   <div class="wr-item">
@@ -121,7 +121,7 @@ npx @suss/cli check
 
 <p class="wr-note">suss runs on your machine against the source and reads TypeScript, Python and Ruby. The same code gives the same answer every run.</p>
 
-## Questions teams ask
+## FAQ
 
 <dl class="qa">
   <div>
@@ -134,7 +134,7 @@ npx @suss/cli check
   </div>
   <div>
     <dt><a href="/reference/faq#does-our-code-leave-our-machines-does-it-use-ai">Does our code leave our machines? Does it use AI?</a></dt>
-    <dd>No to both. suss runs where you run it, sends no telemetry, and gives the same answer for the same code.</dd>
+    <dd>No to both. suss runs where you run it, doesn't send telemetry, and gives the same answer for the same code.</dd>
   </div>
   <div>
     <dt><a href="/reference/faq#do-we-have-to-change-our-code">Do we have to change our code?</a></dt>
@@ -156,7 +156,7 @@ npx @suss/cli check
   <a class="suss-card" href="/start/quickstart">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5 5-5 5M12 17h8"/></svg>
     <strong>Quickstart</strong>
-    <span>Three commands on your own project.</span>
+    <span>Three commands on your project.</span>
   </a>
   <a class="suss-card" href="/start/use-with-your-agent">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/><path d="M9 10.5h6"/></svg>
@@ -176,6 +176,6 @@ npx @suss/cli check
   <a class="suss-card" href="/why/the-problem#where-suss-stops">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v6M12 16.5v.5"/></svg>
     <strong>Where suss stops</strong>
-    <span>What it does not read yet.</span>
+    <span>What it doesn't read yet.</span>
   </a>
 </div>

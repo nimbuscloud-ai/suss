@@ -1,6 +1,6 @@
 # How the suss plugin works
 
-After each edit an agent makes, this plugin has suss read the project again and compare both sides of every boundary, and it tells the agent about any problem the edit introduced. Before the first edit for a request, the agent writes a change list, the behavior changes it intends. When the agent stops, suss checks the work against that list, and the developer gets a report of what changed since the session began. This file is for people changing the plugin. People installing it read [README.md](README.md), which Anthropic's plugin directory also shows as the listing, and the full guide is [Check an agent's edits as it works](https://suss.sh/guides/supervise-an-agent).
+After each edit an agent makes, this plugin has suss read the project again and compare both sides of every boundary, and it tells the agent about any problem the edit introduced. Before the first edit for a request, the agent writes a change list, the behavior changes it intends. When the agent stops, suss checks the work against that list, and the developer gets a report of what changed since the session began. This file is for people changing the plugin. People installing it read [README.md](README.md), which Anthropic's plugin directory also shows as the listing, and the full guide is [Check an agent's edits](https://suss.sh/guides/supervise-an-agent).
 
 ## Install
 

@@ -1,17 +1,17 @@
 ---
-title: Check an agent's edits as it works
+title: Check an agent's edits
 description: The suss plugin for Claude Code re-reads each file the agent edits, tells the agent when an edit broke the other side of a boundary, and checks the work against the change list the agent wrote before it started.
 ---
 
-# Check an agent's edits as it works
+# Check an agent's edits
 
 The suss plugin for Claude Code watches the edits an agent makes. After each edit, suss reads the project again, compares both sides of every boundary, and tells the agent about any problem that edit introduced. The agent fixes it before you read the diff.
 
-Before the first edit for a request, the agent writes down the behavior changes it intends, and you can read the list. When the agent stops, suss checks what the code now does against the list: what was done, what was not, and what changed that nobody asked for.
+Before the first edit for a request, the agent writes down the behavior changes it intends, and you can read the list. When the agent stops, suss checks what the code now does against the list: what got done, what didn't, and what changed without being asked for.
 
-None of this uses AI. suss reads the code, and the plugin compares two readings and the list.
+This all works without using AI. suss reads the code, and the plugin compares two readings and the list.
 
-## Install it
+## Installation
 
 ```bash
 claude plugin marketplace add nimbuscloud-ai/suss --sparse .claude-plugin plugins && claude plugin install suss@suss
@@ -21,11 +21,11 @@ The suss repository is a Claude Code plugin marketplace, and that command instal
 
 The Claude Code prompt on [Use suss with your coding agent](/start/use-with-your-agent) has the agent do this for you, after it installs the CLI and runs a first check.
 
-The project needs a `suss.json`, which `npx @suss/cli init` writes. Without one the plugin reads what `init` would pick. When nothing in the project matches a pack, it says so once at session start and stays out of the way for the rest of the session.
+The project needs a `suss.json`, which `npx @suss/cli init` writes. Without one the plugin reads what `init` would pick. When the project doesn't match any pack, the plugin prints one message at session start, saying it isn't checking edits in this session. It stays out of the way for the rest of the session.
 
-The plugin also starts the [suss MCP server](/start/use-with-your-agent), so the agent can ask what reads a table or calls a function before it changes one.
+The plugin also starts the [suss MCP server](/start/use-with-your-agent). The agent can ask it what reads a table or calls a function before it changes one.
 
-## What it looks like
+## Example
 
 Take an Express service and a fetch client in one project. The agent adds a 409 to `POST /orders` for a duplicate order, and the hook after that edit blocks:
 
@@ -71,7 +71,7 @@ suss: what changed since the session started.
 
 The report's changes come from [`suss inspect --diff`](/reference/cli/inspect), and its findings from [`suss check --since`](/reference/cli/check#comparing-with-an-earlier-run).
 
-## What each hook does
+## Hooks
 
 | Hook | When | What it does | Waits up to |
 |---|---|---|---|
@@ -81,7 +81,7 @@ The report's changes come from [`suss inspect --diff`](/reference/cli/inspect), 
 | `Stop` | the agent finishes its turn | Reads the project once more, to catch a write made from Bash, and reports what changed since the baseline, checked against the change list when there is one. | 60s |
 | `SessionEnd` | the session closes | Stops any suss still running for the session and removes the summaries it kept. | 5s |
 
-### What the agent hears after an edit
+### Feedback after an edit
 
 When an edit introduces a finding the agent should act on, the hook blocks. That puts the finding in front of the agent with the `.sussignore` rule that would accept it.
 
@@ -89,12 +89,12 @@ When an edit introduces a finding the agent should act on, the hook blocks. That
 |---|---|
 | An error | Right after the edit. The hook blocks. |
 | A warning at a boundary the edit changed | Right after the edit. The hook blocks. |
-| A warning at a boundary the edit did not change, usually a helper edit rippling through routes | In the report at the end of the turn. |
+| A warning at a boundary the edit didn't change, usually a helper edit rippling through routes | In the report at the end of the turn. |
 | A finding at info | In the report at the end of the turn. |
 | `boundaryFieldUnused`, `contractOperationUnimplemented`, `messageBusProducerOrphan`, `messageBusConsumerOrphan` or `messageBusUnused`, at any severity | In the report at the end of the turn, since the other half of these is usually the agent's next edit. |
-| Nothing new | One line saying what the edit changed, or nothing at all when the edit changed no boundary. |
+| Nothing new | One line saying what the edit changed. When the edit didn't change a boundary, the hook stays quiet. |
 
-The agent never hears about a finding that was there before the edit. It did not cause it, and asking it to pay down the project's older findings pulls it away from the task.
+The agent never hears about a finding that was there before the edit. It didn't cause it, and asking it to pay down the project's older findings pulls it away from the task.
 
 The one line says each boundary the way a report prints it, with any variable that came or went:
 
@@ -104,17 +104,17 @@ suss: this edit changed runtime-config ACCOUNTS_REGION through getAccountService
 
 A function in the project comes up only with something that moved in it, since the agent already knows which functions it edited.
 
-### What happens when the agent stops
+### The stop hook
 
-When the agent stops, the hook blocks on each new error once, and the agent gets the report with the rule for each. On the next stop the same error is reported without blocking, so the loop ends within two stops.
+When the agent stops, the hook blocks on each new error once, and the agent gets the report with the rule for each. On the next stop the same error is reported without blocking. The loop ends within two stops.
 
 The change list blocks the same way, once per item, as [The change list](#the-change-list) shows.
 
-A stop that passes shows you the report. The baseline moves up to the current code, so the next turn's report starts from there.
+A stop that passes shows you the report. The baseline moves up to the current code. The next turn's report starts from there.
 
-## Which suss it runs
+## CLI version
 
-The hooks run the project's own suss, the one `node_modules/.bin/suss` runs, when it is the plugin's release or newer. Otherwise they run the plugin's own copy:
+The hooks run the project's suss, the one `node_modules/.bin/suss` runs, when it's the plugin's release or newer. Otherwise they run the plugin's copy:
 
 - a `@suss/cli` installed beside the plugin, or else
 - the release the plugin was built against, which `npx` fetches once and caches.
@@ -138,11 +138,11 @@ changes:
     note: gains the value "cancelled"
 ```
 
-If it got something wrong ("409 on a duplicate, not 400"), say so, and it rewrites that entry. [Intent format](/reference/intent-format#the-change-list) lists every field.
+If it got something wrong, tell it ("409 on a duplicate, not 400"), and it rewrites that entry. [Intent format](/reference/intent-format#the-change-list) lists every field.
 
-### What the stop reports against the list
+### Stop report
 
-When the agent stops, suss compares what the code now does with the list, using [`suss intent check`](/reference/cli/intent#suss-intent-check). Along the way this agent also gave `POST /orders` a 409 that nobody asked for, and the stop blocks once on it:
+When the agent stops, suss compares what the code now does with the list, using [`suss intent check`](/reference/cli/intent#suss-intent-check). Along the way this agent also gave `POST /orders` a 409 you didn't ask for. The stop blocks once on it:
 
 ```
 suss: the code and the change list do not agree yet.
@@ -170,22 +170,22 @@ explained   ~ POST /orders responds 409
               + responds 409 { error }  when  !(!req.body.sku || !req.body.quantity) && orders.findOpen()
 ```
 
-### Which labels block a stop
+### Labels
 
 | Label | What it means | Blocks the stop |
 |---|---|---|
 | `done` | The code now does what the entry says. | no |
-| `not done` | The code does not do it yet. | once per entry |
-| `not asked` | A boundary changed where no entry asked for it. | once per boundary, until an `explained:` entry keeps it |
-| `explained` | A change nobody asked for, with the reason the agent kept it. | no |
+| `not done` | The code doesn't do it yet. | once per entry |
+| `not asked` | A boundary changed without an entry asking for it. | once per boundary, until an `explained:` entry keeps it |
+| `explained` | A change you didn't ask for, with the reason the agent kept it. | no |
 | `unchecked` | suss has no spelling for the entry, such as a new value of a type. | never |
-| `unrequested` | The entry's quote is in none of your messages, so you can see what the agent added on its own. | no |
+| `unrequested` | The entry's quote doesn't appear in any of your messages. The agent added it without being asked. | no |
 
-A stop blocks once on each entry that is not done and once on each boundary that changed where nobody asked, the same way it blocks once on a new error.
+A stop blocks once on each entry that isn't done and once on each boundary that changed without being asked for, the same way it blocks once on a new error.
 
-When no entry in the list is done and nothing is listed as not asked, the report shows the diff as well, so you still see what changed.
+When the list doesn't have any `done` or `not asked` lines, the report adds the diff.
 
-Once a stop passes, the list is filed away, and the next request starts with none. A session with no list gets the report from [What it looks like](#what-it-looks-like).
+Once a stop passes, the list is filed away, and the next request starts without one. A session without a list gets the report shown in [Example](#example).
 
 ### A new environment variable
 
@@ -199,7 +199,7 @@ changes:
 
 On a Lambda service with a SAM template, that entry is done once the code each function runs reads the variable, even when the read happens once at startup, outside the handler.
 
-It also covers the template declaring the variable, so the stop does not ask about the new parameter or the environment entries separately:
+It also covers the template declaring the variable. The stop doesn't ask about the new parameter or the environment entries separately:
 
 ```
 done        + reads runtime-config [ACCOUNTS_REGION]  cloudformation:template.yaml::GetAccountFunction, cloudformation:template.yaml::UpdateAccountFunction
@@ -209,7 +209,7 @@ Without that entry, the stop lists each function's changed environment as not as
 
 ### A renamed GraphQL field
 
-A renamed GraphQL field is two entries, the old field removed and the new one added, and the client query that selects it is a change of its own. The agent can write a field without the `gql:` suss prints in front of it, as long as no other boundary matches:
+A renamed GraphQL field is two entries, the old field removed and the new one added, and the client query that selects it is a separate change. The agent can write a field without the `gql:` suss prints in front of it, as long as only one boundary matches:
 
 ```yaml
 asked: "Rename the shortDesc field on Listing to shortDescription, in the API and in the listing card."
@@ -221,22 +221,22 @@ changes:
 
 A list that says `changes: Listing.shortDesc` instead blocks the stop once, with a reason saying the diff shows the field removed and how to write a rename.
 
-### When the list cannot be checked
+### Check failures
 
-A list the agent wrote wrong, one that does not parse or uses a field the format does not have, blocks the stop once so the agent can fix it.
+A list the agent wrote wrong, one that doesn't parse or uses a field the format doesn't have, blocks the stop once so the agent can fix it.
 
-When suss itself cannot run the check, nothing blocks. That happens when it ran out of time, crashed, or is a release without `suss intent check`. You get the report of what changed, with one line saying why the list was not checked.
+When suss itself can't run the check, the stop doesn't block. That happens when it ran out of time, crashed, or is a release without `suss intent check`. You get the report of what changed, with one line saying why the list wasn't checked.
 
 ### Slash commands
 
 | Command | What it does |
 |---|---|
 | `/suss:intent` | Prints the current list. |
-| `/suss:keep-intent` | Writes the list as boundary intent documents in `intent/`, with your request as each one's purpose, so that [`suss check --intent`](/guides/check-against-intent) checks the code against them from then on. |
+| `/suss:keep-intent` | Writes the list as boundary intent documents in `intent/`, with your request as each one's purpose. [`suss check --intent`](/guides/check-against-intent) checks the code against those documents on every later run. |
 
-## When a project is large
+## Large projects
 
-A hook that runs out of time prints nothing and lets the agent carry on. suss keeps reading in the background and writes what it found into the session record. The next hook of any kind delivers it before its own result, so a result is never lost, only late.
+A hook that runs out of time doesn't print anything and lets the agent carry on. suss keeps reading in the background and writes what it found into the session record. The next hook of any kind delivers it first. A result can arrive late, but it's never lost.
 
 On a small project an edit is read in about a second. On a project of a few thousand files it can take longer than the 5 seconds an edit's hook waits.
 

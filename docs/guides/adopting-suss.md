@@ -5,13 +5,13 @@ description: Six steps from reading one service to gating pull requests, with th
 
 # Adopt it step by step
 
-Start on one service, where there is nothing to triage, and take the next step only when the last one has paid for itself. For each step you get the command, what comes back, what it costs, and what a wrong answer looks like.
+Start on one service, where there's nothing to triage, and take the next step only when the last one has paid for itself. For each step you get the command, what comes back, what it costs, and what a wrong answer looks like.
 
 | Step | Run | What you get | What it costs |
 |---|---|---|---|
 | 1. Read one service | `extract` and `inspect` | One entry per unit, with every path it can take | Seconds for a few hundred units |
-| 2. Question it | `suss ask`, or the same questions from your agent | Every unit that reads, writes or calls something, with its file and line | Nothing beyond step 1 |
-| 3. Compare it against a document you already keep | `contract` and `check` | Your first findings | One more command, and your first decisions |
+| 2. Question it | `suss ask`, or the same questions from your agent | Every unit that reads, writes or calls something, with its file and line | Free once step 1 has run |
+| 3. Compare against a document | `contract` and `check` | Your first findings | One more command, and your first decisions |
 | 4. Add the other side of a boundary | `extract` on the other side, then `check` | A finding that points at the caller that breaks | One extract per consumer |
 | 5. Gate on it | the `inspect-diff` action and `check --fail-on error`, in CI and on pull requests | What each pull request did to each unit | Two extracts per pull request |
 | 6. Reuse the summaries | your own tools, over the same JSON | Agent context, endpoint documentation, test cases | |
@@ -53,11 +53,11 @@ src/handlers/paidWorker.ts
 
 The `paidWorker.ts (line 0)` entry is the file's top-level code, which builds the handler by calling `makeSubjectHandler`.
 
-There is nothing to triage at this step. You get a description of the service that came out of the code, and you find out whether suss reads your stack before you put any more time into it.
+There's nothing to triage at this step. You get a description of the service that came out of the code, and you find out whether suss reads your stack before you put any more time into it.
 
 To see the whole project on one page instead, run `npx @suss/cli map`. It writes an HTML file you open from disk. See [`suss map`](/reference/cli/map).
 
-**What it costs.** A cold run over a few hundred units takes seconds. Later runs read a per-file cache, so a run after editing one file is faster than the first. suss does not build or start anything.
+**What it costs.** A cold run over a few hundred units takes seconds. Later runs read a per-file cache. A run after editing one file is faster than the first. suss doesn't build or start anything.
 
 **What a wrong answer looks like.** A unit with this line under it:
 
@@ -65,11 +65,11 @@ To see the whole project on one page instead, run `npx @suss/cli map`. It writes
 !! Nothing this unit's body does matches a shape this pack looks for, so what it does is not described here
 ```
 
-means suss found the unit and could not read its body, usually because the response goes through a helper the pack does not recognize.
+means suss found the unit and couldn't read its body, usually because the response goes through a helper the pack doesn't recognize.
 
-A `Could not follow` line under a unit means one call in it landed somewhere suss could not read, so whatever is behind that call is missing. In both cases suss tells you.
+A `Could not follow` line under a unit means one call in it landed somewhere suss couldn't read. Whatever is behind that call is missing. In both cases the output marks the gap.
 
-When most of your units look like this, [Fix a run that found nothing](/guides/fix-an-empty-run) explains how to tell a setup problem from a stack suss cannot read, and `extract --explain` prints what each pack matched, file by file.
+When most of your units look like this, [Troubleshooting](/guides/fix-an-empty-run) explains how to tell a setup problem from a stack suss can't read, and `extract --explain` prints what each pack matched, file by file.
 
 ## 2. Question it
 
@@ -83,9 +83,9 @@ npx @suss/cli ask 'what reaches recordRefund' --dir summaries/
 
 **What you get.** The file and the line for every unit that reads or writes a store, every boundary a route reaches, and every caller of a function, followed through as many hops as the calls take.
 
-An agent that asks before it edits a table or changes a signature knows what it is about to affect, and the person reviewing that change can ask the same question. If your team works with agents, this is the cheapest step to take, because it needs nothing beyond step 1.
+An agent that asks before it edits a table or changes a signature knows what it's about to affect, and the person reviewing that change can ask the same question. If your team works with agents, this is the cheapest step to take. It doesn't need anything beyond step 1.
 
-**What it costs.** Nothing beyond step 1 from the shell. The MCP server runs one extract when it starts and re-reads the affected part whenever a file changes.
+**What it costs.** From the shell, it doesn't cost anything beyond step 1. The MCP server runs one extract when it starts and re-reads the affected part whenever a file changes.
 
 **What a wrong answer looks like.** An answer that ends like this:
 
@@ -95,9 +95,9 @@ warning: 3 calls here resolved to no unit, so a boundary reaching readRow throug
 
 That answer is complete as far as suss could read, and it tells you where it stopped.
 
-If an answer has no such line and a unit you know about is missing from it, that is a bug in suss or in a pack; see [Is it a miss or a bug](#is-it-a-miss-or-a-bug) below.
+If an answer doesn't have that line and a unit you know about is missing from it, that's a bug in suss or in a pack. See [Misses and bugs](#misses-and-bugs) below.
 
-## 3. Compare it against a document you already keep
+## 3. Compare against a document
 
 Most services keep at least one document that describes what they do, such as a Prisma schema or a CloudFormation template. `suss contract` reads that document and writes it in the same format as the code's summaries, and `check` compares the two:
 
@@ -121,23 +121,23 @@ npx @suss/cli check --dir summaries/
       reason: TODO say why you accept this
 ```
 
-The template declares the table's key attributes, and the code picks rows by something else. Neither file is wrong on its own, and TypeScript cannot catch it, because the storage layer is passed a string.
+The template declares the table's key attributes, and the code picks rows by something else. Neither file is wrong by itself. TypeScript can't catch it, because the storage layer is passed a string.
 
-### What suss compares today
+### Supported documents
 
-- A Prisma schema against every query. The `prisma` pack reads the schema during `extract`, so this one needs no `contract` command at all. The schema is the provider and each query is a consumer, so a column no query reads, or a field no model declares, is a finding.
+- A Prisma schema against every query. The `prisma` pack reads the schema during `extract`. This one doesn't need a `contract` command. The schema is the provider and each query is a consumer. A column the queries never read is a finding, and so is a field a query uses that the schema doesn't declare.
 - A CloudFormation or SAM template against the code it deploys. suss compares the routes, queues and environment variables the template wires up against what the handler does with them.
 - A contract written in the code, a ts-rest router or a `createRoute` under hono-openapi, against the handler behind it.
 - An OpenAPI document against the handlers that serve it and the clients that call it. [Check against OpenAPI](/guides/check-against-openapi) covers both directions.
 - A document your team wrote about what the code should do. [Check against your intent](/guides/check-against-intent) covers that one.
 
-**What it costs.** One more command, and your first decisions. Each finding is a bug in the code, a document that fell behind, or something you accept. The third kind goes in `.sussignore` with a reason, so it does not come back.
+**What it costs.** One more command, and your first decisions. Each finding is a bug in the code, a document that fell behind, or something you accept. The third kind goes in `.sussignore` with a reason. It doesn't come back on the next run.
 
-**What a wrong answer looks like.** The contract declares a `401` and suss reports that no path produces it. Usually that `401` comes from middleware or from an error handler registered around the route, not from the handler itself.
+**What a wrong answer looks like.** The contract declares a `401` and suss reports that the handler never produces it. Usually that `401` comes from middleware or from an error handler registered around the route, not from the handler itself.
 
-suss composes those in when it can see the registration. When it cannot, because the middleware is built by a call it could not follow, the route looks as though it never produces the status.
+suss composes those in when it can see the registration. When it can't, because the middleware is built by a call it couldn't follow, the route looks as though it never produces the status.
 
-Accept it with a suppression rule, or open an issue with the `inspect` output for that route. A wrapper suss cannot see is a gap in a pack, and those get fixed.
+Accept it with a suppression rule, or open an issue with the `inspect` output for that route. A wrapper suss can't see is a gap in a pack, and those get fixed.
 
 ## 4. Add the other side of a boundary
 
@@ -153,7 +153,7 @@ npx @suss/cli extract --dir services/billing -f aws-lambda -f aws-sqs -o summari
 npx @suss/cli check --dir summaries/
 ```
 
-A client pairs with a handler when the method and the path match, so a client in `apps/web` and a handler in `services/api` are compared against each other without anyone declaring anything. For a queue, suss reads from the template which consumer a producer reaches.
+A client pairs with a handler when the method and the path match. A client in `apps/web` and a handler in `services/api` are compared without anyone declaring anything. For a queue, suss reads from the template which consumer a producer reaches.
 
 **What you get.** A finding that points at the caller that breaks:
 
@@ -169,9 +169,9 @@ Before you remove a field or change a status, run this and read the list. If the
 
 **What it costs.** One extract per consumer, and a bigger pile of findings the first time. Expect a first run over an old codebase to produce more than you want to read in one sitting.
 
-`check --at 'GET /users/:id'` narrows a run to one boundary. The severity split means that first run does not have to be all or nothing: errors fail the build and warnings only print.
+`check --at 'GET /users/:id'` narrows a run to one boundary. Errors fail the build and warnings only print. You can fix the errors first and come back to the warnings.
 
-**What a wrong answer looks like.** `unhandledProviderCase` reports that a client never branches on a status the handler produces. A client that handles every non-2xx status in one shared interceptor does handle it, and suss still reports the warning when it could not follow the interceptor through to the branch.
+**What a wrong answer looks like.** `unhandledProviderCase` reports that a client never branches on a status the handler produces. A client that handles every non-2xx status in one shared interceptor does handle it, and suss still reports the warning when it couldn't follow the interceptor through to the branch.
 
 This is the finding teams accept most often, and a suppression rule scoped to the kind and the boundary covers it. [Accept a finding](/guides/accept-a-finding) has the patterns.
 
@@ -204,11 +204,11 @@ Two things go into CI. The `inspect-diff` action reads the base and the head of 
     - throw Error  when  typeof invoiceId !== "string"
 ```
 
-Those two lines show that a message with no `invoiceId` now comes back as a successful `{ shipped }` instead of throwing, whichever of the changed lines did it. When the diff is quiet, no unit changed what it does. For a refactor, that is the result you want.
+Those two lines show that a message without an `invoiceId` now comes back as a successful `{ shipped }` instead of throwing, whichever of the changed lines did it. When the diff is quiet, every unit still does what it did before. For a refactor, that's the result you want.
 
 **What it costs.** Two extracts per pull request instead of one, and the decision of what fails the build. Start at `error`. Tighten to `warning` once every accepted finding is in `.sussignore` and a new warning means something.
 
-**What a wrong answer looks like.** A quiet diff after a change you know altered behavior. The changed code is behind a call suss could not follow, and the `Could not follow` line from step 1 tells you which call.
+**What a wrong answer looks like.** A quiet diff after a change you know altered behavior. The changed code is behind a call suss couldn't follow, and the `Could not follow` line from step 1 tells you which call.
 
 ## 6. Reuse the summaries
 
@@ -216,7 +216,7 @@ Every command above reads one JSON file per extract, and anything else you write
 
 - **Agent context.** Hand `AGENTS.md` to the agent (it ships in the package, at `node_modules/@suss/cli/AGENTS.md`), or run the MCP server from step 2. The agent can find out what a route does without reading the handler.
 - **Endpoint documentation.** `inspect` over a service describes every route, and re-running it keeps that current. `suss infer intent` drafts a behavior document from the summaries for people to edit.
-- **Test cases.** Each path in a summary is a case a test could cover: the predicate is the setup and the transition is the assertion. A route with five paths and two tests has three that nothing exercises.
+- **Test cases.** Each path in a summary is a case a test could cover: the predicate is the setup and the transition is the assertion. A route with five paths and two tests leaves three paths untested.
 
 [Summary format](/reference/summary-format) documents that file, and the format is stable.
 
@@ -226,20 +226,20 @@ A finding has a kind, a severity, a provider, a consumer and a boundary. Read it
 
 - A bug in the code. Fix the code, and the finding goes away on the next run.
 - A document that fell behind. Fix the document.
-- Something you accept. Add a rule to `.sussignore` with a `reason`. suss prints the rule under the finding, so you can paste it.
+- Something you accept. Add a rule to `.sussignore` with a `reason`. suss prints the rule under the finding, ready to paste.
 
-Errors are findings where the code on one side cannot work against the other, such as reading a field the other side never sends. Warnings are judgement calls, such as a status with no branch for it.
+Errors are findings where the code on one side can't work against the other, such as reading a field the other side never sends. Warnings are judgement calls, such as a status without a branch for it.
 
 `check --json` writes the same findings for tooling to read, and `--at` narrows a run to one boundary while you work through it.
 
-## Is it a miss or a bug
+## Misses and bugs
 
-suss tells you when it could not read something, and that is the first thing to look for.
+suss tells you when it couldn't read something. Look for that first.
 
-- A `Could not follow` line under a unit in `inspect` output, or a warning that calls `resolved to no unit` at the end of an `ask` answer, means a call landed somewhere suss could not read. Whatever is behind it is missing from the answer, and the answer tells you so.
+- A `Could not follow` line under a unit in `inspect` output, or a warning at the end of an `ask` answer that some calls `resolved to no unit`, means a call landed somewhere suss couldn't read. Whatever is behind it is missing from the answer.
 - `confidence: low` on a summary or a finding means the same thing about the summary as a whole.
-- `extract --explain` prints what each pack matched, file by file, so for a service that came out thin you can see where the reading stopped.
+- `extract --explain` prints what each pack matched, file by file. For a service that came out thin, it shows where the reading stopped.
 
-When something is missing and one of those markers is on it, suss missed it and said so.
+When something is missing and one of those markers is on it, that's a miss suss already reported.
 
-When the output shows a path the code does not have, or something is missing with no marker at all, that is a bug. Report it on the [issue tracker](https://github.com/nimbuscloud-ai/suss/issues) with the `inspect` output for the unit pasted in.
+When the output shows a path the code doesn't have, or something is missing without any marker, that's a bug. Report it on the [issue tracker](https://github.com/nimbuscloud-ai/suss/issues) with the `inspect` output for the unit pasted in.
