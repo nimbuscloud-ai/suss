@@ -123,7 +123,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.40.1
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.41.0
 ~~~
 <!-- #endregion ci -->
 

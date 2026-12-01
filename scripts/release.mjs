@@ -96,9 +96,9 @@ if (!skipBuild) {
   run("npm", ["run", "build"]);
 }
 
-// A private package is one `@suss/packs` bundles and publishes inside
-// itself. npm refuses to publish it, so asking would fail the release
-// for something that is meant to stay unpublished.
+// A private package ships inside `@suss/packs`, or is an adapter the CLI
+// does not use yet. npm refuses to publish it, so asking would fail the
+// release for something that is meant to stay unpublished.
 const packages = findPackages()
   .map((dir) => ({ dir, manifest: readJson(path.join(dir, "package.json")) }))
   .filter(({ manifest }) => manifest.private !== true)
