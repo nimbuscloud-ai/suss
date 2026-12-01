@@ -1686,6 +1686,8 @@ type AccessRecognizer<TCtx = unknown> = (
 
 `requestRecognizers` and `rpcRecognizers` are read by the adapter's client walk instead. Each one returns the requests or the rpcs a call makes, and the adapter builds a client unit around each.
 
+### Recognizer rules
+
 Every recognizer follows the same rules:
 
 - **They fire across packs.** The Prisma pack's recognizer fires on Prisma calls inside an Express handler. Pack authors do not need to coordinate.
@@ -1703,6 +1705,8 @@ messageBusBinding({
   channel: null,
 });
 ```
+
+### Recognizer context
 
 Every adapter puts `ops` on `ctx`, the `CallOps` a declaration asks its questions of, and a declared recognizer does not read anything else. The Python and Ruby adapters put only `ops` on the context.
 
