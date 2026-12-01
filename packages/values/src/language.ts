@@ -196,8 +196,8 @@ export interface Lowering<N> {
   /**
    * The names `stmt` uses in a way that may change the object behind
    * them, or give it to something that could change it later. The
-   * statements inside a branch, a loop or a block answer for themselves.
-   * A sound evaluator widens what each name refers to around the
+   * statements inside a branch, a loop or a block are asked about one by
+   * one. A sound evaluator widens what each name refers to around the
    * statement. A language whose conditions don't depend on what is in an
    * object leaves this out.
    */

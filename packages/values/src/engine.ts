@@ -714,7 +714,7 @@ export class Evaluator<N extends object> {
       if (this.lowering.followsWrites?.(root, name) === true) {
         return value;
       }
-      // Nothing reads the name, so a change made through it goes unseen.
+      // The run doesn't read the name, so it can't see a change made through it.
       this.escape(value, state);
       return hole(name);
     }

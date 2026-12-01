@@ -6,8 +6,8 @@
  *
  * The evaluator follows only a list, dict or tuple literal, never an
  * instance, so a use is safe when Python's own list, dict and tuple
- * neither change nor pass themselves on. Every use this file does not
- * list as safe counts as doing both. DESIGN.md says why each one is.
+ * neither change nor pass themselves on. Every use this file doesn't
+ * list as safe counts as doing both. DESIGN.md has the reason for each.
  */
 
 import { allChildren, children, field } from "../ast.js";
@@ -16,7 +16,7 @@ import { enclosingRoot, isWritten } from "./nameWrites.js";
 
 import type { PyNode } from "../parser.js";
 
-/** Parts of a compound statement whose own statements answer for themselves. */
+/** Parts of a compound statement whose statements the evaluator asks about one by one. */
 const OWN_STATEMENTS = new Set([
   "block",
   "elif_clause",
@@ -40,7 +40,7 @@ const CONDITION_HOLDERS = new Set([
   "while_statement",
 ]);
 
-/** Literals whose class Python defines, so comparing with one runs no code of the project's. */
+/** Literals whose class is Python's own. Comparing with one can't run the project's code. */
 const BUILT_IN_LITERALS = new Set([
   "none",
   "true",
@@ -268,9 +268,9 @@ function isTakenApart(use: PyNode): boolean {
 }
 
 /**
- * `is` runs no code, and `in` compares entries of the container on its
- * right. Any other comparison may call a method of the other side with
- * the container, so the other side has to be a literal.
+ * `is` doesn't run any code, and `in` compares entries of the container
+ * on its right. Any other comparison may call a method of the other side
+ * with the container, and is safe only when the other side is a literal.
  */
 function isComparedSafely(use: PyNode): boolean {
   const parent = use.parent;
@@ -292,7 +292,7 @@ function isComparedSafely(use: PyNode): boolean {
   return BUILT_IN_LITERALS.has((left.id === use.id ? right : left).type);
 }
 
-/** An f-string asks each entry for its repr, and no entry is given the container. */
+/** An f-string asks each entry for its repr, and an entry isn't given the container. */
 function isFormatted(use: PyNode): boolean {
   return use.parent?.type === "interpolation";
 }

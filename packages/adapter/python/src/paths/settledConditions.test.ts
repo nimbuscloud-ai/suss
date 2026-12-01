@@ -658,7 +658,7 @@ def check():
   });
 });
 
-describe("a value that is no container", () => {
+describe("a value that isn't a container", () => {
   it.each([
     ["None", "falsy"],
     ["0", "falsy"],
