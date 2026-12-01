@@ -13,10 +13,11 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
 import { hasBody } from "../resolve/unfollowedCall.js";
 import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
-import { peelValue } from "../walk/unwrap.js";
+import { climbSyntax, peelSyntax, peelValue } from "../walk/unwrap.js";
 import { declaredValueOf } from "./declaredType.js";
 import { javascriptTruthiness } from "./truthiness.js";
 
@@ -117,11 +118,12 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
       if (resolution === undefined) {
         return null;
       }
-      const target = peelValue(node);
-      if (startsAtDefaultedParameter(target)) {
+      const read = peelValue(node);
+      if (startsAtDefaultedParameter(read)) {
         return null;
       }
 
+      const target = parameterReadBefore(read) ?? read;
       if (site !== undefined) {
         return resolution.resolveEvaluatedValueUnder(target, site);
       }
@@ -172,6 +174,47 @@ function startsAtDefaultedParameter(value: Node): boolean {
     declared.getInitializer() !== undefined &&
     Node.isParameterDeclaration(takenApartBy(declared))
   );
+}
+
+/**
+ * The parameter a name is, when its own function writes it again and the
+ * run follows every one of those writes. The facts say nothing of such a
+ * name, and a run asks only where it has reached no write, so what the
+ * name is there is what the caller passed.
+ */
+function parameterReadBefore(name: Node): ParameterDeclaration | null {
+  const [declared] = Node.isIdentifier(name)
+    ? (name.getSymbol()?.getDeclarations() ?? [])
+    : [];
+  if (
+    !Node.isParameterDeclaration(declared) ||
+    keepsWhatCallersPass(declared)
+  ) {
+    return null;
+  }
+  const root = declared.getParent();
+  const isFollowed = (written: Node): boolean => {
+    const statement = assignmentStatementOf(written);
+    return statement !== null && siteOf(statement)?.root === root;
+  };
+  return siteOf(name)?.root === root &&
+    writeTargetsOf(declared).every(isFollowed)
+    ? declared
+    : null;
+}
+
+/** The statement a write is, or null for one inside an expression or a pattern, which no run reads. */
+export function assignmentStatementOf(written: Node): Node | null {
+  const assignment = climbSyntax(written).getParent();
+  const statement =
+    assignment === undefined ? undefined : climbSyntax(assignment).getParent();
+  if (!Node.isExpressionStatement(statement)) {
+    return null;
+  }
+  const lowered = statementOf(statement);
+  return lowered.kind === "assign" && peelSyntax(lowered.target) === written
+    ? statement
+    : null;
 }
 
 /**
@@ -398,7 +441,8 @@ function memberChainOf(node: Node): { root: Node; names: string[] } | null {
   return { root: current, names: [current.getText(), ...names] };
 }
 
-function statementOf(node: Node): Statement<Node> {
+/** What a statement does, as the engine runs it. */
+export function statementOf(node: Node): Statement<Node> {
   if (Node.isVariableStatement(node)) {
     return {
       kind: "declare",

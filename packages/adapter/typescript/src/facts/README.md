@@ -473,6 +473,33 @@ walk and once next to it, and the copy next to it is what hid the
 closure above. Deleting it meant making the walk cover the one node it
 could not see, which is less code to keep correct.
 
+## What a name that is written again states
+
+`writesToBinding` lists a variable's writes, and the rules settle on one
+only when the function runs them in order and the last one wins. A name
+a pattern binds gets no such list, so the emitter states nothing about
+one that is written again.
+
+A parameter's value comes from its callers. Most functions that write a
+parameter write `opts = opts || {}`, which fills in what a caller left
+out, and the emitter states that such a parameter is what its callers
+pass. `valuesReplacedIn` says which values a write replaces: `??` and
+`??=` replace null and undefined, `||` and `||=` replace every falsy
+value, and any other write replaces whatever was passed. For that last
+kind the emitter states nothing.
+
+Two readers can still say what such a parameter is. The evaluator asks
+for it only where a run has reached no write, so `parameterReadBefore`
+gives it what the caller passed, as long as the run follows every write.
+A response helper's status parameter is what the call site wrote out,
+when that value is one the writes keep.
+
+Every reader that follows a declaration to its value asks
+`isWrittenAgain` or `onlyValueOf` first. A pattern, the head of a
+`for ... of`, a cast and a second `var` all write a name, and
+`walk/nameWrites.ts` lists them in one place, so add a new kind of write
+there.
+
 ## Why a reassigned default export says nothing
 
 `export { x }` exports the live binding, so an importer reads whatever

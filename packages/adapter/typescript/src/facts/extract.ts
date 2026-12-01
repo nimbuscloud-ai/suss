@@ -53,6 +53,7 @@ import {
   takenApartBy,
 } from "../walk/bindingPattern.js";
 import { runsInline } from "../walk/descent.js";
+import { isAssignmentOperator } from "../walk/nameWrites.js";
 import { memberNameOf, propertyNameOf } from "../walk/propertyName.js";
 import {
   forEachDescendantOfKinds,
@@ -64,8 +65,8 @@ import {
   type BodyPropertyWrites,
   describeWrites,
   type FieldDeclaration,
-  isAssignmentOperator,
   isWrittenAgain,
+  keepsWhatCallersPass,
   namedStoresOf,
   notePropertyWrite,
   storesToField,
@@ -1450,7 +1451,7 @@ function emitParameterPropertyRead(
  * the property and it is a different function, two candidates reach the
  * name and the store returns neither. Beside no read, a default would be
  * the one candidate, so it is written down only for a parameter, where a
- * call through the name may run it.
+ * call through the name may run it. A name written again is left out.
  */
 export function emitBindingElementFacts(
   db: Database,
@@ -1465,6 +1466,10 @@ export function emitBindingElementFacts(
     return id;
   }
   table.seenBindings.add(element);
+  if (isWrittenAgain(element)) {
+    reassignedUnstated.add(id);
+    return id;
+  }
 
   const hasRead = emitPropertyTaken(db, table, element);
   const fallback = element.getInitializer();
@@ -1784,16 +1789,17 @@ function emitReferenceFacts(
     }
 
     if (Node.isParameterDeclaration(declaration)) {
-      // `this.dao` where dao is a parameter property reads the field,
-      // which the constructor can write again; a bare `dao` reads the
-      // parameter, which nothing else can.
+      // `this.dao` where dao is a parameter property reads the field, and
+      // a bare `dao` reads the parameter.
       if (
         declaration.isParameterProperty() &&
         Node.isPropertyAccessExpression(reference)
       ) {
         emitParameterPropertyRead(db, table, referenceId, declaration);
-      } else {
+      } else if (keepsWhatCallersPass(declaration)) {
         fact(db, "binds", referenceId, declarationId);
+      } else {
+        reassignedUnstated.add(declarationId);
       }
       continue;
     }
