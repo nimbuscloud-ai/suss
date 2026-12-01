@@ -219,7 +219,13 @@ A file's record can also list the files it imports, in the order the adapter's l
 
 Three things are known only to the run that walked the files: a pack's hook that threw, a file whose exports could not be followed, and a registration helper no call matched. A hit walks nothing, so the manifest keeps them (`RunUnread`), and every adapter reports them through `onRunUnread` on a run the cache serves as it does on a run that read every file. The manifest's paths are written relative to the checkout, so a worktree that starts from another checkout's manifest reports its own files.
 
-A partial run reports what a full run would, and it does so without merging two lists. A file a hook threw on, or whose exports could not be followed, is in the plan's `readAgain`: nothing that was read from it is reused, as though it had changed, so the hook runs on it again and throws again or does not. Such a file is rare, and only it and the files that read it are walked. A helper is matched by the files that call it, and a partial run skips most of them, so the TypeScript adapter keeps the helpers each file's walk matched in that file's record and counts them again for every file it reuses.
+A partial run reports what a full run would, and it does so without merging two lists. A record made while a hook threw is never reused, so the hook runs again on what it threw on, and it throws again or it doesn't. An adapter hears about each throw through the tally's `onHookThrow`, and marks every record it is making at that point. A result it keeps and gives out again marks the records that ask for it later too. In Python and Ruby a record is one file's discovery or one function's walk, so one function is walked again. In TypeScript it is one walked file, so every file that reaches the function is walked again.
+
+Two TypeScript hooks are asked for the whole run rather than for a file: a pack's `declare`, which says what the project's own helpers are, and `dirs`, which says where its generator writes. Any record can be made from what they give back. When one of them throws, that run's records are not reusable, and the run after it reads every file. A run in which one has thrown by the time it works out what to reuse does not reuse anything either.
+
+Nothing read from a file whose exports could not be followed is reused, as though the file had changed. The mark cannot do this, because the type checker keeps the answer it gave to the first file that asked, and the failure isn't seen again when others ask.
+
+A helper is matched by the files that call it, and a partial run skips most of them, so the TypeScript adapter keeps the helpers each file's walk matched in that file's record and counts them again for every file it reuses.
 
 ### Where the summaries are kept
 

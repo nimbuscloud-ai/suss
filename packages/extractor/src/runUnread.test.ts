@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createPackTallies } from "./extractionReport.js";
-import { filesToReadAgain, NOTHING_UNREAD, runUnreadOf } from "./runUnread.js";
+import { NOTHING_UNREAD, runUnreadOf } from "./runUnread.js";
 
 import type { PackTally } from "./extractionReport.js";
 
@@ -18,7 +18,7 @@ function talliesOf(
 }
 
 describe("runUnreadOf", () => {
-  it("says nothing for a run that read everything", () => {
+  it("gives empty lists for a run that read everything", () => {
     expect(runUnreadOf({ tallies: talliesOf({ express: [] }) })).toEqual(
       NOTHING_UNREAD,
     );
@@ -75,24 +75,5 @@ describe("runUnreadOf", () => {
       { pack: "express", helper: "registerAdmin" },
       { pack: "express", helper: "registerCrud" },
     ]);
-  });
-});
-
-describe("filesToReadAgain", () => {
-  it("has the files a hook threw on and the files whose exports did not read", () => {
-    expect(
-      filesToReadAgain({
-        filesWithUnreadableExports: ["/app/barrel.ts"],
-        failures: [
-          {
-            pack: "express",
-            hook: "discovery",
-            file: "/app/a.ts",
-            message: "x",
-          },
-        ],
-        helpersUnmatched: [{ pack: "express", helper: "registerCrud" }],
-      }),
-    ).toEqual(new Set(["/app/barrel.ts", "/app/a.ts"]));
   });
 });

@@ -24,10 +24,17 @@ export interface Dependencies {
   readonly values: Set<string>;
   /** Lookups in indexes built over every file, by what was looked up, with a hash of what came back. */
   readonly checks: Map<string, number>;
+  /** Whether a pack's hook threw during the work, which keeps a later run from reusing it. */
+  hookThrew: boolean;
 }
 
 export function noDependencies(): Dependencies {
-  return { files: new Set(), values: new Set(), checks: new Map() };
+  return {
+    files: new Set(),
+    values: new Set(),
+    checks: new Map(),
+    hookThrew: false,
+  };
 }
 
 const NO_VALUES: ReadonlySet<string> = new Set();
@@ -126,7 +133,15 @@ export class DependencyLedger {
       files: packHashes([...dependencies.files].map(hash)),
       values: packHashes([...dependencies.values].map(hash)),
       checks: [...dependencies.checks],
+      ...(dependencies.hookThrew ? { hookThrew: true } : {}),
     };
+  }
+
+  /** Mark the work that a pack's hook threw in. */
+  hookThrew(): void {
+    for (const charge of this.active) {
+      charge.hookThrew = true;
+    }
   }
 
   /** Charge a file whose syntax the work read directly. */
@@ -268,6 +283,7 @@ export interface StoredDependencies {
   readonly files: string;
   readonly values: string;
   readonly checks: readonly (readonly [string, number])[];
+  readonly hookThrew?: boolean;
 }
 
 /** One stored record for work that was partly reused and partly done again. */
@@ -281,6 +297,9 @@ export function mergeStoredDependencies(
     files: union(one.files, other.files),
     values: union(one.values, other.values),
     checks: [...new Map([...one.checks, ...other.checks])],
+    ...(one.hookThrew === true || other.hookThrew === true
+      ? { hookThrew: true }
+      : {}),
   };
 }
 
@@ -297,14 +316,16 @@ export interface Changes {
 }
 
 /**
- * Whether stored dependencies still describe this run: none of their
- * files changed, no fact about any of their values changed, and every
- * lookup comes back the same.
+ * Whether stored work can be reused: a hook did not throw in it, every
+ * file and fact it read is the same, and so is every lookup.
  */
 export function stillValid(
   stored: StoredDependencies,
   changes: Changes,
 ): boolean {
+  if (stored.hookThrew === true) {
+    return false;
+  }
   for (const hash of unpackHashes(stored.files)) {
     if (changes.files.has(hash)) {
       return false;

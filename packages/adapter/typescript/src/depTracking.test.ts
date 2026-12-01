@@ -4,10 +4,11 @@ import {
   createDependencySink,
   recordFileDependency,
   recordHelperMatch,
+  recordHookThrow,
   recordMountPrefix,
   recordUnitClaim,
   withDependencySink,
-  withFilesNoted,
+  withReadsNoted,
 } from "./depTracking.js";
 
 describe("withDependencySink", () => {
@@ -63,12 +64,47 @@ describe("withDependencySink", () => {
   it("collects a helper matched in work whose files were noted on the way", () => {
     const sink = createDependencySink();
     withDependencySink(sink, () => {
-      withFilesNoted(() => recordHelperMatch("test-pack", "registerCrud"));
+      withReadsNoted(() => recordHelperMatch("test-pack", "registerCrud"));
     });
 
     expect(sink.helpers).toEqual([
       { pack: "test-pack", helper: "registerCrud" },
     ]);
+  });
+
+  it("collects a throw in work whose files were noted on the way", () => {
+    const sink = createDependencySink();
+    withDependencySink(sink, () => {
+      expect(withReadsNoted(() => recordHookThrow()).hookThrew).toBe(true);
+      expect(withReadsNoted(() => undefined).hookThrew).toBe(false);
+    });
+
+    expect(sink.hookThrew).toBe(true);
+  });
+
+  it("collects a throw in work an error then cut short", () => {
+    const sink = createDependencySink();
+    withDependencySink(sink, () => {
+      expect(() =>
+        withReadsNoted(() => {
+          recordHookThrow();
+          throw new Error("boom");
+        }),
+      ).toThrow("boom");
+    });
+
+    expect(sink.hookThrew).toBe(true);
+  });
+
+  it("leaves a throw in a nested sink out of the outer one", () => {
+    const outer = createDependencySink();
+    const inner = createDependencySink();
+    withDependencySink(outer, () => {
+      withDependencySink(inner, () => recordHookThrow());
+    });
+
+    expect(inner.hookThrew).toBe(true);
+    expect(outer.hookThrew).toBe(false);
   });
 
   it("ignores recordings with nobody collecting", () => {

@@ -56,7 +56,6 @@ import {
   DependencyLedger,
   FactLog,
   factsKeptFrom,
-  filesNotReplayed,
   importedFilesByFile,
   mergeStoredDependencies,
   noDependencies,
@@ -797,10 +796,9 @@ async function runRuby(
   }
   const summaries: BehavioralSummary[] = [];
   const gapHandling = options.gapHandling ?? "permissive";
-  const tallies = createPackTallies(options.packs, beforeLookup);
-  // With a cache, every question and every read of another file is charged
-  // to the file's discovery or the method's scan that made it. A run whose
-  // packs claim sub-units keeps only its whole result.
+  // With a cache, every question, every read of another file and every hook
+  // that throws is charged to the discovery or the scan it happened in. A
+  // run whose packs claim sub-units keeps only its whole result.
   const ledger =
     cacheDir === null || claimsSubUnits(options.packs)
       ? null
@@ -808,6 +806,9 @@ async function runRuby(
           walked.files,
           storedPathsOfRun(walked.files[0]).paths.keyText,
         );
+  const tallies = createPackTallies(options.packs, beforeLookup, () =>
+    ledger?.hookThrew(),
+  );
   const log = ledger === null ? null : new FactLog(db, ledger);
   if (ledger !== null) {
     observeDemand(db, ledger);
@@ -896,7 +897,7 @@ async function runRuby(
           });
           return rubyEntryReuse(
             previous.records,
-            filesNotReplayed(previous.plan),
+            previous.plan.changed,
             changes,
           );
         });

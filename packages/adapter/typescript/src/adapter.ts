@@ -146,6 +146,7 @@ import {
   type DependencySink,
   recordFileDependency,
   recordHelperMatch,
+  recordHookThrow,
   recordUnitClaim,
   withDependencySink,
 } from "./depTracking.js";
@@ -161,6 +162,7 @@ import { clientChosenAt } from "./discovery/graphqlCallClient.js";
 import { stampGraphqlClientRefs } from "./discovery/graphqlClientConstruction.js";
 import {
   buildProjectHelperIndex,
+  DECLARE_HOOK,
   type ProjectHelperIndex,
 } from "./discovery/helperIndex.js";
 import {
@@ -195,6 +197,7 @@ import {
   nodeId,
   reassignedNamesUnstated,
 } from "./facts/extract.js";
+import { DIRS_HOOK } from "./facts/generatedModules.js";
 import { ResolutionStore } from "./facts/store.js";
 import { flagReads } from "./flagReads.js";
 import { deriveGraphqlContract } from "./graphqlContract.js";
@@ -3282,6 +3285,8 @@ export function createTypeScriptAdapter(
             closureOwnership: read.closureOwnership,
             unitKeyBySummary: read.closureFacts.unitKeyBySummary,
             filesByKey: read.closureFacts.filesByKey,
+            keysHooksThrewIn: read.closureFacts.keysHooksThrewIn ?? new Set(),
+            nothingReusable: runWideHookThrew(tallies),
             scans: read.closureFacts.scans ?? new Map(),
             packsByFile: read.packsByFile,
             // The passes' own additions (markers, schema documents) included.
@@ -3312,7 +3317,20 @@ export function createTypeScriptAdapter(
 function startRun(frameworks: PatternPack[]): Map<string, PackTally> {
   forgetUnreadableExportFiles();
   forgetReassignedNamesUnstated();
-  return createPackTallies(frameworks);
+  return createPackTallies(frameworks, undefined, recordHookThrow);
+}
+
+/** Hooks asked for the whole run, whose answer any record can be made from. */
+const RUN_WIDE_HOOKS: ReadonlySet<string> = new Set([DECLARE_HOOK, DIRS_HOOK]);
+
+/**
+ * Whether a run-wide hook threw. Its answer is kept and read in places
+ * that do not say who asked, so the throw counts against every record.
+ */
+function runWideHookThrew(tallies: ReadonlyMap<string, PackTally>): boolean {
+  return [...tallies.values()].some((tally) =>
+    tally.failures.some((failure) => RUN_WIDE_HOOKS.has(failure.hook)),
+  );
 }
 
 /** What a run reads its walked files with, once they are loaded. */
@@ -3419,7 +3437,11 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   // dependencies unchanged, every consumed mount prefix resolving
   // the same against this run's index, and the same packs applying.
   const validRoots = new Set<string>();
-  if (plan !== null && !changesWatchedWrite(plan, resolution)) {
+  if (
+    plan !== null &&
+    !runWideHookThrew(tallies) &&
+    !changesWatchedWrite(plan, resolution)
+  ) {
     const packNamesByPath = new Map<string, string>();
     for (const [sf, packs] of packsByFile) {
       packNamesByPath.set(
@@ -3545,11 +3567,21 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       projectHelpers,
       options,
       tallies,
-      (created, parent) => {
-        const parentOwners = ownersBySummary.get(parent);
-        if (parentOwners !== undefined) {
-          ownersBySummary.set(created, new Set(parentOwners));
-        }
+      {
+        onCreated: (created, parent) => {
+          const parentOwners = ownersBySummary.get(parent);
+          if (parentOwners !== undefined) {
+            ownersBySummary.set(created, new Set(parentOwners));
+          }
+        },
+        onHookThrow: (parent) => {
+          for (const root of ownersBySummary.get(parent) ?? []) {
+            const sink = sinkByRoot.get(root);
+            if (sink !== undefined) {
+              sink.hookThrew = true;
+            }
+          }
+        },
       },
     ),
   );
@@ -3569,6 +3601,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     ...(caching
       ? {
           filesByKey: new Map<string, Set<string>>(),
+          keysHooksThrewIn: new Set<string>(),
           scans: new Map<string, RecordedScan>(),
         }
       : {}),
@@ -3973,6 +4006,9 @@ function buildCacheAttribution(args: {
   closureOwnership: ClosureOwnership | null;
   unitKeyBySummary: Map<BehavioralSummary, string>;
   filesByKey: Map<string, Set<string>> | undefined;
+  keysHooksThrewIn: ReadonlySet<string>;
+  /** Whether no later run may reuse a record this run made. */
+  nothingReusable: boolean;
   scans: ReadonlyMap<string, RecordedScan>;
   packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>;
   /** Every summary the write stores, in the order it stores them. */
@@ -3985,11 +4021,13 @@ function buildCacheAttribution(args: {
   const references = createReferenceIndex(
     args.project.getSourceFiles().filter((sf) => !sf.isDeclarationFile()),
   );
-  const units = closureUnitRecords(
-    args.scans,
-    args.plan?.validUnits ?? new Map(),
-    references,
-  );
+  const units = args.nothingReusable
+    ? []
+    : closureUnitRecords(
+        args.scans,
+        args.plan?.validUnits ?? new Map(),
+        references,
+      );
   const packNamesByPath = new Map<string, string[]>();
   for (const [sf, packs] of args.packsByFile) {
     packNamesByPath.set(
@@ -4016,7 +4054,7 @@ function buildCacheAttribution(args: {
     for (const dep of references.directOf(rootPath)) {
       deps.add(dep);
     }
-    let cacheable = true;
+    let cacheable = !args.nothingReusable && !sink.hookThrew;
     for (const summary of summariesByRoot.get(rootPath) ?? []) {
       deps.add(summary.location.file);
       if (readsRunLevelJoins(summary)) {
@@ -4026,6 +4064,9 @@ function buildCacheAttribution(args: {
     const reachable =
       args.closureOwnership?.reachableByRoot.get(rootPath) ?? [];
     for (const key of reachable) {
+      if (args.keysHooksThrewIn.has(key)) {
+        cacheable = false;
+      }
       const keyFile = fileOfOffsetKey(key);
       if (keyFile !== null) {
         deps.add(keyFile);
@@ -4100,6 +4141,12 @@ function ownersOf(
   return [...combined];
 }
 
+/** Who the sub-units' summaries, and the throws met while reading them, belong to. */
+interface SubUnitOwners {
+  onCreated(created: BehavioralSummary, parent: BehavioralSummary): void;
+  onHookThrow(parent: BehavioralSummary): void;
+}
+
 // One summary per callback a framework's runtime schedules out of a
 // single source construct, such as a React component's event handlers.
 // A pack picks them out through its `subUnits` hook.
@@ -4110,9 +4157,9 @@ function synthesizeSubUnits(
   packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>,
   resolution: ResolutionStore | undefined,
   projectHelpers: ProjectHelperIndex,
-  options?: ExtractorOptions,
-  tallies?: Map<string, PackTally>,
-  onCreated?: (created: BehavioralSummary, parent: BehavioralSummary) => void,
+  options: ExtractorOptions | undefined,
+  tallies: Map<string, PackTally>,
+  owners: SubUnitOwners,
 ): BehavioralSummary[] {
   const packByRecognition = new Map<string, PatternPack>();
   for (const pack of frameworks) {
@@ -4167,40 +4214,62 @@ function synthesizeSubUnits(
       kind: parent.kind,
     };
 
-    const claimedFuncs = new Set<Node>();
-    const subUnits: DiscoveredSubUnit[] = [];
-    for (const pack of hooked) {
-      for (const subUnit of subUnitsOrReport(pack, parentHandle, subUnitCtx, {
-        tally: tallies?.get(pack.name),
-        file: parent.location.file,
-      })) {
-        const func = subUnit.func as Node;
-        if (claimedFuncs.has(func)) {
-          continue;
-        }
-        claimedFuncs.add(func);
-        subUnits.push(subUnit);
-      }
-    }
-
-    for (const subUnit of subUnits) {
-      const summary = buildSubUnitSummary(
-        subUnit,
-        parent,
-        parentFunc,
-        recognizers,
-        claimedFuncs,
-        resolution,
-        options,
+    const readSubUnits = (): BehavioralSummary[] => {
+      const { funcs, subUnits } = claimedSubUnits(
+        hooked,
+        parentHandle,
+        subUnitCtx,
+        { tallies, file: parent.location.file },
       );
-      if (summary !== null) {
-        synthesized.push(summary);
-        onCreated?.(summary, parent);
-      }
+      return subUnits.flatMap(
+        (subUnit) =>
+          buildSubUnitSummary(
+            subUnit,
+            parent,
+            parentFunc,
+            recognizers,
+            funcs,
+            resolution,
+            options,
+          ) ?? [],
+      );
+    };
+    const sink = createDependencySink();
+    for (const summary of withDependencySink(sink, readSubUnits)) {
+      synthesized.push(summary);
+      owners.onCreated(summary, parent);
+    }
+    if (sink.hookThrew) {
+      owners.onHookThrow(parent);
     }
   }
 
   return [...summaries, ...synthesized];
+}
+
+/** The sub-units the packs claim in one parent. The first pack to claim a callback keeps it. */
+function claimedSubUnits(
+  packs: readonly PatternPack[],
+  parent: DiscoveredSubUnitParent,
+  ctx: SubUnitOpsCarrier,
+  at: { tallies: ReadonlyMap<string, PackTally>; file: string },
+): { funcs: Set<Node>; subUnits: DiscoveredSubUnit[] } {
+  const funcs = new Set<Node>();
+  const subUnits: DiscoveredSubUnit[] = [];
+  for (const pack of packs) {
+    for (const subUnit of subUnitsOrReport(pack, parent, ctx, {
+      tally: at.tallies.get(pack.name),
+      file: at.file,
+    })) {
+      const func = subUnit.func as Node;
+      if (funcs.has(func)) {
+        continue;
+      }
+      funcs.add(func);
+      subUnits.push(subUnit);
+    }
+  }
+  return { funcs, subUnits };
 }
 
 const DEFAULT_SUB_UNIT_TERMINALS: TerminalPattern[] = [

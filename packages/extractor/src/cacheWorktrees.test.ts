@@ -260,9 +260,8 @@ describe("a cache shared by the worktrees of a repository", () => {
     const plan = await cache.plan(input);
     expect(plan?.changed).toEqual(new Set());
     expect(plan?.unread).toEqual(unreadIn(linked));
-    expect(plan?.readAgain).toEqual(
-      new Set([path.join(linked, "src/b.ts"), path.join(linked, "src/a.ts")]),
-    );
+    // Both files read b.ts, whose exports could not be followed.
+    expect(plan?.validRoots).toEqual(new Set());
 
     await cache.write(
       input,

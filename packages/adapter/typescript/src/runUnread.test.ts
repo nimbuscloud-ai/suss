@@ -10,14 +10,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 vi.mock("./version.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./version.js")>()),
   declineWhenRunFromSource: (cacheDir: string | null) => cacheDir,
 }));
 
+import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
 import type { CacheDiagnostic, PatternPack, RunUnread } from "@suss/extractor";
+import type { createTypeScriptAdapter as createAdapter } from "./adapter.js";
 
 /** Loaded again, so it picks up the mock above whichever file ran first. */
 async function adapterModuleWithCacheOn(): Promise<
@@ -71,14 +81,21 @@ const CALLS_HELPER = handlerCalling("total");
 let dir: string;
 let file: (name: string) => string;
 
+function startProject(at: string): void {
+  fs.mkdirSync(path.join(at, "src"), { recursive: true });
+  fs.writeFileSync(
+    path.join(at, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: { strict: true, noLib: true },
+      include: ["src"],
+    }),
+  );
+}
+
 beforeEach(() => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "suss-ts-un-")));
   file = (name) => path.join(dir, "src", name);
-  fs.mkdirSync(path.join(dir, "src"));
-  fs.writeFileSync(
-    path.join(dir, "tsconfig.json"),
-    JSON.stringify({ compilerOptions: { strict: true }, include: ["src"] }),
-  );
+  startProject(dir);
 });
 
 afterEach(() => {
@@ -86,24 +103,34 @@ afterEach(() => {
 });
 
 interface Run {
+  summaries: BehavioralSummary[];
   unread: RunUnread;
   kind: CacheDiagnostic["kind"];
+  /** How many files a partial run read again. */
+  readAgain: number | undefined;
 }
+
+/** Every run here shares this, as the runs of one server do. */
+let createTypeScriptAdapter: typeof createAdapter;
+
+beforeAll(async () => {
+  ({ createTypeScriptAdapter } = await adapterModuleWithCacheOn());
+});
 
 async function run(
   packs: PatternPack[],
-  cacheDir: string | null = path.join(dir, ".suss", "cache"),
+  { cached = true, project = dir } = {},
 ): Promise<Run> {
-  const { createTypeScriptAdapter } = await adapterModuleWithCacheOn();
   const reported: RunUnread[] = [];
   const diagnostics: CacheDiagnostic[] = [];
   const noise = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  let summaries: BehavioralSummary[];
   try {
-    await createTypeScriptAdapter({
-      tsConfigFilePath: path.join(dir, "tsconfig.json"),
-      projectRoot: dir,
+    summaries = await createTypeScriptAdapter({
+      tsConfigFilePath: path.join(project, "tsconfig.json"),
+      projectRoot: project,
       frameworks: packs,
-      cacheDir,
+      cacheDir: cached ? path.join(project, ".suss", "cache") : null,
       onRunUnread: (unread) => reported.push(unread),
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     }).extractAll();
@@ -112,12 +139,38 @@ async function run(
   }
   expect(reported).toHaveLength(1);
   return {
+    summaries,
     unread: reported[0] as RunUnread,
     kind: diagnostics.at(-1)?.kind ?? "miss",
+    readAgain: diagnostics.at(-1)?.partial?.rootsReextracted,
   };
 }
 
-const fullRun = (packs: PatternPack[]): Promise<Run> => run(packs, null);
+/** A run over the cache that has to read some files again, checked against a run that reads them all. */
+async function partialRun(packs: PatternPack[]): Promise<Run> {
+  const partial = await run(packs);
+  const full = await run(packs, { cached: false });
+  expect(partial.kind).toBe("partial");
+  expect(partial.unread).toEqual(full.unread);
+  expect(partial.summaries).toEqual(full.summaries);
+  return partial;
+}
+
+/** What a hook makes of a call it can read, which the summary then shows. */
+const readEffect = (name: string): Effect => ({
+  type: "interaction",
+  binding: {
+    transport: "process-env",
+    semantics: {
+      name: "runtime-config",
+      deploymentTarget: "container",
+      instanceName: "probe",
+    },
+    recognition: "breaks",
+  },
+  callee: name,
+  interaction: { class: "config-read", name, defaulted: false },
+});
 
 describe("a pack hook that throws on one file", () => {
   /** Whether the hook throws, so a test can fix it without editing a file. */
@@ -129,11 +182,14 @@ describe("a pack hook that throws on one file", () => {
     discovery: [],
     invocationRecognizers: [
       (node) => {
-        const call = node as { getText(): string };
-        if (broken && call.getText().startsWith("unreadable")) {
+        const text = (node as { getText(): string }).getText();
+        if (!text.startsWith("unreadable")) {
+          return null;
+        }
+        if (broken) {
           throw new Error("cannot read this call");
         }
-        return null;
+        return [readEffect(text)];
       },
     ],
   };
@@ -178,10 +234,8 @@ describe("a pack hook that throws on one file", () => {
     await run(packs);
     fs.writeFileSync(file("a.ts"), `${CALLS_HELPER}// edited\n`);
 
-    const partial = await run(packs);
+    const partial = await partialRun(packs);
 
-    expect(partial.kind).toBe("partial");
-    expect(partial.unread).toEqual((await fullRun(packs)).unread);
     expect(partial.unread.failures).toEqual(failures());
   });
 
@@ -190,10 +244,8 @@ describe("a pack hook that throws on one file", () => {
     broken = false;
     fs.writeFileSync(file("a.ts"), `${CALLS_HELPER}// edited\n`);
 
-    const partial = await run(packs);
+    const partial = await partialRun(packs);
 
-    expect(partial.kind).toBe("partial");
-    expect(partial.unread).toEqual((await fullRun(packs)).unread);
     expect(partial.unread.failures).toEqual([]);
   });
 
@@ -201,10 +253,8 @@ describe("a pack hook that throws on one file", () => {
     await run(packs);
     fs.writeFileSync(file("b.ts"), CALLS_HELPER);
 
-    const partial = await run(packs);
+    const partial = await partialRun(packs);
 
-    expect(partial.kind).toBe("partial");
-    expect(partial.unread).toEqual((await fullRun(packs)).unread);
     expect(partial.unread.failures).toEqual([]);
   });
 
@@ -215,10 +265,8 @@ describe("a pack hook that throws on one file", () => {
     );
     fs.writeFileSync(file("b.ts"), CALLS_HELPER);
 
-    const partial = await run(packs);
+    const partial = await partialRun(packs);
 
-    expect(partial.kind).toBe("partial");
-    expect(partial.unread).toEqual((await fullRun(packs)).unread);
     expect(partial.unread.failures).toEqual(failures("c.ts"));
     // The list a hit gives back is the one the partial run stored.
     const hit = await run(packs);
@@ -239,11 +287,342 @@ describe("a pack hook that throws on one file", () => {
     await run(packs);
     fs.writeFileSync(file("c.ts"), "export const unrelated = 2;\n");
 
-    const partial = await run(packs);
+    const partial = await partialRun(packs);
 
-    expect(partial.kind).toBe("partial");
-    expect(partial.unread).toEqual((await fullRun(packs)).unread);
     expect(partial.unread.failures).toEqual(failures());
+  });
+});
+
+/** One throw that several files' records are made from. */
+interface SharedThrow {
+  files: Record<string, string>;
+  /** The first file to ask for what the hook threw in. */
+  first: string;
+  /** The file with the text the hook throws on, and the text it reads. */
+  thrower: string;
+  unreadable: string;
+  readable: string;
+  /** The whole of another file the hook throws on. */
+  elsewhere: string;
+}
+
+const handlerReturning = (value: string): string =>
+  `export function handler() {\n  return ${value};\n}\n`;
+
+const SHARED_THROWS: Record<string, SharedThrow> = {
+  "the sub-units of a function two files export": {
+    files: {
+      "claimed.ts": "export function claimed() {\n  return unclaimable();\n}\n",
+      "a1.ts": 'export { claimed as handler } from "./claimed";\n',
+      "a2.ts": 'export { claimed as handler } from "./claimed";\n',
+    },
+    first: "a1.ts",
+    thrower: "claimed.ts",
+    unreadable: "unclaimable()",
+    readable: "claimable()",
+    elsewhere: handlerReturning("unclaimable()"),
+  },
+  "a function three files export": {
+    files: {
+      "shared.ts": "export function shared() {\n  return unreadable();\n}\n",
+      "a1.ts": 'export { shared as handler } from "./shared";\n',
+      "a2.ts": 'export { shared as handler } from "./shared";\n',
+      "a3.ts": 'export { shared as handler } from "./shared";\n',
+    },
+    first: "a1.ts",
+    thrower: "shared.ts",
+    unreadable: "unreadable()",
+    readable: "readable()",
+    elsewhere: handlerReturning("unreadable()"),
+  },
+  "a callback in a function two files export": {
+    files: {
+      "timed.ts":
+        "export function timed() {\n  later(() => {\n    return unreadable();\n  });\n}\n",
+      "a1.ts": 'export { timed as handler } from "./timed";\n',
+      "a2.ts": 'export { timed as handler } from "./timed";\n',
+    },
+    first: "a1.ts",
+    thrower: "timed.ts",
+    unreadable: "unreadable()",
+    readable: "readable()",
+    elsewhere: handlerReturning("later(() => unreadable())"),
+  },
+  "a function two handlers reach": {
+    files: {
+      "shared.ts":
+        'import { deep } from "./deep";\nexport function shared() {\n  return deep();\n}\n',
+      "deep.ts": "export function deep() {\n  return unreadable();\n}\n",
+      "a1.ts": `import { shared } from "./shared";\n${handlerReturning("shared()")}`,
+      "a2.ts": `import { deep } from "./deep";\n${handlerReturning("deep()")}`,
+    },
+    first: "a1.ts",
+    thrower: "deep.ts",
+    unreadable: "unreadable()",
+    readable: "readable()",
+    elsewhere: handlerReturning("unreadable()"),
+  },
+  "a method body two handlers are read through": {
+    files: {
+      "jobs.ts":
+        "export class Jobs {\n  run() {\n    return unreadable();\n  }\n}\nexport const jobs = new Jobs();\n",
+      "a1.ts": `import { jobs } from "./jobs";\n${handlerReturning("jobs.run()")}`,
+      "a2.ts": `import { jobs } from "./jobs";\n${handlerReturning("[jobs.run()]")}`,
+    },
+    first: "a1.ts",
+    thrower: "jobs.ts",
+    unreadable: "unreadable()",
+    readable: "readable()",
+    elsewhere: handlerReturning("[unreadable()]"),
+  },
+  "the helpers a pack is told about": {
+    files: {
+      "helper.ts":
+        'export function send(name: string) {\n  return Registry.put("unreadable", name);\n}\n',
+      "barrel.ts": 'export * from "./helper";\nexport * from "./post";\n',
+      "a1.ts": `import { send } from "./barrel";\n${handlerReturning('send("one")')}`,
+      "a2.ts": `import { send } from "./barrel";\n${handlerReturning('send("two")')}`,
+      "post.ts":
+        'export function post(name: string) {\n  return Registry.post("readable", name);\n}\n',
+      "middle.ts":
+        'import { post } from "./barrel";\nexport function middle() {\n  return post("three");\n}\n',
+      "a3.ts": `import { middle } from "./middle";\n${handlerReturning("middle()")}`,
+    },
+    first: "a1.ts",
+    thrower: "helper.ts",
+    unreadable: '"unreadable"',
+    readable: '"readable"',
+    elsewhere:
+      'export function other(name: string) {\n  return Registry.put("unreadable", name);\n}\n',
+  },
+  "the folders a pack generates into": {
+    files: {
+      "lib/index.ts":
+        '// unreadable\nimport { sdk } from "./generated";\nexport function inner() {\n  return sdk();\n}\n',
+      "lib/generated/index.ts": "export function sdk() {\n  return 1;\n}\n",
+      "a1.ts": `import { inner } from "./lib";\n${handlerReturning("inner()")}`,
+      "a2.ts": `import { inner } from "./lib";\n${handlerReturning("[inner()]")}`,
+    },
+    first: "a1.ts",
+    thrower: "lib/index.ts",
+    unreadable: "// unreadable",
+    readable: "// readable",
+    elsewhere: `${handlerReturning("2")}// unreadable\n`,
+  },
+};
+
+function testSharedThrow(shared: SharedThrow): void {
+  /** Whether the hooks throw, so a test can fix them without editing a file. */
+  let broken: boolean;
+
+  const throwsOn = (word: string, text: string): void => {
+    if (broken && text.includes(word)) {
+      throw new Error("cannot read this");
+    }
+  };
+  const textOf = (node: unknown): string =>
+    (node as { getText(): string }).getText();
+  const reads: PatternPack = {
+    ...HANDLERS,
+    name: "reads",
+    discovery: [],
+    terminals: [],
+  };
+  const packs: PatternPack[] = [
+    HANDLERS,
+    {
+      ...reads,
+      name: "breaks",
+      invocationRecognizers: [
+        (node) => {
+          const text = textOf(node);
+          if (!/^(un)?readable/.test(text)) {
+            return null;
+          }
+          throwsOn("unreadable", text);
+          return [readEffect(text)];
+        },
+      ],
+    },
+    {
+      ...reads,
+      name: "claims",
+      invocationRecognizers: [() => null],
+      subUnits: (parent) => {
+        const func = parent.func as {
+          getText(): string;
+          forEachDescendant(visit: (node: unknown) => void): void;
+        };
+        throwsOn("unclaimable", func.getText());
+        const callbacks: unknown[] = [];
+        func.forEachDescendant((node) => {
+          if (textOf(node).startsWith("() =>")) {
+            callbacks.push(node);
+          }
+        });
+        return (callbacks.length === 0 ? [func] : callbacks).map((one) => ({
+          func: one,
+          kind: "handler",
+          name: `${parent.name}.claimed`,
+        }));
+      },
+    },
+    {
+      ...reads,
+      name: "helpers",
+      invocationRecognizers: [() => null],
+      projectHelpers: {
+        find: { by: "text", contains: ["Registry."] },
+        declare: (found) => {
+          throwsOn("unreadable", JSON.stringify(found));
+          const names = new Set(found.map((helper) => helper.name));
+          return {
+            invocationRecognizers: [
+              (node) => {
+                const text = textOf(node);
+                return names.has(text.replace(/\(.*$/s, ""))
+                  ? [readEffect(text)]
+                  : null;
+              },
+            ],
+          };
+        },
+      },
+    },
+    {
+      ...reads,
+      name: "generated",
+      requiresImport: ["acme-sdk"],
+      generatedModules: {
+        of: "acme-sdk",
+        dirs: (fromDir) => {
+          for (const name of fs.readdirSync(fromDir)) {
+            if (name.endsWith(".ts")) {
+              const text = fs.readFileSync(path.join(fromDir, name), "utf8");
+              throwsOn("// unreadable", text);
+            }
+          }
+
+          return [path.join(fromDir, "generated")];
+        },
+      },
+    },
+  ];
+
+  const write = (name: string, text: string): void => {
+    fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+    fs.writeFileSync(file(name), text);
+  };
+  const touch = (name: string): void =>
+    fs.appendFileSync(file(name), "// edited\n");
+  const rewrite = (name: string, from: string, to: string): void => {
+    const text = fs.readFileSync(file(name), "utf8");
+    expect(text).toContain(from);
+    write(name, text.replace(from, to));
+  };
+
+  beforeEach(() => {
+    broken = true;
+    const others = {
+      "other.ts": handlerReturning("1"),
+      "unrelated.ts": handlerReturning("1"),
+    };
+    for (const [name, text] of Object.entries({ ...shared.files, ...others })) {
+      write(name, text);
+    }
+  });
+
+  const STEPS: Record<string, () => void> = {
+    "something else is edited": () => touch("unrelated.ts"),
+    "the first file to ask is edited": () => touch(shared.first),
+    "the first file to ask is removed": () => fs.rmSync(file(shared.first)),
+    "the file it threw on is edited": () => touch(shared.thrower),
+    "an edit fixes the throw": () =>
+      rewrite(shared.thrower, shared.unreadable, shared.readable),
+    "the hook reads it now": () => {
+      broken = false;
+      touch("unrelated.ts");
+    },
+    "it throws in another file as well": () =>
+      write("other.ts", shared.elsewhere),
+  };
+
+  const FIXES = new Set(["an edit fixes the throw", "the hook reads it now"]);
+
+  for (const [step, take] of Object.entries(STEPS)) {
+    it(`gives a partial run what a full run gives when ${step}`, async () => {
+      const cold = await run(packs);
+      expect(cold.unread.failures).not.toEqual([]);
+
+      take();
+      const partial = await partialRun(packs);
+
+      expect(partial.unread.failures.length > 0).toBe(!FIXES.has(step));
+      // The records that partial run wrote are the next one's to reuse.
+      touch("unrelated.ts");
+      await partialRun(packs);
+    });
+  }
+
+  it("gives a partial run what a full run gives when an edit makes it throw", async () => {
+    write(
+      shared.thrower,
+      (shared.files[shared.thrower] ?? "").replace(
+        shared.unreadable,
+        shared.readable,
+      ),
+    );
+    await run(packs);
+    rewrite(shared.thrower, shared.readable, shared.unreadable);
+
+    const partial = await partialRun(packs);
+
+    expect(partial.unread.failures).not.toEqual([]);
+    touch("unrelated.ts");
+    await partialRun(packs);
+  });
+}
+
+for (const [what, shared] of Object.entries(SHARED_THROWS)) {
+  describe(`a hook that throws in ${what}`, () => testSharedThrow(shared));
+}
+
+describe("a partial run after a hook threw in a function two handlers reach", () => {
+  const breaks: PatternPack = {
+    ...HANDLERS,
+    name: "breaks",
+    discovery: [],
+    invocationRecognizers: [
+      (node) => {
+        if ((node as { getText(): string }).getText() === "unreadable()") {
+          throw new Error("cannot read this call");
+        }
+        return null;
+      },
+    ],
+  };
+
+  it("reads that file and the two again, and reuses a handler that reaches another function of the file", async () => {
+    const packs = [HANDLERS, breaks];
+    const imports = 'import { one, two } from "./shared";\n';
+    fs.writeFileSync(
+      file("shared.ts"),
+      "export function one() {\n  return unreadable();\n}\nexport function two() {\n  return 2;\n}\n",
+    );
+    for (const name of ["a1.ts", "a2.ts"]) {
+      fs.writeFileSync(file(name), `${imports}${handlerReturning("one()")}`);
+    }
+    for (const name of ["b1.ts", "b2.ts"]) {
+      fs.writeFileSync(file(name), `${imports}${handlerReturning("two()")}`);
+    }
+    fs.writeFileSync(file("c.ts"), handlerReturning("1"));
+    await run(packs);
+    fs.appendFileSync(file("c.ts"), "// edited\n");
+
+    const partial = await partialRun(packs);
+
+    // The edited file, shared.ts, a1.ts and a2.ts.
+    expect(partial.readAgain).toBe(4);
   });
 });
 
@@ -296,10 +675,11 @@ describe("a generated module hook that throws", () => {
     ).toContain(file("lib"));
     fs.writeFileSync(file("c.ts"), `${unrelated}// edited\n`);
 
-    const partial = await run(packs);
+    const partial = await partialRun(packs);
 
-    expect(partial.kind).toBe("partial");
-    expect(partial.unread).toEqual((await fullRun(packs)).unread);
+    expect(partial.unread.failures.map((failure) => failure.file)).toContain(
+      file("lib"),
+    );
   });
 });
 
@@ -326,10 +706,8 @@ describe("a registration helper the pack reads", () => {
     await run(packs);
     fs.writeFileSync(file("a.ts"), "export const nothing = 1;\n");
 
-    const partial = await run(packs);
+    const partial = await partialRun(packs);
 
-    expect(partial.kind).toBe("partial");
-    expect(partial.unread).toEqual((await fullRun(packs)).unread);
     expect(partial.unread.helpersUnmatched).toEqual(unmatched);
   });
 

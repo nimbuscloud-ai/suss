@@ -19,7 +19,6 @@ import {
   type FileChanges,
   factsKeptFrom,
   fileOfKey,
-  filesNotReplayed,
   recordsToReplay,
   replayChanges,
   type StoredFileRecord,
@@ -35,7 +34,6 @@ const NO_CHANGES: FileChanges = {
   changed: new Set(),
   added: new Set(),
   removed: new Set(),
-  readAgain: new Set(),
 };
 
 type Record_ = StoredFileRecord<string, string> & { seeds: string[] };
@@ -113,6 +111,27 @@ describe("EntryReuse", () => {
 
     expect(reuse.walkOf(`${ORDERS}:1-9`)).toBeUndefined();
     expect(reuse.discoveryOf(ORDERS)).toBeUndefined();
+  });
+
+  it("drops a walk a hook threw in, and the discovery of each file whose units start from it", () => {
+    const start = walk(`${ORDERS}:1-9`);
+    const threw = {
+      ...start,
+      dependencies: { ...start.dependencies, hookThrew: true },
+    };
+    const reuse = reuseOver(
+      new Map<string, Record_>([
+        [ORDERS, record([start.key], [threw, walk(`${ORDERS}:20-30`)])],
+        [BILLING, record([], [walk(`${BILLING}:10-40`)])],
+      ]),
+      [],
+      [],
+    );
+
+    expect(reuse.walkOf(start.key)).toBeUndefined();
+    expect(reuse.discoveryOf(ORDERS)).toBeUndefined();
+    expect(reuse.walkOf(`${ORDERS}:20-30`)).toBeDefined();
+    expect(reuse.discoveryOf(BILLING)).toBeDefined();
   });
 
   it("drops a changed file's records, and its own discovery on a changed value", () => {
@@ -313,38 +332,6 @@ describe("replayChanges", () => {
     expect(changes.values.has(hashString(`${ORDERS}:1-9`))).toBe(false);
     expect(changes.files.has(hashString(BILLING))).toBe(true);
   });
-
-  it("counts a file to read again as changed, and leaves its facts as they were", () => {
-    const records = storedRecords({
-      [ORDERS]: [],
-      [BILLING]: [["func", [`${BILLING}:10-40`]]],
-    });
-    const changes = replayChanges({
-      files: [ORDERS, BILLING],
-      plan: { ...NO_CHANGES, readAgain: new Set([BILLING]) },
-      records,
-      ...factsOf({
-        [ORDERS]: [],
-        [BILLING]: [["func", [`${BILLING}:10-40`]]],
-      }),
-      lookAgain: () => null,
-    });
-    expect(changes.files.has(hashString(BILLING))).toBe(true);
-    expect(changes.files.has(hashString(ORDERS))).toBe(false);
-    expect(changes.values.size).toBe(0);
-  });
-});
-
-describe("filesNotReplayed", () => {
-  it("has the files that changed and the files to read again", () => {
-    expect(
-      filesNotReplayed({
-        ...NO_CHANGES,
-        changed: new Set([ORDERS]),
-        readAgain: new Set([BILLING]),
-      }),
-    ).toEqual(new Set([ORDERS, BILLING]));
-  });
 });
 
 describe("factsKeptFrom", () => {
@@ -353,11 +340,6 @@ describe("factsKeptFrom", () => {
   it("keeps the stored facts of every file whose content is the same, while the set of files is too", () => {
     const plan = { ...NO_CHANGES, changed: new Set([ORDERS]) };
     expect([...factsKeptFrom(files, plan)]).toEqual([BILLING]);
-  });
-
-  it("keeps the facts of a file to read again, whose content is the same", () => {
-    const plan = { ...NO_CHANGES, readAgain: new Set([BILLING]) };
-    expect([...factsKeptFrom(files, plan)]).toEqual(files);
   });
 
   it("keeps none once a file joined or left the set, or without a stored entry", () => {

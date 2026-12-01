@@ -54,7 +54,6 @@ import {
   stillMatches,
 } from "./cacheStamps.js";
 import { makeIgnoredDirectory } from "./ignoredDirectory.js";
-import { filesToReadAgain } from "./runUnread.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { StoredPaths } from "./cachePaths.js";
@@ -215,11 +214,6 @@ export interface PartialPlan<Meta = unknown, UnitData = unknown> {
   /** Paths new to the set, which are among `changed` too. */
   added: Set<string>;
   removed: Set<string>;
-  /**
-   * Files the stored run could not read in full. Nothing read from one is
-   * reused, so a partial run finds what a full run would.
-   */
-  readAgain: Set<string>;
   /** What the run that wrote the entry could not read, for a run that reuses all of it. */
   unread: RunUnread;
   /**
@@ -748,9 +742,9 @@ async function buildPlan<Meta, UnitData>(
     });
   });
 
-  // A file or dependency that moved, or that the stored run could not
-  // read in full, invalidates whatever was read from it.
-  const readAgain = filesToReadAgain(manifest.unread);
+  // A file or dependency that moved, or whose exports the stored run could
+  // not follow, invalidates whatever was read from it.
+  const readAgain = new Set(manifest.unread.filesWithUnreadableExports);
   const current = new Set(run.files.map((f) => f.stamp.path));
   const unchanged = (filePath: string, deps: readonly string[]): boolean =>
     current.has(filePath) &&
@@ -799,7 +793,6 @@ async function buildPlan<Meta, UnitData>(
     changed,
     added,
     removed,
-    readAgain,
     unread: manifest.unread,
     resolvedImports,
     roots,

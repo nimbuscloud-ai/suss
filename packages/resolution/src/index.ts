@@ -39,7 +39,6 @@ export {
   type FileChanges,
   factsKeptFrom,
   fileOfKey,
-  filesNotReplayed,
   recordsToReplay,
   replayChanges,
   type StoredFileRecord,

@@ -10,7 +10,7 @@
  * on them.
  */
 
-import { stillValid } from "./dependencyLedger.js";
+import { noDependencies, stillValid } from "./dependencyLedger.js";
 import { FILE_LOOKUP } from "./program.js";
 
 import type {
@@ -128,9 +128,7 @@ export function walkRecordsByFile<Scan, Summary>(args: {
           ? stored.dependencies
           : args.merge(stored.dependencies, args.store(charge));
     } else {
-      dependencies = args.store(
-        charge ?? { files: new Set(), values: new Set(), checks: new Map() },
-      );
+      dependencies = args.store(charge ?? noDependencies());
     }
     const summary = args.beforeGaps.get(key);
     const walk: StoredWalkRecord<Scan, Summary> = {
@@ -171,13 +169,6 @@ export interface FileChanges {
   readonly changed: ReadonlySet<string>;
   readonly added: ReadonlySet<string>;
   readonly removed: ReadonlySet<string>;
-  /** Files whose content is the same and which are read again all the same. */
-  readonly readAgain: ReadonlySet<string>;
-}
-
-/** The files no record written in them can be replayed for. */
-export function filesNotReplayed(plan: FileChanges): Set<string> {
-  return new Set([...plan.changed, ...plan.readAgain]);
 }
 
 /**
@@ -217,7 +208,7 @@ export function replayChanges(args: {
   );
   return {
     files: new Set(
-      [...filesNotReplayed(plan), ...plan.removed, ...ownChanged].map((file) =>
+      [...plan.changed, ...plan.removed, ...ownChanged].map((file) =>
         ledger.hashOf(file),
       ),
     ),

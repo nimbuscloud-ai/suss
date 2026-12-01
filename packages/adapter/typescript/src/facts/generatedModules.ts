@@ -16,7 +16,6 @@ import path from "node:path";
 
 import { runPackHook } from "@suss/extractor";
 
-import { recordFileDependency } from "../depTracking.js";
 import { specifierTargets } from "./specifierTargets.js";
 
 import type {
@@ -27,6 +26,9 @@ import type {
 import type { ts } from "ts-morph";
 
 type DirFinder = NonNullable<GeneratedModuleSpec["dirs"]>;
+
+/** The name a failure gives a pack's hook that finds where its generator writes. */
+export const DIRS_HOOK = "generatedModules.dirs";
 
 type GeneratingPack = Pick<PatternPack, "name" | "generatedModules">;
 
@@ -202,20 +204,13 @@ export function generatedModulesOf(
     const dirs: DirFinder | null =
       find === undefined
         ? null
-        : (fromDir) => {
-            const found = runPackHook(
+        : (fromDir) =>
+            runPackHook(
               tallies?.get(name),
-              { pack: name, hook: "generatedModules.dirs", file: fromDir },
+              { pack: name, hook: DIRS_HOOK, file: fromDir },
               () => find(fromDir),
-              null,
+              [],
             );
-            if (found === null) {
-              // The failure is recorded against the folder, so a partial
-              // run reads the file that asked again and reports it again.
-              recordFileDependency(fromDir);
-            }
-            return found ?? [];
-          };
     generators.push(new Generator(name, spec.of, markers, dirs));
   }
   return new GeneratedModules(generators);

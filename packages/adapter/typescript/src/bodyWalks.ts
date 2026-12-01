@@ -8,12 +8,16 @@
  * calls, and what each recognizer makes of them. A repeat gets copies
  * of the first walk's results, since passes after assembly edit effects
  * in place, and replays what the walk left behind: the named types it
- * mentioned, the files it read, and the effects each pack's recognizers
- * counted. A walk that read new facts into the store is not kept, since
- * its first questions saw fewer facts than a repeat would.
+ * mentioned, the files it read, whether a hook threw, and each pack's
+ * effect counts. A walk that read new facts into the store is not kept,
+ * since its first questions saw fewer facts than a repeat would.
  */
 
-import { recordFileDependency, withFilesNoted } from "./depTracking.js";
+import {
+  recordFileDependency,
+  recordHookThrow,
+  withReadsNoted,
+} from "./depTracking.js";
 import {
   definitionsInProgress,
   withDefinitionsNoted,
@@ -53,6 +57,7 @@ interface KeptWalk {
   walk: BodyWalk;
   definitions: DefinitionMention[];
   files: string[];
+  hookThrew: boolean;
   effectsByTally: Map<PackTally, number>;
 }
 
@@ -97,7 +102,7 @@ export function walkBodyOnce(
   const before = new Map(
     [...talliesOf(inputs)].map((tally) => [tally, tally.effectsRecognized]),
   );
-  const read = withFilesNoted(() => withDefinitionsNoted(walk));
+  const read = withReadsNoted(() => withDefinitionsNoted(walk));
   const { value, noted } = read.value;
   const factsAfter = inputs.resolution?.sourceFactCount() ?? -1;
   if (factsAfter !== facts) {
@@ -113,6 +118,7 @@ export function walkBodyOnce(
     walk: copyWalk(value),
     definitions: noted,
     files: read.files,
+    hookThrew: read.hookThrew,
     effectsByTally,
   };
   const forBody = keptByBody.get(body);
@@ -128,6 +134,9 @@ function replay(kept: KeptWalk): BodyWalk {
   writeNotedDefinitions(kept.definitions);
   for (const filePath of kept.files) {
     recordFileDependency(filePath);
+  }
+  if (kept.hookThrew) {
+    recordHookThrow();
   }
   for (const [tally, count] of kept.effectsByTally) {
     tally.effectsRecognized += count;

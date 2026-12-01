@@ -1,8 +1,8 @@
 /**
  * What a run could not read that only its walk of the files can tell:
  * files whose exports could not be followed, pack hooks that threw, and
- * registration helpers no call matched. The cache keeps it with the
- * entry, so a run served from the cache reports it again.
+ * registration helpers that did not match any call. The cache keeps it
+ * with the entry, so a run served from the cache reports it again.
  */
 
 import type { PackFailure, PackTally } from "./extractionReport.js";
@@ -54,18 +54,6 @@ export function runUnreadOf(args: {
       ({ pack, helper }) => JSON.stringify([pack, helper]),
     ),
   };
-}
-
-/**
- * The files a partial run reads again although nothing in them changed.
- * A hook that threw on a file left its summaries short, and reading it
- * again is what finds out whether the hook still throws.
- */
-export function filesToReadAgain(unread: RunUnread): Set<string> {
-  return new Set([
-    ...unread.filesWithUnreadableExports,
-    ...unread.failures.map((failure) => failure.file),
-  ]);
 }
 
 function distinctInOrder<T>(

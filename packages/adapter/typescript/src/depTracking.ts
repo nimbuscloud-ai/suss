@@ -21,6 +21,8 @@ export interface DependencySink {
   claims: { key: string; pack: string }[];
   /** Registration helpers this walk matched a call to, for a partial run to replay. */
   helpers: { pack: string; helper: string }[];
+  /** Whether a pack's hook threw along the way, which keeps a later run from serving the result. */
+  hookThrew: boolean;
 }
 
 export function createDependencySink(): DependencySink {
@@ -29,6 +31,7 @@ export function createDependencySink(): DependencySink {
     mountPrefixes: new Map(),
     claims: [],
     helpers: [],
+    hookThrew: false,
   };
 }
 
@@ -45,10 +48,15 @@ export function withDependencySink<T>(sink: DependencySink, fn: () => T): T {
 }
 
 /**
- * Run `fn` and give back the files it read, which still go to whichever
- * sink is active, so work that is not repeated can report them again.
+ * Run `fn` and give back the files it read and whether a hook threw, which
+ * still go to whichever sink is active, so work that is not repeated can
+ * report them again.
  */
-export function withFilesNoted<T>(fn: () => T): { value: T; files: string[] } {
+export function withReadsNoted<T>(fn: () => T): {
+  value: T;
+  files: string[];
+  hookThrew: boolean;
+} {
   const outer = activeSink;
   const noted = createDependencySink();
   activeSink = noted;
@@ -57,6 +65,10 @@ export function withFilesNoted<T>(fn: () => T): { value: T; files: string[] } {
     value = fn();
   } finally {
     activeSink = outer;
+    // An error can cut the work short after a hook threw in it.
+    if (noted.hookThrew) {
+      recordHookThrow();
+    }
   }
   if (outer !== null) {
     for (const filePath of noted.files) {
@@ -68,7 +80,7 @@ export function withFilesNoted<T>(fn: () => T): { value: T; files: string[] } {
     outer.claims.push(...noted.claims);
     outer.helpers.push(...noted.helpers);
   }
-  return { value, files: [...noted.files] };
+  return { value, files: [...noted.files], hookThrew: noted.hookThrew };
 }
 
 export function recordFileDependency(filePath: string): void {
@@ -85,4 +97,10 @@ export function recordUnitClaim(key: string, pack: string): void {
 
 export function recordHelperMatch(pack: string, helper: string): void {
   activeSink?.helpers.push({ pack, helper });
+}
+
+export function recordHookThrow(): void {
+  if (activeSink !== null) {
+    activeSink.hookThrew = true;
+  }
 }

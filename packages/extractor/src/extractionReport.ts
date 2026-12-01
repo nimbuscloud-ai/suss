@@ -188,6 +188,8 @@ export interface PackTally {
   failures: PackFailure[];
   /** Registration helpers from this pack's config that produced a unit. */
   helpersMatched: Set<string>;
+  /** Called when a hook throws, so an adapter can mark the record it is making. */
+  onHookThrow?: () => void;
 }
 
 export const emptyTally = (): PackTally => ({
@@ -220,6 +222,7 @@ export function recordPackFailure(
     ...(failure.line === undefined ? {} : { line: failure.line }),
     message,
   });
+  tally?.onHookThrow?.();
   return `[suss] pack "${failure.pack}" threw from ${failure.hook} while reading ${failurePlace(failure)}: ${message}\n`;
 }
 
@@ -321,15 +324,20 @@ export function runPackRecognizer(
  * A tally for each pack. `earlier` has the failures of hooks that ran
  * before these tallies existed, such as the ones that build the cache
  * key. A run that is tried twice starts each try from them, so each of
- * those failures is counted once.
+ * those failures is counted once. `onHookThrow` runs whenever one of the
+ * packs' hooks throws from here on.
  */
 export function createPackTallies(
   packs: ReadonlyArray<{ name: string }>,
   earlier?: ReadonlyMap<string, PackTally>,
+  onHookThrow?: () => void,
 ): Map<string, PackTally> {
   const tallies = new Map<string, PackTally>();
   for (const pack of packs) {
-    const tally = emptyTally();
+    const tally: PackTally = {
+      ...emptyTally(),
+      ...(onHookThrow === undefined ? {} : { onHookThrow }),
+    };
     tally.failures.push(...(earlier?.get(pack.name)?.failures ?? []));
     tallies.set(pack.name, tally);
   }

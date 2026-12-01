@@ -650,34 +650,40 @@ describe("per-file plan", () => {
       expect(plan?.unread).toEqual(unread);
     });
 
-    it("reads a file a hook threw on again, and every file that read it", async () => {
-      const { cache, input, dir } = await writeUnreadEntry(threwOn("b.ts"));
+    const unfollowed =
+      (file: string) =>
+      (dir: string): RunUnread => ({
+        ...NOTHING_UNREAD,
+        filesWithUnreadableExports: [path.join(dir, file)],
+      });
+
+    it("reads a file whose exports could not be followed again, and every file that read it", async () => {
+      const { cache, input } = await writeUnreadEntry(unfollowed("b.ts"));
 
       const plan = await cache.plan(input);
 
-      expect(plan?.readAgain).toEqual(new Set([path.join(dir, "b.ts")]));
       expect(plan?.changed.size).toBe(0);
       // a.ts's walk read b.ts.
       expect(plan?.validRoots.size).toBe(0);
     });
 
-    it("keeps a file that did not read the one a hook threw on", async () => {
-      const { cache, input, dir } = await writeUnreadEntry(threwOn("a.ts"));
+    it("keeps a file that did not read the one whose exports could not be followed", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(unfollowed("a.ts"));
 
       const plan = await cache.plan(input);
 
       expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
     });
 
-    it("reads a file whose exports could not be followed again", async () => {
-      const { cache, input, dir } = await writeUnreadEntry((root) => ({
-        ...NOTHING_UNREAD,
-        filesWithUnreadableExports: [path.join(root, "a.ts")],
-      }));
+    it("keeps every file a hook threw on, which the adapter says about each record", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(threwOn("b.ts"));
 
       const plan = await cache.plan(input);
 
-      expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
+      expect([...(plan?.validRoots ?? [])]).toEqual([
+        path.join(dir, "a.ts"),
+        path.join(dir, "b.ts"),
+      ]);
     });
   });
 

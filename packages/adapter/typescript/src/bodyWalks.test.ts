@@ -3,9 +3,14 @@ import { describe, expect, it } from "vitest";
 import { createTestProject } from "@suss/test-project";
 
 import { extractRawBranches } from "./assembly.js";
+import {
+  createDependencySink,
+  recordHookThrow,
+  withDependencySink,
+} from "./depTracking.js";
 import { withDefinitions } from "./shapes/definitions.js";
 
-import type { TerminalPattern } from "@suss/extractor";
+import type { AccessRecognizer, TerminalPattern } from "@suss/extractor";
 
 const returnShape: TerminalPattern[] = [
   {
@@ -64,5 +69,29 @@ describe("walking one body twice", () => {
     );
 
     expect(second.value.branches[0]?.terminal).toEqual(expected);
+  });
+
+  it("marks the second unit's record too when a hook threw in the walk", () => {
+    const handler = handlerReturningUser();
+    let asked = 0;
+    const throwing = () => {
+      asked += 1;
+      recordHookThrow();
+      return null;
+    };
+    const recognizers = [throwing];
+    const access: AccessRecognizer[] = [];
+    const hookThrew = (): boolean => {
+      const sink = createDependencySink();
+      withDependencySink(sink, () =>
+        extractRawBranches(handler, returnShape, recognizers, access),
+      );
+      return sink.hookThrew;
+    };
+
+    expect(hookThrew()).toBe(true);
+    const askedByTheFirst = asked;
+    expect(hookThrew()).toBe(true);
+    expect(asked).toBe(askedByTheFirst);
   });
 });
