@@ -703,8 +703,7 @@ function packageOf(
     targets,
     dependencies: draft.dependencies.map((dependency) => ({
       ...dependency,
-      locked:
-        lock === null ? null : lockedVersion(lock, owner, dependency.package),
+      locked: lock === null ? null : lockedVersion(lock, owner, dependency),
     })),
     buildScript: buildScriptOf(read),
   };

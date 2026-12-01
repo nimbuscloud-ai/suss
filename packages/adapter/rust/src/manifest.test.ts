@@ -123,6 +123,13 @@ describe("parseManifest", () => {
   });
 });
 
+function on(
+  name: string,
+  requirement: string | null,
+): { package: string; requirement: string | null } {
+  return { package: name, requirement };
+}
+
 describe("lockedVersion", () => {
   const lock = parseLockFile(
     [
@@ -159,22 +166,113 @@ describe("lockedVersion", () => {
   it("takes the version the package's own entry writes when the lock has several", () => {
     const basket = { name: "basket", version: "0.3.0" };
     const ledger = { name: "ledger", version: "0.3.0" };
-    expect(lockedVersion(lock, basket, "http")).toBe("1.1.0");
-    expect(lockedVersion(lock, ledger, "http")).toBe("0.2.12");
+    expect(lockedVersion(lock, basket, on("http", "1"))).toBe("1.1.0");
+    expect(lockedVersion(lock, ledger, on("http", "0.2"))).toBe("0.2.12");
   });
 
   it("takes the only version when the entry writes the name alone", () => {
-    expect(
-      lockedVersion(lock, { name: "basket", version: "0.3.0" }, "serde"),
-    ).toBe("1.0.210");
+    const basket = { name: "basket", version: "0.3.0" };
+    expect(lockedVersion(lock, basket, on("serde", "1"))).toBe("1.0.210");
   });
 
   it("gives nothing for a dependency the package's entry does not list", () => {
-    expect(
-      lockedVersion(lock, { name: "basket", version: "0.3.0" }, "tokio"),
-    ).toBeNull();
-    expect(
-      lockedVersion(lock, { name: "missing", version: null }, "serde"),
-    ).toBeNull();
+    const basket = { name: "basket", version: "0.3.0" };
+    const missing = { name: "missing", version: null };
+    expect(lockedVersion(lock, basket, on("tokio", "1"))).toBeNull();
+    expect(lockedVersion(lock, missing, on("serde", "1"))).toBeNull();
+  });
+
+  describe("with two versions of one crate in the package's entry", () => {
+    const registry = "registry+https://github.com/rust-lang/crates.io-index";
+    const shop = { name: "shop", version: "0.1.0" };
+    const two = parseLockFile(
+      [
+        "[[package]]",
+        'name = "shop"',
+        'version = "0.1.0"',
+        'dependencies = ["http 0.2.12", "http 1.1.0", "http-body 1.0.1"]',
+        "",
+        "[[package]]",
+        'name = "http"',
+        'version = "0.2.12"',
+        `source = "${registry}"`,
+        "",
+        "[[package]]",
+        'name = "http"',
+        'version = "1.1.0"',
+        `source = "${registry}"`,
+        "",
+        "[[package]]",
+        'name = "http-body"',
+        'version = "1.0.1"',
+        `source = "${registry}"`,
+        "",
+      ].join("\n"),
+    );
+
+    it.each([
+      ["0.2", "0.2.12"],
+      ["1", "1.1.0"],
+      ["^1.0", "1.1.0"],
+      ["~0.2.10", "0.2.12"],
+      ["=1.1", "1.1.0"],
+      ["1.*", "1.1.0"],
+      [">=0.2, <1", "0.2.12"],
+      ["> 0.2", "1.1.0"],
+    ])("chooses by the requirement %j", (requirement, version) => {
+      expect(lockedVersion(two, shop, on("http", requirement))).toBe(version);
+    });
+
+    it.each([
+      ["both versions meet", ">=0.2"],
+      ["neither version meets", "2"],
+      ["Cargo would reject", "latest"],
+      ["is not written", null],
+    ])("gives nothing for a requirement that %s", (_, requirement) => {
+      expect(lockedVersion(two, shop, on("http", requirement))).toBeNull();
+    });
+  });
+
+  it("gives the version two sources of one crate share, and nothing when they differ", () => {
+    const sources = parseLockFile(
+      [
+        "[[package]]",
+        'name = "shop"',
+        'version = "0.1.0"',
+        "dependencies = [",
+        '  "ledger 1.0.0 (git+https://example.com/ledger.git#abc)",',
+        '  "ledger 1.0.0 (registry+https://example.com/index)",',
+        '  "basket 1.0.0 (git+https://example.com/basket.git#abc)",',
+        '  "basket 1.4.0 (registry+https://example.com/index)",',
+        "]",
+        "",
+      ].join("\n"),
+    );
+    const shop = { name: "shop", version: "0.1.0" };
+
+    expect(lockedVersion(sources, shop, on("ledger", "1"))).toBe("1.0.0");
+    expect(lockedVersion(sources, shop, on("basket", "1"))).toBeNull();
+  });
+
+  it("gives nothing when the lock has two versions of the package itself and the version is unknown", () => {
+    const owners = parseLockFile(
+      [
+        "[[package]]",
+        'name = "shop"',
+        'version = "0.1.0"',
+        'dependencies = ["http 0.2.12"]',
+        "",
+        "[[package]]",
+        'name = "shop"',
+        'version = "0.2.0"',
+        'dependencies = ["http 1.1.0"]',
+        "",
+      ].join("\n"),
+    );
+    const at = (version: string | null): string | null =>
+      lockedVersion(owners, { name: "shop", version }, on("http", "1"));
+
+    expect(at("0.2.0")).toBe("1.1.0");
+    expect(at(null)).toBeNull();
   });
 });

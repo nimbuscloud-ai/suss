@@ -72,6 +72,20 @@ entry in the lock lists each dependency, with a version when the lock
 has more than one version of it. Where it lists the name alone, the lock
 has one version and that is the one taken.
 
+A package can depend on two versions of one crate under two keys, and
+then its entry lists both:
+
+```toml
+http_02 = { package = "http", version = "0.2" } # 0.2.12
+http = "1"                                      # 1.1.0
+```
+
+Each key's version is the one its requirement admits. `versionReq.ts`
+has Cargo's rules: a caret when no operator is written, `=`, `~`, `>`,
+`>=`, `<`, `<=`, wildcards, commas and pre-releases. When the
+requirement admits both versions, or neither, or there is none to go by,
+`locked` is null.
+
 `unread` lists each manifest or lock file that is not valid TOML, each
 `members` entry that matches no package, each path dependency that
 points where the project has no package, and each package that takes a

@@ -13,6 +13,8 @@ import fs from "node:fs";
 
 import { parse as parseToml } from "smol-toml";
 
+import { requirementAdmits } from "./versionReq.js";
+
 export type DependencyKind = "normal" | "dev" | "build";
 
 /** A field a package can take from `[workspace.package]` by writing `field.workspace = true`. */
@@ -352,31 +354,58 @@ function lockedPackagesOf(table: Table): LockedPackage[] {
  * The version a lock file gives a package's dependency. The package's
  * own entry lists the dependency with a version when the lock has more
  * than one version of it, and by name alone when it has one.
+ *
+ * A package that depends on two versions of one crate under two keys has
+ * both in its entry, and the requirement says which is which. When that
+ * does not leave one version, the answer is null.
  */
 export function lockedVersion(
   lock: readonly LockedPackage[],
   owner: { readonly name: string; readonly version: string | null },
-  dependency: string,
+  dependency: {
+    readonly package: string;
+    readonly requirement: string | null;
+  },
 ): string | null {
-  const entry = lock.find(
-    (locked) =>
-      locked.name === owner.name &&
-      locked.source === null &&
-      (owner.version === null || locked.version === owner.version),
+  const entry = onlyOne(
+    lock.filter(
+      (locked) =>
+        locked.name === owner.name &&
+        locked.source === null &&
+        (owner.version === null || locked.version === owner.version),
+    ),
   );
-  const written = entry?.dependencies.find(
-    (dep) => dep === dependency || dep.startsWith(`${dependency} `),
-  );
-  if (written === undefined) {
-    return null;
+  const listed = (entry?.dependencies ?? [])
+    .map((written) => written.split(" "))
+    .filter(([name]) => name === dependency.package)
+    .map(([name, version]) => version ?? onlyVersionOf(lock, name ?? ""));
+  const versions = [...new Set(listed)];
+  if (versions.length === 1) {
+    return versions[0] ?? null;
   }
 
-  const version = written.split(" ")[1];
-  if (version !== undefined) {
-    return version;
-  }
-  const candidates = lock.filter((locked) => locked.name === dependency);
-  return candidates.length === 1 ? (candidates[0]?.version ?? null) : null;
+  const { requirement } = dependency;
+  return onlyOne(
+    versions.filter(
+      (version) =>
+        version === null ||
+        requirement === null ||
+        requirementAdmits(requirement, version),
+    ),
+  );
+}
+
+function onlyVersionOf(
+  lock: readonly LockedPackage[],
+  name: string,
+): string | null {
+  return (
+    onlyOne(lock.filter((locked) => locked.name === name))?.version ?? null
+  );
+}
+
+function onlyOne<T>(candidates: readonly T[]): T | null {
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
 }
 
 function isTable(value: unknown): value is Table {

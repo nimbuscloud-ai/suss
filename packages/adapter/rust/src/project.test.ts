@@ -376,6 +376,45 @@ describe("discoverRustProject", () => {
     ).toEqual(["0.2.12"]);
   });
 
+  it("keeps two versions of one crate apart, whichever key or table they are under", () => {
+    write({
+      "Cargo.toml": cargo([
+        "[package]",
+        'name = "shop"',
+        'version = "0.1.0"',
+        "",
+        "[dependencies]",
+        'http_02 = { package = "http", version = "0.2" }',
+        'http = "1"',
+        "",
+        "[target.'cfg(windows)'.dependencies]",
+        'windows-sys = "0.52"',
+        "",
+        "[target.'cfg(unix)'.dev-dependencies]",
+        'windows_new = { package = "windows-sys", version = "~0.59" }',
+      ]),
+      "Cargo.lock": cargo([
+        "[[package]]",
+        'name = "shop"',
+        'version = "0.1.0"',
+        'dependencies = ["http 0.2.12", "http 1.1.0", "windows-sys 0.52.0", "windows-sys 0.59.0"]',
+      ]),
+      "src/lib.rs": "",
+    });
+
+    expect(
+      packageAt(discoverRustProject(root), ".").dependencies.map((dep) => [
+        dep.name,
+        dep.locked,
+      ]),
+    ).toEqual([
+      ["http_02", "0.2.12"],
+      ["http", "1.1.0"],
+      ["windows_sys", "0.52.0"],
+      ["windows_new", "0.59.0"],
+    ]);
+  });
+
   it("reports manifests it cannot read and entries that point at nothing", () => {
     write({
       "Cargo.toml": cargo(["[workspace]", 'members = ["basket", "missing/*"]']),
