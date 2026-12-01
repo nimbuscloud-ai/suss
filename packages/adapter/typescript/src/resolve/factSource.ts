@@ -23,6 +23,7 @@ import { decodedIn, encodedIn } from "../values/encoded.js";
 import { evaluatedValue, forksAt } from "../values/evaluator.js";
 import { readSitesOf } from "../values/readSites.js";
 import { typedAsExported, typedAsInheriting } from "../values/receiverType.js";
+import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { fallbackOf, isDefaultedAt } from "../walk/defaulted.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelValue } from "../walk/unwrap.js";
@@ -451,13 +452,9 @@ function readsUnvisitedOff(value: Node): Node[] {
   if (!Node.isObjectBindingPattern(pattern)) {
     return [];
   }
-  return pattern.getElements().filter((element) => {
-    const property = element.getPropertyNameNode() ?? element.getNameNode();
-    return (
-      element.getDotDotDotToken() === undefined &&
-      (Node.isIdentifier(property) || Node.isStringLiteral(property))
-    );
-  });
+  return pattern
+    .getElements()
+    .filter((element) => propertyTakenBy(element) !== null);
 }
 
 /** A binding's own default covers a missing value the way `??` does after a read. */

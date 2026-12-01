@@ -14,6 +14,7 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { hasBody } from "../resolve/unfollowedCall.js";
+import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { peelValue } from "../walk/unwrap.js";
 import { declaredValueOf } from "./declaredType.js";
@@ -34,7 +35,6 @@ import type {
   Statement,
 } from "@suss/values";
 import type {
-  BindingElement,
   CaseClause,
   DefaultClause,
   FunctionLikeDeclaration,
@@ -117,6 +117,10 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
         return null;
       }
       const target = peelValue(node);
+      if (startsAtDefaultedParameter(target)) {
+        return null;
+      }
+
       if (site !== undefined) {
         return resolution.resolveEvaluatedValueUnder(target, site);
       }
@@ -152,6 +156,21 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
     truthiness: javascriptTruthiness,
     rows,
   };
+}
+
+/**
+ * Whether a name, or a read off one, starts at a name a destructured
+ * parameter binds with a default. The facts say nothing of what callers
+ * pass for it, so through them the default looks like its only value.
+ */
+function startsAtDefaultedParameter(value: Node): boolean {
+  const root = memberChainOf(value)?.root;
+  const [declared] = root?.getSymbol()?.getDeclarations() ?? [];
+  return (
+    Node.isBindingElement(declared) &&
+    declared.getInitializer() !== undefined &&
+    Node.isParameterDeclaration(takenApartBy(declared))
+  );
 }
 
 /**
@@ -586,10 +605,7 @@ function destructuredNames(
   prefix: readonly string[],
 ): Parameter<Node>[] {
   return pattern.getElements().flatMap((element) => {
-    const property =
-      element.getDotDotDotToken() === undefined
-        ? propertyReadBy(element)
-        : null;
+    const property = propertyTakenBy(element);
     if (property === null) {
       return [];
     }
@@ -610,22 +626,6 @@ function destructuredNames(
       ? destructuredNames(nameNode, position, path)
       : [];
   });
-}
-
-/** The property a binding element takes its value from, or null when it is computed. */
-function propertyReadBy(element: BindingElement): string | null {
-  const propertyName = element.getPropertyNameNode();
-  if (propertyName === undefined) {
-    const nameNode = element.getNameNode();
-    return Node.isIdentifier(nameNode) ? nameNode.getText() : null;
-  }
-  if (
-    Node.isStringLiteral(propertyName) ||
-    Node.isNumericLiteral(propertyName)
-  ) {
-    return String(propertyName.getLiteralValue());
-  }
-  return Node.isIdentifier(propertyName) ? propertyName.getText() : null;
 }
 
 /** The names a function nested somewhere under `root` writes to or mutates. */

@@ -14,6 +14,7 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { bindingPathOf } from "../walk/bindingPattern.js";
 import { positionKindKeyOf } from "../walk/nodeKeys.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import { functionTargetOf } from "./functionBehind.js";
@@ -25,6 +26,7 @@ import type {
   Identifier,
   PropertyAccessExpression,
 } from "ts-morph";
+import type { BindingPath } from "../walk/bindingPattern.js";
 
 /**
  * Maximum declaration hops to follow before giving up. Stops pathological
@@ -221,26 +223,19 @@ function shapeFromDeclaration(
   }
 
   if (Node.isBindingElement(decl)) {
-    // `const { id } = user`: treat the name as a property of the binding
-    // source. Walk: find the enclosing VariableDeclaration's initializer and
-    // read the property.
-    const varDecl = decl.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
-    if (!varDecl) {
+    const path = bindingPathOf(decl);
+    const init =
+      path !== null && Node.isVariableDeclaration(path.declaration)
+        ? path.declaration.getInitializer()
+        : undefined;
+    if (
+      path === null ||
+      init === undefined ||
+      !isInformativeInitializer(init)
+    ) {
       return null;
     }
-    const init = varDecl.getInitializer();
-    if (!init) {
-      return null;
-    }
-    if (!isInformativeInitializer(init)) {
-      return null;
-    }
-    const name = decl.getName();
-    const parentShape = enterShape(init, extractShape, ctx);
-    if (!parentShape) {
-      return null;
-    }
-    return readProperty(parentShape, name);
+    return shapeAlong(path, enterShape(init, extractShape, ctx));
   }
 
   if (Node.isShorthandPropertyAssignment(decl)) {
@@ -269,6 +264,46 @@ function enterShape(
     return null;
   }
   return extractShape(node);
+}
+
+/**
+ * The shape a pattern's name takes from the value taken apart. A property
+ * that may be missing leaves a path with a default to the checker.
+ */
+function shapeAlong(
+  path: BindingPath,
+  takenApart: TypeShape | null,
+): TypeShape | null {
+  let shape = takenApart;
+  for (const property of path.properties) {
+    if (
+      shape === null ||
+      (path.hasDefault && !isCertainToHave(shape, property))
+    ) {
+      return null;
+    }
+    shape = readProperty(shape, property);
+  }
+  return shape;
+}
+
+function isCertainToHave(shape: TypeShape, name: string): boolean {
+  if (shape.type === "union") {
+    return shape.variants.every((variant) => isCertainToHave(variant, name));
+  }
+  const property = shape.type === "record" ? shape.properties[name] : undefined;
+  return property !== undefined && !mayBeUndefined(property);
+}
+
+function mayBeUndefined(shape: TypeShape): boolean {
+  if (shape.type === "union") {
+    return shape.variants.some(mayBeUndefined);
+  }
+  return (
+    shape.type === "undefined" ||
+    shape.type === "unknown" ||
+    shape.type === "ref"
+  );
 }
 
 function readProperty(shape: TypeShape, name: string): TypeShape | null {

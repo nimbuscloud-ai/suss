@@ -14,6 +14,7 @@ import { Node, SyntaxKind } from "ts-morph";
 import { isWrittenAgain } from "../facts/assignments.js";
 import { literalIndexOf, referencedSymbol } from "../facts/extract.js";
 import { declaringFunctionOf } from "../facts/localUses.js";
+import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { climbValue, peelValue } from "../walk/unwrap.js";
 
 /** A read of one key off an object, as the source writes it. */
@@ -70,27 +71,17 @@ function keyedReadAt(node: Node): KeyedReadNode | null {
       ? null
       : { key, object: peelValue(node.getExpression()) };
   }
-  if (!Node.isBindingElement(node) || node.getDotDotDotToken() !== undefined) {
+  if (!Node.isBindingElement(node)) {
     return null;
   }
   const declaration = node.getParent().getParent();
   const container = Node.isVariableDeclaration(declaration)
     ? declaration.getInitializer()
     : undefined;
-  const key = propertyWritten(node.getPropertyNameNode() ?? node.getNameNode());
-  return container === undefined ||
-    key === null ||
-    !Node.isObjectBindingPattern(node.getParent())
+  const key = propertyTakenBy(node);
+  return container === undefined || key === null
     ? null
     : { key, object: peelValue(container) };
-}
-
-/** The property a pattern element takes, `id` for `{ id }` and `{ "id": x }`, or null for a key the source computes. */
-function propertyWritten(property: Node): string | null {
-  if (Node.isStringLiteral(property)) {
-    return property.getLiteralText();
-  }
-  return Node.isIdentifier(property) ? property.getText() : null;
 }
 
 /**
@@ -126,13 +117,9 @@ function readsWrittenOn(value: Node): Node[] {
   if (!Node.isObjectBindingPattern(pattern)) {
     return [];
   }
-  return pattern.getElements().filter((element) => {
-    const property = element.getPropertyNameNode() ?? element.getNameNode();
-    return (
-      element.getDotDotDotToken() === undefined &&
-      (Node.isIdentifier(property) || Node.isStringLiteral(property))
-    );
-  });
+  return pattern
+    .getElements()
+    .filter((element) => propertyTakenBy(element) !== null);
 }
 
 /**

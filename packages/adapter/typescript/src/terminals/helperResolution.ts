@@ -33,6 +33,7 @@ import { Node, SyntaxKind } from "ts-morph";
 import { recordFileDependency } from "../depTracking.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo, type ProgramMemo } from "../programMemo.js";
+import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { propertyWrittenAs } from "../walk/propertyName.js";
 import { peelParens, peelSyntax } from "../walk/unwrap.js";
 
@@ -593,13 +594,11 @@ function bindProperties(
   }
   for (const element of pattern.getElements()) {
     const local = element.getNameNode();
-    if (
-      !Node.isIdentifier(local) ||
-      element.getDotDotDotToken() !== undefined
-    ) {
+    const key = propertyTakenBy(element);
+    if (!Node.isIdentifier(local) || key === null) {
       continue;
     }
-    const key = element.getPropertyNameNode()?.getText() ?? local.getText();
+
     const written = valueWrittenFor(object, key);
     const value =
       written === undefined

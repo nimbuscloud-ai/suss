@@ -582,6 +582,108 @@ describe("extractShape", () => {
       });
     });
 
+    it.each([
+      ["a rename", '{ id: "taken", label: "row" }', "{ id: label }"],
+      [
+        "a quoted key",
+        '{ "order-id": "taken", label: "row" }',
+        '{ "order-id": label }',
+      ],
+      ["a numeric key", '{ 0: "taken", label: "row" }', "{ 0: label }"],
+      [
+        "a nested pattern",
+        '{ label: "row", owner: { label: "taken" } }',
+        "{ owner: { label } }",
+      ],
+      [
+        "a rename in a nested pattern",
+        '{ id: "row", label: "row", owner: { id: "taken", label: "row" } }',
+        "{ owner: { id: label } }",
+      ],
+      [
+        "a default nothing needs",
+        '{ id: "taken", label: "row" }',
+        '{ id: label = "none" }',
+      ],
+    ])("reads the property %s takes", (_, row, pattern) => {
+      const expr = parseExpressionWithPrelude(
+        `const row = ${row}; const ${pattern} = row;`,
+        "label",
+      );
+      expect(extractShape(expr)).toEqual({ type: "literal", value: "taken" });
+    });
+
+    it.each([
+      [
+        "the rest of an object",
+        '{ id: 1, label: "row" }',
+        "{ id, ...label }",
+        { type: "record", properties: { label: { type: "text" } } },
+      ],
+      [
+        "the rest of a nested object",
+        '{ label: "row", owner: { label: "row", id: 1 } }',
+        "{ owner: { label: name, ...label } }",
+        { type: "record", properties: { id: { type: "number" } } },
+      ],
+      [
+        "a computed key",
+        '{ id: 1, label: "row" }',
+        '{ ["id" as const]: label }',
+        { type: "number" },
+      ],
+      ["a position", "[1, 2]", "[, label]", { type: "number" }],
+      [
+        "a position in an object",
+        '{ label: "row", items: [1, 2] }',
+        "{ items: [label] }",
+        { type: "number" },
+      ],
+      [
+        "a property in a list",
+        '[{ label: "row", id: 1 }]',
+        "[{ id: label }]",
+        { type: "number" },
+      ],
+    ])(
+      "leaves a name that takes %s to its type",
+      (_, row, pattern, expected) => {
+        const expr = parseExpressionWithPrelude(
+          `const row = ${row}; const ${pattern} = row;`,
+          "label",
+        );
+        expect(extractShape(expr)).toMatchObject(expected);
+      },
+    );
+
+    it.each([
+      ["a property that may be missing", '{ label?: "row" }', "{}"],
+      [
+        "a property only one of the objects has",
+        '{ label?: "row" }',
+        'Math.random() > 0.5 ? { label: "row" } : {}',
+      ],
+      ["a property that may be undefined", "unknown", "{ label: undefined }"],
+    ])("leaves a default that %s may need to its type", (_, type, row) => {
+      const expr = parseExpressionWithPrelude(
+        `const row = ${row}; const { label = "none" as string } = row as { label?: string } & (${type});`,
+        "label",
+      );
+      expect(extractShape(expr)).toEqual({ type: "text" });
+    });
+
+    it("leaves a name a parameter takes apart to its type, whatever variable it is written inside", () => {
+      const expr = parseExpression(
+        "{ label: 'row', read: ({ label }: { label: number }) => label }",
+      );
+      const read = expr.getFirstDescendantByKindOrThrow(
+        SyntaxKind.ArrowFunction,
+      );
+      expect(extractShape(read.getBody() as Expression)).toEqual({
+        type: "number",
+      });
+    });
+
     it("follows a single-return function call", () => {
       const expr = parseExpressionWithPrelude(
         'function greet() { return "hello"; }',
