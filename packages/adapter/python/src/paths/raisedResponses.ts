@@ -18,6 +18,7 @@ import { absentReading, writtenReading } from "@suss/extractor";
 import { settledConstantOf } from "@suss/values";
 
 import { children, field, rangeOf, stringLiteralValue } from "../ast.js";
+import { classRaisedBy } from "../exceptionClasses.js";
 import {
   evaluatedValue,
   moduleOf,
@@ -26,7 +27,7 @@ import {
 import { originOf } from "../values/origin.js";
 import { evaluatedBodyShape } from "./returnedShape.js";
 
-import type { TypeShape } from "@suss/behavioral-ir";
+import type { RaisedClass, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { RawTerminal, Reading } from "@suss/extractor";
 import type { PyStatusCall, PythonDiscoveryPattern } from "../pack.js";
@@ -39,6 +40,8 @@ export interface RaisedResponse {
   /** True when it is not a `raise`, so the lowering has to be told that it ends the unit. */
   thrownByCall: boolean;
   terminal: RawTerminal;
+  /** The class it raises, when a pack says which status that sends. */
+  raised?: RaisedClass;
 }
 
 export interface RaisedResponseOptions {
@@ -185,7 +188,7 @@ function raisedInsideExpression(
     ? {
         statement: call,
         thrownByCall: true,
-        terminal: terminalOf(call, callee, call, declared, options),
+        ...endingOf(call, callee, call, declared, options),
       }
     : null;
 }
@@ -208,7 +211,7 @@ function raisedResponseOf(
     return {
       statement,
       thrownByCall,
-      terminal: terminalOf(
+      ...endingOf(
         statement,
         calleeOf(prebuilt.call, prebuilt.call),
         prebuilt.call,
@@ -229,7 +232,7 @@ function raisedResponseOf(
   return {
     statement,
     thrownByCall,
-    terminal: terminalOf(statement, callee, call, declared, options),
+    ...endingOf(statement, callee, call, declared, options),
   };
 }
 
@@ -360,6 +363,23 @@ function declaredCallFor(
 
   const qualified = `${origin.module}.${origin.name}`;
   return options.calls.find((call) => call.callee === qualified);
+}
+
+/** The throw a statement ends with, and the class it raises when some pack declares the call. */
+function endingOf(
+  statement: PyNode,
+  callee: PyNode,
+  call: PyNode | null,
+  declared: PyStatusCall | undefined,
+  options: RaisedResponseOptions,
+): Pick<RaisedResponse, "terminal" | "raised"> {
+  const terminal = terminalOf(statement, callee, call, declared, options);
+  if (declared === undefined) {
+    return { terminal };
+  }
+  const { statusCode } = terminal;
+  const status = statusCode?.type === "literal" ? statusCode.value : null;
+  return { terminal, raised: classRaisedBy(declared, status, options.facts) };
 }
 
 function terminalOf(

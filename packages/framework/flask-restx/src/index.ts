@@ -15,6 +15,7 @@ import { z } from "zod";
 import { constructedFrom, returnedBy } from "@suss/recognize";
 
 import type {
+  PyLibraryException,
   PyNotFound,
   PyServedBeside,
   PyServingCall,
@@ -29,7 +30,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "4";
+const VERSION = "5";
 
 /**
  * The CLI checks a `-f flask-restx=config.json` file against this schema.
@@ -278,6 +279,54 @@ const NOT_FOUND: PyNotFound = {
   ancestors: ["Exception", "BaseException"],
 };
 
+/** The class every exception `abort` raises inherits from. */
+const HTTP_EXCEPTION = "werkzeug.exceptions.HTTPException";
+
+/** The class `abort` raises for each status, all of them in `werkzeug.exceptions`. */
+const ABORTS_WITH: Record<string, number> = {
+  BadRequest: 400,
+  Unauthorized: 401,
+  Forbidden: 403,
+  NotFound: 404,
+  MethodNotAllowed: 405,
+  NotAcceptable: 406,
+  RequestTimeout: 408,
+  Conflict: 409,
+  Gone: 410,
+  LengthRequired: 411,
+  PreconditionFailed: 412,
+  RequestEntityTooLarge: 413,
+  RequestURITooLarge: 414,
+  UnsupportedMediaType: 415,
+  RequestedRangeNotSatisfiable: 416,
+  ExpectationFailed: 417,
+  ImATeapot: 418,
+  MisdirectedRequest: 421,
+  UnprocessableEntity: 422,
+  Locked: 423,
+  FailedDependency: 424,
+  PreconditionRequired: 428,
+  TooManyRequests: 429,
+  RequestHeaderFieldsTooLarge: 431,
+  UnavailableForLegalReasons: 451,
+  InternalServerError: 500,
+  NotImplemented: 501,
+  BadGateway: 502,
+  ServiceUnavailable: 503,
+  GatewayTimeout: 504,
+  HTTPVersionNotSupported: 505,
+};
+
+const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
+  [HTTP_EXCEPTION]: {},
+  ...Object.fromEntries(
+    Object.entries(ABORTS_WITH).map(([name, status]) => [
+      `werkzeug.exceptions.${name}`,
+      { extends: HTTP_EXCEPTION, status },
+    ]),
+  ),
+};
+
 /**
  * What a flask-restx app serves beside the resources the table reads.
  * Flask serves the app's static folder and whatever its own `route` and
@@ -426,14 +475,16 @@ export function flaskRestxFramework(
         // flask-restx re-exports Flask's function, which re-exports
         // Werkzeug's, and a project may import it from any of the three.
         responseStatusCalls: [
-          { callee: "flask_restx.abort", statusArgument: 0, raises: true },
-          { callee: "flask.abort", statusArgument: 0, raises: true },
-          {
-            callee: "werkzeug.exceptions.abort",
-            statusArgument: 0,
-            raises: true,
-          },
-        ],
+          "flask_restx.abort",
+          "flask.abort",
+          "werkzeug.exceptions.abort",
+        ].map((callee) => ({
+          callee,
+          statusArgument: 0,
+          raises: true,
+          raisedClass: HTTP_EXCEPTION,
+        })),
+        libraryExceptions: LIBRARY_EXCEPTIONS,
         wrappers: flaskRestxWrappers(modules),
       },
     ],
