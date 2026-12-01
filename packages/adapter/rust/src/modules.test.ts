@@ -1589,10 +1589,10 @@ describe("resolveUsePath", () => {
     ["::std::fmt", "standard"],
     ["serde::Serialize", "external"],
     ["::serde::Serialize", "external"],
-    ["Action::Add", "unlisted"],
-    ["::Action::Add", "unlisted"],
+    ["Action::Add", "module"],
+    ["::Action::Add", "module"],
   ])(
-    "leads a 2015 edition path past the crate root: %s",
+    "leads a 2015 edition path to a crate, or else to an item of the crate root: %s",
     async (written, kind) => {
       write({
         "Cargo.toml": lines(
@@ -1607,8 +1607,17 @@ describe("resolveUsePath", () => {
       const project = discoverRustProject(root);
       const crate = await crateModules(targetOf(project, "lib"));
       const api = moduleAt(crate, "crate::api");
+      const target = resolve(project, api, written);
 
-      expect(resolve(project, api, written).kind).toBe(kind);
+      expect(target.kind).toBe(kind);
+      if (kind === "module") {
+        expect(target).toEqual({
+          kind: "module",
+          via: "crate",
+          module: "crate",
+          rest: "Action::Add",
+        });
+      }
     },
   );
 
@@ -1678,8 +1687,8 @@ describe("resolveUsePath", () => {
       ["2018", "crate::sync::inner", "clock::Instant", "unlisted"],
       ["2018", "crate::sync", "::clock::Instant", "unlisted"],
       ["2015", "crate::sync", "self::clock::Instant", "external"],
-      ["2015", "crate::sync", "clock::Instant", "unlisted"],
-      ["2015", "crate::sync", "::clock::Instant", "unlisted"],
+      ["2015", "crate::sync", "clock::Instant", "module"],
+      ["2015", "crate::sync", "::clock::Instant", "module"],
     ])(
       "knows another module's alias only from that module, in %s from %s: %s",
       async (edition, from, written, kind) => {

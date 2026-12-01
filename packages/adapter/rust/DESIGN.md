@@ -308,8 +308,11 @@ scope, which the adapter does not read yet: an enum whose variants a
 in (`use unix as platform;` then `use platform::Socket;`).
 
 In a 2015 edition crate, a `use` path starts at the crate root, with a
-leading `::` or without one. The names looked at are the ones the root
-declares, and then its dependencies and the standard library.
+leading `::` or without one. It leads to what the root declares, or else
+to a dependency or the standard library. Any other name is taken as an
+item of the root, so the answer is the root's module with the whole path
+as `rest`. That is wrong for a published crate whose library has another
+name, when no `extern crate` declares it.
 
 ### Extern crates
 

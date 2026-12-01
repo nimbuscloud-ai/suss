@@ -1072,8 +1072,13 @@ class UseResolver {
     if (crates.length > 0) {
       return crates;
     }
-    return inScope.length > 0
-      ? this.follow(via, scope, segments)
+
+    if (inScope.length > 0) {
+      return this.follow(via, scope, segments);
+    }
+    // A 2015 edition path starts at the crate root, so the name is an item there.
+    return is2015
+      ? this.follow("crate", this.root, segments)
       : [{ kind: "unlisted", name: first, rest: after }];
   }
 
