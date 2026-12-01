@@ -52,6 +52,10 @@ export function activeJobFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-activejob",
+  sides: [
+    { semantics: "message-bus", role: "provider", system: "activejob" },
+    { semantics: "message-bus", role: "consumer", system: "activejob" },
+  ],
   // An app that depends on the Rails gems one at a time lists activejob.
   dependencies: [
     { ecosystem: "rubygems", name: "rails" },

@@ -35,7 +35,18 @@ import type { Language } from "./language.js";
 const packs = Object.keys(BUILTIN_FRAMEWORKS);
 
 /** Packs that don't state their sides yet. One that does has to come out of this list. */
-const NOT_STATED_YET: ReadonlySet<string> = new Set(packs);
+const NOT_STATED_YET: ReadonlySet<string> = new Set([
+  "activerecord",
+  "drizzle",
+  "fastapi",
+  "mongoose",
+  "nextjs",
+  "prisma",
+  "rails",
+  "sqlalchemy",
+  "sqlmodel",
+  "typeorm",
+]);
 
 /** Packs that don't have patterns yet. A sample can't come out with a summary until they do, so the sides they state aren't checked against one. */
 const WITHOUT_PATTERNS_YET: ReadonlySet<string> = new Set([
@@ -238,9 +249,6 @@ describe("the sides a pack states", () => {
   it.each(sampled)("%s states the sides its samples have", async (pack) => {
     const summaries = await summariesOf(pack);
     expect(summaries.length).toBeGreaterThan(0);
-    if (NOT_STATED_YET.has(pack)) {
-      return;
-    }
 
     const stated = packSides(declarationOf(pack));
     const found = sidesIn(summaries);

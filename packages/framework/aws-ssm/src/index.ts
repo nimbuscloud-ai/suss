@@ -63,6 +63,7 @@ export function ssmFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-aws-ssm",
+  sides: [{ semantics: "storage", role: "consumer", system: "aws.ssm" }],
   dependencies: [{ ecosystem: "npm", name: "@aws-sdk/client-ssm" }],
   reads:
     "AWS SSM Parameter Store calls. Each one becomes a storage-access interaction on the parameter.",

@@ -157,6 +157,7 @@ export function vitestFramework(options: VitestPackOptions = {}): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-vitest",
+  sides: [],
   dependencies: [],
   reads:
     "vitest cases, named by their titles, so a PRD scenario can say which test covers it.",

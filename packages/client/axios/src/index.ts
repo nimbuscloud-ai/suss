@@ -232,6 +232,7 @@ export function axiosPack(options: AxiosPackOptions = {}): PatternPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-axios",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [{ ecosystem: "npm", name: "axios" }],
   reads:
     "axios call sites, including calls on a client that \`axios.create\` made.",

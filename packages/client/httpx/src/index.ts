@@ -92,6 +92,7 @@ export function httpxClient(): PythonPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-httpx",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [{ ecosystem: "pypi", name: "httpx" }],
   reads:
     "httpx call sites (Python): the verb functions, \`httpx.request\`, and a \`Client\` or \`AsyncClient\` held in an assignment or opened with \`with\`.",

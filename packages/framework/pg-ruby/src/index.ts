@@ -88,6 +88,7 @@ export function pgRubyFramework(): RubyPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-pg-ruby",
+  sides: [{ semantics: "storage", role: "consumer", system: "postgresql" }],
   dependencies: [{ ecosystem: "rubygems", name: "pg" }],
   reads:
     "pg gem calls (Ruby): a call matches when its receiver follows back to a connection the gem handed out, and the statement it was given is parsed for the tables it touches.",

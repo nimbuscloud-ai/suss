@@ -130,6 +130,7 @@ export function redisFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-redis",
+  sides: [{ semantics: "storage", role: "consumer", system: "redis" }],
   dependencies: [
     { ecosystem: "npm", name: "ioredis" },
     { ecosystem: "npm", name: "iovalkey" },

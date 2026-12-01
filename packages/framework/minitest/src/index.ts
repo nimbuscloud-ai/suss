@@ -111,6 +111,7 @@ export function minitestFramework(options: MinitestPackOptions = {}): RubyPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-minitest",
+  sides: [],
   dependencies: [],
   reads:
     "Minitest and Rails test cases (Ruby), named by class and test method, so a PRD scenario can say which test covers it.",

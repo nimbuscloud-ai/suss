@@ -259,6 +259,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-hono",
+  sides: [{ semantics: "rest", role: "provider" }],
   dependencies: [{ ecosystem: "npm", name: "hono" }],
   reads:
     "Hono handlers, including the \`c.json(body, status)\` argument order.",

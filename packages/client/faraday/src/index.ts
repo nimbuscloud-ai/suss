@@ -77,6 +77,7 @@ export function faradayClient(): RubyPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-faraday",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [{ ecosystem: "rubygems", name: "faraday" }],
   reads: `Faraday call sites (Ruby): a request method on the module itself or on a connection \`Faraday.new\` built, with the call's path resolved against that connection's own URL the way Faraday resolves it.`,
 };

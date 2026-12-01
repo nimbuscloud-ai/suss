@@ -156,6 +156,7 @@ export function bigqueryFramework(): PythonPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-bigquery-python",
+  sides: [{ semantics: "storage", role: "consumer", system: "gcp.bigquery" }],
   dependencies: [
     { ecosystem: "pypi", name: "google-cloud-bigquery" },
     { ecosystem: "pypi", name: "apache-airflow-providers-google" },

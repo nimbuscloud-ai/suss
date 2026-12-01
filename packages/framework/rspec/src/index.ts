@@ -216,6 +216,7 @@ export function rspecFramework(options: RspecPackOptions = {}): RubyPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-rspec",
+  sides: [],
   dependencies: [],
   reads:
     "RSpec examples, named by their group titles, so a PRD scenario can say which test covers it.",

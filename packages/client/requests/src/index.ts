@@ -85,6 +85,7 @@ export function requestsClient(): PythonPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-requests",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [{ ecosystem: "pypi", name: "requests" }],
   reads:
     "requests call sites (Python): the seven verb functions, \`requests.request\`, and a \`Session\`, each bound to the method and path the call states.",

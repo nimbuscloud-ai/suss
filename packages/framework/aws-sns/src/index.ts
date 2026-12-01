@@ -86,6 +86,7 @@ export function snsFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-aws-sns",
+  sides: [{ semantics: "message-bus", role: "provider", system: "aws.sns" }],
   dependencies: [{ ecosystem: "npm", name: "@aws-sdk/client-sns" }],
   reads:
     "AWS SDK v3 SNS \`Publish\` and \`PublishBatch\` calls. Each one becomes a message-send interaction on the topic.",

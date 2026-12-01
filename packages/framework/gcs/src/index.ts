@@ -92,6 +92,7 @@ export function gcsFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-gcs",
+  sides: [{ semantics: "storage", role: "consumer", system: "gcs" }],
   dependencies: [{ ecosystem: "npm", name: "@google-cloud/storage" }],
   reads:
     "Google Cloud Storage calls. Each one becomes a storage-access interaction.",

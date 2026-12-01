@@ -238,6 +238,7 @@ export function nestjsRestFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-nestjs-rest",
+  sides: [{ semantics: "rest", role: "provider" }],
   dependencies: [{ ecosystem: "npm", name: "@nestjs/common" }],
   reads: "NestJS REST controllers.",
 };

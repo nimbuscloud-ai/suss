@@ -282,6 +282,7 @@ export function reactFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-react",
+  sides: [],
   dependencies: [{ ecosystem: "npm", name: "react" }],
   reads: "React function components, event handlers and \`useEffect\` bodies.",
 };

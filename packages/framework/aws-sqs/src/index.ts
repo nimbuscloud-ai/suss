@@ -148,6 +148,10 @@ export function sqsFramework(options: SqsPackOptions = {}): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-aws-sqs",
+  sides: [
+    { semantics: "message-bus", role: "provider", system: "aws_sqs" },
+    { semantics: "message-bus", role: "consumer", system: "aws_sqs" },
+  ],
   dependencies: [{ ecosystem: "npm", name: "@aws-sdk/client-sqs" }],
   reads:
     "AWS SDK v3 SQS producer calls. Each one becomes a message-send interaction.",

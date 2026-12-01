@@ -145,6 +145,7 @@ export function fastifyFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-fastify",
+  sides: [{ semantics: "rest", role: "provider" }],
   dependencies: [{ ecosystem: "npm", name: "fastify" }],
   reads: "Fastify handlers.",
 };

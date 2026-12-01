@@ -562,6 +562,7 @@ export function dynamoFramework(options: DynamoPackOptions = {}): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-aws-dynamodb",
+  sides: [{ semantics: "storage", role: "consumer", system: "aws.dynamodb" }],
   dependencies: [
     { ecosystem: "npm", name: "@aws-sdk/lib-dynamodb" },
     { ecosystem: "npm", name: "@aws-sdk/client-dynamodb" },

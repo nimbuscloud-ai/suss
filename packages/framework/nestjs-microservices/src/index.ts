@@ -106,6 +106,7 @@ export function nestjsMicroservicesFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-nestjs-microservices",
+  sides: [{ semantics: "message-bus", role: "consumer" }],
   dependencies: [{ ecosystem: "npm", name: "@nestjs/microservices" }],
   reads:
     "NestJS microservice handlers: \`@EventPattern\` and \`@MessagePattern\` consumers on the channel the decorator states.",

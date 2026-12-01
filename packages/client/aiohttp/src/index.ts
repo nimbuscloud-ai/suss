@@ -84,6 +84,7 @@ export function aiohttpClient(): PythonPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-aiohttp",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [{ ecosystem: "pypi", name: "aiohttp" }],
   reads:
     "aiohttp call sites (Python): the request methods on a \`ClientSession\`, opened with \`async with\` or held in an assignment.",

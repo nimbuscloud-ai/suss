@@ -135,6 +135,7 @@ export function bigqueryRubyFramework(): RubyPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-bigquery-ruby",
+  sides: [{ semantics: "storage", role: "consumer", system: "gcp.bigquery" }],
   dependencies: [{ ecosystem: "rubygems", name: "google-cloud-bigquery" }],
   reads:
     "google-cloud-bigquery calls (Ruby): a call matches when its receiver follows back to a client the gem handed out, and the statement it was given is parsed for the tables it touches.",

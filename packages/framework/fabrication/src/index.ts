@@ -52,6 +52,7 @@ export function fabricationFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-fabrication",
+  sides: [],
   dependencies: [],
   reads:
     "Fabrication builds in tests (Ruby), typed by the class each fabricator builds, so a test's calls on them are followed.",
