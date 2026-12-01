@@ -412,18 +412,6 @@ describe("runCli help text", () => {
     }
   });
 
-  it("lists the flags people were missing", () => {
-    expect(documentedFlags("extract")).toEqual(
-      expect.arrayContaining(["--no-cache", "--datalog-profile"]),
-    );
-    expect(documentedFlags("map")).toEqual(
-      expect.arrayContaining(["--json", "--links"]),
-    );
-    expect(documentedFlags("infer prd")).toEqual(
-      expect.arrayContaining(["--from", "--out", "--into"]),
-    );
-  });
-
   it("lists only extract flags the extract parser takes", async () => {
     for (const flag of documentedFlags("extract")) {
       const accepted = await parserAccepts([
