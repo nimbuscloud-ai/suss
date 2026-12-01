@@ -41,12 +41,12 @@ for (const [file, inFile] of modules.modulesByFile) {
   }
 }
 testCodeIn(project, modules); // tests/, benches/, examples/ and #[cfg(test)] modules
-modules.unreached; // files no crate's module tree reaches
+modules.unreached; // files outside the crates' module trees
 project.buildScripts; // listed, never read
 ```
 
 The adapter reads source and Cargo files and never runs cargo or a build
-script, so it needs no Rust toolchain. It parses with tree-sitter
+script, so you don't need a Rust toolchain. It parses with tree-sitter
 compiled to WASM, from the tree-sitter-rust v0.24.2 release;
 [grammar/README.md](./grammar/README.md) says where the file came from
 and how to fetch it again.

@@ -3,7 +3,7 @@
  * into the attributes it adds, and says which builds the item's `cfg`s
  * leave it in.
  *
- * Nothing here knows which platform or features an app is built for, so a
+ * suss doesn't know which platform or features an app is built for, so a
  * predicate such as `unix` or `feature = "x"` could be true or false.
  * `test` is settled: Cargo compiles a crate once without it, for a normal
  * build, and once with it, for tests. Each `cfg` is worked out for both.
@@ -31,7 +31,7 @@ export interface Builds {
 
 export const EVERY_BUILD: Builds = { normal: true, test: true };
 
-/** The builds in `within` where no predicate is certain to be false. */
+/** The builds in `within` where every predicate could be true. */
 export function buildsUnder(
   predicates: readonly CfgPredicate[],
   within: Builds,
@@ -215,7 +215,7 @@ export function cfgTexts(attributes: readonly ItemAttribute[]): string[] {
   );
 }
 
-/** A `cfg_attr` adds nothing where one of the predicates around it is false. */
+/** A `cfg_attr` doesn't add its attributes where one of the predicates around it is false. */
 function noneAdded(when: readonly WrittenCfg[]): CfgPredicate {
   return {
     kind: "not",

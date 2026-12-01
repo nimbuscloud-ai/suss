@@ -4,7 +4,7 @@ The rules this package follows when it lays out a Rust project: which
 packages and files it reads, which of them are test code, and where a
 `use` path leads. The [README](./README.md) says what the package is for.
 
-## Which packages are read
+## Packages
 
 `discoverRustProject` walks the project root and reads every
 `Cargo.toml` it finds. It leaves out:
@@ -35,22 +35,21 @@ workspace the way Cargo decides:
   entry written without a wildcard is that path or a folder above it.
 - A package the workspace does not list has no workspace. Cargo would
   refuse to build it from inside that workspace, and suss reads it as a
-  package of its own, the same as a package with no workspace above it.
+  package of its own, the same as a package without a workspace above it.
 
 Every package is read, whatever workspace it is in, with one exception:
-a crate that a `[patch]` entry points at and that no workspace lists and
-no package depends on by path. The repository keeps it as a replacement
-for a published crate, so it is another project's code, the way the Go
-adapter treats a `vendor` folder. It is listed in `carried` and its
-files are left out. A patched crate that a package also depends on by
-path is read.
+a crate that a `[patch]` entry points at, when it isn't a workspace
+member or a path dependency of any package. The repository keeps such a
+crate as a replacement for a published one, so it is another project's
+code, the way the Go adapter treats a `vendor` folder. It is listed in
+`carried` and its files are left out.
 
 A package's `version` and `edition` can say `{ workspace = true }`, and
-take the value from `[workspace.package]`. The edition is 2015 when the
-package writes none, which is Cargo's default.
+take the value from `[workspace.package]`. A package that doesn't write
+an edition is in 2015, which is Cargo's default.
 
-suss reads nothing outside the project root. Pointed at one crate of a
-larger workspace, it cannot see the workspace's manifest, so an edition
+suss doesn't read anything outside the project root. Pointed at one crate
+of a larger workspace, it cannot see the workspace's manifest, so an edition
 the crate takes from it is unknown (`null`, and its targets and `use`
 paths are read with the rules of 2018 and later), and a dependency it
 takes from it keeps only its name.
@@ -81,17 +80,17 @@ http = "1"                                      # 1.1.0
 ```
 
 Each key's version is the one its requirement admits. `versionReq.ts`
-has Cargo's rules: a caret when no operator is written, `=`, `~`, `>`,
-`>=`, `<`, `<=`, wildcards, commas and pre-releases. When the
-requirement admits both versions, or neither, or there is none to go by,
-`locked` is null.
+has Cargo's rules: a caret when the operator is left out, `=`, `~`, `>`,
+`>=`, `<`, `<=`, wildcards, commas and pre-releases. `locked` is null
+when the requirement isn't written, or when it doesn't admit exactly one
+of the versions.
 
 `unread` lists each manifest or lock file that is not valid TOML, each
-`members` entry that matches no package, each path dependency that
-points where the project has no package, and each package that takes a
-value from a workspace that is out of reach or does not have it.
+`members` entry that doesn't match a package, each path dependency on a
+folder that isn't a package of the project, and each package that takes
+a value from a workspace that is out of reach or doesn't have it.
 
-## Which crates a package builds
+## Crates
 
 Each crate is a target, with its kind, its name, its crate name in code
 (with `-` written `_`) and its root file.
@@ -101,7 +100,7 @@ Each crate is a target, with its kind, its name, its crate name in code
   `proc-macro` in `crate-type`, is marked.
 - Binaries are each `[[bin]]`, plus `src/main.rs` named after the
   package, each `src/bin/x.rs` and each `src/bin/x/main.rs`. A `[[bin]]`
-  with no `path` is at `src/main.rs` when it has the package's name, and
+  without a `path` is at `src/main.rs` when it has the package's name, and
   otherwise at `src/bin/<name>.rs` or `src/bin/<name>/main.rs`.
 - Tests, benches and examples are each `[[test]]`, `[[bench]]` and
   `[[example]]`, plus the files Cargo finds in `tests`, `benches` and
@@ -121,18 +120,18 @@ Whether targets of a kind are found by place depends on three things:
 | unwritten | 2015 | no | yes |
 | unwritten | 2015 | yes, even as `bin = []` | no |
 
-The 2015 edition also has more places for a listed target with no
-`path`. A library can be at `src/<name>.rs`. A binary with no file at
-the usual places can be at `src/<name>.rs` when the package has no
-library, at `src/main.rs`, or at `src/bin/main.rs`.
+The 2015 edition also has more places for a listed target without a
+`path`. A library can be at `src/<name>.rs`. When the file of a binary
+isn't at the usual places, it can be at `src/<name>.rs` if the package
+has no library, at `src/main.rs`, or at `src/bin/main.rs`.
 
-The build script is `build` when it is a path, none when it is `false`,
-and `build.rs` beside the manifest when there is one. Build scripts are
-listed in `buildScripts` so pack health can report them. They are not
-read and are not in `files`, and neither is code they generate into
-`OUT_DIR`.
+The build script is the path `build` gives, or `build.rs` beside the
+manifest when `build` isn't written. With `build = false` the package
+doesn't have one. Build scripts are listed in `buildScripts` so pack
+health can report them. suss doesn't read them or the code they generate
+into `OUT_DIR`, and neither is in `files`.
 
-## Which files a crate reads
+## Module files
 
 A crate's files come from its module tree, which `crateModules` and
 `readModules` build by parsing each file for its `mod` declarations.
@@ -158,7 +157,7 @@ in the public repository, and the `cfg` says why the file is absent.
 Having both `x.rs` and `x/mod.rs` is listed too, since rustc rejects it,
 and so is a `#[path]` that leads back to a file the module is inside.
 
-### What a cfg leaves in
+### Conditional compilation
 
 suss does not know which platform or features an app is built for, so a
 predicate such as `unix` or `feature = "x"` could be true or false, and
@@ -193,9 +192,9 @@ all of them are. With `cfg_attr(test, path = "fake.rs")` that leaves
 `fake.rs` as the `testOnly` module and `imp.rs` as the `normalOnly` one.
 A file a `path` gives that does not exist is listed in `unresolved` with
 the `cfg_attr` predicate. The file the name gives is expected only when
-nothing else was read for the same build.
+suss didn't read any other file for the same build.
 
-### A name declared more than once
+### Repeated module names
 
 ```rust
 #[cfg(unix)]
@@ -216,16 +215,16 @@ Predicates are compared only through `test`. Two declarations under
 `unix` and `not(unix)` are known to be two modules, and suss does not
 work out that a `use` under `#[cfg(unix)]` can only meet the first.
 
-### What is not followed
+### Macros and `include!`
 
 Two kinds of file are not followed. A `mod` written inside a macro call
 is part of the macro's tokens. A file brought in with `include!` is not
-a module, and the design leaves `include!` for pack health to list.
-Each lands in `unreached`, which lists every project file that no
-crate's module tree reaches. So does the file of a module that is in no
-build.
+a module, and the design leaves `include!` for pack health to list. Both
+are in `unreached`, which lists every project file outside the crates'
+module trees. The file of a module that isn't in either build is there
+too.
 
-## Which files are test code
+## Test code
 
 A file is test code for one of three reasons.
 
@@ -244,7 +243,7 @@ A file is test code for one of three reasons.
 The first two need only the path, and discovery sets them. The others
 need the module trees, so `testCodeIn` adds them.
 
-## How a use path resolves
+## Use paths
 
 `usePathsIn` opens each `use` tree out into one path per name:
 `use axum::{routing::{get, post}, Router};` gives `axum::routing::get`,
@@ -290,8 +289,8 @@ A path can lead to more than one of these, and the answer is then
 
 Code compiled only for tests never meets a `normalOnly` module, and other
 code never meets a `testOnly` one, so those are left out when there is
-another declaration. In a test, bench or example crate neither is left
-out, because the harness decides whether `test` is set. When every
+another declaration. In a test, bench or example crate both are kept,
+because the harness decides whether `test` is set. When every
 declaration of a first segment is left out, a dependency of that name is
 the answer.
 
@@ -312,13 +311,14 @@ leading `::` or without one. It leads to what the root declares, or else
 to a dependency or the standard library. Any other name is taken as an
 item of the root, so the answer is the root's module with the whole path
 as `rest`. That is wrong for a published crate whose library has another
-name, when no `extern crate` declares it.
+name, unless an `extern crate` declares it.
 
 ### Extern crates
 
 `extern crate time as clock;` declares `clock` in the module it is
 written in, the way a `mod` declares a child. `extern crate self as
-shop;` declares `shop` as the crate itself. `as _` declares no name.
+shop;` declares `shop` as the crate itself. One written `as _` doesn't
+declare a name.
 
 | the item is in | `clock::x` finds it from | `::clock::x` finds it from |
 |---|---|---|

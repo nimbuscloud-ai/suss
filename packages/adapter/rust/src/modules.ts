@@ -104,7 +104,7 @@ export function moduleItemsIn(container: RustNode): ModuleItems {
   return { predicates: cfgPredicates(inner), mods, externCrates };
 }
 
-/** `extern crate x as _;` links the crate and declares no name. */
+/** `extern crate x as _;` links the crate and doesn't declare a name. */
 function externCrateDeclarations(
   item: RustNode,
   outer: readonly RustNode[],
@@ -396,7 +396,7 @@ class CrateWalk {
     }
   }
 
-  /** Each place a `mod x;` can be at, in each folder it can look in, less the ones that are in no build. */
+  /** Each place a `mod x;` can be at, in each folder it can look in, less the ones that aren't in either build. */
   private async attempts(
     declaration: ModDeclaration,
     placements: readonly Placement[],
@@ -525,7 +525,7 @@ function isExpected(
   );
 }
 
-/** An inline module can look for one file in two folders, and find it in neither. */
+/** An inline module can look for one file in two folders, and it can be missing from both. */
 function saysTheSame(left: Attempt, right: Attempt): boolean {
   return (
     "reason" in left.result &&
@@ -672,7 +672,7 @@ export interface ProjectModules {
   readonly crates: readonly CrateModules[];
   /** Each file a crate's module tree reaches, with every module whose items are in it. */
   readonly modulesByFile: ReadonlyMap<string, readonly RustModule[]>;
-  /** The project's files that no crate's module tree reaches. Pack health lists them. */
+  /** The project's files outside every crate's module tree. Pack health lists them. */
   readonly unreached: readonly RustSourceFile[];
 }
 

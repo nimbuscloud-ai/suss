@@ -731,7 +731,7 @@ describe("discoverRustProject", () => {
         "the path dependency outside points at ../elsewhere",
       ),
       "it takes ledger from its workspace, which has no value for them",
-      'its members entry "missing/*" matches no package',
+      'its members entry "missing/*" doesn\'t match a package',
     ]);
     expect(
       packageAt(project, "basket").dependencies.map((dep) => [

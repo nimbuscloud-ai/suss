@@ -32,7 +32,7 @@ export function preloadRustGrammar(): Promise<void> {
   return RUST.preload();
 }
 
-/** Throws when nothing in this process has loaded the grammar yet. */
+/** Throws when the grammar hasn't been loaded in this process yet. */
 export function parseRustSync(source: string): MirroredTree {
   return RUST.parseSync(source);
 }

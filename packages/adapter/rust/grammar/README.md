@@ -13,7 +13,7 @@ variable named `raw` after `&` as the start of a raw borrow (`&raw`
 alone becomes an error) and rejects `unsafe extern "C" { .. }` blocks.
 Both are fixed in v0.24.2, which was published only as a GitHub release.
 
-## Where it came from
+## Source
 
 - Release: [tree-sitter/tree-sitter-rust v0.24.2](https://github.com/tree-sitter/tree-sitter-rust/releases/tag/v0.24.2),
   published 2026-03-27, tag commit
@@ -27,7 +27,7 @@ Both are fixed in v0.24.2, which was published only as a GitHub release.
 `src/parser.test.ts` fails when the file's SHA-256 is not the one written
 here, so replacing the file means updating this page in the same change.
 
-## Fetching it again
+## Download
 
 ```sh
 gh release download v0.24.2 --repo tree-sitter/tree-sitter-rust --pattern 'tree-sitter-rust.wasm'
@@ -38,7 +38,7 @@ Without the GitHub CLI, the same file is at
 `https://github.com/tree-sitter/tree-sitter-rust/releases/download/v0.24.2/tree-sitter-rust.wasm`.
 Check the checksum against the one above before copying the file here.
 
-## What a reader of the tree needs to know
+## Limitations
 
 Across seven public Rust apps (3,440 files outside `target/`), eight
 files have a syntax error. The forms the grammar does not read yet:
@@ -50,7 +50,7 @@ files have a syntax error. The forms the grammar does not read yet:
   `Order::<T> { total, .. }`,
 - an attribute on a tuple element after the first, `(a, #[allow(x)] b)`.
 
-## Replacing it
+## Updates
 
 Take a newer release's `tree-sitter-rust.wasm` the same way, update the
 version, the commit and the checksum above, check `NOTICE` against that

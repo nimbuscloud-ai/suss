@@ -5,7 +5,7 @@
  * A package belongs to a workspace the way Cargo decides: the workspace
  * root `package.workspace` gives, or else the nearest one above it that
  * does not exclude it, has to list it in `members` or reach it through a
- * member's path dependency. Any other package is in no workspace.
+ * member's path dependency. Any other package isn't in a workspace.
  *
  * Each crate a package builds is a target, from Cargo.toml and from
  * Cargo's default places. Which files a crate reads comes from its `mod`
@@ -58,7 +58,7 @@ export interface Dependency {
   /** A path dependency's folder, absolute. */
   readonly path: string | null;
   readonly git: string | null;
-  /** The version in the lock file of the package's workspace, or of the package when it is in no workspace. */
+  /** The version in the lock file of the package's workspace, or of the package when it isn't in a workspace. */
   readonly locked: string | null;
 }
 
@@ -66,7 +66,7 @@ export interface CargoPackage {
   readonly name: string;
   readonly version: string | null;
   /**
-   * Cargo's default is 2015 when the package writes none. Null when the
+   * Cargo's default is 2015 when the package leaves it out. Null when the
    * package takes it from a workspace out of reach, in which case a `use`
    * path is read with the rules of 2018 and later.
    */
@@ -102,7 +102,7 @@ export type TestCodeReason = "testTarget" | "testName" | "cfgTest";
 export interface RustSourceFile {
   /** Absolute. */
   readonly path: string;
-  /** The package whose folder is nearest above the file, or null when no package's folder is. */
+  /** The package whose folder is nearest above the file, or null when the file is outside every package. */
   readonly package: CargoPackage | null;
   readonly testCode: Exclude<TestCodeReason, "cfgTest"> | null;
 }
@@ -118,7 +118,7 @@ export interface CarriedCrate {
   readonly reason: "patch" | "vendored";
 }
 
-/** A Cargo.toml or Cargo.lock that could not be read, or an entry in one that points at nothing. */
+/** A Cargo.toml or Cargo.lock that could not be read, or an entry in one that doesn't lead anywhere. */
 export interface UnreadManifest {
   /** Relative to the project root. */
   where: string;
@@ -461,7 +461,7 @@ function inherited(
   return written === null ? null : fromWorkspace;
 }
 
-/** Cargo's default is 2015 when the package writes none. An edition taken from a workspace out of reach is unknown. */
+/** Cargo's default is 2015 when the package leaves the edition out. An edition taken from a workspace out of reach is unknown. */
 function editionOf(
   written: Inheritable | null,
   fromWorkspace: string | null,
@@ -518,7 +518,7 @@ function membersOf(
     if (matched.length === 0) {
       unread.push({
         where: path.relative(root, workspace.file),
-        reason: `its members entry "${entry}" matches no package`,
+        reason: `its members entry "${entry}" doesn't match a package`,
       });
     }
     pending.push(...matched);
@@ -600,9 +600,9 @@ function globPattern(entry: string): RegExp {
 }
 
 /**
- * A crate that a `[patch]` entry points at and that no workspace lists
- * and no package depends on by path. The repository keeps it as a
- * replacement for a published crate, so it is another project's code.
+ * A crate that a `[patch]` entry points at, when it isn't a workspace
+ * member or a path dependency. The repository keeps it as a replacement
+ * for a published crate, so it is another project's code.
  */
 function patchedOnly(
   manifests: readonly ManifestFile[],
@@ -825,7 +825,7 @@ function targetsOf(pkg: CargoPackage, manifest: CargoManifest): CrateTarget[] {
   return targets;
 }
 
-/** A `[lib]` with no `path` is at `src/lib.rs`, or in the 2015 edition at `src/<name>.rs` when there is no `src/lib.rs`. */
+/** A `[lib]` without a `path` is at `src/lib.rs`, or in the 2015 edition at `src/<name>.rs` when there is no `src/lib.rs`. */
 function declaredLibrary(
   pkg: CargoPackage,
   name: string,
@@ -841,7 +841,7 @@ function declaredLibrary(
     : place;
 }
 
-/** A listed target with no `path` is at `<folder>/<name>.rs` or `<folder>/<name>/main.rs`, and a binary named after its package at `src/main.rs`. */
+/** A listed target without a `path` is at `<folder>/<name>.rs` or `<folder>/<name>/main.rs`, and a binary named after its package at `src/main.rs`. */
 function defaultPlace(
   pkg: CargoPackage,
   kind: FoundTargetKind,

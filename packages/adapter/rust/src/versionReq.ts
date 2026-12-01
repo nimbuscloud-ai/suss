@@ -1,6 +1,6 @@
 /**
  * Whether a Cargo version requirement admits a version, by the rules in
- * the Cargo book: a caret when nothing is written, `=`, `~`, `>`, `>=`,
+ * the Cargo book: a caret when it's left out, `=`, `~`, `>`, `>=`,
  * `<` and `<=`, wildcards, and several requirements joined by commas.
  *
  * npm's rules differ in ways that matter here (a bare `1.2.3` is exact to
@@ -39,7 +39,7 @@ const COMPARATOR = new RegExp(
     `(?:\\.(?:[*xX]|(${NUMBER})(?:-(${PARTS}))?(?:\\+${PARTS})?))?))?$`,
 );
 
-/** A requirement Cargo would reject admits nothing. */
+/** A requirement Cargo would reject doesn't admit any version. */
 export function requirementAdmits(
   requirement: string,
   version: string,

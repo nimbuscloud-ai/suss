@@ -52,7 +52,7 @@ export interface PackageSpec {
   readonly edition: Inheritable | null;
   /** `package.workspace`: the folder of the workspace root, when the package says which it is. */
   readonly workspace: string | null;
-  /** A path, `false` for no build script, or null when unwritten, where Cargo runs `build.rs` if there is one. */
+  /** A path, `false` to turn the build script off, or null when unwritten, where Cargo runs `build.rs` if there is one. */
   readonly build: string | false | null;
   /** Null when unwritten, where the edition and what is listed decide. */
   readonly autodiscover: Readonly<Record<AutoTarget, boolean | null>>;
