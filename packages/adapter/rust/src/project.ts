@@ -420,9 +420,11 @@ function settle(
   if (isInherited(spec?.version) && version === null) {
     unsettled.unshift("package.version");
   }
+
   if (isInherited(spec?.edition) && edition === null) {
     unsettled.unshift("package.edition");
   }
+
   if (unsettled.length > 0) {
     unread.push({ where, reason: unsettledReason(unsettled, workspace) });
   }
@@ -972,6 +974,7 @@ function isUnder(file: string, dirs: ReadonlySet<string>): boolean {
   if (dirs.size === 0) {
     return false;
   }
+
   for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
     if (dirs.has(dir)) {
       return true;
