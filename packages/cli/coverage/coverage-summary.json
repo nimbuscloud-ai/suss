@@ -2,15 +2,15 @@
   "total": {
     "lines": {
       "total": 9834,
-      "covered": 9368,
+      "covered": 9372,
       "skipped": 0,
-      "pct": 95.26
+      "pct": 95.3
     },
     "statements": {
       "total": 10166,
-      "covered": 9688,
+      "covered": 9692,
       "skipped": 0,
-      "pct": 95.29
+      "pct": 95.33
     },
     "functions": {
       "total": 2772,
@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 7306,
-      "covered": 6300,
+      "covered": 6306,
       "skipped": 0,
-      "pct": 86.23
+      "pct": 86.31
     },
     "branchesTrue": {
       "total": 0,
@@ -1560,9 +1560,9 @@
     },
     "branches": {
       "total": 141,
-      "covered": 133,
+      "covered": 132,
       "skipped": 0,
-      "pct": 94.32
+      "pct": 93.61
     }
   },
   "src/projectSetup.ts": {
@@ -1802,9 +1802,9 @@
   "src/run.ts": {
     "lines": {
       "total": 431,
-      "covered": 421,
+      "covered": 424,
       "skipped": 0,
-      "pct": 97.67
+      "pct": 98.37
     },
     "functions": {
       "total": 59,
@@ -1814,15 +1814,15 @@
     },
     "statements": {
       "total": 435,
-      "covered": 425,
+      "covered": 428,
       "skipped": 0,
-      "pct": 97.7
+      "pct": 98.39
     },
     "branches": {
       "total": 558,
-      "covered": 500,
+      "covered": 507,
       "skipped": 0,
-      "pct": 89.6
+      "pct": 90.86
     }
   },
   "src/sentenceList.ts": {
@@ -1976,9 +1976,9 @@
     },
     "branches": {
       "total": 5,
-      "covered": 4,
+      "covered": 3,
       "skipped": 0,
-      "pct": 80
+      "pct": 60
     }
   },
   "src/summaryFile.ts": {
@@ -2218,9 +2218,9 @@
   "src/workspaces.ts": {
     "lines": {
       "total": 132,
-      "covered": 130,
+      "covered": 131,
       "skipped": 0,
-      "pct": 98.48
+      "pct": 99.24
     },
     "functions": {
       "total": 33,
@@ -2230,15 +2230,15 @@
     },
     "statements": {
       "total": 138,
-      "covered": 136,
+      "covered": 137,
       "skipped": 0,
-      "pct": 98.55
+      "pct": 99.27
     },
     "branches": {
       "total": 81,
-      "covered": 78,
+      "covered": 79,
       "skipped": 0,
-      "pct": 96.29
+      "pct": 97.53
     }
   },
   "src/__fixtures__/mapSummaries.ts": {
