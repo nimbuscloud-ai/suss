@@ -1176,6 +1176,36 @@ export function readRequestSpellingMetadata(
   );
 }
 
+/**
+ * A key of a body that suss couldn't settle, and why. The record has
+ * the key as suss read it, such as a model's attribute name where an
+ * alias generator the project wrote decides the key the library uses.
+ * `about` says what is in doubt: the key's name, whether it's sent, or
+ * the type of its value. A finding that a body leaves a key out rests
+ * on every key of the body whose name is in doubt, since any of them
+ * may be that key under another name.
+ */
+const UnsettledKeySchema = z.object({
+  /** The definition the key is in. Unset for a body the summary writes out, which has no definition. */
+  definition: z.string().optional(),
+  /** The key as the record has it. Unset when the reason covers every key of the record. */
+  key: z.string().optional(),
+  about: z.enum(["name", "sent", "value"]),
+  reason: z.string(),
+});
+
+export type UnsettledKey = z.infer<typeof UnsettledKeySchema>;
+
+const UnsettledKeysSchema = z.array(UnsettledKeySchema);
+
+export type UnsettledKeys = z.infer<typeof UnsettledKeysSchema>;
+
+/** Every key of the summary's bodies that suss couldn't settle, or none when the list is absent or doesn't parse. */
+export function readUnsettledKeys(summary: BehavioralSummary): UnsettledKeys {
+  const parsed = UnsettledKeysSchema.safeParse(summary.metadata?.unsettledKeys);
+  return parsed.success ? parsed.data : [];
+}
+
 const LibraryEnvReadsSchema = z.object({
   /** Module-specifier prefix of the library that does the reading. */
   module: z.string(),
