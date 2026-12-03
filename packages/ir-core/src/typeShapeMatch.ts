@@ -32,6 +32,11 @@ export interface ShapeDifference {
    * items and `[*]` into a map's values.
    */
   path: string;
+  /**
+   * A set of keys the declared object needs one of, when the code leaves
+   * out every one. `path` is then where the object is.
+   */
+  keys?: string[];
   /** What the code gives there. A required key the code leaves out is `undefined`. */
   actual: TypeShape;
   declared: TypeShape;
@@ -175,6 +180,9 @@ function walk(
       }
       results.push(walk(actualValue, declaredValue, field, out));
     }
+    for (const { keys } of declared.requiredAnyOf ?? []) {
+      results.push(givesOneOf(keys, actual, declared, place, out));
+    }
     return combine(results);
   }
 
@@ -264,6 +272,37 @@ function matchAny(
     return "nomatch";
   }
   return differs(actual, declared, place, out);
+}
+
+/**
+ * Whether the code gives one of a set of keys the declared object needs
+ * one of. A key whose value may be undefined only may give it, so a
+ * record whose keys are all like that may leave out every one.
+ */
+function givesOneOf(
+  keys: readonly string[],
+  actual: Extract<TypeShape, { type: "record" }>,
+  declared: Extract<TypeShape, { type: "record" }>,
+  place: Place,
+  out: ShapeDifference[],
+): MatchResult {
+  const given = keys.flatMap((key) => {
+    const value = actual.properties[key];
+    return value === undefined ? [] : [value];
+  });
+  if (given.some((value) => !allowsUndefined(value))) {
+    return "match";
+  }
+  out.push({
+    path: place.path,
+    keys: [...keys],
+    actual: LEFT_OUT,
+    declared,
+    declaredParent: declared,
+    oneOf: place.oneOf || given.length > 0,
+    unevaluated: false,
+  });
+  return "nomatch";
 }
 
 function differs(
