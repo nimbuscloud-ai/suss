@@ -1,0 +1,462 @@
+/**
+ * Reads a Go project's files, groups them into packages, binds each
+ * import, and states the facts about every name the files declare.
+ *
+ * A folder can have more than one package clause, such as an external
+ * test package `shop_test` beside `shop`. The package the folder's
+ * importers get is keyed on the folder, and any other on the folder and
+ * its name. An import binds its alias, else the package clause name
+ * of a package in the run, else the name goimports assumes from the
+ * path. A file that cannot be read or parsed is listed as unread with
+ * the reason, and the rest of the project is still read.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+import { importsIn, resolveImport } from "../modules.js";
+import { parseGo } from "../parser.js";
+import { testCodeIn } from "../project.js";
+import {
+  declaringSidesOf,
+  emitFunctionFacts,
+  emitPackageItems,
+  emitTypeMembers,
+  emitTypeSpec,
+  packageItemsOf,
+} from "./items.js";
+import {
+  BLANK,
+  collectAssignment,
+  collectLocalSpecs,
+  collectRange,
+  collectReceive,
+  collectShortVar,
+  collectStep,
+  emitCaseVariable,
+  emitDotImportRead,
+  emitQualifiedType,
+  emitSelector,
+  isExported,
+  NameWrites,
+  nameKey,
+} from "./names.js";
+
+import type { Database } from "@suss/datalog";
+import type { GoImport, GoModule, ImportTarget } from "../modules.js";
+import type { GoNode, GoTree } from "../parser.js";
+import type { GoProject, TestCodeReason } from "../project.js";
+import type { ItemScope } from "./items.js";
+import type { GoFactContext, GoFileNames, GoImportBinding } from "./names.js";
+
+/** A file read and parsed, with what its package clause and imports say. */
+export interface GoParsedFile {
+  readonly path: string;
+  readonly packageDir: string;
+  readonly module: GoModule | null;
+  readonly root: GoNode;
+  readonly packageName: string;
+  /** Why the file is test code, or null for production code. */
+  readonly testCode: TestCodeReason | null;
+  readonly imports: readonly GoImport[];
+}
+
+export interface UnreadGoFile {
+  readonly path: string;
+  readonly reason: string;
+}
+
+export interface GoFilesRead {
+  readonly files: readonly GoParsedFile[];
+  readonly unread: readonly UnreadGoFile[];
+}
+
+export type GoParse = (source: string) => Promise<GoTree>;
+
+type FileOutcome =
+  | { readonly root: GoNode; readonly packageName: string }
+  | { readonly reason: string };
+
+function packageClauseOf(root: GoNode): string | null {
+  const clause = root.namedChildren.find(
+    (child) => child.type === "package_clause",
+  );
+  return clause?.namedChildren[0]?.text ?? null;
+}
+
+async function readOne(file: string, parse: GoParse): Promise<FileOutcome> {
+  try {
+    const tree = await parse(await fs.promises.readFile(file, "utf8"));
+    const packageName = packageClauseOf(tree.rootNode);
+    if (packageName === null) {
+      return { reason: "the file has no package clause" };
+    }
+    return { root: tree.rootNode, packageName };
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Parses every file the project found. A file that fails is unread, with
+ * the reason, and does not stop the others. `parse` is for a test that
+ * needs a parse to fail.
+ */
+export async function readGoFiles(
+  project: GoProject,
+  parse: GoParse = parseGo,
+): Promise<GoFilesRead> {
+  const read: Omit<GoParsedFile, "testCode">[] = [];
+  const unread: UnreadGoFile[] = [];
+  for (const file of project.files) {
+    const outcome = await readOne(file.path, parse);
+    if ("reason" in outcome) {
+      unread.push({ path: file.path, reason: outcome.reason });
+      continue;
+    }
+
+    read.push({
+      path: file.path,
+      packageDir: file.packageDir,
+      module: file.module,
+      ...outcome,
+      imports: importsIn(outcome.root),
+    });
+  }
+  const testCode = testCodeIn(
+    project,
+    new Map(
+      read.map((file) => [file.path, file.imports.map((one) => one.path)]),
+    ),
+  );
+  return {
+    files: read.map((file) => ({
+      ...file,
+      testCode: testCode.get(file.path) ?? null,
+    })),
+    unread,
+  };
+}
+
+/** One package: the files of a folder that share a package clause. */
+export interface GoPackageScope extends ItemScope {
+  readonly dir: string;
+  readonly name: string;
+  readonly files: readonly GoParsedFile[];
+}
+
+function groupBy<T>(
+  items: readonly T[],
+  keyOf: (item: T) => string,
+): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key) ?? [];
+    group.push(item);
+    groups.set(key, group);
+  }
+  return groups;
+}
+
+function productionCount(files: readonly GoParsedFile[]): number {
+  return files.filter((file) => file.testCode === null).length;
+}
+
+/**
+ * Orders a folder's package names so the one the folder's importers get
+ * comes first: not an external test package, then the most production
+ * files, then the folder's own name, then alphabetical.
+ */
+function primaryFirst(
+  dir: string,
+  byName: ReadonlyMap<string, readonly GoParsedFile[]>,
+): (a: string, b: string) => number {
+  const rank = (name: string): number[] => [
+    name.endsWith("_test") ? 1 : 0,
+    -productionCount(byName.get(name) ?? []),
+    name === path.basename(dir) ? 0 : 1,
+  ];
+  return (a, b) => {
+    const left = rank(a);
+    const right = rank(b);
+    const differs = left.findIndex((value, index) => value !== right[index]);
+    if (differs !== -1) {
+      return (left[differs] ?? 0) - (right[differs] ?? 0);
+    }
+    return a < b ? -1 : 1;
+  };
+}
+
+function scopeOf(
+  key: string,
+  dir: string,
+  name: string,
+  files: readonly GoParsedFile[],
+): GoPackageScope {
+  const items = packageItemsOf(
+    files.map((file) => ({
+      path: file.path,
+      root: file.root,
+      inTests: file.testCode !== null,
+    })),
+  );
+  const names = declaringSidesOf(items);
+  const production = productionCount(files) > 0;
+  const testDeclared = [...names.values()].some((sides) => sides.tests);
+  return {
+    key,
+    dir,
+    name,
+    files,
+    items,
+    names,
+    production,
+    testView: production && testDeclared ? `${key}@tests` : null,
+  };
+}
+
+/** Every package the files make up, the one a folder's importers get first in its folder. */
+export function packageScopesOf(
+  files: readonly GoParsedFile[],
+): GoPackageScope[] {
+  const scopes: GoPackageScope[] = [];
+  for (const [dir, inDir] of groupBy(files, (file) => file.packageDir)) {
+    const byName = groupBy(inDir, (file) => file.packageName);
+    const names = [...byName.keys()].sort(primaryFirst(dir, byName));
+    names.forEach((name, index) => {
+      const key = index === 0 ? dir : `${dir}@${name}`;
+      scopes.push(scopeOf(key, dir, name, byName.get(name) ?? []));
+    });
+  }
+  return scopes;
+}
+
+/**
+ * The name an import with no alias binds when suss has not read the
+ * package, by the rule goimports uses: the last element of the path,
+ * or the one before it when the last is a major version such as `v5`,
+ * without a `go-` prefix, cut at the first character that cannot start
+ * or continue an identifier. `gopkg.in/yaml.v3` binds `yaml`.
+ */
+export function assumedPackageName(importPath: string): string {
+  const parts = importPath.split("/");
+  const last = parts.at(-1) ?? importPath;
+  const major = /^v\d+$/.test(last) && parts.length > 1;
+  const base = (major ? (parts.at(-2) ?? last) : last).replace(/^go-/, "");
+  const cut = base.search(/[^\p{L}\p{Nd}_]/u);
+  return cut === -1 ? base : base.slice(0, cut);
+}
+
+/**
+ * The key a file's import of `imported` reads exports from, or null when
+ * the file may not read it. Go builds a package's own `_test.go` files
+ * only into that package's tests, so only a test in the same folder sees
+ * them, and production code never sees a package that is all test code.
+ */
+function viewSeenBy(
+  file: GoParsedFile,
+  imported: GoPackageScope,
+): string | null {
+  const inTests = file.testCode !== null;
+  if (!imported.production) {
+    return inTests ? imported.key : null;
+  }
+  const sameFolderTest = inTests && file.packageDir === imported.dir;
+  return sameFolderTest && imported.testView !== null
+    ? imported.testView
+    : imported.key;
+}
+
+/** The capitalized names a dot import of a package in the run brings into a file. */
+function exportedNames(
+  imported: GoPackageScope,
+  view: string | null,
+): ReadonlySet<string> {
+  if (view === null) {
+    return new Set();
+  }
+  const seesTests = view === imported.testView || !imported.production;
+  const names = [...imported.names]
+    .filter(
+      ([name, sides]) =>
+        isExported(name) && (sides.production || (seesTests && sides.tests)),
+    )
+    .map(([name]) => name);
+  return new Set(names);
+}
+
+type ResolveImport = (
+  importPath: string,
+  from: GoModule | null,
+) => ImportTarget;
+
+/** `resolveImport`, asked once per import path and module. */
+function cachedResolver(project: GoProject): ResolveImport {
+  const known = new Map<string, ImportTarget>();
+  return (importPath, from) => {
+    const key = `${from?.root ?? ""}\n${importPath}`;
+    const cached = known.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const target = resolveImport(importPath, from, project);
+    known.set(key, target);
+    return target;
+  };
+}
+
+function bindingOf(
+  file: GoParsedFile,
+  spec: GoImport,
+  resolve: ResolveImport,
+  primaryByDir: ReadonlyMap<string, GoPackageScope>,
+): GoImportBinding {
+  const target = resolve(spec.path, file.module);
+  const imported =
+    target.kind === "local" ? (primaryByDir.get(target.dir) ?? null) : null;
+  const view = imported === null ? null : viewSeenBy(file, imported);
+  return {
+    name: spec.name ?? imported?.name ?? assumedPackageName(spec.path),
+    path: spec.path,
+    spec: spec.node,
+    scope: view,
+    exported:
+      spec.name === "." && imported !== null
+        ? exportedNames(imported, view)
+        : null,
+  };
+}
+
+function fileNamesOf(
+  file: GoParsedFile,
+  scope: GoPackageScope,
+  bindings: readonly GoImportBinding[],
+): GoFileNames {
+  const imports = new Map<string, GoImportBinding>();
+  const dotImports: GoImportBinding[] = [];
+  for (const binding of bindings) {
+    if (binding.name === ".") {
+      dotImports.push(binding);
+      continue;
+    }
+
+    if (binding.name !== BLANK) {
+      imports.set(binding.name, binding);
+    }
+  }
+  return {
+    path: file.path,
+    inTests: file.testCode !== null,
+    package: scope,
+    imports,
+    dotImports,
+  };
+}
+
+/**
+ * Each import is a namespace bound in its file, by the path it imports,
+ * and by the package in the run it resolves to, so a read of `pkg.Name`
+ * comes from the path and reaches the declaration.
+ */
+function emitImportFacts(
+  db: Database,
+  file: string,
+  bindings: readonly GoImportBinding[],
+): void {
+  for (const binding of bindings) {
+    db.add("importsModule", [file, binding.path]);
+    if (binding.name === BLANK || binding.name === ".") {
+      continue;
+    }
+
+    const key = nameKey(file, binding.name);
+    db.add("imports", [key, binding.path, "*"]);
+    if (binding.scope !== null) {
+      db.add("imports", [key, binding.scope, "*"]);
+    }
+  }
+}
+
+/** What the walk of a file states at each kind of node. */
+const VISITORS: Record<string, (ctx: GoFactContext, node: GoNode) => void> = {
+  function_declaration: emitFunctionFacts,
+  method_declaration: emitFunctionFacts,
+  func_literal: emitFunctionFacts,
+  struct_type: emitTypeMembers,
+  interface_type: emitTypeMembers,
+  type_spec: emitTypeSpec,
+  selector_expression: emitSelector,
+  qualified_type: emitQualifiedType,
+  short_var_declaration: collectShortVar,
+  assignment_statement: collectAssignment,
+  inc_statement: collectStep,
+  dec_statement: collectStep,
+  var_declaration: collectLocalSpecs,
+  const_declaration: collectLocalSpecs,
+  range_clause: collectRange,
+  receive_statement: collectReceive,
+  type_case: emitCaseVariable,
+  identifier: emitDotImportRead,
+  type_identifier: emitDotImportRead,
+};
+
+/** Visits a file's nodes in source order, which the writes to a name are settled in. */
+function walkFile(ctx: GoFactContext, root: GoNode): void {
+  const stack: GoNode[] = [root];
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    VISITORS[node.type]?.(ctx, node);
+    const children = node.namedChildren;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const child = children[index];
+      if (child !== undefined) {
+        stack.push(child);
+      }
+    }
+  }
+}
+
+export interface GoFacts {
+  readonly scopes: readonly GoPackageScope[];
+  /** What each file read can see, by its path. */
+  readonly files: ReadonlyMap<string, GoFileNames>;
+}
+
+/**
+ * States the facts about every package the files make up. The writes to
+ * a package's names are settled once all of its files are walked, since
+ * any of them can write a package-level name.
+ */
+export function emitGoFacts(
+  db: Database,
+  project: GoProject,
+  read: GoFilesRead,
+): GoFacts {
+  const scopes = packageScopesOf(read.files);
+  const primaryByDir = new Map(
+    scopes
+      .filter((scope) => scope.key === scope.dir)
+      .map((scope) => [scope.dir, scope]),
+  );
+  const resolve = cachedResolver(project);
+  const files = new Map<string, GoFileNames>();
+  for (const scope of scopes) {
+    const writes = new NameWrites();
+    for (const file of scope.files) {
+      const bindings = file.imports.map((spec) =>
+        bindingOf(file, spec, resolve, primaryByDir),
+      );
+      files.set(file.path, fileNamesOf(file, scope, bindings));
+      emitImportFacts(db, file.path, bindings);
+    }
+    emitPackageItems(db, scope, files, writes);
+    for (const file of scope.files) {
+      const names = files.get(file.path);
+      if (names !== undefined) {
+        walkFile({ db, file: names, writes }, file.root);
+      }
+    }
+    writes.emit(db);
+  }
+  return { scopes, files };
+}
