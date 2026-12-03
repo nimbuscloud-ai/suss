@@ -18,6 +18,7 @@ import { importsIn, resolveImport } from "../modules.js";
 import { parseGo } from "../parser.js";
 import { testCodeIn } from "../project.js";
 import {
+  declaredAsOneOf,
   declaringSidesOf,
   emitFunctionFacts,
   emitPackageItems,
@@ -25,6 +26,7 @@ import {
   emitTypeSpec,
   packageItemsOf,
 } from "./items.js";
+import { STRING_LITERAL_TYPES } from "./literals.js";
 import {
   BLANK,
   collectAssignment,
@@ -41,6 +43,21 @@ import {
   NameWrites,
   nameKey,
 } from "./names.js";
+import { PropertyWrites } from "./stores.js";
+import {
+  emitAssertion,
+  emitBinary,
+  emitCall,
+  emitCollectionType,
+  emitComposite,
+  emitConversion,
+  emitElidedComposite,
+  emitIndex,
+  emitLiteral,
+  emitReturn,
+  emitUnary,
+  emitWrittenValue,
+} from "./values.js";
 
 import type { Database } from "@suss/datalog";
 import type { GoImport, GoModule, ImportTarget } from "../modules.js";
@@ -211,6 +228,8 @@ function scopeOf(
     files,
     items,
     names,
+    typeNames: declaredAsOneOf(items, ["type", "alias"]),
+    variableNames: declaredAsOneOf(items, ["variable"]),
     production,
     testView: production && testDeclared ? `${key}@tests` : null,
   };
@@ -379,8 +398,46 @@ function emitImportFacts(
   }
 }
 
+type Visitor = (ctx: GoFactContext, node: GoNode) => void;
+
+/** The node types of a value written out in the source. */
+const LITERAL_TYPES: readonly string[] = [
+  ...STRING_LITERAL_TYPES,
+  "int_literal",
+  "float_literal",
+  "imaginary_literal",
+  "rune_literal",
+  "true",
+  "false",
+  "nil",
+  "iota",
+];
+
+const COLLECTION_TYPES: readonly string[] = [
+  "slice_type",
+  "array_type",
+  "implicit_length_array_type",
+  "map_type",
+  "channel_type",
+];
+
+function visitEach(
+  types: readonly string[],
+  visit: Visitor,
+): Record<string, Visitor> {
+  return Object.fromEntries(types.map((type) => [type, visit]));
+}
+
+/** An assignment can write a variable, a field or an entry. */
+function collectAssignmentWrites(ctx: GoFactContext, statement: GoNode): void {
+  collectAssignment(ctx, statement);
+  ctx.stores.collect(ctx, statement);
+}
+
 /** What the walk of a file states at each kind of node. */
-const VISITORS: Record<string, (ctx: GoFactContext, node: GoNode) => void> = {
+const VISITORS: Record<string, Visitor> = {
+  ...visitEach(LITERAL_TYPES, emitLiteral),
+  ...visitEach(COLLECTION_TYPES, emitCollectionType),
   function_declaration: emitFunctionFacts,
   method_declaration: emitFunctionFacts,
   func_literal: emitFunctionFacts,
@@ -390,7 +447,7 @@ const VISITORS: Record<string, (ctx: GoFactContext, node: GoNode) => void> = {
   selector_expression: emitSelector,
   qualified_type: emitQualifiedType,
   short_var_declaration: collectShortVar,
-  assignment_statement: collectAssignment,
+  assignment_statement: collectAssignmentWrites,
   inc_statement: collectStep,
   dec_statement: collectStep,
   var_declaration: collectLocalSpecs,
@@ -398,8 +455,19 @@ const VISITORS: Record<string, (ctx: GoFactContext, node: GoNode) => void> = {
   range_clause: collectRange,
   receive_statement: collectReceive,
   type_case: emitCaseVariable,
+  default_case: emitCaseVariable,
   identifier: emitDotImportRead,
   type_identifier: emitDotImportRead,
+  call_expression: emitCall,
+  type_conversion_expression: emitConversion,
+  composite_literal: emitComposite,
+  literal_value: emitElidedComposite,
+  return_statement: emitReturn,
+  binary_expression: emitBinary,
+  unary_expression: emitUnary,
+  index_expression: emitIndex,
+  slice_expression: emitWrittenValue,
+  type_assertion_expression: emitAssertion,
 };
 
 /** Visits a file's nodes in source order, which the writes to a name are settled in. */
@@ -443,6 +511,7 @@ export function emitGoFacts(
   const files = new Map<string, GoFileNames>();
   for (const scope of scopes) {
     const writes = new NameWrites();
+    const stores = new PropertyWrites();
     for (const file of scope.files) {
       const bindings = file.imports.map((spec) =>
         bindingOf(file, spec, imports, primaryByDir),
@@ -454,10 +523,11 @@ export function emitGoFacts(
     for (const file of scope.files) {
       const names = files.get(file.path);
       if (names !== undefined) {
-        walkFile({ db, file: names, writes }, file.root);
+        walkFile({ db, file: names, writes, stores }, file.root);
       }
     }
     writes.emit(db);
+    stores.emit(db);
   }
   return { scopes, files };
 }
