@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { messageBusBinding } from "@suss/behavioral-ir";
+import { messageBusBinding, readWrapperMetadata } from "@suss/behavioral-ir";
 
 import {
   absentReading,
@@ -27,7 +27,12 @@ import {
   writtenReading,
 } from "./index.js";
 
-import type { Effect, Transition, TypeShape } from "@suss/behavioral-ir";
+import type {
+  CaughtBy,
+  Effect,
+  Transition,
+  TypeShape,
+} from "@suss/behavioral-ir";
 
 const makeTerminal = (overrides: Partial<RawTerminal>): RawTerminal => ({
   kind: "void",
@@ -1480,6 +1485,18 @@ describe("effectToIR", () => {
     });
   });
 
+  it("puts the handlers around a call on the invocation, as the list for its one place", () => {
+    const around = [{ clauses: [{ catches: ["NotFound"] }] }];
+    const effect: RawEffect = {
+      type: "invocation",
+      callee: "findUser",
+      args: [],
+      async: false,
+      caughtBy: around,
+    };
+    expect(effectToIR(effect)).toMatchObject({ caughtBy: [around] });
+  });
+
   it("converts an emission effect", () => {
     const effect: RawEffect = { type: "emission", event: "user.created" };
     expect(effectToIR(effect)).toEqual({
@@ -1521,6 +1538,82 @@ describe("requestFieldsOf", () => {
       urlPartUnread: true,
       methodMayBeReplaced: true,
     });
+  });
+});
+
+describe("assembleSummary: handlers around a raise", () => {
+  /** A unit whose 404 comes from raising Missing under these handlers, and a 200 otherwise. */
+  function raisesUnder(
+    caughtBy: CaughtBy[][],
+    raised?: RawBranch["raised"],
+  ): RawCodeStructure {
+    const [notFound, ok] = twoPathRaw.branches as [RawBranch, RawBranch];
+    return {
+      ...twoPathRaw,
+      branches: [
+        {
+          ...notFound,
+          terminal: {
+            ...notFound.terminal,
+            exceptionType: "Missing",
+            exceptionAncestry: { ancestors: ["NotFound"], incomplete: false },
+          },
+          caughtBy,
+          ...(raised === undefined ? {} : { raised }),
+        },
+        ok,
+      ],
+    };
+  }
+
+  const statusesOf = (transitions: Transition[]) =>
+    transitions.map((t) =>
+      t.output.type === "response" ? t.output.statusCode : null,
+    );
+
+  it("drops a raise a handler written around it surely catches", () => {
+    const summary = assembleSummary(
+      raisesUnder([[{ clauses: [{ catches: ["NotFound"] }] }]]),
+    );
+    expect(statusesOf(summary.transitions)).toEqual([
+      { type: "literal", value: 200 },
+    ]);
+  });
+
+  it("keeps a raise a handler may catch, and marks it uncertain", () => {
+    const summary = assembleSummary(
+      raisesUnder([[{ clauses: [{ mayCatchAny: true }] }]]),
+    );
+    expect(summary.transitions).toHaveLength(2);
+    expect(
+      readWrapperMetadata(summary.transitions[0] as Transition)?.catchUncertain,
+    ).toBe(true);
+  });
+
+  it("asks about the class the branch says it raised, over the terminal's", () => {
+    const summary = assembleSummary(
+      raisesUnder([[{ clauses: [{ catches: ["Gone"] }] }]], {
+        exceptionType: "Gone",
+        exceptionAncestors: [],
+      }),
+    );
+    expect(statusesOf(summary.transitions)).toEqual([
+      { type: "literal", value: 200 },
+    ]);
+  });
+
+  it("keeps the raised class on a raise that gets out, for composition to read", () => {
+    const summary = assembleSummary(
+      raisesUnder([[{ clauses: [{ catches: ["KeyError"] }] }]], {
+        exceptionType: "Missing",
+        exceptionAncestors: ["NotFound"],
+      }),
+    );
+    expect(summary.transitions[0]?.raised).toEqual({
+      exceptionType: "Missing",
+      exceptionAncestors: ["NotFound"],
+    });
+    expect(summary.transitions[0]?.metadata).toBeUndefined();
   });
 });
 

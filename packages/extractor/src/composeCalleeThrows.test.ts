@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { withHttpMetadata, withWrapperMetadata } from "@suss/behavioral-ir";
+import {
+  readWrapperMetadata,
+  withHttpMetadata,
+  withWrapperMetadata,
+} from "@suss/behavioral-ir";
 
 import { composeCalleeThrows } from "./composeCalleeThrows.js";
 import { composeUnits } from "./composeUnits.js";
@@ -9,6 +13,7 @@ import { contractStatusGaps } from "./contractStatusGaps.js";
 import type {
   BehavioralSummary,
   BoundaryBinding,
+  CaughtBy,
   CodeUnitKind,
   Effect,
   Predicate,
@@ -381,5 +386,178 @@ describe("composeCalleeThrows", () => {
     expect(unproduced).toHaveLength(1);
     expect(composed?.gaps).toEqual([]);
     expect(silent?.gaps).toBe(unproduced);
+  });
+});
+
+/** A call written under these handlers, one list for each place it is written. */
+function callsUnder(callee: string, caughtBy: CaughtBy[][]): Effect {
+  return { ...calls(callee, `app.py::${callee}`, 5), caughtBy } as Effect;
+}
+
+function routeCalling(effect: Effect): BehavioralSummary {
+  return unit("read_orchard", "handler", [
+    {
+      id: "ok",
+      conditions: [],
+      output: respondsWith(200),
+      effects: [effect],
+      location: { start: 5, end: 5 },
+      isDefault: true,
+    },
+  ]);
+}
+
+/** A helper that raises Missing, which the framework sends as a 404. */
+function raisesMissing(name: string, rejects?: true): BehavioralSummary {
+  return {
+    ...unit(name, "library", [
+      {
+        ...ending(`${name}:throw:404`, respondsWith(404)),
+        raised: { exceptionType: "Missing", exceptionAncestors: ["NotFound"] },
+      },
+    ]),
+    ...(rejects === undefined ? {} : { rejects }),
+  };
+}
+
+/** A helper that calls `callee` under these handlers and returns. */
+function passesThrough(
+  name: string,
+  callee: string,
+  caughtBy: CaughtBy[][],
+): BehavioralSummary {
+  return unit(name, "library", [
+    ending(`${name}:return`, returns, [callsUnder(callee, caughtBy)]),
+  ]);
+}
+
+const CATCHES_NOT_FOUND: CaughtBy[][] = [
+  [{ clauses: [{ catches: ["NotFound"] }] }],
+];
+const MAY_CATCH: CaughtBy[][] = [[{ clauses: [{ mayCatchAny: true }] }]];
+
+const uncertainOf = (transition: Transition | undefined): boolean =>
+  transition !== undefined &&
+  readWrapperMetadata(transition)?.catchUncertain === true;
+
+describe("handlers around a call", () => {
+  it("stops a helper's raise at a try around the call that catches its class", () => {
+    const [composed] = composeUnits([
+      routeCalling(callsUnder("find", CATCHES_NOT_FOUND)),
+      raisesMissing("find"),
+    ]);
+
+    expect(outputsOf(composed)).toEqual([{ type: "literal", value: 200 }]);
+  });
+
+  it("keeps a raise a try around the call may catch, and marks it uncertain", () => {
+    const [composed] = composeUnits([
+      routeCalling(callsUnder("find", MAY_CATCH)),
+      raisesMissing("find"),
+    ]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
+    expect(uncertainOf(composed?.transitions[1])).toBe(true);
+  });
+
+  it("stops a raise at a try in the helper between the route and the one that raises", () => {
+    const [composed] = composeUnits([
+      route("load"),
+      passesThrough("load", "find", CATCHES_NOT_FOUND),
+      raisesMissing("find"),
+    ]);
+
+    expect(outputsOf(composed)).toEqual([{ type: "literal", value: 200 }]);
+  });
+
+  it("keeps a raise a try in the helper between may catch, and marks it uncertain", () => {
+    const [composed] = composeUnits([
+      route("load"),
+      passesThrough("load", "find", MAY_CATCH),
+      raisesMissing("find"),
+    ]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
+    expect(uncertainOf(composed?.transitions[1])).toBe(true);
+  });
+
+  it("lets an async helper's rejection past a try that only sees what the call throws", () => {
+    const thrownOnly: CaughtBy[][] = [[{ clauses: [{}], rejected: "no" }]];
+
+    const [composed] = composeUnits([
+      route("load"),
+      passesThrough("load", "find", thrownOnly),
+      raisesMissing("find", true),
+    ]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
+  });
+
+  it("keeps one outcome for a status two raises send, sure when either is", () => {
+    const raising = (
+      exceptionType: string,
+      uncertain: boolean,
+    ): Transition => ({
+      ...ending(`find:throw:${exceptionType}`, respondsWith(404)),
+      raised: { exceptionType },
+      ...(uncertain
+        ? { metadata: withWrapperMetadata(undefined, { catchUncertain: true }) }
+        : {}),
+    });
+    const helper = unit("find", "library", [
+      raising("Missing", true),
+      raising("Gone", false),
+      raising("Lost", true),
+    ]);
+
+    const [composed] = composeUnits([route("find"), helper]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
+    expect(uncertainOf(composed?.transitions[1])).toBe(false);
+  });
+
+  it("passes over a helper's call to code the run did not read", () => {
+    const helper = unit("find", "library", [
+      ending("find:throw:404", respondsWith(404), [
+        calls("audit", "app.py::audit", 4),
+      ]),
+    ]);
+
+    const [composed] = composeUnits([route("find"), helper]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 404 },
+    ]);
+  });
+
+  it("takes the handlers, the raised class and the rejection off every summary", () => {
+    const composed = composeUnits([
+      routeCalling(callsUnder("find", MAY_CATCH)),
+      raisesMissing("find", true),
+    ]);
+
+    const effects = composed.flatMap((summary) =>
+      summary.transitions.flatMap((transition) => transition.effects),
+    );
+    expect(effects.some((effect) => "caughtBy" in effect)).toBe(false);
+    expect(
+      composed.some((summary) =>
+        summary.transitions.some((transition) => "raised" in transition),
+      ),
+    ).toBe(false);
+    expect(composed.some((summary) => "rejects" in summary)).toBe(false);
   });
 });
