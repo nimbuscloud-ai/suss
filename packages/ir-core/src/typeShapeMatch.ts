@@ -114,6 +114,12 @@ function walk(
     return "unknown";
   }
 
+  // The source makes no claim that the value may be null, so this
+  // variant asks nothing of the declared shape.
+  if (actual.type === "null" && actual.unstated === true) {
+    return "match";
+  }
+
   // A ref has a name and no structure. Two refs to the same declaration
   // are the same type, and every other comparison with a ref stays
   // unknown so it cannot hide a difference.
