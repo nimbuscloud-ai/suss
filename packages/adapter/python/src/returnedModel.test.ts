@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { readUnsettledKeys } from "@suss/behavioral-ir";
+
 import { TEST_ROUTE_MODELS } from "./__fixtures__/modelLibrary.js";
 import {
   handlerNamed,
@@ -79,9 +81,7 @@ def moved(gone):
     [modelRoutePack(TEST_ROUTE_MODELS)],
   );
   const show = handlerNamed(handlers, "show");
-  const unsettled = (show.metadata?.unsettledKeys ?? []) as {
-    reason: string;
-  }[];
+  const unsettled = readUnsettledKeys(show);
   return {
     bodies: show.transitions.flatMap(({ output }) =>
       output.type === "response" && output.body !== null

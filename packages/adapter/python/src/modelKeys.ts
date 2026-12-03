@@ -13,7 +13,7 @@ import { keyUnder } from "./keyRules.js";
 import { filterFrom, type KeyFilter, truthAt } from "./responseFilters.js";
 import { mayBeAbsent, unionOf } from "./unions.js";
 
-import type { TypeShape } from "@suss/behavioral-ir";
+import type { TypeShape, UnsettledKey } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { DecoratorArg } from "./decorators.js";
 import type {
@@ -52,15 +52,15 @@ export interface ResponseReading {
   unread: { suffix: string; reason: string } | null;
 }
 
-/** A key suss could not settle. `key` is how the record has it, and is unset when the reason covers every key. */
-export interface UnsettledKey {
-  key?: string;
-  reason: string;
-}
+/** What suss couldn't settle about a key, and why. */
+type Unsettled = Pick<UnsettledKey, "about" | "reason">;
+
+/** A key of one record that suss couldn't settle. The definition is added once the record has its key. */
+export type UnsettledInRecord = Omit<UnsettledKey, "definition">;
 
 export interface KeyedRecord {
   shape: TypeShape;
-  unsettled: readonly UnsettledKey[];
+  unsettled: readonly UnsettledInRecord[];
 }
 
 /** How the keys are read for a request. */
@@ -221,14 +221,16 @@ export type ReadType = (type: PyNode, reading: ModelReading) => TypeShape;
 export function requestRecord(model: ModelClass, read: ReadType): KeyedRecord {
   const properties: Record<string, TypeShape> = {};
   const requiredAnyOf: Array<{ keys: string[] }> = [];
-  const unsettled: UnsettledKey[] = [];
+  const unsettled: UnsettledInRecord[] = [];
   for (const field of model.fields) {
     const { keys, reasons } = acceptedKeys(field, model);
     const value = read(field.type, REQUEST);
     const optional = field.mayBeUnset || keys.length > 1;
     for (const key of keys) {
       properties[key] = optional ? mayBeAbsent(value) : value;
-      unsettled.push(...reasons.map((reason) => ({ key, reason })));
+      unsettled.push(
+        ...reasons.map((reason) => ({ key, about: "name" as const, reason })),
+      );
     }
     // A request may leave out any one of the keys, and needs one of them.
     if (!field.mayBeUnset && keys.length > 1) {
@@ -275,24 +277,35 @@ export function responseRecord(
   facts: Database | undefined,
 ): KeyedRecord {
   const properties: Record<string, TypeShape> = {};
-  const unsettled: UnsettledKey[] = [
-    reading.unread?.reason ?? null,
-    model.sentBy,
-  ].flatMap((reason) => (reason === null ? [] : [{ reason }]));
+  const unsettled: UnsettledInRecord[] = [
+    ...(reading.unread === null
+      ? []
+      : [{ about: "sent" as const, reason: reading.unread.reason }]),
+    // A method that sends the whole model may send any keys.
+    ...(model.sentBy === null
+      ? []
+      : [{ about: "name" as const, reason: model.sentBy }]),
+  ];
   const byAlias = reading.byAlias ?? model.settings.sendsAlias ?? ATTRIBUTE;
   const add = (
     each: ModelField | ComputedField,
     settings: FieldSettings,
     value: TypeShape,
-    reasons: readonly string[],
+    doubts: readonly Unsettled[],
   ): void => {
     const { key, reason } =
       model.sentBy === null
         ? sentKey(each.name, settings, byAlias, model)
         : { key: each.name, reason: null };
     properties[key] = value;
-    const why = reason === null ? reasons : [reason, ...reasons];
-    unsettled.push(...[...new Set(why)].map((each) => ({ key, reason: each })));
+    const named: Unsettled[] =
+      reason === null ? [] : [{ about: "name", reason }];
+    unsettled.push(
+      ...onePerReason([...named, ...doubts]).map((doubt) => ({
+        key,
+        ...doubt,
+      })),
+    );
   };
 
   for (const field of model.fields) {
@@ -312,13 +325,19 @@ export function responseRecord(
       settings.excludeIf === true ||
       settings.exclude?.kind === "unread";
     add(field, settings, left ? mayBeAbsent(value) : value, [
-      ...(settings.exclude?.kind === "unread" ? [settings.exclude.reason] : []),
+      ...(settings.exclude?.kind === "unread"
+        ? [{ about: "sent" as const, reason: settings.exclude.reason }]
+        : []),
       ...(field.sentBy !== null && field.sentBy.type === null
-        ? [field.sentBy.reason]
+        ? [{ about: "value" as const, reason: field.sentBy.reason }]
         : []),
       ...(excluded === "unread"
         ? [
-            "the attributes of its value a response leaves out aren't written in a way suss can read",
+            {
+              about: "sent" as const,
+              reason:
+                "the attributes of its value a response leaves out aren't written in a way suss can read",
+            },
           ]
         : []),
     ]);
@@ -331,6 +350,13 @@ export function responseRecord(
     }
   }
   return { shape: { type: "record", properties }, unsettled };
+}
+
+function onePerReason(doubts: readonly Unsettled[]): Unsettled[] {
+  return doubts.filter(
+    (doubt, index) =>
+      doubts.findIndex((other) => other.reason === doubt.reason) === index,
+  );
 }
 
 const ATTRIBUTE: Setting<boolean> = { kind: "set", value: false };
