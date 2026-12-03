@@ -41,15 +41,6 @@ type InvocationEffect = Extract<RawEffect, { type: "invocation" }>;
 /** `raise` is a call in Ruby, but it leaves the method instead of doing work. */
 const RAISE_NAMES = new Set(["raise", "fail"]);
 
-/** A statement list, which is where the lowering keys a path. */
-const BLOCK_TYPES = new Set([
-  "body_statement",
-  "then",
-  "else",
-  "do_block",
-  "block",
-]);
-
 /** The literal an argument comes down to, or null when it does not come down to one. */
 function literalArgOf(
   node: RbNode,
@@ -379,36 +370,6 @@ function argsOf(call: RbNode, facts: Database | undefined): EffectArg[] {
     : [...positional, { kind: "keywords", fields }];
 }
 
-/** The statement a call is written in, which is the node the lowering keys on. */
-function enclosingStatement(call: RbNode, body: RbNode): RbNode {
-  let current: RbNode = call;
-  while (current.parent !== null) {
-    if (listsStatements(current.parent, body)) {
-      return current;
-    }
-    current = current.parent;
-  }
-  return current;
-}
-
-/**
- * Whether the lowering reads this node's children as statements. A
- * `begin` written as a statement lowers to a try, so its own body and its
- * `ensure` do. One used as a value is part of the statement around it.
- */
-function listsStatements(node: RbNode, body: RbNode): boolean {
-  if (BLOCK_TYPES.has(node.type) || node.id === body.id) {
-    return true;
-  }
-  const begin = node.type === "ensure" ? node.parent : node;
-  const around = begin?.type === "begin" ? begin.parent : null;
-  return (
-    around !== null &&
-    around !== undefined &&
-    (BLOCK_TYPES.has(around.type) || around.id === body.id)
-  );
-}
-
 /**
  * The calls a body makes, each with the conditions that must hold for it
  * to run. A call with no gate has no preconditions, and the IR treats it
@@ -510,9 +471,9 @@ function sitesIn(
 ): StatementSites<RbNode, RbNode> {
   const { body } = read;
   return statementSites(nodes, {
-    statementOf: (node) => enclosingStatement(node, body),
-    lower: (statements) =>
-      lowerRubyBody(body, statements, [], undefined, read.claimed),
+    body,
+    lower: (terminals) =>
+      lowerRubyBody(body, terminals, [], undefined, read.claimed),
     firstLine: (node) => rangeOf(node).start,
   });
 }

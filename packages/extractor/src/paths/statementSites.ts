@@ -3,32 +3,134 @@
  * reads: the paths to the statement the call is in, the line that
  * statement starts on, and the try whose cleanup body it is in.
  *
- * The Python and the Ruby adapter ask here once per body. The statements
- * stand in as the engine's terminals, so one enumeration covers every
- * call in the body. Statements are matched by id.
+ * The Python and the Ruby adapter ask here once per body. The engine
+ * treats each call as a terminal at the innermost node around it that
+ * the lowering reads, which for `log() if verbose` is the call inside
+ * the arm and not the statement around it. One enumeration covers every
+ * call in the body. Nodes are matched by id.
  */
 
-import { enumerateCallStatements } from "./enumeratePaths.js";
+import {
+  enumerateCallStatements,
+  enumerateOrDegrade,
+} from "./enumeratePaths.js";
 import { sharedGatingConditions } from "./gatingConditions.js";
-import { IdMap } from "./nodeIdentity.js";
+import { IdMap, IdSet } from "./nodeIdentity.js";
 
 import type { EffectSite } from "../effectGuards.js";
 import type { RawCondition } from "../index.js";
-import type { StructuredPathConditionsInput } from "./enumeratePaths.js";
+import type {
+  KeepsArms,
+  StructuredPathConditionsInput,
+} from "./enumeratePaths.js";
 import type { Identified } from "./nodeIdentity.js";
-import type { ConditionInfo } from "./structuredStatement.js";
+import type {
+  ConditionInfo,
+  StructuredStatement,
+} from "./structuredStatement.js";
+
+/** A node and each node around it, innermost first, up to `body` and not including it. */
+export function nodesAround<
+  N extends Identified & { readonly parent: N | null },
+>(node: N, body: N | null): N[] {
+  const found: N[] = [];
+  for (
+    let current: N | null = node;
+    current !== null && current.id !== body?.id;
+    current = current.parent
+  ) {
+    found.push(current);
+  }
+  return found;
+}
+
+type Lowered<N, Cond> = Pick<
+  StructuredPathConditionsInput<Cond, N>,
+  "statements" | "terminalsByStmt"
+>;
+
+/**
+ * Keys each node on the innermost node around it that the lowering took
+ * as a terminal: the statement it is in, the test of the `if` it is
+ * written in, or a block the lowering does not walk into. The caller
+ * lowers with its own terminals and every node of `enclosing`, which
+ * lists each node and the nodes around it, innermost first. What the
+ * engine then walks keeps the caller's own terminals and one key per
+ * node, so the others cost nothing from its path budget.
+ */
+export function keyedOnLowering<N extends Identified, Cond>(
+  lowered: Lowered<N, Cond>,
+  own: readonly N[],
+  enclosing: readonly (readonly N[])[],
+): { lowered: Lowered<N, Cond>; keys: readonly (N | undefined)[] } {
+  const attached = new IdSet<N>([...lowered.terminalsByStmt.values()].flat());
+  const keys = enclosing.map((chain) =>
+    chain.find((node) => attached.has(node)),
+  );
+  const kept = new IdSet<N>([
+    ...own,
+    ...keys.flatMap((key) => (key === undefined ? [] : [key])),
+  ]);
+  const terminalsByStmt = new Map<StructuredStatement<Cond>, readonly N[]>();
+  for (const [statement, found] of lowered.terminalsByStmt) {
+    const keep = found.filter((node) => kept.has(node));
+    if (keep.length > 0) {
+      terminalsByStmt.set(statement, keep);
+    }
+  }
+  return { lowered: { statements: lowered.statements, terminalsByStmt }, keys };
+}
+
+/** What `enumerateWithCalls` reads a body with. */
+export interface CallsInBody<N, Cond> {
+  body: N | null;
+  /** The caller's own terminals. */
+  own: readonly N[];
+  /** The calls to find the paths to as well. */
+  calls: readonly N[];
+  /** The body lowered with these nodes as its terminals. */
+  lower: (terminals: readonly N[]) => Lowered<N, Cond>;
+  keepsArms?: KeepsArms<Cond> | undefined;
+}
+
+/**
+ * The paths to the caller's own terminals and to each call, in one walk
+ * of the body. `keys[i]` is the node the paths to `calls[i]` are filed
+ * under, and is undefined for a call the lowering took nothing around.
+ */
+export function enumerateWithCalls<
+  N extends Identified & { readonly parent: N | null },
+  Cond,
+>(
+  read: CallsInBody<N, Cond>,
+): ReturnType<typeof enumerateOrDegrade<Cond, N>> & {
+  keys: readonly (N | undefined)[];
+} {
+  const enclosing = read.calls.map((call) => nodesAround(call, read.body));
+  const keyed = keyedOnLowering(
+    read.lower([...read.own, ...enclosing.flat()]),
+    read.own,
+    enclosing,
+  );
+  const enumerated = enumerateOrDegrade(
+    {
+      ...keyed.lowered,
+      ...(read.keepsArms === undefined ? {} : { keepsArms: read.keepsArms }),
+    },
+    [
+      ...read.own,
+      ...keyed.keys.flatMap((key) => (key === undefined ? [] : [key])),
+    ],
+  );
+  return { ...enumerated, keys: keyed.keys };
+}
 
 /** What an adapter says about its own language for `statementSites`. */
 export interface StatementReading<N extends Identified, Cond> {
-  /** The statement a node is written in, which is what the lowering keys a path on. */
-  statementOf: (node: N) => N | null;
-  /** The body lowered with these statements as its terminals. */
-  lower: (
-    statements: readonly N[],
-  ) => Pick<
-    StructuredPathConditionsInput<Cond, N>,
-    "statements" | "terminalsByStmt"
-  >;
+  /** The body the nodes are written in. */
+  body: N | null;
+  /** The body lowered with these nodes as its terminals. */
+  lower: (terminals: readonly N[]) => Lowered<N, Cond>;
   /** The one-based line a node starts on. */
   firstLine: (node: N) => number;
 }
@@ -42,28 +144,27 @@ export interface StatementSites<N, Cond> {
   plainSiteOf: (node: N) => EffectSite;
 }
 
-export function statementSites<N extends Identified, Cond>(
+export function statementSites<
+  N extends Identified & { readonly parent: N | null },
+  Cond,
+>(
   nodes: readonly N[],
   reading: StatementReading<N, Cond>,
 ): StatementSites<N, Cond> {
-  // Two calls in one statement have to be asked about through the same
-  // node, or only one of them finds the statement's paths.
-  const statements = new IdMap<N, N>();
+  const enclosing = nodes.map((node) => nodesAround(node, reading.body));
+  const keyed = keyedOnLowering(reading.lower(enclosing.flat()), [], enclosing);
+  // Two calls in one statement are asked about through the same node,
+  // the one the lowering filed the statement's paths under.
   const statementOfNode = new IdMap<N, N>();
-  for (const node of nodes) {
-    const written = reading.statementOf(node);
-    if (written === null) {
-      continue;
+  const statements = new IdSet<N>();
+  nodes.forEach((node, index) => {
+    const key = keyed.keys[index];
+    if (key !== undefined) {
+      statementOfNode.set(node, statements.get(key) ?? key);
+      statements.add(statements.get(key) ?? key);
     }
-    const statement = statements.get(written) ?? written;
-    statements.set(statement, statement);
-    statementOfNode.set(node, statement);
-  }
-  const terminals = [...statements].map(([statement]) => statement);
-  const enumerated = enumerateCallStatements(
-    reading.lower(terminals),
-    terminals,
-  );
+  });
+  const enumerated = enumerateCallStatements(keyed.lowered, [...statements]);
 
   const pathsTo = (node: N): readonly ConditionInfo<Cond>[][] | undefined => {
     const statement = statementOfNode.get(node);
