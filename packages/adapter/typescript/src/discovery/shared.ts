@@ -28,6 +28,7 @@ import type {
   DiscoveryPattern,
   HandedInParameter,
   InputMappingPattern,
+  RawBranch,
   RequestClaim,
   TerminalPattern,
 } from "@suss/extractor";
@@ -43,6 +44,8 @@ export interface ClientCallSite {
   request?: RequestClaim;
   /** What the hook's chain says the call resolves to, set with `request`. */
   response?: ClientResponse;
+  /** The paths of the project wrapper the call runs, as its caller takes them, when the wrapper tests the status. */
+  wrapperPaths?: readonly RawBranch[];
 }
 
 export interface DiscoveredUnit {

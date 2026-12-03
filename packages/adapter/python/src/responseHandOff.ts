@@ -12,7 +12,7 @@
  * caller's variable. A helper that never tests what it got is left alone.
  */
 
-import { helperPathsOnVariables, splitAtHandOffs } from "@suss/extractor";
+import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
 
 import { field, rangeOf } from "./ast.js";
 import { callArguments, parameterShapes } from "./facts/values.js";
@@ -20,7 +20,7 @@ import { calledDefinition, writtenNodeOf } from "./values/evaluator.js";
 import { isMethod } from "./values/lowering.js";
 
 import type { Database } from "@suss/datalog";
-import type { HandOffSite, RawBranch } from "@suss/extractor";
+import type { HandOffCall, RawBranch } from "@suss/extractor";
 import type { PyNode } from "./parser.js";
 import type { InvocationSite } from "./paths/effects.js";
 
@@ -34,25 +34,17 @@ export interface HandOffOptions {
   readHelper: (helper: PyNode) => RawBranch[];
 }
 
-/**
- * The caller's branches, each split at every call on it that hands the
- * response to a helper.
- */
-export function throughResponseHelpers(
-  branches: readonly RawBranch[],
+/** The calls among the caller's that hand the response to a helper that tests it. */
+export function responseHandOffs(
   sites: readonly InvocationSite[],
   options: HandOffOptions,
-): RawBranch[] {
-  const handOffs: HandOffSite[] = [];
-  for (const { call, site } of sites) {
+): HandOffCall<PyNode>[] {
+  return sites.flatMap(({ call, site }) => {
     const helper = helperBranchesAt(call, options);
-    if (helper !== null) {
-      handOffs.push({ ...site, helper, at: rangeOf(call) });
-    }
-  }
-  return handOffs.length === 0
-    ? [...branches]
-    : branches.flatMap((branch) => splitAtHandOffs(branch, handOffs));
+    return helper === null
+      ? []
+      : [handOffAt(call, site, helper, rangeOf(call))];
+  });
 }
 
 function helperBranchesAt(

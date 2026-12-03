@@ -94,18 +94,23 @@ export {
   effectsFiringOn,
   firesOn,
   guardsHoldOn,
+  inLoopAround,
   type PlacedEffect,
   readsOn,
   runsBefore,
+  unstatedGuards,
 } from "./effectGuards.js";
 export { markReturnsAsExitCode } from "./exitCode.js";
 export {
+  type HandOffCall,
   type HandOffSite,
+  handOffAt,
+  handOffEnding,
   helperPathsOnVariables,
   MAX_HELPER_PATHS,
   mergeReadShapes,
+  reachingEnd,
   splitAtHandOffs,
-  throughHelper,
 } from "./helperHandOff.js";
 export {
   type LibraryEnvVars,
@@ -151,6 +156,8 @@ export { IdMap, IdSet } from "./paths/nodeIdentity.js";
 export { EnclosingNodes } from "./paths/nodeReads.js";
 export { SKIP_CHILDREN, walkDescendants } from "./paths/nodeWalk.js";
 export {
+  type CallsInBody,
+  enumerateWithCalls,
   type StatementReading,
   type StatementSites,
   statementSites,

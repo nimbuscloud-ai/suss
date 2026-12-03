@@ -55,8 +55,7 @@ export type BranchEnding = Pick<
  * has to be written no later than the terminal ends.
  */
 export function firesOn(site: EffectSite, branch: BranchEnding): boolean {
-  const loop = branch.loopAround;
-  if (loop !== undefined && site.line >= loop.start && site.line <= loop.end) {
+  if (inLoopAround(site, branch)) {
     return true;
   }
   if (!guardsHoldOn(site.preconditions, branch.conditions)) {
@@ -118,6 +117,50 @@ export function guardsHoldOn(
   return preconditions.every(
     (precondition) => !onBranch.has(opposite(precondition)),
   );
+}
+
+/** Whether the call written at `site` is inside the loop around the branch's terminal, where it may have run on an earlier pass. */
+export function inLoopAround(site: EffectSite, branch: BranchEnding): boolean {
+  const loop = branch.loopAround;
+  return loop !== undefined && site.line >= loop.start && site.line <= loop.end;
+}
+
+/**
+ * The guards on a call that the branch states neither way. The path
+ * engine merges the two arms of a test when no later ending depends on
+ * which one ran, so a branch after the test says nothing about it.
+ */
+export function unstatedGuards(
+  preconditions: readonly RawCondition[] | undefined,
+  conditions: readonly RawCondition[],
+): RawCondition[] {
+  const onBranch = new Set(conditions.map(keyOf));
+  return (preconditions ?? []).filter(
+    (precondition) =>
+      !onBranch.has(keyOf(precondition)) &&
+      !onBranch.has(opposite(precondition)),
+  );
+}
+
+/**
+ * Each guard on a call as a path that reaches the call states it. That
+ * path was read by the caller's own reader, which can say what the
+ * guard tests when the effect reader only has its text.
+ */
+export function guardsAsReached(
+  preconditions: readonly RawCondition[] | undefined,
+  reaching: readonly Pick<RawBranch, "conditions">[],
+): RawCondition[] | undefined {
+  if (preconditions === undefined) {
+    return undefined;
+  }
+  const stated = new Map<string, RawCondition>();
+  for (const condition of reaching.flatMap((branch) => branch.conditions)) {
+    if (!stated.has(keyOf(condition))) {
+      stated.set(keyOf(condition), condition);
+    }
+  }
+  return preconditions.map((guard) => stated.get(keyOf(guard)) ?? guard);
 }
 
 /**
