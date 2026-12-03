@@ -67,9 +67,80 @@ What becomes of a throw depends on the unit:
 
 A status the route's contract declares that only a helper sends counts as produced, by the same comparison composing the wrappers runs.
 
+### Handlers around a call or a raise
+
+A handler written around the call stops what the helper raises before it reaches the route:
+
+```ts
+try {
+  return await this.items.find(id);
+} catch (error) {
+  if (error instanceof HttpException) {
+    throw error;
+  }
+  return null;
+}
+```
+
+A `NotFoundException` from `find` gets out of this `catch`, because `HttpException` is one of its ancestors and that path throws it again. A `TypeError` stays inside. Each adapter puts the handlers around each call in `caughtBy` on the invocation effect, innermost first, and does the same for a raise with a status on its branch. `getsOut` says yes, maybe or no for one exception and those handlers.
+
+| Language | What counts as a handler |
+|---|---|
+| Python | an `except`, a `finally` that leaves, `contextlib.suppress` in a `with`, `asyncio.gather(..., return_exceptions=True)` |
+| Ruby | a `rescue` in a `begin`, a method or a block, a `rescue` modifier, an `ensure` that leaves |
+| TypeScript | a `catch`, a `finally` that leaves, `.catch(f)`, the second argument of `.then`, `Promise.allSettled` |
+
+A handler lists the classes it catches and the paths through it that raise the caught error again, each with the class tests on the way (`isinstance`, `is_a?`, `instanceof`, and `not`, `and` and `or` of them). A path that raises something the run cannot be sure is the caught error, such as `raise e` after `e = wrap(e)` or `next(err)`, may raise it again.
+
+An async helper's raise rejects the promise or coroutine its caller gets, and the summary says so with `rejects`. Each handler records whether it sees a raise while the call runs, a rejection, or both. `return fetch(id)` inside a TypeScript `try` rejects after the `try` is over, so the `catch` never sees it, and a call written in a callback may run once the `try` is over.
+
+The class of what was raised comes from different places in each language:
+
+| Language | Where the class and its parents come from |
+|---|---|
+| Python | the pack: `raisedClass` on a status call says which class `abort(404)` raises, and `libraryExceptions` lists a library's classes with their parents and the status the framework sends for each |
+| Ruby | the project's `class Lost < Missing` declarations, and the pack's `libraryExceptions` |
+| TypeScript | `extends` clauses, the library's type declarations included when they are installed |
+
+A class whose parents the run did not read has incomplete ancestry, and a handler that lists a library class may catch it. When such a handler, or a path that may raise again, decides whether an outcome reaches the route, the outcome gets `catchUncertain`, and a finding about it is low confidence with that reason.
+
+`raises` has the outcomes that surely leave a helper, and `mayRaise` adds the ones a handler on the way may catch. `composeUnits` takes `caughtBy`, `raised` and `rejects` off every summary when it is done, so they never reach the output.
+
+### Gaps in reading handlers
+
 This step does not read the following:
 
-- **A call inside a `try` that catches.** The route gets the helper's outcome even where an `except` or a `catch` around the call would catch it, the same as a raise the route writes inside a `try`.
+- **A throw inside a `try` is not walked into the handler that catches it.** The path engine ends a path at an explicit `raise` or `throw`, so the path never reaches the `except` or `catch` that runs next. A raise with no status, such as a client's `throw new Error()` when the response is not ok, keeps its branch whatever catches it, because that branch is the only place its condition is recorded. Walking the throw into the handler is the fix, and it is a change of its own.
+- **A decorator or a middleware that swallows.** The handler is in code that runs around the route, and the run reads only the route's own body for handlers:
+
+  ```python
+  def quiet(view):
+      @functools.wraps(view)
+      def wrapper(*args, **kwargs):
+          try:
+              return view(*args, **kwargs)
+          except HTTPException:
+              return None
+      return wrapper
+
+  @app.get("/items/{item_id}")
+  @quiet
+  def read_item(item_id):
+      raise HTTPException(404)
+  ```
+
+  ```ts
+  app.use(async (ctx, next) => {
+    try {
+      await next();
+    } catch {
+      ctx.body = [];
+    }
+  });
+  ```
+
+  Both routes are listed as sending 404, and neither does.
+- **A Python `with` whose manager is not `contextlib.suppress`.** The run does not read a manager's `__exit__`, so it takes the error to go on through. Nearly every manager a route enters (a file, a lock, a transaction, a session) raises it again, and marking each one maybe would put most of a route's statuses in doubt.
 - **A call whose body runs later.** Calling a generator function, or handing a coroutine to a task, runs none of its body at the call, and a raise in it is read as though it did.
 - **A call the link step cannot place.** A helper reached only through a table of functions, or one the walk stopped at, adds nothing.
 
