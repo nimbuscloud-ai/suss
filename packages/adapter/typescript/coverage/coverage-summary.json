@@ -2,13 +2,13 @@
   "total": {
     "lines": {
       "total": 14923,
-      "covered": 13933,
+      "covered": 13934,
       "skipped": 0,
-      "pct": 93.36
+      "pct": 93.37
     },
     "statements": {
       "total": 15158,
-      "covered": 14155,
+      "covered": 14156,
       "skipped": 0,
       "pct": 93.38
     },
@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 12108,
-      "covered": 10469,
+      "covered": 10470,
       "skipped": 0,
-      "pct": 86.46
+      "pct": 86.47
     },
     "branchesTrue": {
       "total": 0,
@@ -736,9 +736,9 @@
   "src/referencedFiles.ts": {
     "lines": {
       "total": 11,
-      "covered": 10,
+      "covered": 11,
       "skipped": 0,
-      "pct": 90.9
+      "pct": 100
     },
     "functions": {
       "total": 2,
@@ -748,15 +748,15 @@
     },
     "statements": {
       "total": 11,
-      "covered": 10,
+      "covered": 11,
       "skipped": 0,
-      "pct": 90.9
+      "pct": 100
     },
     "branches": {
       "total": 6,
-      "covered": 4,
+      "covered": 5,
       "skipped": 0,
-      "pct": 66.66
+      "pct": 83.33
     }
   },
   "src/responseHandOff.ts": {
