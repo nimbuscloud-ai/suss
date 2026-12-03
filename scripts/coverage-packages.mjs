@@ -25,6 +25,7 @@ export const coveragePackages = [
   ["packages/adapter/python", "python"],
   ["packages/adapter/ruby", "ruby"],
   ["packages/adapter/go", "go"],
+  ["packages/adapter/rust", "rust"],
   ["packages/checker", "checker"],
   ["packages/checker-intent", "checker-intent"],
   ["packages/cli", "cli"],
