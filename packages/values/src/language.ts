@@ -193,6 +193,15 @@ export interface Lowering<N> {
    * this out.
    */
   followsWrites?(root: N, name: string): boolean;
+  /**
+   * The names `stmt` uses in a way that may change the object behind
+   * them, or give it to something that could change it later. The
+   * statements inside a branch, a loop or a block are asked about one by
+   * one. A sound evaluator widens what each name refers to around the
+   * statement. A language whose conditions don't depend on what is in an
+   * object leaves this out.
+   */
+  escapingNames?(stmt: N): readonly string[];
   /** The names a function reads from its enclosing scopes. */
   freeNamesOf(fn: N): readonly string[];
   /** The name to give a hole that replaces this expression. */

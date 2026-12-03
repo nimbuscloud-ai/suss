@@ -120,7 +120,15 @@ value would not cover every run. A sound run:
   runs that function and nothing else.
 - widens an object passed to code it cannot see, and every object inside
   it, and keeps it widened. A member read widens what it reads out, since
-  that value is out of the engine's sight from then on.
+  that value is out of the engine's sight from then on. So does binding
+  an object to a name the run doesn't read.
+- widens, around each statement, what is behind the names
+  `escapingNames` gives for it. The engine doesn't evaluate every part of
+  a statement, such as what a `for` goes over, and doesn't follow every
+  way one object can come to be in another. So a language where an empty
+  list is false says which uses of a name can change or hand on what is
+  behind it, and the rest are safe. Where every object counts as true,
+  the lowering leaves it out.
 - treats a statement the lowering leaves opaque as one that may have
   returned anything and changed any object, and widens every name and
   object a loop changed.
