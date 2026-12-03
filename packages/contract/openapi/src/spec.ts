@@ -152,6 +152,10 @@ export interface OpenApiSchema {
   anyOf?: OpenApiSchema[];
   allOf?: OpenApiSchema[];
   discriminator?: OpenApiDiscriminator;
+  /** Sent only in responses, so `required` doesn't apply to a request. */
+  readOnly?: boolean;
+  /** Sent only in requests, so `required` doesn't apply to a response. */
+  writeOnly?: boolean;
   format?: string;
   description?: string;
   example?: unknown;

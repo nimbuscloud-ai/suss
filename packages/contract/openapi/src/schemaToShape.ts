@@ -9,7 +9,7 @@
  * of each variant to the value that selects it.
  */
 
-import { lookupRef } from "./refs.js";
+import { dereferenced, lookupRef } from "./refs.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { RefScope } from "./refs.js";
@@ -20,10 +20,15 @@ import type {
   SchemaTypeName,
 } from "./spec.js";
 
+/** Whether a schema describes what a client sends or what it gets back. */
+export type Direction = "request" | "response";
+
 export interface SchemaContext {
   refs: RefScope;
   /** Refs currently being resolved, used for cycle detection. */
   resolving: Set<string>;
+  /** `readOnly` and `writeOnly` make `required` apply in one direction only. */
+  direction: Direction;
 }
 
 export function newContext(
@@ -31,7 +36,19 @@ export function newContext(
   documents: ReadonlyMap<string, unknown> = new Map(),
   unresolved: Set<string> = new Set(),
 ): SchemaContext {
-  return { refs: { root: spec, documents, unresolved }, resolving: new Set() };
+  return {
+    refs: { root: spec, documents, unresolved },
+    resolving: new Set(),
+    direction: "response",
+  };
+}
+
+/** The same document, read for bodies sent in `direction`. */
+export function inDirection(
+  ctx: SchemaContext,
+  direction: Direction,
+): SchemaContext {
+  return { ...ctx, direction };
 }
 
 export function schemaToShape(
@@ -179,9 +196,38 @@ function objectToShape(schema: OpenApiSchema, ctx: SchemaContext): TypeShape {
   const properties: Record<string, TypeShape> = {};
   for (const [name, propSchema] of Object.entries(schema.properties ?? {})) {
     const shape = schemaToShape(propSchema, ctx);
-    properties[name] = required.has(name) ? shape : makeOptional(shape);
+    properties[name] =
+      required.has(name) && sentIn(propSchema, ctx)
+        ? shape
+        : makeOptional(shape);
   }
   return { type: "record", properties };
+}
+
+/** The flag that keeps a property out of bodies sent in each direction. */
+const NOT_SENT: Record<Direction, "readOnly" | "writeOnly"> = {
+  request: "readOnly",
+  response: "writeOnly",
+};
+
+/**
+ * OpenAPI applies `required` only in the direction a property is sent. A
+ * required `writeOnly` password may be absent from a response. The flag
+ * counts beside a `$ref` as well as on its target, which only makes more
+ * properties optional.
+ */
+function sentIn(propSchema: OpenApiSchema, ctx: SchemaContext): boolean {
+  if (typeof propSchema !== "object" || propSchema === null) {
+    return true;
+  }
+  const flag = NOT_SENT[ctx.direction];
+  if (propSchema[flag] === true) {
+    return false;
+  }
+  if (propSchema.$ref === undefined) {
+    return true;
+  }
+  return dereferenced<OpenApiSchema>(propSchema, ctx.refs)?.[flag] !== true;
 }
 
 function makeOptional(shape: TypeShape): TypeShape {

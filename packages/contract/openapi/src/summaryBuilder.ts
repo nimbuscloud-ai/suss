@@ -4,7 +4,7 @@
 import { restBinding, withHttpMetadata } from "@suss/behavioral-ir";
 
 import { dereferenced } from "./refs.js";
-import { newContext, schemaToShape } from "./schemaToShape.js";
+import { inDirection, newContext, schemaToShape } from "./schemaToShape.js";
 import { isHttpMethod } from "./spec.js";
 
 import type {
@@ -294,6 +294,7 @@ function buildInputs(
   ctx: Context,
 ): Input[] {
   const inputs: Input[] = [];
+  const sent = inDirection(ctx, "request");
 
   for (const p of params) {
     inputs.push({
@@ -301,7 +302,7 @@ function buildInputs(
       name: p.name,
       position: 0,
       role: locationToRole(p.in),
-      shape: schemaToShape(parameterSchema(p), ctx),
+      shape: schemaToShape(parameterSchema(p), sent),
     });
   }
 
@@ -317,7 +318,7 @@ function buildInputs(
       role: "requestBody",
       shape:
         firstContent?.schema !== undefined
-          ? schemaToShape(firstContent.schema, ctx)
+          ? schemaToShape(firstContent.schema, sent)
           : { type: "unknown" },
     });
   }
@@ -449,7 +450,9 @@ function bodyShape(response: OpenApiResponse, ctx: Context): TypeShape | null {
     response.content === undefined
       ? response.schema
       : chosenContent(response.content)?.schema;
-  return schema === undefined ? null : schemaToShape(schema, ctx);
+  return schema === undefined
+    ? null
+    : schemaToShape(schema, inDirection(ctx, "response"));
 }
 
 type ParsedStatus =
