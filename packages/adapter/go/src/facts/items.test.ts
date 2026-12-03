@@ -160,6 +160,31 @@ func (a *API) handle() int {
       ),
     ).toEqual([routes]);
   });
+
+  it("has its promoted field overridden by a field of the struct with the same name", async () => {
+    const at = await project({
+      "store/store.go":
+        "package store\n\ntype Storage struct {\n\tAddition string\n}\n",
+      "drv/driver.go": `package drv
+
+import "example.com/app/store"
+
+type Addition struct{}
+
+type Open struct {
+	store.Storage
+	Addition
+}
+
+func (d *Open) addition() any { return &d.Addition }
+`,
+    });
+    const read = at.key("drv/driver.go", "d.Addition", "selector_expression");
+    const open = at.key("drv/driver.go", "Open struct", "type_spec");
+    const promoted = at.key("store/store.go", "Addition", "field_identifier");
+
+    expect(at.overridden(read)).toEqual([`${open} ${promoted}`]);
+  });
 });
 
 describe("one name under different build constraints", () => {

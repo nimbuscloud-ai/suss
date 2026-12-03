@@ -39,6 +39,8 @@ export interface GoFixture {
   resolvesTo(key: string): string[];
   /** The module and name each import behind a node comes from, as `module.name`. */
   comesFrom(key: string): string[];
+  /** For a property read, each object it reads off and a member there that another member overrides, joined by a space. */
+  overridden(key: string): string[];
   /** The rest of each row of a relation whose first column is `key`, joined by spaces. */
   rows(relation: string, key: string): string[];
   /** Removes the folder. */
@@ -136,6 +138,14 @@ export async function goFixture(
         "wantedOrigin",
         "wantedComesFrom",
         (row) => `${row[1]}.${row[2]}`,
+      ),
+    overridden: (key) =>
+      answers(
+        db,
+        key,
+        "wanted",
+        "wantedReadsOverridden",
+        (row) => `${row[1]} ${row[2]}`,
       ),
     rows: (relation, key) =>
       db
