@@ -1,0 +1,65 @@
+{
+  "app": "lockers",
+  "rows": [
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/uncaught/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/caught/{}",
+      "statuses": [200, 204],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/partly/{}",
+      "statuses": [200, 202, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/again/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/through/{}",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "client",
+      "unit": "takeLocker",
+      "method": "GET",
+      "path": "/partly/{}",
+      "handles": [202, 404],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "env",
+      "name": "LOCKERS_URL",
+      "read": "defaulted",
+      "default": "http://localhost:8080"
+    }
+  ]
+}
