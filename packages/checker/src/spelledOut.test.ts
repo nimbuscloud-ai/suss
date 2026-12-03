@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { checkPair } from "./index.js";
-import { summaryWithDefinitionsInlined } from "./spelledOut.js";
+import { asExtracted, summaryWithDefinitionsInlined } from "./spelledOut.js";
 
 import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
 
@@ -145,5 +145,20 @@ describe("a summary that names its types", () => {
     // Terminates, and the depth it stops at leaves a ref standing.
     const spelled = summaryWithDefinitionsInlined(named);
     expect(JSON.stringify(spelled)).toContain('"ref"');
+  });
+
+  it("gives back the summary as extracted, however many times it was spelled out", () => {
+    const named = summary({
+      kind: "handler",
+      name: "getUser",
+      body: NAMED,
+      defs: TABLE,
+    });
+    const once = summaryWithDefinitionsInlined(named);
+    const twice = summaryWithDefinitionsInlined(once);
+
+    expect(asExtracted(once)).toBe(named);
+    expect(asExtracted(twice)).toBe(named);
+    expect(asExtracted(named)).toBe(named);
   });
 });
