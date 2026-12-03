@@ -4,8 +4,8 @@
     {
       "language": "python",
       "row": { "kind": "route", "method": "GET", "path": "/overridden/{}" },
-      "adds": { "statuses": [200, 404, "unread"] },
-      "bug": "A finally that returns replaces what the try and its handlers were about to send, so overridden always sends 202. The path engine walks a finally that leaves only when nothing before it can leave, and here the try returns, so it lists every response in the body under an unmodeled condition, and a path off the end."
+      "adds": { "statuses": [200, "unread"] },
+      "bug": "A finally that returns replaces what the try and its handlers were about to send, so overridden always sends 202. The path engine walks a finally that leaves only when nothing before it can leave, and here the try returns, so it lists the try's 200 under an unmodeled condition, and a path off the end. The except's 404 is left out, because the finally stops the raise."
     },
     {
       "language": "typescript",
