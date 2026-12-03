@@ -272,9 +272,10 @@ export function extractRawBranches(
   anchorCallsOf?: AnchorCallsOf,
   resolveCallee?: ResolveCallee,
   collectCallAccounting = false,
-  keepsArms?: KeepsArms<ConditionNode>,
+  keepsArmsIn?: KeepsArmsIn,
   handOff?: ResponseHandOffOptions,
 ): RawBranchResult {
+  const keepsArms = keepsArmsIn?.(func);
   const { terminals, invocations, recognized } = walkBodyOnce(
     func,
     {
@@ -390,7 +391,7 @@ export function extractRawBranches(
         const conditions: RawCondition[] = [
           ...infos.map((info) =>
             withSettledCondition(
-              conditionInfoToRawCondition(info),
+              conditionInfoToRawCondition(info, func),
               info.expression,
               settled,
               () =>
@@ -473,7 +474,7 @@ export function extractRawBranches(
           originatesFrom,
           anchorCallsOf,
           resolveCallee,
-          keepsArms,
+          keepsArmsIn,
         });
   return {
     branches:
@@ -491,6 +492,9 @@ export function extractRawBranches(
   };
 }
 
+/** Which of the tests in a function go on as separate paths. */
+type KeepsArmsIn = (unit: FunctionRoot) => KeepsArms<ConditionNode>;
+
 /** What the caller's own paths were read with, so a helper's are read the same way. */
 interface HelperReading {
   terminalPatterns: TerminalPattern[];
@@ -498,7 +502,7 @@ interface HelperReading {
   originatesFrom: OriginatesFrom | undefined;
   anchorCallsOf: AnchorCallsOf | undefined;
   resolveCallee: ResolveCallee | undefined;
-  keepsArms: KeepsArms<ConditionNode> | undefined;
+  keepsArmsIn: KeepsArmsIn | undefined;
 }
 
 /** The calls that hand a helper the response, with the helper's paths, as the shared splitter takes them. */
@@ -546,7 +550,7 @@ function readHelper(helper: FunctionRoot, reading: HelperReading): RawBranch[] {
     reading.anchorCallsOf,
     reading.resolveCallee,
     false,
-    reading.keepsArms,
+    reading.keepsArmsIn,
   ).branches;
 }
 

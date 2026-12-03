@@ -10,6 +10,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { patternHole, referenceName } from "@suss/behavioral-ir";
 
+import { onlyValueOf } from "../facts/assignments.js";
 import { climbSyntax, peelParens } from "../walk/unwrap.js";
 
 import type { Reference } from "@suss/behavioral-ir";
@@ -399,7 +400,7 @@ function asCallable(declaration: Node): Callable | null {
   if (!Node.isVariableDeclaration(declaration)) {
     return null;
   }
-  const initializer = declaration.getInitializer();
+  const initializer = onlyValueOf(declaration);
   if (
     initializer !== undefined &&
     (Node.isArrowFunction(initializer) ||

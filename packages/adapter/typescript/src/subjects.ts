@@ -3,20 +3,28 @@
 import { Node } from "ts-morph";
 
 import {
+  declaresALocal,
+  isWrittenAgain,
+  valuesAssignedTo,
+} from "./facts/assignments.js";
+import { isReadBeforeWrites } from "./facts/readOrder.js";
+import {
   callbackReturnExpression,
   thenLikeCall,
   thenParameterLink,
 } from "./promiseThen.js";
-import { bindingPathOf } from "./walk/bindingPattern.js";
+import { bindingPathOf, takenApartBy } from "./walk/bindingPattern.js";
 import { peelValue } from "./walk/unwrap.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
 import type {
   BindingElement,
   Expression,
+  Identifier,
   ParameterDeclaration,
   VariableDeclaration,
 } from "ts-morph";
+import type { LocalDeclaration } from "./facts/assignments.js";
 
 /**
  * Unwrap an initializer expression (stripping await) to extract a dependency
@@ -64,8 +72,8 @@ const MAX_RESOLVE_DEPTH = 8;
  * resolves to its result (a dependency); a chained `.then` resolves to
  * its callback's return value, recursively.
  */
-function resolvePromiseValue(expr: Expression, depth: number): ValueRef {
-  if (depth >= MAX_RESOLVE_DEPTH) {
+function resolvePromiseValue(expr: Expression, place: Place): ValueRef {
+  if (place.depth >= MAX_RESOLVE_DEPTH) {
     return { type: "unresolved", sourceText: expr.getText() };
   }
   const inner = peelValue(expr) as Expression;
@@ -77,7 +85,7 @@ function resolvePromiseValue(expr: Expression, depth: number): ValueRef {
         inner.getArguments()[0] as Expression | undefined,
       );
       if (ret !== null) {
-        return resolvePromiseValue(ret, depth + 1);
+        return resolvePromiseValue(ret, deeper(place));
       }
       return { type: "unresolved", sourceText: inner.getText() };
     }
@@ -87,7 +95,7 @@ function resolvePromiseValue(expr: Expression, depth: number): ValueRef {
       accessChain: [],
     };
   }
-  return resolveSubject(inner, depth + 1);
+  return subjectAt(inner, deeper(place));
 }
 
 /**
@@ -97,7 +105,7 @@ function resolvePromiseValue(expr: Expression, depth: number): ValueRef {
  */
 function resolveThenParameter(
   decl: ParameterDeclaration,
-  depth: number,
+  place: Place,
 ): ValueRef | null {
   const link = thenParameterLink(decl);
   if (link === null) {
@@ -107,7 +115,20 @@ function resolveThenParameter(
   if (link.method === "catch") {
     return { type: "unresolved", sourceText: decl.getName() };
   }
-  return resolvePromiseValue(link.upstream, depth + 1);
+  return resolvePromiseValue(link.upstream, deeper(place));
+}
+
+/**
+ * Where a subject is read: the function whose body is being read, and
+ * how many names have been followed to get here.
+ */
+interface Place {
+  readonly unit: Node;
+  readonly depth: number;
+}
+
+function deeper(place: Place): Place {
+  return { ...place, depth: place.depth + 1 };
 }
 
 /**
@@ -118,9 +139,15 @@ function resolveThenParameter(
  * Follows intermediate variable assignments (const data = result.body)
  * so that property chains through temporaries resolve to their origin.
  * Depth-bounded to prevent infinite recursion on cyclic references.
+ *
+ * `unit` is the function whose body the expression is read in.
  */
-export function resolveSubject(expr: Expression, depth = 0): ValueRef {
-  if (depth >= MAX_RESOLVE_DEPTH) {
+export function resolveSubject(expr: Expression, unit: Node): ValueRef {
+  return subjectAt(expr, { unit, depth: 0 });
+}
+
+function subjectAt(expr: Expression, place: Place): ValueRef {
+  if (place.depth >= MAX_RESOLVE_DEPTH) {
     return { type: "unresolved", sourceText: expr.getText() };
   }
   const sourceText = expr.getText();
@@ -128,7 +155,7 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
   {
     const bare = peelValue(expr) as Expression;
     if (bare !== expr) {
-      return resolveSubject(bare, depth + 1);
+      return subjectAt(bare, deeper(place));
     }
   }
 
@@ -152,16 +179,16 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
     return { type: "literal", value: expr.getLiteralValue() };
   }
 
-  // PropertyAccessExpression: obj.prop → derived(resolveSubject(obj), propertyAccess(prop))
+  // PropertyAccessExpression: obj.prop → derived(subject(obj), propertyAccess(prop))
   if (Node.isPropertyAccessExpression(expr)) {
     return {
       type: "derived",
-      from: resolveSubject(expr.getExpression(), depth + 1),
+      from: subjectAt(expr.getExpression(), deeper(place)),
       derivation: { type: "propertyAccess", property: expr.getName() },
     };
   }
 
-  // ElementAccessExpression: obj[key] → derived(resolveSubject(obj), indexAccess(key))
+  // ElementAccessExpression: obj[key] → derived(subject(obj), indexAccess(key))
   // The index must be a *value*, not source text: `obj["role"]` and
   // `obj[roleVar]` would otherwise both encode as the same string and a
   // dynamic access would masquerade as a static property read: a
@@ -172,7 +199,7 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
   if (Node.isElementAccessExpression(expr)) {
     const argExpr = expr.getArgumentExpression();
     const indexRef =
-      argExpr !== undefined ? resolveSubject(argExpr, depth + 1) : null;
+      argExpr !== undefined ? subjectAt(argExpr, deeper(place)) : null;
     if (
       indexRef !== null &&
       indexRef.type === "literal" &&
@@ -180,7 +207,7 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
     ) {
       return {
         type: "derived",
-        from: resolveSubject(expr.getExpression(), depth + 1),
+        from: subjectAt(expr.getExpression(), deeper(place)),
         derivation: { type: "indexAccess", index: indexRef.value },
       };
     }
@@ -206,37 +233,104 @@ export function resolveSubject(expr: Expression, depth = 0): ValueRef {
       return { type: "unresolved", sourceText };
     }
 
-    // Parameter declaration → input, unless it's the resolved-value
-    // parameter of a Promise `.then` / `.catch` callback, in which case
-    // it binds to the upstream expression's value.
-    if (Node.isParameterDeclaration(decl)) {
-      const thenBinding = resolveThenParameter(decl, depth);
-      if (thenBinding !== null) {
-        return thenBinding;
-      }
-      return { type: "input", inputRef: decl.getName(), path: [] };
-    }
-
-    if (Node.isBindingElement(decl)) {
-      return (
-        resolveBoundName(decl, depth) ?? { type: "unresolved", sourceText }
-      );
-    }
-
-    if (Node.isVariableDeclaration(decl)) {
-      return resolveDeclared(decl, depth) ?? { type: "unresolved", sourceText };
-    }
-
-    return { type: "unresolved", sourceText };
+    const resolved = declaresALocal(decl)
+      ? resolveLocal(expr, decl, place)
+      : null;
+    return resolved ?? { type: "unresolved", sourceText };
   }
 
   return { type: "unresolved", sourceText };
 }
 
+function resolveLocal(
+  name: Identifier,
+  decl: LocalDeclaration,
+  place: Place,
+): ValueRef | null {
+  return !isWrittenAgain(decl) || isStillItsStart(name, decl, place.unit)
+    ? resolveStart(decl, place)
+    : resolveReassigned(decl, place);
+}
+
+function isStillItsStart(
+  name: Identifier,
+  decl: LocalDeclaration,
+  unit: Node,
+): boolean {
+  return !isPassedByAnother(decl, unit) && isReadBeforeWrites(name, decl);
+}
+
+/**
+ * Whether a call the unit's own caller doesn't make decides what the name
+ * starts as: it's in the parameters of a function other than the unit. The
+ * callback of a `.then` is left out, since what it's passed is known.
+ */
+function isPassedByAnother(decl: LocalDeclaration, unit: Node): boolean {
+  const declared = Node.isBindingElement(decl) ? takenApartBy(decl) : decl;
+  return (
+    Node.isParameterDeclaration(declared) &&
+    declared.getParent() !== unit &&
+    thenParameterLink(declared) === null
+  );
+}
+
+/**
+ * The reassigned locals being resolved. A write such as `row = row.next`
+ * reads the name it writes, so it asks for the same local again.
+ */
+const underway = new Set<LocalDeclaration>();
+
+/**
+ * What a name written more than once is, when every write sets it to the
+ * same thing: a call retried with other arguments is still that call.
+ */
+function resolveReassigned(
+  decl: LocalDeclaration,
+  place: Place,
+): ValueRef | null {
+  if (underway.has(decl)) {
+    return null;
+  }
+
+  underway.add(decl);
+  try {
+    const start = resolveStart(decl, place);
+    const spelled = JSON.stringify(start);
+    const agree = valuesAssignedTo(decl).every(
+      (value) =>
+        value !== null &&
+        JSON.stringify(resolveValue(value, place)) === spelled,
+    );
+    return agree ? start : null;
+  } finally {
+    underway.delete(decl);
+  }
+}
+
+/**
+ * What a declaration sets its name to. A parameter is an input, unless
+ * it's the resolved-value parameter of a Promise `.then` or `.catch`
+ * callback, which binds to the upstream expression's value.
+ */
+function resolveStart(decl: LocalDeclaration, place: Place): ValueRef | null {
+  if (Node.isParameterDeclaration(decl)) {
+    return (
+      resolveThenParameter(decl, place) ?? {
+        type: "input",
+        inputRef: decl.getName(),
+        path: [],
+      }
+    );
+  }
+  return Node.isBindingElement(decl)
+    ? resolveBoundName(decl, place)
+    : resolveDeclared(decl, place);
+}
+
 /** What a name in a destructuring pattern is set to, or null when nothing says. */
 function resolveBoundName(
   element: BindingElement,
-  depth: number,
+  place: Place,
 ): ValueRef | null {
   // An input mapping that destructures emits one input per name, so
   // `input(name)` is the reference the summary's inputs table has.
@@ -244,20 +338,26 @@ function resolveBoundName(
     return { type: "input", inputRef: element.getName(), path: [] };
   }
 
+  const takenApart = resolveDeclared(takenApartBy(element), place);
+  return takenApart === null ? null : takenOff(element, takenApart);
+}
+
+/** What a name in a pattern takes off the value the pattern takes apart, or null when the source doesn't write that out. */
+export function takenOff(
+  element: BindingElement,
+  value: ValueRef,
+): ValueRef | null {
   const path = bindingPathOf(element);
-  const takenApart =
-    path === null ? null : resolveDeclared(path.declaration, depth);
-  if (path === null || takenApart === null) {
-    return null;
-  }
-  return path.properties.reduce<ValueRef>(
-    (from, field) => ({
-      type: "derived",
-      from,
-      derivation: { type: "destructured", field },
-    }),
-    takenApart,
-  );
+  return path === null
+    ? null
+    : path.properties.reduce<ValueRef>(
+        (from, field) => ({
+          type: "derived",
+          from,
+          derivation: { type: "destructured", field },
+        }),
+        value,
+      );
 }
 
 /** Whether the pattern is written as a parameter that a unit's caller supplies, which a promise callback's is not. */
@@ -277,21 +377,22 @@ function isTakenOffAnInput(element: BindingElement): boolean {
  */
 function resolveDeclared(
   declaration: VariableDeclaration | ParameterDeclaration,
-  depth: number,
+  place: Place,
 ): ValueRef | null {
   const value = Node.isParameterDeclaration(declaration)
-    ? resolveThenParameter(declaration, depth)
-    : resolveInitializer(declaration, depth);
+    ? resolveThenParameter(declaration, place)
+    : resolveInitializer(declaration, place);
   return value?.type === "unresolved" ? null : value;
 }
 
 function resolveInitializer(
   declaration: VariableDeclaration,
-  depth: number,
+  place: Place,
 ): ValueRef | null {
   const initializer = declaration.getInitializer();
-  return initializer === undefined
-    ? null
-    : (resolveCallInitializer(initializer) ??
-        resolveSubject(initializer, depth + 1));
+  return initializer === undefined ? null : resolveValue(initializer, place);
+}
+
+function resolveValue(value: Expression, place: Place): ValueRef {
+  return resolveCallInitializer(value) ?? subjectAt(value, deeper(place));
 }

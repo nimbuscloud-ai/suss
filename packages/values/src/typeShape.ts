@@ -100,3 +100,15 @@ export function shapeOfValue(value: Value): TypeShape {
   const forced = force(value);
   return (SHAPES[forced.kind] as (v: Value) => TypeShape)(forced);
 }
+
+/**
+ * The shape of a string or a constant, and null for anything else. For a
+ * language with declared types, where the type the source declares says
+ * more than a list or an object with `unknown` in it.
+ */
+export function scalarShapeOf(value: Value): TypeShape | null {
+  const forced = force(value);
+  return forced.kind === "string" || forced.kind === "constant"
+    ? shapeOfValue(forced)
+    : null;
+}

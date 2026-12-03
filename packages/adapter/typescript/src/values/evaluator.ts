@@ -1,6 +1,7 @@
 import { writtenValueRef } from "@suss/extractor";
 import {
   Evaluator,
+  type Expression,
   type ForksMet,
   force,
   type Value,
@@ -19,6 +20,7 @@ import type { ResolutionStore } from "../facts/store.js";
 
 const evaluators = createProgramMemo<object, Evaluator<Node>>();
 const soundEvaluators = createProgramMemo<object, Evaluator<Node>>();
+const scalarEvaluators = createProgramMemo<object, Evaluator<Node>>();
 
 /**
  * Every value an expression can have when the program runs, or a hole
@@ -40,6 +42,36 @@ export function soundValueOf(
   }
   return evaluator.evaluate(node);
 }
+
+/**
+ * The same, for a caller that wants only a string or a constant. Code the
+ * run can't see may change what is in a list or an object. A field read
+ * is a hole here.
+ */
+export function scalarValueOf(node: Node): Value {
+  const project: Project = node.getProject();
+  let evaluator = scalarEvaluators.get(project, project);
+  if (evaluator === undefined) {
+    const sound = typescriptSoundLowering(undefined);
+    evaluator = new Evaluator(
+      {
+        ...sound,
+        expression: (expr) => {
+          const lowered = sound.expression(expr);
+          return READS_OR_BUILDS_AN_OBJECT.has(lowered.kind)
+            ? { kind: "opaque" }
+            : lowered;
+        },
+      },
+      { sound: true },
+    );
+    scalarEvaluators.set(project, project, evaluator);
+  }
+  return evaluator.evaluate(node);
+}
+
+const READS_OR_BUILDS_AN_OBJECT: ReadonlySet<Expression<Node>["kind"]> =
+  new Set<Expression<Node>["kind"]>(["member", "element", "record", "array"]);
 
 /**
  * One evaluator per resolution store, or per project when a caller has

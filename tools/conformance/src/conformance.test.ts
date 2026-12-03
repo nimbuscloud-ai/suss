@@ -8,7 +8,7 @@ import { copyProblems, failureHeading } from "./compare.js";
 import { planCopies, readPending } from "./copies.js";
 import { readApps } from "./expectations.js";
 import { LANGUAGE_NAMES, LANGUAGES } from "./languages.js";
-import { askRow, findingRows, summaryRows } from "./project.js";
+import { askRow, bodyRows, findingRows, summaryRows } from "./project.js";
 import {
   askQuestion,
   checkSummaries,
@@ -31,6 +31,7 @@ const PLANS = planCopies(
 );
 const KINDS: ReadonlyArray<ConformanceRow["kind"]> = [
   "route",
+  "body",
   "client",
   "store",
   "env",
@@ -65,8 +66,10 @@ function readCopy(plan: Extract<CopyPlan, { status: "read" }>): void {
       const questions = app.expect.flatMap((row) =>
         row.kind === "ask" ? [row.question] : [],
       );
+      const listsBodies = app.expect.some((row) => row.kind === "body");
       rows = [
         ...summaryRows(summaries),
+        ...(listsBodies ? bodyRows(summaries) : []),
         ...findingRows(check.findings, summaries),
         ...questions.map((question) =>
           askRow(askQuestion(question, out), summaries),

@@ -779,6 +779,49 @@ describe("functions", () => {
   });
 });
 
+describe("a parameter its own function writes again", () => {
+  /** What `send` is given, in a function its one caller passes "/orders". */
+  function sent(body: string): readonly string[] | null {
+    const file = createTestProject().createSourceFile(
+      "/repo.ts",
+      `declare const flag: boolean;
+       declare const rows: any;
+       declare function send(url: string): void;
+       function fetchFrom(url: any) { ${body} }
+       fetchFrom("/orders");`,
+    );
+    const [url] = file
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((call) => call.getExpression().getText() === "send")
+      .flatMap((call) => call.getArguments());
+    if (url === undefined) {
+      throw new Error("the source sends nothing");
+    }
+    return literalsOf(evaluatedValue(url, new ResolutionStore()), 16);
+  }
+
+  it.each([
+    ['send(url); url = "/carts";', ["/orders"]],
+    ['url = "/carts"; send(url);', ["/carts"]],
+    ['url = url + "/1"; send(url);', ["/orders/1"]],
+    ['url = url || "/carts"; send(url);', ["/orders"]],
+    ['url ??= "/carts"; send(url);', ["/orders"]],
+  ])("reads what %s sends", (body, paths) => {
+    expect(sent(body)).toEqual(paths);
+  });
+
+  it.each([
+    'if (flag) { url = "/carts"; } send(url);',
+    "[url] = rows; send(url);",
+    "for (url of rows) { send(url); }",
+    'flag && (url = "/carts"); send(url);',
+    'rows.forEach(() => { url = "/carts"; }); send(url);',
+    "const go = () => { send(url); }; url = rows; go();",
+  ])("doesn't take %s to send what the caller passed", (body) => {
+    expect(sent(body)).toBeNull();
+  });
+});
+
 describe("what a parameter takes when a caller passes nothing", () => {
   it("reads a default beside a parameter and inside a destructure, and quotes one worked out at run time", () => {
     const project = createTestProject();

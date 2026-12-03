@@ -82,7 +82,7 @@ export {
   type TruthTable,
   truthinessFrom,
 } from "./truthiness.js";
-export { shapeOfValue } from "./typeShape.js";
+export { scalarShapeOf, shapeOfValue } from "./typeShape.js";
 export {
   type Constant,
   concat,
