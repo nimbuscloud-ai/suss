@@ -37,8 +37,12 @@ export interface HandlerBody<Cond, Terminal>
   again: readonly Terminal[];
   /** Every other place the body ends at. */
   otherEnds: readonly Terminal[];
-  /** Whether a handler inside this one is around the raise, and may catch it. */
-  caughtInside: (again: Terminal) => boolean;
+  /**
+   * Whether this place may not raise the caught error on after all: a
+   * handler inside this one is around it, the name may have been bound
+   * to something else, or the error goes to code the run did not read.
+   */
+  unsure: (again: Terminal) => boolean;
   /** What a condition tests about the caught error, or null for anything else. */
   testOf: (condition: Cond) => CaughtTest<Cond> | null;
 }
@@ -58,9 +62,7 @@ export function raisesAgainOf<Cond, Terminal>(
   ]);
   const pathsTo = (end: Terminal) => byTerminal.get(end) ?? [];
   const raised = body.again.flatMap((end) =>
-    pathsTo(end).map((path) =>
-      raisedOn(path, body.testOf, body.caughtInside(end)),
-    ),
+    pathsTo(end).map((path) => raisedOn(path, body.testOf, body.unsure(end))),
   );
   if (raised.length === 0) {
     return undefined;
@@ -68,14 +70,14 @@ export function raisesAgainOf<Cond, Terminal>(
   const everyPath =
     fallthrough.length === 0 &&
     !body.otherEnds.some((end) => pathsTo(end).length > 0) &&
-    !body.again.some(body.caughtInside);
+    !body.again.some(body.unsure);
   return everyPath ? true : raised;
 }
 
 function raisedOn<Cond>(
   path: readonly ConditionInfo<Cond>[],
   testOf: (condition: Cond) => CaughtTest<Cond> | null,
-  caughtInside: boolean,
+  unsure: boolean,
 ): RaisedAgain {
   const { tests, unread } = together(
     path.map(({ expression, polarity }) =>
@@ -84,7 +86,7 @@ function raisedOn<Cond>(
         : testsOn(expression, polarity === "positive", testOf),
     ),
   );
-  const conditional = unread || caughtInside;
+  const conditional = unread || unsure;
   return { tests, ...(conditional ? { conditional: true as const } : {}) };
 }
 

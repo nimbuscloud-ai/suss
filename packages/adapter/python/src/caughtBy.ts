@@ -263,12 +263,14 @@ function raisedAgainIn(
   caught: string | null,
   { facts }: Reading,
 ): CatchClause["raisesAgain"] {
-  const name = caught === null || rebinds(body, caught) ? null : caught;
+  const rebound = caught !== null && rebinds(body, caught);
+  const derived = rebound && rebindsFromItself(body, caught);
+  const name = rebound ? null : caught;
   const raises = within(body, (one) => one.type === "raise_statement");
   const again = raises.filter((raise) =>
     children(raise)[0] === undefined
       ? !inOtherClause(raise, clause)
-      : raisesByName(raise, name),
+      : raisesByName(raise, derived ? caught : name),
   );
   if (again.length === 0) {
     return undefined;
@@ -291,7 +293,10 @@ function raisedAgainIn(
     ...lowerPythonBody(body, [...again, ...otherEnds], new NodeSet(ended)),
     again,
     otherEnds,
-    caughtInside: (raise) => clausesAround(raise, body, facts).length > 0,
+    // After `e = wrap(e)`, a `raise e` may or may not raise what was caught.
+    unsure: (raise) =>
+      clausesAround(raise, body, facts).length > 0 ||
+      (derived && children(raise)[0] !== undefined),
     testOf: (condition) => testOf(condition, name, facts),
   });
 }
@@ -357,6 +362,27 @@ function rebinds(node: PyNode, name: string): boolean {
   return (
     written.some((one) => one.text === name) ||
     children(node).some((child) => rebinds(child, name))
+  );
+}
+
+/** `e = wrap(e)`: a binding of the name to a value made from what it was. */
+function rebindsFromItself(node: PyNode, name: string): boolean {
+  const assigned =
+    (node.type === "assignment" || node.type === "augmented_assignment") &&
+    field(node, "left")?.text === name &&
+    mentions(field(node, "right"), name);
+  return (
+    assigned || children(node).some((child) => rebindsFromItself(child, name))
+  );
+}
+
+function mentions(node: PyNode | null, name: string): boolean {
+  if (node === null) {
+    return false;
+  }
+  return (
+    (node.type === "identifier" && node.text === name) ||
+    children(node).some((child) => mentions(child, name))
   );
 }
 

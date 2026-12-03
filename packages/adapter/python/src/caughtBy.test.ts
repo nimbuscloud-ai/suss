@@ -169,6 +169,8 @@ describe("what a handler in Python stops", () => {
     ["no", "raise HTTPError(409)"],
     ["no", "raise str(e)"],
     ["no", "e = Own()\nraise e"],
+    ["maybe", "e = wrap(e)\nraise e"],
+    ["maybe", "e = e.__cause__ or e\nraise e"],
     ["no", "e: Error = Own()\nraise e"],
     ["no", "if (e := Own()):\n  raise e"],
     ["no", "for e in y:\n  raise e"],

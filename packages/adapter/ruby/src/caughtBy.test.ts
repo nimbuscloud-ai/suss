@@ -73,6 +73,7 @@ describe("what a handler in Ruby stops", () => {
     ["no", "raise Gone"],
     ["no", "raise Gone.new(e)"],
     ["no", "e = Gone.new\nraise e"],
+    ["maybe", "e = wrap(e)\nraise e"],
     ["no", "nil"],
     ["no", "return"],
     ["maybe", "raise if ready?"],

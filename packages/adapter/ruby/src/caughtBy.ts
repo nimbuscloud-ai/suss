@@ -233,12 +233,15 @@ function raisedAgainIn(
   body: RbNode | null,
   reading: Reading,
 ): Pick<CatchClause, "raisesAgain"> {
-  const name = caughtName(clause, body);
+  const caught = caughtName(clause);
+  const rebound = caught !== null && body !== null && assigns(body, caught);
+  const derived = rebound && assignsFromItself(body, caught);
+  const name = rebound ? null : caught;
   const raises =
     body === null ? [] : within(body, (one) => isRaise(one, reading));
   const again = raises.filter(
     (raise) =>
-      raisesByName(raise, name) ||
+      raisesByName(raise, derived ? caught : name) ||
       (raisesCurrent(raise) && !inOtherClause(raise, clause)),
   );
   if (body === null || again.length === 0) {
@@ -255,20 +258,19 @@ function raisedAgainIn(
     ...lowerRubyBody(body, [...again, ...otherEnds], { endings: true }),
     again,
     otherEnds,
-    caughtInside: (raise) =>
-      rescuesAround(raise, (one) => one.id === clause.id).length > 0,
+    // After `e = wrap(e)`, a `raise e` may or may not raise what was rescued.
+    unsure: (raise) =>
+      rescuesAround(raise, (one) => one.id === clause.id).length > 0 ||
+      (derived && raisesByName(raise, caught)),
     testOf: (condition) => testOf(condition, name, reading),
   });
   return raisesAgain === undefined ? {} : { raisesAgain };
 }
 
-/** The name the clause gives what it caught, unless its body gives that name another value. */
-function caughtName(clause: RbNode, body: RbNode | null): string | null {
+/** The name the clause gives what it caught. */
+function caughtName(clause: RbNode): string | null {
   const variable = field(clause, "variable");
-  const name = variable === null ? undefined : children(variable)[0]?.text;
-  return name === undefined || (body !== null && assigns(body, name))
-    ? null
-    : name;
+  return (variable === null ? undefined : children(variable)[0]?.text) ?? null;
 }
 
 function assigns(node: RbNode, name: string): boolean {
@@ -277,6 +279,27 @@ function assigns(node: RbNode, name: string): boolean {
   return (
     written.some((one) => one.text === name) ||
     children(node).some((child) => assigns(child, name))
+  );
+}
+
+/** `e = wrap(e)`: an assignment of the name to a value made from what it was. */
+function assignsFromItself(node: RbNode, name: string): boolean {
+  const assigned =
+    node.type === "assignment" &&
+    field(node, "left")?.text === name &&
+    mentions(field(node, "right"), name);
+  return (
+    assigned || children(node).some((child) => assignsFromItself(child, name))
+  );
+}
+
+function mentions(node: RbNode | null, name: string): boolean {
+  if (node === null) {
+    return false;
+  }
+  return (
+    (node.type === "identifier" && node.text === name) ||
+    children(node).some((child) => mentions(child, name))
   );
 }
 
