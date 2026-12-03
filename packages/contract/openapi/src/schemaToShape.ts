@@ -72,21 +72,8 @@ export function schemaToShape(
   const effectiveEnum =
     schema.const !== undefined ? [schema.const] : schema.enum;
 
-  if (effectiveEnum !== undefined && effectiveEnum.length > 0) {
-    const variants: TypeShape[] = [];
-    for (const value of effectiveEnum) {
-      if (value === null) {
-        variants.push({ type: "null" });
-      } else if (typeof value === "string" || typeof value === "number") {
-        variants.push({ type: "literal", value });
-      } else if (typeof value === "boolean") {
-        variants.push({ type: "literal", value });
-      }
-    }
-    if (variants.length === 1) {
-      return wrapNullable(variants[0], nullable);
-    }
-    return wrapNullable({ type: "union", variants }, nullable);
+  if (Array.isArray(effectiveEnum) && effectiveEnum.length > 0) {
+    return wrapNullable(enumShape(effectiveEnum), nullable);
   }
 
   if (schema.oneOf !== undefined || schema.anyOf !== undefined) {
@@ -122,6 +109,38 @@ export function schemaToShape(
       : { type: "union", variants: shapes },
     nullable,
   );
+}
+
+/**
+ * The values an enum lists, as a union. An enum with an object or a list
+ * reads as unknown, because dropping that value would narrow what it allows.
+ */
+function enumShape(values: readonly unknown[]): TypeShape {
+  const variants: TypeShape[] = [];
+  for (const value of values) {
+    const shape = literalShape(value);
+    if (shape === null) {
+      return { type: "unknown" };
+    }
+    variants.push(shape);
+  }
+  return variants.length === 1
+    ? (variants[0] as TypeShape)
+    : { type: "union", variants };
+}
+
+function literalShape(value: unknown): TypeShape | null {
+  if (value === null) {
+    return { type: "null" };
+  }
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return { type: "literal", value };
+  }
+  return null;
 }
 
 /**
@@ -299,7 +318,8 @@ function applyDiscriminator(
 }
 
 function wrapNullable(shape: TypeShape, nullable: boolean): TypeShape {
-  if (!nullable) {
+  // An unknown shape already allows null along with everything else.
+  if (!nullable || shape.type === "unknown") {
     return shape;
   }
   if (shape.type === "union" && shape.variants.some((v) => v.type === "null")) {

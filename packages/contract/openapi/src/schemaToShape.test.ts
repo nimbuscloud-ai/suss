@@ -95,6 +95,26 @@ describe("a 3.1 type list", () => {
   });
 });
 
+describe("an enum with a value that isn't a scalar", () => {
+  it("reads an enum of objects as unknown", () => {
+    expect(
+      responseShape(documentWith(V31, { enum: [{ kind: "a" }, [1, 2]] })),
+    ).toEqual({ type: "unknown" });
+  });
+
+  it("reads an enum with one object among strings as unknown", () => {
+    expect(
+      responseShape(documentWith(V31, { enum: ["queued", { kind: "a" }] })),
+    ).toEqual({ type: "unknown" });
+  });
+
+  it("reads a const object as unknown", () => {
+    expect(responseShape(documentWith(V31, { const: { kind: "a" } }))).toEqual({
+      type: "unknown",
+    });
+  });
+});
+
 describe("readOnly and writeOnly with required", () => {
   const account = {
     type: "object",
