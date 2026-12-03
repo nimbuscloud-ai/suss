@@ -15,6 +15,10 @@ export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-grpc-ruby",
   dependencies: [],
+  sides: [
+    { semantics: "rpc", role: "provider" },
+    { semantics: "rpc", role: "consumer" },
+  ],
   reads:
     "gRPC services and clients written with the grpc gem (Ruby). The pack has no patterns yet, so it doesn't read anything.",
 };

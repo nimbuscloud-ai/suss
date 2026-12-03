@@ -312,6 +312,7 @@ export function graphqlRubyFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-graphql-ruby",
+  sides: [{ semantics: "graphql-resolver", role: "provider" }],
   dependencies: [{ ecosystem: "rubygems", name: "graphql" }],
   reads:
     "graphql-ruby class-based field DSL (Ruby). The pack follows \`mutation:\` and \`resolver:\` wiring to the referenced class, wherever the run declares it, and reads its arguments, its payload, its \`resolve\` method and the \`ready?\` and \`authorized?\` hooks that run first. It follows \`resolver_method:\` to the type's own method. Each path through that method records what the field returns, from its declared type with null where the schema allows it and the object type's fields, and the errors it raises or returns. It also records the model a resolver reads through \`dataloader\`, when a storage pack in the run recognizes that model.",

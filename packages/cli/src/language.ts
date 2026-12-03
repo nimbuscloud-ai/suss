@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isSkippedDirectory, SOURCE_SUFFIXES } from "@suss/adapter-typescript";
+import { LANGUAGE_LABEL } from "@suss/ir-core";
 
 export type Language = "typescript" | "python" | "ruby";
 
@@ -24,11 +25,7 @@ export function parseLanguage(value: string): Language | null {
   return found ?? null;
 }
 
-export const LANGUAGE_LABEL: Record<Language, string> = {
-  typescript: "TypeScript",
-  python: "Python",
-  ruby: "Ruby",
-};
+export { LANGUAGE_LABEL };
 
 /** The TypeScript extract skips the same folders, so detection and extraction agree on what counts as source. */
 export { isSkippedDirectory };

@@ -68,6 +68,7 @@ export function zustandFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-zustand",
+  sides: [{ semantics: "storage", role: "consumer", system: "client-store" }],
   dependencies: [{ ecosystem: "npm", name: "zustand" }],
   reads:
     "zustand stores: \`setState\` writes and \`getState\` reads against the store as a client-side container.",

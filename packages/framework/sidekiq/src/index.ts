@@ -43,6 +43,10 @@ export function sidekiqFramework(_options: SidekiqPackOptions = {}): RubyPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-sidekiq",
+  sides: [
+    { semantics: "message-bus", role: "provider", system: "sidekiq" },
+    { semantics: "message-bus", role: "consumer", system: "sidekiq" },
+  ],
   dependencies: [{ ecosystem: "rubygems", name: "sidekiq" }],
   reads:
     "Sidekiq jobs (Ruby): each job's perform is a consumer of a sidekiq channel, and perform_async, perform_in or perform_at a send to it.",

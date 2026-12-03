@@ -332,6 +332,35 @@ export {
   worthRecording,
 } from "./unfollowedCall.js";
 export {
+  distinctUnreadParts,
+  distinctUnreadSides,
+  type PackConfigNeed,
+  type PackPathMissing,
+  type TsconfigProblem,
+  type UnreadKind,
+  type UnreadNote,
+  UnreadNoteSchema,
+  type UnreadPart,
+  type UnreadPartOf,
+  UnreadPartSchema,
+  type UnreadRecord,
+  type UnreadSide,
+  UnreadSideSchema,
+  unreadPartsOfNote,
+} from "./unread/unreadRecord.js";
+export {
+  describeMissingPath,
+  describeTsconfigProblem,
+  UNREAD_FINDING_WORDS,
+  UNREAD_FORMATS,
+  UNREAD_WORDS,
+  type UnreadFindingWords,
+  type UnreadWords,
+  unreadClause,
+  unreadLine,
+  unreadWords,
+} from "./unread/unreadWords.js";
+export {
   type WrapperIndex,
   wrapperChain,
   wrapperFor,

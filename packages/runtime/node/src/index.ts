@@ -151,6 +151,7 @@ export function nodeRuntimePack(
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/runtime-node",
+  sides: [{ semantics: "runtime-config", role: "consumer" }],
   dependencies: [],
   shippedWith: "typescript",
   reads:

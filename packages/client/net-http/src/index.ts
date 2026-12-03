@@ -119,6 +119,7 @@ export function netHttpClient(): RubyPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-net-http",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [],
   shippedWith: "ruby",
   sourcePattern: /\bNet::HTTP\b/,

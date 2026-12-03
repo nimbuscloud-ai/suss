@@ -150,6 +150,7 @@ export function pytestFramework(options: PytestPackOptions = {}): PythonPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-pytest",
+  sides: [],
   dependencies: [],
   reads:
     "pytest tests (Python), named by their node ids, so a PRD scenario can say which test covers it.",

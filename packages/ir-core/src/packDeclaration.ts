@@ -8,6 +8,8 @@
  * table to keep in step with the packs.
  */
 
+import type { PackSide } from "./packSides.js";
+
 /**
  * The manifest a dependency is declared in: `package.json` for npm,
  * `pyproject.toml` or a requirements file for pypi, the Gemfile for
@@ -103,4 +105,6 @@ export interface PackDeclaration {
   reads: string;
   /** Set when the pack needs a value from the project to run at all. */
   configuration?: PackConfiguration;
+  /** The sides of boundaries the pack reads. Left out, `packSides` takes the ones of its kind. */
+  sides?: readonly PackSide[];
 }

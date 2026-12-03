@@ -16,7 +16,11 @@ Every other suss package either consumes these types or produces values that con
 
 ## Status
 
-Stable. The IR types and `diffSummaries` are the public API. The format is also published as a [JSON Schema](schema/behavioral-summary.schema.json) and a [spec document](../../docs/reference/summary-format.md), so consumers in any language can validate and interpret summaries without a runtime dependency on this package.
+Stable. The IR types and `diffSummaries` are the public API. The format is also published as a [JSON Schema](schema/behavioral-summary.schema.json) and a [spec document](../../docs/reference/summary-format.md), so consumers in any language can validate and interpret summaries without a runtime dependency on this package. The note a read writes beside its summaries when it couldn't read everything has a [JSON Schema](schema/unread-note.schema.json) too.
+
+## Unread record
+
+`src/unread/` defines the parts of a run that weren't read, such as a read that ran out of memory, a pack left out because an option it needs wasn't given, or a folder of Vue files. Each part says where the code is and which sides of a boundary it could be. `unreadPartsOfNote` gives the parts of a note, whichever version of suss wrote it. `unreadLine` gives the words for a part as a list item, and `unreadClause` gives them as the start of a sentence.
 
 ## Minimal usage
 

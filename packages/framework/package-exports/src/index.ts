@@ -49,6 +49,7 @@ export function packageExportsFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-package-exports",
+  sides: [],
   dependencies: [],
   reads:
     "The boundary between packages in one workspace: public exports on the provider side, and imports of them on the consumer side. The pack reads the workspace manifest, so you don't have to list the packages for each project.",

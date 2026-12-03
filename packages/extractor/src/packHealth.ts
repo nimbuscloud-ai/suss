@@ -14,16 +14,29 @@
  * stage pairs instead of one check written per stage.
  */
 
-import path from "node:path";
+import {
+  describeMissingPath,
+  describeTsconfigProblem,
+} from "@suss/behavioral-ir";
 
 import { failurePlace } from "./extractionReport.js";
 
+import type {
+  PackConfigNeed,
+  PackPathMissing,
+  TsconfigProblem,
+} from "@suss/behavioral-ir";
 import type {
   ExtractionReport,
   PackFailure,
   PackFunnel,
 } from "./extractionReport.js";
 import type { DeclaredMatch } from "./framework.js";
+
+// `check` and `ask` word a pack's problems too, so the words live with the
+// record of what a run did not read.
+export { describeMissingPath, describeTsconfigProblem };
+export type { PackConfigNeed, PackPathMissing, TsconfigProblem };
 
 /** One thing that looks wrong, reported the way the dogfood invariants are. */
 export interface HealthViolation {
@@ -355,18 +368,6 @@ function undocumentedDeclarations(
 }
 
 /**
- * A pack the run asked for that reads nothing until a project option is
- * set, such as the directory a GraphQL pack looks classes up under.
- * `example` is a config file's JSON text with a value that works for a
- * project laid out the way the library's generator leaves it.
- */
-export interface PackConfigNeed {
-  pack: string;
-  option: string;
-  example: string;
-}
-
-/**
  * Packs the run left out because their option was missing.
  *
  * Without the option the pack has no way to find anything, and the rest
@@ -389,46 +390,6 @@ export function packConfigCheck(
 }
 
 /**
- * A path in a pack's config file where nothing exists. `resolved` is the
- * path the pack was given. `inProject` is the same value read against the
- * project instead, set only when something exists there, since that is
- * the path the user most likely meant.
- */
-export interface PackPathMissing {
-  pack: string;
-  option: string;
-  /** The value as the config file wrote it, or one entry of a list. */
-  value: string;
-  configFile: string;
-  resolved: string;
-  inProject?: string;
-}
-
-/**
- * What went wrong with a path option and what to do about it, worded
- * once for the health block and for the run finding `check` reports.
- */
-export function describeMissingPath(missing: PackPathMissing): {
-  problem: string;
-  fix: string;
-} {
-  const where = `${missing.option} is ${missing.value} in ${missing.configFile}`;
-  if (path.isAbsolute(missing.value)) {
-    return {
-      problem: `${where}, and there is nothing there.`,
-      fix: `Set ${missing.option} to a path that exists.`,
-    };
-  }
-  return {
-    problem: `${where}, and there is nothing at ${missing.resolved}. A relative path is read against the config file, not the project.`,
-    fix:
-      missing.inProject === undefined
-        ? `Set ${missing.option} to an absolute path, or move the config file into the project.`
-        : `Set ${missing.option} to ${missing.inProject} in the config file, or move the config file into the project.`,
-  };
-}
-
-/**
  * Path options in a config file that point at nothing. The pack still
  * runs, and every lookup under such a path comes back empty, so the
  * summaries look like a project with less in it.
@@ -444,41 +405,6 @@ export function packPathCheck(
       const { problem, fix } = describeMissingPath(one);
       return { label: one.pack, detail: `${problem} ${fix}` };
     }),
-  };
-}
-
-/**
- * A tsconfig TypeScript could not read in full. When an `extends`
- * resolves to nothing, TypeScript reads the project with its default
- * options in place of the ones that file sets, which means the ES5
- * library, and some code then reads as something else.
- */
-export interface TsconfigProblem {
-  /** The tsconfig TypeScript reported, as an absolute path. */
-  file: string;
-  /** The `extends` value that resolved to nothing, when that is the problem. */
-  extends?: string;
-  /** TypeScript's own message. */
-  message: string;
-}
-
-/**
- * What went wrong with a tsconfig and what to do about it, worded once
- * for the health block and for the run finding `check` reports.
- */
-export function describeTsconfigProblem(problem: TsconfigProblem): {
-  problem: string;
-  fix: string;
-} {
-  if (problem.extends !== undefined) {
-    return {
-      problem: `${problem.file} extends ${problem.extends}, which doesn't resolve to anything here, so suss read the project with TypeScript's default options in place of the ones that file sets.`,
-      fix: "Install the project's dependencies, or point extends at a file that exists.",
-    };
-  }
-  return {
-    problem: `TypeScript could not read all of ${problem.file}: ${problem.message} suss read the project with TypeScript's defaults in place of what it could not read.`,
-    fix: "Fix the tsconfig so TypeScript reads it without an error. An option newer than the TypeScript suss reads with is suss's limitation, and worth reporting.",
   };
 }
 

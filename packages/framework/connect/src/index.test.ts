@@ -20,6 +20,10 @@ describe("connectFramework", () => {
       kind: "framework",
       package: "@suss/framework-connect",
       dependencies: [],
+      sides: [
+        { semantics: "rpc", role: "provider" },
+        { semantics: "rpc", role: "consumer" },
+      ],
       reads: expect.stringContaining("Connect-ES"),
     });
   });

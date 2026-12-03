@@ -71,6 +71,9 @@ export function secretsManagerFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-aws-secrets-manager",
+  sides: [
+    { semantics: "storage", role: "consumer", system: "aws.secretsmanager" },
+  ],
   dependencies: [{ ecosystem: "npm", name: "@aws-sdk/client-secrets-manager" }],
   reads:
     "AWS Secrets Manager calls. Each one becomes a storage-access interaction on the secret.",

@@ -204,6 +204,7 @@ export function heyApiPack(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-hey-api",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [GENERATOR, ...CLIENT_PACKAGES].map((name) => ({
     ecosystem: "npm",
     name,

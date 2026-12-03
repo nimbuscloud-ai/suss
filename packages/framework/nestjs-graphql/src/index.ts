@@ -105,6 +105,7 @@ export function nestjsGraphqlFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-nestjs-graphql",
+  sides: [{ semantics: "graphql-resolver", role: "provider" }],
   dependencies: [{ ecosystem: "npm", name: "@nestjs/graphql" }],
   reads: "NestJS GraphQL resolvers.",
 };

@@ -143,6 +143,12 @@ export function cloudflareWorkersFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-cloudflare-workers",
+  sides: [
+    { semantics: "rest", role: "provider" },
+    { semantics: "message-bus", role: "consumer" },
+    { semantics: "runtime-config", role: "consumer" },
+    { semantics: "storage", role: "consumer" },
+  ],
   dependencies: [
     { ecosystem: "npm", name: "wrangler" },
     { ecosystem: "npm", name: "@cloudflare/workers-types" },

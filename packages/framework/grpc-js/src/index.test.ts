@@ -20,6 +20,10 @@ describe("grpcJsFramework", () => {
       kind: "framework",
       package: "@suss/framework-grpc-js",
       dependencies: [],
+      sides: [
+        { semantics: "rpc", role: "provider" },
+        { semantics: "rpc", role: "consumer" },
+      ],
       reads: expect.stringContaining("@grpc/grpc-js"),
     });
   });

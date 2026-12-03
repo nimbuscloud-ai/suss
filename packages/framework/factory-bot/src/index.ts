@@ -54,6 +54,7 @@ export function factoryBotFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-factory-bot",
+  sides: [],
   dependencies: [],
   reads:
     "factory_bot builds in tests (Ruby), typed by the class each factory builds, so a test's calls on them are followed.",

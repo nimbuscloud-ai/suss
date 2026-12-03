@@ -107,6 +107,9 @@ export function eventBridgeFramework(
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-aws-eventbridge",
+  sides: [
+    { semantics: "message-bus", role: "provider", system: "eventbridge" },
+  ],
   dependencies: [{ ecosystem: "npm", name: "@aws-sdk/client-eventbridge" }],
   reads:
     "AWS EventBridge \`PutEvents\` producer calls. Each one becomes a message-bus interaction.",

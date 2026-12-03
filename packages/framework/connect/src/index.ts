@@ -22,6 +22,10 @@ export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-connect",
   dependencies: [],
+  sides: [
+    { semantics: "rpc", role: "provider" },
+    { semantics: "rpc", role: "consumer" },
+  ],
   reads:
     "Connect services and clients written with Connect-ES. The pack has no patterns yet, so it doesn't read anything.",
 };

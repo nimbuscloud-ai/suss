@@ -46,6 +46,7 @@ export function pgFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-pg",
+  sides: [{ semantics: "storage", role: "consumer", system: "postgresql" }],
   dependencies: [{ ecosystem: "npm", name: "pg" }],
   reads:
     "node-postgres queries. Each one becomes a storage-access interaction on the tables its statement touches.",
