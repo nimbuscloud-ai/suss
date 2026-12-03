@@ -108,6 +108,10 @@ describe("what gets out of the handlers around a call", () => {
     ],
     ["yes", "try { await read(); } catch (e) { return Promise.reject(e); }"],
     ["yes", "try { await read(); } finally { cleanup(); }"],
+    [
+      "yes",
+      "try { await read(); } finally { for (const x of items) { if (x) break; } }",
+    ],
     ["yes", "await read().then((x) => x, () => 0);"],
     ["no", "try { await read(); } catch { return 1; }"],
     ["no", 'try { await read(); } catch (e) { throw new Error("x"); }'],
@@ -121,6 +125,10 @@ describe("what gets out of the handlers around a call", () => {
     ],
     ["no", "try { await read(); } catch (e) { e = new Error(); throw e; }"],
     ["no", "try { await read(); } finally { return 1; }"],
+    [
+      "no",
+      "for (const x of items) { try { await read(); } finally { break; } }",
+    ],
     ["maybe", "try { await read(); } catch (e) { next(e); }"],
     [
       "maybe",
@@ -129,6 +137,14 @@ describe("what gets out of the handlers around a call", () => {
     ["maybe", "try { await read(); } catch (e) { e = wrap(e); throw e; }"],
     ["maybe", "try { await read(); } catch (e) { try { throw e; } catch {} }"],
     ["maybe", "try { await read(); } finally { if (given) return 1; }"],
+    [
+      "maybe",
+      "try { await read(); } finally { switch (given) { default: return 1; case true: cleanup(); } }",
+    ],
+    [
+      "maybe",
+      "try { await read(); } catch (e) { switch (given) { default: throw e; case true: return 1; } }",
+    ],
     ["maybe", "try { items.forEach(() => read()); } catch { return 1; }"],
     [
       "maybe",
@@ -143,6 +159,7 @@ describe("what gets out of the handlers around a call", () => {
     ["yes", "try { read(); } catch { return 1; }"],
     ["no", "try { await read(); } catch { return 1; }"],
     ["no", "try { return await read(); } catch { return 1; }"],
+    ["no", "try { await (given ? read() : 0); } catch { return 1; }"],
     ["no", "return read().catch(() => 0);"],
     ["no", "return read().catch((e) => { return 0; });"],
     ["no", "return read().then((x) => x, () => 0);"],
