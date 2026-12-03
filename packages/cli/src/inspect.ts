@@ -152,7 +152,8 @@ const SHAPE_FORMATTERS: DispatchTable<TypeShape, string> = {
   integer: () => "int",
   number: () => "number",
   boolean: () => "bool",
-  null: () => "null",
+  // A document that can't say whether the value may be null hasn't said it may be.
+  null: (s) => (s.unstated === true ? "null (unstated)" : "null"),
   undefined: () => "undefined",
   unknown: () => "any",
 };
