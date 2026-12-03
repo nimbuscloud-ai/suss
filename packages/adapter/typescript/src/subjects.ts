@@ -47,12 +47,12 @@ const MAX_RESOLVE_DEPTH = 8;
 // ---------------------------------------------------------------------------
 // Promise `.then` / `.catch` parameter binding
 //
-// ECMAScript defines what `Promise.prototype.then` resolves to, so this
-// binding lives in the adapter (docs/theory/architecture.md, "Adapter vs pack
-// ownership"). In `expr.then(cb)` the first parameter of `cb` is the
-// resolved value of `expr`; resolving that parameter as a subject
-// follows the chain back to the upstream expression's value rather than
-// treating it as a unit input.
+// This binding lives in the adapter. ECMAScript defines what
+// `Promise.prototype.then` resolves to, and a pack adds only what a
+// runtime or a framework defines. In `expr.then(cb)` the first
+// parameter of `cb` is the resolved value of `expr`; resolving that
+// parameter as a subject follows the chain back to the upstream
+// expression's value rather than treating it as a unit input.
 //
 //   fetch(url).then(res => { if (!res.ok) ... })
 //     → res resolves to the result of `fetch` (dependency)

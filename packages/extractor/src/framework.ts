@@ -1999,8 +1999,8 @@ export interface PatternPack {
    * the table matches, and where the pack reads each one. A check reports
    * a call to a path no route serves only in a service whose packs all
    * state this, since otherwise "no route matches" could mean "suss did
-   * not read what does". The adapter writes what it read on one summary
-   * per run, an empty list included.
+   * not read what does". The adapter writes what it read on every route
+   * the pack recognized, an empty list included.
    */
   servedBeside?: ServedBesideDeclaration;
   /**
