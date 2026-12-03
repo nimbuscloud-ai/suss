@@ -1192,6 +1192,7 @@ function readCodeStructure(
     parameters: params,
     branches,
     ...(unmatchedReturns > 0 ? { unmatchedReturns } : {}),
+    ...(Node.isAsyncable(func) && func.isAsync() ? { rejects: true } : {}),
     bodyContent: bodyContentOf(func),
     dependencyCalls: depCalls,
     declaredContract: null,

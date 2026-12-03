@@ -192,7 +192,11 @@ function raiseOf(
   const { exceptionType, exceptionAncestors, ancestryIncomplete } = output;
   return {
     output: { ...output, message: null },
-    exception: { exceptionType, exceptionAncestors, ancestryIncomplete },
+    exception: transition.raised ?? {
+      exceptionType,
+      exceptionAncestors,
+      ancestryIncomplete,
+    },
     arrival,
   };
 }
