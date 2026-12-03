@@ -63,7 +63,11 @@ export function allMarkedLow(
     : findings.map((finding) => markedLow(finding, reason));
 }
 
-/** Whether an error handler added this outcome without the run knowing it catches the throw. */
+/**
+ * Whether the run could not tell if a handler catches the throw behind
+ * this outcome: an error handler that added it, or a `try` around the
+ * code that raises it.
+ */
 export function catchIsUncertain(transition: Transition): boolean {
   return readWrapperMetadata(transition)?.catchUncertain === true;
 }
@@ -77,7 +81,9 @@ export function unreadConditionReason(
   transition: Transition,
 ): string | null {
   if (catchIsUncertain(transition)) {
-    return "an error handler adds this outcome, and suss could not tell whether it catches what the route throws";
+    return readWrapperMetadata(transition)?.from === undefined
+      ? "a handler written around the code that sends this outcome may catch it first, and suss could not tell whether it does"
+      : "an error handler adds this outcome, and suss could not tell whether it catches what the route throws";
   }
   const unread = transition.conditions.find((p) => conditionUnread(handler, p));
   if (unread === undefined) {
