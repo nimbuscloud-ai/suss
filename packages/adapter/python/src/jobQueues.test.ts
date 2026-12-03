@@ -280,7 +280,7 @@ describe("an enqueue", () => {
       (gap) => gap.type === "unfollowedCall",
     );
     expect(gaps.map((gap) => gap.callee)).toEqual(["task.delay"]);
-    expect(gaps[0]?.description).toContain("could not settle which job");
+    expect(gaps[0]?.description).toContain("couldn't work out which job");
   });
 
   it("reads arguments it cannot list as the value written, and none behind a star", () => {

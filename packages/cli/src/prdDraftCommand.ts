@@ -73,11 +73,12 @@ function header(intent: BoundaryIntentSummary, from: string): string[] {
     `# One scenario per outcome it declares, read from ${from}.`,
     "#",
     "# Each link points at an outcome the boundary document declares, and",
-    "# the words beside it are the part nothing but a person can supply:",
+    "# the words beside it are the part only a person can supply:",
     "# the situation, and what should happen in it.",
     "#",
-    "# Until the blanks are filled the reader rejects this file and says so,",
-    "# which is what keeps an uncurated draft from passing for finished.",
+    "# Until the blanks are filled the reader refuses to load this file and",
+    "# prints which fields are still blank, which keeps an uncurated draft",
+    "# from passing for finished.",
   ];
 }
 
@@ -170,7 +171,7 @@ function readIntentDirectory(from: string): IntentSummary[] {
   } catch (error) {
     const said = error instanceof Error ? error.message : String(error);
     throw new UsageError(
-      `${said}\n\nA PRD links to outcome ids, so everything in the folder has to load before this can write one.`,
+      `${said}\n\nA PRD links to outcome ids. Everything in the folder has to load before this can write one.`,
     );
   }
 }
@@ -190,7 +191,7 @@ export function prdDraft(options: PrdDraftOptions): number {
 
   if (result.drafted.length === 0) {
     process.stderr.write(
-      `No boundary intent in ${options.from} needs a PRD.${coveredReport(result.covered)}\n`,
+      `The boundary intent in ${options.from} doesn't need a PRD.${coveredReport(result.covered)}\n`,
     );
     return 1;
   }

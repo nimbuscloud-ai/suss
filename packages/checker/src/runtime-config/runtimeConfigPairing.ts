@@ -738,7 +738,7 @@ function recognizerAbsentFindings(scoped: ScopedRuntime[]): Finding[] {
       boundary: entry.binding,
       provider: makeSide(entry.runtime),
       consumer: makeSide(entry.runtime),
-      description: `${document} declares environment variables and these summaries record no environment read anywhere, so whether code reads them was not checked. If the code reads process.env, extract with the node pack in the framework list (-f node) so the reads are in the summaries.`,
+      description: `${document} declares environment variables and these summaries have no environment read in them, so whether code reads them was not checked. If the code reads process.env, extract with the node pack in the framework list (-f node) so the reads are in the summaries.`,
       severity: "info",
     });
   }
@@ -757,7 +757,7 @@ function makeUnusedFinding(
     provider: makeSide(runtime),
     // No code reads it, so the runtime fills the required consumer side.
     consumer: makeSide(runtime),
-    description: `${semantics.instanceName} declares environment variable ${varName} but no code in its codeScope reads ${readSpelling(semantics, varName)}.`,
+    description: `${semantics.instanceName} declares environment variable ${varName} but its codeScope has no code that reads ${readSpelling(semantics, varName)}.`,
     severity: "warning",
   };
 }
@@ -810,7 +810,7 @@ function makeDocumentUnusedFinding(
     // against the first runtime the document declares.
     provider: makeSide(runtime),
     consumer: makeSide(runtime),
-    description: `${runtime.location.file} declares environment variable ${varName} for every runtime it holds, and no code in any of their codeScopes reads process.env.${varName}.`,
+    description: `${runtime.location.file} declares environment variable ${varName} for every runtime it holds, and their codeScopes have no code that reads process.env.${varName}.`,
     severity: "warning",
   };
 }
@@ -841,7 +841,7 @@ function makeContestedScopeFinding(
     boundary: representative.binding,
     provider: makeSide(representative.runtime),
     consumer: makeSide(code),
-    description: `${candidates.length} runtimes declared ${whereDeclared(candidates)} name a source directory holding ${code.location.file}, and nothing says which of them runs ${code.identity.name}, so its process.env reads were checked against none of them. Discovering ${code.identity.name} under a template entry, or giving each runtime a CodeUri of its own, would place it.`,
+    description: `${candidates.length} runtimes declared ${whereDeclared(candidates)} name a source directory holding ${code.location.file}, and these summaries don't say which of them runs ${code.identity.name}. suss didn't check its process.env reads against any of them. Discovering ${code.identity.name} under a template entry, or giving each runtime a CodeUri of its own, would place it.`,
     severity: "info",
   };
 }
@@ -869,10 +869,10 @@ function makeScopeUnknownFinding(
 function whyUnplaced(runtime: BehavioralSummary): string {
   const contract = readRuntimeContractMetadata(runtime);
   if (contract?.image !== undefined) {
-    return `It runs the image ${contract.image}, which is built outside this repository, so no code here is known to be its own.`;
+    return `It runs the image ${contract.image}, which is built outside this repository, so suss doesn't know which code is its own.`;
   }
   if (contract?.entryPoint !== undefined) {
-    return `Its entry point is ${contract.entryPoint}, which matches no module in this run. Extracting the code the deployment packages would place it.`;
+    return `Its entry point is ${contract.entryPoint}, which doesn't match any module in this run. Extracting the code the deployment packages would place it.`;
   }
   return "Add Metadata.SussCodeScope to the resource, or give it a SAM CodeUri, so its environment can be paired with the code that reads it.";
 }

@@ -328,8 +328,8 @@ function judged(
 
 function uncheckedBecause({ spelled, candidates }: Unresolved): string {
   return candidates.length === 0
-    ? `suss has no boundary spelled ${spelled}, so it cannot check this entry.`
-    : `${couldMean(spelled, candidates)}, so suss cannot check this entry. Spell out the one it is about.`;
+    ? `suss has no boundary spelled ${spelled}. It can't check this entry.`
+    : `${couldMean(spelled, candidates)}. suss can't check this entry. Spell out the one it is about.`;
 }
 
 type BoundaryVerdict = (
@@ -368,7 +368,8 @@ const BOUNDARY_VERDICTS: Record<ChangeVerb, BoundaryVerdict> = {
       outcomes,
       moved,
       (outcome) => changed.some((t) => endsAs(outcome, t)),
-      (missing) => `no new or changed outcome at ${label} can ${missing}.`,
+      (missing) =>
+        `${label} has no new or changed outcome that can ${missing}.`,
     );
   },
   removes: (names, outcomes, readings) => {
@@ -445,7 +446,7 @@ const EFFECT_VERDICTS: Record<ChangeVerb, EffectVerdict> = {
     );
     const because =
       at === null
-        ? `no boundary newly ${effectWords(effect, "s")}.`
+        ? `there is no boundary that newly ${effectWords(effect, "s")}.`
         : `${spelled(at, readings)} does not newly ${effectWords(effect)}.`;
     return gained.length === 0 ? notDone(because) : doneBy(gained);
   },
@@ -457,7 +458,7 @@ const EFFECT_VERDICTS: Record<ChangeVerb, EffectVerdict> = {
     );
     const because =
       at === null
-        ? `no boundary that used to ${effectWords(effect)} has stopped.`
+        ? `there is no boundary that used to ${effectWords(effect)} and has stopped.`
         : `${spelled(at, readings)} still does, or never did, ${effectWords(effect)}.`;
     return lost.length === 0 ? notDone(because) : doneBy(lost);
   },

@@ -102,7 +102,7 @@ export function formatMissingSubmodules(submodules: Submodule[]): string {
   const paths = missing.map((submodule) => submodule.declaredPath).join(", ");
   return [
     `  ${missing.length === 1 ? "A submodule of this project is" : `${missing.length} submodules of this project are`} not checked out: ${paths}.`,
-    "  Any import reaching into one of them resolves to nothing, so the code that depends on it reads as though it declared no boundaries.",
+    "  Any import reaching into one of them doesn't resolve to anything, so the code that depends on it reads as though it didn't declare any boundaries.",
     "  Run `git submodule update --init --recursive` and try again.",
     "",
   ].join("\n");

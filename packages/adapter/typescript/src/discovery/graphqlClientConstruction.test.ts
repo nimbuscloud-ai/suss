@@ -619,7 +619,7 @@ describe("stampGraphqlClientRefs, a client the call chose", () => {
     expect(meta?.unresolvedClient).toEqual({
       reference: "https://two.example.com",
       reason:
-        "it passes the client built with https://two.example.com, the project builds more than one client, and no `clients` entry in the pack options says which service https://two.example.com talks to",
+        "it passes the client built with https://two.example.com, the project builds more than one client, and the pack options have no `clients` entry that says which service https://two.example.com talks to",
     });
   });
 

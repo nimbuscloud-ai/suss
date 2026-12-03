@@ -150,7 +150,7 @@ export const PACK_ROWS = {
     technology: "NestJS microservices",
     group: "queues",
     status: "part",
-    part: 'An object pattern such as `@MessagePattern({ cmd: "sum" })` gets no channel, `@Payload("field")` does not narrow the input, and a reply is not paired with the caller waiting for it.',
+    part: 'An object pattern such as `@MessagePattern({ cmd: "sum" })` doesn\'t get a channel, `@Payload("field")` doesn\'t narrow the input, and a reply is not paired with the caller waiting for it.',
   },
   "nestjs-rest": { technology: "NestJS", group: "servers" },
   "net-http": { technology: "Net::HTTP", group: "clients" },
@@ -314,7 +314,7 @@ export const OTHER_ROWS = [
     languages: "Python",
     status: "reads",
     reads:
-      "Python source through tree-sitter, with no interpreter or virtualenv needed.",
+      "Python source through tree-sitter, without needing an interpreter or virtualenv.",
     link: "/guides/python-and-ruby",
   },
   {
@@ -323,7 +323,7 @@ export const OTHER_ROWS = [
     languages: "Ruby",
     status: "reads",
     reads:
-      "Ruby source through tree-sitter, with no interpreter or bundle needed.",
+      "Ruby source through tree-sitter, without needing an interpreter or bundle.",
     link: "/guides/python-and-ruby",
   },
   {
@@ -331,7 +331,7 @@ export const OTHER_ROWS = [
     group: "languages",
     languages: "Go",
     status: "no",
-    reads: "No adapter reads Go.",
+    reads: "There is no adapter for Go.",
     link: "/reference/compatibility#languages",
   },
   {
@@ -340,7 +340,7 @@ export const OTHER_ROWS = [
     languages: "Java, Kotlin",
     status: "no",
     reads:
-      "No adapter reads Java or Kotlin, so Spring Boot is not read either.",
+      "There is no adapter for Java or Kotlin. Spring Boot isn't read either.",
     link: "/reference/compatibility#languages",
   },
   {
@@ -348,7 +348,7 @@ export const OTHER_ROWS = [
     group: "languages",
     languages: "C#",
     status: "no",
-    reads: "No adapter reads C#, so ASP.NET is not read either.",
+    reads: "There is no adapter for C#. ASP.NET isn't read either.",
     link: "/reference/compatibility#languages",
   },
   {
@@ -356,7 +356,7 @@ export const OTHER_ROWS = [
     group: "languages",
     languages: "PHP",
     status: "no",
-    reads: "No adapter reads PHP, so Laravel is not read either.",
+    reads: "There is no adapter for PHP. Laravel isn't read either.",
     link: "/reference/compatibility#languages",
   },
   {
@@ -364,7 +364,7 @@ export const OTHER_ROWS = [
     group: "languages",
     languages: "Rust",
     status: "no",
-    reads: "No adapter reads Rust.",
+    reads: "There is no adapter for Rust.",
     link: "/reference/compatibility#languages",
   },
   {
@@ -373,7 +373,7 @@ export const OTHER_ROWS = [
     languages: "Python",
     status: "no",
     dependency: "django",
-    reads: "No pack reads Django views or URL routing.",
+    reads: "There is no pack for Django views or URL routing.",
   },
   {
     technology: "Django REST framework",
@@ -381,7 +381,7 @@ export const OTHER_ROWS = [
     languages: "Python",
     status: "no",
     dependency: "djangorestframework",
-    reads: "No pack reads its views, viewsets or routers.",
+    reads: "There is no pack for its views, viewsets or routers.",
   },
   {
     technology: "Flask",
@@ -398,7 +398,7 @@ export const OTHER_ROWS = [
     languages: "Python",
     status: "no",
     dependency: "quart",
-    reads: "No pack reads Quart routes.",
+    reads: "There is no pack for Quart routes.",
   },
   {
     technology: "Bottle",
@@ -406,7 +406,7 @@ export const OTHER_ROWS = [
     languages: "Python",
     status: "no",
     dependency: "bottle",
-    reads: "No pack reads Bottle routes.",
+    reads: "There is no pack for Bottle routes.",
   },
   {
     technology: "Koa",
@@ -414,7 +414,7 @@ export const OTHER_ROWS = [
     languages: "TypeScript, JavaScript",
     status: "no",
     dependency: "koa",
-    reads: "No pack reads Koa routes or middleware.",
+    reads: "There is no pack for Koa routes or middleware.",
   },
   {
     technology: "hapi",
@@ -422,7 +422,7 @@ export const OTHER_ROWS = [
     languages: "TypeScript, JavaScript",
     status: "no",
     dependency: "@hapi/hapi",
-    reads: "No pack reads hapi routes.",
+    reads: "There is no pack for hapi routes.",
   },
   {
     technology: "tRPC",
@@ -430,7 +430,7 @@ export const OTHER_ROWS = [
     languages: "TypeScript",
     status: "no",
     dependency: "@trpc/server",
-    reads: "No pack reads tRPC routers or the client calls to them.",
+    reads: "There is no pack for tRPC routers or the client calls to them.",
   },
   {
     technology: "Sinatra",
@@ -438,7 +438,7 @@ export const OTHER_ROWS = [
     languages: "Ruby",
     status: "no",
     dependency: "sinatra",
-    reads: "No pack reads Sinatra routes.",
+    reads: "There is no pack for Sinatra routes.",
   },
   {
     technology: "Grape",
@@ -446,14 +446,14 @@ export const OTHER_ROWS = [
     languages: "Ruby",
     status: "no",
     dependency: "grape",
-    reads: "No pack reads Grape APIs.",
+    reads: "There is no pack for Grape APIs.",
   },
   {
     technology: "gRPC `.proto` files",
     group: "servers",
     languages: "TypeScript, Python, Ruby",
     status: "no",
-    reads: "Nothing reads a `.proto` file as a contract yet.",
+    reads: "There is no reader for a `.proto` file as a contract yet.",
   },
   {
     technology: "Angular HttpClient",
@@ -461,28 +461,28 @@ export const OTHER_ROWS = [
     languages: "TypeScript",
     status: "no",
     dependency: "@angular/common",
-    reads: "No pack reads calls through Angular's HttpClient.",
+    reads: "There is no pack for calls through Angular's HttpClient.",
   },
   {
     technology: "urql",
     group: "clients",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads urql hooks or client calls.",
+    reads: "There is no pack for urql hooks or client calls.",
   },
   {
     technology: "Relay",
     group: "clients",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads Relay queries or fragments.",
+    reads: "There is no pack for Relay queries or fragments.",
   },
   {
     technology: "graphql-request",
     group: "clients",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads graphql-request calls.",
+    reads: "There is no pack for graphql-request calls.",
   },
   {
     technology: "GraphQL Code Generator client preset",
@@ -507,56 +507,58 @@ export const OTHER_ROWS = [
     group: "clients",
     languages: "TypeScript, Python, Ruby",
     status: "no",
-    reads: "No pack reads the clients openapi-generator or oazapfts write.",
+    reads:
+      "There is no pack for the clients openapi-generator or oazapfts write.",
   },
   {
     technology: "MongoDB Node.js driver",
     group: "databases",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads the `mongodb` driver. Mongoose models are read.",
+    reads:
+      "There is no pack for the `mongodb` driver. Mongoose models are read.",
   },
   {
     technology: "Sequelize",
     group: "databases",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads Sequelize models or queries.",
+    reads: "There is no pack for Sequelize models or queries.",
   },
   {
     technology: "Knex and Kysely",
     group: "databases",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads either query builder.",
+    reads: "There is no pack for either query builder.",
   },
   {
     technology: "MikroORM",
     group: "databases",
     languages: "TypeScript",
     status: "no",
-    reads: "No pack reads MikroORM entities or repositories.",
+    reads: "There is no pack for MikroORM entities or repositories.",
   },
   {
     technology: "mysql2",
     group: "databases",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads mysql2 queries.",
+    reads: "There is no pack for mysql2 queries.",
   },
   {
     technology: "Django ORM",
     group: "databases",
     languages: "Python",
     status: "no",
-    reads: "No pack reads Django models or querysets.",
+    reads: "There is no pack for Django models or querysets.",
   },
   {
     technology: "Supabase",
     group: "databases",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads `supabase-js` calls.",
+    reads: "There is no pack for `supabase-js` calls.",
   },
   {
     technology: "Firebase and Firestore",
@@ -564,7 +566,7 @@ export const OTHER_ROWS = [
     languages: "TypeScript, JavaScript",
     status: "part",
     reads:
-      "A Firestore database a Terraform file declares, through `suss contract --from terraform`. No pack reads Firebase or Firestore calls.",
+      "A Firestore database a Terraform file declares, through `suss contract --from terraform`. There is no pack for Firebase or Firestore calls.",
     link: "/packs/contract-sources#terraform",
   },
   {
@@ -599,7 +601,7 @@ export const OTHER_ROWS = [
     group: "queues",
     languages: "TypeScript, Python, Ruby",
     status: "no",
-    reads: "No pack reads amqplib, pika or bunny calls.",
+    reads: "There is no pack for amqplib, pika or bunny calls.",
   },
   {
     technology: "Amazon Kinesis",
@@ -607,7 +609,7 @@ export const OTHER_ROWS = [
     languages: "TypeScript, Python, Ruby",
     status: "part",
     reads:
-      "Kinesis streams and Firehose delivery streams a Terraform file declares. No pack reads Kinesis producer calls, and a Lambda function's Kinesis trigger is not wired.",
+      "Kinesis streams and Firehose delivery streams a Terraform file declares. There is no pack for Kinesis producer calls, and a Lambda function's Kinesis trigger is not wired.",
     link: "/packs/contract-sources#terraform",
   },
   {
@@ -615,21 +617,21 @@ export const OTHER_ROWS = [
     group: "clouds",
     languages: "TypeScript, Python",
     status: "no",
-    reads: "No pack reads Azure Functions.",
+    reads: "There is no pack for Azure Functions.",
   },
   {
     technology: "Azure Service Bus and Event Hubs",
     group: "clouds",
     languages: "TypeScript, Python",
     status: "no",
-    reads: "No pack reads Azure messaging calls.",
+    reads: "There is no pack for Azure messaging calls.",
   },
   {
     technology: "Azure Cosmos DB and Blob Storage",
     group: "clouds",
     languages: "TypeScript, Python",
     status: "no",
-    reads: "No pack reads Azure storage calls.",
+    reads: "There is no pack for Azure storage calls.",
   },
   {
     technology: "Google Cloud Functions and Cloud Run",
@@ -637,7 +639,7 @@ export const OTHER_ROWS = [
     languages: "TypeScript, Python",
     status: "part",
     reads:
-      "A service, job or function a Terraform file declares, through `suss contract --from terraform`. The code is read as the framework it uses, such as Express or FastAPI, and no pack reads a Cloud Functions handler on its own.",
+      "A service, job or function a Terraform file declares, through `suss contract --from terraform`. The code is read as the framework it uses, such as Express or FastAPI, and there is no pack for a Cloud Functions handler by itself.",
     link: "/packs/contract-sources#terraform",
   },
   {
@@ -682,28 +684,28 @@ export const OTHER_ROWS = [
     group: "specs",
     languages: "YAML, JSON",
     status: "no",
-    reads: "No reader takes an AsyncAPI document.",
+    reads: "There is no reader for an AsyncAPI document.",
   },
   {
     technology: "Pact contracts",
     group: "specs",
     languages: "JSON",
     status: "no",
-    reads: "No reader takes a Pact file.",
+    reads: "There is no reader for a Pact file.",
   },
   {
     technology: "Jest",
     group: "tests",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads Jest tests. Vitest tests are read.",
+    reads: "There is no pack for Jest tests. Vitest tests are read.",
   },
   {
     technology: "Playwright and Cypress",
     group: "tests",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads end-to-end tests.",
+    reads: "There is no pack for end-to-end tests.",
   },
   {
     technology: "Vue single-file components",
@@ -728,7 +730,7 @@ export const OTHER_ROWS = [
     group: "frontend",
     languages: "TypeScript",
     status: "no",
-    reads: "No pack reads Angular components or services.",
+    reads: "There is no pack for Angular components or services.",
   },
   {
     technology: "SWR",
@@ -736,14 +738,14 @@ export const OTHER_ROWS = [
     languages: "TypeScript, JavaScript",
     status: "no",
     reads:
-      "No pack links a `useSWR` hook to its fetcher. A fetcher that calls `fetch` or axios is read as a client.",
+      "There is no pack that links a `useSWR` hook to its fetcher. A fetcher that calls `fetch` or axios is read as a client.",
   },
   {
     technology: "Redux Toolkit and RTK Query",
     group: "frontend",
     languages: "TypeScript, JavaScript",
     status: "no",
-    reads: "No pack reads Redux stores or RTK Query endpoints.",
+    reads: "There is no pack for Redux stores or RTK Query endpoints.",
   },
   {
     technology: "Claude Code",

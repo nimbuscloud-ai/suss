@@ -104,7 +104,7 @@ describe("one Lambda invoking another", () => {
     const run = runSuss(["inspect", together]);
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toContain(
-      "Nothing in the template routes an event here. It is invoked by OrderApi.handler.",
+      "The template doesn't route an event here. It is invoked by OrderApi.handler.",
     );
   });
 

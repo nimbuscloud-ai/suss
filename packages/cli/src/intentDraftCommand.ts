@@ -528,13 +528,14 @@ function header(group: BoundaryGroup, from: string): string[] {
     `# ${group.key}, as the code has it today.`,
     `# Read from ${read}, by way of ${from}.`,
     "#",
-    "# Written from what the code does, so it says nothing about why. Fill in",
+    "# Written from what the code does, so it doesn't say anything about why. Fill in",
     "# purpose and audience, rename this document and its outcome ids to what",
     '# your team calls them, then set source to "inferred, curated" so findings',
     "# against it count at full severity.",
     "#",
-    "# Until the blanks are filled the reader rejects this file and says so,",
-    "# which is what keeps an uncurated draft from passing for finished.",
+    "# Until the blanks are filled the reader refuses to load this file and",
+    "# prints which fields are still blank, which keeps an uncurated draft",
+    "# from passing for finished.",
   ];
 }
 
@@ -609,8 +610,8 @@ function draftDocument(
       boundary: group.key,
       reason:
         transitions.length === 0
-          ? "the summaries record no transition for it"
-          : "no transition of it produces a response, a return, or a throw",
+          ? "the summaries don't record a transition for it"
+          : "it has no transition that produces a response, a return, or a throw",
     };
   }
 
@@ -645,8 +646,8 @@ function draftDocument(
       ? []
       : [
           "#",
-          `# ${dropped} transition(s) here produce nothing this schema can`,
-          "# declare, so no outcome below covers them.",
+          `# ${dropped} transition(s) here don't produce anything this schema can`,
+          "# declare, so the outcomes below don't cover them.",
         ];
 
   const unsettled = unsettledVariables(group.summaries, deploymentOfUnit);
@@ -655,7 +656,7 @@ function draftDocument(
       ? []
       : [
           "#",
-          `# Nothing read here says what ${unsettled.join(", ")} is set to, so a`,
+          `# These summaries don't say what ${unsettled.join(", ")} is set to, so a`,
           "# results line below names that variable rather than what it reaches.",
           "# Read the deployment that sets it in and infer again.",
         ];
@@ -766,7 +767,7 @@ export function intentDraft(options: IntentDraftOptions): number {
 
   if (result.drafted.length === 0) {
     process.stderr.write(
-      `No boundary in ${options.from} could be drafted as intent.${undraftedReport(result.undrafted)}\n`,
+      `suss couldn't draft intent for any boundary in ${options.from}.${undraftedReport(result.undrafted)}\n`,
     );
     return 1;
   }
@@ -816,6 +817,5 @@ function undraftedReport(undrafted: UndraftedBoundary[]): string {
     lines.push(`  and ${left} more`);
   }
 
-  const plural = undrafted.length === 1 ? "y" : "ies";
-  return `\n\nNo document for ${undrafted.length} boundar${plural}:\n${lines.join("\n")}`;
+  return `\n\nBoundaries without a document (${undrafted.length}):\n${lines.join("\n")}`;
 }

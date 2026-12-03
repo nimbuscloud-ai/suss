@@ -242,7 +242,7 @@ function callerUnit(
 
 function unfollowedReason(followed: number, unfollowed: number): string {
   if (followed === 0) {
-    return "the document argument is this function's parameter, and no call of the function was found in the files read";
+    return "the document argument is this function's parameter, and the files read have no call of the function";
   }
   return `the document argument is this function's parameter: ${followed} of its callers were read as operations of their own, and ${unfollowed} could not be followed`;
 }

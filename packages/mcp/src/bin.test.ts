@@ -62,7 +62,7 @@ describe("suss-mcp flags", () => {
     });
     expect(run.status).toBe(0);
     expect(run.stdout).toContain("Usage: suss-mcp [project-dir]");
-    expect(run.stderr).not.toContain("matched a pack");
+    expect(run.stderr).not.toContain("that matches a pack");
   });
 
   it("refuses a flag it does not take", () => {

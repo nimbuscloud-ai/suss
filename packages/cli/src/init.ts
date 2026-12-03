@@ -819,7 +819,7 @@ async function readForInit(
     }
 
     return {
-      reason: `the ${from} reader found nothing it reads there`,
+      reason: `the ${from} reader didn't find anything it reads there`,
       warnings,
     };
   } catch (error) {
@@ -1337,9 +1337,7 @@ export function setupStepLines(projects: ReadonlyArray<ProjectAt>): string[] {
     "",
     "   suss check --dir summaries/",
     "",
-    dim(
-      "   It exits non-zero on an error, so these commands work as a CI step.",
-    ),
+    dim("   It exits non-zero on an error. These commands work as a CI step."),
     dim(
       "   A finding you accept goes in .sussignore, and check prints the rule to paste.",
     ),
@@ -1350,7 +1348,7 @@ export function setupStepLines(projects: ReadonlyArray<ProjectAt>): string[] {
 function nothingToReadLines(report: InitReport): string[] {
   if (report.sharedLibrary !== undefined) {
     return [
-      `${green("✓")} ${report.root} is shared code with no entry point of its own.`,
+      `${green("✓")} ${report.root} is shared code without an entry point.`,
     ];
   }
 
@@ -1361,10 +1359,12 @@ function nothingToReadLines(report: InitReport): string[] {
   }
 
   return [
-    `${yellow("!")} Nothing in ${report.root} matched a pack.`,
+    `${yellow("!")} suss didn't find anything in ${report.root} that matches a pack.`,
     "",
     dim("  suss reads code through a pack per framework, client, or schema it"),
-    dim("  recognizes, and this project's dependencies name none of them."),
+    dim(
+      "  recognizes, and this project's dependencies don't include any of them.",
+    ),
     dim("  Run `suss --help` for the built-in list."),
   ];
 }
@@ -1578,7 +1578,7 @@ function databaseFor(
 /** How much a pack reads without its config, as the start of a sentence that `why` finishes. */
 export function configurationNeed(configuration: PackConfiguration): string {
   return configuration.required
-    ? "reads nothing until you tell it"
+    ? "doesn't read anything until you tell it"
     : "reads more if you tell it";
 }
 
@@ -1588,7 +1588,7 @@ function unreadLines(report: InitReport): string[] {
     return [];
   }
 
-  const lines = ["", `  ${yellow("!")} ${bold("What suss could not read")}`];
+  const lines = ["", `  ${yellow("!")} ${bold("Unread")}`];
   for (const entry of unread) {
     lines.push(`    ${cyan(entry.where)}  ${dim(entry.reason)}`);
   }
@@ -1609,10 +1609,7 @@ function emptyContractLines(report: InitReport): string[] {
     return [];
   }
 
-  const lines = [
-    "",
-    `  ${yellow("!")} ${bold("Contracts with nothing to read")}`,
-  ];
+  const lines = ["", `  ${yellow("!")} ${bold("Contracts left out")}`];
   const indent = `    ${"".padEnd(16)} `;
   for (const entry of empty) {
     lines.push(`    ${cyan(entry.name.padEnd(16))} ${dim(entry.because)}`);
@@ -1626,7 +1623,9 @@ function emptyContractLines(report: InitReport): string[] {
     }
   }
   lines.push(
-    dim("    suss prints no command for these, since each would read nothing."),
+    dim(
+      "    suss doesn't print a command for these, since it wouldn't read anything.",
+    ),
   );
   return lines;
 }
@@ -1650,7 +1649,7 @@ function coveredContractLines(report: InitReport): string[] {
   }
   lines.push(
     dim(
-      "    suss prints no command for these, since reading both would report each finding twice.",
+      "    suss doesn't print a command for these, since reading both would report each finding twice.",
     ),
   );
   return lines;
@@ -1665,13 +1664,13 @@ function sharedLibraryLines(report: InitReport): string[] {
   const indent = `    ${"".padEnd(16)} `;
   const readBy =
     library.readBy.length === 0
-      ? "nothing reaches it: no package here that suss reads depends on it"
+      ? "it isn't reached: the packages here that suss reads don't depend on it"
       : `read through ${joinNames(library.readBy)}, which depend on it`;
   return [
     "",
     `  ${bold("Shared code")}`,
     `    ${cyan(LANGUAGE_LABEL.typescript.padEnd(16))} ${dim(readBy)}`,
-    `${indent}${dim(`no extract of its own, since its packs (${library.packs.join(", ")}) don't find a route or handler in it to start from`)}`,
+    `${indent}${dim(`without a separate extract, since its packs (${library.packs.join(", ")}) don't find a route or handler in it to start from`)}`,
   ];
 }
 
@@ -1688,7 +1687,7 @@ function emptyExtractLines(report: InitReport): string[] {
     return [];
   }
 
-  const lines = ["", `  ${yellow("!")} ${bold("Code with nothing to read")}`];
+  const lines = ["", `  ${yellow("!")} ${bold("Code left out")}`];
   const indent = `    ${"".padEnd(16)} `;
   for (const entry of empty) {
     lines.push(
@@ -1697,7 +1696,9 @@ function emptyExtractLines(report: InitReport): string[] {
     lines.push(`${indent}${dim(entry.reason)}`);
   }
   lines.push(
-    dim("    suss prints no extract for these, since each would read nothing."),
+    dim(
+      "    suss doesn't print an extract for these, since it wouldn't read anything.",
+    ),
   );
   return lines;
 }

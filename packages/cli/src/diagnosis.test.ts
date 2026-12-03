@@ -5,7 +5,7 @@ import { renderDiagnosis } from "./diagnosis.js";
 describe("renderDiagnosis", () => {
   it("renders problem, cause, and a pastable command in that order", () => {
     const lines = renderDiagnosis({
-      problem: "No discovery pack is loaded.",
+      problem: "There is no discovery pack loaded.",
       cause: "aws-sqs labels calls inside boundaries.",
       fix: {
         command: "suss extract -f express -f aws-sqs",
@@ -13,7 +13,7 @@ describe("renderDiagnosis", () => {
       },
     });
     expect(lines).toEqual([
-      "  No discovery pack is loaded.",
+      "  There is no discovery pack loaded.",
       "  aws-sqs labels calls inside boundaries.",
       "  Try: suss extract -f express -f aws-sqs  (see --help)",
     ]);
@@ -21,11 +21,11 @@ describe("renderDiagnosis", () => {
 
   it("renders advice bare and leaves out absent parts", () => {
     const lines = renderDiagnosis({
-      problem: "That tsconfig matched no source files.",
+      problem: "That tsconfig doesn't match any source files.",
       fix: { advice: "Check its include patterns." },
     });
     expect(lines).toEqual([
-      "  That tsconfig matched no source files.",
+      "  That tsconfig doesn't match any source files.",
       "  Check its include patterns.",
     ]);
   });

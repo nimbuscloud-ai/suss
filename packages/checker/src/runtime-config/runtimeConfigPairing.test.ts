@@ -286,7 +286,7 @@ describe("checkRuntimeConfig", () => {
 
     expect(findings.map((f) => f.severity)).toEqual(["info"]);
     expect(findings[0]?.description).toContain(
-      "record no environment read anywhere",
+      "have no environment read in them",
     );
   });
 
@@ -306,7 +306,7 @@ describe("checkRuntimeConfig", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0].severity).toBe("info");
     expect(findings[0].description).toContain(
-      "record no environment read anywhere",
+      "have no environment read in them",
     );
   });
 
@@ -886,7 +886,7 @@ describe("checkRuntimeConfig", () => {
       const unused = findings.filter((f) => f.kind === "boundaryFieldUnused");
       expect(unused).toHaveLength(1);
       expect(unused[0].severity).toBe("info");
-      expect(unused[0].description).toContain("no environment read anywhere");
+      expect(unused[0].description).toContain("no environment read in them");
       expect(unused[0].description).toContain("-f node");
     });
 
@@ -907,7 +907,7 @@ describe("checkRuntimeConfig", () => {
       expect(unused).toHaveLength(1);
       // A run with no read anywhere cannot judge this variable either, so
       // the one finding is the abstention.
-      expect(unused[0].description).toContain("no environment read anywhere");
+      expect(unused[0].description).toContain("no environment read in them");
     });
 
     it("reports a resource's own unread variable once some read exists in the run", () => {

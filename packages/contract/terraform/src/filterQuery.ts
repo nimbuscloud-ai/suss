@@ -103,7 +103,7 @@ export function parseFilterQuery(source: string): FilterParse {
   if (!reader.atEnd()) {
     return {
       ok: false,
-      reason: `nothing joins the term at "${reader.rest()}"`,
+      reason: `the term at "${reader.rest()}" isn't joined to anything`,
     };
   }
   return { ok: true, query };
@@ -153,7 +153,7 @@ function tokenize(source: string): Tokenized {
     }
     const word = readWord(source, at);
     if (word === null) {
-      return { ok: false, reason: `nothing readable at "${char}"` };
+      return { ok: false, reason: `there is nothing readable at "${char}"` };
     }
     tokens.push({ type: "word", text: word.value });
     at = word.next;
@@ -208,7 +208,7 @@ function readWord(
 class TokenReader {
   private at = 0;
   /** What stopped the last read, for the caller to report. */
-  reason = "the filter states no comparison";
+  reason = "the filter has no comparison";
 
   constructor(private readonly tokens: Token[]) {}
 
@@ -327,14 +327,14 @@ class TokenReader {
       return null;
     }
     if (operator === undefined || operator.type !== "operator") {
-      this.reason = `"${key.text}" is compared to nothing`;
+      this.reason = `"${key.text}" isn't compared to anything`;
       return null;
     }
     if (
       value === undefined ||
       (value.type !== "word" && value.type !== "string")
     ) {
-      this.reason = `"${key.text}" is compared to no value`;
+      this.reason = `"${key.text}" isn't compared to a value`;
       return null;
     }
     this.at += 3;

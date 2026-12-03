@@ -159,10 +159,10 @@ function constructSubject(subject: string, loaded: LoadedSummaries): Picked {
   return {
     subject: null,
     headline: spelled.found
-      ? `Nothing in these summaries is at ${subject}.`
+      ? `There is nothing at ${subject} in these summaries.`
       : spelled.headline,
     needs: [
-      `Extract the code that defines or calls ${subject} into the same folder, then ask again. A library no pack reads, such as a cache client, is not a boundary suss records yet.`,
+      `Extract the code that defines or calls ${subject} into the same folder, then ask again. A library without a pack, such as a cache client, is not a boundary suss records yet.`,
     ],
   };
 }
@@ -230,7 +230,7 @@ function headlineOf(
   const where = at === null ? "" : ` (${at.file}:${at.line})`;
   const does =
     usage.touches.length === 0
-      ? "touches no boundary suss reads"
+      ? "doesn't touch any boundary suss reads"
       : sentenceList(usage.touches.map(touchWords));
   const calls = callCount(usage);
   const files = fileCount(usage);
@@ -366,7 +366,7 @@ const GAP_LINE: {
   inside: (gap) =>
     `${gap.file}:${gap.line} ${gap.name} makes a call suss did not follow: ${gap.callee}`,
   unreached: (gap) =>
-    `${gap.file}:${gap.line} ${gap.name} calls it, and no entry point in these summaries reaches ${gap.name}`,
+    `${gap.file}:${gap.line} ${gap.name} calls it, and there is no entry point in these summaries that reaches ${gap.name}`,
   unfollowed: (gap) =>
     `${gap.file}:${gap.line} ${gap.name} makes a call suss did not follow, ${gap.callee}, which has the name of one of its functions${reachesThatUnit(gap.reachedBy)}`,
 };
@@ -399,7 +399,7 @@ function outcomeSentence(outcomes: readonly PrintedOutcome[]): string {
       ? []
       : [`raises ${sentenceList([...new Set(raises)], "or")}`]),
     ...(outcomes.some((outcome) => outcome.kind === "returnsNothing")
-      ? ["can return nothing"]
+      ? ["can finish without returning anything"]
       : []),
     ...(responds.length === 0
       ? []

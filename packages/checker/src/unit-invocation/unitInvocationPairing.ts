@@ -167,7 +167,7 @@ function makeUnknownTargetFinding(invoke: InvokeRecord): Finding {
     boundary: binding,
     provider: side(summary, record.transitionId),
     consumer: side(summary, record.transitionId),
-    description: `${summary.identity.name} invokes the ${semantics.deploymentTarget} "${semantics.instanceName}", but nothing in this run deploys a unit by that name. The unit may be deployed by a stack this run did not read, or not be set up yet. If neither is true, the name no longer exists.`,
+    description: `${summary.identity.name} invokes the ${semantics.deploymentTarget} "${semantics.instanceName}", but there is no unit by that name deployed in this run. The unit may be deployed by a stack this run did not read, or not be set up yet. If neither is true, the name no longer exists.`,
     severity: "warning",
   };
 }

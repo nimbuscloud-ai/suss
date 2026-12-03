@@ -509,7 +509,7 @@ describe("check --base", () => {
     const run = await quietly(["check", "--base", "HEAD"]);
 
     expect(run.stdout).toContain(
-      "Nothing paired, so these are the units that changed:",
+      "suss didn't pair any boundaries, so these are the units that changed:",
     );
     expect(run.stdout).toMatch(/\+ responds 409 .*when/);
     expect(run.stdout).toContain("nothingPaired");
@@ -852,7 +852,7 @@ describe("check --base", () => {
     const run = await quietly(["check", "--base", "HEAD"]);
 
     expect(run.exit).toBe(1);
-    expect(run.stderr).toContain("so there is nothing to read at HEAD");
+    expect(run.stderr).toContain("There is nothing to read at HEAD");
   });
 
   it("refuses --at, --intent and a pair of files, which do not cover one change", async () => {
@@ -876,7 +876,9 @@ describe("check --base", () => {
 
     expect(withAt.stderr).toContain("cannot run together");
     expect(withIntent.stderr).toContain("--intent scores the code");
-    expect(withFiles.stderr).toContain("they take --dir or no files at all");
+    expect(withFiles.stderr).toContain(
+      "give them --dir or leave out the files",
+    );
   });
 
   it("does not fail on a finding the base already had", async () => {

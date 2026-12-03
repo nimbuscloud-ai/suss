@@ -24,7 +24,7 @@ export const declares: PackDeclaration = {
   package: "@suss/framework-grpc-js",
   dependencies: [],
   reads:
-    "gRPC services and clients written with @grpc/grpc-js. The pack has no patterns yet, so it reads nothing.",
+    "gRPC services and clients written with @grpc/grpc-js. The pack has no patterns yet, so it doesn't read anything.",
 };
 
 export default grpcJsFramework;

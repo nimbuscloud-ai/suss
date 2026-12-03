@@ -67,7 +67,7 @@ describe("set up a project whose language nothing declares", () => {
     const init = runSuss(["init", project, "--plain"]);
 
     expect(init.status, init.stderr).toBe(0);
-    expect(init.stdout).toContain("matched a pack");
+    expect(init.stdout).toContain("that matches a pack");
     expect(init.stdout).toContain(
       "There is Python code here and suss could not tell which packs read it",
     );

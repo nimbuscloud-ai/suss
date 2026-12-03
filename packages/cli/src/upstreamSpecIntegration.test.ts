@@ -73,7 +73,7 @@ function unimplemented(findings: readonly Finding[]): string[] {
 }
 
 const ARCHIVE_UNIMPLEMENTED =
-  "The openapi contract declares POST /api/v1/widgets/{id}/archive and no extracted provider implements it.";
+  "The openapi contract declares POST /api/v1/widgets/{id}/archive and there is no extracted provider that implements it.";
 
 describe.each(["rails", "fastapi"])(
   "a %s app with a document for a service it calls through a generated client",
@@ -86,7 +86,7 @@ describe.each(["rails", "fastapi"])(
       expect(notes).toHaveLength(1);
       expect(notes[0]?.severity).toBe("info");
       expect(notes[0]?.description).toMatch(
-        /^openapi\/ledger\.json declares 3 operations, and nothing suss read serves or calls any of them/,
+        /^openapi\/ledger\.json declares 3 operations, and suss didn't read anything that serves or calls any of them/,
       );
     });
   },

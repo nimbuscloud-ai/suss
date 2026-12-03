@@ -1061,7 +1061,7 @@ describe("prefix composition for a class-decorator route", () => {
     );
     expect(pathOf(units, "BehaviorDetail.get")).toBeNull();
     expect(unreadTextOf(units[0])).toContain(
-      "states no prefix where it is constructed",
+      "doesn't state a prefix where it is constructed",
     );
   });
 
@@ -1095,7 +1095,7 @@ describe("prefix composition for a class-decorator route", () => {
       );
       expect(pathOf(units, "EmptyDetail.get")).toBeNull();
       expect(unreadTextOf(units[0])).toContain(
-        "states no prefix where it is constructed",
+        "doesn't state a prefix where it is constructed",
       );
     },
   );

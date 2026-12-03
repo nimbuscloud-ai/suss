@@ -23,7 +23,7 @@ export const declares: PackDeclaration = {
   package: "@suss/framework-connect",
   dependencies: [],
   reads:
-    "Connect services and clients written with Connect-ES. The pack has no patterns yet, so it reads nothing.",
+    "Connect services and clients written with Connect-ES. The pack has no patterns yet, so it doesn't read anything.",
 };
 
 export default connectFramework;

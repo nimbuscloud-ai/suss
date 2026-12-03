@@ -78,7 +78,7 @@ src/routes.ts
            + db.findOrder
 
      Could not follow:
-       The call to db.findOrder lands on a declaration with no body, so whatever runs there is missing from this summary
+       The call to db.findOrder lands on a declaration without a body. What runs there is missing from this summary
 
 2 summaries.
 ```
@@ -93,7 +93,7 @@ suss check --dir summaries/ --all
 
 ```
 [WARNING] unhandledProviderCase
-  Provider transition get:response:200:667e122 for status 200 has body field receiptUrl that other transitions lack, but no consumer branch tests for this field
+  Provider transition get:response:200:667e122 for status 200 has body field receiptUrl that other transitions lack, but the consumer has no branch that tests for this field
   provider: src/routes.ts::get (src/routes.ts:5)
   consumer: src/receiptLink.ts::receiptLink (src/receiptLink.ts:5)
   boundary: express (http) GET /orders/:id

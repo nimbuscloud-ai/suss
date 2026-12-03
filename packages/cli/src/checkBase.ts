@@ -67,7 +67,7 @@ export async function readBase(root: string, ref: string): Promise<BaseRead> {
   const reads = await declaredReads(project);
   if (reads.reads.length === 0) {
     throw new UsageError(
-      `Nothing in ${project} matched a pack, so there is nothing to read at ${ref}. Run \`suss init\` to see what suss looked for.`,
+      `suss didn't find anything in ${project} that matches a pack. There is nothing to read at ${ref}. Run \`suss init\` to see what suss looked for.`,
     );
   }
 
@@ -235,7 +235,7 @@ async function readIntoTree(
 
   if (present.length === 0) {
     process.stderr.write(
-      `Nothing these reads cover existed at ${revision.ref}, so everything in the working tree counts as new.\n`,
+      `The files these reads cover didn't exist at ${revision.ref}, so everything in the working tree counts as new.\n`,
     );
   }
 

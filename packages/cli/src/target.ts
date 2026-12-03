@@ -124,7 +124,7 @@ function summaryTarget(
     return {
       matched: false,
       spelledAs: spec,
-      message: `No summary here is called ${spec}. ${spelledLike(summaries.slice(0, 3).map((s) => summaryIdentifier(s)))}`,
+      message: `There is no summary here called ${spec}. ${spelledLike(summaries.slice(0, 3).map((s) => summaryIdentifier(s)))}`,
     };
   }
 
@@ -221,7 +221,7 @@ function lineTarget(
     return {
       matched: false,
       spelledAs: spec,
-      message: `Nothing here covers line ${line} of ${files.join(", ")}. What these summaries cover in that file: ${spans}.`,
+      message: `There is nothing here that covers line ${line} of ${files.join(", ")}. What these summaries cover in that file: ${spans}.`,
     };
   }
 
@@ -370,7 +370,7 @@ function boundaryTarget(
     return {
       matched: false,
       spelledAs: spec,
-      message: `Nothing here is at ${spec}. ${spelledLike(boundariesHere(summaries))}`,
+      message: `There is nothing at ${spec} in these summaries. ${spelledLike(boundariesHere(summaries))}`,
     };
   }
 
@@ -564,7 +564,7 @@ function boundariesHere(summaries: ReadonlyArray<BehavioralSummary>): string[] {
 
 function spelledLike(examples: ReadonlyArray<string>): string {
   if (examples.length === 0) {
-    return "These summaries describe nothing that could be pointed at.";
+    return "There is nothing in these summaries that could be pointed at.";
   }
   return `Things here are spelled like: ${examples.join(", ")}.`;
 }

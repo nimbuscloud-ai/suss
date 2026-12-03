@@ -174,7 +174,7 @@ function readRequirementLine(
       unread: [
         {
           where,
-          reason: `\`${text}\` installs from a path rather than naming a library, so suss reads nothing from it.`,
+          reason: `\`${text}\` installs from a path rather than naming a library, so suss doesn't read anything from it.`,
         },
       ],
     };
@@ -193,7 +193,7 @@ function readRequirementLine(
       unread: [
         {
           where,
-          reason: `\`${text}\` states no library name suss can read. A URL or version-control install names its library inside the archive rather than on the line.`,
+          reason: `\`${text}\` doesn't state a library name suss can read. A URL or version-control install names its library inside the archive rather than on the line.`,
         },
       ],
     };
@@ -371,7 +371,7 @@ function readRequirementList(
     if (name === null) {
       unread.push({
         where,
-        reason: `\`${entry}\` under ${table} states no library name suss can read.`,
+        reason: `\`${entry}\` under ${table} doesn't state a library name suss can read.`,
       });
       continue;
     }
@@ -439,7 +439,7 @@ function readSetupCfg(root: string, file: string): DeclaredDependencies {
     if (name === null) {
       unread.push({
         where,
-        reason: `\`${text}\` under install_requires states no library name suss can read.`,
+        reason: `\`${text}\` under install_requires doesn't state a library name suss can read.`,
       });
       continue;
     }

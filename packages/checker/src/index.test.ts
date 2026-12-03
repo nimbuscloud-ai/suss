@@ -243,7 +243,7 @@ describe("checkAll, when routes in one service tie", () => {
     expect(result.findings.map((f) => [f.kind, f.description])).toEqual([
       [
         "ambiguousProvider",
-        "src/ui/fetchStats.ts::fetchStats calls GET /admin/stats, and 2 handlers serve it at routes that match it equally well (GET /(|locale/{locale}/){username}/{view}, GET /(|locale/{locale}/){feed_type}/{timeframe}). The framework picks one by the order the routes are declared, which suss does not read, so no pair was checked.",
+        "src/ui/fetchStats.ts::fetchStats calls GET /admin/stats, and 2 handlers serve it at routes that match it equally well (GET /(|locale/{locale}/){username}/{view}, GET /(|locale/{locale}/){feed_type}/{timeframe}). The framework picks one by the order the routes are declared, which suss doesn't read. suss didn't check any pair.",
       ],
     ]);
   });

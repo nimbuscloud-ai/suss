@@ -108,7 +108,7 @@ function renderGroup(group) {
 function howToAcceptGroup(mark) {
   if (mark.rule === undefined || mark.ruleAccepts !== "group") {
     return [
-      "  Fix it in the code. No .sussignore rule accepts these and nothing else, so accept each one with its own rule if they are intended.",
+      "  Fix it in the code. There is no .sussignore rule that accepts only these, so accept each one with its own rule if they are intended.",
     ];
   }
   return [
@@ -156,7 +156,7 @@ function headlineOf(result, subject) {
     parts.push(`resolved ${result.resolved.map(shortName).join(", ")}`);
   }
   if (parts.length === 0) {
-    return `suss: ${subject} changed no boundary.`;
+    return `suss: ${subject} didn't change any boundary.`;
   }
   return `suss: ${joinClauses(parts)}.`;
 }
@@ -209,7 +209,7 @@ function sideLines(finding) {
 function howToAccept(finding) {
   if (finding.rule === undefined) {
     return [
-      "  Fix it in the code. No .sussignore rule can accept this finding alone, because it points at no transition.",
+      "  Fix it in the code. There is no .sussignore rule that can accept this finding alone, because it doesn't point at a transition.",
     ];
   }
   return [
@@ -414,7 +414,7 @@ export function renderIntentFailure(why) {
 export function renderIntentReminder(changeList) {
   return [
     `suss: if this request will change code, write the change list for it to ${changeList} before your first edit, the way the suss:intent skill describes, and print it for the developer.`,
-    "Skip this for a request that changes no code.",
+    "Skip this for a request that doesn't change code.",
   ].join(" ");
 }
 

@@ -89,7 +89,7 @@ function startupNotes(
   }
   if (report.ran.length + report.failed.length === 0) {
     return [
-      `Nothing in ${root} matched a pack, so every answer will be empty. Run \`suss init\` there to see what suss looked for.`,
+      `suss didn't find anything in ${root} that matches a pack. Every answer will be empty. Run \`suss init\` there to see what suss looked for.`,
     ];
   }
   return [whereReadsCameFrom(root, false), ...report.failed];

@@ -237,7 +237,8 @@ describe("changes: <boundary>", () => {
     expect(asked409.entries[0]?.verdict).toBe("done");
     expect(asked429.entries[0]).toMatchObject({
       verdict: "notDone",
-      reason: "no new or changed outcome at POST /orders can respond 429.",
+      reason:
+        "POST /orders has no new or changed outcome that can respond 429.",
     });
   });
 
@@ -294,7 +295,7 @@ describe("unchecked", () => {
         said: '~ Order.status gains the value "cancelled"',
         verdict: "unchecked",
         reason:
-          "suss has no boundary spelled Order.status, so it cannot check this entry.",
+          "suss has no boundary spelled Order.status. It can't check this entry.",
         units: [],
         asked: null,
         requested: null,
@@ -374,7 +375,7 @@ describe("a boundary spelled without its protocol", () => {
     expect(result.entries[0]).toMatchObject({
       verdict: "unchecked",
       reason:
-        "Order could mean 3 boundaries here: gql:Order.deliveryNote, gql:Order.note, gql:Order.title, so suss cannot check this entry. Spell out the one it is about.",
+        "Order could mean 3 boundaries here: gql:Order.deliveryNote, gql:Order.note, gql:Order.title. suss can't check this entry. Spell out the one it is about.",
     });
   });
 

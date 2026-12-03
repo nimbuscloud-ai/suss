@@ -1546,13 +1546,13 @@ describe("assessConfidence", () => {
     expect(assessConfidence({ ...baseRaw, unmatchedReturns: 1 })).toEqual({
       source: "inferred_static",
       level: "low",
-      reason: "one of its returns matches nothing its pack reads",
+      reason: "one of its returns doesn't match anything its pack reads",
     });
   });
 
   it("says how many returns went unread when it was more than one", () => {
     expect(assessConfidence({ ...baseRaw, unmatchedReturns: 3 }).reason).toBe(
-      "3 of its returns match nothing its pack reads",
+      "3 of its returns don't match anything its pack reads",
     );
   });
 
@@ -1580,7 +1580,7 @@ describe("assessConfidence", () => {
     expect(assessConfidence({ ...baseRaw, bodyContent: "absent" })).toEqual({
       source: "inferred_static",
       level: "low",
-      reason: "it is a declaration with no body to read",
+      reason: "it is a declaration without a body to read",
     });
   });
 
@@ -1597,7 +1597,7 @@ describe("assessConfidence", () => {
       {
         source: "inferred_static",
         level: "low",
-        reason: "nothing its body does matches what its pack reads",
+        reason: "what its body does doesn't match anything its pack reads",
       },
     );
   });
@@ -1865,7 +1865,7 @@ describe("detectGaps", () => {
 
     expect(gaps).toHaveLength(1);
     expect(gaps[0]?.type).toBe("unreadOutcome");
-    expect(gaps[0]?.description).toContain("no body");
+    expect(gaps[0]?.description).toContain("without a body");
   });
 
   it("says so when the body is not in what was read", () => {

@@ -46,21 +46,21 @@ why does <unit> reach <boundary>
 why does <name> at <file>:<line> resolve to <target>
 ```
 
-`what calls` on a route, a table or a queue lists every unit that uses it from outside, with what each one does there. `how is ... used` groups the calls into a helper or a boundary by what they pass it. `npx @suss/cli ask` with no question prints the list.
+`what calls` on a route, a table or a queue lists every unit that uses it from outside, with what each one does there. `how is ... used` groups the calls into a helper or a boundary by what they pass it. `npx @suss/cli ask` without a question prints the list.
 
 ## Reading an answer
 
 An answer is `{ question, shape, subject, found, headline, items, needs, caveats }`.
 
-- Read `found` first. When it is false, `needs` lists the input that would let suss answer, such as a pack or a spec it was not given. Act on it or tell the developer. An empty `items` with `found: false` does not mean nothing calls the thing.
+- Read `found` first. When it is false, `needs` lists the input that would let suss answer, such as a pack or a spec it was not given. Act on it or tell the developer. An empty `items` with `found: false` does not mean the thing has no callers.
 - `caveats` has a `warning:` line for each call suss could not follow, with its file and line. When there are caveats, the list may be missing callers, so look at those call sites before relying on it.
-- Exit code 1 means the question was not one of the forms, or nothing suss read is at the boundary it named. Compare the spelling with `suss_boundaries` or the `pairs` in `check --json`.
+- Exit code 1 means the question was not one of the forms, or suss didn't read anything at the boundary it named. Compare the spelling with `suss_boundaries` or the `pairs` in `check --json`.
 
 ## Reading a check
 
 `check --json` writes `{ findings, run, pairs, unmatched, ... }`.
 
-- Read `run` before `findings`. An entry there means the run did not get far enough to compare anything. `nothingPaired` (exit 3) means no boundary had both sides. `noPackMatched` (exit 4) means no pack recognized the source, and `init` shows what it looked for.
+- Read `run` before `findings`. An entry there means the run did not get far enough to compare anything. `nothingPaired` (exit 3) means every boundary was missing a side. `noPackMatched` (exit 4) means suss didn't find a pack that recognizes the source, and `init` shows what it looked for.
 - No findings means the two sides agreed only when `pairs` is not empty. A boundary in `unmatched` was not compared at all.
 - Each finding has a `kind`, a `severity`, the `boundary`, and a `provider` and `consumer` with the file and line. Severity decides the exit code. It does not decide what to do.
 - Before changing code for a finding, read the entry for its kind at https://suss.sh/reference/findings, including when the finding is legitimate. Some kinds have no single fix, and the choice depends on what runs in production, which suss cannot see. Ask the developer when it is not clear.
@@ -73,7 +73,7 @@ The kinds that come up most:
 | `misreadProviderResponse` | A consumer reads a field that the response it gets does not have, so it reads undefined. |
 | `restMethodOnUnknownPath` | A client calls a path its own service does not serve, usually a route that was renamed. |
 | `boundaryFieldUnknown` | Code reads or writes a field the other side does not declare, such as a column a table lacks. |
-| `unhandledProviderCase` | A provider can return a status no consumer branch handles. |
+| `unhandledProviderCase` | A provider can return a status that a consumer branch doesn't handle. |
 | `deadConsumerBranch` | A consumer handles a status the provider never returns. |
 | `lowConfidence` and other info kinds | suss could not finish reading one side. This is about suss, not a claim that the code is wrong. |
 

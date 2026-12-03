@@ -95,7 +95,7 @@ export function emptyProjectFinding(root: string): RunFinding {
   return {
     kind: "noPackMatched",
     severity: "error",
-    description: `Nothing in ${root} matched a pack, so there is nothing to read or compare.`,
+    description: `suss didn't find anything in ${root} that matches a pack. There is nothing to read or compare.`,
     remedy:
       "Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.",
   };

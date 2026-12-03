@@ -109,7 +109,7 @@ describe("a pack that needs an option the run did not give", () => {
         .find((one) => /^\s+no-config\s/.test(one));
       expect(line, pack.name).toContain(pack.name);
       expect(line, pack.name).toContain(
-        `reads nothing until ${pack.option} is set, for example {"${pack.option}":`,
+        `doesn't read anything until ${pack.option} is set, for example {"${pack.option}":`,
       );
       expect(process.exitCode, pack.name).toBe(1);
     }
@@ -129,7 +129,7 @@ describe("a pack that needs an option the run did not give", () => {
     );
 
     expect(stderr).toMatch(
-      /no-config\s+graphql-ruby\s+reads nothing until root/,
+      /no-config\s+graphql-ruby\s+doesn't read anything until root/,
     );
     expect(process.exitCode).toBeUndefined();
     expect(JSON.parse(fs.readFileSync(output, "utf8")).length).toBeGreaterThan(

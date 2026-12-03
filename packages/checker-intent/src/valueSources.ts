@@ -180,7 +180,7 @@ function unread(
   ];
   const why =
     stopped.length === 0
-      ? `nothing in the summary says where ${source.column} comes from`
+      ? `there is nothing in the summary that says where ${source.column} comes from`
       : `the walk from ${source.column} stopped at ${stopped.map((text) => `\`${text}\``).join(" and ")}, which it cannot follow`;
   return {
     intent: claim.intent.name,

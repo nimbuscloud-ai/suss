@@ -134,7 +134,7 @@ export const ChangeListSchema = z.strictObject({
     .array(ExplainedEntrySchema)
     .default([])
     .describe(
-      "Changes nobody asked for that the agent keeps, each with the reason.",
+      "Changes that weren't asked for, which the agent keeps, each with the reason.",
     ),
 });
 

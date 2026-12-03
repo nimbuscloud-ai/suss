@@ -144,7 +144,7 @@ describe("checkContractImplementation", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0].severity).toBe("warning");
     expect(findings[0].description).toBe(
-      "The openapi document declares response 410, and no path in the handler produces it",
+      "The openapi document declares response 410, and the handler has no path that produces it",
     );
   });
 
@@ -164,7 +164,7 @@ describe("checkContractImplementation", () => {
       },
     ]);
     expect(findings.map((finding) => finding.description)).toEqual([
-      "The openapi document declares response 410, and no path in the handler produces it",
+      "The openapi document declares response 410, and the handler has no path that produces it",
     ]);
   });
 
@@ -181,7 +181,7 @@ describe("checkContractImplementation", () => {
     );
     expect(findings.map((finding) => finding.description)).toEqual([
       "Handler produces status 200 which the openapi document does not declare",
-      "The openapi document declares response 204, and no path in the handler produces it",
+      "The openapi document declares response 204, and the handler has no path that produces it",
     ]);
     expect(compared.map((pair) => pair.key)).toEqual(["DELETE /teams/{id}"]);
   });
@@ -247,7 +247,7 @@ describe("checkContractImplementation", () => {
       ],
       [
         "src/v2.ts",
-        "The openapi document declares response 200, and no path in the handler produces it",
+        "The openapi document declares response 200, and the handler has no path that produces it",
       ],
     ]);
   });
@@ -282,11 +282,11 @@ describe("checkContractImplementation", () => {
     ).toEqual([
       [
         "src/app.ts",
-        "The openapi document declares response 410, and no path in the handler produces it",
+        "The openapi document declares response 410, and the handler has no path that produces it",
       ],
       [
         "src/invoicesV2.ts",
-        "The openapi document declares response 410, and no path in the handler produces it",
+        "The openapi document declares response 410, and the handler has no path that produces it",
       ],
     ]);
     expect(compared).toHaveLength(2);
@@ -664,7 +664,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
   });
 
   const NEVER_SENT_401 =
-    "The openapi document declares response 401, and no path in the handler produces it";
+    "The openapi document declares response 401, and the handler has no path that produces it";
 
   it("claims a declared failure is never sent past middleware the run has no summary for, at low confidence", () => {
     const findings = checkContractImplementation([
@@ -722,13 +722,13 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
           conditions: [],
           consequence: "unknown",
           description:
-            "The call to next goes through a value this run could not settle",
+            "The call to next goes through a value suss couldn't work out",
           callee: "next",
         },
       ]),
     ]);
     expect(findings.map((f) => f.description)).toEqual([
-      "The openapi document declares response 401, and no path in the handler produces it",
+      "The openapi document declares response 401, and the handler has no path that produces it",
     ]);
   });
 
@@ -739,7 +739,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       requireUser(),
     ]);
     expect(findings.map((f) => f.description)).toEqual([
-      "The openapi document declares response 401, and no path in the handler produces it",
+      "The openapi document declares response 401, and the handler has no path that produces it",
     ]);
   });
 
@@ -754,7 +754,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
           conditions: [],
           consequence: "unknown" as const,
           description:
-            "The call to db.findById lands on a declaration with no body",
+            "The call to db.findById lands on a declaration without a body",
           callee: "db.findById",
         },
       ],
@@ -767,7 +767,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       callsTheDatabase,
     ]);
     expect(findings.map((f) => f.description)).toEqual([
-      "The openapi document declares response 429, and no path in the handler produces it",
+      "The openapi document declares response 429, and the handler has no path that produces it",
     ]);
   });
 
@@ -785,11 +785,11 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     ]);
     expect(said(findings)).toEqual([
       [
-        "The openapi document declares response 204, and no path in the handler produces it",
+        "The openapi document declares response 204, and the handler has no path that produces it",
         "high",
       ],
       [
-        "The openapi document declares response 302, and no path in the handler produces it",
+        "The openapi document declares response 302, and the handler has no path that produces it",
         "low",
       ],
       [NEVER_SENT_401, "low"],
@@ -841,7 +841,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
         limitHandler,
       ]);
       expect(findings.map((f) => f.description)).toEqual([
-        "The openapi document declares response 404, and no path in the handler produces it",
+        "The openapi document declares response 404, and the handler has no path that produces it",
       ]);
     });
 
@@ -866,7 +866,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ]);
       expect(said(findings)).toEqual([
         [
-          "The openapi document declares response 404, and no path in the handler produces it",
+          "The openapi document declares response 404, and the handler has no path that produces it",
           "low",
         ],
       ]);
@@ -890,7 +890,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ]),
     ]);
     expect(findings.map((f) => f.description)).toEqual([
-      "The openapi document declares response 401, and no path in the handler produces it",
+      "The openapi document declares response 401, and the handler has no path that produces it",
     ]);
   });
 
@@ -913,9 +913,9 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ["providerContractViolation", "warning"],
     ]);
     expect(findings.map((f) => f.confidence?.reasons)).toEqual([
-      ["suss read nothing of the handler, so it may send this status"],
-      ["suss read nothing of the handler, so it may send this status"],
-      ["suss read nothing of the handler, so it may send this status"],
+      ["suss didn't read anything of the handler, so it may send this status"],
+      ["suss didn't read anything of the handler, so it may send this status"],
+      ["suss didn't read anything of the handler, so it may send this status"],
     ]);
   });
 
@@ -936,11 +936,11 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     ]);
     expect(said(findings)).toEqual([
       [
-        "The openapi document declares response 201, and no path in the handler produces it",
+        "The openapi document declares response 201, and the handler has no path that produces it",
         "low",
       ],
       [
-        "The openapi document declares response 302, and no path in the handler produces it",
+        "The openapi document declares response 302, and the handler has no path that produces it",
         "low",
       ],
     ]);
@@ -974,7 +974,7 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
       ]),
     ]);
     expect(findings.map((f) => f.description)).toEqual([
-      "The openapi document declares response 404, and no path in the handler produces it",
+      "The openapi document declares response 404, and the handler has no path that produces it",
     ]);
   });
 
@@ -994,12 +994,12 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     ]);
     expect(said(findings)).toEqual([
       [
-        "The openapi document declares response 404, and no path in the handler produces it",
+        "The openapi document declares response 404, and the handler has no path that produces it",
         "low",
       ],
     ]);
     expect(findings[0]?.confidence?.reasons).toEqual([
-      "the handler throws something no error handler on the route surely catches, and the framework turns that into a status suss does not know",
+      "the handler throws something the route's error handlers don't surely catch, and the framework turns that into a status suss does not know",
     ]);
   });
 

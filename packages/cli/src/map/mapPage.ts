@@ -260,7 +260,7 @@ function tiles(model: MapModel): string {
               fact(
                 "graphql:caller=none",
                 icon("partial", "i-partial"),
-                `${count(fields.length - called)} with no caller here`,
+                `${count(fields.length - called)} without a caller here`,
               ),
             ]
           : []),

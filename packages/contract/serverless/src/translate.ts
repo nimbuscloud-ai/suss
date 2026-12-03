@@ -85,7 +85,7 @@ export function translateService(
         functionName,
         kind: "handler",
         reason:
-          "the function's handler is not a string this document states, so nothing names the code behind it",
+          "the function's handler is not a string this document states, so the document doesn't say which code is behind it",
       });
       continue;
     }

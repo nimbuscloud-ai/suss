@@ -128,7 +128,7 @@ describe("the cancel story, with a change list", () => {
     "done        + POST /orders/{id}/cancel responds 200, 404  src/orders/cancel.ts::post",
     "            + POST /orders/{id}/cancel writes postgresql:orders [cancelled_at]  src/orders/cancel.ts::post",
     'unchecked   ~ Order.status gains the value "cancelled"',
-    "              suss has no boundary spelled Order.status, so it cannot check this entry.",
+    "              suss has no boundary spelled Order.status. It can't check this entry.",
   ].join("\n");
 
   it("runs every hook and exits 0 each time", () => {
@@ -161,7 +161,7 @@ describe("the cancel story, with a change list", () => {
       "suss: the code and the change list do not agree yet.",
     );
     expect(reason).toContain(
-      "2 done, 1 unchecked and 1 boundary changed where nobody asked.",
+      "2 done, 1 unchecked and 1 boundary changed without being asked for.",
     );
     expect(reason).toContain(DONE);
     expect(reason).toContain(
@@ -266,7 +266,7 @@ describe("the environment variable story, on a Lambda service with a SAM templat
 
     expect(output?.decision).toBe("block");
     expect(said(8)).toContain(
-      "2 unchecked and 2 boundaries changed where nobody asked.",
+      "2 unchecked and 2 boundaries changed without being asked for.",
     );
     for (const fn of ["GetAccountFunction", "UpdateAccountFunction"]) {
       expect(said(8)).toContain(

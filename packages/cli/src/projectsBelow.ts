@@ -103,15 +103,15 @@ export function filesBelow(root: string, markers: readonly string[]): string[] {
 const CONSEQUENCE: Record<Language, (first: string) => string> = {
   typescript: (first) =>
     "  suss read the files without them, and an import written against a project's own\n" +
-    "  aliases resolves to nothing that way, so whatever it pointed at is missing here.\n" +
+    "  aliases doesn't resolve to anything that way, so whatever it pointed at is missing here.\n" +
     `  Read one project at a time instead: suss extract -p ${first} ...\n`,
   python: (first) =>
     "  suss resolved imports against this directory, so a module written against a\n" +
-    "  project's own package root reached nothing and what it declared is missing here.\n" +
+    "  project's own package root didn't reach anything and what it declared is missing here.\n" +
     `  Read one project at a time instead: suss extract --dir ${path.dirname(first)} ...\n`,
   ruby: (first) =>
     "  suss read the files as one project, so a class a project loads from its own\n" +
-    "  directory reached nothing and what it declared is missing here.\n" +
+    "  directory didn't reach anything and what it declared is missing here.\n" +
     `  Read one project at a time instead: suss extract --dir ${path.dirname(first)} ...\n`,
 };
 

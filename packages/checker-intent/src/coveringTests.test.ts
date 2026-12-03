@@ -546,7 +546,7 @@ describe("a scenario covered by a test", () => {
 
     expect(finding.kind).toBe("testMissesSubject");
     expect(finding.message).toContain(
-      "what it has to reach, refundOrder, is nothing in these summaries: nothing here is refundOrder",
+      "what it has to reach, refundOrder, isn't in these summaries: nothing here is refundOrder",
     );
   });
 
@@ -566,7 +566,9 @@ describe("a scenario covered by a test", () => {
     ]);
     expect(
       findings.find((one) => one.kind === "testMissesSubject")?.message,
-    ).toContain("the PRD links to no boundary a test could be checked against");
+    ).toContain(
+      "the PRD has no link to a boundary a test could be checked against",
+    );
   });
 
   it("counts a test that is itself part of the subject as reaching it", () => {

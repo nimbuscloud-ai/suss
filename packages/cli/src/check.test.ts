@@ -1190,10 +1190,10 @@ describe("checkDir", () => {
       "Handler produces status 422 which the openapi document does not declare",
     );
     expect(output).toContain(
-      "The openapi document declares response 410, and no path in the handler produces it",
+      "The openapi document declares response 410, and the handler has no path that produces it",
     );
     expect(output).not.toContain("claimed by more than one file");
-    expect(output).not.toContain("Nothing was compared");
+    expect(output).not.toContain("suss didn't compare anything");
   });
 
   it("checks intent specs against code summaries via --intent", () => {
@@ -1524,7 +1524,7 @@ describe("checkDir", () => {
       expect(result.result.unmatched.providers).toHaveLength(1);
       expect(result.result.unmatched.consumers).toHaveLength(1);
     });
-    expect(output).toContain("Nothing was compared");
+    expect(output).toContain("suss didn't compare anything");
     expect(output).toContain("getUser");
     expect(output).toContain("OrgPage");
   });
@@ -1638,7 +1638,7 @@ describe("checkDir", () => {
     fs.writeFileSync(path.join(tmpDir, "report.json"), "not json{");
 
     expect(() => checkDirectory({ dir: tmpDir })).toThrow(
-      /Nothing in .* is a summaries file/,
+      /None of the JSON files in .* is a summaries file/,
     );
   });
 
@@ -1909,7 +1909,7 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
     );
 
     expect(output).toContain("Compared 1 of 2 boundaries:");
-    expect(output).not.toContain("Nothing was compared");
+    expect(output).not.toContain("suss didn't compare anything");
     expect(output).toContain("aws.dynamodb:orders");
   });
 
@@ -1930,7 +1930,7 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
 
     expect(output).not.toContain("Every compared boundary agreed");
     expect(output).toContain(
-      "No findings on the 1 boundary that paired. The other boundary had nothing to pair with, so nothing was checked across it.",
+      "No findings on the 1 boundary that paired. The other boundary didn't have anything to pair with. suss didn't check anything across it.",
     );
   });
 
@@ -1978,7 +1978,7 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
       checkDir({ dir: tmpDir, all: true }),
     );
 
-    expect(output).not.toContain("Nothing in this run paired with");
+    expect(output).not.toContain("This run didn't pair anything with");
     expect(result.result.unmatched.unpairable).toEqual([]);
   });
 
@@ -2019,7 +2019,7 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
         conditions: [],
         consequence: "unknown",
         description:
-          "The call to this.dao.getEditions lands on a declaration with no body, so whatever runs there is missing from this summary",
+          "The call to this.dao.getEditions lands on a declaration without a body. What runs there is missing from this summary",
       },
     ];
     fs.writeFileSync(
@@ -2106,8 +2106,10 @@ describe("checkDir over a run whose only comparison is a storage pass", () => {
       checkDir({ dir: tmpDir, all: true }),
     );
 
-    expect(output).toContain("Nothing was compared.");
-    expect(output).toContain("Nothing in this run paired with this boundary");
+    expect(output).toContain("suss didn't compare anything.");
+    expect(output).toContain(
+      "This run didn't pair anything with this boundary",
+    );
     expect(output).toContain("    infra::infra/tables.tf::orders");
   });
 

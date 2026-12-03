@@ -482,7 +482,7 @@ describe("findings one cause explains", () => {
     expect(accounts.length).toBeGreaterThan(1);
     expect(new Set(accounts.map((f) => f.group?.key)).size).toBe(1);
     expect(result.text).toContain(
-      `no query here reads ${accounts.length} of the fields LinkedAccount declares`,
+      `the queries here don't read ${accounts.length} of the fields LinkedAccount declares`,
     );
     const note = unused.find((f) => f.description.includes('"note"'));
     expect(note?.group).toBeUndefined();
@@ -651,7 +651,7 @@ function expectOneStoreGroupAndTheOtherStoresFieldAlone(result: Checked): void {
   expect(accounts.length).toBeGreaterThan(1);
   expect(new Set(accounts.map((f) => f.group?.key)).size).toBe(1);
   expect(result.text).toContain(
-    `no query here reads ${accounts.length} of the fields LinkedAccount declares`,
+    `the queries here don't read ${accounts.length} of the fields LinkedAccount declares`,
   );
   const note = unused.find((f) => f.description.includes('"note"'));
   expect(note).toBeDefined();

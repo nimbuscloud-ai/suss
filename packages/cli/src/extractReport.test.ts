@@ -65,7 +65,7 @@ describe("formatExtractionReport", () => {
       }),
     );
 
-    expect(output).toContain("matched no source files");
+    expect(output).toContain("doesn't match any source files");
     expect(output).toContain("`include`");
   });
 
@@ -113,7 +113,7 @@ describe("formatExtractionReport", () => {
       }),
     );
 
-    expect(output).toContain("No file imports anything");
+    expect(output).toContain("files don't import anything");
     expect(output).not.toContain("not installed here");
     expect(output).not.toContain("Install this project's dependencies");
   });
@@ -139,7 +139,7 @@ describe("formatExtractionReport", () => {
       ["aws-sqs"],
     );
 
-    expect(output).toContain("No discovery pack is loaded");
+    expect(output).toContain("There is no discovery pack loaded");
     expect(output).toContain("suss extract -f express -f aws-sqs");
     expect(output).not.toContain("Worth opening an issue");
   });
@@ -189,7 +189,7 @@ describe("formatExtractionReport", () => {
       }),
     );
 
-    expect(output).toContain("No file imports anything");
+    expect(output).toContain("files don't import anything");
     expect(output).toContain("through a barrel or a module that builds");
   });
 
@@ -203,7 +203,7 @@ describe("formatExtractionReport", () => {
       }),
     );
 
-    expect(output).toContain("recognized no boundaries");
+    expect(output).toContain("didn't recognize any boundaries");
     expect(output).toContain("opening an issue");
   });
 

@@ -215,7 +215,7 @@ describe("intent check with the field spelled without its protocol", () => {
     );
 
     expect(said).toContain(
-      "Listing could mean 5 boundaries here: gql:Listing.id, gql:Listing.shortDesc, gql:Listing.shortDescription, gql:Listing.title, gql:Query.listing, so suss cannot check this entry.",
+      "Listing could mean 5 boundaries here: gql:Listing.id, gql:Listing.shortDesc, gql:Listing.shortDescription, gql:Listing.title, gql:Query.listing. suss can't check this entry.",
     );
   });
 });

@@ -89,12 +89,12 @@ function summaryOf(report: InitReport): string {
     return [...new Set(report.suggestions.map((one) => one.name))].join(", ");
   }
   if (report.sharedLibrary !== undefined) {
-    return "shared code, with no extract of its own";
+    return "shared code, without a separate extract";
   }
   if ((report.emptyExtracts ?? []).length > 0) {
-    return "an extract here would find no file to read";
+    return "an extract here wouldn't find any file to read";
   }
-  return "nothing here matched a pack";
+  return "suss didn't find anything here that matches a pack";
 }
 
 /** The source no command reads, one folder at a time with its reasons under it. */
@@ -105,7 +105,7 @@ export function unreadSourceLines(unread: readonly UnreadSource[]): string[] {
 
   return [
     "",
-    `  ${yellow("!")} ${bold("Source suss does not read")}`,
+    `  ${yellow("!")} ${bold("Unread source")}`,
     ...unread.flatMap((entry) => [
       `    ${cyan(entry.directory)}`,
       ...entry.reasons.map((reason) => `      ${dim(reason)}`),

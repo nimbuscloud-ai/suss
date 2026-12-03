@@ -385,7 +385,7 @@ describe("inspectProject", () => {
     );
     expect(output).toContain('{"storageSystem":"postgresql"}');
     expect(output).toContain('{"root":"app","routesFile":"config/routes.rb"}');
-    expect(output).not.toContain("reads nothing until you tell it");
+    expect(output).not.toContain("doesn't read anything until you tell it");
     expect(output).not.toContain("engines/*");
   });
 
@@ -841,7 +841,7 @@ describe("formatInitReport", () => {
       ],
     });
 
-    expect(output).toContain("What suss could not read");
+    expect(output).toContain("Unread");
     expect(output).toContain("setup.py");
   });
 
@@ -852,7 +852,9 @@ describe("formatInitReport", () => {
       suggestions: [],
     });
 
-    expect(output).toContain("Nothing in /project matched a pack");
+    expect(output).toContain(
+      "suss didn't find anything in /project that matches a pack",
+    );
     expect(output).toContain("suss --help");
   });
 });
@@ -971,12 +973,12 @@ describe("a reader that walks a directory", () => {
       {
         name: "storybook",
         because: `Storybook stories under ${path.join("src", "__stories__")}`,
-        reason: "the storybook reader found nothing it reads there",
+        reason: "the storybook reader didn't find anything it reads there",
         warnings: [],
       },
     ]);
     expect(printed).not.toContain("suss contract");
-    expect(printed).toContain("Contracts with nothing to read");
+    expect(printed).toContain("Contracts left out");
   });
 
   it("leaves the readers out of inspectProject, which check and --out-dir run on a time budget", async () => {
@@ -1348,7 +1350,7 @@ describe("a folder an extract would read nothing in", () => {
       },
     ]);
     expect(printed).not.toContain("suss extract");
-    expect(printed).toContain("Code with nothing to read");
+    expect(printed).toContain("Code left out");
     expect(printed).not.toContain("could not tell which packs");
   });
 

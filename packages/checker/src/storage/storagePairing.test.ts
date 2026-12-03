@@ -577,7 +577,7 @@ describe("checkStorage", () => {
     );
     expect(writeOnly).toHaveLength(1);
     expect(writeOnly[0].description).toContain("lastLoginAt");
-    expect(writeOnly[0].description).toContain("no query reads it");
+    expect(writeOnly[0].description).toContain("the queries don't read it");
     expect(writeOnly[0].description).toContain(
       "before you treat the write as pointless",
     );
@@ -612,7 +612,7 @@ describe("checkStorage", () => {
       new Set(["store postgresql:LinkedAccount"]),
     );
     expect(unused[0]?.causes?.[0]?.description).toBe(
-      "no query here reads 3 of the fields LinkedAccount declares. A library that reads the table where suss cannot see it, such as an auth adapter, would explain all of them",
+      "the queries here don't read 3 of the fields LinkedAccount declares. A library that reads the table where suss cannot see it, such as an auth adapter, would explain all of them",
     );
   });
 
@@ -1879,7 +1879,9 @@ describe("a write that moves which row a relation joins", () => {
       [],
     );
     expect(descriptions).not.toContain("code here writes to it");
-    expect(descriptions).toContain('Article declares "id". No query here');
+    expect(descriptions).toContain(
+      'Article declares "id". The queries here don\'t read it',
+    );
   });
 
   it("reads the key off the model the rest of the path arrives at", () => {

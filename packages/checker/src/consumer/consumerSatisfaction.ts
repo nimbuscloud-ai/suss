@@ -107,7 +107,7 @@ function whyItMaySend(
   sentUnread: UnreadStatuses | null,
 ): string | null {
   if (nothingRead) {
-    return "suss read nothing of what the provider sends, so it may send this status";
+    return "suss didn't read anything of what the provider sends, so it may send this status";
   }
   if (opaqueStatus) {
     return "one of the provider's statuses could not be read, and it may be this one";

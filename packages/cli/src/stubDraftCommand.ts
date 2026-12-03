@@ -221,7 +221,7 @@ function rubyBlankStatementLines(evidence: RubyStubEvidence): string[] {
   const comment =
     direct.length > 0
       ? [
-          `  # ${direct.length} ${direct.length === 1 ? "class extends" : "classes extend"} a pack's own base directly, which no stub can add to baseClassNames`,
+          `  # ${direct.length} ${direct.length === 1 ? "class extends" : "classes extend"} a pack's own base directly, which a stub can't add to baseClassNames`,
           ...direct
             .slice(0, SITES_SHOWN)
             .map(

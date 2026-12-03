@@ -167,7 +167,7 @@ describe("clientChosenAt", () => {
       kind: "unresolved",
       reference: "preferNew ? b : a",
       reason:
-        "the client it passes, preferNew ? b : a, can be any of 2 clients, and nothing the call passes settles which",
+        "the client it passes, preferNew ? b : a, can be any of 2 clients, and what the call passes doesn't say which",
     });
   });
 

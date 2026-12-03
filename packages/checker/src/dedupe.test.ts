@@ -343,7 +343,7 @@ describe("dedupeFindings", () => {
           provider: documentSide(file),
           consumer: documentSide(file),
           description:
-            "The openapi contract declares GET /pet/{id} and no extracted provider implements it.",
+            "The openapi contract declares GET /pet/{id} and there is no extracted provider that implements it.",
         });
       const out = dedupeFindings(
         [unimplemented("bundle.json"), unimplemented("pets.yml")],

@@ -129,7 +129,7 @@ describe("checkConsumerSatisfaction", () => {
       confidence: {
         level: "low",
         reasons: [
-          "suss read nothing of what the provider sends, so it may send this status",
+          "suss didn't read anything of what the provider sends, so it may send this status",
         ],
       },
     });

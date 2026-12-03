@@ -343,7 +343,7 @@ describe("pairGraphqlOperations", () => {
       {
         summary: op,
         reason:
-          "its client is bound to appsync-stack, and nothing in this run describes appsync-stack",
+          "its client is bound to appsync-stack, and this run has no description of appsync-stack",
       },
     ]);
   });
@@ -869,7 +869,7 @@ describe("pairGraphqlOperations — meta-fields and fragments", () => {
     );
     expect(unchecked).toHaveLength(1);
     expect(unchecked[0].description).toContain(
-      '"...PetFields" is defined more than once in the project, with different bodies, and no definition of "...OwnerFields" was found',
+      '"...PetFields" is defined more than once in the project, with different bodies, and suss didn\'t find a definition of "...OwnerFields"',
     );
   });
 

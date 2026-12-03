@@ -22,7 +22,7 @@ const MONOREPO_OUTPUT = `════ web ════
 
 2. Read each side into one folder
 
-   orders-orm reads nothing until you tell it which database is behind the engine.
+   orders-orm doesn't read anything until you tell it which database is behind the engine.
    Write that to suss.orders-orm.json:
      {"storageSystem":"postgresql"}
 

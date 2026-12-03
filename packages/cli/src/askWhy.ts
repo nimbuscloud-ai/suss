@@ -207,7 +207,7 @@ function answerWhyResolves(
     return miss(
       "whyResolves",
       asked,
-      `Nothing written as ${question.subject} is on line ${at.line} of ${at.file}.`,
+      `${question.subject} isn't written anywhere on line ${at.line} of ${at.file}.`,
     );
   }
 
@@ -357,7 +357,7 @@ function answerWhyReaches(
     return miss(
       "whyReaches",
       question.subject,
-      `Nothing in these summaries goes through ${target.label}.`,
+      `There is nothing in these summaries that goes through ${target.label}.`,
       [`Extract the code that goes through ${target.label}, then ask again.`],
     );
   }
@@ -368,9 +368,9 @@ function answerWhyReaches(
     return miss(
       "whyReaches",
       question.subject,
-      `Nothing in these summaries says ${question.subject} reaches ${target.label}.`,
+      `These summaries don't say that ${question.subject} reaches ${target.label}.`,
       [
-        `${target.label} is where ${nearest.text} go${nearest.one ? "es" : ""}, and no call chain here connects ${question.subject} to ${nearest.one ? "it" : "any of them"}.`,
+        `${target.label} is where ${nearest.text} go${nearest.one ? "es" : ""}, and there is no call chain here that connects ${question.subject} to ${nearest.one ? "it" : "any of them"}.`,
       ],
     );
   }
@@ -421,7 +421,7 @@ function whyTargetSpelled(
   }
   return {
     found: false,
-    headline: `Nothing in these summaries goes through ${spec}.`,
+    headline: `There is nothing in these summaries that goes through ${spec}.`,
     needs: [
       ...grounded.hints,
       `Extract the code that goes through ${spec}, then ask again.`,
@@ -647,7 +647,7 @@ const HOP_LINE: Record<CallRecord, (hop: WhyHop) => string> = {
     `${hop.from.identity.name} (${locationClause(hop.from)}) calls ${hop.callee}, and that call runs ${hop.to?.identity.name} (${hop.to === null ? "" : locationClause(hop.to)}):`,
   bound: (hop) =>
     hop.to === null
-      ? `${hop.from.identity.name} (${locationClause(hop.from)}) is bound to ${hop.callee}, which nothing here provides`
+      ? `${hop.from.identity.name} (${locationClause(hop.from)}) is bound to ${hop.callee}, and there is nothing in these summaries that provides it`
       : `${hop.from.identity.name} (${locationClause(hop.from)}) is bound to ${hop.callee}, which ${hop.to.identity.name} (${unitAt(hop.to)}) provides`,
   // `hop.callee` is the receiving function's name plus the parameter it
   // calls the passed function as, e.g. "walkStatements, which calls it as visit".

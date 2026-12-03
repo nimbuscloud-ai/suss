@@ -218,7 +218,7 @@ function withStoreCause(
   const cause: FindingCause = {
     kind: "store",
     key: `store ${storageBoundaryKey(semantics) ?? store}`,
-    description: `no query here reads ${unused.length} of the fields ${store} declares. A library that reads the table where suss cannot see it, such as an auth adapter, would explain all of them`,
+    description: `the queries here don't read ${unused.length} of the fields ${store} declares. A library that reads the table where suss cannot see it, such as an auth adapter, would explain all of them`,
     location: {
       file: provider.location.file,
       line: provider.location.range.start,
@@ -961,7 +961,7 @@ function makeAmbiguousContainerFinding(
     boundary: access.effect.binding,
     provider: makeSide(first.subject.summary),
     consumer: makeSide(access.summary, access.transitionId),
-    description: `${access.summary.identity.name} reaches "${reached}" on ${storageSystemLabel(access.semantics)}, and ${tied.length} declared containers cover it (${spelled}). Each states as much of its own name as the other, so nothing in this run settles which one the code reaches. The access pairs with none of them, rather than reporting fields and selectors against a container it never touches.`,
+    description: `${access.summary.identity.name} reaches "${reached}" on ${storageSystemLabel(access.semantics)}, and ${tied.length} declared containers cover it (${spelled}). Each states as much of its name as the other. There is nothing in this run that says which one the code reaches. The access doesn't pair with any of them, rather than reporting fields and selectors against a container it never touches.`,
     severity: "warning",
   };
 }
@@ -981,7 +981,7 @@ function makeFieldUnknownFinding(
     boundary: binding,
     provider: makeSide(provider),
     consumer: makeSide(access.summary, access.transitionId),
-    description: `${access.summary.identity.name} ${verb} "${field}" on ${storageContainerLabel(semantics)} (${storageSystemLabel(semantics)}) but the contract declares no ${field} field.`,
+    description: `${access.summary.identity.name} ${verb} "${field}" on ${storageContainerLabel(semantics)} (${storageSystemLabel(semantics)}) but the contract has no ${field} field.`,
     severity: "error",
   };
 }
@@ -999,7 +999,7 @@ function makeWholeItemFinding(
     boundary: binding,
     provider: makeSide(provider),
     consumer: makeSide(access.summary, access.transitionId),
-    description: `${access.summary.identity.name} reads whole items through ${storageContainerLabel(semantics)} (${storageSystemLabel(semantics)}), which copies only the fields it declares, so anything else comes back absent and no error says so.`,
+    description: `${access.summary.identity.name} reads whole items through ${storageContainerLabel(semantics)} (${storageSystemLabel(semantics)}), which copies only the fields it declares. Anything else comes back absent, and the query doesn't fail.`,
     severity: "error",
   };
 }
@@ -1046,7 +1046,7 @@ function makeFieldUnusedFinding(
     boundary: binding,
     provider: makeSide(provider),
     consumer: makeSide(provider),
-    description: `${storageContainerLabel(semantics)} declares "${field}". No query here reads it and nothing writes to it. ${askedForNote(field, "the column as dead")}`,
+    description: `${storageContainerLabel(semantics)} declares "${field}". The queries here don't read it, and there is no code that writes to it. ${askedForNote(field, "the column as dead")}`,
     severity: "warning",
   };
 }
@@ -1063,7 +1063,7 @@ function makeWriteOnlyFinding(
     boundary: binding,
     provider: makeSide(provider),
     consumer: makeSide(provider),
-    description: `${storageContainerLabel(semantics)} declares "${field}" and code here writes to it, but no query reads it. ${askedForNote(field, "the write as pointless")}`,
+    description: `${storageContainerLabel(semantics)} declares "${field}" and code here writes to it, but the queries don't read it. ${askedForNote(field, "the write as pointless")}`,
     severity: "warning",
   };
 }

@@ -369,7 +369,7 @@ function readPathArgument(
   }
 
   return unreadableReading(
-    "The path in this route's decorator is not a string literal, so the binding names no path and nothing pairs with it",
+    "The path in this route's decorator is not a string literal, so the binding has no path and doesn't pair with anything",
     classification.range,
   );
 }
@@ -450,7 +450,7 @@ function readPathTemplate(
   const reader = PATH_TEMPLATE_READERS[syntax];
   if (reader === undefined) {
     return unreadableReading(
-      `The route's pack declares path-parameter syntax "${syntax}", which this adapter has no reader for, so the binding names no path and nothing pairs with it`,
+      `The route's pack declares path-parameter syntax "${syntax}", which this adapter has no reader for, so the binding has no path and doesn't pair with anything`,
       range,
     );
   }
@@ -559,7 +559,7 @@ interface RoutePathEntry {
 
 /** What a route says when the router it is declared on gives it no path, with the reason worded to follow "the router this route is declared on". */
 function routerUnread(reason: string): string {
-  return `The router this route is declared on ${reason}, so the binding names no path and nothing pairs with it`;
+  return `The router this route is declared on ${reason}, so the binding has no path and doesn't pair with anything`;
 }
 
 /**
@@ -625,7 +625,7 @@ function readStatusCode(
   }
 
   return unreadableReading(
-    "The status this route's decorator states does not come to a number here, so the response claims no status",
+    "The status this route's decorator states does not come to a number here, so the response has no status here",
     classification.range,
   );
 }
@@ -703,7 +703,7 @@ function returnStatusReading(
   }
   if (read.kind === "unreadable") {
     return unreadableReading(
-      "This return gives a status this reading cannot resolve to a number, so this outcome claims none",
+      "This return gives a status this reading cannot resolve to a number, so this outcome has no status here",
       range,
     );
   }
@@ -906,7 +906,7 @@ function readReturnedStatus(
 
   if (unreadable > 0) {
     return unreadableReading(
-      "This route returns a status this reading cannot resolve to a number, so no status is claimed for it",
+      "This route returns a status this reading cannot resolve to a number, so it has no status here",
       range,
     );
   }
@@ -919,7 +919,7 @@ function readReturnedStatus(
   if (statuses.size > 1 || plainReturns > 0) {
     return ambiguousReading(
       candidates,
-      "This route returns more than one status depending on which branch runs, and nothing here reads which, so no status is claimed for it",
+      "This route returns more than one status depending on which branch runs, and this reading doesn't say which, so it has no status here",
       range,
     );
   }
@@ -970,7 +970,7 @@ function readResponseModel(
   }
 
   return unreadableReading(
-    "The response model this route's decorator states is not a name, so the response claims no body shape",
+    "The response model this route's decorator states is not a name, so the response has no body shape here",
     classification.range,
   );
 }
@@ -1284,7 +1284,7 @@ function unbuiltRouteUnit(
     declaredContract: null,
     readings: [
       unreadableReading(
-        `This route could not be read into a unit (${message}), so the binding names no path and nothing pairs with it`,
+        `This route could not be read into a unit (${message}), so the binding has no path and doesn't pair with anything`,
         range,
       ),
     ],
@@ -1538,7 +1538,7 @@ function unreadRoleReadings(
 
   return [
     unreadableReading(
-      "Nothing read this route's path, so its parameters name no role and a path parameter here does not read as one",
+      "This route's path wasn't read, so its parameters have no role and a path parameter here is not read as one",
       range,
     ),
   ];

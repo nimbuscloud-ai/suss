@@ -83,7 +83,7 @@ describe("readPythonDependencies", () => {
     write("requirements.txt", "https://example.invalid/wheels/thing.whl\n");
     const { named, unread } = readPythonDependencies(dir);
     expect(named).toEqual([]);
-    expect(unread[0]?.reason).toContain("states no library name");
+    expect(unread[0]?.reason).toContain("doesn't state a library name");
   });
 
   it("records an editable install, which names a path rather than a library", () => {

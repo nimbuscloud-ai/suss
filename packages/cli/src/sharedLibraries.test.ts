@@ -215,7 +215,7 @@ describe("a workspace package with no entry point of its own", () => {
 
     expect(cache?.report.sharedLibrary?.readBy).toEqual([]);
     expect(formatInitReport(cache?.report ?? fail(), "packages/cache")).toMatch(
-      /is shared code with no entry point of its own[\s\S]*nothing reaches it/,
+      /is shared code without an entry point[\s\S]*it isn't reached/,
     );
   });
 

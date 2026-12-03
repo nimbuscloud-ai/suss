@@ -234,7 +234,7 @@ describe("how is <unit> used", () => {
       "    app/models/settings.rb:3 Settings.lookup makes a call suss did not follow: key.length",
     );
     expect(text).toContain(
-      "    script/nightly.rb:1 Nightly.run calls it, and no entry point in these summaries reaches Nightly.run",
+      "    script/nightly.rb:1 Nightly.run calls it, and there is no entry point in these summaries that reaches Nightly.run",
     );
   });
 
@@ -260,7 +260,7 @@ describe("how is <unit> used", () => {
   it("answers about the table when the boundary is spelled", () => {
     const { text } = asked("how is postgresql:Settings used");
     expect(text.split("\n")[0]).toBe(
-      "postgresql:Settings touches no boundary suss reads. 1 call from 1 file go into it.",
+      "postgresql:Settings doesn't touch any boundary suss reads. 1 call from 1 file go into it.",
     );
     expect(text).toContain("  reads    1      key");
   });
@@ -268,7 +268,7 @@ describe("how is <unit> used", () => {
   it("says what it needs when nothing is there", () => {
     const { text, exitCode } = asked("how is Rails.cache used");
     expect(exitCode).toBe(1);
-    expect(text).toContain("No summary here is Rails.cache.");
+    expect(text).toContain("There is no summary here that is Rails.cache.");
     expect(text).toContain(
       "Extract the code that defines or calls Rails.cache",
     );
