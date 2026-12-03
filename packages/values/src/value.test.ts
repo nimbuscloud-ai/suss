@@ -9,13 +9,18 @@ import {
   force,
   hole,
   holePiece,
+  keepingMark,
   literalOf,
   literalsOf,
+  mayBeReplaced,
+  namesOpenTo,
   normalizePieces,
+  openOnlyTo,
   overUnread,
   overUnreadFrom,
   piecesOf,
   record,
+  replaceable,
   SET_CAP,
   scalarOf,
   sequence,
@@ -254,5 +259,43 @@ describe("deferred", () => {
   it("forces a deferred result all the way", () => {
     const value = deferred(() => deferred(() => text("a")));
     expect(force(value)).toEqual(text("a"));
+  });
+});
+
+describe("marks kept apart from a value", () => {
+  it("leaves a default taken over an unread value as it is when asked to mark it as replaceable", () => {
+    const fallback = overUnread(text("GET"), "METHOD");
+    const marked = replaceable(fallback);
+    expect(marked).toBe(fallback);
+    expect(mayBeReplaced(marked)).toBe(false);
+    expect(defaultTakenOver(marked)).toBe("METHOD");
+  });
+
+  it("marks a value as replaceable once", () => {
+    const marked = replaceable(text("GET"));
+    expect(replaceable(marked)).toBe(marked);
+    expect(mayBeReplaced(marked)).toBe(true);
+  });
+
+  it("keeps the names an open record is limited to, and its mark, across copies", () => {
+    const names = new Set(["headers"]);
+    const limited = openOnlyTo(record([], true), names);
+    expect(namesOpenTo(replaceable(limited))).toBe(names);
+    const limitedAfter = openOnlyTo(replaceable(record([], true)), names);
+    expect(mayBeReplaced(limitedAfter)).toBe(true);
+    expect(namesOpenTo(limitedAfter)).toBe(names);
+  });
+
+  it("copies each mark onto a value rebuilt from another", () => {
+    const rebuiltFallback = keepingMark(
+      overUnread(text("GET"), "METHOD"),
+      text("GET"),
+    );
+    expect(takenOverUnread(rebuiltFallback)).toBe(true);
+    expect(defaultTakenOver(rebuiltFallback)).toBe("METHOD");
+    expect(
+      mayBeReplaced(keepingMark(replaceable(text("GET")), text("GET"))),
+    ).toBe(true);
+    expect(mayBeReplaced(keepingMark(text("GET"), text("GET")))).toBe(false);
   });
 });

@@ -265,6 +265,8 @@ export {
   statesAnOrigin,
 } from "./urlPath.js";
 
+export type { FieldReading } from "./fieldReading.js";
+
 // ---------------------------------------------------------------------------
 // Boundary binding constructors
 // ---------------------------------------------------------------------------

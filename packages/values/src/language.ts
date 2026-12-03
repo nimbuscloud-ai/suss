@@ -42,6 +42,18 @@ export interface Callee<N> {
   readonly origin: () => Origin | null;
 }
 
+export interface CallExpression<N> {
+  readonly kind: "call";
+  readonly callee: Callee<N>;
+  readonly args: readonly Element<N>[];
+  readonly constructs: boolean;
+  /**
+   * The call passes something `args` leaves out, such as Ruby's block or
+   * `**opts`, so a row that reads every argument can't read this call's.
+   */
+  readonly leavesOut?: true;
+}
+
 export type Expression<N> =
   | { readonly kind: "literal"; readonly value: Literal }
   | {
@@ -56,12 +68,7 @@ export type Expression<N> =
   | { readonly kind: "element"; readonly object: N; readonly index: N }
   | { readonly kind: "array"; readonly items: readonly Element<N>[] }
   | { readonly kind: "record"; readonly fields: readonly Field<N>[] }
-  | {
-      readonly kind: "call";
-      readonly callee: Callee<N>;
-      readonly args: readonly Element<N>[];
-      readonly constructs: boolean;
-    }
+  | CallExpression<N>
   | {
       readonly kind: "operator";
       readonly operator: string;
@@ -202,6 +209,19 @@ export interface Lowering<N> {
    * object leaves this out.
    */
   escapingNames?(stmt: N): readonly string[];
+  /**
+   * Whether a call the engine can't follow only reads what it is given,
+   * as a pack says of a request library's calls. The engine then lets
+   * each argument keep what it contains, where it would otherwise take
+   * every object the call can reach as changed. Left out, no call does.
+   */
+  leavesArgumentsAlone?(call: N): boolean;
+  /**
+   * The fields a spread suss couldn't read may set, from the declared
+   * type of what it spreads, or null when there is no type to read or
+   * the type allows any field. Left out, every spread may set any field.
+   */
+  fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
   /** The names a function reads from its enclosing scopes. */
   freeNamesOf(fn: N): readonly string[];
   /** The name to give a hole that replaces this expression. */
@@ -257,6 +277,13 @@ export interface CallInput {
   readonly receiver: Value | null;
   /** Arguments as written; an array or record argument is a `ref`. */
   readonly args: readonly Value[];
+  /** Keyword arguments by name, for a method row in a language that has them. */
+  readonly named?: ReadonlyMap<string, Value>;
+  /**
+   * False when the call may pass more than `args` and `named` show: a
+   * splat suss couldn't read, or something the lowering left out.
+   */
+  readonly complete?: boolean;
   /** The content behind a `ref`, for a row that copies rather than aliases. */
   contentOf(value: Value): Value;
 }
@@ -283,6 +310,8 @@ export type Row =
       readonly kind: "method";
       readonly method: string;
       readonly on: Value["kind"] | "any";
+      /** The call changes its receiver in place, as a list's `append` does, rather than only reading it. */
+      readonly writes?: true;
       readonly apply: (input: CallInput) => CallOutput;
     }
   | {
@@ -291,3 +320,18 @@ export type Row =
       readonly constructs?: boolean;
       readonly apply: (input: CallInput) => CallOutput;
     };
+
+/**
+ * The methods the rows model only as reads, which leave their receiver
+ * as it was. A method with a writing row on any kind of value is left
+ * out, so a call to it on a name counts as a write to the name.
+ */
+export function readingMethods(rows: readonly Row[]): Set<string> {
+  const methods = rows.flatMap((row) => (row.kind === "method" ? [row] : []));
+  const writing = new Set(
+    methods.flatMap((row) => (row.writes === true ? [row.method] : [])),
+  );
+  return new Set(
+    methods.flatMap((row) => (writing.has(row.method) ? [] : [row.method])),
+  );
+}

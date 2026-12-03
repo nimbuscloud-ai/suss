@@ -1,7 +1,8 @@
 /**
- * Operations on sequences and strings that every language's rows need:
- * appending to a sequence, joining one into a string, comparing two
- * values. A row is one line that calls one of these.
+ * Operations on sequences, records and strings that every language's
+ * rows need: appending to a sequence, spreading one record over another,
+ * joining one into a string, comparing two values. A row is one line
+ * that calls one of these.
  */
 
 import { posix } from "node:path";
@@ -14,17 +15,25 @@ import {
   force,
   hole,
   holePiece,
+  type Item,
   literalOf,
+  mayHaveUnread,
+  namesOpenTo,
+  openOnlyTo,
   overUnread,
+  overwritable,
   type Piece,
+  record,
+  replaceable,
   string,
+  takenOverUnread,
   text,
   textPiece,
   unbounded,
   type Value,
 } from "./value.js";
 
-import type { Row } from "./language.js";
+import type { CallInput, Row } from "./language.js";
 import type { Truthiness } from "./truthiness.js";
 
 /** The sequence with `values` added at the end. */
@@ -385,6 +394,230 @@ export function recased(value: Value, change: (text: string) => string): Value {
       piece.kind === "text" ? textPiece(piece.options.map(change)) : piece,
     ),
   );
+}
+
+/** A record's fields and whether it may have more, as the engine keeps one on the heap. */
+export type RecordContent = Extract<Value, { kind: "record" }>;
+
+const ANY_FIELD = (): null => null;
+
+/**
+ * `record` with `spread` written over it, as `{ ...record, ...spread }`
+ * and Python's `dict.update` write it. A spread suss couldn't read may
+ * set any field `mayWrite` gives, or any field at all when it gives
+ * null. A field before it with such a name keeps its value, marked as
+ * one the spread may replace. A field a spread has on only some runs
+ * joins with the field before it.
+ */
+export function spreadOnto(
+  record: RecordContent,
+  spread: Value,
+  mayWrite: () => ReadonlySet<string> | null = ANY_FIELD,
+): RecordContent {
+  const content = force(spread);
+  const items =
+    content.kind !== "record"
+      ? new Map<string, Item>()
+      : takenOverUnread(content)
+        ? overwritable(content.fields)
+        : content.fields;
+  const unread =
+    content.kind !== "record" || content.open || takenOverUnread(content);
+  const names = unread ? (mayWrite() ?? namesOpenTo(content) ?? null) : null;
+  const fields = new Map<string, Item>();
+  for (const [name, item] of record.fields) {
+    const replaced = unread && (names === null || names.has(name));
+    fields.set(
+      name,
+      replaced
+        ? { value: replaceable(item.value), presence: item.presence }
+        : item,
+    );
+  }
+  for (const [name, item] of items) {
+    fields.set(name, spreadOver(fields.get(name), item));
+  }
+  if (!unread) {
+    return recordLike(record, fields);
+  }
+  return withOpenNames(
+    { kind: "record", fields, open: true },
+    names === null ? undefined : namesStillOpen(record, names),
+  );
+}
+
+/** Which fields an open record may still have unread after a spread that may set `names` is written over `record`. */
+function namesStillOpen(
+  record: RecordContent,
+  names: ReadonlySet<string>,
+): ReadonlySet<string> | undefined {
+  if (!record.open) {
+    return names;
+  }
+  const before = namesOpenTo(record);
+  return before === undefined ? undefined : new Set([...before, ...names]);
+}
+
+/** A copy of `record` with `name` set to `item`. */
+export function withField(
+  record: RecordContent,
+  name: string,
+  item: Item,
+): RecordContent {
+  const fields = new Map(record.fields);
+  fields.set(name, item);
+  return recordLike(record, fields);
+}
+
+/** A copy of `like` with `fields` in place of its own. */
+function recordLike(
+  like: RecordContent,
+  fields: ReadonlyMap<string, Item>,
+): RecordContent {
+  return withOpenNames(
+    { kind: "record", fields, open: like.open },
+    namesOpenTo(like),
+  );
+}
+
+function withOpenNames(
+  record: RecordContent,
+  names: ReadonlySet<string> | undefined,
+): RecordContent {
+  return openOnlyTo(record, names) as RecordContent;
+}
+
+/** `record` once something may have changed it so that no field is settled and any may have been added. */
+function unsettled(record: RecordContent): RecordContent {
+  return { kind: "record", fields: overwritable(record.fields), open: true };
+}
+
+/** A field a spread writes over `before`. One the spread has on only some runs leaves `before` on the others. */
+function spreadOver(before: Item | undefined, item: Item): Item {
+  if (before === undefined || item.presence === "one") {
+    return item;
+  }
+  return { value: join(before.value, item.value), presence: before.presence };
+}
+
+/**
+ * Rows for a language's own methods that spread their arguments over a
+ * dict or a hash in place, such as Python's `dict.update` and Ruby's
+ * `merge!`: each positional argument in turn, then the keywords. A call
+ * that may pass more than the row sees is read as one more spread suss
+ * couldn't read.
+ */
+export function spreadInPlaceRows(methods: readonly string[]): Row[] {
+  return recordRows(
+    methods,
+    ({ receiver, args, named, complete, contentOf }) => {
+      let written = receiver;
+      for (const arg of args) {
+        written = spreadOnto(written, contentOf(arg));
+      }
+      if (named !== undefined && named.size > 0) {
+        written = spreadOnto(written, record(named));
+      }
+      return complete === false ? spreadOnto(written, hole("value")) : written;
+    },
+  );
+}
+
+/** Rows for a language's own methods that set a key only when the dict lacks it, such as Python's `setdefault`. */
+export function settingWhenMissingRows(methods: readonly string[]): Row[] {
+  return recordRows(methods, ({ receiver, args }) => {
+    const key = literalOf(operand(args[0]));
+    if (key === null) {
+      return settingSomeMissingKey(receiver);
+    }
+    const before = receiver.fields.get(key);
+    if (
+      before?.presence === "one" ||
+      (before === undefined && mayHaveUnread(receiver, key))
+    ) {
+      return receiver;
+    }
+    const given = args[1] ?? constant(null);
+    const fields = new Map(receiver.fields);
+    fields.set(key, {
+      value: before === undefined ? given : join(before.value, given),
+      presence: "one",
+    });
+    return recordLike(receiver, fields);
+  });
+}
+
+/** A key suss couldn't read set only when missing: a field every run has stays, and any other may now be set. */
+function settingSomeMissingKey(receiver: RecordContent): RecordContent {
+  const fields = new Map<string, Item>();
+  for (const [name, item] of receiver.fields) {
+    fields.set(
+      name,
+      item.presence === "one"
+        ? item
+        : { value: overUnread(item.value), presence: item.presence },
+    );
+  }
+  return { kind: "record", fields, open: true };
+}
+
+/** Rows for a language's own methods that set one key, as Ruby's `store(key, value)` does, read as `record[key] = value` is. */
+export function storingKeyRows(methods: readonly string[]): Row[] {
+  return recordRows(methods, ({ receiver, args }) => {
+    const key = literalOf(operand(args[0]));
+    return key === null
+      ? spreadOnto(receiver, hole("value"))
+      : withField(receiver, key, {
+          value: args[1] ?? constant(null),
+          presence: "one",
+        });
+  });
+}
+
+/** Rows for a language's own methods that take one key out of a dict or a hash, such as Python's `pop` and Ruby's `delete`. */
+export function removingKeyRows(methods: readonly string[]): Row[] {
+  return recordRows(methods, ({ receiver, args }) => {
+    const key = literalOf(operand(args[0]));
+    if (key === null) {
+      return unsettled(receiver);
+    }
+    const fields = new Map(receiver.fields);
+    fields.delete(key);
+    return recordLike(receiver, fields);
+  });
+}
+
+/**
+ * Rows for a language's own methods that change a dict or a hash in
+ * ways the engine doesn't follow, such as Python's `clear`. Every field
+ * may have been written over or taken away and others added.
+ */
+export function changedInPlaceRows(methods: readonly string[]): Row[] {
+  return recordRows(methods, ({ receiver }) => unsettled(receiver));
+}
+
+interface RecordCall extends Omit<CallInput, "receiver"> {
+  readonly receiver: RecordContent;
+}
+
+/** One writing row per method on a record, each giving the record's new content. */
+function recordRows(
+  methods: readonly string[],
+  write: (call: RecordCall) => RecordContent,
+): Row[] {
+  return methods.map((method) => ({
+    kind: "method",
+    method,
+    on: "record",
+    writes: true,
+    apply: (call) => ({
+      result: hole("value"),
+      receiver:
+        call.receiver?.kind === "record"
+          ? write({ ...call, receiver: call.receiver })
+          : hole("value"),
+    }),
+  }));
 }
 
 /** The rows for a language's lower and upper case methods, under that language's method names. */
