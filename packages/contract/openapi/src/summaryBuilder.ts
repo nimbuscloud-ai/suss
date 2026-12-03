@@ -339,6 +339,7 @@ function parameterSchema(p: OpenApiParameter): OpenApiSchema | undefined {
     ...(p.format !== undefined ? { format: p.format } : {}),
     ...(p.items !== undefined ? { items: p.items } : {}),
     ...(p.enum !== undefined ? { enum: p.enum } : {}),
+    ...(p["x-nullable"] !== undefined ? { "x-nullable": p["x-nullable"] } : {}),
   };
 }
 
