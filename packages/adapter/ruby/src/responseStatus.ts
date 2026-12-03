@@ -634,7 +634,7 @@ export function returnPathBranches(
   facts?: Database,
   keepsArms?: KeepsArms<RbNode>,
   raises: readonly EndingCall[] = [],
-  endingOfReturn?: ReturnEnding,
+  endingOfReturn: ReturnEnding = returnWithoutValue,
   reached: readonly EndingCall[] = [],
 ): RawBranch[] | null {
   const body = statementsOf(method);
@@ -647,10 +647,9 @@ export function returnPathBranches(
   // A path that runs off the end of a clause ends on that clause's value,
   // which only matters to a caller that reads one.
   const clauseEnds =
-    endingOfReturn === undefined || rescues.length === 0
+    endingOfReturn === returnWithoutValue || rescues.length === 0
       ? []
       : [body, ...rescues];
-  const endingAt = endingOfReturn ?? ((_at, range) => returnTerminal(range));
   const terminals = [
     ...returns,
     ...exitCalls,
@@ -713,7 +712,7 @@ export function returnPathBranches(
   for (const statement of returns) {
     push(
       enumerated.byTerminal.get(statement) ?? [],
-      endingAt(statement, rangeOf(statement)),
+      endingOfReturn(statement, rangeOf(statement)),
       statement,
     );
   }
@@ -727,7 +726,7 @@ export function returnPathBranches(
   for (const rescue of clauseEnds.length === 0 ? [] : rescues) {
     push(
       enumerated.byTerminal.get(rescue) ?? [],
-      endingAt(rescue, rangeOf(rescue)),
+      endingOfReturn(rescue, rangeOf(rescue)),
       rescue,
     );
   }
@@ -735,7 +734,7 @@ export function returnPathBranches(
     clauseEnds.length === 0
       ? enumerated.fallthrough
       : (enumerated.byTerminal.get(body) ?? []),
-    endingAt(null, rangeOf(method)),
+    endingOfReturn(null, rangeOf(method)),
     null,
   );
   reached.forEach((one, index) => {
@@ -768,6 +767,14 @@ export type ReturnEnding = (
   statement: RbNode | null,
   location: Range,
 ) => RawTerminal;
+
+/** The ending for a caller that doesn't read the returned value. A path off the end of a clause doesn't need its own then. */
+function returnWithoutValue(
+  _statement: RbNode | null,
+  location: Range,
+): RawTerminal {
+  return returnTerminal(location);
+}
 
 export function returnTerminal(location: Range): RawTerminal {
   return {
