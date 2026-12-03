@@ -1211,7 +1211,7 @@ function stampClientBinding(
   binding: BoundaryBinding,
 ): void {
   raw.boundaryBinding = binding;
-  if (binding.semantics.name !== "rest" || binding.semantics.method === null) {
+  if (binding.semantics.name !== "rest") {
     return;
   }
   const defaultBranch = raw.branches.find((b) => b.isDefault);
@@ -1219,6 +1219,7 @@ function stampClientBinding(
     return;
   }
   const call = callSite.callExpression;
+  const { method } = binding.semantics;
   defaultBranch.extraEffects = [
     ...(defaultBranch.extraEffects ?? []),
     {
@@ -1227,7 +1228,7 @@ function stampClientBinding(
       callee: call.getExpression().getText(),
       interaction: {
         class: "service-call",
-        method: binding.semantics.method,
+        ...(method === null ? {} : { method }),
       },
       location: lineRangeOf(call),
     },

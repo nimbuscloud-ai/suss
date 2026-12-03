@@ -1705,7 +1705,7 @@
                                 "$ref": "#/$defs/__schema2"
                               }
                             },
-                            "required": ["class", "method"],
+                            "required": ["class"],
                             "additionalProperties": false
                           },
                           {
