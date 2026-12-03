@@ -5,13 +5,7 @@
       "language": "python",
       "row": { "kind": "route", "method": "GET", "path": "/overridden/{}" },
       "adds": { "statuses": [200, 404, "unread"] },
-      "bug": "A finally that returns replaces what the try and its handlers were about to send, so overridden always sends 202. The path engine doesn't walk a finally that leaves, and lists every response in the body under an unmodeled condition, and a path off the end."
-    },
-    {
-      "language": "ruby",
-      "row": { "kind": "route", "method": "GET", "path": "/overridden/{}" },
-      "adds": { "statuses": [200] },
-      "bug": "An ensure that returns ends every path through the method, so overridden always sends 202. The path engine doesn't walk an ensure that leaves, and lists a path off the end of the method too, which is the implicit render."
+      "bug": "A finally that returns replaces what the try and its handlers were about to send, so overridden always sends 202. The path engine walks a finally that leaves only when nothing before it can leave, and here the try returns, so it lists every response in the body under an unmodeled condition, and a path off the end."
     },
     {
       "language": "typescript",
