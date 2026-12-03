@@ -116,7 +116,8 @@ async function settledCheck(files: Record<string, string>) {
   const condition = check
     ?.descendantsOfType(["if", "unless"])
     .map((test) => field(test, "condition"))
-    .findLast((read) => read !== null);
+    .filter((read) => read !== null)
+    .at(-1);
   if (condition === undefined || condition === null) {
     throw new Error("check has no if");
   }
