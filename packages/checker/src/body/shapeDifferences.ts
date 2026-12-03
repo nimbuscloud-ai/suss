@@ -11,6 +11,7 @@
  */
 
 import { markedLow } from "../confidence.js";
+import { isUnstatedNull } from "../unstatedNull.js";
 
 import type { Finding, FindingCause, TypeShape } from "@suss/behavioral-ir";
 import type { ShapeDifference } from "@suss/ir-core";
@@ -213,8 +214,9 @@ export function describeShape(shape: TypeShape): string {
 }
 
 function describeUnion(variants: readonly TypeShape[]): string {
-  const present = variants.filter((v) => v.type !== "undefined");
-  const optional = present.length < variants.length;
+  const stated = variants.filter((v) => !isUnstatedNull(v));
+  const present = stated.filter((v) => v.type !== "undefined");
+  const optional = present.length < stated.length;
   const literals = present.filter((v) => v.type === "literal");
   const others = [
     ...new Set(present.filter((v) => v.type !== "literal").map(describeShape)),
