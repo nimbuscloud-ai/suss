@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { bodyShapesMatch } from "@suss/ir-core";
+
 import { TEST_ROUTE_MODELS } from "./__fixtures__/modelLibrary.js";
 import {
   handlerNamed,
@@ -319,8 +321,8 @@ class Parcel(BaseModel):
 describe("a model has the keys its request may use", () => {
   it("accepts the alias or the name, has excluded fields and leaves out computed ones", async () => {
     const read = await readRoute(PARCEL);
-    expect(read.request).toEqual(
-      record({
+    expect(read.request).toEqual({
+      ...record({
         trackingCode: optional(TEXT),
         tracking_code: optional(TEXT),
         courierName: optional(TEXT_OR_NULL),
@@ -328,7 +330,11 @@ describe("a model has the keys its request may use", () => {
         internalNote: optional(TEXT),
         internal_note: optional(TEXT),
       }),
-    );
+      requiredAnyOf: [
+        { keys: ["trackingCode", "tracking_code"] },
+        { keys: ["internalNote", "internal_note"] },
+      ],
+    });
   });
 
   it("accepts only the alias when the model doesn't accept names, and requires a field without a default", async () => {
@@ -366,10 +372,35 @@ class Parcel(BaseModel):
 class Parcel(BaseModel):
     tracking_code: str = Field(validation_alias=AliasChoices("code", "tracking"))
 `);
-    expect(read.request).toEqual(
-      record({ code: optional(TEXT), tracking: optional(TEXT) }),
-    );
+    expect(read.request).toEqual({
+      ...record({ code: optional(TEXT), tracking: optional(TEXT) }),
+      requiredAnyOf: [{ keys: ["code", "tracking"] }],
+    });
     expect(read.response).toEqual(record({ tracking_code: TEXT }));
+  });
+
+  it("lists no set of keys for a field with a default, or for a model that accepts one key", async () => {
+    const withDefault = await readRoute(`${APP_MODEL}
+class Parcel(AppModel):
+    tracking_code: str = "none"
+`);
+    const oneKey = await readRoute(`
+class Parcel(BaseModel):
+    tracking_code: str
+`);
+    expect(withDefault.request).toStrictEqual(
+      record({ trackingCode: optional(TEXT), tracking_code: optional(TEXT) }),
+    );
+    expect(oneKey.request).toStrictEqual(record({ tracking_code: TEXT }));
+  });
+
+  it("finds a request that sends neither key, and passes one that sends either", async () => {
+    const { request } = await readRoute(PARCEL);
+    const sends = (body: Record<string, TypeShape>) =>
+      bodyShapesMatch(record(body), request as TypeShape);
+    expect(sends({ internalNote: TEXT })).toBe("nomatch");
+    expect(sends({ trackingCode: TEXT, internalNote: TEXT })).toBe("match");
+    expect(sends({ tracking_code: TEXT, internal_note: TEXT })).toBe("match");
   });
 
   it("reads an injected parameter's model as its attributes", async () => {
@@ -605,8 +636,8 @@ class Parcel(Base):
     expect(read.response).toEqual(
       record({ trackingCode: TEXT, courier: TEXT, plain: TEXT }),
     );
-    expect(read.request).toEqual(
-      record({
+    expect(read.request).toEqual({
+      ...record({
         trackingCode: optional(TEXT),
         tracking_code: optional(TEXT),
         courier: optional(TEXT),
@@ -615,7 +646,12 @@ class Parcel(Base):
         old_note: optional(TEXT),
         plain: TEXT,
       }),
-    );
+      requiredAnyOf: [
+        { keys: ["trackingCode", "tracking_code"] },
+        { keys: ["courier", "courier_name"] },
+        { keys: ["note", "old_note"] },
+      ],
+    });
   });
 
   it("takes an older model's aliases from the field, then its Config, then a base's field, then a base's Config, then the generator", async () => {
@@ -819,15 +855,16 @@ class Parcel(BaseModel):
     made: str = Field(alias=pick_alias())
     none_given: str = Field(alias=None)
 `);
-    expect(read.request).toEqual(
-      record({
+    expect(read.request).toEqual({
+      ...record({
         nested: TEXT,
         one: optional(TEXT),
         either: optional(TEXT),
         made: TEXT,
         none_given: TEXT,
       }),
-    );
+      requiredAnyOf: [{ keys: ["one", "either"] }],
+    });
     expect(reasonsOf(read, "request").map(({ key }) => key)).toEqual([
       "nested",
       "one",
@@ -837,7 +874,7 @@ class Parcel(BaseModel):
     expect(reasonsOf(read, "response").map(({ key }) => key)).toEqual(["made"]);
   });
 
-  it("gives the reason fora field whose settings come from arguments it doesn't follow", async () => {
+  it("gives the reason for a field whose settings come from arguments it doesn't follow", async () => {
     const read = await readRoute(`
 def built(*args, **kwargs):
     kwargs["alias"] = "codeAlias"
@@ -863,7 +900,7 @@ class Parcel(BaseModel):
     );
   });
 
-  it("gives the reason forevery key under settings it can't read", async () => {
+  it("gives the reason for every key under settings it can't read", async () => {
     const read = await readRoute(`
 class Parcel(BaseModel):
     model_config = make_settings()
@@ -878,7 +915,7 @@ class Parcel(BaseModel):
     ]);
   });
 
-  it("gives the reason forolder field settings it can't read", async () => {
+  it("gives the reason for older field settings it can't read", async () => {
     const read = await readRoute(`
 class Parcel(BaseModel):
     code: str

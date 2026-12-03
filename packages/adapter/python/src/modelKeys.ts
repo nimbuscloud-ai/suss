@@ -220,6 +220,7 @@ export type ReadType = (type: PyNode, reading: ModelReading) => TypeShape;
 
 export function requestRecord(model: ModelClass, read: ReadType): KeyedRecord {
   const properties: Record<string, TypeShape> = {};
+  const requiredAnyOf: Array<{ keys: string[] }> = [];
   const unsettled: UnsettledKey[] = [];
   for (const field of model.fields) {
     const { keys, reasons } = acceptedKeys(field, model);
@@ -229,15 +230,19 @@ export function requestRecord(model: ModelClass, read: ReadType): KeyedRecord {
       properties[key] = optional ? mayBeAbsent(value) : value;
       unsettled.push(...reasons.map((reason) => ({ key, reason })));
     }
+    // A request may leave out any one of the keys, and needs one of them.
+    if (!field.mayBeUnset && keys.length > 1) {
+      requiredAnyOf.push({ keys });
+    }
   }
-  return { shape: { type: "record", properties }, unsettled };
+  const shape: TypeShape =
+    requiredAnyOf.length === 0
+      ? { type: "record", properties }
+      : { type: "record", properties, requiredAnyOf };
+  return { shape, unsettled };
 }
 
-/**
- * Each key a request may use for a field. With more than one, a request
- * may leave out each of them, since the record has no way to say that it
- * needs one of the two.
- */
+/** Each key a request may use for a field. */
 function acceptedKeys(
   field: ModelField,
   model: ModelClass,
