@@ -91,6 +91,7 @@ export function apolloFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-apollo",
+  sides: [{ semantics: "graphql-resolver", role: "provider" }],
   dependencies: [{ ecosystem: "npm", name: "@apollo/server" }],
   reads: "Apollo Server resolvers (code-first).",
 };

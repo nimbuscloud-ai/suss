@@ -72,6 +72,10 @@ export function celeryFramework(): PythonPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-celery",
+  sides: [
+    { semantics: "message-bus", role: "provider", system: "celery" },
+    { semantics: "message-bus", role: "consumer", system: "celery" },
+  ],
   dependencies: [{ ecosystem: "pypi", name: "celery" }],
   reads:
     "Celery tasks (Python). A function under `@app.task` or `@shared_task` is the consumer of its task, and `.delay`, `.apply_async` and `send_task` are sends to it, so a route that enqueues a task reaches what the task does.",

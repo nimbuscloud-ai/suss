@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 2557,
-      "covered": 2533,
+      "total": 2550,
+      "covered": 2526,
       "skipped": 0,
-      "pct": 99.06
+      "pct": 99.05
     },
     "statements": {
-      "total": 2630,
-      "covered": 2604,
+      "total": 2623,
+      "covered": 2597,
       "skipped": 0,
-      "pct": 99.01
+      "pct": 99
     },
     "functions": {
-      "total": 706,
-      "covered": 700,
+      "total": 704,
+      "covered": 698,
       "skipped": 0,
-      "pct": 99.15
+      "pct": 99.14
     },
     "branches": {
-      "total": 1904,
-      "covered": 1754,
+      "total": 1898,
+      "covered": 1748,
       "skipped": 0,
-      "pct": 92.12
+      "pct": 92.09
     },
     "branchesTrue": {
       "total": 0,
@@ -917,26 +917,26 @@
   },
   "src/packHealth.ts": {
     "lines": {
-      "total": 93,
-      "covered": 93,
+      "total": 86,
+      "covered": 86,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 45,
-      "covered": 44,
+      "total": 43,
+      "covered": 42,
       "skipped": 0,
-      "pct": 97.77
+      "pct": 97.67
     },
     "statements": {
-      "total": 97,
-      "covered": 96,
+      "total": 90,
+      "covered": 89,
       "skipped": 0,
-      "pct": 98.96
+      "pct": 98.88
     },
     "branches": {
-      "total": 43,
-      "covered": 43,
+      "total": 37,
+      "covered": 37,
       "skipped": 0,
       "pct": 100
     }

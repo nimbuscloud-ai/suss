@@ -40,6 +40,8 @@ export {
   type UnitIdentityKey,
   unitIdentityKey,
 } from "./identityKeys.js";
+export { LANGUAGE_LABEL, languageLabel } from "./languages.js";
+export { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "./packSides.js";
 export {
   BoundaryBindingSchema,
   ConfidenceInfoSchema,
@@ -91,6 +93,7 @@ export type {
   PackLanguage,
   ProjectValues,
 } from "./packDeclaration.js";
+export type { PackSide } from "./packSides.js";
 export type {
   BoundaryBehavior,
   BoundarySemanticsDefinition,

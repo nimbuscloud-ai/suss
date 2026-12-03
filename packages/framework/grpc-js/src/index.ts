@@ -23,6 +23,10 @@ export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-grpc-js",
   dependencies: [],
+  sides: [
+    { semantics: "rpc", role: "provider" },
+    { semantics: "rpc", role: "consumer" },
+  ],
   reads:
     "gRPC services and clients written with @grpc/grpc-js. The pack has no patterns yet, so it doesn't read anything.",
 };

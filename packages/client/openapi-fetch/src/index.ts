@@ -120,6 +120,7 @@ export function openapiFetchPack(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-openapi-fetch",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [{ ecosystem: "npm", name: "openapi-fetch" }],
   reads:
     "openapi-fetch call sites: \`client.GET(path)\` and the other verb methods on a client \`createClient\` made.",

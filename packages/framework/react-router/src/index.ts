@@ -275,6 +275,7 @@ export function reactRouterFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-react-router",
+  sides: [{ semantics: "rest", role: "provider" }],
   dependencies: [
     { ecosystem: "npm", name: "react-router" },
     { ecosystem: "npm", name: "react-router-dom" },

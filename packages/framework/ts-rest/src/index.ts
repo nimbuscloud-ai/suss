@@ -92,6 +92,10 @@ export function tsRestFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-ts-rest",
+  sides: [
+    { semantics: "rest", role: "provider" },
+    { semantics: "rest", role: "consumer" },
+  ],
   dependencies: [{ ecosystem: "npm", name: "@ts-rest/core" }],
   reads:
     "ts-rest handlers and clients, and the contract both sides are built from.",

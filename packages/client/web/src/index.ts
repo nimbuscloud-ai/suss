@@ -105,6 +105,7 @@ export function webFetchPack(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-web",
+  sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [],
   shippedWith: "typescript",
   sourcePattern: /(?:^|[^.\w$]|\b(?:window|globalThis|self)\.)fetch\s*\(/m,

@@ -91,6 +91,7 @@ export function bigqueryFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-bigquery",
+  sides: [{ semantics: "storage", role: "consumer", system: "gcp.bigquery" }],
   dependencies: [{ ecosystem: "npm", name: "@google-cloud/bigquery" }],
   reads:
     "BigQuery queries and table calls. Each one becomes a storage-access interaction scoped to its dataset.",

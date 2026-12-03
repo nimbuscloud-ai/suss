@@ -271,8 +271,11 @@ Contributing the pack to suss takes a few more edits, and a check fails for each
 | `packages/framework/<name>/`, with `private: true` on its manifest, a `README.md`, a `vocabulary.json` mapping each identifier the pack hardcodes to where in the library it comes from, and an exported `declares: PackDeclaration` | `npm run check:packs`, and `npm run check:vocabulary` for the vocabulary file |
 | `packages/packs/src/<name>.ts`, re-exporting `default`, `declares` and `optionsSchema` from the pack, plus a `./<name>` subpath in the exports of `packages/packs/package.json` and a devDependency on the pack so turbo builds it first | `npm run check:packs` |
 | `<name>: "@suss/packs/<name>"` in `BUILTIN_FRAMEWORKS` in `packages/cli/src/extract.ts`, since `-f <name>` resolves through that table | `npm run check:packs` |
+| `sides` on `declares`, and a sample of code the pack reads in `packages/cli/src/__fixtures__/packSamples.ts` | `packages/cli/src/packSides.test.ts`, which runs every pack over its sample and compares the boundaries that come out with `sides` |
 | An entry in `scripts/coverage-packages.mjs` | the coverage gate, which then reads the package |
 | A mention in the [pack catalog](/packs/catalog) | `npm run check:pack-counts` |
+
+Each entry in `sides` is one side of a boundary the pack reads, such as `{ semantics: "storage", role: "consumer", system: "redis" }` in the Redis pack. On a message bus the provider sends and the consumer receives. Leave `system` out when an option picks the store. When a pack leaves `sides` out, suss assumes it reads every side of its kind.
 
 `npm run docs:packs` writes the catalog's tables from `declares`.
 

@@ -16,6 +16,10 @@ describe("grpcioFramework", () => {
       kind: "framework",
       package: "@suss/framework-grpcio",
       dependencies: [],
+      sides: [
+        { semantics: "rpc", role: "provider" },
+        { semantics: "rpc", role: "consumer" },
+      ],
       reads: expect.stringContaining("grpcio"),
     });
   });

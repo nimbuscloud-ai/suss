@@ -73,6 +73,7 @@ export function s3Framework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-aws-s3",
+  sides: [{ semantics: "storage", role: "consumer", system: "s3" }],
   dependencies: [{ ecosystem: "npm", name: "@aws-sdk/client-s3" }],
   reads:
     "AWS SDK v3 S3 object calls. Each one becomes a storage-access interaction.",

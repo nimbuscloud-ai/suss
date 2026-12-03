@@ -42,6 +42,7 @@
       "require": "./dist/files.cjs"
     },
     "./schema/behavioral-summary.schema.json": "./schema/behavioral-summary.schema.json",
+    "./schema/unread-note.schema.json": "./schema/unread-note.schema.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -51,8 +52,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsup && node scripts/generate-schema.mjs && npx biome format --write schema/behavioral-summary.schema.json",
-    "schema:generate": "node scripts/generate-schema.mjs && npx biome format --write schema/behavioral-summary.schema.json",
+    "build": "tsup && node scripts/generate-schema.mjs && npx biome format --write schema",
+    "schema:generate": "node scripts/generate-schema.mjs && npx biome format --write schema",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "lint": "biome check .",

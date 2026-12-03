@@ -449,6 +449,7 @@ export function flaskRestxFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-flask-restx",
+  sides: [{ semantics: "rest", role: "provider" }],
   dependencies: [{ ecosystem: "pypi", name: "flask-restx" }],
   reads: `flask-restx \`Resource\` routes (Python), including a project's own wrapper module that re-exports the route decorator. A route is served under its blueprint's \`url_prefix\`, its \`Api\`'s \`prefix\` and its namespace's \`path\`.`,
 };

@@ -164,6 +164,10 @@ export function bullmqFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-bullmq",
+  sides: [
+    { semantics: "message-bus", role: "provider", system: "bullmq" },
+    { semantics: "message-bus", role: "consumer", system: "bullmq" },
+  ],
   dependencies: [{ ecosystem: "npm", name: "bullmq" }],
   reads:
     "BullMQ workers and queues: each worker's processor is a consumer on its queue, and each add to a queue is a message send on it.",

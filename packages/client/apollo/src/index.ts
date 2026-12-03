@@ -207,6 +207,7 @@ export function apolloClientPack(
 export const declares: PackDeclaration = {
   kind: "client",
   package: "@suss/client-apollo",
+  sides: [{ semantics: "graphql-operation", role: "consumer" }],
   dependencies: [{ ecosystem: "npm", name: "@apollo/client" }],
   reads: "\`@apollo/client\` hooks and imperative \`client.query\` calls.",
 };

@@ -60,6 +60,7 @@ export function reactQueryFramework(): PatternPack {
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-react-query",
+  sides: [],
   dependencies: [{ ecosystem: "npm", name: "@tanstack/react-query" }],
   reads:
     "TanStack Query hooks. The pack links a component to the query function that its \`useQuery\` or \`useMutation\` call runs.",

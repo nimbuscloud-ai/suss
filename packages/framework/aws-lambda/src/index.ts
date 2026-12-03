@@ -139,6 +139,13 @@ export function awsLambdaFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-aws-lambda",
+  sides: [
+    { semantics: "rest", role: "provider" },
+    { semantics: "graphql-resolver", role: "provider" },
+    { semantics: "message-bus", role: "consumer" },
+    { semantics: "unit-invocation", role: "provider" },
+    { semantics: "unit-invocation", role: "consumer" },
+  ],
   dependencies: [{ ecosystem: "npm", name: "@types/aws-lambda" }],
   reads:
     "AWS Lambda HTTP handlers, paired with the routes a SAM template or serverless.yml declares.",
@@ -166,6 +173,11 @@ export function awsLambdaPython(): PythonPack {
 export const declaresPython: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-aws-lambda",
+  sides: [
+    { semantics: "graphql-resolver", role: "provider" },
+    { semantics: "message-bus", role: "consumer" },
+    { semantics: "unit-invocation", role: "provider" },
+  ],
   dependencies: [],
   reads:
     "AWS Lambda handlers written in Python, found from the Handler a SAM template or serverless.yml gives each function.",
@@ -186,6 +198,11 @@ export function awsLambdaRuby(): RubyPack {
 export const declaresRuby: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-aws-lambda",
+  sides: [
+    { semantics: "graphql-resolver", role: "provider" },
+    { semantics: "message-bus", role: "consumer" },
+    { semantics: "unit-invocation", role: "provider" },
+  ],
   dependencies: [],
   reads:
     "AWS Lambda handlers written in Ruby, found from the Handler a SAM template or serverless.yml gives each function, including a class method written `file.Module::Class.method`.",

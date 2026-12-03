@@ -1,0 +1,399 @@
+/**
+ * The words for each part of a run that was not read, kept in one table
+ * so `check`, `ask`, the MCP status and the extract's pack health block
+ * say the same thing.
+ *
+ * A list shows a part as "<where>: <what>, because <why>", and a
+ * sentence goes on from "suss didn't read <object>, because <why>". The
+ * four kinds that were run findings before the record keep their
+ * finding's text word for word, so suppressions and the docs still match.
+ */
+
+import path from "node:path";
+
+import { languageLabel } from "@suss/ir-core";
+
+import type {
+  PackPathMissing,
+  TsconfigProblem,
+  UnreadKind,
+  UnreadPart,
+  UnreadPartOf,
+} from "./unreadRecord.js";
+
+export interface UnreadWords {
+  /** A folder, a file, or a file and line. */
+  where: string;
+  /** What was not read, as it follows `where` in a list. */
+  what: string;
+  /** What was not read and where, as it follows "suss didn't read". */
+  object: string;
+  /** Why, as a clause that follows "because". */
+  why: string;
+  /** What a user can do about it, as a sentence. */
+  remedy?: string;
+}
+
+/** A run finding's text, for the kinds that make one. */
+export interface UnreadFindingWords {
+  description: string;
+  remedy: string;
+}
+
+/**
+ * What went wrong with a path option and what to do about it, worded
+ * once for the health block and for the run finding `check` reports.
+ */
+export function describeMissingPath(missing: PackPathMissing): {
+  problem: string;
+  fix: string;
+} {
+  const where = `${missing.option} is ${missing.value} in ${missing.configFile}`;
+  if (path.isAbsolute(missing.value)) {
+    return {
+      problem: `${where}, and there is nothing there.`,
+      fix: `Set ${missing.option} to a path that exists.`,
+    };
+  }
+  return {
+    problem: `${where}, and there is nothing at ${missing.resolved}. A relative path is read against the config file, not the project.`,
+    fix:
+      missing.inProject === undefined
+        ? `Set ${missing.option} to an absolute path, or move the config file into the project.`
+        : `Set ${missing.option} to ${missing.inProject} in the config file, or move the config file into the project.`,
+  };
+}
+
+/**
+ * What went wrong with a tsconfig and what to do about it, worded once
+ * for the health block and for the run finding `check` reports.
+ */
+export function describeTsconfigProblem(problem: TsconfigProblem): {
+  problem: string;
+  fix: string;
+} {
+  if (problem.extends !== undefined) {
+    return {
+      problem: `${problem.file} extends ${problem.extends}, which doesn't resolve to anything here, so suss read the project with TypeScript's default options in place of the ones that file sets.`,
+      fix: "Install the project's dependencies, or point extends at a file that exists.",
+    };
+  }
+  return {
+    problem: `TypeScript could not read all of ${problem.file}: ${problem.message} suss read the project with TypeScript's defaults in place of what it could not read.`,
+    fix: "Fix the tsconfig so TypeScript reads it without an error. An option newer than the TypeScript suss reads with is suss's limitation, and worth reporting.",
+  };
+}
+
+const READ_FAILED_REMEDY =
+  "Run that command on its own to see the whole error, and fix what it says.";
+
+/** Files in a format suss doesn't read, by extension, worded for one and for several. */
+export const UNREAD_FORMATS: Readonly<
+  Record<string, { one: string; many: string }>
+> = {
+  ".vue": {
+    one: "Vue single-file component",
+    many: "Vue single-file components",
+  },
+  ".svelte": { one: "Svelte component", many: "Svelte components" },
+};
+
+type Worder<K extends UnreadKind> = (part: UnreadPartOf<K>) => UnreadWords;
+
+export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
+  readFailed: (part) => ({
+    ...inFolder(part, `what \`${part.command}\` would have read`),
+    why: `it ${withoutFullStop(part.reason)}`,
+    remedy: part.remedy ?? READ_FAILED_REMEDY,
+  }),
+  packNeedsConfig: (part) => ({
+    ...inFolder(part, `what the ${part.pack} pack would read`),
+    why: `its ${part.option} option isn't set`,
+    remedy: `Write a JSON file such as ${part.example}, pass it to the extract as -f ${part.pack}=<config.json>, and read the project again.`,
+  }),
+  packPathMissing: (part) => ({
+    ...inFolder(
+      part,
+      `what the ${part.pack} pack would read through ${part.option}`,
+    ),
+    why: `${part.option} is ${part.value} in ${part.configFile}, and that path doesn't exist`,
+    remedy: describeMissingPath(part).fix,
+  }),
+  tsconfigPartlyRead: (part) => ({
+    where: part.file,
+    ...(part.extends === undefined
+      ? {
+          what: "some of its options",
+          object: `some of the options in ${part.file}`,
+          why: `TypeScript says: ${withoutFullStop(part.message)}`,
+        }
+      : {
+          what: `the options it takes from ${part.extends}`,
+          object: `the options ${part.file} takes from ${part.extends}`,
+          why: "that doesn't resolve here",
+        }),
+    remedy: describeTsconfigProblem(part).fix,
+  }),
+  exportsUnread: (part) => {
+    const files = filesOf(part);
+    return {
+      where: files,
+      what: (part.files ?? []).length === 1 ? "its exports" : "their exports",
+      object: `the exports of ${files}`,
+      why: "TypeScript couldn't follow them",
+    };
+  },
+  packThrew: (part) => {
+    const where = placeOf(part.files?.[0] ?? folderOf(part), part.line);
+    const what = `what the ${part.pack} pack would have read`;
+    return {
+      where,
+      what: `${what} there`,
+      object: `${what} at ${where}`,
+      why: `its ${part.hook} hook threw: ${withoutFullStop(part.message)}`,
+      remedy: "This is a bug in the pack, and worth reporting.",
+    };
+  },
+  helperUnmatched: (part) => ({
+    ...inFolder(part, `what ${part.helper} registers`),
+    why: `the ${part.pack} pack didn't match any call to it`,
+    remedy: "This is a bug in suss, and worth reporting.",
+  }),
+  submoduleNotCheckedOut: (part) => ({
+    where: part.directory,
+    what: "a submodule",
+    object: `the submodule ${part.directory}`,
+    why: "it isn't checked out",
+    remedy: "Run `git submodule update --init` and read the project again.",
+  }),
+  projectNotRead: (part) => {
+    const what = `a project ${packsOf(part.packs)} would read`;
+    return {
+      where: folderOf(part),
+      what,
+      object: `${folderOf(part)}, ${what}`,
+      why: "init doesn't look that deep",
+      remedy: `Run \`suss init ${part.directory}\`.`,
+    };
+  },
+  projectNoPackRead: (part) => ({
+    ...inFolder(
+      part,
+      part.language === undefined
+        ? "source"
+        : `${languageLabel(part.language)} source`,
+    ),
+    why: "suss didn't find a pack for it",
+  }),
+  folderLeftOut: (part) => ({
+    ...inFolder(part, `what ${packsOf(part.packs)} would read`),
+    why: withoutFullStop(part.reason),
+  }),
+  formatNotRead: (part) => {
+    const label = UNREAD_FORMATS[part.format] ?? {
+      one: `${part.format} file`,
+      many: `${part.format} files`,
+    };
+    return {
+      ...inFolder(
+        part,
+        `${part.count} ${part.count === 1 ? label.one : label.many}`,
+      ),
+      why: "suss doesn't read that format",
+    };
+  },
+  libraryWithoutPack: (part) => ({
+    where: folderOf(part),
+    what: `the code that uses ${part.library}`,
+    object: `the code in ${folderOf(part)} that uses ${part.library}`,
+    why: `suss has no pack for ${part.library}`,
+  }),
+  manifestReadInPart: (part) => ({
+    where: part.manifest,
+    what: "part of it",
+    object: `part of ${part.manifest}`,
+    why: withoutFullStop(part.reason),
+  }),
+  contractUnread: (part) => ({
+    where: part.file,
+    what: "what it declares",
+    object: `what ${part.file} declares`,
+    why: withoutFullStop(part.reason),
+  }),
+  servedBeside: (part) => {
+    const { what, why } = besideWords(part);
+    return { ...atLine(part, what), why };
+  },
+  routeUnread: (part) => {
+    const missing = [
+      ...(part.method === null ? ["method"] : []),
+      ...(part.path === null ? ["path"] : []),
+    ].join(" and the ");
+    return {
+      ...atLine(part, `the ${missing} of the route ${part.unit}`),
+      why: `the ${part.pack} pack couldn't work ${missing.includes("and") ? "them" : "it"} out`,
+    };
+  },
+  packStatesNothing: (part) => {
+    const service =
+      part.workspace === undefined || part.workspace === ""
+        ? folderOf(part)
+        : part.workspace;
+    const what = `what serves requests beside the ${part.pack} routes`;
+    return {
+      where: service,
+      what,
+      object: `${what} in ${service}`,
+      why: `the ${part.pack} pack doesn't look for it`,
+    };
+  },
+  entryNotRead: (part) => ({
+    where: part.file,
+    what: `the entry file of ${part.runtime}`,
+    object: `${part.file}, the entry file of ${part.runtime}`,
+    why: "the reads in this run left it out",
+  }),
+};
+
+/** What suss doesn't know about an entry beside the routes, by what the entry is. */
+const BESIDE_WORDS: Readonly<
+  Record<string, (code: string, pack: string) => { what: string; why: string }>
+> = {
+  mount: (code, pack) => ({
+    what: `the routes ${code} mounts`,
+    why: `the ${pack} pack didn't follow it`,
+  }),
+  middleware: (code, pack) => ({
+    what: `what ${code} responds to`,
+    why: `the ${pack} pack doesn't read what middleware does`,
+  }),
+  unread: (code, pack) => ({
+    what: `what ${code} adds`,
+    why: `the ${pack} pack doesn't read it, and it can add routes or middleware`,
+  }),
+};
+
+/** An entry whose source text the pack did not record, where "the" and its `by` would not say it. */
+const BESIDE_UNWRITTEN: Readonly<Record<string, string>> = {
+  static: "the static folder",
+  unread: "the code",
+};
+
+function besideWords(part: UnreadPartOf<"servedBeside">): {
+  what: string;
+  why: string;
+} {
+  const code =
+    part.written === undefined
+      ? (BESIDE_UNWRITTEN[part.by] ?? `the ${part.by}`)
+      : `\`${part.written}\``;
+  return (
+    BESIDE_WORDS[part.by]?.(code, part.pack) ?? {
+      what: `what ${code} serves`,
+      why: `the ${part.pack} pack couldn't work out its path`,
+    }
+  );
+}
+
+export function unreadWords(part: UnreadPart): UnreadWords {
+  return (UNREAD_WORDS[part.kind] as (one: UnreadPart) => UnreadWords)(part);
+}
+
+/** One line for a list of what was not read: where, then what and why. */
+export function unreadLine(part: UnreadPart): string {
+  const { where, what, why, remedy } = unreadWords(part);
+  const line = `${where}: ${what}, because ${why}.`;
+  return remedy === undefined ? line : `${line} ${remedy}`;
+}
+
+/** The part as a clause a finding's reason or an `ask` caveat goes on from. */
+export function unreadClause(part: UnreadPart): string {
+  const { object, why } = unreadWords(part);
+  return `suss didn't read ${object}, because ${why}`;
+}
+
+type FindingWorder<K extends UnreadKind> = (
+  part: UnreadPartOf<K>,
+) => UnreadFindingWords;
+
+/** The text of the run findings that come from parts. */
+export const UNREAD_FINDING_WORDS: {
+  [K in
+    | "readFailed"
+    | "packNeedsConfig"
+    | "packPathMissing"
+    | "tsconfigPartlyRead"]: FindingWorder<K>;
+} = {
+  readFailed: (part) => ({
+    description: `\`${part.command}\` ${part.reason}, so the summaries it would have written are missing from this check.`,
+    remedy: `${part.remedy ?? READ_FAILED_REMEDY} Then run the check again.`,
+  }),
+  packNeedsConfig: (part) => ({
+    description: `The ${part.pack} pack doesn't read anything until ${part.option} is set, for example ${part.example}, so its boundaries are missing from these summaries.`,
+    remedy: `Write that to a JSON file, pass it as -f ${part.pack}=<config.json> to the extract, and run the check again.`,
+  }),
+  packPathMissing: (part) => {
+    const { problem, fix } = describeMissingPath(part);
+    return {
+      description: `The ${part.pack} pack's ${problem} Whatever the pack would have read there is missing from these summaries.`,
+      remedy: `${fix} Then run the extract and the check again.`,
+    };
+  },
+  tsconfigPartlyRead: (part) => {
+    const { problem, fix } = describeTsconfigProblem(part);
+    return {
+      description: `${problem} Code can read differently under those defaults, so summaries can be missing.`,
+      remedy: `${fix} Then run the extract and the check again.`,
+    };
+  },
+};
+
+function folderOf(part: UnreadPart): string {
+  return part.directory === "." ? "the project root" : part.directory;
+}
+
+function inFolder(
+  part: UnreadPart,
+  what: string,
+): Pick<UnreadWords, "where" | "what" | "object"> {
+  const where = folderOf(part);
+  return { where, what, object: `${what} in ${where}` };
+}
+
+function atLine(
+  part: { file: string; line: number },
+  what: string,
+): Pick<UnreadWords, "where" | "what" | "object"> {
+  const where = placeOf(part.file, part.line);
+  return { where, what, object: `${what} at ${where}` };
+}
+
+function placeOf(file: string, line: number | undefined): string {
+  return line === undefined ? file : `${file}:${line}`;
+}
+
+/** The first file of a part, and how many more there are. */
+function filesOf(part: UnreadPart): string {
+  const [first, ...rest] = part.files ?? [];
+  if (first === undefined) {
+    return folderOf(part);
+  }
+  if (rest.length === 0) {
+    return first;
+  }
+  return `${first} and ${rest.length} more ${rest.length === 1 ? "file" : "files"}`;
+}
+
+function withoutFullStop(text: string): string {
+  return text.trim().replace(/\.$/, "");
+}
+
+function packsOf(names: readonly string[]): string {
+  const last = names.at(-1);
+  if (last === undefined) {
+    return "a pack";
+  }
+  return names.length === 1
+    ? `the ${last} pack`
+    : `the ${names.slice(0, -1).join(", ")} and ${last} packs`;
+}

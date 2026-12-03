@@ -16,6 +16,10 @@ describe("grpcRubyFramework", () => {
       kind: "framework",
       package: "@suss/framework-grpc-ruby",
       dependencies: [],
+      sides: [
+        { semantics: "rpc", role: "provider" },
+        { semantics: "rpc", role: "consumer" },
+      ],
       reads: expect.stringContaining("grpc gem"),
     });
   });
