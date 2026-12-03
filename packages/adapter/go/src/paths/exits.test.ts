@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { goFixture } from "../__fixtures__/goProject.js";
 import { nodeKey, valueKeyOf } from "../facts/names.js";
 import { bodyReadingIn, goBodyPaths } from "./bodyPaths.js";
-import { goExitsOf } from "./exits.js";
+import { endingCallKind, goExitsOf } from "./exits.js";
 
 import type { GoFixture } from "../__fixtures__/goProject.js";
 
@@ -21,12 +21,14 @@ async function project(files: Record<string, string>): Promise<GoFixture> {
   return fixture;
 }
 
+const COMPARISONS = new Set(["==", "!=", "<", "<=", ">", ">="]);
+
 /**
- * States the `comparesWith` and `placeholderValue` rows for each
- * comparison with `nil` in a file, the rows the expression facts state,
- * so these tests do not wait on them.
+ * States a `comparesWith` row for each comparison in a file, and a
+ * `placeholderValue` row for each `nil` compared, the rows the expression
+ * facts state, so these tests do not wait on them.
  */
-function stateNilComparisons(at: GoFixture, file: string): void {
+function stateComparisons(at: GoFixture, file: string): void {
   const path = at.path(file);
   const root = at.read.files.find((one) => one.path === path)?.root;
   const names = at.names(file);
@@ -38,11 +40,7 @@ function stateNilComparisons(at: GoFixture, file: string): void {
       continue;
     }
 
-    if (operator !== "==" && operator !== "!=") {
-      continue;
-    }
-    const nil = [left, right].find((side) => side.type === "nil");
-    if (nil === undefined) {
+    if (operator === undefined || !COMPARISONS.has(operator)) {
       continue;
     }
     at.db.add("comparesWith", [
@@ -51,7 +49,9 @@ function stateNilComparisons(at: GoFixture, file: string): void {
       operator,
       valueKeyOf(names, right),
     ]);
-    at.db.add("placeholderValue", [nodeKey(path, nil)]);
+    for (const nil of [left, right].filter((side) => side.type === "nil")) {
+      at.db.add("placeholderValue", [nodeKey(path, nil)]);
+    }
   }
 }
 
@@ -138,6 +138,44 @@ func Shadow() {
     expect(goExitsOf(fn, at.names("app/app.go"))).toEqual([]);
   });
 
+  it("leaves out the calls that return, and an os.Exit deferred until the function returns", async () => {
+    const at = await project({
+      "app/app.go": `package app
+
+import (
+	"fmt"
+	"os"
+)
+
+type logger struct{}
+
+func (logger) Fatal(v ...any) {}
+
+type server struct{ log logger }
+
+func (s *server) Stop(ch chan int) int {
+	defer os.Exit(1)
+	<-ch
+	fmt.Println("stopped")
+	s.log.Fatal("the server's own")
+	return 0
+}
+`,
+    });
+    const fn = at.node(
+      "app/app.go",
+      "func (s *server) Stop",
+      "method_declaration",
+    );
+    const names = at.names("app/app.go");
+    const deferred = at.node("app/app.go", "defer os.Exit", "defer_statement");
+
+    expect(
+      goExitsOf(fn, names).map((exit) => `${exit.kind} ${exit.statement.text}`),
+    ).toEqual(["return return 0"]);
+    expect(endingCallKind(deferred, names)).toBeNull();
+  });
+
   it("ends the path at log.Fatal, so the statements after it are not reached", async () => {
     const at = await project({
       "app/app.go": `package app
@@ -204,7 +242,7 @@ func Load(path string) (*Config, error) {
 }
 `,
     });
-    stateNilComparisons(at, "app/config.go");
+    stateComparisons(at, "app/config.go");
 
     expect(outcomesOf(at, "app/config.go", "func Load")).toEqual([
       'return nil, errors.New("no path"): fails',
@@ -239,7 +277,7 @@ func Named(id int) (u *User, err error) {
 }
 `,
     });
-    stateNilComparisons(at, "app/users.go");
+    stateComparisons(at, "app/users.go");
 
     expect(outcomesOf(at, "app/users.go", "func Find")).toEqual([
       "return u, nil: succeeds",
@@ -270,7 +308,7 @@ func Shadowed() error {
 }
 `,
     });
-    stateNilComparisons(at, "app/app.go");
+    stateComparisons(at, "app/app.go");
 
     expect(outcomesOf(at, "app/app.go", "func Shadowed")).toEqual([
       "return err: succeeds",
@@ -304,7 +342,7 @@ func Redeclared(id int) (int, error) {
 }
 `,
     });
-    stateNilComparisons(at, "app/app.go");
+    stateComparisons(at, "app/app.go");
 
     expect(outcomesOf(at, "app/app.go", "func Reread")).toEqual([
       "return: succeeds",
@@ -341,15 +379,34 @@ func Own() error {
 	return errors.New("the project's own")
 }
 
+func wrap(err error) error { return err }
+
+func Wrapped(id int) error {
+	_, err := lookup(id)
+	return wrap(err)
+}
+
+type store struct{ err error }
+
+func Field(s *store) error {
+	return s.err
+}
+
 func Count() int {
 	return 1
 }
 `,
     });
-    stateNilComparisons(at, "app/app.go");
+    stateComparisons(at, "app/app.go");
 
     expect(outcomesOf(at, "app/app.go", "func Pass")).toEqual([
       "return lookup(id): unsettled",
+    ]);
+    expect(outcomesOf(at, "app/app.go", "func Wrapped")).toEqual([
+      "return wrap(err): unsettled",
+    ]);
+    expect(outcomesOf(at, "app/app.go", "func Field")).toEqual([
+      "return s.err: unsettled",
     ]);
     expect(outcomesOf(at, "app/app.go", "func Unchecked")).toEqual([
       "return n, err: unsettled",
@@ -388,7 +445,7 @@ func Either(retry bool) error {
 }
 `,
     });
-    stateNilComparisons(at, "app/app.go");
+    stateComparisons(at, "app/app.go");
 
     expect(outcomesOf(at, "app/app.go", "func Both")).toEqual([
       "return err: fails",
@@ -400,5 +457,84 @@ func Either(retry bool) error {
       "return err: unsettled",
       "return err: succeeds",
     ]);
+  });
+
+  it("reads a test written with nil first, and passes over a comparison that is not with nil", async () => {
+    const at = await project({
+      "app/app.go": `package app
+
+func check(n int) error { return nil }
+
+var errBusy error
+
+func Limit(n int) error {
+	err := check(n)
+	if err == errBusy {
+		return err
+	}
+	if nil != err {
+		return err
+	}
+	if n > 10 {
+		return err
+	}
+	return nil
+}
+`,
+    });
+    stateComparisons(at, "app/app.go");
+
+    expect(outcomesOf(at, "app/app.go", "func Limit")).toEqual([
+      "return err: unsettled",
+      "return err: fails",
+      "return err: succeeds",
+      "return nil: succeeds",
+    ]);
+  });
+
+  it("succeeds on every return of a function whose last result is not an error", async () => {
+    const at = await project({
+      "app/app.go": `package app
+
+func Pair(ok bool) (error, int) {
+	if !ok {
+		return nil, 1
+	}
+	return nil, 0
+}
+`,
+    });
+    stateComparisons(at, "app/app.go");
+
+    expect(outcomesOf(at, "app/app.go", "func Pair")).toEqual([
+      "return nil, 1: succeeds",
+      "return nil, 0: succeeds",
+    ]);
+  });
+
+  it("cannot settle a tested error without the run's facts", async () => {
+    const at = await project({
+      "app/app.go": `package app
+
+func load() error { return nil }
+
+func Load() error {
+	err := load()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+`,
+    });
+    const fn = at.node("app/app.go", "func Load", "function_declaration");
+    const paths = goBodyPaths(fn, { names: at.names("app/app.go") });
+
+    expect(
+      paths.exits.map(
+        ({ exit, paths: each }) =>
+          `${exit.statement.text}: ${each.map((path) => path.outcome).join(" ")}`,
+      ),
+    ).toEqual(["return err: unsettled", "return nil: succeeds"]);
   });
 });

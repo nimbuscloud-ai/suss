@@ -205,6 +205,30 @@ func Run(skip bool) {
   });
 });
 
+describe("a function whose body is not read", () => {
+  it("has no exits, deferred calls or goroutines when it is declared without a body", async () => {
+    const at = await project({
+      "app/app.go": `package app
+
+func now() int64
+`,
+    });
+    const paths = pathsOf(at, "app/app.go", "func now");
+
+    expect(paths.exits).toEqual([]);
+    expect(paths.deferred).toEqual([]);
+    expect(paths.spawned).toEqual([]);
+  });
+
+  it("gets no reading in a file the run did not read", async () => {
+    const at = await project({
+      "app/app.go": "package app\n",
+    });
+
+    expect(bodyReadingIn(at, at.path("app/other.go"))).toBeNull();
+  });
+});
+
 describe("a deferred call", () => {
   it("is listed in order, and runs after the path's own calls, last deferred first", async () => {
     const at = await project({
@@ -286,6 +310,11 @@ func Shadowed() {
 func Plain() {
 	defer report(nil)
 }
+
+func Closing(ch chan int, cleanup func()) {
+	defer close(ch)
+	defer cleanup()
+}
 `,
     });
 
@@ -297,6 +326,28 @@ func Plain() {
     ).toBe("handlePanic()");
     expect(pathsOf(at, "app/app.go", "func Shadowed").recovers).toBeNull();
     expect(pathsOf(at, "app/app.go", "func Plain").recovers).toBeNull();
+    expect(pathsOf(at, "app/app.go", "func Closing").recovers).toBeNull();
+  });
+
+  it("reads only a function literal for recover() when the reading cannot follow a call", async () => {
+    const at = await project({
+      "app/app.go": `package app
+
+func handlePanic() {
+	recover()
+}
+
+func Elsewhere() {
+	defer handlePanic()
+	panic("no")
+}
+`,
+    });
+    const fn = at.node("app/app.go", "func Elsewhere", "function_declaration");
+
+    expect(
+      goBodyPaths(fn, { names: at.names("app/app.go") }).recovers,
+    ).toBeNull();
   });
 });
 

@@ -139,6 +139,45 @@ describe("a switch with a tag", () => {
     expect(at.pathsTo(at.at("v := read()"))).toEqual([""]);
     expect(at.pathsTo(at.at("return 1"))).toEqual(["v == 1"]);
   });
+
+  it("lowers a fallthrough in the last case, which Go does not compile, as an empty case", async () => {
+    const switchWith = (last: string): Promise<Lowered> =>
+      lower(`func f(n int) int {
+	switch n {
+	case 1:
+		return 1
+	case 2:${last}
+	}
+	return 2
+}`);
+    const fallingOut = await switchWith("\n\t\tfallthrough");
+    const empty = await switchWith("");
+
+    expect(fallingOut.pathsTo(fallingOut.at("return 2"))).toEqual([
+      "not n == 1",
+    ]);
+    expect(empty.pathsTo(empty.at("return 2"))).toEqual(["not n == 1"]);
+  });
+});
+
+describe("a type switch with a fallthrough, which Go does not compile", () => {
+  it("leaves the case the fallthrough ends without running the next one", async () => {
+    const at = await lower(`func f(v any) int {
+	switch v.(type) {
+	case int:
+		fallthrough
+	case string:
+		return 1
+	}
+	return 2
+}`);
+
+    expect(at.pathsTo(at.at("return 1"))).toEqual(["v is string"]);
+    expect(at.pathsTo(at.at("return 2"))).toEqual([
+      "v is int",
+      "not v is int, not v is string",
+    ]);
+  });
 });
 
 describe("a switch with no tag", () => {
@@ -156,6 +195,23 @@ describe("a switch with no tag", () => {
     expect(at.pathsTo(at.at("return 1"))).toEqual(["a"]);
     expect(at.pathsTo(at.at("return 2"))).toEqual(["not a, b || c"]);
     expect(at.pathsTo(at.at("return 3"))).toEqual(["not a, not b || c"]);
+  });
+
+  it("runs the default in the last else arm, and runs past a switch with no cases", async () => {
+    const at = await lower(`func f(a bool) int {
+	switch {
+	}
+	switch {
+	default:
+		return 2
+	case a:
+		return 1
+	}
+}`);
+
+    expect(at.pathsTo(at.at("return 1"))).toEqual(["a"]);
+    expect(at.pathsTo(at.at("return 2"))).toEqual(["not a"]);
+    expect(at.fallthrough()).toEqual([]);
   });
 
   it("tests each case's own expression, and a case of several tests as the clause", async () => {
@@ -319,6 +375,21 @@ describe("a type switch", () => {
       "not err is *NotFound, not err is *Conflict || err is *Gone, not err is nil",
     ]);
   });
+
+  it("runs the default when no case's type matches", async () => {
+    const at = await lower(`func f(v any) int {
+	switch v.(type) {
+	default:
+		return 0
+	case int:
+		return 1
+	}
+}`);
+
+    expect(at.pathsTo(at.at("return 1"))).toEqual(["v is int"]);
+    expect(at.pathsTo(at.at("return 0"))).toEqual(["not v is int"]);
+    expect(at.fallthrough()).toEqual([]);
+  });
 });
 
 describe("a select", () => {
@@ -349,6 +420,67 @@ describe("a select", () => {
 
     expect(at.pathsTo(at.at("return v"))).toEqual(["v := <-ch"]);
     expect(at.pathsTo(at.at("return -1"))).toEqual(["not v := <-ch"]);
+  });
+
+  it("stops every path at a select with no cases, which blocks forever", async () => {
+    const at = await lower(`func f(ch chan int) int {
+	if ch == nil {
+		select {}
+	}
+	return 1
+}`);
+
+    expect(at.pathsTo(at.at("return 1"))).toEqual(["not ch == nil"]);
+    expect(at.fallthrough()).toEqual([]);
+  });
+});
+
+describe("a block", () => {
+  it("runs in line when it is labeled or empty, and a label at the end of the body lowers to nothing", async () => {
+    const at = await lower(`func f(ok bool) {
+	if !ok {
+		goto done
+	}
+ready:
+	{
+		prepare()
+	}
+	if again() {
+		goto ready
+	}
+	{
+	}
+done:
+}`);
+
+    expect(at.pathsTo(at.at("prepare()"))).toEqual(["not !ok"]);
+    expect(at.fallthrough()).toEqual(["not !ok, not again()"]);
+  });
+
+  it("gets a path of its own when it lowers to nothing and the caller asks for one", async () => {
+    const tree = await parseGo(`package p
+
+func f(ok bool) {
+	if ok {
+		{
+		}
+	}
+}
+`);
+    const [fn] = tree.rootNode.descendantsOfType("function_declaration");
+    const empty = fn
+      ?.descendantsOfType("block")
+      .find((block) => block.namedChildren.length === 0);
+    if (fn === undefined || empty === undefined) {
+      throw new Error("no empty block");
+    }
+    const lowered = lowerGoBody(fn, { terminals: [empty] });
+    const result = enumerateStructuredPaths({
+      statements: lowered.statements,
+      terminalsByStmt: lowered.terminalsByStmt,
+    });
+
+    expect((result.byTerminal.get(empty) ?? []).map(render)).toEqual(["ok"]);
   });
 });
 
@@ -469,5 +601,36 @@ func f() {
     expect(keyOf("seven")).toBe("i := six(); seven(i); i++");
     // A call in a function literal is keyed on the literal's own statement.
     expect(keyOf("eight")).toBe("eight()");
+  });
+
+  it("is null for a node outside every statement, such as a parameter or the package clause", async () => {
+    const tree = await parseGo(`package p
+
+func f(n int) {
+	use(n)
+}
+`);
+    const keyOf = (type: string): string | null | undefined => {
+      const [node] = tree.rootNode.descendantsOfType(type);
+      return node === undefined ? undefined : (pathKeyOf(node)?.text ?? null);
+    };
+
+    expect(keyOf("parameter_declaration")).toBeNull();
+    expect(keyOf("package_clause")).toBeNull();
+  });
+
+  it("is the statement a comment in a header is written in", async () => {
+    const tree = await parseGo(`package p
+
+func f(ok bool) {
+	if ok /* checked */ {
+	}
+}
+`);
+    const [comment] = tree.rootNode.descendantsOfType("comment");
+
+    expect(comment === undefined ? undefined : pathKeyOf(comment)?.text).toBe(
+      "if ok /* checked */ {\n\t}",
+    );
   });
 });
