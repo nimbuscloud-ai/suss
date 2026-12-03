@@ -286,33 +286,34 @@ function exportedNames(
   return new Set(names);
 }
 
-type ResolveImport = (
-  importPath: string,
-  from: GoModule | null,
-) => ImportTarget;
-
 /** `resolveImport`, asked once per import path and module. */
-function cachedResolver(project: GoProject): ResolveImport {
-  const known = new Map<string, ImportTarget>();
-  return (importPath, from) => {
+class ImportResolver {
+  private readonly project: GoProject;
+  private readonly known = new Map<string, ImportTarget>();
+
+  constructor(project: GoProject) {
+    this.project = project;
+  }
+
+  resolve(importPath: string, from: GoModule | null): ImportTarget {
     const key = `${from?.root ?? ""}\n${importPath}`;
-    const cached = known.get(key);
+    const cached = this.known.get(key);
     if (cached !== undefined) {
       return cached;
     }
-    const target = resolveImport(importPath, from, project);
-    known.set(key, target);
+    const target = resolveImport(importPath, from, this.project);
+    this.known.set(key, target);
     return target;
-  };
+  }
 }
 
 function bindingOf(
   file: GoParsedFile,
   spec: GoImport,
-  resolve: ResolveImport,
+  imports: ImportResolver,
   primaryByDir: ReadonlyMap<string, GoPackageScope>,
 ): GoImportBinding {
-  const target = resolve(spec.path, file.module);
+  const target = imports.resolve(spec.path, file.module);
   const imported =
     target.kind === "local" ? (primaryByDir.get(target.dir) ?? null) : null;
   const view = imported === null ? null : viewSeenBy(file, imported);
@@ -438,13 +439,13 @@ export function emitGoFacts(
       .filter((scope) => scope.key === scope.dir)
       .map((scope) => [scope.dir, scope]),
   );
-  const resolve = cachedResolver(project);
+  const imports = new ImportResolver(project);
   const files = new Map<string, GoFileNames>();
   for (const scope of scopes) {
     const writes = new NameWrites();
     for (const file of scope.files) {
       const bindings = file.imports.map((spec) =>
-        bindingOf(file, spec, resolve, primaryByDir),
+        bindingOf(file, spec, imports, primaryByDir),
       );
       files.set(file.path, fileNamesOf(file, scope, bindings));
       emitImportFacts(db, file.path, bindings);

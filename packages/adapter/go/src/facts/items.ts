@@ -79,55 +79,38 @@ export interface ItemFile {
   readonly inTests: boolean;
 }
 
-interface ItemSink {
-  readonly file: ItemFile;
-  readonly declare: (declaration: PackageDeclaration) => void;
-  readonly method: (method: PackageMethod) => void;
-}
-
 /** `init` can be declared in every file and is never read by name. */
 const NEVER_READ = new Set(["init", BLANK]);
 
-const TOP_LEVEL_READERS: Record<
+/** What each kind of top-level declaration declares. A method is left out, since it is a member of its receiver's type. */
+const DECLARATION_READERS: Record<
   string,
-  (node: GoNode, sink: ItemSink) => void
+  (node: GoNode, file: ItemFile) => PackageDeclaration[]
 > = {
-  function_declaration: (fn, sink) => {
+  function_declaration: (fn, file) => {
     const name = fn.childForFieldName("name");
-    if (name !== null) {
-      sink.declare(declarationOf(sink.file, name.text, "function", fn));
-    }
+    return name === null
+      ? []
+      : [declarationOf(file, name.text, "function", fn)];
   },
-  method_declaration: (method, sink) => {
-    sink.method({
-      node: method,
-      file: sink.file.path,
-      inTests: sink.file.inTests,
-    });
-  },
-  type_declaration: (declaration, sink) => {
-    for (const spec of declaration.namedChildren) {
+  type_declaration: (declaration, file) =>
+    declaration.namedChildren.flatMap((spec) => {
       const name = spec.childForFieldName("name");
       const alias = spec.type === "type_alias";
-      if (name !== null) {
-        sink.declare({
-          ...declarationOf(
-            sink.file,
-            name.text,
-            alias ? "alias" : "type",
-            spec,
-          ),
-          type: alias ? spec.childForFieldName("type") : null,
-        });
+      if (name === null) {
+        return [];
       }
-    }
-  },
-  var_declaration: (declaration, sink) => {
-    readSpecs(declaration, "variable", sink);
-  },
-  const_declaration: (declaration, sink) => {
-    readSpecs(declaration, "constant", sink);
-  },
+      return [
+        {
+          ...declarationOf(file, name.text, alias ? "alias" : "type", spec),
+          type: alias ? spec.childForFieldName("type") : null,
+        },
+      ];
+    }),
+  var_declaration: (declaration, file) =>
+    specDeclarations(declaration, "variable", file),
+  const_declaration: (declaration, file) =>
+    specDeclarations(declaration, "constant", file),
 };
 
 function declarationOf(
@@ -148,22 +131,20 @@ function declarationOf(
 }
 
 /** The names a group of var or const specs declares, with the value and the type each is written with. */
-function readSpecs(
+function specDeclarations(
   declaration: GoNode,
   kind: "variable" | "constant",
-  sink: ItemSink,
-): void {
-  for (const { spec, type } of typedSpecsOf(declaration)) {
+  file: ItemFile,
+): PackageDeclaration[] {
+  return typedSpecsOf(declaration).flatMap(({ spec, type }) => {
     const names = spec.childrenForFieldName("name");
     const values = spec.childForFieldName("value")?.namedChildren ?? [];
-    names.forEach((name, index) => {
-      sink.declare({
-        ...declarationOf(sink.file, name.text, kind, name),
-        value: values.length === names.length ? (values[index] ?? null) : null,
-        type,
-      });
-    });
-  }
+    return names.map((name, index) => ({
+      ...declarationOf(file, name.text, kind, name),
+      value: values.length === names.length ? (values[index] ?? null) : null,
+      type,
+    }));
+  });
 }
 
 /** Every top-level declaration of a package's files, by name, in the order the files are read. */
@@ -171,22 +152,21 @@ export function packageItemsOf(files: readonly ItemFile[]): PackageItems {
   const declarations = new Map<string, PackageDeclaration[]>();
   const methods: PackageMethod[] = [];
   for (const file of files) {
-    const sink: ItemSink = {
-      file,
-      declare: (declaration) => {
+    for (const node of file.root.namedChildren) {
+      if (node.type === "method_declaration") {
+        methods.push({ node, file: file.path, inTests: file.inTests });
+        continue;
+      }
+
+      const declared = DECLARATION_READERS[node.type]?.(node, file) ?? [];
+      for (const declaration of declared) {
         if (NEVER_READ.has(declaration.name)) {
-          return;
+          continue;
         }
         const named = declarations.get(declaration.name) ?? [];
         named.push(declaration);
         declarations.set(declaration.name, named);
-      },
-      method: (method) => {
-        methods.push(method);
-      },
-    };
-    for (const node of file.root.namedChildren) {
-      TOP_LEVEL_READERS[node.type]?.(node, sink);
+      }
     }
   }
   return { declarations, methods };
