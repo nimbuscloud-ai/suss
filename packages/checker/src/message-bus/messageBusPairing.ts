@@ -712,8 +712,8 @@ function makeOrphanProducerFinding(
       ? `"${original}"`
       : `"${effectiveCh}" (resolved from env var "${original}")`;
   const description = opts.onlySubscriberDisabled
-    ? `${producer.summary.identity.name} sends to ${semantics.messageBus} channel ${channelDisplay}, and the only subscription on this channel is deployed disabled, so nothing receives what it sends until someone switches the subscription on.`
-    : `${producer.summary.identity.name} sends to ${semantics.messageBus} channel ${channelDisplay}, but nothing in this run declares the channel and no handler receives from it. The channel may be declared in a stack or repository this run did not read, or not be set up yet. If neither is true, the channel name is wrong.`;
+    ? `${producer.summary.identity.name} sends to ${semantics.messageBus} channel ${channelDisplay}, and the only subscription on this channel is deployed disabled, so what it sends isn't received until someone switches the subscription on.`
+    : `${producer.summary.identity.name} sends to ${semantics.messageBus} channel ${channelDisplay}, but this run has no declaration of the channel and no handler that receives from it. The channel may be declared in a stack or repository this run did not read, or not be set up yet. If neither is true, the channel name is wrong.`;
   return {
     kind: "messageBusProducerOrphan",
     boundary: producer.effect.binding,
@@ -734,7 +734,7 @@ function makeOrphanConsumerFinding(
     boundary: binding,
     provider: makeSide(consumer),
     consumer: makeSide(consumer),
-    description: `${consumer.identity.name} is wired to receive messages from ${semantics.messageBus} channel "${semantics.channel}" but no code in the project sends to this channel. Either nothing uses the channel any more, or the producer lives outside this repository.`,
+    description: `${consumer.identity.name} is wired to receive messages from ${semantics.messageBus} channel "${semantics.channel}" but the project has no code that sends to this channel. Either the channel is no longer used, or the producer lives outside this repository.`,
     severity: "warning",
   };
 }
@@ -777,7 +777,7 @@ function makeDisabledConsumerFinding(consumer: BehavioralSummary): Finding {
     boundary: binding,
     provider: makeSide(consumer),
     consumer: makeSide(consumer),
-    description: `${consumer.identity.name} is wired to ${semantics.messageBus} channel "${semantics.channel}" through "${rule}", which is deployed disabled. It receives nothing until someone switches it on, so it is not counted as a consumer of the channel.`,
+    description: `${consumer.identity.name} is wired to ${semantics.messageBus} channel "${semantics.channel}" through "${rule}", which is deployed disabled. It doesn't receive anything until someone switches it on, so it is not counted as a consumer of the channel.`,
     severity: "info",
   };
 }
@@ -797,7 +797,7 @@ function makeUnusedQueueFinding(
     boundary: binding,
     provider: makeSide(provider),
     consumer: makeSide(provider),
-    description: `${semantics.messageBus} channel "${semantics.channel}" is declared in infrastructure, but nothing in this run sends to it or receives from it. It is often left over from a feature that was removed.${caveat}`,
+    description: `${semantics.messageBus} channel "${semantics.channel}" is declared in infrastructure, but this run has no code that sends to it or receives from it. It is often left over from a feature that was removed.${caveat}`,
     severity: "warning",
   };
 }
@@ -828,7 +828,7 @@ function defaultUnresolvableReason(
   if (messageBus === "s3") {
     return "the Filter couldn't be reduced to the whole bucket";
   }
-  return "the rule declares no EventPattern";
+  return "the rule has no EventPattern";
 }
 
 function unresolvableDescription(
@@ -839,15 +839,15 @@ function unresolvableDescription(
 ): string {
   if (semantics.messageBus === "aws.sns") {
     const subscription = meta?.subscription ?? consumer.identity.name;
-    return `SNS subscription "${subscription}" on topic "${semantics.channel}" routes to ${consumer.identity.name}, but ${reason}. No producer was paired with it, so what reaches it went unchecked.`;
+    return `SNS subscription "${subscription}" on topic "${semantics.channel}" routes to ${consumer.identity.name}, but ${reason}. suss didn't pair a producer with it, so what reaches it went unchecked.`;
   }
   if (semantics.messageBus === "s3") {
     const notification = meta?.notification ?? consumer.identity.name;
-    return `S3 notification "${notification}" on bucket "${semantics.channel}" routes to ${consumer.identity.name}, but ${reason}. No producer was paired with it, so what reaches it went unchecked.`;
+    return `S3 notification "${notification}" on bucket "${semantics.channel}" routes to ${consumer.identity.name}, but ${reason}. suss didn't pair a producer with it, so what reaches it went unchecked.`;
   }
   const rule = meta?.rule ?? consumer.identity.name;
   const eventBus = meta?.eventBus ?? "default";
-  return `EventBridge rule "${rule}" on bus "${eventBus}" routes to ${consumer.identity.name}, but ${reason}. No producer was paired with it, so what reaches it went unchecked.`;
+  return `EventBridge rule "${rule}" on bus "${eventBus}" routes to ${consumer.identity.name}, but ${reason}. suss didn't pair a producer with it, so what reaches it went unchecked.`;
 }
 
 function makeSide(
@@ -1075,7 +1075,7 @@ function makeBodyShapeFinding(
     boundary: binding,
     provider: makeSide(cfnConsumer),
     consumer: makeSide(receive.summary, receive.transitionId),
-    description: `${receive.summary.identity.name} reads "${missingField}" off a message on ${semantics.messageBus} channel "${semantics.channel}" but no producer in this run sends "${missingField}". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.`,
+    description: `${receive.summary.identity.name} reads "${missingField}" off a message on ${semantics.messageBus} channel "${semantics.channel}" but this run has no producer that sends "${missingField}". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.`,
     severity: "warning",
   };
 }

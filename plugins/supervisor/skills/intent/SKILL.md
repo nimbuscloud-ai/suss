@@ -5,7 +5,7 @@ description: Write the change list for a request before the first edit, the beha
 
 # The change list
 
-Before your first edit for a request that will change code, write down the behavior changes you intend, one per entry, and print the list for the developer. When you stop, suss compares what the code now does with the list. It says which entries are done, which are not, and which changes nobody asked for.
+Before your first edit for a request that will change code, write down the behavior changes you intend, one per entry, and print the list for the developer. When you stop, suss compares what the code now does with the list. It says which entries are done, which are not, and which changes weren't asked for.
 
 ## Where it goes
 
@@ -24,7 +24,7 @@ changes:
     note: gains the value "cancelled"
 ```
 
-- `asked` quotes the developer's message. Copy the words from it, and write `...` for a stretch you leave out. suss checks the quote against the messages the developer sent. An entry whose quote is in none of them is shown to the developer as declared without a request.
+- `asked` quotes the developer's message. Copy the words from it, and write `...` for a stretch you leave out. suss checks the quote against the messages the developer sent. An entry whose quote isn't in any of them is shown to the developer as declared without a request.
 - Each entry has one verb: `adds`, `removes` or `changes`.
 - The subject is a boundary, spelled the way `suss ask` and suss's reports spell it: `POST /orders/:id/cancel`, `postgresql:orders`, `aws.sqs:jobs`. Or it is an effect, written like a `results` line of an intent document: `reads`, `writes` or `invokes`, then the boundary, with `fields` and `by` when you know them.
 - `outcomes` lists what a boundary should end with: statuses such as `404`, or `returns`, `throws`, `{ throws: NotFoundError }`.
@@ -39,9 +39,9 @@ changes:
   - adds: { reads: runtime-config, fields: [ACCOUNTS_REGION] }
 ```
 
-That entry is done once the code each function runs reads the variable, including code that runs once at startup, such as a service built outside the handler. It also covers the deployment template declaring the variable for those functions, so a new template parameter and the environment entries that pass it on need no entry of their own.
+That entry is done once the code each function runs reads the variable, including code that runs once at startup, such as a service built outside the handler. It also covers the deployment template declaring the variable for those functions, so a new template parameter and the environment entries that pass it on don't need an entry of their own.
 
-A GraphQL field is a boundary of its own, spelled `gql:<Type>.<field>` with the field's name as the schema spells it. `Listing.shortDesc` works too when no other boundary matches it. A rename is two entries, a `removes` for the old name and an `adds` for the new one, because suss sees the old field go and the new one arrive. A client query you change to select the new name is a change at that query, spelled the way suss spells it:
+A GraphQL field is a boundary of its own, spelled `gql:<Type>.<field>` with the field's name as the schema spells it. `Listing.shortDesc` works too when it doesn't match another boundary. A rename is two entries, a `removes` for the old name and an `adds` for the new one, because suss sees the old field go and the new one arrive. A client query you change to select the new name is a change at that query, spelled the way suss spells it:
 
 ```yaml
 asked: "Rename the shortDesc field on Listing to shortDescription, in the API and in the listing card."
@@ -67,7 +67,7 @@ Follow these when you write it:
 The Stop hook checks the list against the code, and blocks your stop once for each of these:
 
 - An entry that is not done. Finish it, or take it out of the list if the developer no longer wants it.
-- A boundary that changed where no entry asked for it. Revert the change, or keep it and add a line under `explained:` that says why:
+- A boundary that changed without an entry asking for it. Revert the change, or keep it and add a line under `explained:` that says why:
 
 ```yaml
 explained:
@@ -78,7 +78,7 @@ explained:
 
 An `explained` line takes the same verb, subject, `outcomes` and `at` as an entry, plus `why`. The developer reads the reason in the report, and the next stop passes.
 
-Once a stop passes, suss files the list away, and the next request starts with none.
+Once a stop passes, suss files the list away, and the next request starts without one.
 
 ## When the developer runs /suss:intent
 

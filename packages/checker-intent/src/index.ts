@@ -312,7 +312,7 @@ function checkOutcomesDescribed(intents: IntentSummary[]): IntentFinding[] {
               severity: "info",
               boundary: boundaryKey(intent.boundary) ?? intent.name,
               intent: { name: intent.name, outcomeId: outcome.id },
-              message: `Intent "${intent.name}" declares ${outcome.id} and no PRD scenario says why it is there.`,
+              message: `Intent "${intent.name}" declares ${outcome.id} and there is no PRD scenario that says why it is there.`,
             },
           ],
           intent.source,
@@ -379,7 +379,7 @@ function checkBoundaryIntent(
           severity: "error",
           boundary: label,
           intent: { name: intent.name },
-          message: `Intent "${intent.name}" declares boundary ${label} with ${intent.outcomes.length} outcome(s); no code produces this boundary.`,
+          message: `Intent "${intent.name}" declares boundary ${label} with ${intent.outcomes.length} outcome(s); there is no code that produces this boundary.`,
         },
       ],
       // The comparison ran, and finding no implementation is its result.
@@ -476,7 +476,7 @@ function checkPrdCoverage(
         ...(scenario.title !== null
           ? { scenario: { title: scenario.title } }
           : {}),
-        message: `Scenario ${label} in PRD "${prd.title}" has neither a link to a boundary outcome nor a covering test, so nothing checks it; add a link, or list the test that covers it under coveredBy.`,
+        message: `Scenario ${label} in PRD "${prd.title}" has neither a link to a boundary outcome nor a covering test, so suss doesn't check it; add a link, or list the test that covers it under coveredBy.`,
       });
       return;
     }
@@ -554,7 +554,7 @@ function resolveScenarioLink(
       boundary: prdBoundaryLabel(prd),
       intent: { name: prd.title },
       scenario: scenarioRef,
-      message: `Scenario ${label} in PRD "${prd.title}" links to "${ref}", but no boundary intent named "${name}" is loaded.`,
+      message: `Scenario ${label} in PRD "${prd.title}" links to "${ref}", but there is no boundary intent named "${name}" loaded.`,
     };
   }
   if (matches.length > 1) {
@@ -578,7 +578,7 @@ function resolveScenarioLink(
       boundary: boundaryKey(target.boundary) ?? prdBoundaryLabel(prd),
       intent: { name: prd.title },
       scenario: scenarioRef,
-      message: `Scenario ${label} in PRD "${prd.title}" links to "${ref}", but boundary intent "${name}" declares no outcome "${outcomeId}" (known outcomes: ${known}).`,
+      message: `Scenario ${label} in PRD "${prd.title}" links to "${ref}", but boundary intent "${name}" has no outcome "${outcomeId}" (known outcomes: ${known}).`,
     };
   }
   return null;
@@ -781,7 +781,7 @@ function compareIntentToImpl(
         boundary,
         intent: { name: intent.name, outcomeId: outcome.id },
         code: ref,
-        message: `Intent "${intent.name}" declares that ${outcome.id} results in ${describeEffect(effect)} at ${boundary}; no transition of ${impl.identity.name} does that.${unsettledNote(reached, effect, deployment)}`,
+        message: `Intent "${intent.name}" declares that ${outcome.id} results in ${describeEffect(effect)} at ${boundary}; ${impl.identity.name} has no transition that does that.${unsettledNote(reached, effect, deployment)}`,
       };
       findings.push(finding);
       if (neverTouchesBoundary(effect.names, everyEffect)) {
@@ -1240,7 +1240,7 @@ function unsettledNote(
   }
 
   const named = [...variables].sort().join(", ");
-  return ` The code says which one through ${named}, and nothing in this run says what that is set to. Read the deployment that sets it in and check again.`;
+  return ` The code says which one through ${named}, and there is nothing in this run that says what that is set to. Read the deployment that sets it in and check again.`;
 }
 
 /**

@@ -276,7 +276,7 @@ Run without it, the pack is left out. The pack health block says which option it
 
 ```
 Pack health (1):
-  no-config  graphql-ruby  reads nothing until root is set, for example {"root":"app/graphql"}. Write that to a JSON file and pass -f graphql-ruby=<config.json>.
+  no-config  graphql-ruby  doesn't read anything until root is set, for example {"root":"app/graphql"}. Write that to a JSON file and pass -f graphql-ruby=<config.json>.
 ```
 
 When the other packs in the run didn't produce a summary either, the run fails like any other empty one. See [Missing pack option](/guides/fix-an-empty-run#missing-pack-option).

@@ -168,7 +168,7 @@ function buildMatchSummaries(opts: MatchSummariesOpts): BehavioralSummary[] {
         target: null,
         unresolvedTarget: {
           reference: "(none)",
-          reason: "a forward action named no target group",
+          reason: "a forward action has no target group",
         },
         matchId: opts.matchId,
         ...(opts.priority !== undefined ? { priority: opts.priority } : {}),
@@ -486,7 +486,7 @@ function resolveLambdaTarget(
       logicalId: null,
       unresolved: {
         reference: "(none)",
-        reason: "a lambda target group named no target",
+        reason: "a lambda target group has no target",
       },
     };
   }
@@ -506,7 +506,7 @@ function resolveLoadBalancerTarget(
       logicalId: null,
       unresolved: {
         reference: "(none)",
-        reason: "an alb target group named no target",
+        reason: "an alb target group has no target",
       },
     };
   }
@@ -552,7 +552,7 @@ function resolveEcsTarget(
           logicalId: null,
           unresolved: {
             reference: targetGroupId,
-            reason: "the registering ECS::Service names no ContainerName",
+            reason: "the registering ECS::Service has no ContainerName",
           },
         };
       }
@@ -567,7 +567,7 @@ function resolveEcsTarget(
           unresolved: taskDefinition.unresolved ?? {
             reference: targetGroupId,
             reason:
-              "the registering ECS::Service names no resolvable TaskDefinition",
+              "the registering ECS::Service has no resolvable TaskDefinition",
           },
         };
       }

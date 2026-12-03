@@ -120,7 +120,7 @@ function shapeMismatch(
     boundary: binding,
     provider: sideOf(provider),
     consumer: sideOf(reading),
-    description: `${reading.identity.name} compares ${semantics.metricType} against ${SHAPE_WORDS[wanted]}, and ${provider.identity.name} declares that metric's measurements as ${SHAPE_WORDS[got]}, so the comparison has nothing to run against${howToFix(needs, wanted)}.`,
+    description: `${reading.identity.name} compares ${semantics.metricType} against ${SHAPE_WORDS[wanted]}, and ${provider.identity.name} declares that metric's measurements as ${SHAPE_WORDS[got]}, so there is nothing for the comparison to run against${howToFix(needs, wanted)}.`,
     severity: "error",
   };
 }

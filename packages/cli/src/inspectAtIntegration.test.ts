@@ -189,7 +189,9 @@ describe.each(APPS)("inspect --at, in $language", (app) => {
       inspectGroups({ groups, at: "GET /no/such/route" }),
     );
     expect(code).toBe(1);
-    expect(out).toContain("Nothing here is at GET /no/such/route");
+    expect(out).toContain(
+      "There is nothing at GET /no/such/route in these summaries",
+    );
   });
 
   it("prints every route the way the full render does", () => {

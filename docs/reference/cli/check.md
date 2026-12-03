@@ -27,7 +27,7 @@ Compared 2 of 3 boundaries.
       reason: TODO say why you accept this
 ────────────────────────────────────────────────────────────
 [WARNING] boundaryFieldUnused
-  Order declares "placedAt" and code here writes to it, but no query reads it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "placedAt" off a record it already fetched.
+  Order declares "placedAt" and code here writes to it, but the queries don't read it. suss counts a column as read only when a query selects it or filters on it, so before you treat the write as pointless, look for code that takes "placedAt" off a record it already fetched.
   provider: prisma/schema.prisma::Order (prisma/schema.prisma:1)
   consumer: prisma/schema.prisma::Order (prisma/schema.prisma:1)
   boundary: prisma (postgresql)

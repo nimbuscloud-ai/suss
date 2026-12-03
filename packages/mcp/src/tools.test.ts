@@ -356,7 +356,7 @@ describe("the tools, on a project bigger than one answer", () => {
 
     const text = textOf(statusTool(project));
     expect(text).toMatch(
-      /no-config\s+activerecord\s+reads nothing until storageSystem is set/,
+      /no-config\s+activerecord\s+doesn't read anything until storageSystem is set/,
     );
 
     project.close();
@@ -379,7 +379,7 @@ describe("the tools, on a project bigger than one answer", () => {
     expect(answer.found).toBe(false);
     expect(answer.needs).toEqual([
       expect.stringContaining(
-        "The activerecord pack read nothing, because storageSystem is not set",
+        "The activerecord pack didn't read anything, because storageSystem is not set",
       ),
     ]);
 
@@ -441,7 +441,7 @@ describe("the tools, on a project bigger than one answer", () => {
     await project.start();
 
     const text = textOf(statusTool(project));
-    expect(text).toContain("matched a pack");
+    expect(text).toContain("that matches a pack");
     expect(text).toContain("suss init");
 
     project.close();

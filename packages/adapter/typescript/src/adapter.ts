@@ -1692,7 +1692,7 @@ function extractFromSourceFile(
         // Never guess a type for a resolver that declares none: the
         // guess would be a root field no schema has.
         if (unit.resolverInfo.typeName === null) {
-          raw.unreadBinding = `The type whose field ${unit.resolverInfo.fieldName} belongs to is not stated where this resolver is written, so the binding names no type and nothing pairs with it`;
+          raw.unreadBinding = `The type whose field ${unit.resolverInfo.fieldName} belongs to is not stated where this resolver is written, so the binding has no type and doesn't pair with anything`;
         }
         if (unit.resolverInfo.schemaSdl !== undefined) {
           raw.graphqlSchemaSdl = unit.resolverInfo.schemaSdl;

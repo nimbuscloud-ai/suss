@@ -24,7 +24,7 @@ fixtures/express/handlers.ts
 │          + db.findById
 │
 │    Could not follow:
-│      The call to db.findById lands on a declaration with no body, so whatever runs there is missing from this summary
+│      The call to db.findById lands on a declaration without a body. What runs there is missing from this summary
 │
 ├─ GET /old-profile  (express handler | line 42)
 │      -> 302
@@ -392,7 +392,7 @@ $ suss inspect --flow "GET https://shop.example.com/api/orders/123" --dir summar
 GET https://shop.example.com/api/orders/123
 in by ShopAlb, declared in cloudformation:fixtures/aws-alb/template.yaml
 
-What serves it, as the declarations settle it:
+Served by, as the declarations settle it:
 
   ShopAlb
     -> ShopHttpsListener   ShopHttpsListener belongs to ShopAlb

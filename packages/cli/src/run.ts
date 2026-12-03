@@ -118,11 +118,11 @@ Commands:
             nothing, it reads the current project first and prints
             what it found.
   check     Compare two sides of a boundary and report what disagrees.
-            Given nothing, it reads the current project first. --at
+            Without arguments, it reads the current project first. --at
             reports on one file, line, boundary, or summary instead of
             the whole folder
   ask       Answer one question about one boundary from summaries on disk.
-            Given none, it reads the current project first.
+            Without one, it reads the current project first.
   map       Read the project, check it, and write one HTML page showing
             its routes, GraphQL fields, tables and env vars, opened from
             disk with no network. Start here on a new project.
@@ -147,7 +147,7 @@ Commands:
             "intent check" compares a change list, the changes an
             agent said it would make, with the summaries from before
             and after, and says which entries are done and which
-            changes nobody asked for. "intent keep" writes a change
+            changes that weren't asked for. "intent keep" writes a change
             list's entries as boundary intent documents.
 
 Options (init, extract, inspect, check, ask, map):
@@ -199,7 +199,7 @@ Options (extract):
                    write each one's summaries to its own file in this
                    directory. Files an earlier --out-dir run wrote there
                    are replaced. Exits non-zero when any read failed, or
-                   when an extract wrote nothing without --allow-empty.
+                   when an extract didn't write anything without --allow-empty.
   --files          Read only these source files
   --gaps           What to do with gaps: permissive (default) records them
                    in the summary, strict does the same and then fails the
@@ -209,8 +209,8 @@ Options (extract):
                    by rule. Use it when --timing shows the rules are slow.
   --no-cache       Read every file again instead of reusing the cache
   --explain        Show where the summaries came from, file by file and pack by
-                   pack. Shown automatically when a run finds nothing.
-  --allow-empty    A run that finds nothing exits non-zero by default;
+                   pack. Shown automatically when a run doesn't find anything.
+  --allow-empty    A run that doesn't find anything exits non-zero by default;
                    this opts back into exiting 0
   --fail-on-pack-error  Exit non-zero when a pack throws while it reads,
                    was left out for want of an option, or has a path in
@@ -220,10 +220,10 @@ Options (extract):
                    under coveredBy, instead of every test.
 
 Options (check):
-  --allow-empty    A run that compares nothing exits non-zero by default,
-                   which otherwise reads the same as both sides agreeing;
-                   this opts back into exiting 0. Two files compare
-                   nothing when either one has no summaries
+  --allow-empty    By default, a run that doesn't compare anything exits
+                   non-zero, since exiting 0 would look the same as both
+                   sides agreeing. This option makes it exit 0. Two files
+                   aren't compared when either one has no summaries
   --fail-on-unpaired  Exit non-zero when more boundaries went unpaired
                    than this: a count ("25") or a share ("50%")
   --fail-on-unreadable  Exit non-zero when a file in --dir could not be
@@ -273,7 +273,7 @@ Options (check):
                    (src/dao.ts), a file and a line (src/dao.ts:43), a
                    boundary (dynamodb:editions#by-publication), or a summary
                    id (pkg::src/dao.ts::byPublication). Needs --dir. Exits
-                   non-zero when it matches nothing, since an empty report
+                   non-zero when it doesn't match anything, since an empty report
                    would read as agreement.
   --intent         Folder of intent docs (*.intent / *.prd) to check the code
                    against. Needs --dir.
@@ -453,15 +453,15 @@ Exit codes:
   extract and contract exit non-zero when they don't read anything,
   unless --allow-empty is given.
   map exits non-zero when it doesn't find a pack for the project.
-  infer stub exits non-zero when the project shows no evidence of the
-  package: no calls, no imports, no requires, no superclass.
-  infer intent exits non-zero when no boundary could be drafted.
+  infer stub exits non-zero when the project doesn't show any evidence of
+  the package: no calls, no imports, no requires, no superclass.
+  infer intent exits non-zero when suss couldn't draft any boundary.
   infer prd exits non-zero when it doesn't write a PRD.
-  intent outcomes exits non-zero when the folder declares no outcome a
-  PRD can link to yet.
+  intent outcomes exits non-zero when the folder doesn't declare an
+  outcome a PRD can link to yet.
   intent check exits non-zero when an entry is not done, or when a
-  change no entry asked for has no explained line.
-  intent keep exits non-zero when it writes no document.
+  change that wasn't asked for has no explained line.
+  intent keep exits non-zero when it doesn't write a document.
 
 An interactive run ends with one line on stderr when a newer suss is on
 the registry. Piped output and CI never see it, and setting
@@ -592,7 +592,7 @@ function endOfFlags(args: string[]): number {
  */
 function refuseFailOnEmpty(): never {
   throw new UsageError(
-    "--fail-on-empty is gone. A run that finds nothing now fails by default; pass --allow-empty to opt back into exiting 0.",
+    "--fail-on-empty is gone. A run that doesn't find anything now fails by default; pass --allow-empty to opt back into exiting 0.",
   );
 }
 
@@ -614,7 +614,7 @@ async function runInit(args: string[]): Promise<number> {
   }
   if (values.json === true && values.write === true) {
     throw new UsageError(
-      "--json prints what init found and writes nothing, so it does not go with --write. Run them one after the other.",
+      "--json prints what init found and doesn't write anything, so it does not go with --write. Run them one after the other.",
     );
   }
 
@@ -690,7 +690,7 @@ function noPacksMessage(
     return `${PROJECT_FILE} has no packs to read code with. Pass -f, or run \`suss init\` again.\n`;
   }
   const flags = source.command === "corroborate" ? "--experimental " : "";
-  return `${source.command} needs at least one pack, so it knows what to look for, and nothing in ${source.root} matched one. Try: suss ${source.command} ${flags}${EXAMPLE_PACK_FLAGS[language]}\nRun \`suss --help\` for the built-in packs.\n`;
+  return `${source.command} needs at least one pack, so it knows what to look for, and suss didn't find anything in ${source.root} that matches one. Try: suss ${source.command} ${flags}${EXAMPLE_PACK_FLAGS[language]}\nRun \`suss --help\` for the built-in packs.\n`;
 }
 
 const EXAMPLE_PACK_FLAGS: Record<Language, string> = {
@@ -729,7 +729,7 @@ async function withProjectRead(
 
 function sayNothingMatched(root: string): number {
   process.stderr.write(
-    `Nothing in ${root} matched a pack, so there is nothing to read. Run \`suss init\` to see what suss looked for, or pass a summaries file.\n`,
+    `suss didn't find anything in ${root} that matches a pack. There is nothing to read. Run \`suss init\` to see what suss looked for, or pass a summaries file.\n`,
   );
   return 1;
 }
@@ -886,7 +886,7 @@ async function runExtract(args: string[]): Promise<number> {
     ].some((value) => value !== undefined);
     if (oneRead || positionals.length > 0) {
       process.stderr.write(
-        "--out-dir runs every read suss.json lists, so it takes no -f, -o, -p, --lang, --intent or files. Drop them, or drop --out-dir to extract with one set of packs.\n",
+        "--out-dir runs every read suss.json lists, so it doesn't take -f, -o, -p, --lang, --intent or files. Drop them, or drop --out-dir to extract with one set of packs.\n",
       );
       return 1;
     }
@@ -1335,19 +1335,19 @@ export async function runCheck(args: string[]): Promise<number> {
 
   if (values.at !== undefined) {
     throw new UsageError(
-      "--at narrows a run over a folder of summaries, so it takes --dir or no files at all. Try: suss check --at src/editions/dao.ts:43",
+      "--at narrows a run over a folder of summaries, so give it --dir or leave out the files. Try: suss check --at src/editions/dao.ts:43",
     );
   }
 
   if (values.intent !== undefined) {
     throw new UsageError(
-      "--intent checks your intent docs against code summaries, so it takes --dir or no files at all. Try: suss check --intent intent/",
+      "--intent checks your intent docs against code summaries, so give it --dir or leave out the files. Try: suss check --intent intent/",
     );
   }
 
   if (values.since !== undefined) {
     throw new UsageError(
-      "--since compares a folder of summaries with an earlier one, so it takes --dir or no files at all. Try: suss check --dir .suss/after --since .suss/before",
+      "--since compares a folder of summaries with an earlier one, so give it --dir or leave out the files. Try: suss check --dir .suss/after --since .suss/before",
     );
   }
 
@@ -1408,7 +1408,7 @@ function refuseWithBase(values: EarlierRunFlags, positionals: string[]): void {
 
   if (narrowing !== undefined && positionals.length > 0) {
     throw new UsageError(
-      "--base and --changed-files narrow a run over a folder of summaries, so they take --dir or no files at all. Try: suss check --base origin/main",
+      "--base and --changed-files narrow a run over a folder of summaries, so give them --dir or leave out the files. Try: suss check --base origin/main",
     );
   }
 }

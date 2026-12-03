@@ -594,7 +594,7 @@ describe("wrapper registrations, end to end", () => {
         {
           callee: "pickMiddleware",
           description: expect.stringContaining(
-            "The call to pickMiddleware registers middleware this run could not follow to one function",
+            "The call to pickMiddleware registers middleware suss couldn't follow to one function",
           ),
         },
       ]);

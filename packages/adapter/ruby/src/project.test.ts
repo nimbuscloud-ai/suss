@@ -749,7 +749,7 @@ describe("the method behind a field", () => {
       "class Types::CampaignType < Types::BaseObject\n  field :id, ID, null: false\nend\n",
     );
     expect(await gapsOfOnlyField(campaignType)).toEqual([
-      "This unit is a declaration with no body behind it, so nothing about what it does was read here",
+      "This unit is a declaration without a body behind it, so what it does wasn't read here",
     ]);
   });
 
@@ -767,7 +767,7 @@ describe("the method behind a field", () => {
       "class Types::QueryType < Types::BaseObject\n  field :campaign, resolver: Queries::CampaignQuery\nend\n",
     );
     expect(await gapsOfOnlyField(queryType)).toEqual([
-      "This field is wired to Queries::CampaignQuery, which this run did not read, so nothing about what it does was read here",
+      "This field is wired to Queries::CampaignQuery, which this run did not read, so what it does wasn't read here",
     ]);
   });
 
@@ -781,7 +781,7 @@ describe("the method behind a field", () => {
       "class Types::QueryType < Types::BaseObject\n  field :campaign, resolver: Queries::CampaignQuery\nend\n",
     );
     expect(await gapsOfOnlyField(queryType)).toEqual([
-      "This field is wired to Queries::CampaignQuery, which defines no resolve method anywhere in its ancestry, so nothing about what it does was read here",
+      "This field is wired to Queries::CampaignQuery, which defines no resolve method anywhere in its ancestry, so what it does wasn't read here",
     ]);
   });
 
@@ -791,7 +791,7 @@ describe("the method behind a field", () => {
       "class Types::QueryType < Types::BaseObject\n  field :campaign, resolver: resolver_for(:campaign)\nend\n",
     );
     expect(await gapsOfOnlyField(queryType)).toEqual([
-      "This field is wired to resolver_for(:campaign), which is not a constant path this reader follows, so nothing about what it does was read here",
+      "This field is wired to resolver_for(:campaign), which is not a constant path this reader follows, so what it does wasn't read here",
     ]);
   });
 
@@ -1180,7 +1180,7 @@ describe("the class a field is wired to, and the hooks it runs", () => {
       "class Types::QueryType < Types::BaseObject\n  field :total, Integer, null: false, resolver_method: :count_all\nend\n",
     );
     expect(await gapsOfOnlyField(queryType)).toEqual([
-      "This field is resolved by count_all, which nothing in its type's ancestry defines, so nothing about what it does was read here",
+      "This field is resolved by count_all, which its type's ancestry doesn't define, so what it does wasn't read here",
     ]);
   });
 
@@ -1190,7 +1190,7 @@ describe("the class a field is wired to, and the hooks it runs", () => {
       "class Types::QueryType < Types::BaseObject\n  field :total, Integer, null: false, resolver_method: pick_method\nend\n",
     );
     expect(await gapsOfOnlyField(queryType)).toEqual([
-      "This field is resolved by the method pick_method, which is worked out at run time, so nothing about what it does was read here",
+      "This field is resolved by the method pick_method, which is worked out at run time, so what it does wasn't read here",
     ]);
   });
 });
@@ -1380,10 +1380,10 @@ describe("a controllerActions pattern's routing gaps", () => {
     };
 
     expect(await gapsUnder("permissive")).toEqual([
-      "index: The call to public_send goes through a value this run could not settle, so whatever runs there is missing from this summary",
+      "index: The call to public_send goes through a value suss couldn't work out. What runs there is missing from this summary",
       "routes: routes.rb also declares mount",
-      "load_orders: The call to public_send goes through a value this run could not settle, so whatever runs there is missing from this summary",
-      "load_orders: The call to finder.call runs through a parameter, and no caller in this run passes it a function by name, so whatever runs there is missing from this summary",
+      "load_orders: The call to public_send goes through a value suss couldn't work out. What runs there is missing from this summary",
+      "load_orders: The call to finder.call runs through a parameter, and the callers in this run don't pass it a function by name. What runs there is missing from this summary",
     ]);
     expect(await gapsUnder("silent")).toEqual([]);
   });

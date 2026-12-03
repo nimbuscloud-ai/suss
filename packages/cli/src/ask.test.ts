@@ -301,7 +301,7 @@ describe("suss ask", () => {
     const { output, code } = answer("what writes aws.dynamodb:editions");
 
     expect(code).toBe(0);
-    expect(output).toContain("Nothing in these summaries writes");
+    expect(output).toContain("There is nothing in these summaries that writes");
     expect(output).toContain("is provided by");
   });
 
@@ -403,7 +403,9 @@ describe("suss ask", () => {
     const { output, code } = answer("what reaches aws.dynamodb:editions");
 
     expect(code).toBe(0);
-    expect(output).toContain("Nothing in these summaries reaches");
+    expect(output).toContain(
+      "There is nothing in these summaries that reaches",
+    );
   });
 
   it("says what a route returns, for a boundary read from code", () => {
@@ -497,7 +499,7 @@ describe("suss ask", () => {
       "what can I project from aws.dynamodb:editions#by-publication",
     );
 
-    expect(output).toContain("No summary here provides");
+    expect(output).toContain("There is no summary here that provides");
     expect(output).toContain("suss contract --from terraform");
     expect(output).toContain("code here reads it");
   });
@@ -507,7 +509,7 @@ describe("suss ask", () => {
 
     expect(code).toBe(1);
     expect(output).toContain(
-      "Nothing in these summaries is at aws.dynamodb:authors",
+      "There is nothing at aws.dynamodb:authors in these summaries",
     );
     expect(output).toContain("then ask again");
   });
@@ -713,7 +715,7 @@ describe("suss ask over a folder holding a file that is not summaries", () => {
 
     expect(() =>
       ask({ question: "what reads aws.dynamodb:editions", dir }),
-    ).toThrow(/Nothing in .* is a summaries file/);
+    ).toThrow(/None of the JSON files in .* is a summaries file/);
   });
 });
 
@@ -777,7 +779,7 @@ describe("suss ask over a folder an incomplete extract wrote", () => {
 
     expect(answer?.found).toBe(false);
     expect(answer?.needs).toEqual([
-      'The ledger-orm pack read nothing, because storageSystem is not set, so whatever it reads is missing here. Write a JSON file such as {"storageSystem":"postgresql"}, pass it to the extract as -f ledger-orm=<config.json>, then ask again.',
+      'The ledger-orm pack didn\'t read anything, because storageSystem is not set, so whatever it reads is missing here. Write a JSON file such as {"storageSystem":"postgresql"}, pass it to the extract as -f ledger-orm=<config.json>, then ask again.',
     ]);
   });
 });
@@ -1061,7 +1063,7 @@ describe("suss ask why", () => {
 
     expect(code).toBe(1);
     expect(output).toContain(
-      "Nothing in these summaries goes through kafka:orders",
+      "There is nothing in these summaries that goes through kafka:orders",
     );
   });
 
@@ -1317,7 +1319,7 @@ describe("suss ask what calls", () => {
     expect(code).toBe(0);
     expect(JSON.parse(output)).toMatchObject({
       found: true,
-      headline: "Nothing in these summaries calls GET /editions.",
+      headline: "There is nothing in these summaries that calls GET /editions.",
       items: [],
       needs: [`GET /editions is provided by ${summaryIdentifier(route)}.`],
     });
@@ -1387,7 +1389,7 @@ describe("suss ask what calls", () => {
       sibling,
     ]);
 
-    expect(output).toContain("Nothing in these summaries calls");
+    expect(output).toContain("There is nothing in these summaries that calls");
   });
 
   it("lists the callers with the file, the line, and the call", () => {
@@ -1433,7 +1435,7 @@ describe("suss ask what calls", () => {
 
     expect(code).toBe(0);
     expect(output).toContain(
-      "Nothing in these summaries calls repo::src/orders.ts::getOrder.",
+      "There is nothing in these summaries that calls repo::src/orders.ts::getOrder.",
     );
     expect(output).not.toContain("could be hidden");
   });
@@ -1445,7 +1447,7 @@ describe("suss ask what calls", () => {
     ]);
 
     expect(code).toBe(0);
-    expect(output).toContain("Nothing in these summaries calls");
+    expect(output).toContain("There is nothing in these summaries that calls");
     expect(output).toContain("warning: a caller of");
     expect(output).toContain("could be hidden behind");
   });
@@ -1475,7 +1477,7 @@ describe("suss ask what calls", () => {
       stoppedAt("chart.render"),
     ]);
 
-    expect(output).toContain("Nothing in these summaries calls");
+    expect(output).toContain("There is nothing in these summaries that calls");
     expect(output).not.toContain("could be hidden");
   });
 
@@ -1483,7 +1485,7 @@ describe("suss ask what calls", () => {
     const { output, code } = askCalls("what calls src/nowhere.ts", [wrapper]);
 
     expect(code).toBe(1);
-    expect(output).toContain("No summary here is src/nowhere.ts");
+    expect(output).toContain("There is no summary here that is src/nowhere.ts");
   });
 
   it("says the boundary a caller itself provides, after its location", () => {
@@ -1712,9 +1714,9 @@ describe("suss ask across a grounded name", () => {
     );
 
     expect(code).toBe(1);
-    expect(output).toContain("Nothing in these summaries is at");
+    expect(output).toContain("There is nothing at aws.dynamodb:");
     expect(output).toContain(
-      "the name is whatever its caller passes. No caller in these summaries settles it",
+      "the name is whatever its caller passes. The callers in these summaries don't say what it is",
     );
   });
 });
@@ -1946,7 +1948,7 @@ describe("suss ask what reaches, over a chain", () => {
     const { output, code } = answer("what reaches aws.dynamodb:absent");
 
     expect(code).toBe(1);
-    expect(output).toContain("Nothing here is at");
+    expect(output).toContain("There is nothing at aws.dynamodb:");
   });
 
   it("says what boundary the route at the top of the chain provides", () => {
@@ -2570,10 +2572,10 @@ describe("suss ask about one function, however it is spelled", () => {
 
     expect(code).toBe(1);
     expect(headline).toBe(
-      "Nothing in these summaries says boundOnly reaches repo::packages/ruby/src/storage.ts::reachesBase.",
+      "These summaries don't say that boundOnly reaches repo::packages/ruby/src/storage.ts::reachesBase.",
     );
     expect(json.needs).toEqual([
-      "repo::packages/ruby/src/storage.ts::reachesBase is where storageEffects goes, and no call chain here connects boundOnly to it.",
+      "repo::packages/ruby/src/storage.ts::reachesBase is where storageEffects goes, and there is no call chain here that connects boundOnly to it.",
     ]);
   });
 
@@ -2822,7 +2824,7 @@ describe("suss ask over a call passed by name to a parameter", () => {
       expect(exitCode).toBe(0);
       expect(json?.items).toEqual([]);
       expect(json?.headline).toBe(
-        "Nothing in these summaries calls repo::src/routers.ts::recordMountStatement.",
+        "There is nothing in these summaries that calls repo::src/routers.ts::recordMountStatement.",
       );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -2946,7 +2948,7 @@ describe("suss ask what X provides", () => {
 
     expect(code).toBe(0);
     expect(output).toContain(
-      "Nothing here says byPublication provides a boundary.",
+      "There is nothing here that says byPublication provides a boundary.",
     );
     expect(output).toContain("only consume boundaries");
   });
@@ -2993,10 +2995,10 @@ describe("suss ask what X provides", () => {
 
     expect(code).toBe(0);
     expect(output).toContain(
-      "Nothing here says @suss/missing provides a boundary.",
+      "There is nothing here that says @suss/missing provides a boundary.",
     );
     expect(output).toContain(
-      "No summary here provides @suss/missing. Extract the package that exports it with -f package-exports",
+      "There is no summary here that provides @suss/missing. Extract the package that exports it with -f package-exports",
     );
   });
 
@@ -3004,7 +3006,9 @@ describe("suss ask what X provides", () => {
     const { output, code } = answer("what does nowhere.ts provide", [dao]);
 
     expect(code).toBe(1);
-    expect(output).toContain("Nothing in these summaries is at nowhere.ts");
+    expect(output).toContain(
+      "There is nothing at nowhere.ts in these summaries",
+    );
   });
 });
 
@@ -3133,7 +3137,7 @@ describe("suss ask, when a subject picks out more than one boundary", () => {
     expect(code).toBe(0);
     expect(output).not.toContain("could mean");
     expect(output).toContain(
-      "Nothing here declares what fn:@suss/checker::analyzeFlow serves.",
+      "There is nothing here that says what fn:@suss/checker::analyzeFlow serves.",
     );
   });
 

@@ -560,7 +560,7 @@ describe("the functions a route reaches", () => {
     );
     expect(gap).toBeDefined();
     expect(gap?.description).toContain(
-      "no caller in this run passes it a function by name",
+      "the callers in this run don't pass it a function by name",
     );
   });
 
@@ -1020,7 +1020,7 @@ describe("the spellings a callee can have", () => {
     expect(route.gaps.filter((gap) => gap.type === "unfollowedCall")).toEqual([
       expect.objectContaining({
         callee: "thing.start",
-        description: expect.stringContaining("could not settle"),
+        description: expect.stringContaining("couldn't work out"),
       }),
     ]);
   });

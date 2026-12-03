@@ -37,7 +37,7 @@ $ suss init --plain
 
    suss check --dir summaries/
 
-   It exits non-zero on an error, so these commands work as a CI step.
+   It exits non-zero on an error. These commands work as a CI step.
    A finding you accept goes in .sussignore, and check prints the rule to paste.
 ```
 
@@ -76,11 +76,11 @@ At a monorepo root it also reads the workspace declaration, from `package.json` 
 
 | Heading in the report | What is under it |
 |---|---|
-| Contracts with nothing to read | A file or folder where the contract reader didn't find anything it can read, such as a folder of stories whose default export has no `component`, with the reason. |
+| Contracts left out | A file or folder where the contract reader didn't find anything it can read, such as a folder of stories whose default export has no `component`, with the reason. |
 | Contracts another file already declares | A file whose boundaries are all in another file read by the same reader. |
-| Code with nothing to read | An extract that would have no file to read, such as one for a folder whose nearest tsconfig is above it and leaves it out. |
+| Code left out | An extract that would have no file to read, such as one for a folder whose nearest tsconfig is above it and leaves it out. |
 | Contracts for services your code may call | An OpenAPI document that a checked-in client was generated from, with the folder the client is in. |
-| Source suss does not read | A folder with source in it that the printed commands won't read, with the reasons. |
+| Unread source | A folder with source in it that the printed commands won't read, with the reasons. |
 
 ### Empty contracts
 
@@ -126,7 +126,7 @@ Its section lists the packages whose reads follow calls into it instead, or says
 ```
   Shared code
     TypeScript       read through apps/api and apps/web, which depend on it
-                     no extract of its own, since its packs (pg, node) don't find a route or handler in it to start from
+                     without a separate extract, since its packs (pg, node) don't find a route or handler in it to start from
 ```
 
 ### Standard library packs
@@ -147,10 +147,10 @@ When the project depends on a framework suss knows and has no pack for, such as 
 
 ### Unread source
 
-At the end, under "Source suss does not read", the report lists each folder with source in it that the commands it prints won't read, with the reasons:
+At the end, under "Unread source", the report lists each folder with source in it that the commands it prints won't read, with the reasons:
 
 ```
-  ! Source suss does not read
+  ! Unread source
     client/web
       init does not look for projects this deep, and axios would read it; run `suss init client/web`
       212 Vue single-file components, a format suss does not read

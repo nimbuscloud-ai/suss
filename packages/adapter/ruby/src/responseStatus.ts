@@ -255,7 +255,7 @@ function readingOfCall(
   );
   if (status === null) {
     return unreadableReading(
-      "This response writes a status that does not settle on a number here, so this outcome claims none",
+      "This response writes a status that does not come to a number here, so this outcome has no status here",
       rangeOf(argument),
     );
   }
@@ -470,7 +470,7 @@ export function helperResponse(
   return statuses.size === 1 && typeof only === "number"
     ? writtenReading(only, rangeOf(helper))
     : unreadableReading(
-        "This response is sent by a helper whose status does not settle on one number here, so this outcome claims none",
+        "This response is sent by a helper whose status does not come to one number here, so this outcome has no status here",
         rangeOf(helper),
       );
 }

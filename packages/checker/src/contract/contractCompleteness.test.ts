@@ -108,7 +108,7 @@ describe("checkContractCompleteness", () => {
       implemented("GET", "/orders/:pk"),
     ]);
     expect(findings.map((finding) => finding.description)).toEqual([
-      "The openapi contract declares PATCH /orders/{order_id} and no extracted provider implements it.",
+      "The openapi contract declares PATCH /orders/{order_id} and there is no extracted provider that implements it.",
     ]);
   });
 
@@ -121,7 +121,7 @@ describe("checkContractCompleteness", () => {
       implemented("GET", "/receipts/:pk/:filename?"),
     ]);
     expect(findings.map((finding) => finding.description)).toEqual([
-      "The openapi contract declares DELETE /receipts/{id} and no extracted provider implements it.",
+      "The openapi contract declares DELETE /receipts/{id} and there is no extracted provider that implements it.",
     ]);
   });
 
@@ -138,8 +138,8 @@ describe("checkContractCompleteness", () => {
       implemented("PATCH", "/relations/:collection/:field"),
     ]);
     expect(findings.map((finding) => finding.description)).toEqual([
-      "The openapi contract declares GET /relations/{id} and no extracted provider implements it.",
-      "The openapi contract declares PATCH /relations/{id} and no extracted provider implements it.",
+      "The openapi contract declares GET /relations/{id} and there is no extracted provider that implements it.",
+      "The openapi contract declares PATCH /relations/{id} and there is no extracted provider that implements it.",
     ]);
   });
 
@@ -161,7 +161,7 @@ describe("checkContractCompleteness", () => {
       implemented("GET", "/orders/:pk"),
     ]);
     expect(findings.map((finding) => finding.description)).toEqual([
-      "The openapi contract declares DELETE /orders/{id} and no extracted provider implements it.",
+      "The openapi contract declares DELETE /orders/{id} and there is no extracted provider that implements it.",
     ]);
   });
 
@@ -192,7 +192,7 @@ describe("checkContractCompleteness", () => {
       unchecked,
     );
     expect(findings.map((finding) => finding.description)).toEqual([
-      "The openapi contract declares POST /api/widgets/{id}/archive and no extracted provider implements it.",
+      "The openapi contract declares POST /api/widgets/{id}/archive and there is no extracted provider that implements it.",
     ]);
     expect(unchecked).toEqual([
       {

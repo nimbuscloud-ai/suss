@@ -96,7 +96,7 @@ export function createAdapterStamp(config: {
     if (!saidWhyNoCache) {
       saidWhyNoCache = true;
       process.stderr.write(
-        "[suss] extraction cache off: this process loaded the adapter from source, where nothing can tell one build of it from another. Run the built adapter to cache.\n",
+        "[suss] extraction cache off: this process loaded the adapter from source, where one build of it can't be told from another. Run the built adapter to cache.\n",
       );
     }
     return null;

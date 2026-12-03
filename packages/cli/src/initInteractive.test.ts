@@ -193,7 +193,7 @@ describe("suss init, guided", () => {
 
       const text = await printedBy(() => initInteractive({ dir, plain: true }));
 
-      expect(text).toContain("Source suss does not read");
+      expect(text).toContain("Unread source");
       expect(text).toContain(
         "init does not look for projects this deep, and axios would read it; run `suss init src/app/static/console`",
       );
@@ -214,7 +214,7 @@ describe("suss init, guided", () => {
       const text = await printedBy(() => initInteractive({ dir, plain: true }));
 
       expect(text).toContain("-f hey-api");
-      expect(text).not.toContain("Source suss does not read");
+      expect(text).not.toContain("Unread source");
     });
 
     it("leaves out a deep folder whose manifest matches no pack", async () => {
@@ -231,7 +231,7 @@ describe("suss init, guided", () => {
 
       const text = await printedBy(() => initInteractive({ dir, plain: true }));
 
-      expect(text).not.toContain("Source suss does not read");
+      expect(text).not.toContain("Unread source");
     });
 
     it("prints the steps once for several projects, with every project's commands", async () => {
@@ -366,7 +366,7 @@ describe("suss init, guided", () => {
       expect(text).toContain("suss extract --dir web -f react");
       expect(text).not.toContain("mobile/android");
       expect(text).not.toContain("tools/lint");
-      expect(text).not.toContain("Nothing in");
+      expect(text).not.toContain("suss didn't find anything in");
     });
 
     it("leaves out a lock-less Gemfile whose Ruby is only build scripts", async () => {
@@ -389,7 +389,9 @@ describe("suss init, guided", () => {
 
       const text = await printedBy(() => initInteractive({ dir, plain: true }));
 
-      expect(text).toMatch(/^ {2}billing\s+nothing here matched a pack$/m);
+      expect(text).toMatch(
+        /^ {2}billing\s+suss didn't find anything here that matches a pack$/m,
+      );
       expect(text).toMatch(/^billing$/m);
       expect(text).toContain("install_requires is computed");
     });
@@ -476,7 +478,7 @@ describe("suss init, guided", () => {
     const code = await initInteractive({ dir });
 
     expect(code).toBe(0);
-    expect(output()).toContain("Nothing in");
+    expect(output()).toContain("suss didn't find anything in");
     expect(output()).toContain("No packs to suggest");
   });
 
@@ -754,7 +756,7 @@ describe("suss init, guided", () => {
 
       expect(output()).toContain("Install failed");
       expect(output()).toContain("npm ERR! 404 not found");
-      expect(output()).toContain("Nothing else was changed");
+      expect(output()).toContain("Everything else is as it was");
       expect(ran).toHaveLength(1);
     });
 
@@ -865,7 +867,7 @@ describe("suss init, guided", () => {
 
       const text = await printedBy(() => initInteractive({ dir, write: true }));
 
-      expect(text).toContain("init wrote nothing");
+      expect(text).toContain("init didn't write anything");
       expect(fs.existsSync(path.join(dir, "suss.json"))).toBe(false);
     });
 

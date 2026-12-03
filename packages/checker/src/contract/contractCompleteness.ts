@@ -156,7 +156,7 @@ function unimplementedFinding(stub: BehavioralSummary): Finding | null {
     boundary: binding,
     provider: makeSide(stub),
     consumer: makeSide(stub),
-    description: `The ${binding.recognition} contract declares ${label} and no extracted provider implements it.`,
+    description: `The ${binding.recognition} contract declares ${label} and there is no extracted provider that implements it.`,
     severity: "warning",
   };
 }

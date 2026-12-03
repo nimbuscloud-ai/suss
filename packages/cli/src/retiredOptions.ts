@@ -71,7 +71,7 @@ export function retiredOptionWarning(
   return [
     "",
     `[suss] The ${packName} pack ignores ${used.join(" and ")}. ` +
-      `suss reads the same thing off your code now, so the option change${plural ? "" : "s"} nothing.`,
+      `suss reads the same thing off your code now, so ${plural ? "the options don't" : "the option doesn't"} change anything.`,
     ...lines,
     `  Delete ${plural ? "them" : "it"} from your config.`,
     "",

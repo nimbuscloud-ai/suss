@@ -66,7 +66,7 @@ export function answerCalls(subject: string, loaded: LoadedSummaries): Answer {
     return {
       shape: "calls",
       subject,
-      headline: `Nothing in these summaries calls ${label}.`,
+      headline: `There is nothing in these summaries that calls ${label}.`,
       items: [],
       needs,
       caveats: unfollowedCaveat(summaries, label, names),

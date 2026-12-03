@@ -84,7 +84,7 @@ export const FLASK_RESTX_TEST_UNREAD: RouterUnreadWords = {
     "is mounted onto a router that declares a prefix that is not a string literal",
   chain: "is mounted through a chain of routers this reading cannot compose",
   prefixUnstated:
-    "states no prefix where it is constructed, and its library derives one from elsewhere",
+    "doesn't state a prefix where it is constructed, and its library derives one from elsewhere",
   prefixReplaced:
     "is mounted under a prefix that replaces the one it was constructed with, which this reading does not follow",
   root: {

@@ -243,7 +243,7 @@ describe.each(OTHER_RUNNERS)("a PRD listing $runner tests", (each) => {
   it("reports a missing, a skipped and a mocked test with the wording vitest gets", () => {
     expect(messageFor("renamed test")?.kind).toBe("missingCoveringTest");
     expect(messageFor("renamed test")?.message).toContain(
-      `has that title. Tests there: ${each.titlesListed}`,
+      `with that title. Tests there: ${each.titlesListed}`,
     );
     expect(messageFor("wrong subject")?.message).toMatch(
       new RegExp(`, which never reaches ${each.subject}\\.$`),

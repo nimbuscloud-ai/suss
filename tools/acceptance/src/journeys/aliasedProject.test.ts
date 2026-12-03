@@ -91,7 +91,7 @@ describe("point suss at a directory holding several projects", () => {
   });
 
   it("says an import through an alias reached nothing", () => {
-    expect(run.stderr).toContain("resolves to nothing");
+    expect(run.stderr).toContain("doesn't resolve to anything");
   });
 
   it("gives the command that reads one project", () => {
@@ -135,7 +135,7 @@ describe("point suss at a directory holding several Python projects", () => {
   });
 
   it("says a module reached nothing, in Python's own terms", () => {
-    expect(run.stderr).toContain("package root reached nothing");
+    expect(run.stderr).toContain("package root didn't reach anything");
   });
 
   it("points at a directory, since Python has no tsconfig to name", () => {

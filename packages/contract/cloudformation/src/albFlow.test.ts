@@ -847,7 +847,7 @@ describe("answers: response shapes", () => {
     );
     expect(routesTo?.routing.target).toBeNull();
     expect(routesTo?.routing.unresolvedTarget?.reason).toBe(
-      "a forward action named no target group",
+      "a forward action has no target group",
     );
   });
 
@@ -998,7 +998,7 @@ describe("fronts: the ECS search's own branches", () => {
     const fronts = edgesOf(summaries, "fronts")[0];
     expect(fronts?.routing.resource).toBeNull();
     expect(fronts?.routing.unresolvedResource?.reason).toBe(
-      "a lambda target group named no target",
+      "a lambda target group has no target",
     );
   });
 
@@ -1014,7 +1014,7 @@ describe("fronts: the ECS search's own branches", () => {
     const fronts = edgesOf(summaries, "fronts")[0];
     expect(fronts?.routing.resource).toBeNull();
     expect(fronts?.routing.unresolvedResource?.reason).toBe(
-      "an alb target group named no target",
+      "an alb target group has no target",
     );
   });
 
@@ -1078,7 +1078,7 @@ describe("fronts: the ECS search's own branches", () => {
     const fronts = edgesOf(summaries, "fronts")[0];
     expect(fronts?.routing.resource).toBeNull();
     expect(fronts?.routing.unresolvedResource?.reason).toBe(
-      "the registering ECS::Service names no ContainerName",
+      "the registering ECS::Service has no ContainerName",
     );
   });
 

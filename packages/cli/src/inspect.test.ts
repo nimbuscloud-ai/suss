@@ -1814,7 +1814,7 @@ describe("a Lambda the template declares no trigger for", () => {
   it("says nothing in the run invokes it", () => {
     const output = inspectAll([lambdaSummary([])]);
 
-    expect(output).toContain("Nothing in the template routes an event here");
+    expect(output).toContain("The template doesn't route an event here");
     expect(output).toContain("outside what suss read");
   });
 
@@ -1836,7 +1836,7 @@ describe("a Lambda the template declares no trigger for", () => {
   it("stays quiet when an event reaches it", () => {
     const output = inspectAll([lambdaSummary(["SQS"])]);
 
-    expect(output).not.toContain("Nothing in the template");
+    expect(output).not.toContain("The template doesn't route");
   });
 });
 

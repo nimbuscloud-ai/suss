@@ -118,7 +118,7 @@ describe("rules for a cause", () => {
   const cause = {
     kind: "store" as const,
     key: "store mysql:Session",
-    description: "no query here reads 3 of the fields Session declares",
+    description: "the queries here don't read 3 of the fields Session declares",
   };
 
   it("accepts every finding the cause explains, and no other", () => {

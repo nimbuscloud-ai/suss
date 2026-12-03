@@ -162,7 +162,7 @@ function testSpelled(
   if (inFile.length === 0) {
     return {
       found: false,
-      message: `and no test here is in a file matching ${file}`,
+      message: `and there are no tests here in a file matching ${file}`,
     };
   }
 
@@ -184,6 +184,6 @@ function testSpelled(
     .map((test) => spelledLike(spelled, test.identity.name));
   return {
     found: false,
-    message: `and no test in ${file} has that title. Tests there: ${near.join("; ")}${inFile.length > TESTS_LISTED ? `, and ${inFile.length - TESTS_LISTED} more` : ""}`,
+    message: `and there is no test in ${file} with that title. Tests there: ${near.join("; ")}${inFile.length > TESTS_LISTED ? `, and ${inFile.length - TESTS_LISTED} more` : ""}`,
   };
 }

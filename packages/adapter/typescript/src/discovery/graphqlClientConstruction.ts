@@ -241,7 +241,7 @@ function unboundClient(passed: GraphqlClientRef): {
   }
   return {
     reference: key,
-    reason: `it passes the client built with ${key}, the project builds more than one client, and no \`clients\` entry in the pack options says which service ${key} talks to`,
+    reason: `it passes the client built with ${key}, the project builds more than one client, and the pack options have no \`clients\` entry that says which service ${key} talks to`,
   };
 }
 

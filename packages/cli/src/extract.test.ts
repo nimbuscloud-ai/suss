@@ -1013,7 +1013,7 @@ describe("a pack config naming a directory", () => {
 describe("formatEmptyLanguageRun", () => {
   it("separates finding no files from finding no boundaries", () => {
     expect(formatEmptyLanguageRun("python", 0, ["fastapi"])).toContain(
-      "found no Python files",
+      "didn't find any Python files",
     );
     const read = formatEmptyLanguageRun("ruby", 12, ["graphql-ruby"]);
     expect(read).toContain("read 12 Ruby files");
@@ -1022,7 +1022,7 @@ describe("formatEmptyLanguageRun", () => {
 
   it("points a recognizer-only run at a discovery pack", () => {
     const output = formatEmptyLanguageRun("python", 8, ["sqlalchemy"], true);
-    expect(output).toContain("No discovery pack is loaded");
+    expect(output).toContain("There is no discovery pack loaded");
     expect(output).toContain("suss extract -f fastapi -f sqlalchemy");
   });
 });

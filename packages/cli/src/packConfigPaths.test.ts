@@ -117,7 +117,7 @@ describe("a Ruby pack config kept outside the project", () => {
     const lines = stderr.split("\n").filter((one) => /^\s+no-path\s/.test(one));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(
-      `graphql-ruby  root is app/graphql in ${config}, and nothing exists at ${path.join(elsewhere, "app", "graphql")}.`,
+      `graphql-ruby  root is app/graphql in ${config}, and there is nothing at ${path.join(elsewhere, "app", "graphql")}.`,
     );
     expect(lines[0]).toContain(
       `Set root to ${path.join(graphqlApp, "app", "graphql")} in the config file`,
@@ -223,7 +223,7 @@ describe("a Ruby pack config kept outside the project", () => {
     });
 
     expect(stderr).toContain(
-      "Failing because a path in the config for graphql-ruby points at nothing (--fail-on-pack-error).",
+      "Failing because a path in the config for graphql-ruby doesn't point at anything (--fail-on-pack-error).",
     );
     expect(process.exitCode).toBe(1);
   });
@@ -266,7 +266,7 @@ describe("a TypeScript pack config kept outside the project", () => {
     });
 
     expect(stderr).toContain(
-      `schemaDir is src in ${config}, and nothing exists at ${path.join(elsewhere, "src")}.`,
+      `schemaDir is src in ${config}, and there is nothing at ${path.join(elsewhere, "src")}.`,
     );
     expect(noteOf(output)?.packPathsMissing).toEqual([
       expect.objectContaining({ pack, option: "schemaDir", value: "src" }),

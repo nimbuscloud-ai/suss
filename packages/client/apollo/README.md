@@ -79,7 +79,7 @@ Otherwise suss cannot tell which schema the operation is sent to, and pairing it
 
 ```
 1 GraphQL operation was not checked, because suss could not tell which service its client talks to:
-  web::src/featurePanel.tsx::FeaturePanel.FeaturePanel: the client it passes, nextGen ? appSyncClient : railsClient, can be any of 2 clients, and nothing the call passes settles which
+  web::src/featurePanel.tsx::FeaturePanel.FeaturePanel: the client it passes, nextGen ? appSyncClient : railsClient, can be any of 2 clients, and what the call passes doesn't say which
 ```
 
 The same happens to an operation bound to a service nothing in the run describes. It also happens to an operation whose client comes from something suss cannot follow to a construction, such as a React context, when the project builds clients with more than one endpoint. With one endpoint there is nothing to choose between, so that operation pairs like one that passes no client.

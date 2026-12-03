@@ -151,7 +151,7 @@ function recognizersWithNoUnits(
     )
     .map((funnel) => ({
       label: funnel.pack,
-      detail: `${funnel.candidateFiles} gated files, and no pack in this run discovered a unit in them. ${funnel.pack} reads calls inside units another pack finds, so add the pack that finds this project's handlers (-f express, -f fastify, ...), or run suss init to work out which.`,
+      detail: `${funnel.candidateFiles} gated files, and this run has no pack that discovered a unit in them. ${funnel.pack} reads calls inside units another pack finds, so add the pack that finds this project's handlers (-f express, -f fastify, ...), or run suss init to work out which.`,
     }));
 }
 
@@ -176,7 +176,7 @@ function gatedPacksWithNoFiles(
     )
     .map((funnel) => ({
       label: funnel.pack,
-      detail: `${funnel.gates.join(", ")} is installed and no file in this run imports it, directly or through a module of the project's own. Either this code does not use the library, or it reaches it some way the import gate does not follow.`,
+      detail: `${funnel.gates.join(", ")} is installed and this run has no file that imports it, directly or through a module of the project's own. Either this code does not use the library, or it reaches it some way the import gate does not follow.`,
     }));
 }
 
@@ -193,7 +193,7 @@ function helpersThatMatchedNothing(
   return packs.flatMap((funnel) =>
     funnel.helpersUnmatched.map((helper) => ({
       label: funnel.pack,
-      detail: `${helper} matched no call in this run, so whatever it registers is missing. suss read that helper out of the project and then failed to match a call to it, which is a bug in suss rather than in your code.`,
+      detail: `${helper} didn't match any call in this run, so whatever it registers is missing. suss read that helper out of the project and then failed to match a call to it, which is a bug in suss rather than in your code.`,
     })),
   );
 }
@@ -383,7 +383,7 @@ export function packConfigCheck(
     audience: "run",
     violations: needs.map((need) => ({
       label: need.pack,
-      detail: `reads nothing until ${need.option} is set, for example ${need.example}. Write that to a JSON file and pass -f ${need.pack}=<config.json>.`,
+      detail: `doesn't read anything until ${need.option} is set, for example ${need.example}. Write that to a JSON file and pass -f ${need.pack}=<config.json>.`,
     })),
   };
 }
@@ -415,12 +415,12 @@ export function describeMissingPath(missing: PackPathMissing): {
   const where = `${missing.option} is ${missing.value} in ${missing.configFile}`;
   if (path.isAbsolute(missing.value)) {
     return {
-      problem: `${where}, and nothing exists there.`,
+      problem: `${where}, and there is nothing there.`,
       fix: `Set ${missing.option} to a path that exists.`,
     };
   }
   return {
-    problem: `${where}, and nothing exists at ${missing.resolved}. A relative path is read against the config file, not the project.`,
+    problem: `${where}, and there is nothing at ${missing.resolved}. A relative path is read against the config file, not the project.`,
     fix:
       missing.inProject === undefined
         ? `Set ${missing.option} to an absolute path, or move the config file into the project.`
@@ -472,7 +472,7 @@ export function describeTsconfigProblem(problem: TsconfigProblem): {
 } {
   if (problem.extends !== undefined) {
     return {
-      problem: `${problem.file} extends ${problem.extends}, which resolves to nothing here, so suss read the project with TypeScript's default options in place of the ones that file sets.`,
+      problem: `${problem.file} extends ${problem.extends}, which doesn't resolve to anything here, so suss read the project with TypeScript's default options in place of the ones that file sets.`,
       fix: "Install the project's dependencies, or point extends at a file that exists.",
     };
   }

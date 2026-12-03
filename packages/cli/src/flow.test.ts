@@ -159,9 +159,7 @@ describe("inspect --flow over the ALB fixture", () => {
     expect(exit).toBe(0);
     expect(io.stdout).toContain("GET https://shop.example.com/api/orders/123");
     expect(io.stdout).toContain("in by ShopAlb");
-    expect(io.stdout).toContain(
-      "What serves it, as the declarations settle it",
-    );
+    expect(io.stdout).toContain("Served by, as the declarations settle it");
     expect(io.stdout).toContain("-> ShopHttpsListener");
     expect(io.stdout).toContain(
       "-> OrdersTargetGroup   OrdersListenerRule takes it (priority 10; path-pattern /api/orders/*)",
@@ -194,7 +192,9 @@ describe("inspect --flow over the ALB fixture", () => {
     ]);
 
     expect(exit).toBe(0);
-    expect(io.stdout).toContain("Nothing serves it. What answers it instead");
+    expect(io.stdout).toContain(
+      "It isn't served by anything. Handled instead by",
+    );
     expect(io.stdout).toContain(
       'ShopHttpsListener answers it itself: 404 text/plain "not found"',
     );
@@ -294,7 +294,9 @@ describe("what the answer says when it is not settled", () => {
     ]);
 
     expect(exit).toBe(0);
-    expect(io.stdout).toContain("Nothing below HttpListener takes it");
+    expect(io.stdout).toContain(
+      "There is nothing below HttpListener that takes it",
+    );
     expect(io.stdout).toContain("ApiRule (priority 7; path-pattern /alpha/*)");
   });
 
@@ -360,7 +362,7 @@ describe("what the answer says when it is not settled", () => {
     ]);
 
     expect(exit).toBe(0);
-    expect(io.stdout).toContain("Where the trail ends");
+    expect(io.stdout).toContain("Last stop:");
     expect(io.stdout).toContain(
       "HttpListener sends it on, and suss cannot follow where",
     );
@@ -568,7 +570,7 @@ describe("two documents that spell a node the same way", () => {
 
     expect(exit).toBe(1);
     expect(io.stderr).toContain(
-      'No document called "cloudformation:services/gamma/template.yaml" declares "HttpListener"',
+      'There is no document called "cloudformation:services/gamma/template.yaml" that declares "HttpListener"',
     );
   });
 });
@@ -622,7 +624,7 @@ describe("questions suss cannot read", () => {
 
     expect(exit).toBe(1);
     expect(io.stderr).toContain(
-      'Nothing in these summaries is called "NotHere"',
+      'There is nothing in these summaries called "NotHere"',
     );
     expect(io.stderr).toContain("ShopAlb");
   });

@@ -246,7 +246,7 @@ exports[`inspect output snapshots > renders unfollowed calls beside what the uni
 │      reads postgresql:users  through loadUser
 │  
 │    Could not follow:
-│      The call to this.dao.getEditions lands on a declaration with no body, so whatever runs there is missing from this summary
+│      The call to this.dao.getEditions lands on a declaration without a body. What runs there is missing from this summary
 │
 └─ loadUser  (line 50)
        -> return

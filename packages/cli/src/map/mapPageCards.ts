@@ -165,7 +165,7 @@ const CARD_VIEWS: Record<CardKind, (card: Card, ctx: CardContext) => CardView> =
       return {
         icon: "partial",
         tone: "guard",
-        title: `${plural(card.total, "field", "fields")} with no caller here`,
+        title: `${plural(card.total, "field", "fields")} without a caller here`,
         meta: [...byType].map(([type, n]) => `${n} ${esc(type)}`).join(" · "),
         count: card.total,
         countLabel: "fields",

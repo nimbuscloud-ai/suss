@@ -43,7 +43,7 @@ describe("dangling fragment spread through the built binary", () => {
     expect(result.status, result.stderr).toBe(1);
     expect(result.stdout).toContain("[ERROR] graphqlUnknownFragment");
     expect(result.stdout).toContain(
-      'ships a document spreading "...Invoice" with no definition, and no fragment registry is configured, so the query throws `Unknown fragment: Invoice` when it runs.',
+      'ships a document spreading "...Invoice" without a definition, and there is no fragment registry configured, so the query throws `Unknown fragment: Invoice` when it runs.',
     );
   });
 

@@ -148,7 +148,9 @@ describe("suss check --at", () => {
   it("says so when the target matches nothing, and does not exit clean", () => {
     const { output, result } = report("src/editions/nowhere.ts");
 
-    expect(output).toContain("Nothing here is at src/editions/nowhere.ts");
+    expect(output).toContain(
+      "There is nothing at src/editions/nowhere.ts in these summaries",
+    );
     expect(result.matched).toBe(false);
     expect(result.hasErrors).toBe(true);
     expect(result.findings).toEqual([]);
@@ -157,7 +159,7 @@ describe("suss check --at", () => {
   it("says which line the file does cover when the line does not", () => {
     const { output, result } = report("src/editions/dao.ts:5");
 
-    expect(output).toContain("Nothing here covers line 5");
+    expect(output).toContain("There is nothing here that covers line 5");
     expect(output).toContain("30-60");
     expect(result.matched).toBe(false);
   });
@@ -231,6 +233,8 @@ describe("suss check --at", () => {
     const parsed = JSON.parse(output) as { matched: boolean; message: string };
 
     expect(parsed.matched).toBe(false);
-    expect(parsed.message).toContain("Nothing here is at nowhere-at-all");
+    expect(parsed.message).toContain(
+      "There is nothing at nowhere-at-all in these summaries",
+    );
   });
 });

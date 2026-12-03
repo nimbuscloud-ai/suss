@@ -32,7 +32,7 @@ npx @suss/cli inspect summaries/code.json
 ```
 src/handlers/paidProducer.ts
 └─ unit:lambda PaidProducerFunction  (aws-lambda handler | line 12)
-     Nothing in the template routes an event here and no call in this run
+     The template doesn't route an event here and no call in this run
      names it, so whatever invokes it is outside what suss read.
        -> return { ok }
          + JSON.stringify
@@ -62,7 +62,7 @@ To see the whole project on one page instead, run `npx @suss/cli map`. It writes
 **What a wrong answer looks like.** A unit with this line under it:
 
 ```
-!! Nothing this unit's body does matches a shape this pack looks for, so what it does is not described here
+!! What this unit's body does doesn't match any shape this pack looks for, so what it does is not described here
 ```
 
 means suss found the unit and couldn't read its body, usually because the response goes through a helper the pack doesn't recognize.
@@ -90,7 +90,7 @@ An agent that asks before it edits a table or changes a signature knows what it'
 **What a wrong answer looks like.** An answer that ends like this:
 
 ```
-warning: 3 calls here resolved to no unit, so a boundary reaching readRow through one of them is missing from this answer.
+warning: 3 calls here didn't resolve to any unit, so a boundary reaching readRow through one of them is missing from this answer.
 ```
 
 That answer is complete as far as suss could read, and it tells you where it stopped.
@@ -159,7 +159,7 @@ A client pairs with a handler when the method and the path match. A client in `a
 
 ```
 [WARNING] boundaryFieldUnknown
-  PaidWorkerFunction.handler reads "data.invoiceId" off a message on aws_sqs channel "PaidQueue" but no producer in this run sends "data.invoiceId". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
+  PaidWorkerFunction.handler reads "data.invoiceId" off a message on aws_sqs channel "PaidQueue" but this run has no producer that sends "data.invoiceId". Either a producer renamed or removed the field, or the consumer expects a field that was never sent.
   provider: cloudformation:template.yaml::PaidWorkerFunction.FromPaid (cloudformation:template.yaml:42)
   consumer: src/handlers/paidWorker.ts::PaidWorkerFunction.handler (src/handlers/paidWorker.ts:10)
   boundary: cloudformation (aws_sqs)

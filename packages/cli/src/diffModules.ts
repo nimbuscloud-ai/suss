@@ -306,13 +306,13 @@ function writersSentence(change: WritersChange): string {
   if (added.length === 0) {
     const still =
       change.after.length === 0
-        ? "No module writes it now."
+        ? "There is no module that writes it now."
         : `${sentenceList(change.after)} still ${verb(change.after, "does", "do")}.`;
     return `${sentenceList(removed)} no longer ${verb(removed, "writes", "write")} ${change.store}. ${still}`;
   }
   const before =
     change.before.length === 0
-      ? "no module did"
+      ? "it had no writers"
       : `only ${sentenceList(change.before)} did`;
   return `${sentenceList(added)} now ${verb(added, "writes", "write")} ${change.store}. Before this change ${before}.${gone}`;
 }

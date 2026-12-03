@@ -154,7 +154,7 @@ export function statusesSentUnread(
     return {
       from: 400,
       reason:
-        "the handler throws something no error handler on the route surely catches, and the framework turns that into a status suss does not know",
+        "the handler throws something the route's error handlers don't surely catch, and the framework turns that into a status suss does not know",
     };
   }
   return null;

@@ -17,7 +17,7 @@ export const declares: PackDeclaration = {
   package: "@suss/framework-grpcio",
   dependencies: [],
   reads:
-    "gRPC services and clients written with grpcio (Python). The pack has no patterns yet, so it reads nothing.",
+    "gRPC services and clients written with grpcio (Python). The pack has no patterns yet, so it doesn't read anything.",
 };
 
 export default grpcioFramework;

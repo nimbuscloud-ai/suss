@@ -180,7 +180,7 @@ describe("infer intent for Lambdas that invoke each other", () => {
       "      - invokes: unit:lambda {ARCHIVE_WORKER_FUNCTION}",
     );
     expect(doc).toContain(
-      "# Nothing read here says what ARCHIVE_WORKER_FUNCTION is set to, so a",
+      "# These summaries don't say what ARCHIVE_WORKER_FUNCTION is set to, so a",
     );
 
     // And it still round trips: both sides read the same run, so the

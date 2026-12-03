@@ -257,7 +257,7 @@ async function extractIntoDirectory(
     return {
       code: 1,
       stdout: "",
-      stderr: `Nothing in ${root} matched a pack, so there is nothing to read.\n`,
+      stderr: `suss didn't find anything in ${root} that matches a pack. There is nothing to read.\n`,
     };
   }
   const target = path.resolve(cwd, outDir);

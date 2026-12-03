@@ -88,7 +88,7 @@ Every number on the page is one another command also gives:
 | Finding | `check` reported it between an entry point and code in this repo that calls it, with both sides read from source. |
 | Most tables written | The entry point whose reach writes the most tables, when it writes three or more. |
 | GET routes that write | GET routes whose reach writes a table. |
-| Fields with no caller here | Query and Mutation fields `check` didn't pair with any operation in this repo, when at least one other field has one. |
+| Fields without a caller here | Query and Mutation fields `check` didn't pair with any operation in this repo, when at least one other field has one. |
 | Most-written table | The table the most entry points write, when five or more do, with each place that writes it. |
 | Shared early return | An outcome with a status of 300 or more that a middleware or filter adds to three or more entry points. |
 | Not read | Entry points whose own summary records an outcome suss didn't read, when that is half of them or more. It always comes last. |

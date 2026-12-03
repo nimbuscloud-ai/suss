@@ -1094,20 +1094,20 @@ function untriggeredLine(summary: BehavioralSummary, ctx: RenderCtx): string[] {
   if (invokers !== undefined && invokers.length > 0) {
     const names = invokers.map((s) => s.identity.name).join(", ");
     return [
-      `  Nothing in the template routes an event here. It is invoked by ${names}.`,
+      `  The template doesn't route an event here. It is invoked by ${names}.`,
     ];
   }
   const unsettled = ctx.invokes.unsettled;
   if (unsettled > 0) {
     return [
-      "  Nothing in the template routes an event here and no call in this run",
-      `  names it, with ${plural(unsettled, "invoke", "invokes")} here working out the target`,
+      "  The template doesn't route an event here and this run has no call",
+      `  that invokes it by name, with ${plural(unsettled, "invoke", "invokes")} here working out the target`,
       "  at run time, so one of those could reach it.",
     ];
   }
   return [
-    "  Nothing in the template routes an event here and no call in this run",
-    "  names it, so whatever invokes it is outside what suss read.",
+    "  The template doesn't route an event here and this run has no call",
+    "  that invokes it by name, so whatever invokes it is outside what suss read.",
   ];
 }
 
@@ -3150,7 +3150,7 @@ function omissionLine(
 
 /** The line a report opens with when no boundary moved. */
 const NOTHING_AT_A_BOUNDARY =
-  "Nothing a client of this project can see changed.";
+  "What a client of this project can see didn't change.";
 
 /**
  * What moved between two runs, worked out once. The printed report and
@@ -3487,7 +3487,7 @@ export function readSummaryFilesFromDir(dir: string): BehavioralSummary[][] {
 
   if (skipped.length === files.length) {
     throw new UsageError(
-      `Nothing in ${resolved} is a summaries file:\n${skipped.map((line) => `  - ${line}`).join("\n")}`,
+      `None of the JSON files in ${resolved} is a summaries file:\n${skipped.map((line) => `  - ${line}`).join("\n")}`,
     );
   }
 
@@ -3585,7 +3585,7 @@ export function inspectDir(options: DirOptions): void {
     for (const u of unpairable) {
       if (u.reason === "unnamedBoundary") {
         process.stdout.write(
-          `  ${u.summary.identity.name} crosses a boundary with no name to pair on\n`,
+          `  ${u.summary.identity.name} crosses a boundary without a name to pair on\n`,
         );
       }
     }
@@ -3603,7 +3603,7 @@ export function inspectDir(options: DirOptions): void {
       // no boundary. Listing each one would bury the lines above, so they
       // are counted.
       process.stdout.write(
-        `  ${internalCount} internal function${internalCount === 1 ? "" : "s"} with no boundary\n`,
+        `  ${internalCount} internal function${internalCount === 1 ? "" : "s"} without a boundary\n`,
       );
     }
   }

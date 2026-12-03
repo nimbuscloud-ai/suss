@@ -421,7 +421,7 @@ function notHere(
   return {
     shape,
     subject,
-    headline: `Nothing in these summaries is at ${subject}.`,
+    headline: `There is nothing at ${subject} in these summaries.`,
     items: [],
     needs:
       hints.length > 0 || unconfigured.length > 0
@@ -442,7 +442,7 @@ function notHere(
 function packConfigNeeds(loaded: LoadedSummaries): string[] {
   return loaded.packsNeedingConfig.map(
     (need) =>
-      `The ${need.pack} pack read nothing, because ${need.option} is not set, so whatever it reads is missing here. Write a JSON file such as ${need.example}, pass it to the extract as -f ${need.pack}=<config.json>, then ask again.`,
+      `The ${need.pack} pack didn't read anything, because ${need.option} is not set, so whatever it reads is missing here. Write a JSON file such as ${need.example}, pass it to the extract as -f ${need.pack}=<config.json>, then ask again.`,
   );
 }
 
@@ -513,12 +513,12 @@ function answerDeclares(subject: string, loaded: LoadedSummaries): Answer {
   return {
     shape: "declares",
     subject,
-    headline: `Nothing here declares what ${label} serves.`,
+    headline: `There is nothing here that says what ${label} serves.`,
     items: touchedFields(touches),
     needs: [
       providers.length === 0
-        ? `No summary here provides ${label}. Read the schema or deploy template that declares it: suss contract --from terraform <path> -o summaries/infra.json`
-        : `${summaryIdentifier(providers[0])} provides ${label} and declares nothing about it. Whatever suss read it from does not say what the boundary serves.`,
+        ? `There is no summary here that provides ${label}. Read the schema or deploy template that declares it: suss contract --from terraform <path> -o summaries/infra.json`
+        : `${summaryIdentifier(providers[0])} provides ${label} but doesn't declare anything about it. Whatever suss read it from does not say what the boundary serves.`,
     ],
     caveats: gapCaveats(touches.map((touch) => touch.summary)),
     found: true,
@@ -678,7 +678,7 @@ export function answerAtBoundary(
     return {
       shape,
       subject,
-      headline: `Nothing in these summaries ${shape} ${label}.`,
+      headline: `There is nothing in these summaries that ${shape} ${label}.`,
       items: [],
       needs: [...servedBy, ...hints, ...packConfigNeeds(loaded)],
       caveats: hidden,
@@ -848,7 +848,7 @@ function answerReachedBy(subject: string, loaded: LoadedSummaries): Answer {
     unresolved === 0
       ? []
       : [
-          `warning: ${unresolved} call${unresolved === 1 ? "" : "s"} here resolved to no unit, so a boundary reaching ${subject} through one of them is missing from this answer.`,
+          `warning: ${unresolved} call${unresolved === 1 ? "" : "s"} here didn't resolve to any unit, so a boundary reaching ${subject} through one of them is missing from this answer.`,
         ];
   const items: AnswerItem[] = [];
   const said = new Set<string>();
@@ -879,7 +879,7 @@ function answerReachedBy(subject: string, loaded: LoadedSummaries): Answer {
     return {
       shape: "reachedBy",
       subject,
-      headline: `Nothing in these summaries reaches ${subject}.`,
+      headline: `There is nothing in these summaries that reaches ${subject}.`,
       items: [],
       needs: [
         "A caller outside these summaries would not be here. Extract the code that calls it into the same folder, then ask again.",
@@ -946,8 +946,8 @@ function answerReaches(subject: string, loaded: LoadedSummaries): Answer {
       shape: "reaches",
       subject,
       headline: noProvider
-        ? `Nothing in these summaries serves ${subject}, so there is nothing here that goes on from it.`
-        : `${subject} crosses no boundary this run knows how to read.`,
+        ? `There is nothing in these summaries that serves ${subject}, so there is nothing here that goes on from it.`
+        : `${subject} doesn't cross any boundary this run knows how to read.`,
       items: [],
       needs: [
         noProvider
@@ -1003,7 +1003,7 @@ function providersOfPackage(
 // read and they only consume boundaries.
 const PROVIDES_GAP_NEED: Record<TargetKind, (subject: string) => string> = {
   boundary: (subject) =>
-    `No summary here provides ${subject}. Extract the package that exports it with -f package-exports so its package.json exports become boundaries.`,
+    `There is no summary here that provides ${subject}. Extract the package that exports it with -f package-exports so its package.json exports become boundaries.`,
   summary: (subject) =>
     `The units ${subject} picked out only consume boundaries.`,
   file: (subject) => `The units ${subject} picked out only consume boundaries.`,
@@ -1021,7 +1021,7 @@ function providesAnswer(
     return {
       shape: "provides",
       subject,
-      headline: `Nothing here says ${subject} provides a boundary.`,
+      headline: `There is nothing here that says ${subject} provides a boundary.`,
       items: [],
       needs: [PROVIDES_GAP_NEED[resolvedAs](subject)],
       caveats: [],

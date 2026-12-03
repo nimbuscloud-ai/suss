@@ -230,7 +230,7 @@ describe("with a stand-in suss the project installs", () => {
     expect(prompt.output).toEqual({
       hookSpecificOutput: {
         hookEventName: "UserPromptSubmit",
-        additionalContext: `suss: if this request will change code, write the change list for it to ${sessionFile("intent.yaml")} before your first edit, the way the suss:intent skill describes, and print it for the developer. Skip this for a request that changes no code.`,
+        additionalContext: `suss: if this request will change code, write the change list for it to ${sessionFile("intent.yaml")} before your first edit, the way the suss:intent skill describes, and print it for the developer. Skip this for a request that doesn't change code.`,
       },
     });
     const lines = fs
@@ -378,7 +378,7 @@ describe("with a stand-in suss the project installs", () => {
       "suss could not read this project, so it is not checking edits in this session.",
     );
     expect(String(start.output?.systemMessage)).toContain(
-      "Nothing in this project matched a pack",
+      "suss didn't find anything in this project that matches a pack",
     );
     expect(edit.stdout).toBe("");
     expect(stop.stdout).toBe("");
@@ -441,7 +441,7 @@ const UNCHECKED = {
   said: "~ AccountService takes an optional region",
   verdict: "unchecked" as const,
   reason:
-    "suss has no boundary spelled AccountService, so it cannot check this entry.",
+    "suss has no boundary spelled AccountService. It can't check this entry.",
   units: [],
   asked: null,
   requested: null,

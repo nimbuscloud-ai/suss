@@ -108,7 +108,7 @@ MCP hosts get the same rows from the `suss_intent_outcomes` tool. [Use suss with
 A draft's ids are listed separately, under a line warning that they aren't settled, and left out of `--json`:
 
 ```
-These ids are not settled. Curation renames the outcomes of an inferred draft, so a link to one of these can break:
+These ids aren't settled. Curation renames the outcomes of an inferred draft. A link to one of these can break:
 
 intent/get-report.intent.yaml
   get-report.200-ok  GET /report  responds 200 when every call reaches this outcome
@@ -154,12 +154,12 @@ suss intent check changes.yaml --before .suss/before --after .suss/after
 ```
 
 ```
-2 done, 1 unchecked and 1 boundary changed where nobody asked.
+2 done, 1 unchecked and 1 boundary changed without being asked for.
 
 done        + POST /orders/{id}/cancel responds 200, 404  src/orders/cancel.ts::post
             + POST /orders/{id}/cancel writes postgresql:orders [cancelled_at]  src/orders/cancel.ts::post
 unchecked   ~ Order.status gains the value "cancelled"
-              suss has no boundary spelled Order.status, so it cannot check this entry.
+              suss has no boundary spelled Order.status. It can't check this entry.
 not asked   serves POST /orders  src/orders/create.ts::post
               + responds 409 { error }  when  !(!req.body.sku || !req.body.quantity) && orders.findOpen()
 ```

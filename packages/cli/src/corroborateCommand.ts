@@ -105,7 +105,7 @@ function formatReport(reports: SummaryReport[], total: number): string {
   const lines: string[] = [];
   if (reports.length === 0) {
     lines.push(
-      `None of the ${total} summaries are in scope yet. corroborate currently runs REST handlers from the express and fastify packs, and only checks claims with a literal status code.`,
+      `The ${total} summaries aren't in scope yet. corroborate currently runs REST handlers from the express and fastify packs, and only checks claims with a literal status code.`,
     );
     return `${lines.join("\n")}\n`;
   }

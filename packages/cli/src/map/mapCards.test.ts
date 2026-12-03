@@ -170,7 +170,7 @@ describe("the cards", () => {
     ).toEqual([]);
   });
 
-  it("list the fields with no caller here only when another field has one", () => {
+  it("list the fields without a caller here only when another field has one", () => {
     const field = (name: string) =>
       unit({
         kind: "resolver",

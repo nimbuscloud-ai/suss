@@ -372,7 +372,7 @@ describe("intentDraftResult", () => {
     expect(result.undrafted).toEqual([
       {
         boundary: "GET /empty",
-        reason: "the summaries record no transition for it",
+        reason: "the summaries don't record a transition for it",
       },
     ]);
   });
@@ -591,7 +591,7 @@ describe("intentDraftResult", () => {
 
     expect(parsed.transitions).toHaveLength(1);
     expect(doc.yaml).toContain(
-      "# 1 transition(s) here produce nothing this schema can",
+      "# 1 transition(s) here don't produce anything this schema can",
     );
   });
 
@@ -623,7 +623,7 @@ describe("intentDraftResult", () => {
     );
 
     expect(result.undrafted[0].reason).toBe(
-      "no transition of it produces a response, a return, or a throw",
+      "it has no transition that produces a response, a return, or a throw",
     );
   });
 
@@ -921,9 +921,9 @@ describe("intentDraft", () => {
     );
 
     expect(exit).toBe(1);
-    expect(io.stderr).toContain("could be drafted as intent");
+    expect(io.stderr).toContain("draft intent for any boundary");
     expect(io.stderr).toContain(
-      "GET /empty: the summaries record no transition",
+      "GET /empty: the summaries don't record a transition",
     );
   });
 
@@ -940,7 +940,7 @@ describe("intentDraft", () => {
       intentDraft({ from, out: path.join(root, "intent") }),
     );
 
-    expect(io.stderr).toContain("No document for 12 boundaries:");
+    expect(io.stderr).toContain("Boundaries without a document (12):");
     expect(io.stderr).toContain("and 2 more");
   });
 

@@ -166,7 +166,7 @@ describe("classifyStop", () => {
     expect(classifyStop(declarations)).toBe("noDeclaration");
   });
 
-  it("calls a function an ambient module declaration describes a package whose source is not in this run", () => {
+  it("calls a function an ambient module declaration describes a package whose source isn't in this run", () => {
     const declarations = calleeDeclarations({
       "/use.ts": `
         declare module "shipped" {
@@ -180,7 +180,7 @@ describe("classifyStop", () => {
     expect(classifyStop(declarations)).toBe("outsideRun");
   });
 
-  it("calls into a dependency a package whose source is not in this run", () => {
+  it("calls into a dependency a package whose source isn't in this run", () => {
     const declarations = calleeDeclarations({
       "/node_modules/dep/index.d.ts": `
         export declare function fromDep(id: string): void;
@@ -194,7 +194,7 @@ describe("classifyStop", () => {
     expect(classifyStop(declarations)).toBe("outsideRun");
   });
 
-  it("calls a dependency's function through a project barrel a package whose source is not in this run", () => {
+  it("calls a dependency's function through a project barrel a package whose source isn't in this run", () => {
     const declarations = calleeDeclarations({
       "/node_modules/dep/index.d.ts": `
         export declare function fromDep(id: string): void;
@@ -211,7 +211,7 @@ describe("classifyStop", () => {
     expect(classifyStop(declarations)).toBe("outsideRun");
   });
 
-  it("calls a method a dependency declares on an interface a package whose source is not in this run", () => {
+  it("calls a method a dependency declares on an interface a package whose source isn't in this run", () => {
     const declarations = calleeDeclarations({
       "/node_modules/dep/index.d.ts": `
         export interface Client { send(id: string): void; }
@@ -255,19 +255,19 @@ describe("unfollowedCallGap", () => {
     expect(gap.type).toBe("unfollowedCall");
     expect(gap.consequence).toBe("unknown");
     expect(gap.description).toContain("this.dao.getEditions");
-    expect(gap.description).toContain("no body");
+    expect(gap.description).toContain("without a body");
   });
 
   it("tells an unsettled value apart from a declaration with no body", () => {
     const gap = unfollowedCallGap({ callee: "next", reason: "unsettledValue" });
 
-    expect(gap.description).toContain("could not settle");
+    expect(gap.description).toContain("couldn't work out");
   });
 
   it("blames nothing on resolution when the caller supplied the callee", () => {
     const gap = unfollowedCallGap({ callee: "next", reason: "callerSupplied" });
 
     expect(gap.description).toContain("caller passed in");
-    expect(gap.description).not.toContain("could not settle");
+    expect(gap.description).not.toContain("couldn't work out");
   });
 });

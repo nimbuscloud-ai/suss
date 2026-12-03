@@ -201,7 +201,7 @@ function targetOf(
   if (semantics.host !== undefined) {
     return {
       kind: "unsettled",
-      reason: `the call names the host ${semantics.host}, which may be a service in this run, and nothing says which one`,
+      reason: `the call names the host ${semantics.host}, which may be a service in this run, and it isn't known which one`,
     };
   }
   const base = OPENING_HOLE.exec(semantics.path ?? "");
@@ -212,7 +212,7 @@ function targetOf(
   if (host !== null) {
     return {
       kind: "unsettled",
-      reason: `the deployment sets the base URL to the public host ${host}, which may be another company's API, and nothing says a service in this run serves it`,
+      reason: `the deployment sets the base URL to the public host ${host}, which may be another company's API, and there is no sign that a service in this run serves it`,
     };
   }
   return serviceUnderBase(call.path, base[1] ?? "", services);
@@ -228,7 +228,7 @@ function ownService(
     return {
       kind: "unsettled",
       reason:
-        "the code that makes the call serves no routes, so whatever is in front of it, such as a proxy or a gateway, decides where the call goes",
+        "the code that makes the call doesn't serve any routes, so whatever is in front of it, such as a proxy or a gateway, decides where the call goes",
     };
   }
   return { kind: "service", service: own };
@@ -281,9 +281,9 @@ function serviceUnderBase(
 function baseServedBy(services: number, prefix: string): string {
   const under = prefix === "" ? "/" : prefix;
   if (services === 0) {
-    return `no service in this run serves routes under ${under}, where the deployment's base URL points`;
+    return `this run has no service that serves routes under ${under}, where the deployment's base URL points`;
   }
-  return `${services} services in this run serve routes under ${under}, where the deployment's base URL points, and nothing says which one the call reaches`;
+  return `${services} services in this run serve routes under ${under}, where the deployment's base URL points, and it isn't known which one the call reaches`;
 }
 
 /**

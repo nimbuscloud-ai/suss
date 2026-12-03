@@ -345,9 +345,7 @@ describe("checkRenderProps", () => {
       checkRenderProps([parent, child, handler, elsewhere]).map(
         (f) => f.description,
       ),
-    ).toEqual([
-      'Panel passes "width" to Swatch, and nothing in Swatch reads it.',
-    ]);
+    ).toEqual(['Panel passes "width" to Swatch, and Swatch doesn\'t read it.']);
     expect(checkRenderProps([parent, child])).toHaveLength(2);
   });
 
@@ -396,7 +394,7 @@ describe("checkRenderProps", () => {
         (f) => f.description,
       ),
     ).toEqual([
-      'Orders passes "ghost" to PagedList, and nothing in PagedList reads it.',
+      'Orders passes "ghost" to PagedList, and PagedList doesn\'t read it.',
     ]);
   });
 
@@ -428,14 +426,10 @@ describe("checkRenderProps", () => {
 
     expect(
       checkRenderProps([parent, styled]).map((f) => f.description),
-    ).toEqual([
-      'Page passes "size" to Spinner, and nothing in Spinner reads it.',
-    ]);
+    ).toEqual(['Page passes "size" to Spinner, and Spinner doesn\'t read it.']);
     expect(
       checkRenderProps([parent, unstyled]).map((f) => f.description),
-    ).toEqual([
-      'Page passes "css" to Spinner, and nothing in Spinner reads it.',
-    ]);
+    ).toEqual(['Page passes "css" to Spinner, and Spinner doesn\'t read it.']);
   });
 
   it("skips the edge when the child was not read as a component", () => {

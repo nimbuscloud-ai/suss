@@ -88,9 +88,9 @@ export async function initInteractive(
     (target) => declaredPacks(target.report).length > 0,
   );
   if (withPacks.length === 0) {
-    p.log.warn(`Nothing in ${root} matched a pack.`);
+    p.log.warn(`suss didn't find anything in ${root} that matches a pack.`);
     p.note(
-      "suss reads code through a pack per framework, client, or schema it\nrecognizes, and nothing here names one. `suss --help` lists them.",
+      "suss reads code through a pack per framework, client, or schema it\nrecognizes, and this directory doesn't use any of them. `suss --help` lists them.",
       "No packs to suggest",
     );
     reportRecognizedWithoutPack(targets);
@@ -187,7 +187,7 @@ function writtenWithoutAsking(
     (target) => declaredPacks(target.report).length > 0,
   );
   if (withPacks.length === 0) {
-    return "\nNothing matched a pack, so init wrote nothing.\n";
+    return "\nThere is no pack for anything in this directory. init didn't write anything.\n";
   }
 
   if (!overwrite && fs.existsSync(path.join(root, PROJECT_FILE))) {
@@ -333,7 +333,7 @@ async function offerInstall(
   progress.stop("Install failed");
   p.log.error(lastLines(result.output, 6));
   p.log.info(
-    `Nothing else was changed. To retry:\n  npm install --save-dev ${packages.join(" ")}`,
+    `Everything else is as it was. To retry:\n  npm install --save-dev ${packages.join(" ")}`,
   );
   return "skipped";
 }
@@ -372,7 +372,7 @@ async function offerFirstRun(
     );
     if (missing.length > 0) {
       p.log.warn(
-        `Skipping \`${command.display}\`: write ${missing.join(", ")} first, then run it. A pack that needs one reads nothing without it.`,
+        `Skipping \`${command.display}\`: write ${missing.join(", ")} first, then run it. A pack that needs one doesn't read anything without it.`,
       );
       continue;
     }

@@ -689,10 +689,10 @@ function exceptProblem(
 ): string | null {
   const outcome = transitions.find((t) => t.id === id);
   if (outcome === undefined) {
-    return `except lists ${id}, and no transition has that id (known: ${transitions.map((t) => t.id).join(", ")})`;
+    return `except lists ${id}, and there is no transition with that id (known: ${transitions.map((t) => t.id).join(", ")})`;
   }
   if (endingsOf(outcome).length === 0) {
-    return `except lists ${id}, which states only its effects; an outcome with no response, returns, throws or exits matches every transition, so it cannot be exempted`;
+    return `except lists ${id}, which states only its effects; an outcome without a response, returns, throws or exits matches every transition, so it cannot be exempted`;
   }
   return null;
 }
@@ -777,7 +777,7 @@ const PrdSchema = PrdFields.superRefine((doc, ctx) => {
       ctx.addIssue({
         code: "custom",
         path: ["scenarios", at, "about"],
-        message: `scenario ${label} says what a covering test has to reach, and lists no test under coveredBy`,
+        message: `scenario ${label} says what a covering test has to reach, and doesn't list a test under coveredBy`,
       });
     }
 
@@ -791,7 +791,7 @@ const PrdSchema = PrdFields.superRefine((doc, ctx) => {
       ctx.addIssue({
         code: "custom",
         path: ["scenarios", at, "about"],
-        message: `scenario ${label} lists a covering test, and no scenario in this PRD links to an outcome, so there is nothing to check the test reaches; say what it has to reach under about`,
+        message: `scenario ${label} lists a covering test, and the scenarios in this PRD don't link to an outcome, so there is nothing to check the test reaches; say what it has to reach under about`,
       });
     }
   }

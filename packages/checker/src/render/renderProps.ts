@@ -240,7 +240,7 @@ export function checkRenderProps(summaries: BehavioralSummary[]): Finding[] {
             summary: summaryRef(summary),
             location: summary.location,
           },
-          description: `${summary.identity.name} passes "${name}" to ${edge.target.name}, and nothing in ${edge.target.name} reads it.`,
+          description: `${summary.identity.name} passes "${name}" to ${edge.target.name}, and ${edge.target.name} doesn't read it.`,
           severity: "info",
           aspect: "receive",
         });

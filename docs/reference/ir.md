@@ -763,7 +763,7 @@ A gap is something the summary couldn't account for. The run keeps going, and th
 {
   "type": "unreadOutcome",
   "consequence": "unknown",
-  "description": "One return in this function matches none of the terminal shapes this pack looks for, so what it produces is not described here"
+  "description": "One return in this function doesn't match any of the terminal shapes this pack looks for, so what it produces is not described here"
 }
 ```
 
@@ -777,7 +777,7 @@ The handler may well be responding correctly, in a form the pack has no pattern 
 {
   "type": "unfollowedCall",
   "consequence": "unknown",
-  "description": "The call to db.findById lands on a declaration with no body, so whatever runs there is missing from this summary",
+  "description": "The call to db.findById lands on a declaration without a body. What runs there is missing from this summary",
   "callee": "db.findById"
 }
 ```

@@ -169,7 +169,7 @@ function headingOf(step) {
 /** @param {Record<string, unknown> | null} output */
 function bodyOf(output) {
   if (output === null) {
-    return ["(prints nothing)"];
+    return ["(doesn't print anything)"];
   }
   const specific = /** @type {{ additionalContext?: string } | undefined} */ (
     output.hookSpecificOutput

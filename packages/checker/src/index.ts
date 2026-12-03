@@ -426,7 +426,7 @@ function servicesTieDescription(
   const named = services.map((service) =>
     service === "" ? "(unnamed)" : service,
   );
-  return `${summaryIdentifier(consumer)} calls ${describeBinding(binding)}, and ${services.length} services serve it (${named.join(", ")}). Nothing here says which one it reaches, so no pair was checked. Give the client the base URL it calls, or check one service at a time.`;
+  return `${summaryIdentifier(consumer)} calls ${describeBinding(binding)}, and ${services.length} services serve it (${named.join(", ")}). There is nothing here that says which one it reaches. suss didn't check any pair. Give the client the base URL it calls, or check one service at a time.`;
 }
 
 /** Two routes in one service match the call, such as two catch-alls, and neither is more specific. */
@@ -443,7 +443,7 @@ function routesTieDescription(
       ),
     ),
   ];
-  return `${summaryIdentifier(consumer)} calls ${describeBinding(binding)}, and ${handlers} handlers serve it at routes that match it equally well (${routes.join(", ")}). The framework picks one by the order the routes are declared, which suss does not read, so no pair was checked.`;
+  return `${summaryIdentifier(consumer)} calls ${describeBinding(binding)}, and ${handlers} handlers serve it at routes that match it equally well (${routes.join(", ")}). The framework picks one by the order the routes are declared, which suss doesn't read. suss didn't check any pair.`;
 }
 
 /**

@@ -151,12 +151,12 @@ For each boundary marked not asked, revert the change, or add an entry under exp
 
 What changed since the session started, against the change list:
 
-2 done, 1 unchecked and 1 boundary changed where nobody asked.
+2 done, 1 unchecked and 1 boundary changed without being asked for.
 
 done        + POST /orders/{id}/cancel responds 200, 404  src/orders/cancel.ts::post
             + POST /orders/{id}/cancel writes postgresql:orders [cancelled_at]  src/orders/cancel.ts::post
 unchecked   ~ Order.status gains the value "cancelled"
-              suss has no boundary spelled Order.status, so it cannot check this entry.
+              suss has no boundary spelled Order.status. It can't check this entry.
 not asked   serves POST /orders  src/orders/create.ts::post
               + responds 409 { error }  when  !(!req.body.sku || !req.body.quantity) && orders.findOpen()
 ```

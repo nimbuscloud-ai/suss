@@ -84,7 +84,7 @@ export function functionsSpelled(
   if (units.length === 0) {
     return {
       found: false,
-      headline: `No summary here is ${spec}. Spell the unit as a file, a summary id, or its function name.`,
+      headline: `There is no summary here that is ${spec}. Spell the unit as a file, a summary id, or its function name.`,
     };
   }
 

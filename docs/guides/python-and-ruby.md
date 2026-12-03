@@ -103,12 +103,12 @@ shop/main.py
 │
 └─ GET ?  (fastapi handler | line 34)
 
-       !! The path in this route's decorator is not a string literal, so the binding names no path and nothing pairs with it
+       !! The path in this route's decorator is not a string literal, so the binding has no path and doesn't pair with anything
 
 shop/routers/admin.py
 └─ GET ?  (fastapi handler | line 13)
 
-       !! The router this route is declared on is mounted with a prefix that is not a string literal, so the binding names no path and nothing pairs with it
+       !! The router this route is declared on is mounted with a prefix that is not a string literal, so the binding has no path and doesn't pair with anything
 
 shop/routers/items.py
 ├─ current_user  (line 24)

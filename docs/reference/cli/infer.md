@@ -79,7 +79,7 @@ suss infer intent --from summaries/code.json --out intent/
 $ suss infer intent --from summaries/code.json --out intent/
 Drafted 4 boundary intent docs in /home/dana/shop/intent, each with purpose and audience left blank. Fill them in, rename the outcome ids to what your team calls them, then set source to "inferred, curated". Until then `suss check --intent` says which files are still waiting.
 
-No document for 1 boundary:
+Boundaries without a document (1):
   - function-call:reachable: it has no key the checker could pair intent against: a function-call boundary needs package + exportPath, or module + exportName where the module is one suss.json lists
 ```
 
@@ -97,13 +97,14 @@ It writes one [boundary intent doc](/why/kinds-of-contract) per boundary in the 
 # GET /report, as the code has it today.
 # Read from src/server.ts, by way of summaries/code.json.
 #
-# Written from what the code does, so it says nothing about why. Fill in
+# Written from what the code does, so it doesn't say anything about why. Fill in
 # purpose and audience, rename this document and its outcome ids to what
 # your team calls them, then set source to "inferred, curated" so findings
 # against it count at full severity.
 #
-# Until the blanks are filled the reader rejects this file and says so,
-# which is what keeps an uncurated draft from passing for finished.
+# Until the blanks are filled the reader refuses to load this file and
+# prints which fields are still blank, which keeps an uncurated draft
+# from passing for finished.
 
 kind: boundary
 
@@ -212,11 +213,12 @@ suss infer prd --from intent/
 # One scenario per outcome it declares, read from intent/.
 #
 # Each link points at an outcome the boundary document declares, and
-# the words beside it are the part nothing but a person can supply:
+# the words beside it are the part only a person can supply:
 # the situation, and what should happen in it.
 #
-# Until the blanks are filled the reader rejects this file and says so,
-# which is what keeps an uncurated draft from passing for finished.
+# Until the blanks are filled the reader refuses to load this file and
+# prints which fields are still blank, which keeps an uncurated draft
+# from passing for finished.
 
 kind: prd
 
@@ -252,7 +254,7 @@ $ suss infer prd --from intent/
   - post-report.intent.yaml
 Write them and set source to "inferred, curated", or take those files out of the intent folder until you do.
 
-A PRD links to outcome ids, so everything in the folder has to load before this can write one.
+A PRD links to outcome ids. Everything in the folder has to load before this can write one.
 ```
 
 ### Curated input

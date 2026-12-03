@@ -117,33 +117,33 @@ const STOP_SENTENCE: Record<
   (stop: UnfollowedCall) => string
 > = {
   noBody: ({ callee }) =>
-    `The call to ${callee} lands on a declaration with no body, so whatever runs there is missing from this summary`,
+    `The call to ${callee} lands on a declaration without a body. What runs there is missing from this summary`,
   unsettledValue: ({ callee }) =>
-    `The call to ${callee} goes through a value this run could not settle, so whatever runs there is missing from this summary`,
+    `The call to ${callee} goes through a value suss couldn't work out. What runs there is missing from this summary`,
   multipleSources: ({ callee }) =>
-    `The call to ${callee} reaches a value with more than one possible source, so whatever runs there is missing from this summary`,
+    `The call to ${callee} reaches a value with more than one possible source. What runs there is missing from this summary`,
   outsideRun: ({ callee }) =>
-    `The call to ${callee} lands in a package whose source is not in this run, so whatever runs there is missing from this summary`,
+    `The call to ${callee} lands in a package whose source isn't in this run. What runs there is missing from this summary`,
   noDeclaration: ({ callee }) =>
-    `The call to ${callee} has no declaration this run could find, so whatever runs there is missing from this summary`,
+    `The call to ${callee} has no declaration this run could find. What runs there is missing from this summary`,
   callerSupplied: ({ callee }) =>
-    `The call to ${callee} runs the function this unit's caller passed in, so what happens there is decided at the call site`,
+    `The call to ${callee} runs the function this unit's caller passed in. What happens there depends on the call site`,
   multipleReceivers: ({ callee, candidates }) =>
-    `The call to ${callee} is made on a receiver this run reads as ${candidates ?? "several"} different values, so nothing says which one it registers on and the registration is left out`,
+    `The call to ${callee} is made on a receiver this run reads as ${candidates ?? "several"} different values. The registration is left out, since suss can't tell which one it's on`,
   unboundParameter: ({ callee }) =>
-    `The call to ${callee} runs through a parameter, and no caller in this run passes it a function by name, so whatever runs there is missing from this summary`,
+    `The call to ${callee} runs through a parameter, and the callers in this run don't pass it a function by name. What runs there is missing from this summary`,
   unresolvedWrapper: ({ callee }) =>
-    `The call to ${callee} registers middleware this run could not follow to one function, so whatever it does around this route is missing from this summary`,
+    `The call to ${callee} registers middleware suss couldn't follow to one function. What it does around this route is missing from this summary`,
   definedAtLoadTime: ({ callee }) =>
-    `The call to ${callee} lands on a method the project defines with define_method, which this reader does not follow, so whatever runs there is missing from this summary`,
+    `The call to ${callee} lands on a method the project defines with define_method, which this reader doesn't follow. What runs there is missing from this summary`,
   behindUnreadAncestor: ({ callee }) =>
-    `The call to ${callee} could land in an ancestor this run did not read, which comes before the project's own definition, so whatever runs there is missing from this summary`,
+    `The call to ${callee} could land in an ancestor this run didn't read, which comes before the project's own definition. What runs there is missing from this summary`,
   selfCallInMixin: ({ callee }) =>
-    `The call to ${callee} is made on self in a mixin that does not define it, so it runs whatever the class that mixes it in provides, which is missing from this summary`,
+    `The call to ${callee} is made on self in a mixin that doesn't define it. It runs whatever the class that mixes it in provides, and that is missing from this summary`,
   unsettledJob: ({ callee }) =>
-    `The call to ${callee} enqueues a background job, and this run could not settle which job, so what the job does is missing from this summary`,
+    `The call to ${callee} enqueues a background job, and suss couldn't work out which job. What the job does is missing from this summary`,
   handedBlock: ({ callee }) =>
-    `The call to ${callee} is in a block the file hands to another method as it loads, and that method decides whether the block runs, so whatever runs there is missing from this summary`,
+    `The call to ${callee} is in a block the file hands to another method as it loads, and that method decides whether the block runs. What runs there is missing from this summary`,
 };
 
 export function unfollowedCallGap(stop: UnfollowedCall): Gap {

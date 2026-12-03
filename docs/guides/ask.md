@@ -92,7 +92,7 @@ suss ask 'what reaches readRow' --dir summaries/
 1 boundary reaches readRow:
   GET /orders/{customer}, by calling readRow
 
-warning: 3 calls here resolved to no unit, so a boundary reaching readRow through one of them is missing from this answer.
+warning: 3 calls here didn't resolve to any unit, so a boundary reaching readRow through one of them is missing from this answer.
 ```
 
 `what calls` follows one hop and `what reaches` follows every hop. This answer gives you routes and queues instead of the functions in between.

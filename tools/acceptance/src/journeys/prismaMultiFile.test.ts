@@ -73,7 +73,7 @@ describe("read a Prisma schema split over a folder", () => {
     });
 
     expect(check.stdout).toContain(
-      'get selects "titel" on Link (mysql) but the contract declares no titel field.',
+      'get selects "titel" on Link (mysql) but the contract has no titel field.',
     );
   });
 });

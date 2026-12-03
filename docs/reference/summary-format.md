@@ -128,7 +128,7 @@ Here is a whole summary, from `suss extract --dir fixtures/express -f express`, 
       "type": "unfollowedCall",
       "conditions": [],
       "consequence": "unknown",
-      "description": "The call to db.findById lands on a declaration with no body, so whatever runs there is missing from this summary",
+      "description": "The call to db.findById lands on a declaration without a body. What runs there is missing from this summary",
       "callee": "db.findById"
     }
   ],
