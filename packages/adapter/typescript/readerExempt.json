@@ -30,6 +30,7 @@
   "src/resolve/factSource.ts": "objectReadOff, readsUnvisitedOff and copesWithMissing, which read which node a destructured read is off and whether a binding element writes a default: the read sites themselves, not values",
   "src/resolve/suppliedKeys.ts": "handsOnParameter and directEnvRead, which take the declaration behind a symbol the facility already resolved to ask whether it is a parameter, and isVariableSetToCall, which asks whether a declaration is written as a call before the store is asked what it returns",
   "src/resolve/invocationEffects.ts": "isImportedFrom, methodDeclaredIn, extractArg, inlineModuleBinding",
+  "src/resolve/exceptionClasses.ts": "classNamed, noteFilesOnTheWay and fromNamespace ask the type checker which class a thrown or caught name is and which files its import passes through, into a library's type declarations, which is type identity and outside what the store records",
   "src/resolve/reachableClosure.ts": "resolveCallee, resolveJsxReference, recognizerOnlyRoots",
   "src/resolve/readName.ts": "isParameter, read, fromJoin, elementsOf, declarationOf, asCallable",
   "src/resolve/receiverClass.ts": "classSentTo, typeOf and memberOn ask the type checker which class a receiver is and which member that class has, which is type identity",

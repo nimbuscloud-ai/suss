@@ -28,8 +28,10 @@ import {
 import { recordFileDependency } from "../depTracking.js";
 import { lowerFunctionBody } from "../paths/lowering.js";
 import { receiverIsPromiseTyped, thenLikeCall } from "../promiseThen.js";
+import { passesValueThrough, peelSyntax } from "../walk/unwrap.js";
 import { classesListed } from "./exceptionClasses.js";
 import { functionCalledAt } from "./functionBehind.js";
+import { isParameter } from "./readName.js";
 
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { CaughtTest } from "@suss/extractor";
@@ -220,10 +222,7 @@ function promiseFate(node: Node, at: Node): PromiseFate {
 /** Whether `parent` leaves the promise `child` gives the same promise, or one that rejects with what it rejects with. */
 function passesOn(parent: Node, child: Node): boolean {
   if (
-    Node.isParenthesizedExpression(parent) ||
-    Node.isAsExpression(parent) ||
-    Node.isNonNullExpression(parent) ||
-    Node.isSatisfiesExpression(parent) ||
+    passesValueThrough(parent) ||
     Node.isArrayLiteralExpression(parent) ||
     Node.isSpreadElement(parent)
   ) {
@@ -299,7 +298,7 @@ function expressionClause(body: Node, name: string | null): CatchClause {
   if (rejectsWith(body, name)) {
     return { raisesAgain: true };
   }
-  return handsOn(unwrapped(body), name) ? MAYBE_AGAIN : {};
+  return handsOn(peelSyntax(body), name) ? MAYBE_AGAIN : {};
 }
 
 function raisedAgainIn(
@@ -378,7 +377,7 @@ function caughtInside(end: Node, block: Block): boolean {
 }
 
 function isName(written: Node | undefined, name: string | null): boolean {
-  const inner = written === undefined ? undefined : unwrapped(written);
+  const inner = written === undefined ? undefined : peelSyntax(written);
   return (
     name !== null &&
     inner !== undefined &&
@@ -389,7 +388,7 @@ function isName(written: Node | undefined, name: string | null): boolean {
 
 /** `Promise.reject(err)` */
 function rejectsWith(written: Node | undefined, name: string | null): boolean {
-  const inner = written === undefined ? undefined : unwrapped(written);
+  const inner = written === undefined ? undefined : peelSyntax(written);
   return (
     inner !== undefined &&
     Node.isCallExpression(inner) &&
@@ -407,10 +406,7 @@ function handsOn(call: Node, name: string | null): boolean {
     return false;
   }
   const callee = call.getExpression();
-  const declared = Node.isIdentifier(callee)
-    ? (callee.getSymbol()?.getDeclarations() ?? [])
-    : [];
-  if (declared.some((one) => Node.isParameterDeclaration(one))) {
+  if (Node.isIdentifier(callee) && isParameter(callee)) {
     return true;
   }
   const behind = functionCalledAt(call);
@@ -429,7 +425,7 @@ function testOf(
   if (name === null || !Node.isExpression(condition)) {
     return null;
   }
-  const inner = unwrapped(condition);
+  const inner = peelSyntax(condition);
   if (
     Node.isPrefixUnaryExpression(inner) &&
     inner.getOperatorToken() === SyntaxKind.ExclamationToken
@@ -453,17 +449,6 @@ function testOf(
   return kind === undefined
     ? null
     : { kind, operands: [inner.getLeft(), inner.getRight()] };
-}
-
-function unwrapped<T extends Node>(written: T): Node {
-  if (
-    Node.isParenthesizedExpression(written) ||
-    Node.isAsExpression(written) ||
-    Node.isNonNullExpression(written)
-  ) {
-    return unwrapped(written.getExpression());
-  }
-  return written;
 }
 
 /** `err = wrap(err)`: with `fromItself`, only an assignment whose value uses the old one. */
