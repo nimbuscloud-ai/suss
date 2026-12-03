@@ -109,6 +109,7 @@ export {
   helperPathsOnVariables,
   MAX_HELPER_PATHS,
   mergeReadShapes,
+  onHelperNamesAsText,
   reachingEnd,
   splitAtHandOffs,
 } from "./helperHandOff.js";

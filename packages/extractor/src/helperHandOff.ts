@@ -32,9 +32,17 @@ import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
  */
 export const MAX_HELPER_PATHS = 16;
 
-/** A throw or an exit in the helper ends the caller at the call. */
-function endsCaller(helper: RawBranch): boolean {
-  return helper.terminal.kind === "throw" || helper.terminal.kind === "exit";
+/**
+ * A throw or an exit in the helper ends the caller at the call, and so
+ * does a response from a helper that writes the response itself.
+ */
+function endsCaller(site: HandOffSite, helper: RawBranch): boolean {
+  const { kind } = helper.terminal;
+  return (
+    kind === "throw" ||
+    kind === "exit" ||
+    (site.writesResponse === true && kind === "response")
+  );
 }
 
 function readsOfBoth(
@@ -58,19 +66,42 @@ function returnedThrough(caller: RawBranch, helper: RawBranch): RawBranch {
   };
 }
 
-/** A path that reached the call, ended there by a helper path that throws or exits. */
+/**
+ * A path that reached the call, ended there by a helper path that ends
+ * the caller. What the helper's ending says about the status and body
+ * is what the caller's branch says.
+ */
 function endedThrough(
   reaching: RawBranch,
   helper: RawBranch,
   at: { start: number; end: number },
 ): RawBranch {
+  const {
+    statusCodeReading: _status,
+    bodyShapeReading: _body,
+    ...rest
+  } = reaching;
   return {
-    ...reaching,
+    ...rest,
     ...readsOfBoth(reaching, helper),
+    ...readingsOf(helper),
     conditions: [...reaching.conditions, ...helper.conditions],
     terminal: { ...helper.terminal, location: at },
     location: at,
     isDefault: false,
+  };
+}
+
+function readingsOf(
+  helper: RawBranch,
+): Pick<RawBranch, "statusCodeReading" | "bodyShapeReading"> {
+  return {
+    ...(helper.statusCodeReading === undefined
+      ? {}
+      : { statusCodeReading: helper.statusCodeReading }),
+    ...(helper.bodyShapeReading === undefined
+      ? {}
+      : { bodyShapeReading: helper.bodyShapeReading }),
   };
 }
 
@@ -140,6 +171,8 @@ export interface HandOffSite extends EffectSite {
    * the paths that reach the call, with what the caller did by then.
    */
   ending: RawTerminal;
+  /** Set when the helper writes the response itself, as a Rails helper that renders does, so a path through it that responds ends the caller. */
+  writesResponse?: true;
 }
 
 /** A call that hands a helper the response, and the site the split reads. */
@@ -211,7 +244,7 @@ function pastHandOffs(
           };
     const paths = [
       ...site.helper
-        .filter((helper) => !endsCaller(helper))
+        .filter((helper) => !endsCaller(site, helper))
         .map((helper) => returnedThrough(ran, helper)),
       ...withoutTheCall(branch, unstated),
     ];
@@ -222,7 +255,7 @@ function pastHandOffs(
 
 /**
  * The caller's branches split at each hand-off call. A helper path that
- * throws or exits ends the caller at the call. It is built from the
+ * ends the caller ends it at the call. It is built from the
  * paths that reach the call, so it keeps the guards around the call and
  * none of the tests, calls or reads the caller makes after it. On a
  * helper path that returns, a branch goes on through the call to its own
@@ -253,7 +286,7 @@ export function splitAtHandOffs(
     }
     return pastHandOffs(reaching, sites, 0, index).flatMap((path) =>
       site.helper
-        .filter(endsCaller)
+        .filter((helper) => endsCaller(site, helper))
         .map((helper) => endedThrough(path, helper, site.at)),
     );
   });
@@ -323,4 +356,23 @@ function rootName(ref: ValueRef): string | null {
     return rootName(ref.from);
   }
   return ref.type === "dependency" ? ref.name : null;
+}
+
+/**
+ * A helper's condition as the caller sees it. A test on one of the
+ * helper's own parameters or locals refers to a name the caller does not
+ * have, or has for something else, so only its text is kept.
+ */
+export function onHelperNamesAsText(
+  condition: RawCondition,
+  helperNames: ReadonlySet<string>,
+): RawCondition {
+  const ownName = (ref: ValueRef): boolean =>
+    helperNames.has(
+      (ref.type === "input" ? ref.inputRef : rootName(ref)) ?? "",
+    );
+  return condition.structured !== null &&
+    predicateRefs(condition.structured).some(ownName)
+    ? { ...condition, structured: null }
+    : condition;
 }

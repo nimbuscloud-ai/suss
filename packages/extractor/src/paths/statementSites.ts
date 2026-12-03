@@ -82,14 +82,24 @@ export function keyedOnLowering<N extends Identified, Cond>(
 }
 
 /** What `enumerateWithCalls` reads a body with. */
-export interface CallsInBody<N, Cond> {
+export interface CallsInBody<
+  N,
+  Cond,
+  L extends Lowered<N, Cond> = Lowered<N, Cond>,
+> {
   body: N | null;
   /** The caller's own terminals. */
   own: readonly N[];
+  /**
+   * What the lowering is asked about besides the calls, when that differs
+   * from `own`: a terminal the lowering finds by itself, such as a call it
+   * was told ends a path, is left out so it is not filed twice.
+   */
+  asked?: readonly N[];
   /** The calls to find the paths to as well. */
   calls: readonly N[];
   /** The body lowered with these nodes as its terminals. */
-  lower: (terminals: readonly N[]) => Lowered<N, Cond>;
+  lower: (terminals: readonly N[]) => L & Lowered<N, Cond>;
   keepsArms?: KeepsArms<Cond> | undefined;
 }
 
@@ -97,21 +107,24 @@ export interface CallsInBody<N, Cond> {
  * The paths to the caller's own terminals and to each call, in one walk
  * of the body. `keys[i]` is the node the paths to `calls[i]` are filed
  * under, and is undefined for a call the lowering took nothing around.
+ * `lowered` is what `lower` gave, for anything else the lowering says.
  */
 export function enumerateWithCalls<
   N extends Identified & { readonly parent: N | null },
   Cond,
+  L extends Lowered<N, Cond> = Lowered<N, Cond>,
 >(
-  read: CallsInBody<N, Cond>,
+  read: CallsInBody<N, Cond, L>,
 ): ReturnType<typeof enumerateOrDegrade<Cond, N>> & {
   keys: readonly (N | undefined)[];
+  lowered: L;
 } {
   const enclosing = read.calls.map((call) => nodesAround(call, read.body));
-  const keyed = keyedOnLowering(
-    read.lower([...read.own, ...enclosing.flat()]),
-    read.own,
-    enclosing,
-  );
+  const lowered = read.lower([
+    ...(read.asked ?? read.own),
+    ...enclosing.flat(),
+  ]);
+  const keyed = keyedOnLowering(lowered, read.own, enclosing);
   const enumerated = enumerateOrDegrade(
     {
       ...keyed.lowered,
@@ -122,7 +135,7 @@ export function enumerateWithCalls<
       ...keyed.keys.flatMap((key) => (key === undefined ? [] : [key])),
     ],
   );
-  return { ...enumerated, keys: keyed.keys };
+  return { ...enumerated, keys: keyed.keys, lowered };
 }
 
 /** What an adapter says about its own language for `statementSites`. */

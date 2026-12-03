@@ -6,11 +6,13 @@ import {
   handOffEnding,
   helperPathsOnVariables,
   mergeReadShapes,
+  onHelperNamesAsText,
   reachingEnd,
   splitAtHandOffs,
 } from "./helperHandOff.js";
+import { writtenReading } from "./reading.js";
 
-import type { TypeShape } from "@suss/behavioral-ir";
+import type { TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type {
   RawBranch,
   RawCondition,
@@ -371,6 +373,111 @@ describe("splitAtHandOffs, where the call is written", () => {
     const site = { ...handOff(14, check), cleansUpFrom: 13 };
 
     expect(splitAtHandOffs([caller], [site])).toEqual([caller]);
+  });
+
+  describe("a helper that writes the response itself", () => {
+    const status = writtenReading(403, { start: 30, end: 33 });
+    const forbidden: RawBranch = {
+      ...branch(
+        "response",
+        { start: 3, end: 3 },
+        [condition("owner?", "negative")],
+        false,
+      ),
+      statusCodeReading: { reading: status },
+    };
+    const goesOn = branch(
+      "delegate",
+      { start: 4, end: 4 },
+      [condition("owner?", "positive")],
+      true,
+    );
+    const responding: HandOffSite = {
+      ...handOff(10, [forbidden, goesOn]),
+      writesResponse: true,
+    };
+    const later = branch(
+      "response",
+      { start: 12, end: 12 },
+      [condition("gone?", "positive")],
+      false,
+    );
+
+    it("ends the caller at the call on a path where the helper responds, with the helper's status", () => {
+      const [ended, onward] = splitAtHandOffs(
+        [later, reaching(responding, [])],
+        [responding],
+      );
+
+      expect(ended?.location).toEqual({ start: 10, end: 10 });
+      expect(ended?.statusCodeReading?.reading).toEqual(status);
+      expect(outline([ended as RawBranch])).toEqual(["response@10 [!owner?]"]);
+      expect(onward?.location).toEqual({ start: 12, end: 12 });
+    });
+
+    it("goes on to a second such helper on a path the first returned on", () => {
+      const admin = (polarity: RawCondition["polarity"]) => [
+        condition("admin?", polarity),
+      ];
+      const second: HandOffSite = {
+        ...handOff(11, [
+          { ...forbidden, conditions: admin("negative") },
+          { ...goesOn, conditions: admin("positive") },
+        ]),
+        writesResponse: true,
+      };
+      const split = splitAtHandOffs(
+        [later, reaching(responding, []), reaching(second, [])],
+        [responding, second],
+      );
+
+      expect(outline(split)).toEqual([
+        "response@10 [!owner?]",
+        "response@11 [owner?, !admin?]",
+        "response@12 [gone?, owner?, admin?]",
+      ]);
+    });
+
+    it("leaves a helper that only reads a response going on to the caller's ending", () => {
+      const reads = handOff(10, [forbidden, goesOn]);
+      const split = splitAtHandOffs([later, reaching(reads, [])], [reads]);
+
+      expect(split.map((path) => path.location.start)).toEqual([12, 12]);
+    });
+  });
+});
+
+describe("onHelperNamesAsText", () => {
+  const onName = (ref: ValueRef): RawCondition => ({
+    ...condition("x", "positive"),
+    structured: { type: "truthinessCheck", subject: ref, negated: false },
+  });
+
+  it("keeps only the text of a test on the helper's parameter or local", () => {
+    const names = new Set(["user", "result"]);
+
+    expect(
+      onHelperNamesAsText(
+        onName({ type: "input", inputRef: "user", path: [] }),
+        names,
+      ).structured,
+    ).toBeNull();
+    expect(
+      onHelperNamesAsText(
+        onName({ type: "dependency", name: "result", accessChain: ["ok?"] }),
+        names,
+      ).structured,
+    ).toBeNull();
+  });
+
+  it("keeps a test on the request, which the caller reads too", () => {
+    const onParams = onName({
+      type: "input",
+      inputRef: "params",
+      path: ["id"],
+    });
+
+    expect(onHelperNamesAsText(onParams, new Set(["user"]))).toBe(onParams);
   });
 });
 

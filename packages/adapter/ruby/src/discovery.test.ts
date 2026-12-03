@@ -864,6 +864,63 @@ describe("discoverUnits: controller actions", () => {
     ).toEqual([302, 303, 422]);
   });
 
+  it("splits an action at a helper that responds on some of its paths and returns on the rest", async () => {
+    const pack = railsTestPack({
+      routesFor: () => [],
+      responseStatusCalls: [{ name: "render", statusKeyword: "status" }],
+      statusCodeNames: { forbidden: 403, unprocessable_entity: 422 },
+    });
+    const units = await discoverActions(
+      [
+        "class SearchController < ApplicationController",
+        "  def index",
+        "    @result = search('all')",
+        "  end",
+        "  def show",
+        "    check_owner(current_user)",
+        "    return head(:gone) if gone?",
+        "    @result = search('one')",
+        "  end",
+        "  private",
+        "  def search(kind)",
+        "    SearchService.new(kind).perform",
+        "  rescue ArgumentError => e",
+        "    render json: { error: e.message }, status: :unprocessable_entity",
+        "  end",
+        "  def check_owner(user)",
+        "    render json: {}, status: :forbidden unless user.owner?",
+        "  end",
+        "end",
+      ].join("\n"),
+      pack,
+    );
+    const outcomes = (name: string) =>
+      units
+        .find((unit) => unit.identity.name === name)
+        ?.branches.map((branch) => {
+          const reading = branch.statusCodeReading?.reading;
+          const status =
+            reading?.kind === "written" ? reading.value : reading?.kind;
+          const when = branch.conditions.map(
+            (one) =>
+              `${one.polarity === "negative" ? "!" : ""}${one.sourceText}`,
+          );
+          return `${status} @${branch.location.start} [${when.join(" & ")}]`;
+        });
+    expect(outcomes("index")).toEqual(["422 @3 [catch]", "absent @2 []"]);
+    expect(outcomes("show")).toEqual([
+      "403 @6 [!user.owner?]",
+      "422 @8 [!gone? & user.owner? & catch]",
+      "absent @7 [gone? & user.owner?]",
+      "absent @5 [!gone? & user.owner?]",
+    ]);
+    expect(
+      units
+        .find((unit) => unit.identity.name === "show")
+        ?.branches[0]?.conditions.at(-1)?.structured,
+    ).toBeNull();
+  });
+
   it("keeps a raise of a class the run did not read as a throw a StandardError handler may catch", async () => {
     const pack = railsTestPack({
       routesFor: () => [],
