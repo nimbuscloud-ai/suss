@@ -547,4 +547,31 @@ describe("the declarations of a package", () => {
       at.key(file, "point struct", "type_spec"),
     ]);
   });
+
+  it("reads past a comment in a type group and in a result list", async () => {
+    const at = await project({
+      "web/notes.go": `package web
+
+type (
+	// Kind says what a note is.
+	Kind string
+)
+
+func pair() (left Kind, /* the label */ right string) {
+	return "", ""
+}
+`,
+    });
+    const notes = "web/notes.go";
+    const pair = at.key(notes, "func pair", "function_declaration");
+    const results = at.key(notes, "(left Kind", "parameter_list");
+
+    expect(at.rows("binds", nameKey(at.path("web"), "Kind"))).toEqual([
+      at.key(notes, "Kind string", "type_spec"),
+    ]);
+    expect(at.rows("holdsProperty", results)).toEqual([
+      `0 ${nameKey(pair, "left")}`,
+      `1 ${nameKey(pair, "right")}`,
+    ]);
+  });
 });
