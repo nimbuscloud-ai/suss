@@ -311,6 +311,29 @@ The handler and the client don't share a type here. The client is a `fetch` call
 
 suss reads both into the same format and pairs them on `(method, path)`. That's how the 410 shows up against the client as well as against the document.
 
+## Nullable fields
+
+Each version of OpenAPI has its own way to say a value may be null, and suss reads all three:
+
+| Version | How a document allows null |
+|---|---|
+| 3.1 | `type: [string, "null"]`, or `anyOf` with `{ type: "null" }` |
+| 3.0 | `nullable: true` beside a `type`, or beside an `allOf`, `oneOf` or `anyOf` |
+| 2.0 | the vendor key `x-nullable: true`, which go-swagger and NSwag write |
+
+A 3.0 document can't say it at a bare `$ref`, because 3.0 ignores every key written beside one. Generators write a bare `$ref` for an optional field anyway. A pydantic `courier: CourierRead | None = None` comes out like this:
+
+```yaml
+courier:
+  $ref: "#/components/schemas/CourierRead"
+```
+
+suss treats null at that field as unstated. The document doesn't say the value may be null, and it doesn't say it never is. A handler that returns null for `courier` doesn't get a finding, and one that returns a string there still does. The checks on a client that reads `courier.name` leave the unstated null out. Swagger 2.0 has no `nullable` keyword, and suss treats every 2.0 schema the same way unless it has `x-nullable` written beside it.
+
+Two places look similar and still say "never null". A bare `$ref` in a 3.1 document is one, since 3.1 could have written `anyOf` with a null type there. A 3.0 property written with a `type` and without `nullable` is the other, even when it's left out of `required`, since `nullable: true` was available. A handler that returns null at either still gets a finding.
+
+`suss inspect` prints an unstated null as `null (unstated)`. A 200 body read from a bare `$ref` shows as `{ id, courier } | null (unstated)`.
+
 ## Troubleshooting
 
 OpenAPI writes path parameters as `{id}`, Express writes them as `:id`, and a client writes a template literal. All three normalize to the same key. `GET /users/:id`, `GET /users/{id}` and ``fetch(`/users/${id}`)`` all pair.
