@@ -22,7 +22,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { RequestMethod, UrlArgument } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "3";
+const PACK_VERSION = "4";
 
 /** Methods that send a request without a request object. */
 const VERB_METHODS: Record<string, string> = {
@@ -61,9 +61,14 @@ const HOST_FIRST: UrlArgument = {
   hostFirst: { host: { at: 0 }, path: { at: 1 }, port: { at: 2 } },
 };
 
+// `request(req)` sets the `connection` and `host` headers, the URI and
+// the body on the request object it is given, so unlike the verbs, which
+// copy their headers into a request of their own, it changes what it gets.
 const REQUEST_OBJECT: RequestMethod = {
   sends: { object: 0, classes: REQUEST_CLASSES, url: { at: 0 } },
 };
+
+const LEAVES_ARGUMENTS_ALONE = { leavesArgumentsAlone: true } as const;
 
 // `code` is a string, so callers write `response.code.to_i == 404`. That
 // comparison is read the same way as one on any other member.
@@ -80,8 +85,12 @@ export const NET_HTTP = httpRequests({
   client: imported({ from: ["Net::HTTP"], named: ["*"] }),
 })
   .methods({
-    ...verbs(VERB_METHODS, URL_FIRST),
-    ...verbs({ get: "GET", get_response: "GET", get_print: "GET" }, HOST_FIRST),
+    ...verbs(VERB_METHODS, URL_FIRST, LEAVES_ARGUMENTS_ALONE),
+    ...verbs(
+      { get: "GET", get_response: "GET", get_print: "GET" },
+      HOST_FIRST,
+      LEAVES_ARGUMENTS_ALONE,
+    ),
     request: REQUEST_OBJECT,
   })
   .response(RESPONSE)
@@ -95,10 +104,14 @@ export const NET_HTTP_CONNECTION = httpRequests({
   client: constructedFrom({ from: ["Net::HTTP"], named: ["HTTP"] }),
 })
   .methods({
-    ...verbs(VERB_METHODS, URL_FIRST),
+    ...verbs(VERB_METHODS, URL_FIRST, LEAVES_ARGUMENTS_ALONE),
     request: REQUEST_OBJECT,
     // `send_request("PATCH", path, data)` sends the method it is given.
-    send_request: { sends: { from: { at: 0 } }, url: { at: 1 } },
+    send_request: {
+      sends: { from: { at: 0 } },
+      url: { at: 1 },
+      ...LEAVES_ARGUMENTS_ALONE,
+    },
   })
   // Net::HTTP sends the path as the request target exactly as written.
   .baseUrl({ at: 0, reads: "host", port: { at: 1 }, joins: "asWritten" })

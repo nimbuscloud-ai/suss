@@ -498,6 +498,32 @@ describe("a method that makes more than one request", () => {
   });
 });
 
+describe("a hash an earlier request was given", () => {
+  it("keeps what it contains, since Faraday copies the hashes a call passes", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def twice",
+        '    options = { method: "post" }',
+        '    conn = Faraday.new(url: "https://api.example.com")',
+        '    conn.get("/orders/first", options)',
+        '    conn.run_request(options[:method], "/orders/second", nil, nil)',
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      }),
+    ).toEqual(["GET /orders/first", "POST /orders/second"]);
+  });
+});
+
 describe("the declaration's example", () => {
   it("makes the method it is written in a client", async () => {
     const units = await unitsIn(

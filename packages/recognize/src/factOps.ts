@@ -49,6 +49,7 @@ import type {
   Encoded,
   FactSource,
   FieldCall,
+  FieldReading,
   Global,
   HandedBy,
   Imported,
@@ -1105,6 +1106,14 @@ class FactValue implements ValueOps {
 
   url(site?: string): UrlTarget | null {
     return this.facts.urlOf?.(this.key, site, argumentsRead.get(this)) ?? null;
+  }
+
+  fieldReading(name: string | null): FieldReading {
+    return (
+      this.facts.fieldReadingOf?.(this.key, name, argumentsRead.get(this)) ?? {
+        kind: "unread",
+      }
+    );
   }
 
   host(port: ValueOps | null, site?: string): string | undefined {

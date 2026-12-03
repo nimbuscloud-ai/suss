@@ -541,7 +541,7 @@ function emitLibraryDeclarationFacts(
  * declare it, as with `Object.assign` or `console.log`. No file imports
  * a global, and this is what a pack word keys on in place of an import.
  */
-function globalNameOf(callee: Node): string | null {
+export function globalNameOf(callee: Node): string | null {
   const dotted = dottedPathOf(callee);
   if (dotted === null) {
     return null;

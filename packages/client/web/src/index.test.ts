@@ -480,8 +480,51 @@ describe("webFetchPack: a function that makes more than one request", () => {
   });
 });
 
+describe("webFetchPack: options an earlier request was given", () => {
+  async function requestsIn(source: string): Promise<string[]> {
+    const project = createTestProject();
+    project.createSourceFile("client.ts", source);
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [webFetchPack()],
+    });
+    return (await adapter.extractAll()).map((summary) => {
+      const semantics = summary.identity.boundaryBinding?.semantics;
+      return semantics?.name === "rest"
+        ? `${semantics.method ?? "?"} ${semantics.path}`
+        : "";
+    });
+  }
+
+  it("keeps their method, since fetch only reads its options", async () => {
+    expect(
+      await requestsIn(`
+        export async function twice() {
+          const options = { method: "POST" };
+          await fetch("/orders/first", options);
+          return fetch("/orders/second", options);
+        }
+      `),
+    ).toEqual(["POST /orders/first", "POST /orders/second"]);
+  });
+
+  it("loses it after a call between the two that may change them", async () => {
+    expect(
+      await requestsIn(`
+        declare function audit(options: RequestInit): void;
+        export async function audited() {
+          const options = { method: "POST" };
+          await fetch("/orders/first", options);
+          audit(options);
+          return fetch("/orders/second", options);
+        }
+      `),
+    ).toEqual(["POST /orders/first", "? /orders/second"]);
+  });
+});
+
 describe("webFetchPack — fixtures", () => {
-  it("says a helper's method and host come from its parameters, with the method's default", async () => {
+  it("says a helper's method comes from its parameter, whose default a caller may replace", async () => {
     const fixturesDir = path.resolve(
       __dirname,
       "../../../../fixtures/request-method-parameter",
@@ -496,7 +539,7 @@ describe("webFetchPack — fixtures", () => {
 
     expect(send?.identity.boundaryBinding?.semantics).toEqual({
       name: "rest",
-      method: "GET",
+      method: null,
       path: null,
     });
     expect(send?.bindingFrom?.method).toEqual([

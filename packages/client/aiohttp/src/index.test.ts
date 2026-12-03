@@ -183,6 +183,56 @@ describe("a session built with a base URL", () => {
   });
 });
 
+describe("a dict an earlier request was given", () => {
+  it("keeps what it contains, since a session copies what a call passes", async () => {
+    const units = await unitsIn(
+      [
+        "import aiohttp",
+        "",
+        "async def twice():",
+        "    options = {'method': 'POST'}",
+        "    async with aiohttp.ClientSession() as session:",
+        "        await session.get('/orders/first', json=options)",
+        "        return await session.request(options['method'], '/orders/second')",
+      ].join("\n"),
+    );
+
+    expect(
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      }),
+    ).toEqual(["GET /orders/first", "POST /orders/second"]);
+  });
+
+  it("loses it after a call between the two that may change it", async () => {
+    const units = await unitsIn(
+      [
+        "import aiohttp",
+        "from app.audit import audit",
+        "",
+        "async def audited():",
+        "    options = {'method': 'POST'}",
+        "    async with aiohttp.ClientSession() as session:",
+        "        await session.get('/orders/first', json=options)",
+        "        audit(options)",
+        "        return await session.request(options['method'], '/orders/second')",
+      ].join("\n"),
+    );
+
+    expect(
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      }),
+    ).toEqual(["GET /orders/first", "? /orders/second"]);
+  });
+});
+
 describe("the declaration's example", () => {
   it("makes the function it is written in a client", async () => {
     const units = await unitsIn(

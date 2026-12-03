@@ -19,9 +19,34 @@ import type { UnwrapsByName } from "@suss/resolution";
 
 export const LANGUAGE_WRAPPERS: readonly UnwrapsByName[] = [
   { module: GLOBAL_MODULE, name: "Object.assign", argument: 0 },
+  { module: GLOBAL_MODULE, name: "Object.freeze", argument: 0 },
 ];
 
 export const LANGUAGE_RECEIVER_RETURNS: readonly string[] = ["bind"];
+
+/**
+ * The globals that the language spec says only look at what they are
+ * given and never run the program's code on an ordinary object.
+ * `Object.freeze` stops later writes and keeps every field as it was.
+ * `Number` and `Object.entries` are left out, since converting a value
+ * calls its `valueOf` and reading a field runs its getter.
+ */
+export const LANGUAGE_CALLS_LEAVING_ARGUMENTS_ALONE: ReadonlySet<string> =
+  new Set([
+    "Object.freeze",
+    "Object.keys",
+    "Object.getOwnPropertyNames",
+    "Object.isFrozen",
+    "Object.isSealed",
+    "Object.isExtensible",
+    "Object.is",
+    "Array.isArray",
+    "Boolean",
+    "Number.isInteger",
+    "Number.isSafeInteger",
+    "Number.isFinite",
+    "Number.isNaN",
+  ]);
 
 /** The globals that convert their first argument to another type. */
 export const CONVERTING_GLOBALS: ReadonlySet<string> = new Set([

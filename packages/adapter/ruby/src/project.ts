@@ -31,6 +31,7 @@ import {
 import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
 import {
+  argumentsLeftAloneBy,
   assembleSummary,
   composeUnits,
   createCacheLayer,
@@ -378,10 +379,11 @@ export class RunFacts {
     for (const { file, root } of this.parsed) {
       emitRequireFacts(this.db, file, root, known);
     }
-    bindEvaluator(this.db, {
-      files: this.parsed,
-      definitions: this.definitions,
-    });
+    bindEvaluator(
+      this.db,
+      { files: this.parsed, definitions: this.definitions },
+      argumentsLeftAloneBy(this.packs),
+    );
     if (this.testPatterns.length > 0) {
       this.sharedGroups = new SharedGroupIndex(this.db, this.testFiles);
       emitSharedGroupBinds(this.db, this.sharedGroups, this.testFiles);

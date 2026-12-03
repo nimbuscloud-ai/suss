@@ -10,7 +10,14 @@ import path from "node:path";
 import { Node, SyntaxKind } from "ts-morph";
 
 import { factReadOps, factValueOps } from "@suss/recognize/ops";
-import { isLocalUrl, literalsOf, requestUrlOf, scalarOf } from "@suss/values";
+import {
+  fieldReadingOf,
+  isLocalUrl,
+  literalsOf,
+  requestUrlOf,
+  scalarOf,
+  UNREAD_FIELD,
+} from "@suss/values";
 
 import { resolvedModuleFile } from "../discovery/importScan.js";
 import {
@@ -234,6 +241,10 @@ export function factSourceFor(
           ...(isLocalUrl(value) ? { local: true } : {}),
         };
       }),
+    fieldReadingOf: (key, name) =>
+      at(key, UNREAD_FIELD, (node) =>
+        fieldReadingOf(evaluatedValue(node, store, undefined, arms), name),
+      ),
     constructionSitesOf: (call) =>
       at(call, [], (node) => {
         const cls = node.getFirstAncestorByKind(SyntaxKind.ClassDeclaration);

@@ -507,6 +507,59 @@ describe("what a caller does with the response", () => {
   });
 });
 
+describe("a hash an earlier request was given", () => {
+  async function requestsIn(lines: string[]): Promise<string[]> {
+    const summaries = await summariesOf(
+      ["class OrderClient", "  def fetch", ...lines, "  end", "end"].join("\n"),
+    );
+    return summaries
+      .map((summary) => {
+        const semantics = summary.identity.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      })
+      .sort();
+  }
+
+  it("keeps its method after a verb, which copies the hash into a request of its own", async () => {
+    expect(
+      await requestsIn([
+        '    options = { method: "POST" }',
+        '    http = Net::HTTP.new("api.example.com")',
+        '    http.get("/orders/first", options)',
+        '    http.send_request(options[:method], "/orders/second")',
+      ]),
+    ).toEqual(["GET /orders/first", "POST /orders/second"]);
+  });
+
+  it("loses it after a call between the two that may change it", async () => {
+    expect(
+      await requestsIn([
+        '    options = { method: "POST" }',
+        '    http = Net::HTTP.new("api.example.com")',
+        '    http.get("/orders/first", options)',
+        "    Audit.record(options)",
+        '    http.send_request(options[:method], "/orders/second")',
+      ]),
+    ).toEqual(["? /orders/second", "GET /orders/first"]);
+  });
+
+  it("loses it after request, which writes to what it is given", async () => {
+    // Net::HTTP#request sets the connection and host headers, the URI and
+    // the body on the request object it gets, so the pack leaves it
+    // unmarked, and a hash passed beside the request may change too.
+    expect(
+      await requestsIn([
+        '    options = { method: "POST" }',
+        '    http = Net::HTTP.new("api.example.com")',
+        '    http.request(Net::HTTP::Get.new("/orders/first"), options)',
+        '    http.send_request(options[:method], "/orders/second")',
+      ]),
+    ).toEqual(["? /orders/second", "GET /orders/first"]);
+  });
+});
+
 describe("the declarations' examples", () => {
   it("make the method each is written in a client", async () => {
     expect(await requestIn([`    ${NET_HTTP.declared.example}`])).toBe(

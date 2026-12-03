@@ -312,4 +312,26 @@ describe("openapiFetchPack", () => {
     });
     expect(requestsByName(summaries)).toEqual({});
   });
+
+  it("keeps the init an earlier request was given, since every method spreads it into a new object", async () => {
+    const summaries = await extract({
+      "consumer.ts": `
+        import createClient from "openapi-fetch";
+        const api = createClient({ baseUrl: "https://api.example.com" });
+        export async function twice() {
+          const init = { method: "POST" };
+          await api.GET("/orders/first", init);
+          return api.request(init.method, "/orders/second");
+        }
+      `,
+    });
+    expect(
+      summaries.map((summary) => {
+        const semantics = summary.identity.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      }),
+    ).toEqual(["GET /orders/first", "POST /orders/second"]);
+  });
 });

@@ -15,6 +15,7 @@
 import { restBinding, statusMembersOf, testsStatus } from "@suss/behavioral-ir";
 import {
   requestBindingFrom,
+  requestFieldsOf,
   runPackHook,
   sharedGatingConditions,
   splitAtHandOffs,
@@ -347,13 +348,7 @@ function clientUnit(
         }),
     branches: callerBranches(method, reading),
     ...accessors,
-    ...(claim.redirectDelivery === undefined
-      ? {}
-      : { redirectDelivery: claim.redirectDelivery }),
-    ...(claim.failureDelivery === undefined
-      ? {}
-      : { failureDelivery: claim.failureDelivery }),
-    ...(claim.urlPartUnread === true ? { urlPartUnread: true } : {}),
+    ...requestFieldsOf(claim),
     ...(handsResponseBack(method, request.call, options)
       ? { handsResponseToCaller: true }
       : {}),

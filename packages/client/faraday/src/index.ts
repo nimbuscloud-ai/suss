@@ -21,7 +21,7 @@ import type { RubyPack } from "@suss/adapter-ruby";
 import type { PackDeclaration } from "@suss/ir-core";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "3";
+const PACK_VERSION = "4";
 
 /** Faraday has these methods on both the module and a connection. */
 const VERB_METHODS: Record<string, string> = {
@@ -41,10 +41,17 @@ export const FARADAY = httpRequests({
     constructedFrom({ from: ["Faraday"], named: ["Faraday"] }),
   ),
 })
+  // Faraday copies the params and headers it is given into the
+  // request's own, and its body middleware puts a new string in place
+  // of a hash body, so a caller's hashes keep what they had.
   .methods({
-    ...verbs(VERB_METHODS, { at: 0 }),
+    ...verbs(VERB_METHODS, { at: 0 }, { leavesArgumentsAlone: true }),
     // `run_request(:post, url, body, headers)`, which the verbs call.
-    run_request: { sends: { from: { at: 0 } }, url: { at: 1 } },
+    run_request: {
+      sends: { from: { at: 0 } },
+      url: { at: 1 },
+      leavesArgumentsAlone: true,
+    },
   })
   // On a connection from `Faraday.new(url: ".../v1")`, `get("orders")`
   // goes to `/v1/orders` and `get("/orders")` to `/orders`. Faraday puts

@@ -11,7 +11,13 @@
 
 import { Node, type SourceFile } from "ts-morph";
 
-import { constantOf, force, literalOf } from "@suss/values";
+import {
+  constantOf,
+  fieldValueOf,
+  force,
+  literalOf,
+  mayBeReplaced,
+} from "@suss/values";
 
 import { recordMountPrefix } from "../depTracking.js";
 import { evaluatedValue } from "../values/evaluator.js";
@@ -262,14 +268,20 @@ function excludedRoute(
   if (routePath === null) {
     return null;
   }
-  const methodValue = fieldValue(entry, exclude.methodKey);
-  if (methodValue === null) {
+  const methodField = fieldValueOf(entry, exclude.methodKey);
+  if (methodField.kind === "absent") {
     return { path: routePath, method: null };
   }
-  const code = constantOf(methodValue);
+  const code =
+    methodField.kind === "set" &&
+    !methodField.orAbsent &&
+    !mayBeReplaced(methodField.value)
+      ? constantOf(methodField.value)
+      : undefined;
   const method = typeof code === "number" ? exclude.methods[code] : undefined;
   // Reading an unknown method as every verb would unprefix routes the
-  // entry never named, so the entry is dropped and the route keeps the prefix.
+  // entry never named, so the entry is dropped and the route keeps the
+  // prefix. A method a later spread may replace counts as unknown here.
   if (method === undefined) {
     return null;
   }

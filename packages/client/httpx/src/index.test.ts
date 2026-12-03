@@ -263,6 +263,33 @@ describe("a client built on a URL the deployment sets", () => {
   });
 });
 
+describe("a dict an earlier request was given", () => {
+  it("loses what it contains, since httpx may write to what a call passes", async () => {
+    // The module's own functions keep a cookie jar passed as `cookies=` and
+    // add the response's cookies to it. A client's methods share the table
+    // with them, so the pack marks no call as leaving its arguments alone.
+    const units = await unitsIn(
+      [
+        "import httpx",
+        "",
+        "def twice():",
+        "    options = {'method': 'POST'}",
+        "    httpx.post('https://api.example.com/orders/first', json=options)",
+        "    return httpx.request(options['method'], 'https://api.example.com/orders/second')",
+      ].join("\n"),
+    );
+
+    expect(
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      }),
+    ).toEqual(["POST /orders/first", "? /orders/second"]);
+  });
+});
+
 describe("the declaration's example", () => {
   it("makes the function it is written in a client", async () => {
     const units = await unitsIn(

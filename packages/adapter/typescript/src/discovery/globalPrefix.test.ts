@@ -143,6 +143,29 @@ describe("globalPrefixesIn", () => {
     ]);
   });
 
+  it("drops an exclusion whose method an unread spread may set or write over", () => {
+    expect(
+      prefixesIn({
+        "/main.ts": `
+          import { AppFactory, Verb } from "@acme/web";
+          declare const loaded: object;
+          export async function boot() {
+            const app = await AppFactory.create({});
+            app.setGlobalPrefix("api", {
+              exclude: [
+                { ...loaded, path: "export" },
+                { method: Verb.GET, ...loaded, path: "audit" },
+                { path: "health" },
+              ],
+            });
+          }
+        `,
+      }),
+    ).toEqual([
+      { prefix: "api", excluded: [{ path: "health", method: null }] },
+    ]);
+  });
+
   it("reads the default an environment variable falls back to", () => {
     expect(
       prefixesIn({

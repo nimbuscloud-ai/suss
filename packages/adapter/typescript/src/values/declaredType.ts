@@ -12,12 +12,19 @@
  * `undefined`, since the value there can be something outside the set.
  */
 
+import { Node, SyntaxKind } from "ts-morph";
+
 import { constant, SET_CAP, string, textPiece, type Value } from "@suss/values";
 
-import type { Node, Type } from "ts-morph";
+import { referencedSymbol } from "../facts/extract.js";
+
+import type { Type } from "ts-morph";
 
 /** The literals a node's type allows, as a value, or null. */
 export function declaredValueOf(node: Node): Value | null {
+  if (mayBeLeftOut(node)) {
+    return null;
+  }
   const type = node.getType();
   // A numeric enum member, `HttpStatus.NO_CONTENT`, has one number as
   // its type. A union of numbers is left out, since nothing read
@@ -33,6 +40,102 @@ export function declaredValueOf(node: Node): Value | null {
     return null;
   }
   return string([textPiece(literals)]);
+}
+
+/**
+ * Whether the read's declaration lets it be `undefined` or `null`, as
+ * `method?: "DELETE"` does. Without strict null checks the checker drops
+ * those from the type, which then looks like it allows the literals only.
+ */
+function mayBeLeftOut(node: Node): boolean {
+  const name = Node.isPropertyAccessExpression(node)
+    ? node.getNameNode()
+    : node;
+  const symbol = referencedSymbol(name);
+  if (symbol === undefined) {
+    return false;
+  }
+  return (
+    symbol.isOptional() ||
+    symbol.getDeclarations().some((declaration) => {
+      if (
+        !Node.isParameterDeclaration(declaration) &&
+        !Node.isPropertySignature(declaration) &&
+        !Node.isPropertyDeclaration(declaration)
+      ) {
+        return false;
+      }
+      return (
+        declaration.hasQuestionToken() ||
+        allowsNothing(declaration.getTypeNode())
+      );
+    })
+  );
+}
+
+/** Whether a written type is a union with `undefined` or `null` in it. */
+function allowsNothing(typeNode: Node | undefined): boolean {
+  return (
+    Node.isUnionTypeNode(typeNode) &&
+    typeNode
+      .getTypeNodes()
+      .some(
+        (member) =>
+          member.getKind() === SyntaxKind.UndefinedKeyword ||
+          (Node.isLiteralTypeNode(member) &&
+            member.getLiteral().getKind() === SyntaxKind.NullKeyword),
+      )
+  );
+}
+
+/**
+ * The fields a spread of `node` may set, from its declared type, or null
+ * when the type lets the value have any field. That covers `any`, a type
+ * parameter, a type with an index signature, and a type with no
+ * properties, such as `{}` or a mapped type over a type parameter.
+ */
+export function fieldsSpreadMaySet(node: Node): ReadonlySet<string> | null {
+  const names = fieldsOfType(node.getType());
+  return names === null ? null : new Set(names);
+}
+
+function fieldsOfType(type: Type): string[] | null {
+  if (type.isUndefined() || type.isNull() || type.isVoid()) {
+    return [];
+  }
+  const members = unionOrIntersectionMembers(type);
+  if (members !== null) {
+    const names: string[] = [];
+    for (const member of members) {
+      const fields = fieldsOfType(member);
+      if (fields === null) {
+        return null;
+      }
+      names.push(...fields);
+    }
+    return names;
+  }
+  if (
+    !type.isObject() ||
+    type.getStringIndexType() !== undefined ||
+    type.getNumberIndexType() !== undefined
+  ) {
+    return null;
+  }
+  const properties = type.getProperties();
+  return properties.length === 0
+    ? null
+    : properties.map((property) => property.getName());
+}
+
+function unionOrIntersectionMembers(type: Type): Type[] | null {
+  if (type.isUnion()) {
+    return type.getUnionTypes();
+  }
+  if (type.isIntersection()) {
+    return type.getIntersectionTypes();
+  }
+  return null;
 }
 
 function stringLiteralsOf(type: Type): string[] | null {

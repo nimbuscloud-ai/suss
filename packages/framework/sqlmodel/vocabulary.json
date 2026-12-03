@@ -7,7 +7,7 @@
   "Update": "SQLModel: the update() construct re-exported from SQLAlchemy",
   "Delete": "SQLModel: the delete() construct re-exported from SQLAlchemy",
   "Insert": "SQLModel: the insert() construct re-exported from SQLAlchemy",
-  "update": "SQLModel: the construct that changes matched rows",
+  "update": "language: Python spells dict.update the same way. SQLModel: the construct that changes matched rows",
   "delete": "SQLModel: the construct that removes matched rows, and the Session method that removes one object",
   "insert": "SQLModel: the construct that adds rows",
   "select": "SQLModel: the function that builds a SELECT, imported at the call site",

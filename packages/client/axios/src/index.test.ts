@@ -1123,6 +1123,57 @@ describe("axiosPack — a call whose receiver is itself a call", () => {
   });
 });
 
+describe("axiosPack — a config an earlier request was given", () => {
+  async function requestsIn(source: string): Promise<string[]> {
+    const project = createTestProject();
+    project.createSourceFile("client.ts", source);
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [axiosPack()],
+    });
+    return (await adapter.extractAll()).map((summary) => {
+      const semantics = summary.identity.boundaryBinding?.semantics;
+      return semantics?.name === "rest"
+        ? `${semantics.method ?? "?"} ${semantics.path}`
+        : "";
+    });
+  }
+
+  it("keeps its method after a verb, which merges the config into a new object", async () => {
+    expect(
+      await requestsIn(`
+        import axios from "axios";
+        export async function afterVerb() {
+          const config = { method: "post" };
+          await axios.get("/orders/first", config);
+          return axios.request({ method: config.method, url: "/orders/second" });
+        }
+      `),
+    ).toEqual(["GET /orders/first", "POST /orders/second"]);
+  });
+
+  it("loses it after a call given a URL first, which sets url on the config and whose own path suss doesn't read yet", async () => {
+    // axios(url, config) and axios.request(url, config) write the URL into
+    // the caller's config before merging it, so the pack leaves the call
+    // of the client and `request` unmarked.
+    expect(
+      await requestsIn(`
+        import axios from "axios";
+        export async function afterUrlFirst() {
+          const config = { method: "post" };
+          await axios.request("/orders/first", config);
+          return axios.request({ method: config.method, url: "/orders/second" });
+        }
+        export async function afterCall() {
+          const config = { method: "post" };
+          await axios("/orders/first", config);
+          return axios.request({ method: config.method, url: "/orders/second" });
+        }
+      `),
+    ).toEqual(["? /orders/second", "? null", "? /orders/second", "? null"]);
+  });
+});
+
 describe("axiosPack fixtures", () => {
   const fixturesDir = path.resolve(__dirname, "../../../../fixtures/axios");
 

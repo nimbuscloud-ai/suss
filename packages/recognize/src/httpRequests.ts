@@ -22,6 +22,7 @@ import type {
   Link,
   MethodMeaning,
   OneArgument,
+  RequestDeclaration,
   RequestMethod,
   SentAsNamed,
   UrlArgument,
@@ -72,13 +73,18 @@ export type BaseUrlPick = OneArgument & {
 /**
  * A methods table entry for each verb, each sending its method and
  * taking the URL where `url` says: `{ get: "GET", post: "POST" }`.
+ * `declared` is added to every entry.
  */
 export function verbs(
   table: Readonly<Record<string, string>>,
   url: UrlArgument,
+  declared: RequestDeclaration = {},
 ): Record<string, SentAsNamed> {
   return Object.fromEntries(
-    Object.entries(table).map(([name, sends]) => [name, { sends, url }]),
+    Object.entries(table).map(([name, sends]) => [
+      name,
+      { ...declared, sends, url },
+    ]),
   );
 }
 

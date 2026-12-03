@@ -17,9 +17,19 @@ import {
   failureDeliveryWhenSet,
   redirectDeliveryWhenSet,
 } from "@suss/extractor";
-import { statedRequestPath } from "@suss/values";
+import {
+  ABSENT_FIELD,
+  statedRequestPath,
+  textsWithFallback,
+  UNREAD_FIELD,
+} from "@suss/values";
 
-import { callsReached, NOTHING_STATED, statedValue } from "./compile.js";
+import {
+  callsReached,
+  NOTHING_STATED,
+  pickedIn,
+  statedValue,
+} from "./compile.js";
 import { linkIn } from "./compileReads.js";
 import {
   hostBase,
@@ -38,6 +48,7 @@ import {
 import type {
   ArgumentPlace,
   ClientResponse,
+  FieldReading,
   RequestClaim,
   RequestRead,
   RequestRecognizer,
@@ -97,7 +108,45 @@ export function compileRequests(
     entries: Object.keys(requesting.table),
     ...(defaultBase === undefined ? {} : { defaultBase }),
     ...(baseReset === undefined ? {} : { baseReset }),
+    ...(anyLeavesArgumentsAlone(requesting)
+      ? {
+          leavesArgumentsAlone: (_call: unknown, ctx: unknown): boolean => {
+            const ops = opsIn(ctx);
+            const matched = ops === null ? null : meaningAt(requesting, ops);
+            return matched?.meaning.leavesArgumentsAlone === true;
+          },
+        }
+      : {}),
   });
+}
+
+/**
+ * Whether one of `hooks` says the call leaves its arguments alone. Only
+ * a hook whose table lists `method` is asked, or every hook for a call
+ * with no receiver, and the ops are built only when one is asked.
+ */
+export function leftAloneBy(
+  hooks: readonly RequestRecognizer[],
+  call: unknown,
+  method: string | null,
+  opsOf: () => CallOps | null,
+): boolean {
+  const asked = hooks.filter(
+    (hook) =>
+      hook.leavesArgumentsAlone !== undefined &&
+      (method === null || hook.entries.includes(method)),
+  );
+  const ops = asked.length === 0 ? null : opsOf();
+  return (
+    ops !== null &&
+    asked.some((hook) => hook.leavesArgumentsAlone?.(call, { ops }) === true)
+  );
+}
+
+function anyLeavesArgumentsAlone(requesting: Requesting): boolean {
+  return [...Object.values(requesting.table), requesting.calls].some(
+    (meaning) => meaning?.leavesArgumentsAlone === true,
+  );
 }
 
 function requestingOf(chain: Chain<MethodMeaning>): Requesting {
@@ -344,6 +393,9 @@ function readingOf(
     ...(redirectDelivery === undefined ? {} : { redirectDelivery }),
     ...(failureDelivery === undefined ? {} : { failureDelivery }),
     ...(partUnread ? { urlPartUnread: true as const } : {}),
+    ...(sent.methodMayBeReplaced === true
+      ? { methodMayBeReplaced: true as const }
+      : {}),
     read: {
       entry,
       ...sent.read,
@@ -355,11 +407,7 @@ function readingOf(
       ...(stated === undefined ? {} : { stated }),
     },
   };
-  return {
-    claim,
-    methodOpen: sent.methodOpen,
-    methodGuessed: sent.methodGuessed,
-  };
+  return { claim };
 }
 
 /**
@@ -448,18 +496,16 @@ interface Sent {
   readonly read: Pick<RequestRead, "url" | "method">;
   /** The values the call states the method and a URL with a host in it as. */
   readonly values: { readonly method?: ValueOps; readonly url?: ValueOps };
-  /** As `Reading` says. */
-  readonly methodOpen: boolean;
-  readonly methodGuessed: boolean;
+  /** Something written after the method that suss couldn't read may replace it. */
+  readonly methodMayBeReplaced?: true;
 }
-
-/** A method the table writes, or one read from a value that settled, is sure. */
-const SURE = { methodOpen: false, methodGuessed: false } as const;
 
 /**
  * The method the call sends and how it states the URL, or null when
- * either is missing. A request object kept on a field can differ between
- * the constructions at each `site`.
+ * either is missing. A method suss couldn't read, or one that can be
+ * any of several, is null, and the request is still made. A request
+ * object kept on a field can differ between the constructions at each
+ * `site`.
  */
 function sentBy(
   meaning: RequestMethod,
@@ -478,18 +524,22 @@ function sentBy(
       return withUrl(sends, url, written, {
         read: { url: urlPlace, method: sends },
         values: valuesOf(null, hostIn),
-        ...SURE,
       });
     }
-    // A method the call states and suss cannot settle sends the default
-    // too, so the request is kept with the method the library sends most.
-    const stated = statedValue(ops, sends.from);
-    const settled = stated === null ? null : stringOf(stated);
-    const method = settled ?? sends.default ?? null;
-    if (method === null && !passedIn(stated, ops)) {
+    const reading = methodReading(ops, sends.from);
+    // An object a call built and passed as the whole URL argument, such
+    // as a `Request`, may carry the method the options leave out.
+    const urlObject =
+      meaning.url.property === undefined && builtObject(urlValue, site);
+    const method = methodSent(
+      leftOut(reading) && urlObject ? UNREAD_FIELD : reading,
+      sends.default,
+    );
+    if (method === LEFT_OUT) {
       return null;
     }
-    return withMethodAndUrl(method?.toUpperCase() ?? null, url, written, {
+    const replaced = method !== null && mayBeReplaced(reading);
+    return withMethodAndUrl(method, url, written, {
       read: {
         url: urlPlace,
         method: {
@@ -497,12 +547,8 @@ function sentBy(
           ...(sends.default === undefined ? {} : { default: sends.default }),
         },
       },
-      values: valuesOf(stated, hostIn),
-      methodOpen: stated !== null && settled === null,
-      methodGuessed:
-        settled === null &&
-        method !== null &&
-        (stated !== null || optionsUnread(ops, sends.from)),
+      values: valuesOf(statedValue(ops, sends.from), hostIn),
+      ...(replaced ? { methodMayBeReplaced: true as const } : {}),
     });
   }
   const { sends } = meaning;
@@ -519,8 +565,80 @@ function sentBy(
   return withUrl(method, urlReadingOf(urlValue), writtenOf(urlValue), {
     read: { url: { at: sends.object }, method: method ?? "" },
     values: valuesOf(null, urlValue),
-    ...SURE,
   });
+}
+
+/** A method the call leaves out where the library has no default, so the call makes no request. */
+const LEFT_OUT = Symbol("left out");
+
+function mayBeReplaced(reading: FieldReading): boolean {
+  return reading.kind === "read" && reading.mayBeReplaced === true;
+}
+
+/**
+ * The method a reading comes to. The library's default counts only for
+ * a method the call leaves out. A method suss couldn't read, or one of
+ * several, is null, and a split of the branch that picks one may still
+ * give a request per arm.
+ */
+function methodSent(
+  reading: FieldReading,
+  fallback: string | undefined,
+): string | null | typeof LEFT_OUT {
+  const texts = textsWithFallback(reading, fallback);
+  if (texts === null) {
+    return null;
+  }
+  const [only, ...others] = new Set(texts.map((text) => text.toUpperCase()));
+  if (only === undefined) {
+    return LEFT_OUT;
+  }
+  return others.length === 0 ? only : null;
+}
+
+/**
+ * What the call says for the method where the pick points: a field of
+ * the options object it passes, or the argument itself. A call that
+ * passes nothing there leaves the method out, unless a `*args` or a
+ * `**kwargs` may pass it.
+ */
+function methodReading(ops: CallOps, pick: OneArgument): FieldReading {
+  const call = statingCall(ops, pick);
+  if (call === null) {
+    return UNREAD_FIELD;
+  }
+  const passed = pickedIn(call, pick, pick.at);
+  if (passed === null) {
+    return splatMayFill(call, pick) ? UNREAD_FIELD : ABSENT_FIELD;
+  }
+  if (pick.property === undefined) {
+    return passed.fieldReading?.(null) ?? UNREAD_FIELD;
+  }
+  for (const property of pick.property) {
+    const reading = passed.fieldReading?.(property) ?? UNREAD_FIELD;
+    if (!leftOut(reading)) {
+      return reading;
+    }
+  }
+  return ABSENT_FIELD;
+}
+
+/** Whether the value is something a call made that suss can't read as a string. */
+function builtObject(
+  value: ValueOps | null,
+  site: string | undefined,
+): boolean {
+  return (
+    value !== null &&
+    value.isString?.(site) !== true &&
+    madeBy(value, site, () => null) !== null
+  );
+}
+
+function leftOut(reading: FieldReading): boolean {
+  return (
+    reading.kind === "read" && reading.texts.length === 0 && reading.orAbsent
+  );
 }
 
 /**
@@ -599,7 +717,7 @@ function splatMayFill(ops: CallOps, pick: OneArgument): boolean {
 const UNREAD: ValueOps = { ...NOTHING_STATED, url: () => NOWHERE };
 
 /** What a call states, apart from its method and URL. */
-type Stated = Pick<Sent, "read" | "values" | "methodOpen" | "methodGuessed">;
+type Stated = Pick<Sent, "read" | "values" | "methodMayBeReplaced">;
 
 function withUrl(
   method: string | null,
@@ -612,7 +730,7 @@ function withUrl(
     : withMethodAndUrl(method, url, written, stated);
 }
 
-/** The request, with a null method when the method is one the caller passes and nothing settles. */
+/** The request, with a null method when suss couldn't read the method. */
 function withMethodAndUrl(
   method: string | null,
   url: UrlReading | null,
@@ -620,20 +738,6 @@ function withMethodAndUrl(
   stated: Stated,
 ): Sent | null {
   return url === null ? null : { method, url, written, ...stated };
-}
-
-/**
- * Whether the value is one of the parameters of the function the call
- * is written in. A request whose method is such a parameter still goes
- * out with whatever method each caller passes.
- */
-function passedIn(value: ValueOps | null, ops: CallOps): boolean {
-  const body = ops.enclosingBody?.() ?? null;
-  return (
-    value !== null &&
-    body !== null &&
-    (value.parameterNamed?.(body) ?? null) !== null
-  );
 }
 
 /**

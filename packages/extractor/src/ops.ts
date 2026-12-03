@@ -225,6 +225,7 @@ export function byOrigin<T, A extends readonly unknown[] = []>(
 }
 
 import type { Effect, TypeShape } from "@suss/behavioral-ir";
+import type { FieldReading } from "@suss/ir-core";
 import type { DiscoveredSubUnitParent } from "./framework.js";
 import type { EffectArg } from "./index.js";
 
@@ -258,6 +259,8 @@ export interface UrlTarget {
   /** True for the empty string. It gives no path or host, the same as a URL suss could not read. */
   readonly empty?: boolean;
 }
+
+export type { FieldReading };
 
 /**
  * One value a call states, as the questions a pack can ask about it.
@@ -360,6 +363,16 @@ export interface ValueOps {
    * file asks this.
    */
   evaluated?(): string | number | boolean | null;
+  /**
+   * What this value, read as the object a call passes, says for the
+   * field `name`, or with a null name what the value itself is as text.
+   * A library sends its default only for a field the object leaves out,
+   * so a reader that applies the default needs to tell a field left out
+   * from one set to something suss didn't read. An adapter that has not
+   * implemented this leaves it out, and a reader takes every field as
+   * unread.
+   */
+  fieldReading?(name: string | null): FieldReading;
   /**
    * What `evaluated` gives, with each name in `bindings` read as the
    * string it maps to, the way a loop variable is for one element of the
@@ -1586,6 +1599,12 @@ export interface FactSource {
    * and the adapter reads that argument where the call writes it.
    */
   urlOf?(key: string, site?: string, at?: ArgumentRead): UrlTarget | null;
+  /** What `ValueOps.fieldReading` gives for the value at the key, read where `urlOf` reads it. */
+  fieldReadingOf?(
+    key: string,
+    name: string | null,
+    at?: ArgumentRead,
+  ): FieldReading;
   /** What `ValueOps.host` gives for the value at `host`, with the value at `port` after it. */
   hostOf?(
     host: ValueAt,
