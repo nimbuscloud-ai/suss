@@ -36,6 +36,7 @@ import type {
 } from "@suss/behavioral-ir";
 import type {
   AskRow,
+  BodyRow,
   ClientRow,
   ConformanceRow,
   EnvRow,
@@ -226,6 +227,70 @@ function routeRow(summary: BehavioralSummary, route: RestRoute): RouteRow {
     requestRead: requestRead(summary, route),
     responds,
   };
+}
+
+type ValueWords = {
+  [K in TypeShape["type"]]: (
+    shape: Extract<TypeShape, { type: K }>,
+  ) => string[];
+};
+
+/** A `ref` is "unread", since it says which type the value has and not what the value is. */
+const VALUE_WORDS: ValueWords = {
+  literal: (shape) => [JSON.stringify(shape.value)],
+  null: () => ["null"],
+  undefined: () => ["undefined"],
+  text: () => ["text"],
+  integer: () => ["number"],
+  number: () => ["number"],
+  boolean: () => ["boolean"],
+  record: () => ["record"],
+  dictionary: () => ["record"],
+  array: () => ["list"],
+  ref: () => ["unread"],
+  unknown: () => ["unread"],
+  union: (shape) => shape.variants.flatMap(valueWords),
+};
+
+/** What a value of this shape can be, in words that do not depend on the language. */
+export function valueWords(shape: TypeShape): string[] {
+  return (VALUE_WORDS[shape.type] as (shape: TypeShape) => string[])(shape);
+}
+
+/** One row per top-level field of the route's responses, with what the field can be over all of them. */
+function bodyRowsOf(summary: BehavioralSummary, route: RestRoute): BodyRow[] {
+  const byField = new Map<string, string[]>();
+  for (const { output } of summary.transitions) {
+    if (output.type !== "response" || output.body?.type !== "record") {
+      continue;
+    }
+
+    for (const [field, shape] of Object.entries(output.body.properties)) {
+      byField.set(
+        field,
+        sortedSet([...(byField.get(field) ?? []), ...valueWords(shape)]),
+      );
+    }
+  }
+  return [...byField].map(([field, values]) => ({
+    kind: "body",
+    method: route.method,
+    path: route.path,
+    field,
+    values,
+  }));
+}
+
+/** What every field of the copy's responses can be, from every handler outside the mismatch client. */
+export function bodyRows(summaries: readonly BehavioralSummary[]): BodyRow[] {
+  return summaries.flatMap((summary) => {
+    const route = restRouteOf(summary.identity.boundaryBinding);
+    return route === null ||
+      summary.kind !== "handler" ||
+      inMismatchClient(summary.location.file)
+      ? []
+      : bodyRowsOf(summary, route);
+  });
 }
 
 /** The statuses a condition compares the response's status with. */

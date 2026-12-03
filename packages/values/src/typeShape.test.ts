@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shapeOfValue } from "./typeShape.js";
+import { scalarShapeOf, shapeOfValue } from "./typeShape.js";
 import {
   constant,
   deferred,
@@ -113,5 +113,26 @@ describe("shapeOfValue", () => {
       value: 2,
     });
     expect(shapeOfValue({ kind: "ref", id: 0 })).toEqual({ type: "unknown" });
+  });
+});
+
+describe("scalarShapeOf", () => {
+  it.each<[string, Value]>([
+    ["a literal", text("done")],
+    ["a string with a hole", string([textPiece(["user-"]), holePiece("id")])],
+    ["a constant", constant(null)],
+    ["a deferred constant", deferred(() => constant(2))],
+  ])("gives the shape of %s", (_, value) => {
+    expect(scalarShapeOf(value)).toEqual(shapeOfValue(value));
+  });
+
+  it.each<[string, Value]>([
+    ["a hole", hole("order")],
+    ["a heap reference", { kind: "ref", id: 0 }],
+    ["a list", sequence([constant(1)])],
+    ["a list of any length", unbounded(text("a"))],
+    ["a record", record([["id", constant(1)]])],
+  ])("gives nothing for %s", (_, value) => {
+    expect(scalarShapeOf(value)).toBeNull();
   });
 });

@@ -1,0 +1,197 @@
+{
+  "app": "locals",
+  "rows": [
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/once",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/overwritten",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/branch",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/either",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/nowhere",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/later",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/pattern",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["note", "status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/parameter",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["status"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/counter",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["total"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/flag",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["found"] }
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/list",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["rows"] }
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/once",
+      "field": "status",
+      "values": ["\"pending\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/overwritten",
+      "field": "status",
+      "values": ["\"done\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/branch",
+      "field": "status",
+      "values": ["\"done\"", "\"pending\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/either",
+      "field": "status",
+      "values": ["\"done\"", "\"open\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/nowhere",
+      "field": "status",
+      "values": ["\"done\"", "\"open\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/later",
+      "field": "status",
+      "values": ["\"pending\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/pattern",
+      "field": "status",
+      "values": ["\"done\"", "\"pending\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/pattern",
+      "field": "note",
+      "values": ["\"none\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/parameter",
+      "field": "status",
+      "values": ["\"done\"", "\"pending\""]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/counter",
+      "field": "total",
+      "values": ["number"]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/flag",
+      "field": "found",
+      "values": ["boolean"]
+    },
+    {
+      "kind": "body",
+      "method": "GET",
+      "path": "/list",
+      "field": "rows",
+      "values": ["list"]
+    },
+    {
+      "kind": "client",
+      "unit": "fetchOnce",
+      "method": "GET",
+      "path": "/once",
+      "handles": [200],
+      "reads": ["status"],
+      "when": "always"
+    }
+  ]
+}

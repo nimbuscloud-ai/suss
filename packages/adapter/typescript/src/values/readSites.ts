@@ -11,7 +11,7 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
-import { isWrittenAgain } from "../facts/assignments.js";
+import { isWrittenAgain, onlyValueOf } from "../facts/assignments.js";
 import { literalIndexOf, referencedSymbol } from "../facts/extract.js";
 import { declaringFunctionOf } from "../facts/localUses.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
@@ -40,12 +40,11 @@ export function keyedReadOf(value: Node): KeyedReadNode | null {
     return null;
   }
   if (Node.isBindingElement(declared)) {
-    return keyedReadAt(declared);
+    return isWrittenAgain(declared) ? null : keyedReadAt(declared);
   }
-  const initializer =
-    Node.isVariableDeclaration(declared) && !isWrittenAgain(declared)
-      ? declared.getInitializer()
-      : undefined;
+  const initializer = Node.isVariableDeclaration(declared)
+    ? onlyValueOf(declared)
+    : undefined;
   return initializer === undefined ? null : keyedReadAt(peelValue(initializer));
 }
 

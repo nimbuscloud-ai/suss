@@ -1,13 +1,19 @@
 import path from "node:path";
 
-import { Project, SyntaxKind } from "ts-morph";
+import { Node, Project, SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTestProject, testCompilerOptions } from "@suss/test-project";
 
-import { parseConditionExpression } from "./predicates.js";
+import { parseConditionExpression as parseIn } from "./predicates.js";
 
 import type { Expression } from "ts-morph";
+
+/** The condition as the outermost function it is written in reads it. */
+function parseConditionExpression(expr: Expression) {
+  const around = expr.getAncestors().filter(Node.isFunctionLikeDeclaration);
+  return parseIn(expr, around.at(-1) ?? expr.getSourceFile());
+}
 
 const FIXTURES_DIR = path.resolve(__dirname, "../../../../fixtures/predicates");
 
@@ -728,6 +734,201 @@ describe("parseConditionExpression — call inlining", () => {
       type: "call",
       callee: "isActive",
       args: [{ type: "input", inputRef: "user", path: [] }],
+    });
+  });
+
+  const GIVEN = { type: "input", inputRef: "given", path: [] };
+  const property = (from: unknown, name: string) => ({
+    type: "derived",
+    from,
+    derivation: { type: "propertyAccess", property: name },
+  });
+  const taken = (from: unknown, field: string) => ({
+    type: "derived",
+    from,
+    derivation: { type: "destructured", field },
+  });
+  const unread = (sourceText: string) => ({ type: "unresolved", sourceText });
+
+  it.each([
+    ["(user: any) => user.late", "isLate(given)", property(GIVEN, "late")],
+    ["(user?: any) => user.late", "isLate()", property(unread("user"), "late")],
+    [
+      "(user = current) => user.late",
+      "isLate()",
+      property(unread("user"), "late"),
+    ],
+    ["(user = current) => user.late", "isLate(given)", property(GIVEN, "late")],
+    ["({ late }: any) => late", "isLate(given)", taken(GIVEN, "late")],
+    ["({ order: { late } }: any) => late", "isLate(given)", unread("late")],
+    ["({ late }: any = {}) => late", "isLate()", unread("late")],
+    ["({ state: late }: any) => late", "isLate(given)", taken(GIVEN, "state")],
+    [
+      "({ id, ...late }: any) => late.x",
+      "isLate(given)",
+      property(unread("late"), "x"),
+    ],
+    ["([late]: any) => late", "isLate(given)", unread("late")],
+    [
+      "(...users: any[]) => users.length",
+      "isLate(given)",
+      property(unread("users"), "length"),
+    ],
+    [
+      "(id: any, user: any) => user.late",
+      "isLate(...given)",
+      property(unread("user"), "late"),
+    ],
+    [
+      "(id: any, user: any) => user.late",
+      "isLate(...given, given)",
+      property(unread("user"), "late"),
+    ],
+    [
+      "(id: any, user: any) => user.late",
+      "isLate(1, given)",
+      property(GIVEN, "late"),
+    ],
+  ])("reads what %s is passed by %s", (written, call, subject) => {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare const current: any;
+       const isLate = ${written};
+       export function probe(given: any) {
+         if (${call}) return 1;
+         return 2;
+       }`,
+    );
+    expect(
+      parseConditionExpression(getFirstIfCondition(file, "probe")),
+    ).toEqual({ type: "truthinessCheck", subject, negated: false });
+  });
+
+  it("leaves a this parameter out of the positions", () => {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `function isLate(this: void, user: any) { return user.late; }
+       export function probe(given: any) {
+         if (isLate(given)) return 1;
+         return 2;
+       }`,
+    );
+    expect(
+      parseConditionExpression(getFirstIfCondition(file, "probe")),
+    ).toEqual({
+      type: "truthinessCheck",
+      subject: property(GIVEN, "late"),
+      negated: false,
+    });
+  });
+
+  /** What `isLate(order)` tests, when the caller starts with these statements and isLate gives this back. */
+  function testedBy(late: string, caller = "", pattern = "user: any") {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare function load(): any;
+       declare function other(value?: any): any;
+       const isLate = (${pattern}) => ${late};
+       export function probe(order: any) {
+         ${caller}
+         return 2;
+       }`,
+    );
+    const test = file
+      .getFunctionOrThrow("probe")
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .find((call) => call.getText() === "isLate(order)");
+    return test === undefined ? null : parseConditionExpression(test);
+  }
+
+  const ORDER = { type: "input", inputRef: "order", path: [] };
+  const LOADED = { type: "dependency", name: "load", accessChain: [] };
+  const CALLED = "if (isLate(order)) return 1;";
+
+  it.each([
+    "user.late && (user = other())",
+    "user.late || (user = other())",
+    "user.late && other((user = null))",
+  ])(
+    "reads a test the inlined function makes before it writes, in %s",
+    (late) => {
+      expect(testedBy(late, CALLED)).toMatchObject({
+        operands: [{ subject: property(ORDER, "late") }, {}],
+      });
+      expect(testedBy(late, `{ let order = load(); ${CALLED} }`)).toMatchObject(
+        {
+          operands: [{ subject: property(LOADED, "late") }, {}],
+        },
+      );
+    },
+  );
+
+  it("reads a name a pattern takes before the inlined function writes it", () => {
+    expect(
+      testedBy("late && (late = other())", CALLED, "{ state: late }: any"),
+    ).toMatchObject({ operands: [{ subject: taken(ORDER, "state") }, {}] });
+  });
+
+  it.each([
+    "(user = other()) && user.late",
+    "other((user = null)) || user.late",
+  ])(
+    "leaves a test the inlined function makes after it writes, in %s",
+    (late) => {
+      expect(testedBy(late, CALLED)).toMatchObject({
+        operands: [{}, { subject: property(unread("user"), "late") }],
+      });
+    },
+  );
+
+  it.each([
+    [`${CALLED} order = other();`, ORDER],
+    [`{ let order = load(); ${CALLED} order = other(); }`, LOADED],
+    ["{ let order = load(); if (isLate(order)) { order = other(); } }", LOADED],
+    [`order = other(); ${CALLED}`, unread("order")],
+    [`{ let order = load(); order = other(); ${CALLED} }`, unread("order")],
+    [`for (;;) { ${CALLED} order = other(); }`, unread("order")],
+    [`[1].map((order) => { ${CALLED} order = 2; });`, unread("order")],
+  ])(
+    "reads an argument the caller writes as the caller does, in %s",
+    (caller, from) => {
+      expect(testedBy("user.late", caller)).toEqual({
+        type: "truthinessCheck",
+        subject: property(from, "late"),
+        negated: false,
+      });
+      expect(testedBy("user.late && (user = null)", caller)).toMatchObject({
+        operands: [{ subject: property(from, "late") }, {}],
+      });
+    },
+  );
+
+  it("reads an argument through two inlined functions", () => {
+    const file = createTestProject().createSourceFile(
+      "/probe.ts",
+      `declare function other(): any;
+       const isLate = (user: any) => user.late || (user = other());
+       const isOpen = (row: any) => isLate(row) && (row = other());
+       const isShut = (row: any) => (row = other()) && isLate(row);
+       export function probe(order: any) {
+         if (isOpen(order)) return 1;
+         if (isShut(order)) return 1;
+         order = other();
+         return 2;
+       }`,
+    );
+    const [open, shut] = file
+      .getFunctionOrThrow("probe")
+      .getDescendantsOfKind(SyntaxKind.IfStatement)
+      .map((one) => parseConditionExpression(one.getExpression()));
+    expect(open).toMatchObject({
+      operands: [{ operands: [{ subject: property(ORDER, "late") }, {}] }, {}],
+    });
+    expect(shut).toMatchObject({
+      operands: [
+        {},
+        { operands: [{ subject: property(unread("row"), "late") }, {}] },
+      ],
     });
   });
 

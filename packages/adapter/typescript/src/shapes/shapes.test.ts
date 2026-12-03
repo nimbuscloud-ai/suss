@@ -725,6 +725,297 @@ describe("extractShape", () => {
     });
   });
 
+  describe("a local written more than once", () => {
+    const literal = (value: unknown) => ({ type: "literal", value });
+    const oneOf = (...values: unknown[]) => ({
+      type: "union",
+      variants: values.map(literal),
+    });
+    const TEXT = { type: "text" };
+
+    /** What the last `return label` says in a function with these statements. */
+    function shapeOfLabel(statements: string, parameters = "paid: boolean") {
+      const project = createStrictTestProject();
+      const file = project.createSourceFile(
+        "in.ts",
+        `
+        interface Row { id: string }
+        declare function load(id?: string): Row;
+        declare function find(id: string): Row | null;
+        declare const rows: Row[];
+        function read(${parameters}) {
+          ${statements}
+          return label;
+        }
+        `,
+      );
+      const returned = file
+        .getFunctionOrThrow("read")
+        .getDescendantsOfKind(SyntaxKind.ReturnStatement)
+        .filter((one) => one.getExpression()?.getText() === "label");
+      return extractShape(returned.at(-1)?.getExpression() as Expression);
+    }
+
+    it.each([
+      [
+        "either arm of an if",
+        'let label = "new"; if (paid) { label = "done"; } else { label = "open"; }',
+        oneOf("done", "open"),
+      ],
+      [
+        "the arm an if may skip",
+        'let label = "new"; if (paid) { label = "done"; }',
+        oneOf("done", "new"),
+      ],
+      [
+        "an if with no braces",
+        'let label = "new"; if (paid) label = "done";',
+        oneOf("done", "new"),
+      ],
+      ["an overwrite", 'let label = "new"; label = "done";', literal("done")],
+      [
+        "an overwrite through a cast",
+        'let label = "new"; (label as string) = "done";',
+        literal("done"),
+      ],
+      [
+        "an arm that returned",
+        'let label = "new"; if (paid) { label = "done"; return null; }',
+        literal("new"),
+      ],
+      [
+        "a catch",
+        'let label = "new"; try { load(); } catch { label = "failed"; }',
+        oneOf("failed", "new"),
+      ],
+      [
+        "a switch",
+        'let label = "new"; switch (paid) { case true: label = "done"; break; default: label = "open"; }',
+        oneOf("done", "open"),
+      ],
+      [
+        "a switch with no default",
+        'let label = "new"; switch (paid) { case true: label = "done"; break; }',
+        oneOf("done", "new"),
+      ],
+      [
+        "a var",
+        'var label = "new"; if (paid) { label = "done"; }',
+        oneOf("done", "new"),
+      ],
+      ["a block", 'let label = "new"; { label = "done"; }', literal("done")],
+      [
+        "another name",
+        'let status = "new"; if (paid) { status = "done"; } const label = status;',
+        oneOf("done", "new"),
+      ],
+      [
+        "an overwrite a nested function reads",
+        'let label = "new"; label = "done"; rows.map(() => label);',
+        literal("done"),
+      ],
+      [
+        "a template",
+        'let label = "new"; label = `order ${rows.length}`;',
+        TEXT,
+      ],
+    ])("reads what %s leaves in it", (_, statements, expected) => {
+      expect(shapeOfLabel(statements)).toEqual(expected);
+    });
+
+    it("reads a write before it and not one after it", () => {
+      const project = createStrictTestProject();
+      const file = project.createSourceFile(
+        "in.ts",
+        `
+        function read(paid: boolean) {
+          let label = "new";
+          if (paid) {
+            label = "done";
+            return label;
+          }
+          label = "open";
+          return null;
+        }
+        `,
+      );
+      const [returned] = file
+        .getFunctionOrThrow("read")
+        .getDescendantsOfKind(SyntaxKind.ReturnStatement);
+      expect(extractShape(returned?.getExpression() as Expression)).toEqual(
+        literal("done"),
+      );
+    });
+
+    it.each([
+      [
+        "a list",
+        'let label: string[] = []; label = ["done"];',
+        { type: "array", items: TEXT },
+      ],
+      [
+        "an object",
+        "let label: { ok: boolean } = { ok: false }; if (paid) { label = { ok: true }; }",
+        { type: "record", properties: { ok: { type: "boolean" } } },
+      ],
+      [
+        "a field of an object",
+        'let row = { state: "new" }; if (paid) { row = { state: "done" }; } const label = row.state;',
+        TEXT,
+      ],
+      [
+        "a sum",
+        "let label = 1; label = label + rows.length;",
+        { type: "number" },
+      ],
+      [
+        "a field read off the last write",
+        'const row = { state: "new" }; let label = row.state; if (paid) { label = "done"; }',
+        TEXT,
+      ],
+      [
+        "a position in a list",
+        'const names = ["new"]; let label = names[0]; if (paid) { label = "done"; }',
+        TEXT,
+      ],
+    ])("gives its type when it is %s", (_, statements, expected) => {
+      expect(shapeOfLabel(statements)).toEqual(expected);
+    });
+
+    it.each([
+      ["in a loop", 'for (const row of rows) { label = "done"; }'],
+      ["in a loop it leaves", 'while (paid) { label = "done"; break; }'],
+      ["by a loop's head", "for (label of rows.map((row) => row.id)) {}"],
+      ["by adding to it", 'label += "done";'],
+      ["in an inline branch", 'paid && (label = "done");'],
+      ["by a pattern", "[label] = rows.map((row) => row.id);"],
+      ["by an object pattern", "({ id: label } = load());"],
+      ["by a shorthand pattern", "({ label } = { label: load().id });"],
+      ["in a try", 'try { label = "done"; load(); label = "kept"; } catch {}'],
+      [
+        "in a block with a label",
+        'out: { if (paid) break out; label = "done"; }',
+      ],
+      ["by a call", "label = load().id;"],
+      [
+        "by a call of a function in the same file",
+        'function name() { return "done"; } label = name();',
+      ],
+      ["in a callback", 'rows.forEach(() => { label = "done"; });'],
+      ["by a nested function", 'function set() { label = "done"; } set();'],
+    ])("gives its type when it is written %s", (_, write) => {
+      expect(shapeOfLabel(`let label = "new"; ${write}`)).toEqual(TEXT);
+    });
+
+    it("gives the type a check leaves when it can't read the write", () => {
+      expect(
+        shapeOfLabel(
+          "let label: Row | null = null; label = find('1'); if (label === null) { return null; }",
+        ),
+      ).toMatchObject({ type: "record" });
+    });
+
+    it.each([
+      [
+        "a callback writes, with a nullable type",
+        "let label: string | null = null; rows.forEach((row) => { label = row.id; });",
+        { type: "union", variants: [TEXT, { type: "null" }] },
+      ],
+      [
+        "a callback writes, with no type",
+        "let label = null; rows.forEach((row) => { label = row.id; });",
+        { type: "unknown" },
+      ],
+      [
+        "a callback writes, with no initializer",
+        "let label: string | undefined; rows.forEach((row) => { label = row.id; });",
+        { type: "union", variants: [TEXT, { type: "undefined" }] },
+      ],
+      [
+        "a cast in a loop writes",
+        'let label: "new" | "done" = "new"; while (paid) { (label as string) = "done"; break; }',
+        oneOf("done", "new"),
+      ],
+    ])("gives the declared type of one %s", (_, statements, expected) => {
+      expect(shapeOfLabel(statements)).toEqual(expected);
+    });
+
+    it("doesn't take the fallback of a variable the process may have", () => {
+      expect(
+        shapeOfLabel(
+          'let label = process.env.LABEL ?? "new"; if (paid) { label = "done"; }',
+        ),
+      ).not.toMatchObject({ type: "union" });
+    });
+
+    it.each([
+      ["a const", 'const label = "new";', literal("new")],
+      ["a let nothing writes again", 'let label = "new";', literal("new")],
+      [
+        "a let set after it is declared",
+        'let label; if (paid) { label = "done"; } else { label = "open"; }',
+        TEXT,
+      ],
+      [
+        "a const another function's parameter shadows",
+        'const label = "new"; rows.map((label) => label.id);',
+        literal("new"),
+      ],
+    ])("leaves %s as it was", (_, statements, expected) => {
+      expect(shapeOfLabel(statements)).toEqual(expected);
+    });
+
+    it.each([
+      ["a parameter", "label: string", 'if (!label) { label = "none"; }'],
+      [
+        "a destructured parameter",
+        "{ label }: { label: string }",
+        'if (!label) { label = "none"; }',
+      ],
+      [
+        "a parameter with a default",
+        'label = "new"',
+        'if (!label) { label = "none"; }',
+      ],
+    ])("leaves %s to its type", (_, parameters, statements) => {
+      expect(shapeOfLabel(statements, parameters)).toEqual(TEXT);
+    });
+
+    it("leaves a destructured let to its type", () => {
+      expect(
+        shapeOfLabel(
+          'let { label } = { label: "new" }; if (paid) { label = "done"; }',
+        ),
+      ).toEqual(TEXT);
+    });
+
+    it("leaves a name from outside the function to its type", () => {
+      const project = createStrictTestProject();
+      const file = project.createSourceFile(
+        "in.ts",
+        `
+        let current = "none";
+        export function set(next: boolean) { if (next) { current = "some"; } }
+        export function get() { return current; }
+        `,
+      );
+      const returned = file
+        .getFunctionOrThrow("get")
+        .getFirstDescendantByKindOrThrow(SyntaxKind.ReturnStatement);
+      expect(extractShape(returned.getExpression() as Expression)).toEqual(
+        TEXT,
+      );
+    });
+
+    it("leaves a call of a function it is set to more than once to its type", () => {
+      expect(
+        shapeOfLabel(
+          'let greet = () => "hi"; if (paid) { greet = () => "bye"; } const label = greet();',
+        ),
+      ).toEqual(TEXT);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Type-checker fallback (types without literal initializers)
   // -------------------------------------------------------------------------

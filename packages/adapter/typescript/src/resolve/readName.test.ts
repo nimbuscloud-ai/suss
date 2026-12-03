@@ -190,6 +190,25 @@ describe("a name built by a helper", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["const tableName = () => 'orders';", "orders"],
+    ["let tableName = () => 'orders';", "orders"],
+    ["let tableName = () => 'orders'; tableName = other;", null],
+    ["let tableName = () => 'orders'; [tableName] = [other];", null],
+  ])("reads a helper written as %s", (helper, name) => {
+    expect(
+      nameOf(`
+        declare function other(): string;
+        function pick() {
+          ${helper}
+          return tableName;
+        }
+        ${helper}
+        export const subject = tableName();
+      `),
+    ).toBe(name);
+  });
+
   it("stops rather than looping on a helper that calls itself", () => {
     expect(
       nameOf(`

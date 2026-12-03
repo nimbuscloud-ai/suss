@@ -6,13 +6,13 @@ import { replacePredicateRefs } from "@suss/behavioral-ir";
 
 import { caseArmOf } from "./paths/caseArms.js";
 import { resolveCallableBody } from "./resolve/astResolve.js";
-import { resolveSubject } from "./subjects.js";
+import { resolveSubject, takenOff } from "./subjects.js";
 import { writesUndefined } from "./walk/undefinedValue.js";
 import { peelParens } from "./walk/unwrap.js";
 
 import type { ComparisonOp, Predicate, ValueRef } from "@suss/behavioral-ir";
-import type { CallExpression } from "ts-morph";
-import type { ConditionNode } from "./conditions.js";
+import type { BindingElement, CallExpression, Identifier } from "ts-morph";
+import type { ConditionNode, FunctionRoot } from "./conditions.js";
 
 const MAX_INLINE_DEPTH = 4;
 
@@ -61,19 +61,23 @@ function wrapOpaque(
 }
 
 /**
- * What a branch condition tests. A switch arm compares the switch's
- * subject with each of its labels, as `subject === label` would.
+ * What a branch condition in `unit`'s body tests. A switch arm compares
+ * the switch's subject with each of its labels, as `subject === label`
+ * would.
  */
-export function predicateOfCondition(node: ConditionNode): Predicate | null {
+export function predicateOfCondition(
+  node: ConditionNode,
+  unit: Node,
+): Predicate | null {
   if (!Node.isCaseClause(node)) {
-    return parseConditionExpression(node);
+    return parseConditionExpression(node, unit);
   }
   const arm = caseArmOf(node);
   if (arm === null) {
     return null;
   }
   const tests = arm.labels.map((label) =>
-    comparisonOf(arm.subject, "===", "eq", label),
+    comparisonOf(arm.subject, "===", "eq", label, unit),
   );
   const [only] = tests;
   return tests.length === 1 && only !== undefined
@@ -87,13 +91,14 @@ function comparisonOf(
   opText: string,
   op: ComparisonOp,
   right: Expression,
+  unit: Node,
 ): Predicate {
   if (NULL_CHECK_OPS.has(opText)) {
     const leftIsNull = isNullOrUndefined(left);
     const rightIsNull = isNullOrUndefined(right);
 
     if (leftIsNull || rightIsNull) {
-      const subject = resolveSubject(leftIsNull ? right : left);
+      const subject = resolveSubject(leftIsNull ? right : left, unit);
       // negated: true means "is NOT null" (neq)
       const negated = op === "neq";
       return { type: "nullCheck", subject, negated };
@@ -106,7 +111,7 @@ function comparisonOf(
     Node.isStringLiteral(right) &&
     (opText === "===" || opText === "==")
   ) {
-    const subject = resolveSubject(left.getExpression());
+    const subject = resolveSubject(left.getExpression(), unit);
     return {
       type: "typeCheck",
       subject,
@@ -118,7 +123,7 @@ function comparisonOf(
     Node.isStringLiteral(left) &&
     (opText === "===" || opText === "==")
   ) {
-    const subject = resolveSubject(right.getExpression());
+    const subject = resolveSubject(right.getExpression(), unit);
     return {
       type: "typeCheck",
       subject,
@@ -126,8 +131,8 @@ function comparisonOf(
     };
   }
 
-  const leftRef: ValueRef = resolveSubject(left);
-  const rightRef: ValueRef = resolveSubject(right);
+  const leftRef: ValueRef = resolveSubject(left, unit);
+  const rightRef: ValueRef = resolveSubject(right, unit);
   return { type: "comparison", left: leftRef, op, right: rightRef };
 }
 
@@ -140,15 +145,18 @@ function comparisonOf(
  * function with a single-expression body, the body is parsed as a
  * predicate and parameter references are substituted with the call-site
  * arguments. This reduces opaqueness for patterns like `if (isActive(user))`.
+ *
+ * `unit` is the function whose body the expression is read in.
  */
 export function parseConditionExpression(
   expr: Expression,
+  unit: Node,
   depth = 0,
 ): Predicate | null {
   {
     const bare = peelParens(expr);
     if (bare !== expr) {
-      return parseConditionExpression(bare as Expression, depth);
+      return parseConditionExpression(bare as Expression, unit, depth);
     }
   }
 
@@ -158,7 +166,7 @@ export function parseConditionExpression(
       return null;
     }
     const operand = expr.getOperand();
-    const inner = parseConditionExpression(operand, depth);
+    const inner = parseConditionExpression(operand, unit, depth);
 
     if (inner === null) {
       return {
@@ -190,8 +198,8 @@ export function parseConditionExpression(
 
     // Logical AND
     if (opToken.getKind() === SyntaxKind.AmpersandAmpersandToken) {
-      const leftPred = parseConditionExpression(left, depth);
-      const rightPred = parseConditionExpression(right, depth);
+      const leftPred = parseConditionExpression(left, unit, depth);
+      const rightPred = parseConditionExpression(right, unit, depth);
       return {
         type: "compound",
         op: "and",
@@ -204,8 +212,8 @@ export function parseConditionExpression(
 
     // Logical OR
     if (opToken.getKind() === SyntaxKind.BarBarToken) {
-      const leftPred = parseConditionExpression(left, depth);
-      const rightPred = parseConditionExpression(right, depth);
+      const leftPred = parseConditionExpression(left, unit, depth);
+      const rightPred = parseConditionExpression(right, unit, depth);
       return {
         type: "compound",
         op: "or",
@@ -218,14 +226,14 @@ export function parseConditionExpression(
 
     // instanceof: error instanceof HttpError → typeCheck
     if (opToken.getKind() === SyntaxKind.InstanceOfKeyword) {
-      const subject = resolveSubject(left);
+      const subject = resolveSubject(left, unit);
       return { type: "typeCheck", subject, expectedType: right.getText() };
     }
 
     // in: "email" in body → propertyExists
     if (opToken.getKind() === SyntaxKind.InKeyword) {
       if (Node.isStringLiteral(left)) {
-        const subject = resolveSubject(right);
+        const subject = resolveSubject(right, unit);
         return {
           type: "propertyExists",
           subject,
@@ -237,7 +245,7 @@ export function parseConditionExpression(
 
     const op = toComparisonOp(opText);
     if (op !== null) {
-      return comparisonOf(left, opText, op, right);
+      return comparisonOf(left, opText, op, right, unit);
     }
 
     return null;
@@ -246,20 +254,20 @@ export function parseConditionExpression(
   // CallExpression: isActive(user): try to inline, fall back to opaque
   if (Node.isCallExpression(expr)) {
     // Array.includes() expansion: [200, 201].includes(x) → x === 200 || x === 201
-    const includesResult = tryExpandArrayIncludes(expr);
+    const includesResult = tryExpandArrayIncludes(expr, unit);
     if (includesResult !== null) {
       return includesResult;
     }
 
     if (depth < MAX_INLINE_DEPTH) {
-      const inlined = tryInlineCallPredicate(expr, depth);
+      const inlined = tryInlineCallPredicate(expr, unit, depth);
       if (inlined !== null) {
         return inlined;
       }
     }
     const args: ValueRef[] = expr
       .getArguments()
-      .map((arg) => resolveSubject(arg as Expression));
+      .map((arg) => resolveSubject(arg as Expression, unit));
     return {
       type: "call",
       callee: expr.getExpression().getText(),
@@ -270,7 +278,7 @@ export function parseConditionExpression(
   if (Node.isIdentifier(expr)) {
     return {
       type: "truthinessCheck",
-      subject: resolveSubject(expr),
+      subject: resolveSubject(expr, unit),
       negated: false,
     };
   }
@@ -278,7 +286,7 @@ export function parseConditionExpression(
   if (Node.isPropertyAccessExpression(expr)) {
     return {
       type: "truthinessCheck",
-      subject: resolveSubject(expr),
+      subject: resolveSubject(expr, unit),
       negated: false,
     };
   }
@@ -286,7 +294,7 @@ export function parseConditionExpression(
   if (Node.isElementAccessExpression(expr)) {
     return {
       type: "truthinessCheck",
-      subject: resolveSubject(expr),
+      subject: resolveSubject(expr, unit),
       negated: false,
     };
   }
@@ -310,7 +318,10 @@ export function parseConditionExpression(
  * Example: `[200, 201, 204].includes(status)` →
  *   `status === 200 || status === 201 || status === 204`
  */
-function tryExpandArrayIncludes(call: CallExpression): Predicate | null {
+function tryExpandArrayIncludes(
+  call: CallExpression,
+  unit: Node,
+): Predicate | null {
   const callee = call.getExpression();
   if (!Node.isPropertyAccessExpression(callee)) {
     return null;
@@ -336,14 +347,14 @@ function tryExpandArrayIncludes(call: CallExpression): Predicate | null {
 
   const literalValues: ValueRef[] = [];
   for (const el of elements) {
-    const ref = resolveSubject(el as Expression);
+    const ref = resolveSubject(el as Expression, unit);
     if (ref.type !== "literal") {
       return null;
     }
     literalValues.push(ref);
   }
 
-  const subject = resolveSubject(callArgs[0] as Expression);
+  const subject = resolveSubject(callArgs[0] as Expression, unit);
 
   if (literalValues.length === 1) {
     return {
@@ -381,6 +392,7 @@ function tryExpandArrayIncludes(call: CallExpression): Predicate | null {
  */
 function tryInlineCallPredicate(
   call: CallExpression,
+  unit: Node,
   depth: number,
 ): Predicate | null {
   const callee = call.getExpression();
@@ -389,27 +401,65 @@ function tryInlineCallPredicate(
     return null;
   }
 
-  const { bodyExpr, paramNames } = resolved;
+  const { bodyExpr, func } = resolved;
   if (!Node.isExpression(bodyExpr)) {
     return null;
   }
 
-  const bodyPred = parseConditionExpression(bodyExpr as Expression, depth + 1);
+  const bodyPred = parseConditionExpression(
+    bodyExpr as Expression,
+    func,
+    depth + 1,
+  );
   if (bodyPred === null) {
     return null;
   }
 
-  const callArgs = call.getArguments();
-  const subs = new Map<string, ValueRef>();
-  for (let i = 0; i < paramNames.length && i < callArgs.length; i++) {
-    subs.set(paramNames[i], resolveSubject(callArgs[i] as Expression));
-  }
+  return substitutePredicate(bodyPred, subjectsPassed(func, call, unit));
+}
 
-  if (subs.size === 0) {
-    return bodyPred; // No params to substitute
-  }
+/**
+ * What the call passes for each name the function's parameters set. A
+ * name the call doesn't write a value for is unresolved, since it would
+ * otherwise come out as an input of the unit.
+ */
+function subjectsPassed(
+  func: FunctionRoot,
+  call: CallExpression,
+  unit: Node,
+): Map<string, ValueRef> {
+  const passed = argumentsInPlace(call).map((argument) =>
+    resolveSubject(argument, unit),
+  );
+  const subjects = new Map<string, ValueRef>();
+  func
+    .getParameters()
+    .filter((parameter) => parameter.getName() !== "this")
+    .forEach((parameter, at) => {
+      const value = parameter.isRestParameter() ? undefined : passed[at];
+      const name = parameter.getNameNode();
+      const elements = name.getDescendantsOfKind(SyntaxKind.BindingElement);
+      if (Node.isIdentifier(name)) {
+        subjects.set(name.getText(), value ?? unresolvedName(name));
+      }
+      for (const element of elements) {
+        const taken = value === undefined ? null : takenOff(element, value);
+        subjects.set(element.getName(), taken ?? unresolvedName(element));
+      }
+    });
+  return subjects;
+}
 
-  return substitutePredicate(bodyPred, subs);
+/** The arguments whose position is known, which a spread ends. */
+function argumentsInPlace(call: CallExpression): Expression[] {
+  const written = call.getArguments();
+  const spread = written.findIndex(Node.isSpreadElement);
+  return (spread === -1 ? written : written.slice(0, spread)) as Expression[];
+}
+
+function unresolvedName(name: Identifier | BindingElement): ValueRef {
+  const sourceText = Node.isIdentifier(name) ? name.getText() : name.getName();
+  return { type: "unresolved", sourceText };
 }
 
 // ---------------------------------------------------------------------------

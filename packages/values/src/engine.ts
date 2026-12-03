@@ -683,7 +683,7 @@ export class Evaluator<N extends object> {
   /**
    * A name some nested function writes to is unknown from its
    * declaration on, since that function can run at any point after. A
-   * sound run reads only a name the lowering says is written once.
+   * sound run reads only a name the lowering says it sees every write to.
    */
   private unlessNestedWrite(
     root: N,
@@ -692,7 +692,7 @@ export class Evaluator<N extends object> {
     state: State,
   ): Value {
     if (this.sound) {
-      return this.lowering.writtenOnce?.(root, name) === true
+      return this.lowering.followsWrites?.(root, name) === true
         ? value
         : hole(name);
     }

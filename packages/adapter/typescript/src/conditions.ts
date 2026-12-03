@@ -204,9 +204,14 @@ export function isAncestorOrSelf(maybeAncestor: Node, node: Node): boolean {
  * text fallback). Shared between branch-condition assembly and
  * effect-precondition capture.
  */
-export function conditionInfoToRawCondition(info: ConditionInfo): RawCondition {
+export function conditionInfoToRawCondition(
+  info: ConditionInfo,
+  unit: Node,
+): RawCondition {
   const structured =
-    info.expression !== null ? predicateOfCondition(info.expression) : null;
+    info.expression !== null
+      ? predicateOfCondition(info.expression, unit)
+      : null;
   return {
     sourceText: info.sourceText,
     structured,

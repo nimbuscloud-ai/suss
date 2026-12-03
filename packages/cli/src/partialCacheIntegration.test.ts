@@ -238,6 +238,80 @@ describe("a partial run of the extraction cache", () => {
     expect(removed.written).not.toContain('"urlPartUnread"');
     expect(removed.written).toBe(removedFresh.written);
   });
+
+  const ROUTE = [
+    "const app = express();",
+    "",
+    'app.get("/phase", (_req, res) => {',
+    "  res.json({ current: phase });",
+    "});",
+  ];
+
+  /** The file that declares `phase`, where `finish` writes it again or does nothing. */
+  function declaresPhase(writes: boolean): string[] {
+    return [
+      'export let phase = "pending";',
+      "",
+      "export function finish(): void {",
+      ...(writes ? ['  phase = "done";'] : []),
+      "}",
+    ];
+  }
+
+  it.each([
+    {
+      place: "the file the route is in",
+      edited: "src/server.ts",
+      source: (writes: boolean) => [
+        'import express from "express";',
+        "",
+        ...declaresPhase(writes),
+        "",
+        ...ROUTE,
+      ],
+      unedited: [],
+    },
+    {
+      place: "a file the route imports it from",
+      edited: "src/phase.ts",
+      source: declaresPhase,
+      unedited: [
+        'import express from "express";',
+        "",
+        'import { phase } from "./phase";',
+        "",
+        ...ROUTE,
+      ],
+    },
+  ])(
+    "reads a route's body again once another function writes the name in $place, and once it stops",
+    ({ edited, source, unedited }) => {
+      configProject();
+      if (unedited.length > 0) {
+        write("src/server.ts", unedited);
+      }
+      write(edited, source(false));
+      const express = ["-f", "express"];
+      const bodyOfPhase = (run: Run) =>
+        /"current":(\{[^{}]*\})/.exec(run.written)?.[1];
+      const cold = extract("cold", express);
+      expect(bodyOfPhase(cold)).toContain('"pending"');
+
+      write(edited, source(true));
+      const written = extract("written", express);
+      const writtenFresh = extract("written-fresh", [...express, "--no-cache"]);
+
+      expect(bodyOfPhase(written)).not.toContain('"pending"');
+      expect(written.written).toBe(writtenFresh.written);
+
+      write(edited, source(false));
+      const removed = extract("removed", express);
+      const removedFresh = extract("removed-fresh", [...express, "--no-cache"]);
+
+      expect(bodyOfPhase(removed)).toContain('"pending"');
+      expect(removed.written).toBe(removedFresh.written);
+    },
+  );
 });
 
 function names(run: Run): string[] {

@@ -35,6 +35,8 @@ import type { ResolutionStore } from "./facts/store.js";
 import type { ResponseMembers } from "./shapes/fieldAccesses.js";
 
 export interface ResponseHandOffOptions {
+  /** The function that makes the request. */
+  caller: FunctionRoot;
   /** The request call whose response the caller has. */
   responseCall: CallExpression;
   /** The callee text the caller's own conditions use for the response. */
@@ -242,7 +244,7 @@ function handedValueOf(
       accessChain: [],
     };
   }
-  return resolveSubject(argument);
+  return resolveSubject(argument, options.caller);
 }
 
 function sameNode(a: Node, b: Node): boolean {

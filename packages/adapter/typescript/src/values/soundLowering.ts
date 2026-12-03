@@ -5,9 +5,9 @@
  *
  * - A call inlines only when it calls, by its plain name, the function
  *   declared under that name, and an async one only when awaited.
- * - A name is read only when the function binds it once and nothing
- *   writes it again, and only where that binding is in scope, so a
- *   shadowed name or a `++` never leaves a stale value.
+ * - A name is read only when the function binds it once and the run
+ *   reaches every later write to it, and only where that binding is in
+ *   scope, so a shadowed name or a `++` never leaves a stale value.
  * - A `try` with a `catch` lowers to both, since either may end the
  *   function, and a statement that only declares something does nothing.
  * - A `switch` with no `default` can run none of its clauses.
@@ -15,17 +15,25 @@
 
 import { Node, SyntaxKind, VariableDeclarationKind } from "ts-morph";
 
+import { isAssignedTo } from "../walk/nameWrites.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import {
+  assignmentStatementOf,
   endOfClause,
   fallsThrough,
+  statementOf,
   switchArms,
   typescriptLowering,
 } from "./lowering.js";
 import { typescriptSoundRows } from "./rows.js";
 
 import type { Lowering, Statement } from "@suss/values";
-import type { CaseClause, DefaultClause, SwitchStatement } from "ts-morph";
+import type {
+  CaseClause,
+  DefaultClause,
+  SwitchStatement,
+  TryStatement,
+} from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
 const NO_OP: Statement<Node> = { kind: "block", body: [] };
@@ -53,7 +61,7 @@ export function typescriptSoundLowering(
       ? { rows: typescriptSoundRows }
       : { resolution, rows: typescriptSoundRows },
   );
-  const writtenOnceByRoot = new WeakMap<Node, ReadonlySet<string>>();
+  const followedByRoot = new WeakMap<Node, ReadonlySet<string>>();
   return {
     ...base,
     statement: (node) => soundStatementOf(node) ?? base.statement(node),
@@ -61,11 +69,11 @@ export function typescriptSoundLowering(
       const target = base.callable(node);
       return target !== null && callsExactly(node, target) ? target : null;
     },
-    writtenOnce: (root, name) => {
-      let names = writtenOnceByRoot.get(root);
+    followsWrites: (root, name) => {
+      let names = followedByRoot.get(root);
       if (names === undefined) {
-        names = namesWrittenOnce(root);
-        writtenOnceByRoot.set(root, names);
+        names = namesFollowed(root);
+        followedByRoot.set(root, names);
       }
       return names.has(name);
     },
@@ -79,9 +87,10 @@ function soundStatementOf(node: Node): Statement<Node> | null {
   if (Node.isSwitchStatement(node)) {
     return soundSwitchOf(node);
   }
-  if (!Node.isTryStatement(node)) {
-    return null;
-  }
+  return Node.isTryStatement(node) ? soundTryOf(node) : null;
+}
+
+function soundTryOf(node: TryStatement): Statement<Node> {
   const handler = node.getCatchClause();
   const cleanup = node.getFinallyBlock();
   // A `return` in a `finally` replaces whatever the body returned.
@@ -92,7 +101,7 @@ function soundStatementOf(node: Node): Statement<Node> | null {
     return { kind: "opaque" };
   }
   if (handler === undefined) {
-    return null;
+    return statementOf(node);
   }
   return {
     kind: "branch",
@@ -208,12 +217,14 @@ function declaredUnder(target: Node, name: string): boolean {
 }
 
 /**
- * The names `root` binds exactly once and never writes again, read only
- * inside the scope that binding is in. Every identifier that binds or
- * writes counts, a nested function's included, so a shadowing
- * declaration or a callback's parameter makes the name untrusted.
+ * The names `root` binds exactly once, reads only inside the scope that
+ * binding is in, and writes again only where the run reaches each write
+ * in order. Every identifier that binds or writes counts, a nested
+ * function's included, so a shadowing declaration or a callback's
+ * parameter makes the name untrusted.
  */
-function namesWrittenOnce(root: Node): ReadonlySet<string> {
+function namesFollowed(root: Node): ReadonlySet<string> {
+  const bindings = new Map<string, Node[]>();
   const writes = new Map<string, Node[]>();
   const uses = new Map<string, Node[]>();
   root.forEachDescendant((node) => {
@@ -222,32 +233,78 @@ function namesWrittenOnce(root: Node): ReadonlySet<string> {
     }
     const name = node.getText();
     listUnder(uses, name, node);
-    if (writesName(node)) {
+    if (bindsName(node)) {
+      listUnder(bindings, name, node);
+    } else if (isAssignedTo(node)) {
       listUnder(writes, name, node);
     }
   });
-  const once = new Set<string>();
-  for (const [name, written] of writes) {
-    const only = written[0];
-    if (written.length !== 1 || only === undefined) {
-      continue;
-    }
-    const scope = trustedScopeOf(only, root);
+  const followed = new Set<string>();
+  for (const [name, bound] of bindings) {
+    const [only, another] = bound;
+    const scope =
+      only === undefined || another !== undefined
+        ? null
+        : trustedScopeOf(only, root);
     if (
       scope !== null &&
-      (uses.get(name) ?? []).every((use) => isWithin(use, scope))
+      uses.get(name)?.every((use) => isWithin(use, scope)) === true &&
+      (writes.get(name) ?? []).every((write) => isRunInOrder(write, root))
     ) {
-      once.add(name);
+      followed.add(name);
     }
   }
-  return once;
+  return followed;
+}
+
+/**
+ * Whether a write is an assignment statement the run reaches in order:
+ * one of `root`'s own statements, or inside a block, an `if`, a `catch`
+ * or a `switch` the run takes apart. A loop can run a write any number
+ * of times, and a `try` can stop before one.
+ */
+function isRunInOrder(written: Node, root: Node): boolean {
+  const statement = assignmentStatementOf(written);
+  if (statement === null) {
+    return false;
+  }
+  let child: Node = statement;
+  let parent: Node | undefined = statement.getParent();
+  while (parent !== undefined && parent !== root) {
+    if (!passesThrough(parent, child)) {
+      return false;
+    }
+    child = parent;
+    parent = parent.getParent();
+  }
+  return parent === root;
+}
+
+/** Whether a run that takes a statement apart reaches `child` inside it once, in order. */
+function passesThrough(parent: Node, child: Node): boolean {
+  if (Node.isTryStatement(parent)) {
+    return (
+      child === parent.getCatchClause() && soundTryOf(parent).kind === "branch"
+    );
+  }
+  if (Node.isSwitchStatement(parent)) {
+    return soundSwitchOf(parent).kind === "branch";
+  }
+  return (
+    Node.isBlock(parent) ||
+    Node.isIfStatement(parent) ||
+    Node.isCatchClause(parent) ||
+    Node.isCaseBlock(parent) ||
+    Node.isCaseClause(parent) ||
+    Node.isDefaultClause(parent)
+  );
 }
 
 /** The names `root` and the functions inside it write more than once. */
 export function namesWrittenAgain(root: Node): ReadonlySet<string> {
   const writes = new Map<string, number>();
   root.forEachDescendant((node) => {
-    if (Node.isIdentifier(node) && writesName(node)) {
+    if (Node.isIdentifier(node) && (bindsName(node) || isAssignedTo(node))) {
       const name = node.getText();
       writes.set(name, (writes.get(name) ?? 0) + 1);
     }
@@ -277,8 +334,8 @@ function isWithin(node: Node, scope: Node): boolean {
   return false;
 }
 
-/** Whether this identifier binds a name or writes to one. */
-function writesName(id: Node): boolean {
+/** Whether this identifier declares a name, or imports one. */
+function bindsName(id: Node): boolean {
   const parent = id.getParent();
   if (parent === undefined) {
     return false;
@@ -295,82 +352,12 @@ function writesName(id: Node): boolean {
   ) {
     return true;
   }
-  if (
+  return (
     Node.isImportSpecifier(parent) ||
     Node.isImportClause(parent) ||
     Node.isNamespaceImport(parent) ||
     Node.isImportEqualsDeclaration(parent)
-  ) {
-    return true;
-  }
-  return isAssignedTo(id);
-}
-
-/** Whether an identifier is the target of an assignment, a `++` or `--`, or a `for ... of` head, through any destructuring pattern around it. */
-function isAssignedTo(id: Node): boolean {
-  let current: Node = id;
-  for (;;) {
-    const parent = current.getParent();
-    if (parent === undefined) {
-      return false;
-    }
-    if (isAssignment(parent)) {
-      return Node.isBinaryExpression(parent) && parent.getLeft() === current;
-    }
-    if (
-      (Node.isPrefixUnaryExpression(parent) ||
-        Node.isPostfixUnaryExpression(parent)) &&
-      isIncrement(parent.getOperatorToken())
-    ) {
-      return true;
-    }
-    if (
-      (Node.isForOfStatement(parent) || Node.isForInStatement(parent)) &&
-      parent.getInitializer() === current
-    ) {
-      return true;
-    }
-    if (!isPatternLayer(parent, current)) {
-      return false;
-    }
-    current = parent;
-  }
-}
-
-function isAssignment(node: Node): boolean {
-  if (!Node.isBinaryExpression(node)) {
-    return false;
-  }
-  const kind = node.getOperatorToken().getKind();
-  return (
-    kind >= SyntaxKind.FirstAssignment && kind <= SyntaxKind.LastAssignment
   );
-}
-
-function isIncrement(operator: SyntaxKind): boolean {
-  return (
-    operator === SyntaxKind.PlusPlusToken ||
-    operator === SyntaxKind.MinusMinusToken
-  );
-}
-
-/** Whether `parent` passes an assignment target through to `child`, as a pattern or a wrapper does. */
-function isPatternLayer(parent: Node, child: Node): boolean {
-  if (
-    Node.isParenthesizedExpression(parent) ||
-    Node.isNonNullExpression(parent) ||
-    Node.isAsExpression(parent) ||
-    Node.isSatisfiesExpression(parent) ||
-    Node.isTypeAssertion(parent) ||
-    Node.isArrayLiteralExpression(parent) ||
-    Node.isObjectLiteralExpression(parent) ||
-    Node.isShorthandPropertyAssignment(parent) ||
-    Node.isSpreadElement(parent) ||
-    Node.isSpreadAssignment(parent)
-  ) {
-    return true;
-  }
-  return Node.isPropertyAssignment(parent) && parent.getInitializer() === child;
 }
 
 /**

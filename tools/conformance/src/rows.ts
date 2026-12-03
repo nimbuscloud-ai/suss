@@ -20,6 +20,16 @@ export interface RouteRow {
   responds: Record<string, string[]>;
 }
 
+/** What one field of a route's response can be. Only an app that lists these rows is compared by them. */
+export interface BodyRow {
+  kind: "body";
+  method: string;
+  path: string;
+  field: string;
+  /** Over every response of the route: a literal as JSON, and anything else as the word for the kind of value it is. */
+  values: string[];
+}
+
 export interface ClientRow {
   kind: "client";
   unit: string;
@@ -64,6 +74,7 @@ export interface AskRow {
 
 export type ConformanceRow =
   | RouteRow
+  | BodyRow
   | ClientRow
   | StoreRow
   | EnvRow
@@ -79,6 +90,7 @@ type KeyOf = {
 /** What tells two rows of one kind apart. Every other column is compared. */
 const KEY_OF: KeyOf = {
   route: (row) => `route ${row.method} ${row.path}`,
+  body: (row) => `body ${row.method} ${row.path} ${row.field}`,
   client: (row) => `client ${row.unit} ${row.method} ${row.path}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   env: (row) => `env ${row.name}`,

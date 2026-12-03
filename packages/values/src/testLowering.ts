@@ -469,7 +469,7 @@ export const testLowering: Lowering<TestNode> = {
   callable: (n) => n.calls ?? null,
   mutatedInNestedFunction: (root, text) =>
     root.mutatedNames?.includes(text) ?? false,
-  writtenOnce: (root, text) =>
+  followsWrites: (root, text) =>
     !(root.reboundNames?.includes(text) ?? false) &&
     !(root.mutatedNames?.includes(text) ?? false),
   freeNamesOf: (f) => f.freeNames ?? [],

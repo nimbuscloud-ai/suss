@@ -183,14 +183,16 @@ export interface Lowering<N> {
   /** Whether a function nested in `root` writes to, or calls a method on, `name`. */
   mutatedInNestedFunction(root: N, name: string): boolean;
   /**
-   * Whether every write to `name` in `root` is one the engine follows:
+   * Whether every write to `name` in `root` is one the engine follows.
    * `root` binds it exactly once, as one of its own parameters or with
-   * a declaration or assignment the lowering expresses, and nothing else
-   * in `root` or in a function nested in it writes it. A sound evaluator
-   * reads any other name as a hole, and reads every name as one when the
-   * lowering leaves this out.
+   * a declaration or assignment the lowering expresses, and every other
+   * write is an assignment statement of `root` the engine reaches in
+   * order: none is in a loop, in a function nested in `root`, or where
+   * the lowering leaves a statement opaque. A sound evaluator reads any
+   * other name as a hole, and every name as one when the lowering leaves
+   * this out.
    */
-  writtenOnce?(root: N, name: string): boolean;
+  followsWrites?(root: N, name: string): boolean;
   /** The names a function reads from its enclosing scopes. */
   freeNamesOf(fn: N): readonly string[];
   /** The name to give a hole that replaces this expression. */

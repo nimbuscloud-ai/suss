@@ -1560,6 +1560,60 @@ describe("a binding written more than once", () => {
     );
   });
 
+  /** What `handler` is where `register` is given it, in a function that gets `first` and writes it. */
+  function registered(declaration: string, write: string): string | null {
+    const project = projectOf({
+      "/mod.ts": `
+        declare const row: any;
+        declare function register(fn: unknown): void;
+        declare function later(): string;
+        function install(${declaration}) {
+          ${write}
+          register(handler);
+        }
+        install(() => "first");
+      `,
+    });
+    const [handler] = project
+      .getSourceFileOrThrow("/mod.ts")
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((call) => call.getExpression().getText() === "register")
+      .flatMap((call) => call.getArguments());
+    if (handler === undefined) {
+      throw new Error("register is given nothing");
+    }
+    return resolvedBody(new ResolutionStore(), handler);
+  }
+
+  it.each([
+    ["is set to something else", "handler = later;"],
+    ["is set in a branch", "if (row) { handler = later; }"],
+    ["is set in a list pattern", "[handler] = row;"],
+    ["is set in an object pattern", "({ handler } = row);"],
+    ["is set by a loop's head", "for (handler of row) {}"],
+    ["is set through a cast", "(handler as any) = later;"],
+    ["is set in a callback", "row.then(() => { handler = later; });"],
+  ])("resolves a parameter to nothing when it %s", (_, write) => {
+    expect(registered("handler: any", write)).toBeNull();
+  });
+
+  it.each([
+    ["nothing writes it", ""],
+    ["a write fills in what a caller left out", "handler = handler || later;"],
+    ["a field of it is written", "handler.label = row;"],
+  ])("resolves a parameter to what the caller passes when %s", (_, write) => {
+    expect(registered("handler: any", write)).toContain('"first"');
+  });
+
+  it.each([
+    ["const { handler } = { handler: () => 1 };", true],
+    ["let { handler } = { handler: () => 1 };", true],
+    ["let { handler } = { handler: () => 1 }; handler = later;", false],
+    ["let { run: handler } = { run: () => 1 }; [handler] = row;", false],
+  ])("resolves %s", (written, resolves) => {
+    expect(registered("first: any", written) !== null).toBe(resolves);
+  });
+
   it("resolves to nothing when a loop writes it", () => {
     const project = projectOf({
       "/mod.ts": `

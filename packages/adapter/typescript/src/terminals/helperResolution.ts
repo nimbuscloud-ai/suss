@@ -31,6 +31,11 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { recordFileDependency } from "../depTracking.js";
+import {
+  isWrittenAgain,
+  onlyValueOf,
+  valuesReplacedIn,
+} from "../facts/assignments.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo, type ProgramMemo } from "../programMemo.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
@@ -45,12 +50,16 @@ import type {
   FunctionExpression,
   Identifier,
   MethodDeclaration,
+  NoSubstitutionTemplateLiteral,
+  NumericLiteral,
   ObjectBindingPattern,
   ObjectLiteralExpression,
   ParameterDeclaration,
   PropertyAccessExpression,
+  StringLiteral,
   Node as TsNode,
 } from "ts-morph";
+import type { ReplacedValues } from "../facts/assignments.js";
 
 export type HelperResolution =
   | {
@@ -464,7 +473,7 @@ function asFunctionLike(declaration: TsNode): HelperFunction | null {
     return declaration;
   }
   if (Node.isVariableDeclaration(declaration)) {
-    const initializer = declaration.getInitializer();
+    const initializer = onlyValueOf(declaration);
     if (
       initializer !== undefined &&
       (Node.isArrowFunction(initializer) ||
@@ -533,7 +542,9 @@ function enclosingFunctionOf(node: TsNode): TsNode | undefined {
 }
 
 /**
- * Line the call's arguments up with the helper's parameters.
+ * Line the call's arguments up with the helper's parameters. A parameter
+ * the helper writes again is left out, since what the caller passed is
+ * not what the helper goes on to read.
  *
  * A parameter the caller omitted takes its default, which is the value
  * that call actually produces: `redirect(url, cookie)` against
@@ -566,11 +577,49 @@ export function bindArguments(
       bindProperties(name, supplied, bound, outer);
       continue;
     }
-    if (supplied !== undefined) {
+    if (
+      supplied !== undefined &&
+      SURVIVES[valuesReplacedIn(param)](peelSyntax(supplied))
+    ) {
       bound.set(param.getName(), supplied);
     }
   }
   return bound;
+}
+
+/** Whether the helper goes on to read what its caller wrote out, by which values its writes replace. */
+const SURVIVES: Record<ReplacedValues, (passed: TsNode) => boolean> = {
+  none: () => true,
+  missing: isPresentAsWritten,
+  falsy: (passed) => isPresentAsWritten(passed) && !isFalsyAsWritten(passed),
+  any: () => false,
+};
+
+function isPresentAsWritten(value: TsNode): boolean {
+  return (
+    hasLiteralText(value) ||
+    Node.isTrueLiteral(value) ||
+    Node.isFalseLiteral(value) ||
+    Node.isObjectLiteralExpression(value) ||
+    Node.isArrayLiteralExpression(value)
+  );
+}
+
+function isFalsyAsWritten(value: TsNode): boolean {
+  return (
+    Node.isFalseLiteral(value) ||
+    (hasLiteralText(value) && !value.getLiteralValue())
+  );
+}
+
+function hasLiteralText(
+  value: TsNode,
+): value is NumericLiteral | StringLiteral | NoSubstitutionTemplateLiteral {
+  return (
+    Node.isNumericLiteral(value) ||
+    Node.isStringLiteral(value) ||
+    Node.isNoSubstitutionTemplateLiteral(value)
+  );
 }
 
 /**
@@ -604,7 +653,7 @@ function bindProperties(
       written === undefined
         ? element.getInitializer()
         : inCallerTerms(written, outer);
-    if (value !== undefined) {
+    if (value !== undefined && !isWrittenAgain(element)) {
       bound.set(local.getText(), value);
     }
   }

@@ -36,7 +36,7 @@ import type {
   RawTerminal,
   ResponsePropertyMapping,
 } from "@suss/extractor";
-import type { ConditionNode } from "./conditions.js";
+import type { ConditionNode, FunctionRoot } from "./conditions.js";
 import type { ResponseMembers } from "./shapes/fieldAccesses.js";
 
 export type ClientResponseFields = Pick<
@@ -113,10 +113,10 @@ export function responseMembersOf(pack: PatternPack): ResponseMembers {
  */
 export function keepsStatusArms(
   fields: ClientResponseFields,
-): KeepsArms<ConditionNode> {
+): (unit: FunctionRoot) => KeepsArms<ConditionNode> {
   const members = statusMembersOf(fields);
-  return (condition) => {
-    const test = predicateOfCondition(condition);
+  return (unit) => (condition) => {
+    const test = predicateOfCondition(condition, unit);
     return test !== null && testsStatus(test, members);
   };
 }
