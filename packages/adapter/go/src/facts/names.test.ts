@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { goFixture } from "../__fixtures__/goProject.js";
 import { parseGo } from "../parser.js";
-import { isExported, isNameRead, nameKey, nodeKey, readName } from "./names.js";
+import {
+  isExported,
+  isNameRead,
+  localNameKey,
+  nameKey,
+  nodeKey,
+  readName,
+} from "./names.js";
 
 import type { GoFixture } from "../__fixtures__/goProject.js";
 import type { GoNode } from "../parser.js";
@@ -153,6 +160,40 @@ func run() error {
         at.node("app/load.go", "err\n}", "identifier"),
       ).kind,
     ).toBe("undeclared");
+  });
+
+  it("gives the key of a name a statement declares, the key a read of it finds", async () => {
+    const at = await project({
+      "app/load.go": `package app
+
+var fallback error
+
+func load() error { return nil }
+
+func run() error {
+	if err := load(); err != nil {
+		return err
+	}
+	return fallback
+}
+`,
+    });
+    const file = at.path("app/load.go");
+    const declared = at.node(
+      "app/load.go",
+      "err := load()",
+      "short_var_declaration",
+    );
+    const packageVar = at.node(
+      "app/load.go",
+      "var fallback",
+      "var_declaration",
+    );
+
+    expect(localNameKey(file, declared, "err")).toBe(
+      keyOfRead(at, "app/load.go", "err != nil"),
+    );
+    expect(localNameKey(file, packageVar, "fallback")).toBeNull();
   });
 
   it("declares a range clause's names in the loop", async () => {
@@ -373,20 +414,19 @@ describe("the statements that write a name", () => {
     expect(at.rows("writesUnstated", nameKey(loop, "total"))).toEqual([""]);
   });
 
-  it("gives a receive clause's one name the value received", async () => {
+  it("gives a receive clause's first name the value received, and ok no value", async () => {
     const at = await project(STATEMENTS);
     const clause = at.key(file, "case msg", "communication_case");
+    const withOk = at.key(file, "case v, ok", "communication_case");
 
     expect(keyOfRead(at, file, "msg\n")).toBe(nameKey(clause, "msg"));
     expect(at.rows("binds", nameKey(clause, "msg"))).toEqual([
       at.key(file, "<-ch", "unary_expression"),
     ]);
-    expect(
-      at.rows(
-        "writesUnstated",
-        nameKey(at.key(file, "case v, ok", "communication_case"), "v"),
-      ),
-    ).toEqual([""]);
+    expect(at.rows("binds", nameKey(withOk, "v"))).toEqual([
+      at.key(file, "<-ch", "unary_expression", 1),
+    ]);
+    expect(at.rows("writesUnstated", nameKey(withOk, "ok"))).toEqual([""]);
   });
 
   it("states a local var and const with their values, and a local type", async () => {

@@ -21,6 +21,7 @@ import {
 import type { Database } from "@suss/datalog";
 import type { ChainReads, NameReads, NameWrite } from "@suss/resolution";
 import type { GoNode } from "../parser.js";
+import type { PropertyWrites } from "./stores.js";
 
 /** A node's key: its file and byte span, the way every tree-sitter adapter keys one. */
 export function nodeKey(file: string, node: GoNode): string {
@@ -215,23 +216,27 @@ export function specsOf(declaration: GoNode): GoNode[] {
 }
 
 /**
- * Each spec of a var or const declaration with its declared type. A
- * const spec with neither a type nor a value repeats the spec before
- * it, so it takes that spec's type.
+ * Each spec of a var or const declaration with its declared type and
+ * its values. A const spec with neither a type nor a value repeats the
+ * spec before it, so it takes that spec's type and expressions.
  */
-export function typedSpecsOf(
-  declaration: GoNode,
-): { spec: GoNode; type: GoNode | null }[] {
-  let carried: GoNode | null = null;
-  return specsOf(declaration).map((spec) => {
+export function typedSpecsOf(declaration: GoNode): SpecEntry[] {
+  let carried: { type: GoNode | null; values: readonly GoNode[] } = {
+    type: null,
+    values: [],
+  };
+  const specs = specsOf(declaration).filter(
+    (spec) => SPEC_KINDS[spec.type] !== undefined,
+  );
+  return specs.map((spec) => {
     const written = spec.childForFieldName("type");
-    const repeats =
-      spec.type === "const_spec" &&
-      written === null &&
-      spec.childForFieldName("value") === null;
-    const type: GoNode | null = repeats ? carried : written;
-    carried = type;
-    return { spec, type };
+    const values = spec.childForFieldName("value")?.namedChildren ?? [];
+    const repeated =
+      spec.type === "const_spec" && written === null && values.length === 0;
+    if (!repeated) {
+      carried = { type: written, values };
+    }
+    return { spec, ...carried, repeated };
   });
 }
 
@@ -478,6 +483,10 @@ export interface GoPackageNames {
   readonly key: string;
   readonly testView: string | null;
   readonly names: ReadonlyMap<string, DeclaringSides>;
+  /** The names the package declares as a type or an alias, so `new(x)` can tell a type from a value. */
+  readonly typeNames: ReadonlySet<string>;
+  /** The names it declares with `var`, so `table[kind](x)` can tell an index from a generic type. */
+  readonly variableNames: ReadonlySet<string>;
   /** Whether the package has production files, which read `key`. */
   readonly production: boolean;
 }
@@ -608,15 +617,106 @@ function dotImportRead(file: GoFileNames, name: string): NameRead | null {
   return outside.length === 1 && only !== undefined ? read(only) : null;
 }
 
-/** The key a value written as `expression` joins on: a name's key, or the node's own. */
+/**
+ * The key a value written as `expression` joins on: a name's key, or the
+ * node's own. The x of `new(x)` is a name the grammar parses as a type.
+ */
 export function valueKeyOf(file: GoFileNames, expression: GoNode): string {
-  if (expression.type === "identifier") {
-    const read = readName(file, expression);
+  const value = peeledValue(file, expression);
+  if (value.type === "identifier" || value.type === "type_identifier") {
+    const read = readName(file, value);
     if (read.kind !== "universe") {
       return read.key;
     }
   }
-  return nodeKey(file.path, expression);
+  return nodeKey(file.path, value);
+}
+
+/**
+ * The wrappers that leave a value the one inside them. A pointer is the
+ * value it points to here, since Go reads a field or a method through
+ * either one the same way.
+ */
+const PEELS: Record<
+  string,
+  (file: GoFileNames, node: GoNode) => GoNode | null
+> = {
+  parenthesized_expression: (_file, node) => node.namedChildren[0] ?? null,
+  literal_element: (_file, node) => node.namedChildren[0] ?? null,
+  unary_expression: (_file, node) => {
+    const operator = node.childForFieldName("operator")?.text;
+    return operator === "&" || operator === "*"
+      ? node.childForFieldName("operand")
+      : null;
+  },
+  call_expression: (file, node) => newOfValue(file, node),
+};
+
+/** The expression a value is written as once the wrappers around it are taken off. */
+export function peeledValue(file: GoFileNames, expression: GoNode): GoNode {
+  const inner = PEELS[expression.type]?.(file, expression) ?? null;
+  return inner === null ? expression : peeledValue(file, inner);
+}
+
+/**
+ * The argument of `new(x)` when x is a value, which Go 1.26 allows. The
+ * grammar parses the argument as a type either way, so what x is
+ * declared as decides.
+ */
+export function newOfValue(file: GoFileNames, call: GoNode): GoNode | null {
+  const argument = builtinArgument(file, call, "new");
+  return argument !== null && !spellsType(file, argument) ? argument : null;
+}
+
+/** The one argument of a call of the builtin `name`, when the call is one. */
+export function builtinArgument(
+  file: GoFileNames,
+  call: GoNode,
+  name: string,
+): GoNode | null {
+  const callee = call.childForFieldName("function");
+  if (callee?.type !== "identifier" || callee.text !== name) {
+    return null;
+  }
+
+  if (readName(file, callee).kind !== "universe") {
+    return null;
+  }
+  return call.childForFieldName("arguments")?.namedChildren[0] ?? null;
+}
+
+/** Whether the x of `new(x)` is a type, by the kind of declaration it refers to. */
+const READS_A_TYPE: Record<
+  NameRead["kind"],
+  (read: NameRead, name: string, file: GoFileNames) => boolean
+> = {
+  local: (read) =>
+    read.kind === "local" &&
+    (read.declaration.kind === "type" ||
+      read.declaration.kind === "typeParameter"),
+  package: (_read, name, file) => file.package.typeNames.has(name),
+  import: () => false,
+  dotImport: () => true,
+  universe: () => true,
+  undeclared: () => true,
+};
+
+/**
+ * Whether the argument of `new` spells a type. `cfg.Timeout` is a type
+ * when `cfg` is an import and a field read when it is a value.
+ */
+function spellsType(file: GoFileNames, argument: GoNode): boolean {
+  if (argument.type === "qualified_type") {
+    return (
+      importedPackageOf(file, argument.childForFieldName("package")) !== null
+    );
+  }
+
+  if (argument.type !== "type_identifier") {
+    return argument.type.endsWith("_type");
+  }
+  const read = readName(file, argument);
+  return READS_A_TYPE[read.kind](read, argument.text, file);
 }
 
 /** The field a wrapping type keeps the type it wraps under, or null for its first child. */
@@ -643,14 +743,32 @@ const TYPE_KEYS: Record<
     importedPackageOf(file, type.childForFieldName("package")) === null
       ? null
       : nodeKey(file.path, type),
-  struct_type: (file, type) => nodeKey(file.path, type),
-  interface_type: (file, type) => nodeKey(file.path, type),
+  struct_type: typeObjectKeyOf,
+  interface_type: typeObjectKeyOf,
+  slice_type: typeObjectKeyOf,
+  array_type: typeObjectKeyOf,
+  implicit_length_array_type: typeObjectKeyOf,
+  map_type: typeObjectKeyOf,
+  channel_type: typeObjectKeyOf,
 };
 
 /**
- * The key of the type an `instanceOf` row names, or null when the type
- * has no members a read could find: a slice, a map, a function type, a
- * universe type or a type parameter.
+ * The object a type written out in full is: its type spec when the spec
+ * declares it, `type Rules []Rule`, else the type itself.
+ */
+export function typeObjectKeyOf(file: GoFileNames, type: GoNode): string {
+  const spec = type.parent;
+  return spec?.type === "type_spec" &&
+    spec.childForFieldName("type")?.id === type.id
+    ? nodeKey(file.path, spec)
+    : nodeKey(file.path, type);
+}
+
+/**
+ * The key of the type an `instanceOf` row points to, or null when the
+ * type has no members a read could find: a function type, a universe
+ * type or a type parameter. The members of a slice, a map or a channel
+ * type are the elements a range clause or an index reads.
  */
 export function typeKeyOf(file: GoFileNames, type: GoNode): string | null {
   const wraps = WRAPPING_TYPES[type.type];
@@ -748,7 +866,7 @@ function elementField(outerType: GoNode, element: GoNode): string {
 }
 
 /** The type a literal value is written for, through the element types of the literals around it. */
-function literalTypeOf(literal: GoNode): GoNode | null {
+export function literalTypeOf(literal: GoNode): GoNode | null {
   const parent = literal.parent;
   if (parent?.type === "composite_literal") {
     return parent.childForFieldName("type");
@@ -794,7 +912,7 @@ export const NAME_READS: NameReads<GoNode> & ChainReads<GoNode> = {
 };
 
 /** A value built where it is written, so two writes of different ones can be told apart. */
-function constructionText(value: GoNode): string | null {
+export function constructionText(value: GoNode): string | null {
   const built =
     value.type === "call_expression" ||
     value.type === "composite_literal" ||
@@ -804,17 +922,159 @@ function constructionText(value: GoNode): string | null {
 }
 
 /**
+ * What one write gives a name. `key` is what the value joins on and
+ * `node` the expression it comes from. `part` is the position the write
+ * takes out of that expression's result, as each name of `a, b := f()`
+ * does, so writes of one call at two positions are told apart.
+ */
+export interface WrittenValue {
+  readonly key: string;
+  readonly node: GoNode;
+  readonly part: number | null;
+}
+
+/** An expression written whole for a name. */
+export function wholeValue(file: GoFileNames, node: GoNode): WrittenValue {
+  return { key: valueKeyOf(file, node), node, part: null };
+}
+
+/**
+ * The value a name takes as the member `member` of the value keyed
+ * `source`, read off the name's own identifier. Null for `_` and for a
+ * target that is not a name.
+ */
+export function partRead(
+  db: Database,
+  file: GoFileNames,
+  name: GoNode,
+  source: { key: string; node: GoNode; member: string; part: number },
+): WrittenValue | null {
+  if (name.type !== "identifier" || name.text === BLANK) {
+    return null;
+  }
+  const key = nodeKey(file.path, name);
+  db.add("readsProperty", [key, source.key, source.member]);
+  return { key, node: source.node, part: source.part };
+}
+
+/** `v, ok := m[k]`, `x.(T)` and `<-ch`, which give their first name the value and the second a flag. */
+function isCommaOk(file: GoFileNames, value: GoNode): boolean {
+  const inner = peeledValue(file, value);
+  if (inner.type === "unary_expression") {
+    return inner.childForFieldName("operator")?.text === "<-";
+  }
+  return (
+    inner.type === "index_expression" ||
+    inner.type === "type_assertion_expression"
+  );
+}
+
+/**
+ * What the write of the name at `index` of `names` gives it, from the
+ * values on the right. With a value per name, each gets its own. One
+ * call for several names gives each the call's result at its position.
+ * `v, ok := m[k]` gives v the entry and ok a flag no expression states.
+ */
+export function valueForName(
+  db: Database,
+  file: GoFileNames,
+  names: readonly GoNode[],
+  values: readonly GoNode[],
+  index: number,
+): WrittenValue | null {
+  const own = values.length === names.length ? values[index] : undefined;
+  if (own !== undefined) {
+    return wholeValue(file, own);
+  }
+  const [only] = values;
+  const name = names[index];
+  if (values.length !== 1 || only === undefined || name === undefined) {
+    return null;
+  }
+
+  if (isCommaOk(file, only)) {
+    return index === 0 ? wholeValue(file, only) : null;
+  }
+  return partRead(db, file, name, {
+    key: valueKeyOf(file, only),
+    node: only,
+    member: String(index),
+    part: index,
+  });
+}
+
+/** A var or const spec with the type and the values its names are written with. */
+export interface SpecEntry {
+  readonly spec: GoNode;
+  readonly type: GoNode | null;
+  /** The expressions on the right, or for a const spec that writes none, those of the spec it repeats. */
+  readonly values: readonly GoNode[];
+  readonly repeated: boolean;
+}
+
+/**
+ * What the name at `index` of a spec is given. A const spec that repeats
+ * an expression using `iota` counts again, so the name's own identifier
+ * is its value, a written value the value engine reads back with this
+ * spec's count.
+ */
+export function specValueAt(
+  db: Database,
+  file: GoFileNames,
+  entry: SpecEntry,
+  index: number,
+): WrittenValue | null {
+  const names = entry.spec.childrenForFieldName("name");
+  if (!entry.repeated) {
+    return valueForName(db, file, names, entry.values, index);
+  }
+  const carried = entry.values[index];
+  const name = names[index];
+  if (carried === undefined || name === undefined) {
+    return null;
+  }
+
+  if (
+    carried.type !== "iota" &&
+    carried.descendantsOfType("iota").length === 0
+  ) {
+    return wholeValue(file, carried);
+  }
+  const key = nodeKey(file.path, name);
+  db.add("writtenValue", [key]);
+  return { key, node: name, part: null };
+}
+
+/**
  * One write to a name. `value` is the key of what it writes, or null when
- * the write states no value of its own: a declaration with no value, an
- * element of a several-value assignment, `x++` or `x += 1`. `given` marks
- * a parameter's first value, which a caller passes.
+ * the write states no value of its own: a declaration with no value, the
+ * flag of `v, ok := m[k]`, `x++` or `x += 1`. `given` marks a parameter's
+ * first value, which a caller passes.
  */
 interface RawWrite {
   readonly value: string | null;
   readonly node: GoNode | null;
+  readonly part: number | null;
+  readonly narrows: boolean;
   readonly given: boolean;
   readonly at: GoNode;
   readonly direct: boolean;
+}
+
+/**
+ * `q = q.Where(c)` and `xs = append(xs, x)`, which change what the name
+ * already has rather than replace it.
+ */
+function narrowsName(file: GoFileNames, node: GoNode, name: string): boolean {
+  if (node.type !== "call_expression") {
+    return false;
+  }
+
+  if (startsAtName(node, name, NAME_READS)) {
+    return true;
+  }
+  const appended = builtinArgument(file, node, "append");
+  return appended !== null && startsAtName(appended, name, NAME_READS);
 }
 
 interface KeyWrites {
@@ -839,12 +1099,15 @@ export class NameWrites {
     file: GoFileNames,
     key: string,
     name: string,
-    write: { value: GoNode | null; at: GoNode; scope: GoNode | null },
+    write: { value: WrittenValue | null; at: GoNode; scope: GoNode | null },
   ): void {
     const list = write.scope === null ? null : statementListOf(write.scope);
+    const value = write.value;
     this.entry(key, name, list).writes.push({
-      value: write.value === null ? null : valueKeyOf(file, write.value),
-      node: write.value,
+      value: value?.key ?? null,
+      node: value?.node ?? null,
+      part: value?.part ?? null,
+      narrows: value !== null && narrowsName(file, value.node, name),
       given: false,
       at: write.at,
       direct: list !== null && write.at.parent === list,
@@ -856,6 +1119,8 @@ export class NameWrites {
     this.entry(key, name, null).writes.push({
       value,
       node: null,
+      part: null,
+      narrows: false,
       given: false,
       at,
       direct: false,
@@ -907,6 +1172,8 @@ function withStart(entry: KeyWrites): readonly RawWrite[] {
   const start: RawWrite = {
     value: null,
     node: null,
+    part: null,
+    narrows: false,
     given: entry.start === "given",
     at: first.at,
     direct: false,
@@ -922,7 +1189,7 @@ function emitWrites(
 ): void {
   const settled = settledValue(entry, writes);
   if (settled === null) {
-    emitCandidates(db, key, entry.name, writes);
+    emitCandidates(db, key, writes);
     return;
   }
   db.add(writes.length === 1 ? "binds" : "endsHolding", [key, settled]);
@@ -930,12 +1197,13 @@ function emitWrites(
 
 function describeWrite(write: RawWrite, name: string): NameWrite {
   const node = write.node;
+  const built = node === null ? null : constructionText(node);
   return {
     value: write.given ? name : write.value,
-    placeholder: node?.type === "nil",
-    construction: node === null ? null : constructionText(node),
-    narrowsName:
-      node?.type === "call_expression" && startsAtName(node, name, NAME_READS),
+    placeholder: node?.type === "nil" && write.part === null,
+    construction:
+      built === null || write.part === null ? built : `${built}[${write.part}]`,
+    narrowsName: write.narrows,
   };
 }
 
@@ -966,7 +1234,6 @@ function settledValue(
 function emitCandidates(
   db: Database,
   key: string,
-  name: string,
   writes: readonly RawWrite[],
 ): void {
   let unstated = false;
@@ -980,7 +1247,7 @@ function emitCandidates(
       continue;
     }
 
-    if (!describeWrite(write, name).narrowsName) {
+    if (!write.narrows) {
       db.add("mayHold", [key, write.value]);
       stated += 1;
     }
@@ -996,19 +1263,24 @@ export interface GoFactContext {
   readonly db: Database;
   readonly file: GoFileNames;
   readonly writes: NameWrites;
-}
-
-/** The value written for the name at `index` of `count`, when each name has a value of its own. */
-function positional(
-  values: readonly GoNode[],
-  count: number,
-  index: number,
-): GoNode | null {
-  return values.length === count ? (values[index] ?? null) : null;
+  readonly stores: PropertyWrites;
 }
 
 function rightValues(statement: GoNode): readonly GoNode[] {
   return statement.childForFieldName("right")?.namedChildren ?? [];
+}
+
+/**
+ * The key of `name` when `statement` declares it inside a function, as
+ * `:=`, a local `var` or a range clause does, or null at package level.
+ */
+export function localNameKey(
+  path: string,
+  statement: GoNode,
+  name: string,
+): string | null {
+  const scope = enclosingScope(statement);
+  return scope === null ? null : nameKey(nodeKey(path, scope), name);
 }
 
 /** Write each name a statement declares, in the scope the statement is written in, with its value if it has one. */
@@ -1016,16 +1288,16 @@ function declareInScope(
   ctx: GoFactContext,
   statement: GoNode,
   names: readonly GoNode[],
-  valueAt: (index: number) => GoNode | null,
+  valueAt: (index: number) => WrittenValue | null,
 ): void {
   const scope = enclosingScope(statement);
   if (scope === null) {
     return;
   }
-  const scopeKey = nodeKey(ctx.file.path, scope);
   names.forEach((name, index) => {
-    if (name.text !== BLANK) {
-      ctx.writes.write(ctx.file, nameKey(scopeKey, name.text), name.text, {
+    const key = localNameKey(ctx.file.path, statement, name.text);
+    if (key !== null && name.type === "identifier" && name.text !== BLANK) {
+      ctx.writes.write(ctx.file, key, name.text, {
         value: valueAt(index),
         at: statement,
         scope,
@@ -1039,7 +1311,7 @@ function writeExisting(
   ctx: GoFactContext,
   statement: GoNode,
   name: GoNode,
-  value: GoNode | null,
+  value: WrittenValue | null,
 ): void {
   const target = writeTargetOf(ctx.file, name);
   if (target !== null) {
@@ -1090,12 +1362,12 @@ function testWriteSeenByProduction(
   );
 }
 
-/** `a, b := 1, 2` declares both, and `a, b := f()` declares both with no value of their own. */
+/** `a, b := 1, 2` declares both, and `a, b := f()` gives each a position of the call's result. */
 export function collectShortVar(ctx: GoFactContext, statement: GoNode): void {
   const names = leftNames(statement);
   const values = rightValues(statement);
   declareInScope(ctx, statement, names, (index) =>
-    positional(values, names.length, index),
+    valueForName(ctx.db, ctx.file, names, values, index),
   );
 }
 
@@ -1109,7 +1381,7 @@ export function collectAssignment(ctx: GoFactContext, statement: GoNode): void {
       ctx,
       statement,
       target,
-      plain ? positional(values, targets.length, index) : null,
+      plain ? valueForName(ctx.db, ctx.file, targets, values, index) : null,
     );
   });
 }
@@ -1132,20 +1404,20 @@ export function collectLocalSpecs(
     return;
   }
   const scopeKey = nodeKey(ctx.file.path, scope);
-  for (const { spec, type } of typedSpecsOf(declaration)) {
-    const names = spec.childrenForFieldName("name");
-    const values = spec.childForFieldName("value")?.namedChildren ?? [];
+  for (const entry of typedSpecsOf(declaration)) {
+    const names = entry.spec.childrenForFieldName("name");
+    const typeKey =
+      entry.type === null ? null : typeKeyOf(ctx.file, entry.type);
     names.forEach((name, index) => {
       if (name.text === BLANK) {
         return;
       }
       const key = nameKey(scopeKey, name.text);
       ctx.writes.write(ctx.file, key, name.text, {
-        value: positional(values, names.length, index),
+        value: specValueAt(ctx.db, ctx.file, entry, index),
         at: declaration,
         scope,
       });
-      const typeKey = type === null ? null : typeKeyOf(ctx.file, type);
       if (typeKey !== null) {
         ctx.db.add("instanceOf", [key, typeKey]);
       }
@@ -1153,44 +1425,186 @@ export function collectLocalSpecs(
   }
 }
 
-/** A range clause gives its names an element of what it ranges over, which no expression states. */
+/**
+ * The member a range clause's name at `index` reads off what it ranges
+ * over. A slice's and a map's second name is its element, a map's first
+ * name is its key, and a channel's one name is what it receives. An
+ * index reads the second, and a receive the first.
+ */
+export function rangeMember(index: number): string {
+  return `range ${index}`;
+}
+
+export const ELEMENT_MEMBER = rangeMember(1);
+
+export const RECEIVED_MEMBER = rangeMember(0);
+
+/**
+ * A range clause gives each name the member of what it ranges over at
+ * the name's position, so the name has the element type of the
+ * collection's declared type.
+ */
 export function collectRange(ctx: GoFactContext, clause: GoNode): void {
-  const names = leftNames(clause);
-  if (declaresWithColon(clause)) {
-    declareInScope(ctx, clause, names, () => null);
+  const targets = clause.childForFieldName("left")?.namedChildren ?? [];
+  const over = clause.childForFieldName("right");
+  if (over === null) {
     return;
   }
-  for (const name of names) {
-    writeExisting(ctx, clause, name, null);
+  const overKey = valueKeyOf(ctx.file, over);
+  const values = targets.map((target, index) =>
+    partRead(ctx.db, ctx.file, target, {
+      key: overKey,
+      node: over,
+      member: rangeMember(index),
+      part: index,
+    }),
+  );
+  const declares = declaresWithColon(clause);
+  if (declares) {
+    declareInScope(ctx, clause, targets, (index) => values[index] ?? null);
+  }
+
+  if (!declares) {
+    targets.forEach((target, index) => {
+      writeExisting(ctx, clause, target, values[index] ?? null);
+    });
+  }
+  emitRangeElements(ctx, clause, targets, { node: over, key: overKey });
+}
+
+type CollectionKind = "list" | "map" | "channel";
+
+const COLLECTION_KINDS: Record<string, CollectionKind> = {
+  slice_type: "list",
+  array_type: "list",
+  implicit_length_array_type: "list",
+  map_type: "map",
+  channel_type: "channel",
+};
+
+/**
+ * The type a value is declared with next to it: a composite literal's
+ * type, or the type a local name or a parameter is declared with.
+ */
+function declaredTypeOf(file: GoFileNames, value: GoNode): GoNode | null {
+  if (value.type === "composite_literal") {
+    return value.childForFieldName("type");
+  }
+
+  if (value.type !== "identifier") {
+    return null;
+  }
+  const read = readName(file, value);
+  return read.kind === "local"
+    ? (read.declaration.name.parent?.childForFieldName("type") ?? null)
+    : null;
+}
+
+function collectionKindOf(
+  file: GoFileNames,
+  over: GoNode,
+): CollectionKind | null {
+  const type = declaredTypeOf(file, peeledValue(file, over));
+  return type === null
+    ? null
+    : (COLLECTION_KINDS[baseOfType(type).type] ?? null);
+}
+
+/** The key a range clause's target is written under, or null for `_` and a target that is not a name. */
+function rangeTargetKey(
+  ctx: GoFactContext,
+  clause: GoNode,
+  target: GoNode,
+): string | null {
+  if (target.type !== "identifier" || target.text === BLANK) {
+    return null;
+  }
+
+  if (!declaresWithColon(clause)) {
+    return writeTargetOf(ctx.file, target)?.key ?? null;
+  }
+  const scope = enclosingScope(clause);
+  return scope === null
+    ? null
+    : nameKey(nodeKey(ctx.file.path, scope), target.text);
+}
+
+/**
+ * `elementOf` for the name a range clause gives each element, and
+ * `positionOf` for the index beside it. A first name is a position only
+ * over a slice or an array, and a lone name is an element only over a
+ * channel, so each needs the declared type of what the clause ranges
+ * over, where the source writes it next to the value.
+ */
+function emitRangeElements(
+  ctx: GoFactContext,
+  clause: GoNode,
+  targets: readonly GoNode[],
+  over: { node: GoNode; key: string },
+): void {
+  const [first = null, second = null] = targets.map((target) =>
+    rangeTargetKey(ctx, clause, target),
+  );
+  const kind = collectionKindOf(ctx.file, over.node);
+  if (targets.length === 2 && second !== null) {
+    ctx.db.add("elementOf", [second, over.key]);
+    if (kind === "list" && first !== null) {
+      ctx.db.add("positionOf", [first, second]);
+    }
+  }
+
+  if (targets.length === 1 && kind === "channel" && first !== null) {
+    ctx.db.add("elementOf", [first, over.key]);
   }
 }
 
-/** `case v := <-ch:` gives v the received value, and `case v, ok := <-ch:` gives each a part of it. */
+/** `case v := <-ch:` gives v the received value, and `case v, ok := <-ch:` gives ok a flag no expression states. */
 export function collectReceive(ctx: GoFactContext, statement: GoNode): void {
-  const names = leftNames(statement);
+  const targets = statement.childForFieldName("left")?.namedChildren ?? [];
   const received = statement.childForFieldName("right");
-  const valueAt = (): GoNode | null => (names.length === 1 ? received : null);
+  const valueAt = (index: number): WrittenValue | null =>
+    index === 0 && received !== null ? wholeValue(ctx.file, received) : null;
   if (declaresWithColon(statement)) {
-    declareInScope(ctx, statement, names, valueAt);
+    declareInScope(ctx, statement, targets, valueAt);
     return;
   }
-  for (const name of names) {
-    writeExisting(ctx, statement, name, valueAt());
-  }
+  targets.forEach((target, index) => {
+    writeExisting(ctx, statement, target, valueAt(index));
+  });
 }
 
-/** In `case *NotFound:` of a type switch, the switch's alias is one of that type. */
+/**
+ * In `case *NotFound:` of a type switch, the switch's alias is one of
+ * that type. In a clause listing several types, `nil`, or none at all,
+ * the alias is the value switched on, with its type.
+ */
 export function emitCaseVariable(ctx: GoFactContext, clause: GoNode): void {
-  const alias = clause.parent?.childForFieldName("alias")?.namedChildren ?? [];
+  const owner = clause.parent;
+  const alias = owner?.childForFieldName("alias")?.namedChildren ?? [];
+  const switched = owner?.childForFieldName("value") ?? null;
   const types = clause.childrenForFieldName("type");
   const [only] = types;
-  // In `case *A, *B:` the alias keeps the type of what was switched on.
-  const typeKey =
-    types.length === 1 && only !== undefined ? typeKeyOf(ctx.file, only) : null;
+  const keepsSwitched =
+    only === undefined || types.length > 1 || only.text === "nil";
+  const typeKey = keepsSwitched ? null : typeKeyOf(ctx.file, only);
   const clauseKey = nodeKey(ctx.file.path, clause);
   for (const name of alias) {
-    if (typeKey !== null && name.text !== BLANK) {
-      ctx.db.add("instanceOf", [nameKey(clauseKey, name.text), typeKey]);
+    if (name.text === BLANK) {
+      continue;
+    }
+
+    const key = nameKey(clauseKey, name.text);
+    if (typeKey !== null) {
+      ctx.db.add("instanceOf", [key, typeKey]);
+      continue;
+    }
+
+    if (keepsSwitched && switched !== null) {
+      ctx.writes.write(ctx.file, key, name.text, {
+        value: wholeValue(ctx.file, switched),
+        at: clause,
+        scope: clause,
+      });
     }
   }
 }
@@ -1208,20 +1622,23 @@ export function emitSelector(ctx: GoFactContext, selector: GoNode): void {
   }
 }
 
-/** `pkg.Type` in a type reads Type off the package the import binds. */
+/**
+ * `pkg.Type` in a type reads Type off the package the import binds. The
+ * grammar parses `new(cfg.Timeout)` the same way when `cfg` is a value,
+ * and then it reads the field off that value.
+ */
 export function emitQualifiedType(ctx: GoFactContext, type: GoNode): void {
-  const imported = importedPackageOf(
-    ctx.file,
-    type.childForFieldName("package"),
-  );
+  const owner = type.childForFieldName("package");
   const name = type.childForFieldName("name");
-  if (imported !== null && name !== null) {
-    ctx.db.add("readsProperty", [
-      nodeKey(ctx.file.path, type),
-      imported.key,
-      name.text,
-    ]);
+  const read = owner === null ? null : readName(ctx.file, owner);
+  if (name === null || read === null || read.kind === "universe") {
+    return;
   }
+  ctx.db.add("readsProperty", [
+    nodeKey(ctx.file.path, type),
+    read.key,
+    name.text,
+  ]);
 }
 
 /**

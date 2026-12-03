@@ -2,8 +2,9 @@
 
 The rules this package follows when it lays out a Go project: which
 files it reads, which of them are test code, where an import's code
-is, and which declaration each name refers to. The
-[README](./README.md) says what the package is for.
+is, which declaration each name refers to, what each expression is,
+and how a struct tag is read. The [README](./README.md) says what the
+package is for.
 
 ## Which files are read
 
@@ -237,13 +238,151 @@ A function or a type is exported as its declaration. A variable, a
 constant or an alias is exported as its key, whose writes say what it
 has.
 
-### What these facts leave out
+## What an expression is
 
-The package does not state facts for expressions yet: what a call
-returns, what a literal builds, or what a function returns. Until it
-does, a name written from a call is followed to the call and no
-further, so `repo := api.Group()` does not yet say which type `repo`
-is. In `a, b := f()`, each name gets
-a value no expression states. A write through a field, such as
-`s.count = 1`, is not a write to a name. A write to another package's
-variable, `pkg.Var = x`, is not recorded.
+The facts also say what each expression is, so a read off a call's
+result, a literal, an index or a receive finds the member it reads.
+
+### Calls
+
+A call is a written value with its callee, its arguments by position,
+and the function it is written in. `f(xs...)` counts its arguments but
+passes nothing at a position, since xs is many values. A conversion
+`T(x)`, `new(T)` and `make([]T, n)` are calls of the type.
+
+The grammar parses `new(x)` as `new` of a type, and `cfg.Timeout` in
+`new(cfg.Timeout)` as a type from a package, even when x and cfg are
+values. What the name refers to decides: `new(x)` of a value is that
+value, and `new(cfg.Timeout)` with cfg a variable reads Timeout off it.
+
+The grammar also parses `handlers[kind](id)` the way it parses
+`Pair[int](id)`. When the name before the brackets is a variable and
+the one name inside is not a type, it is an index read, and the call is
+a call of the entry it reads.
+
+### What a function gives back
+
+A function's declared result type is stated as `returnsClass`, the way
+the Python adapter states a return annotation. A call's value is then
+one of that type, even when the body returns something suss cannot
+type. Several results are one object, keyed on the result list, with
+each result under its position and of its declared type.
+
+Each `return` states what it gives back. Several values are a sequence
+object with each value under its position. A bare `return` gives back
+the named results.
+
+In `a, b := f()`, a reads member `0` off the call and b reads member
+`1`, so each has the type of the result at its position. In the
+comma-ok forms, `v, ok := m[k]`, `x.(T)` and `<-ch`, v gets the value
+and ok gets no value an expression states.
+
+### Literals
+
+A literal is a written value, and `nil` is one a later write is
+expected to replace. A const spec with no value repeats the values of
+the spec before it. When those use `iota`, which is different on each
+line, each name is a value of its own.
+
+`&Order{ID: id}` is a call of `Order`, as a construction is in every
+adapter, with each keyed field as a member of that call. Its argument
+count is the number of fields written, so `Order{}` is a construction
+with no arguments. A slice, array or map literal is an object with
+each element under its position, or under its key when the key is a
+string or a number. An element under a key the program works out is an
+entry under some key, and `computedKeyAt` says which expression
+computes it. In `[]*User{{Name: "x"}}` the inner literal is a
+construction of the type the outer one gives.
+
+### Collections
+
+A slice, array, map or channel type is an object whose members are its
+element types:
+
+| Member | Slice or array | Map | Channel |
+|---|---|---|---|
+| `range 0` | | the key | what it receives |
+| `range 1` | the element | the value | |
+
+A range clause gives each name the member at its position, an index
+`m[k]` reads `range 1`, and a receive `<-ch` reads `range 0`. So each
+of them has the element type the collection is declared with. A range
+clause also states `elementOf` for the element, and `positionOf` for
+the index beside it when the value ranged over is declared next to it
+as a slice or an array.
+
+An index under a key written out as a string or a number is
+`readsEntry`. Under any other key it can be any entry the collection is
+written with.
+
+### Type assertions and type switches
+
+`x.(*NotFound)` is one of `NotFound`. In a type switch, a clause of one
+type gives the alias that type. A clause listing several types, `nil`,
+or `default` gives the alias the value switched on.
+
+### Comparisons and templates
+
+A comparison states `compares` and `comparesWith` with its operator, so
+`err == nil` and `err != nil` are known to be opposites.
+
+`fmt.Sprintf` with a format written out is a template of parts and
+holes, only when `fmt` is the import of the standard library's `fmt`.
+Each verb takes the next argument, and `%%` is text. A format with a
+verb that takes its argument by index, `%[1]d`, or its width from one,
+`%*d`, or with more or fewer verbs than arguments, is not stated. A sum
+of strings, `"/orders/" + id`, is a template too, stated on the
+outermost `+` and only when a string literal is one of its operands.
+
+### Writes to fields and entries
+
+`job.Retries = 3` assigns the field. When job is a variable the
+function declares, the function's writes to `job.Retries` are settled
+the way a name's writes are, and the one left is a store through that
+name. A write through a parameter, a receiver or a chain of fields is
+an unplaced store, so a question about where a value goes still finds
+it. `registry[name] = h` gives the registry an entry under some key.
+
+## Struct tags
+
+`src/tags.ts` reads a field's tag the way `reflect.StructTag` does. A
+tag is `key:"value"` pairs separated by spaces, the first pair with a
+key wins, and a pair written wrong ends the tag there. Every key is
+parsed, and only `json` is read here; a pack reads `binding`, `gorm`
+and the rest from the pairs.
+
+`jsonFieldsOf` gives a struct's fields as `encoding/json` writes and
+reads them:
+
+- `json:"-"` leaves a field out, and `json:"-,"` gives it the JSON
+  name `-`.
+- A name with a character JSON names cannot have, such as a backslash,
+  falls back to the field's own name.
+- `,string` applies only to a field whose type comes down to a bool, a
+  number or a string.
+- An untagged embedded struct gives its fields to the struct around it.
+  Of two fields with one name, the shallower wins, then the tagged one,
+  and two at the same depth that are both tagged or both untagged are
+  both dropped. A struct embedded twice at one depth drops its names.
+- An unexported field is left out, but an unexported embedded struct is
+  still read for the exported fields it gives.
+
+Each field says whether a tag wrote its name. `encoding/json` matches a
+key to a name without regard to case when it decodes, for every field.
+An embedded type whose declaration the caller's resolver cannot find is
+listed, since its fields are missing.
+
+## What these facts leave out
+
+- A call of an interface's method has no result type. The shared rule
+  that types a call's value needs the callee to be a function, and an
+  interface's method is not one.
+- A call of a project function whose one result is a library type,
+  `func open() *sql.DB`, has no type, since the shared rules follow a
+  type only to a value's own `instanceOf`. Several results are an
+  object in the run, so each still has its type.
+- A write to another package's variable, `pkg.Var = x`, is not
+  recorded.
+- Go cannot spread a slice into a literal, and `append(xs, rest...)` is
+  a call, so no Go source writes a spread entry.
+- A type parameter has no type to read members off.

@@ -20,9 +20,10 @@ import {
   enclosingScope,
   nameKey,
   nodeKey,
+  specValueAt,
   typedSpecsOf,
   typeKeyOf,
-  valueKeyOf,
+  typeObjectKeyOf,
 } from "./names.js";
 
 import type { Database } from "@suss/datalog";
@@ -33,6 +34,7 @@ import type {
   GoFileNames,
   GoPackageNames,
   NameWrites,
+  SpecEntry,
 } from "./names.js";
 
 export type PackageItemKind =
@@ -50,8 +52,8 @@ export interface PackageDeclaration {
   /** The file it is written in. */
   readonly file: string;
   readonly inTests: boolean;
-  /** For a var or a const, the expression written for this name, or null when the spec writes none for it. */
-  readonly value: GoNode | null;
+  /** For a var or a const, the spec that declares it and the name's position there. */
+  readonly spec: { readonly entry: SpecEntry; readonly index: number } | null;
   /**
    * For a var or a const, its declared type, which a const without one
    * takes from the spec before it. For an alias, the type it is another
@@ -125,26 +127,24 @@ function declarationOf(
     node,
     file: file.path,
     inTests: file.inTests,
-    value: null,
+    spec: null,
     type: null,
   };
 }
 
-/** The names a group of var or const specs declares, with the value and the type each is written with. */
+/** The names a group of var or const specs declares, with the spec and the type each is written with. */
 function specDeclarations(
   declaration: GoNode,
   kind: "variable" | "constant",
   file: ItemFile,
 ): PackageDeclaration[] {
-  return typedSpecsOf(declaration).flatMap(({ spec, type }) => {
-    const names = spec.childrenForFieldName("name");
-    const values = spec.childForFieldName("value")?.namedChildren ?? [];
-    return names.map((name, index) => ({
+  return typedSpecsOf(declaration).flatMap((entry) =>
+    entry.spec.childrenForFieldName("name").map((name, index) => ({
       ...declarationOf(file, name.text, kind, name),
-      value: values.length === names.length ? (values[index] ?? null) : null,
-      type,
-    }));
-  });
+      spec: { entry, index },
+      type: entry.type,
+    })),
+  );
 }
 
 /** Every top-level declaration of a package's files, by name, in the order the files are read. */
@@ -184,6 +184,20 @@ export function declaringSidesOf(
     });
   }
   return sides;
+}
+
+/** Each name a package declares as one of `kinds`. */
+export function declaredAsOneOf(
+  items: PackageItems,
+  kinds: readonly PackageItemKind[],
+): Set<string> {
+  const found = new Set<string>();
+  for (const [name, declared] of items.declarations) {
+    if (declared.some((one) => kinds.includes(one.kind))) {
+      found.add(name);
+    }
+  }
+  return found;
 }
 
 /** A package with its items, as the emitter reads it. */
@@ -241,7 +255,7 @@ function emitDeclaration(
   writes: NameWrites,
 ): void {
   const key = nameKey(module, declaration.name);
-  const value = declaredValueOf(file, declaration);
+  const value = DECLARED_VALUES[declaration.kind](db, file, declaration);
   writes.declare(key, declaration.name, value, declaration.node);
   const exported = EXPORTED_AS_DECLARED.has(declaration.kind) ? value : key;
   db.add("exportsAs", [module, declaration.name, exported ?? key]);
@@ -254,33 +268,32 @@ function emitDeclaration(
   }
 }
 
+/** The key of what a declaration gives its name, or null when it writes no value of its own. */
 const DECLARED_VALUES: Record<
   PackageItemKind,
-  (file: GoFileNames, declaration: PackageDeclaration) => string | null
+  (
+    db: Database,
+    file: GoFileNames,
+    declaration: PackageDeclaration,
+  ) => string | null
 > = {
-  function: (file, declaration) => nodeKey(file.path, declaration.node),
-  type: (file, declaration) => nodeKey(file.path, declaration.node),
-  alias: (file, declaration) =>
+  function: (_db, file, declaration) => nodeKey(file.path, declaration.node),
+  type: (_db, file, declaration) => nodeKey(file.path, declaration.node),
+  alias: (_db, file, declaration) =>
     declaration.type === null ? null : typeKeyOf(file, declaration.type),
   variable: valueOfSpec,
   constant: valueOfSpec,
 };
 
 function valueOfSpec(
+  db: Database,
   file: GoFileNames,
   declaration: PackageDeclaration,
 ): string | null {
-  return declaration.value === null
+  const spec = declaration.spec;
+  return spec === null
     ? null
-    : valueKeyOf(file, declaration.value);
-}
-
-/** The key of what a declaration gives its name, or null when it writes no value of its own. */
-function declaredValueOf(
-  file: GoFileNames,
-  declaration: PackageDeclaration,
-): string | null {
-  return DECLARED_VALUES[declaration.kind](file, declaration);
+    : (specValueAt(db, file, spec.entry, spec.index)?.key ?? null);
 }
 
 /** The name a receiver's type is written with, `Server` in `(s *Server)` and in `(l List[T])`. */
@@ -363,6 +376,75 @@ export function emitFunctionFacts(ctx: GoFactContext, fn: GoNode): void {
     db.add("functionInTests", [fnKey]);
   }
   emitNamedResults(ctx, fn, fnKey);
+  emitDeclaredResults(ctx, fn, fnKey, fnKey);
+}
+
+/**
+ * What a function's or an interface method's result types say a call to
+ * it gives back, whatever its body returns. One result is the type. Two
+ * or more are an object that has each result's declaration under its
+ * position, with the result's type, so `u, err := f()` reads position 0
+ * off it. A named result is keyed the way the body reads it, under
+ * `bodyKey`; an interface method has no body and passes null.
+ */
+function emitDeclaredResults(
+  ctx: GoFactContext,
+  fn: GoNode,
+  fnKey: string,
+  bodyKey: string | null,
+): void {
+  const { db, file } = ctx;
+  const result = fn.childForFieldName("result");
+  if (result === null) {
+    return;
+  }
+  const positions =
+    result.type === "parameter_list"
+      ? resultPositions(file, result, bodyKey)
+      : [{ key: null, type: result }];
+  const [only] = positions;
+  if (positions.length === 1 && only !== undefined) {
+    const typeKey = typeKeyOf(file, only.type);
+    if (typeKey !== null) {
+      db.add("returnsClass", [fnKey, typeKey]);
+    }
+    return;
+  }
+
+  const resultsKey = nodeKey(file.path, result);
+  db.add("objectValue", [resultsKey]);
+  db.add("returnsClass", [fnKey, resultsKey]);
+  positions.forEach((position, index) => {
+    if (position.key !== null) {
+      db.add("holdsProperty", [resultsKey, String(index), position.key]);
+      emitDeclaredType(ctx, position.key, position.type);
+    }
+  });
+}
+
+/** Each result a parenthesized result list declares, `(a, b int)` two of them, with its key and type. */
+function resultPositions(
+  file: GoFileNames,
+  list: GoNode,
+  bodyKey: string | null,
+): { key: string | null; type: GoNode }[] {
+  return list.namedChildren.flatMap((declaration) => {
+    const type = declaration.childForFieldName("type");
+    if (type === null) {
+      return [];
+    }
+    const names = declaration.childrenForFieldName("name");
+    if (names.length === 0) {
+      return [{ key: nodeKey(file.path, declaration), type }];
+    }
+    return names.map((name) => ({
+      key:
+        name.text === BLANK || bodyKey === null
+          ? nodeKey(file.path, name)
+          : nameKey(bodyKey, name.text),
+      type,
+    }));
+  });
 }
 
 function emitParameter(
@@ -434,15 +516,6 @@ export function emitDeclaredType(
   }
 }
 
-/** The object a struct or an interface type is: its type spec when it has one, else the type itself. */
-function objectKeyOf(file: GoFileNames, type: GoNode): string {
-  const spec = type.parent;
-  return spec?.type === "type_spec" &&
-    spec.childForFieldName("type")?.id === type.id
-    ? nodeKey(file.path, spec)
-    : nodeKey(file.path, type);
-}
-
 /** The name an embedded field is read under: the type's own name, without its package or type arguments. */
 function embeddedNameOf(type: GoNode): string | null {
   const base = baseOfType(type);
@@ -469,7 +542,7 @@ function writtenBaseOf(type: GoNode): string {
  */
 export function emitTypeMembers(ctx: GoFactContext, type: GoNode): void {
   const { db, file } = ctx;
-  const object = objectKeyOf(file, type);
+  const object = typeObjectKeyOf(file, type);
   db.add("objectValue", [object]);
   const members =
     type.type === "struct_type"
@@ -487,13 +560,11 @@ const MEMBER_READERS: Record<
   field_declaration: emitField,
   method_elem: (ctx, object, method) => {
     const name = method.childForFieldName("name");
+    const methodKey = nodeKey(ctx.file.path, method);
     if (name !== null) {
-      ctx.db.add("holdsProperty", [
-        object,
-        name.text,
-        nodeKey(ctx.file.path, method),
-      ]);
+      ctx.db.add("holdsProperty", [object, name.text, methodKey]);
     }
+    emitDeclaredResults(ctx, method, methodKey, null);
   },
   type_elem: (ctx, object, element) => {
     const [only, ...rest] = element.namedChildren;
@@ -549,7 +620,7 @@ export function emitTypeSpec(ctx: GoFactContext, spec: GoNode): void {
     nameKey(nodeKey(file.path, scope), name.text),
     name.text,
     {
-      value: spec,
+      value: { key: specKey, node: spec, part: null },
       at: spec.parent ?? spec,
       scope,
     },
