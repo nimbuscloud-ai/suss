@@ -921,6 +921,90 @@ describe("discoverUnits: controller actions", () => {
     ).toBeNull();
   });
 
+  describe("an action that asks whether it already responded", () => {
+    const pack = railsTestPack({
+      routesFor: () => [],
+      responseStatusCalls: [
+        { name: "render", statusKeyword: "status" },
+        { name: "head", statusArgument: 0 },
+      ],
+      statusCodeNames: { forbidden: 403, created: 201, gone: 410 },
+      respondedQuery: "performed?",
+    });
+    const helpers = [
+      "  private",
+      "  def check_owner",
+      "    render json: {}, status: :forbidden unless owner?",
+      "  end",
+      "  def deny",
+      "    head :gone",
+      "  end",
+      "end",
+    ];
+    async function outcomesOf(action: readonly string[]) {
+      const units = await discoverActions(
+        [
+          "class OrdersController < ApplicationController",
+          "  def create",
+          ...action,
+          "  end",
+          ...helpers,
+        ].join("\n"),
+        pack,
+      );
+      return units
+        .find((unit) => unit.identity.name === "create")
+        ?.branches.map((branch) => {
+          const reading = branch.statusCodeReading?.reading;
+          const status =
+            reading?.kind === "written" ? reading.value : reading?.kind;
+          const when = branch.conditions.map(
+            (one) =>
+              `${one.polarity === "negative" ? "!" : ""}${one.sourceText}${one.neverHolds === undefined ? "" : " (never)"}`,
+          );
+          return `${status} @${branch.location.start} [${when.join(" & ")}]`;
+        });
+    }
+
+    it("never takes `return if performed?` after a helper that responds on some of its paths", async () => {
+      expect(
+        await outcomesOf([
+          "    check_owner",
+          "    return if performed?",
+          "    head :created",
+        ]),
+      ).toEqual([
+        "403 @3 [!owner?]",
+        "201 @5 [!performed? & owner?]",
+        "absent @4 [performed? (never) & owner?]",
+      ]);
+    });
+
+    it("never takes `head :forbidden and return if performed?` after such a helper", async () => {
+      expect(
+        await outcomesOf([
+          "    check_owner",
+          "    head :forbidden and return if performed?",
+          "    head :created",
+        ]),
+      ).toEqual([
+        "403 @3 [!owner?]",
+        "403 @4 [performed? (never) & owner?]",
+        "201 @5 [!performed? & owner?]",
+      ]);
+    });
+
+    it("reads nothing past a helper that responds on every path", async () => {
+      expect(
+        await outcomesOf([
+          "    deny",
+          "    return if performed?",
+          "    head :created",
+        ]),
+      ).toEqual(["410 @3 []"]);
+    });
+  });
+
   it("keeps a raise of a class the run did not read as a throw a StandardError handler may catch", async () => {
     const pack = railsTestPack({
       routesFor: () => [],

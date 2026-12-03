@@ -46,14 +46,17 @@ import {
   operandsOf,
   predicateOf,
 } from "./paths/predicates.js";
-import { settledConditionOf } from "./paths/settledConditions.js";
+import {
+  negationsAround,
+  settledConditionOf,
+} from "./paths/settledConditions.js";
 import { guardInputs } from "./provenance.js";
 import { raisedTerminal } from "./raisedStatuses.js";
 import { escapingRaises } from "./raises.js";
 import { bodyReadingOfCall } from "./responseBody.js";
 import { evaluatedValue } from "./values/evaluator.js";
 
-import type { Effect, TypeShape } from "@suss/behavioral-ir";
+import type { Effect, Predicate, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   ConditionInfo,
@@ -338,6 +341,13 @@ interface ConditionReading {
   readonly inputs: GuardInputs | undefined;
   readonly facts: Database | undefined;
   readonly settled: Map<number, SettledCondition | null>;
+  /** The pack's "already responded" query, for an action whose paths end at a response. */
+  readonly responded?: RespondedQuery | undefined;
+}
+
+interface RespondedQuery {
+  readonly name: string;
+  readonly locals: ReadonlySet<string>;
 }
 
 /** One of the engine's conditions as a raw condition, with the predicate read out of its Ruby expression when it has one. */
@@ -346,10 +356,13 @@ function conditionOf(
   reading: ConditionReading,
 ): RawCondition {
   const expression = condition.expression;
+  const responded =
+    expression === null ? null : respondedTest(expression, reading.responded);
   const raw: RawCondition = {
     sourceText: condition.sourceText,
     structured:
-      expression === null ? null : predicateOf(expression, reading.inputs),
+      responded?.predicate ??
+      (expression === null ? null : predicateOf(expression, reading.inputs)),
     polarity: condition.polarity,
     source: condition.source,
   };
@@ -358,10 +371,46 @@ function conditionOf(
     expression?.id ?? null,
     reading.settled,
     () =>
-      expression === null
+      responded?.settled ??
+      (expression === null
         ? null
-        : settledConditionOf(expression, reading.facts),
+        : settledConditionOf(expression, reading.facts)),
   );
+}
+
+/**
+ * A test of whether the action already responded, such as Rails'
+ * `performed?`, read as a test of the call's truth. A response ends the
+ * path it is on, so every path still being read has not responded, and
+ * the call comes out false there.
+ */
+function respondedTest(
+  expression: RbNode,
+  responded: RespondedQuery | undefined,
+): { predicate: Predicate; settled: SettledCondition } | null {
+  if (responded === undefined) {
+    return null;
+  }
+  const { tested, negated } = negationsAround(expression);
+  if (
+    receiverlessName(tested, responded.locals) !== responded.name ||
+    field(tested, "arguments") !== null
+  ) {
+    return null;
+  }
+  const test: Predicate = {
+    type: "truthinessCheck",
+    subject: { type: "unresolved", sourceText: tested.text },
+    negated: false,
+  };
+  return {
+    predicate: negated ? { type: "negation", operand: test } : test,
+    settled: {
+      truth: negated,
+      values: { type: "literal", value: false },
+      every: "falsy",
+    },
+  };
 }
 
 /**
@@ -854,6 +903,10 @@ export function responseBranches(
     ),
     facts: options.facts,
     settled: new Map(),
+    responded:
+      pattern.respondedQuery === undefined
+        ? undefined
+        : { name: pattern.respondedQuery, locals: responders.locals },
   };
   const conditionsOf = (path: readonly PathCondition[]): RawCondition[] =>
     path.map((condition) => conditionOf(condition, reading));

@@ -157,6 +157,7 @@ const RAILS_CONTROLLER_METHODS = [
   "redirect_to",
   "redirect_back",
   "respond_to",
+  "performed?",
   "render_to_string",
   "url_for",
   "helpers",
@@ -291,6 +292,7 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
     responseStatusCalls: RESPONSE_STATUS_CALLS,
     statusCodeNames: RACK_STATUS_CODE_NAMES,
     formatSwitch: { name: "respond_to", matchesEvery: "any" },
+    respondedQuery: "performed?",
     libraryExceptions: LIBRARY_EXCEPTIONS,
     inheritedMethodNames: [
       ...RAILS_CONTROLLER_METHODS,
