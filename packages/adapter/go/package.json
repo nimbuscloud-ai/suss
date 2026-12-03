@@ -49,7 +49,9 @@
   },
   "dependencies": {
     "@suss/behavioral-ir": "0.41.0",
-    "@suss/extractor": "0.41.0"
+    "@suss/datalog": "0.41.0",
+    "@suss/extractor": "0.41.0",
+    "@suss/resolution": "0.41.0"
   },
   "devDependencies": {
     "@types/node": "*",

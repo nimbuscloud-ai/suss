@@ -12,7 +12,13 @@
       "path": "../../behavioral-ir/tsconfig.typecheck.json"
     },
     {
+      "path": "../../datalog/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../extractor/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../resolution/tsconfig.typecheck.json"
     }
   ]
 }

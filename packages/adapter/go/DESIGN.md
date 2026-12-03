@@ -1,8 +1,9 @@
 # Go adapter design
 
 The rules this package follows when it lays out a Go project: which
-files it reads, which of them are test code, and where an import's code
-is. The [README](./README.md) says what the package is for.
+files it reads, which of them are test code, where an import's code
+is, and which declaration each name refers to. The
+[README](./README.md) says what the package is for.
 
 ## Which files are read
 
@@ -125,3 +126,124 @@ pick one, and the import resolves as `external`.
 Nothing here reads the module cache or `go.sum`, so an `external`
 package is known by its module path, its version and its folder below
 the module, and nothing more.
+
+## Which declaration a name refers to
+
+`readGoFiles` parses every file the walk found, and `emitGoFacts` states
+the facts `@suss/resolution` reads to follow a name to its declaration.
+A file that cannot be read or parsed, or has no package clause, goes in
+`unread` with the reason, and every other file is still read.
+
+### Keys
+
+| What | Key | Example |
+|---|---|---|
+| A package | its folder | `/app/store` |
+| Another package clause in the folder | the folder, `@`, the name | `/app/store@store_test` |
+| A package-level name | the package, `#`, the name | `/app/store#Open` |
+| An import | the file, `#`, the name it binds | `/app/web/web.go#chi` |
+| A name declared in a function | the scope's node, `#`, the name | `/app/web/web.go:120-480#repo` |
+
+When a folder has more than one package clause, the one its importers
+get is keyed on the folder: not an external test package, then the one
+with the most production files, then the one named after the folder.
+
+A function's parameters and the names its body declares share one
+scope, keyed on the function. Every other block opens a scope, and so
+do `if`, `for`, `switch` and `select` statements and each case clause.
+A name is in scope from the end of the statement that declares it, so
+in `repo := repo.Group("")` the `repo` on the right is the outer one.
+A type switch declares its alias again in each clause.
+
+A read is looked up in this order: the scopes around it, the package,
+the file's imports, Go's universe block, then dot imports.
+
+### Imports
+
+An import binds its alias. Without one it binds the package clause name
+of the package it resolves to, when suss read that package, and
+otherwise the name goimports assumes from the path: the last element,
+or the one before it when the last is a major version such as `v5`,
+without a `go-` prefix, cut at the first character that is not part of
+an identifier. `gopkg.in/yaml.v3` binds `yaml`.
+
+`pkg.Name` is a property read off the import. The import is stated as a
+whole-package import of its path, and also of the package in the run it
+resolves to. So `chi.NewRouter` comes from `github.com/go-chi/chi/v5`'s
+`NewRouter`, which a pack matches, and `store.Open` reaches the `Open`
+the store package declares.
+
+A blank import binds nothing. A dot import brings in the capitalized
+names of a package in the run. For a package outside the run, suss
+cannot list the names, so a name nothing else declares is taken from
+the dot import only when the file has one such import.
+
+Each import is also stated as `importsModule(file, path)`, as Python
+states it, for a pack that asks whether a file imports its library.
+
+### Build constraints
+
+Files for different platforms, such as `open_unix.go` and
+`open_windows.go`, can each declare `Open`. Every declaration stays a
+candidate. A read of `Open` reaches each of them, and the package
+exports each of them. A variable declared in both gets each value, with
+`writesAllStated` when every declaration states one.
+
+### Test code
+
+A read in production code never resolves to a declaration in test
+code. A read in test code can resolve to production code.
+
+A package's production names are keyed on the package. When test files
+of the package declare names too, those go in a second view keyed on
+the package and `@tests`, which also re-exports every production name.
+A test file reads a name through the view when test code declares it,
+and through the package otherwise.
+
+Go builds a package's `_test.go` files only into that package's own
+tests. So an import from a test in the same folder, such as the
+external `store_test` package, sees the view, and every other importer
+sees the package. Production code that imports a package made only of
+test code, such as a `testing` folder, gets nothing from it.
+
+A test that assigns a production package variable, such as a clock it
+swaps out, keeps that write to itself. Production reads of the variable
+never see it, and neither do test reads, which costs a test a value it
+set.
+
+A method that a test file declares on a production type is still a
+member of that type. Go lets only test code call it.
+
+### Methods, fields and embedding
+
+A method is a member of its receiver's type, whichever file of the
+package declares the type, whether the receiver is a pointer or a
+value. Its receiver is the instance the method is called on. A struct
+field is a member with its declared type as `instanceOf`, so a method
+read off `s.repo` finds the method of the field's type. An interface's
+methods are members of the interface.
+
+An embedded field is a member under its type's name, and a base the
+struct `extends`, since Go promotes its fields and methods. Each base is
+also stated by the text it is written with, such as `http.Handler`, for
+a pack that matches a library base.
+
+Go takes the shallowest member with a name. When the struct has a field
+or method of the same name as one it would promote, a read steps to
+both, and the shared `readsOverridden` rule says the promoted one is
+hidden.
+
+A function or a type is exported as its declaration. A variable, a
+constant or an alias is exported as its key, whose writes say what it
+has.
+
+### What these facts leave out
+
+The package does not state facts for expressions yet: what a call
+returns, what a literal builds, or what a function returns. Until it
+does, a name written from a call is followed to the call and no
+further, so `repo := api.Group()` does not yet say which type `repo`
+is. In `a, b := f()`, each name gets
+a value no expression states. A write through a field, such as
+`s.count = 1`, is not a write to a name. A write to another package's
+variable, `pkg.Var = x`, is not recorded.
