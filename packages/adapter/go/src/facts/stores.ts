@@ -46,6 +46,13 @@ interface FieldWrite {
   readonly direct: boolean;
 }
 
+/** `job.Retries` written to, with its two parts. */
+interface FieldTarget {
+  readonly selector: GoNode;
+  readonly operand: GoNode;
+  readonly field: GoNode;
+}
+
 /** The writes one function makes to one field through one name. */
 interface FieldWrites {
   readonly owner: string;
@@ -115,14 +122,9 @@ export class PropertyWrites {
     ctx: GoFactContext,
     fn: GoNode,
     statement: GoNode,
-    selector: GoNode,
+    { selector, operand, field }: FieldTarget,
     value: WrittenValue,
   ): void {
-    const operand = selector.childForFieldName("operand");
-    const field = selector.childForFieldName("field");
-    if (operand === null || field === null) {
-      return;
-    }
     const owner = valueKeyOf(ctx.file, operand);
     const key = `${nodeKey(ctx.file.path, fn)} ${owner} ${field.text}`;
     const list = statementListOf(fn);
@@ -203,7 +205,13 @@ const STORE_TARGETS: Partial<
     }
 
     if (fn !== null && declaredIn(ctx.file, operand, fn)) {
-      stores.addNamed(ctx, fn, statement, target, value);
+      stores.addNamed(
+        ctx,
+        fn,
+        statement,
+        { selector: target, operand, field },
+        value,
+      );
       return;
     }
     ctx.db.add("storesProperty", [
