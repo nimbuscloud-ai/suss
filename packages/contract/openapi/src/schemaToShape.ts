@@ -49,7 +49,7 @@ export function schemaToShape(
 
   // 3.1 writes `type: ["string", "null"]` where 3.0 writes
   // `nullable: true`.
-  const { primary, nullable } = normalizeType(schema);
+  const { types, nullable, onlyNull } = statedTypes(schema);
 
   // 3.1's `const` is shorthand for a one-value enum.
   const effectiveEnum =
@@ -89,50 +89,75 @@ export function schemaToShape(
     return wrapNullable(mergeAllOf(schema.allOf, ctx), nullable);
   }
 
-  switch (primary) {
-    case "object":
-      return wrapNullable(objectToShape(schema, ctx), nullable);
-    case "array":
-      return wrapNullable(
-        { type: "array", items: schemaToShape(schema.items, ctx) },
-        nullable,
-      );
-    case "string":
-      return wrapNullable({ type: "text" }, nullable);
-    case "integer":
-      return wrapNullable({ type: "integer" }, nullable);
-    case "number":
-      return wrapNullable({ type: "number" }, nullable);
-    case "boolean":
-      return wrapNullable({ type: "boolean" }, nullable);
-    case "null":
-      return { type: "null" };
-    case null:
-      // The schema does not constrain the value at all.
-      return { type: "unknown" };
+  if (onlyNull) {
+    return { type: "null" };
   }
+
+  // A schema without a type doesn't constrain the value at all.
+  if (types.length === 0) {
+    return { type: "unknown" };
+  }
+
+  const shapes = types.map((type) => shapeOfType(type, schema, ctx));
+  return wrapNullable(
+    shapes.length === 1
+      ? (shapes[0] as TypeShape)
+      : { type: "union", variants: shapes },
+    nullable,
+  );
 }
 
-function normalizeType(schema: OpenApiSchema): {
-  primary: SchemaTypeName | null;
+/**
+ * The non-null types a schema lists, and whether it allows null. 3.0
+ * writes one type and keeps null apart in `nullable`, and 3.1 lists
+ * `"null"` among the types.
+ */
+function statedTypes(schema: OpenApiSchema): {
+  types: string[];
   nullable: boolean;
+  onlyNull: boolean;
 } {
-  // 3.0 keeps the nullable flag apart from `type`.
-  if (!Array.isArray(schema.type)) {
-    return {
-      primary: schema.type ?? null,
-      nullable: schema.nullable === true,
-    };
+  const written = typeList(schema);
+  const types = [...new Set(written.filter((type) => type !== "null"))];
+  const listsNull = types.length < written.length;
+  return {
+    types,
+    nullable: listsNull || schema.nullable === true,
+    onlyNull: listsNull && types.length === 0,
+  };
+}
+
+function typeList(schema: OpenApiSchema): readonly string[] {
+  if (Array.isArray(schema.type)) {
+    return schema.type;
   }
-  // 3.1 lists "null" among the types instead.
-  const nonNull = schema.type.filter((t): t is SchemaTypeName => t !== "null");
-  const nullable = schema.type.length !== nonNull.length;
-  if (nonNull.length === 0) {
-    return { primary: "null", nullable: false };
+  return schema.type === undefined ? [] : [schema.type];
+}
+
+type ShapeOfType = (schema: OpenApiSchema, ctx: SchemaContext) => TypeShape;
+
+const TYPE_SHAPES: Record<Exclude<SchemaTypeName, "null">, ShapeOfType> = {
+  object: (schema, ctx) => objectToShape(schema, ctx),
+  array: (schema, ctx) => ({
+    type: "array",
+    items: schemaToShape(schema.items, ctx),
+  }),
+  string: () => ({ type: "text" }),
+  integer: () => ({ type: "integer" }),
+  number: () => ({ type: "number" }),
+  boolean: () => ({ type: "boolean" }),
+};
+
+/** A type name OpenAPI doesn't define, such as 2.0's `file`, says nothing about the value. */
+function shapeOfType(
+  type: string,
+  schema: OpenApiSchema,
+  ctx: SchemaContext,
+): TypeShape {
+  if (!Object.hasOwn(TYPE_SHAPES, type)) {
+    return { type: "unknown" };
   }
-  // With several non-null types, only the first is kept. A union would be
-  // accurate, but nearly every spec writes `[T, "null"]`.
-  return { primary: nonNull[0], nullable };
+  return TYPE_SHAPES[type as keyof typeof TYPE_SHAPES](schema, ctx);
 }
 
 function objectToShape(schema: OpenApiSchema, ctx: SchemaContext): TypeShape {
