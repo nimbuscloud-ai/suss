@@ -295,8 +295,8 @@ describe("computePathConditions: sound degradation on declined shapes", () => {
   const declinedSources = [
     ["labeled", "outer: for (const k of a) { }\nreturn { status: 200 };"],
     [
-      "finally with a return",
-      "try { f(); } finally { return { status: 200 }; }",
+      "finally with a return after a try that can return",
+      "try { if (a) { return { status: 404 }; } f(); } finally { return { status: 200 }; }",
     ],
   ] as const;
 
@@ -316,6 +316,20 @@ describe("computePathConditions: sound degradation on declined shapes", () => {
       expect(marker.expression).toBeNull();
     });
   }
+
+  it("reads a return in a finally as the last statement when nothing in the try returns or throws", () => {
+    const fn = getFunction(`
+      export function handler(a: any, f: () => void) {
+        try { f(); } catch (e) { a.log(e); } finally { return { status: 200 }; }
+      }
+    `);
+    const terminals = returnTerminals(fn);
+    const result = computePathConditions(fn, terminals);
+    expect(pathSigs(result?.byTerminal.get(terminals[0]))).toEqual([
+      "<unconditional>",
+      "positive:catchBlock:catch",
+    ]);
+  });
 
   it("does NOT bail on unmodeled flow inside nested callbacks", () => {
     const fn = getFunction(`

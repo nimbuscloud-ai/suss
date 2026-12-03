@@ -131,7 +131,11 @@ export type StructuredStatement<Cond = unknown> =
        * out of one cannot say that the calls in another did not.
        */
       readonly clauseLines?: readonly LineRange[];
-      /** Kept only for validation. The engine does not model a finally that exits or contains one of the caller's terminals, and never enumerates its conditions. */
+      /**
+       * Cleanup the engine does not walk, unless it exits or contains one
+       * of the caller's terminals. Then it is walked after the try when
+       * nothing before it can leave, and otherwise the unit degrades.
+       */
       readonly finallyBody: StatementBlock<Cond> | null;
     })
   | (LoweredStatementParts<Cond> & {

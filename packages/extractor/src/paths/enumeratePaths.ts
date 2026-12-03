@@ -428,16 +428,22 @@ function stepTry<Cond, Terminal>(
   path: PathCond<Cond>[],
   ctx: Ctx<Cond, Terminal>,
 ): PathCond<Cond>[][] {
-  // A `finally` may only be cleanup. One that exits the unit or contains a
-  // caller's terminal degrades instead, since how a return from a finally
-  // interleaves with the others would be a guess.
-  if (stmt.finallyBody !== null) {
-    const finallyHasTerminal = stmt.finallyBody.some((s) =>
-      containsTerminal(ctx, s),
-    );
-    if (exitKindOfList(stmt.finallyBody) !== null || finallyHasTerminal) {
-      throw new UnmodeledFlow("finally block with exits or terminals");
-    }
+  const clauses = [
+    ...stmt.tryBody,
+    ...(stmt.elseBody ?? []),
+    ...stmt.handlers.flat(),
+  ];
+  const finallyEnds =
+    stmt.finallyBody !== null &&
+    (exitKindOfList(stmt.finallyBody) !== null ||
+      stmt.finallyBody.some((s) => containsTerminal(ctx, s)));
+  // How a return from a finally interleaves with an earlier one would be a
+  // guess. When nothing before it ends, every path runs it last.
+  if (
+    finallyEnds &&
+    (mayLeave(clauses) || clauses.some((s) => containsTerminal(ctx, s)))
+  ) {
+    throw new UnmodeledFlow("finally block with exits or terminals");
   }
 
   const unraised = enumerate(
@@ -449,7 +455,28 @@ function stepTry<Cond, Terminal>(
   const handled = stmt.handlers.flatMap((handler) =>
     enumerate(ctx, handler, catchPath),
   );
-  return [...unraised, ...withoutRepeats(handled)];
+  const ran = [...unraised, ...withoutRepeats(handled)];
+  if (!finallyEnds || stmt.finallyBody === null) {
+    return ran;
+  }
+  const { finallyBody } = stmt;
+  return ran.flatMap((before) => enumerate(ctx, finallyBody, before));
+}
+
+/**
+ * Whether a return or a throw anywhere in these statements, or a break or
+ * a continue outside a loop of their own, can leave them early.
+ */
+function mayLeave<Cond>(nodes: StatementBlock<Cond>, inLoop = false): boolean {
+  return nodes.some((node) => {
+    if (node.kind === "exit") {
+      return node.exit === "return" || node.exit === "throw" || !inLoop;
+    }
+    if (node.exitKind !== null) {
+      return true;
+    }
+    return mayLeave(ownBlocksOf(node), inLoop || node.kind === "loop");
+  });
 }
 
 /**

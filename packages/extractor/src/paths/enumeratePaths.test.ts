@@ -464,6 +464,45 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
     ).toThrow(UnmodeledFlow);
   });
 
+  it("reads a finally that ends every path as the statements after the try, when nothing before it ends", () => {
+    const t0 = opq(); // ensure; redirect_to ...; end
+    const guarded = mkIf(cond("follow?"), [opq()], null);
+    const statements = [mkTry([opq()], [[opq()], [guarded]], [t0])];
+    const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    expect(pathSigs(result.byTerminal.get("T0"))).toEqual([
+      "<unconditional>",
+      "positive:catchBlock:catch",
+      "positive:catchBlock:catch ∧ negative:explicit:follow?",
+      "positive:catchBlock:catch ∧ positive:explicit:follow?",
+    ]);
+  });
+
+  it("still degrades on a finally that ends every path after a handler that can leave", () => {
+    const t0 = opq();
+    const leaves = mkIf(cond("fatal?"), [thr()], null);
+    const statements = [mkTry([opq()], [[leaves]], [t0])];
+    const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
+
+    expect(() =>
+      enumerateStructuredPaths({ statements, terminalsByStmt }),
+    ).toThrow(UnmodeledFlow);
+  });
+
+  it("still degrades on a finally that ends every path after a break out of the try", () => {
+    const t0 = opq();
+    const statements = [
+      mkLoop("loop", [mkTry([mkIf(cond("done?"), [brk()], null)], [], [t0])]),
+    ];
+    const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
+
+    expect(() =>
+      enumerateStructuredPaths({ statements, terminalsByStmt }),
+    ).toThrow(UnmodeledFlow);
+  });
+
   it("walks every handler, whether or not the one before it leaves", () => {
     const first = ret();
     const second = thr();

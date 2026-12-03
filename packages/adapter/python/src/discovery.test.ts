@@ -2397,6 +2397,37 @@ describe("a handler whose control flow the path engine declines", () => {
   });
 });
 
+describe("a handler whose finally returns after a try that does not", () => {
+  it("reads the finally's return on the path through the try and the path through the except", async () => {
+    const source = [
+      "from myapp.wrappers.restx import route",
+      "",
+      "",
+      '@route("/todos")',
+      "class TodoList:",
+      "    def get(self):",
+      "        try:",
+      "            load()",
+      "        except KeyError:",
+      "            log()",
+      "        finally:",
+      "            return [], 200",
+      "",
+    ].join("\n");
+    const units = await unitsOf(source, [flaskRestxWithReturnStatus]);
+    const unit = units.find((u) => u.identity.name === "TodoList.get");
+
+    expect(
+      (unit?.branches ?? []).map((branch) => {
+        const reading = branch.statusCodeReading?.reading;
+        const status = reading?.kind === "written" ? reading.value : null;
+        const when = branch.conditions.map((one) => one.sourceText);
+        return `${status} [${when.join(" & ")}]`;
+      }),
+    ).toEqual(["200 []", "200 [catch]"]);
+  });
+});
+
 describe("a route the readers cannot turn into a unit (an empty path, which the binding builder refuses)", () => {
   const source = [
     "from myapp.wrappers.restx import route",

@@ -485,6 +485,17 @@ describe("responseBranches, the clauses of a begin and of a method", () => {
       ["201", "404 catch"],
     ],
     [
+      "an ensure that responds after a body and rescues that do not",
+      [
+        "read",
+        "rescue Missing",
+        "flash[:alert] = 'gone' if loud?",
+        "ensure",
+        CREATED,
+      ],
+      ["201", "201 catch loud?", "201 catch !loud?"],
+    ],
+    [
       "a rescue in a block",
       ["items.each do |item|", MISSING, "rescue Missing", INVALID, "end"],
       [
