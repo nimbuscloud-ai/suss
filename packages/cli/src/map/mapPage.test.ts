@@ -232,6 +232,29 @@ function pageParts(html: string): {
   };
 }
 
+describe("the map page's check block", () => {
+  it("counts the HTTP calls whose method suss could not read", () => {
+    const call = (name: string, method: string | null) =>
+      unit({
+        kind: "client",
+        file: "src/api.ts",
+        name,
+        binding: {
+          transport: "http",
+          semantics: { name: "rest", method, path: "/orders" },
+          recognition: "fetch",
+        },
+      });
+    const page = render(
+      modelOf([call("load", null), call("save", "POST"), call("drop", null)]),
+    );
+
+    expect(page).toContain(
+      '<span class="num">2</span><span>HTTP calls where suss could not read the method this call sends</span>',
+    );
+  });
+});
+
 describe("the map page's findings", () => {
   it("lists the first findings of each kind on a route and counts the rest", () => {
     const { data, findings } = pageParts(render(manyFindings(25), []));
