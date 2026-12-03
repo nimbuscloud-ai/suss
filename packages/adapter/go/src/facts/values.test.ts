@@ -146,6 +146,62 @@ func Values(raw any, byID map[int]*Parcel, list []*Parcel, ch chan *Parcel) {
     expect(selectorResolves(at, "received.Ship")).toEqual([ship]);
   });
 
+  it("gives the first name of a comma-ok receive or index the value, and ok none", async () => {
+    const at = await project({
+      "shop/models.go": MODELS,
+      [file]: `package shop
+
+func Take(ch chan *Parcel, byID map[int]*Parcel) {
+	got, ok := <-ch
+	got.Ship()
+	found, present := byID[1]
+	found.Ship()
+	_, _ = ok, present
+}
+`,
+    });
+    const fn = at.key(file, "func Take", "function_declaration");
+    const ship = method(at, "func (p *Parcel) Ship");
+
+    expect(selectorResolves(at, "got.Ship")).toEqual([ship]);
+    expect(selectorResolves(at, "found.Ship")).toEqual([ship]);
+    expect(at.rows("binds", nameKey(fn, "ok"))).toEqual([]);
+    expect(at.rows("binds", nameKey(fn, "present"))).toEqual([]);
+  });
+
+  it("reads new of a predeclared, written, imported or unknown type as a construction", async () => {
+    const at = await project({
+      "model/model.go": "package model\n\ntype Order struct{}\n",
+      [file]: `package shop
+
+import "example.com/app/model"
+
+func Make() {
+	_ = new(int)
+	_ = new([]string)
+	_ = new(model.Order)
+	_ = new(Unknown)
+}
+`,
+      "shop/dot.go": `package shop
+
+import . "example.com/app/model"
+
+func MakeDot() {
+	_ = new(Order)
+}
+`,
+    });
+    const calls = (relative: string, text: string) =>
+      at.rows("call", at.key(relative, text, "call_expression")).length;
+
+    expect(calls(file, "new(int)")).toBe(1);
+    expect(calls(file, "new([]string)")).toBe(1);
+    expect(calls(file, "new(model.Order)")).toBe(1);
+    expect(calls(file, "new(Unknown)")).toBe(1);
+    expect(calls("shop/dot.go", "new(Order)")).toBe(1);
+  });
+
   it("constructs an element literal whose type the outer literal gives", async () => {
     const at = await project({ "shop/models.go": MODELS, [file]: VALUES });
     const parcel = nameKey(at.path("shop"), "Parcel");
@@ -210,6 +266,80 @@ func Dispatch(kind string, id int) {
         at.key(file, "Pair[int](id)", "type_conversion_expression"),
       ),
     ).toEqual([nameKey(at.path("shop"), "Pair")]);
+  });
+
+  it("reads table[kind](x) through a local table, and []byte(s) as a conversion", async () => {
+    const at = await project({
+      [file]: `package shop
+
+func Run(kind string, id int, s string) {
+	table := map[string]func(int){}
+	table[kind](id)
+	_ = []byte(s)
+}
+`,
+    });
+    const fn = at.key(file, "func Run", "function_declaration");
+
+    expect(
+      at.rows(
+        "choosesWrittenEntry",
+        at.key(file, "table[kind]", "generic_type"),
+      ),
+    ).toEqual([nameKey(fn, "table")]);
+    expect(
+      at.rows("call", at.key(file, "[]byte(s)", "type_conversion_expression")),
+    ).toHaveLength(1);
+  });
+
+  it("calls a function that shadows a builtin as itself", async () => {
+    const at = await project({
+      [file]: `package shop
+
+func make(n int) []int { return nil }
+
+func Build() {
+	_ = make(3)
+}
+`,
+    });
+
+    expect(at.rows("call", at.key(file, "make(3)", "call_expression"))).toEqual(
+      [nameKey(at.path("shop"), "make")],
+    );
+  });
+});
+
+describe("slices and keys a literal works out", () => {
+  it("states a slice of a value as a written value, and a computed key by the expression that computes it", async () => {
+    const at = await project({
+      [file]: `package shop
+
+type Kind string
+
+const Low Kind = "low"
+
+func Weights(s string) {
+	_ = s[1:3]
+	_ = map[Kind]int{Low: 1, "high": 2}
+}
+`,
+    });
+    const literal = at.key(
+      file,
+      'map[Kind]int{Low: 1, "high": 2}',
+      "composite_literal",
+    );
+
+    expect(
+      at.rows("writtenValue", at.key(file, "s[1:3]", "slice_expression")),
+    ).toEqual([""]);
+    expect(at.rows("holdsUnderKey", literal)).toEqual([
+      at.key(file, "1", "int_literal", 1),
+    ]);
+    expect(at.rows("computedKeyAt", literal)).toEqual([
+      `0 ${nameKey(at.path("shop"), "Low")}`,
+    ]);
   });
 });
 
@@ -347,6 +477,61 @@ const (
     ]);
     expect(at.rows("writtenValue", shipped)).toEqual([""]);
   });
+
+  it("gives a const spec without a value the same value when the spec before writes no iota", async () => {
+    const at = await project({
+      [file]: `package shop
+
+const (
+	Low = "low"
+	Also
+)
+`,
+    });
+
+    expect(at.rows("binds", nameKey(at.path("shop"), "Also"))).toEqual([
+      at.key(file, '"low"', "interpreted_string_literal"),
+    ]);
+  });
+});
+
+describe("a range clause", () => {
+  it("states positions for a literal it ranges over, none for a call, and a channel's element", async () => {
+    const at = await project({
+      "shop/models.go": MODELS,
+      [file]: `package shop
+
+func parcels() []*Parcel { return nil }
+
+func Loop(ch chan *Parcel) {
+	for i, p := range []*Parcel{} {
+		_, _ = i, p
+	}
+	for j, q := range parcels() {
+		_, _ = j, q
+	}
+	for r := range ch {
+		r.Ship()
+	}
+}
+`,
+    });
+    const first = at.key(file, "for i, p", "for_statement");
+    const second = at.key(file, "for j, q", "for_statement");
+    const third = at.key(file, "for r", "for_statement");
+    const fn = at.key(file, "func Loop", "function_declaration");
+
+    expect(at.rows("positionOf", nameKey(first, "i"))).toEqual([
+      nameKey(first, "p"),
+    ]);
+    expect(at.rows("positionOf", nameKey(second, "j"))).toEqual([]);
+    expect(at.rows("elementOf", nameKey(third, "r"))).toEqual([
+      nameKey(fn, "ch"),
+    ]);
+    expect(selectorResolves(at, "r.Ship")).toEqual([
+      method(at, "func (p *Parcel) Ship"),
+    ]);
+  });
 });
 
 describe("writes to a field", () => {
@@ -370,5 +555,38 @@ func Weigh(given *Parcel) {
     expect(at.rows("storesProperty", nameKey(fn, "given"))).toEqual([
       `Weight ${at.key(file, "4", "int_literal")} unplaced`,
     ]);
+  });
+
+  it("leaves a value written over, and a write through a chain of fields, unplaced", async () => {
+    const at = await project({
+      "shop/models.go": MODELS,
+      [file]: `package shop
+
+type Crate struct {
+	Parcel *Parcel
+}
+
+func Pack(crate *Crate) {
+	parcel := &Parcel{}
+	parcel.Weight = 1
+	parcel.Weight = 2
+	crate.Parcel.Weight = 5
+}
+`,
+    });
+    const fn = at.key(file, "func Pack", "function_declaration");
+
+    expect(at.rows("storesProperty", nameKey(fn, "parcel"))).toEqual(
+      [
+        `Weight ${at.key(file, "2", "int_literal")} name`,
+        `Weight ${at.key(file, "1", "int_literal")} unplaced`,
+      ].sort(),
+    );
+    expect(
+      at.rows(
+        "storesProperty",
+        at.key(file, "crate.Parcel", "selector_expression"),
+      ),
+    ).toEqual([`Weight ${at.key(file, "5", "int_literal")} unplaced`]);
   });
 });

@@ -16,7 +16,9 @@ describe("unquoteGo", () => {
 
   it("is null for text that is not a Go string literal", () => {
     expect(unquoteGo(String.raw`"\q"`)).toBeNull();
+    expect(unquoteGo(String.raw`"\xg1"`)).toBeNull();
     expect(unquoteGo("'a'")).toBeNull();
     expect(unquoteGo('"open')).toBeNull();
+    expect(unquoteGo('"')).toBeNull();
   });
 });

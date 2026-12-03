@@ -209,4 +209,41 @@ describe("jsonFieldsOf", () => {
     expect(names("Prefers")).toEqual(["Tagged.X"]);
     expect(names("Twice")).toEqual([]);
   });
+
+  it("reads a struct embedded again deeper down only where it is shallowest", async () => {
+    const types = await declared(`package shop
+
+type Inner struct{ Y int }
+
+type Mid struct{ Inner }
+
+type Shallow struct {
+	Mid
+	Inner
+}
+`);
+    const { fields } = jsonFieldsOf(types.struct("Shallow"), types.resolve);
+
+    expect(fields.map((field) => field.path.join("."))).toEqual(["Inner.Y"]);
+  });
+
+  it("reads a parenthesized type, and gives up on a type defined through itself", async () => {
+    const types = await declared(`package shop
+
+type Loop Again
+
+type Again Loop
+
+type Counts struct {
+	Total (int) \`json:"total,string"\`
+	Spin  Loop  \`json:"spin,string"\`
+}
+`);
+    const { fields } = jsonFieldsOf(types.struct("Counts"), types.resolve);
+    const quoted = (name: string) =>
+      fields.find((field) => field.name === name)?.quoted;
+
+    expect(quoted("total")).toBe(true);
+    expect(quoted("spin")).toBe(false);
+  });
 });
