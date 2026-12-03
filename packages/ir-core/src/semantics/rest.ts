@@ -212,9 +212,13 @@ function routeSpelling(raw: string): { method: string; path: string } | null {
   };
 }
 
-/** The method as a label prints it, `ANY` when the source gave none. */
+/** What a label prints in place of a method suss couldn't read. */
+export const UNREAD_METHOD_LABEL = "(method unread)";
+
 function methodLabel(semantics: RestSemantics): string {
-  return semantics.method === null ? "ANY" : semantics.method.toUpperCase();
+  return semantics.method === null
+    ? UNREAD_METHOD_LABEL
+    : semantics.method.toUpperCase();
 }
 
 /**
@@ -368,6 +372,15 @@ export const restSemantics = defineBoundarySemantics({
     sidesAgree(a, b) {
       return methodsAgree(a.method, b.method) && hostsAgree(a, b);
     },
+    /** A call with a path and a method suss couldn't read is a call with the method `"*"`. */
+    unreadAgreement(semantics) {
+      return semantics.method === null && semantics.path !== null
+        ? { ...semantics, method: "*" }
+        : null;
+    },
+    agreementLabel(semantics) {
+      return semantics.method?.toUpperCase() ?? null;
+    },
     spansBuckets(semantics) {
       return (
         semantics.path !== null &&
@@ -401,9 +414,10 @@ export const restSemantics = defineBoundarySemantics({
       );
     },
     /**
-     * The identity key, with a missing half still readable: `ANY` when
-     * the source gave no method, and `?` when it gave no path. Null when
-     * both are missing, since then there is nothing to show.
+     * The identity key, with a missing half still readable: `(method
+     * unread)` when suss couldn't read the method, and `?` when it
+     * couldn't read the path. Null when both are missing, since then
+     * there is nothing to show.
      */
     displayLabel(semantics) {
       if (semantics.method === null && semantics.path === null) {

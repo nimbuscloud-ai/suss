@@ -144,6 +144,7 @@ export type { UnitInvocationSemantics } from "./semantics/unitInvocation.js";
 // them, so they are defined once here. `normalizeRuleBoundary` is
 // exported with the suppressions below.
 export {
+  agreementLabel,
   bindingIs,
   boundaryKey,
   boundaryLabel,
@@ -167,6 +168,7 @@ export {
   semanticsAgree,
   servesRequest,
   spansBuckets,
+  unreadAgreementBinding,
   withinScope,
   withoutOwnHost,
   withRewrittenPaths,
@@ -234,6 +236,7 @@ export {
   pathShape,
   routePathAdmits,
   routePathsMeet,
+  UNREAD_METHOD_LABEL,
   withOptionalFormat,
 } from "./semantics/rest.js";
 export {

@@ -1,5 +1,6 @@
 import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 import {
+  agreementLabel,
   boundaryKey,
   bucketsMeet,
   compareRanks,
@@ -7,6 +8,7 @@ import {
   pairRank,
   semanticsAgree,
   spansBuckets,
+  unreadAgreementBinding,
 } from "@suss/ir-core";
 
 import { isContractDocument } from "../contract/declaredContract.js";
@@ -24,6 +26,17 @@ export interface SummaryPair {
   provider: BehavioralSummary;
   consumer: BehavioralSummary;
   key: string;
+  /**
+   * Set when suss couldn't read the method the consumer sends, and every
+   * route at its path serves one method, so the pair rests on that guess.
+   */
+  methodUnread?: true;
+}
+
+/** A call whose method suss couldn't read, and the methods the routes at its path serve. */
+export interface SeveralMethods {
+  consumer: BehavioralSummary;
+  methods: string[];
 }
 
 /** Why a summary took no part in pairing. */
@@ -71,6 +84,12 @@ export interface PairingResult {
    * ambiguity instead.
    */
   ambiguous: AmbiguousPairing[];
+  /**
+   * Calls whose method suss couldn't read, at a path whose routes serve
+   * more than one method. Any one of them may be the route the call
+   * reaches, so none is paired.
+   */
+  severalMethods: SeveralMethods[];
 }
 
 /**
@@ -301,6 +320,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   // summary records is untouched.
   const keyOf = groundedKeys(summaries);
   const groundedBinding = new Map<BehavioralSummary, BoundaryBinding>();
+  const methodUnread = new Set<BehavioralSummary>();
 
   for (const summary of summaries) {
     const binding = summary.identity.boundaryBinding;
@@ -314,10 +334,14 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       continue;
     }
 
-    const grounded = keyOf(summary, binding);
+    const anyMethod = callWithAnyMethod(summary, binding);
+    const grounded = keyOf(summary, anyMethod ?? binding);
     if (grounded === null) {
       unpairable.push({ summary, reason: "unnamedBoundary" });
       continue;
+    }
+    if (anyMethod !== null) {
+      methodUnread.add(summary);
     }
 
     // A summary read from disk can have a kind this build does not know,
@@ -357,6 +381,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
   const matchedConsumers = new Set<BehavioralSummary>();
 
   const ambiguous: AmbiguousPairing[] = [];
+  const severalMethods: SeveralMethods[] = [];
 
   for (const consumers of consumersByKey.values()) {
     const exact = providersByKey.get(consumers.key);
@@ -396,6 +421,13 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       if (agreeing.length === 0) {
         continue;
       }
+      const unread = methodUnread.has(consumer);
+      const methods = unread ? methodsServed(agreeing) : [];
+      if (methods.length > 1) {
+        severalMethods.push({ consumer, methods });
+        matchedConsumers.add(consumer);
+        continue;
+      }
       // The highest ranked buckets are the ones the consumer reaches. A
       // tie across buckets is judged as one bucket is, so a spec still
       // pairs beside the handler it describes.
@@ -416,6 +448,7 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
           provider,
           consumer,
           key: pairKeyFor(provider, consumer, consumers.key),
+          ...(unread ? { methodUnread: true as const } : {}),
         });
         matchedProviders.add(provider);
         matchedConsumers.add(consumer);
@@ -449,5 +482,32 @@ export function pairSummaries(summaries: BehavioralSummary[]): PairingResult {
       unpairable,
     },
     ambiguous,
+    severalMethods,
   };
+}
+
+/**
+ * A consumer whose method suss couldn't read, as one that agrees with
+ * every provider in its bucket, so the methods the providers serve
+ * decide whether it pairs. Null for any other summary.
+ */
+function callWithAnyMethod(
+  summary: BehavioralSummary,
+  binding: BoundaryBinding,
+): BoundaryBinding | null {
+  return BOUNDARY_ROLE[summary.kind] === "consumer"
+    ? unreadAgreementBinding(binding)
+    : null;
+}
+
+/** Every method the providers in these buckets serve, `*` included as one of its own. */
+function methodsServed(buckets: readonly Bucket[]): string[] {
+  const methods = buckets.flatMap((bucket) =>
+    bucket.summaries.flatMap((provider) => {
+      const binding = provider.identity.boundaryBinding;
+      const label = binding === null ? null : agreementLabel(binding);
+      return label === null ? [] : [label];
+    }),
+  );
+  return [...new Set(methods)].sort();
 }

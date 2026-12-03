@@ -65,6 +65,17 @@ export interface BoundaryBehavior<S extends { name: string }> {
   sidesAgree?(a: S, b: S): boolean;
 
   /**
+   * For a consumer when suss couldn't read what `sidesAgree` compares,
+   * such as a REST call's method: the semantics that agree with every
+   * provider in its bucket, so what the providers there serve decides
+   * whether it pairs. Null for any other consumer.
+   */
+  unreadAgreement?(semantics: S): S | null;
+
+  /** What `sidesAgree` compares on a provider, as a reader writes it, such as a REST route's method. */
+  agreementLabel?(semantics: S): string | null;
+
+  /**
    * The key two providers of one operation share, such as a handler and
    * the spec that documents it. Defaults to `identityKey`. Leave out
    * what two sources can spell differently without serving different

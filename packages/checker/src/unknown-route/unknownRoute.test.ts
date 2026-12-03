@@ -44,7 +44,7 @@ function route(
 
 function client(
   name: string,
-  method: string,
+  method: string | null,
   path: string,
   opts: { workspace?: string; host?: string; file?: string } = {},
 ): BehavioralSummary {
@@ -367,6 +367,46 @@ describe("a call to a route its service does not serve", () => {
     };
 
     expect(findingsOf([...renamedShop(), helper])).toEqual([]);
+  });
+});
+
+describe("a call whose method suss could not read", () => {
+  it("is reported at full confidence when nothing in its service serves the path under any method", () => {
+    const findings = findingsOf([
+      ...renamedShop(),
+      client("loadSummary", null, "/api/orders/{id}/summary"),
+    ]);
+
+    expect(findings.map((f) => [f.description, f.confidence?.level])).toEqual([
+      [
+        "loadSummary calls /api/orders/{id}/summary with a method suss could not read, and shop, the service it calls, does not serve that path under any method. Every call gets a 404. Routes nearby: GET /api/orders/{id}/totals.",
+        "high",
+      ],
+    ]);
+  });
+
+  it("is not reported when a rewrite for one method covers the path, since the call may send that method", () => {
+    const findings = findingsOf([
+      route("GET", "/api/orders/{id}/totals"),
+      statement("nextjs", [
+        beside("rewrite", { path: "/api/{path*}", methods: ["POST"] }),
+      ]),
+      client("loadSummary", null, "/api/orders/{id}/summary"),
+    ]);
+
+    expect(findings).toEqual([]);
+  });
+
+  it("is listed as unchecked, labelled as a call with its method unread, when its service is not settled", () => {
+    const result = checked([
+      route("GET", "/api/orders", { workspace: "api" }),
+      statement("nextjs", [], "api"),
+      client("loadSummary", null, "/api/summary", { workspace: "web" }),
+    ]);
+
+    expect(result.unchecked.routes.map((u) => u.call)).toEqual([
+      "(method unread) /api/summary",
+    ]);
   });
 });
 

@@ -11,7 +11,7 @@ import {
 
 import { checkBodyCompatibility } from "./body/bodyCompatibility.js";
 import { withRunCauses } from "./causes.js";
-import { withSideConfidence } from "./confidence.js";
+import { markedLow, withSideConfidence } from "./confidence.js";
 import { checkConsumerContract } from "./consumer/consumerContract.js";
 import { checkConsumerSatisfaction } from "./consumer/consumerSatisfaction.js";
 import { checkContractAgreement } from "./contract/contractAgreement.js";
@@ -28,6 +28,7 @@ import { checkResponseMisread } from "./coverage/responseMisread.js";
 import { dedupeFindings, findingPerConsumerPath } from "./dedupe.js";
 import { buildInteractionIndex } from "./interactions/dispatcher.js";
 import { checkMessageBus } from "./message-bus/messageBusPairing.js";
+import { methodUnreadAt } from "./methodUnread.js";
 import { checkMetric } from "./metric/metricPairing.js";
 import { pairBoundaries } from "./pairing/boundaryPairs.js";
 import { servingFunction } from "./pairing/pairing.js";
@@ -44,6 +45,7 @@ import { checkComponentStoryAgreement } from "./story/componentStoryAgreement.js
 import { checkUnitInvocation } from "./unit-invocation/unitInvocationPairing.js";
 import {
   checkUnknownRoutes,
+  severalMethodsUnchecked,
   type UncheckedRoute,
 } from "./unknown-route/unknownRoute.js";
 import { responsesWithoutUnstatedNull } from "./unstatedNull.js";
@@ -183,6 +185,7 @@ export {
 } from "./flow/routingFacts.js";
 export { type MatchResult, predicatesMatch, subjectsMatch } from "./match.js";
 export { checkMessageBus } from "./message-bus/messageBusPairing.js";
+export { METHOD_UNREAD, methodUnreadAt } from "./methodUnread.js";
 export { checkMetric } from "./metric/metricPairing.js";
 export {
   type BoundaryCollision,
@@ -480,6 +483,7 @@ export function checkAll(summaries: BehavioralSummary[]): CheckAllResult {
       pairs: restPairs,
       unmatched: restUnmatched,
       ambiguous: restAmbiguous,
+      severalMethods: restSeveralMethods,
     },
     graphql,
   } = pairBoundaries(summaries);
@@ -496,7 +500,12 @@ export function checkAll(summaries: BehavioralSummary[]): CheckAllResult {
   // see it. The pass for its protocol reports the findings.
   for (const pair of restPairs) {
     if (pairIsCheckable(pair)) {
-      findings.push(...checkPair(pair.provider, pair.consumer, wrappers));
+      const found = checkPair(pair.provider, pair.consumer, wrappers);
+      findings.push(
+        ...(pair.methodUnread === true
+          ? found.map((f) => markedLow(f, methodUnreadAt(pair.consumer)))
+          : found),
+      );
     }
     pairInfo.push({
       key: pair.key,
@@ -574,7 +583,10 @@ export function checkAll(summaries: BehavioralSummary[]): CheckAllResult {
   findings.push(...checkMessageBus(production, interactionIndex, pairInfo));
   findings.push(...checkUnitInvocation(production, interactionIndex, pairInfo));
   findings.push(...checkMetric(production, interactionIndex));
-  const uncheckedRoutes: UncheckedRoute[] = [];
+  const uncheckedRoutes: UncheckedRoute[] = severalMethodsUnchecked(
+    production,
+    restSeveralMethods,
+  );
   findings.push(
     ...checkUnknownRoutes(production, unmatched.consumers, uncheckedRoutes),
   );

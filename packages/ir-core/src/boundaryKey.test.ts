@@ -509,7 +509,7 @@ describe("displayLabel", () => {
     ).toBe("GET /users/{id}");
   });
 
-  it("keeps a readable half when REST names only one", () => {
+  it("keeps a readable half when REST names only one, and says the method went unread", () => {
     expect(
       displayLabel(
         restBinding({
@@ -519,7 +519,7 @@ describe("displayLabel", () => {
           path: "/users",
         }),
       ),
-    ).toBe("ANY /users");
+    ).toBe("(method unread) /users");
   });
 
   it("shows the whole message-bus channel, bus included", () => {
