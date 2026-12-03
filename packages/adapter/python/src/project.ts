@@ -172,8 +172,6 @@ export interface ExtractPythonOptions {
   onTiming?: (report: TimingReport) => void;
   /** Called once with the file-by-file funnel, for `suss extract --explain`. */
   onExtractionReport?: (report: ExtractionReport) => void;
-  /** Called once with what the run could not read, on a run the cache serves too. */
-  onRunUnread?: (unread: RunUnread) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
@@ -220,6 +218,8 @@ async function parseAndBind(
 export interface ExtractPythonResult {
   summaries: BehavioralSummary[];
   facts: Database;
+  /** What the run could not read. A run the cache serves returns what the run that wrote the entry could not read. */
+  unread: RunUnread;
   /** The roots absolute imports were resolved against. */
   roots: string[];
   /** A manifest that might have declared a source directory and could not be read. */
@@ -440,11 +440,11 @@ export async function extractPythonProject(
     });
   if (lookup.kind === "hit") {
     options.onCacheDiagnostic?.(lookup.diagnostic);
-    options.onRunUnread?.(lookup.unread);
     options.onTiming?.(timer.report());
     return {
       summaries: composed(lookup.summaries),
       facts: new Database(),
+      unread: lookup.unread,
       roots,
       unreadManifests,
     };
@@ -468,11 +468,11 @@ export async function extractPythonProject(
       // A failed refresh costs the next run a rehash, nothing more.
     }
     options.onCacheDiagnostic?.({ kind: "hit" });
-    options.onRunUnread?.(plan.unread);
     options.onTiming?.(timer.report());
     return {
       summaries: composed(plan.allSummaries()),
       facts: new Database(),
+      unread: plan.unread,
       roots,
       unreadManifests,
     };
@@ -486,35 +486,31 @@ export async function extractPythonProject(
     plan === null || claimsLambdas(options.packs)
       ? null
       : recordsToReplay<PythonFileRecord>(plan.roots);
-  let summaries: BehavioralSummary[] | null = null;
-  let facts: Database | null = null;
+  let read: RunRead | null = null;
   if (plan !== null && records !== null) {
     try {
-      ({ summaries, facts } = await runPython(
+      read = await runPython(
         options,
         roots,
         cache,
         { plan, records },
         beforeLookup,
-      ));
+      );
     } catch (error) {
       if (!(error instanceof ReplayFailed)) {
         throw error;
       }
     }
   }
-  if (summaries === null || facts === null) {
+  if (read === null) {
     options.onCacheDiagnostic?.(lookup.diagnostic);
-    ({ summaries, facts } = await runPython(
-      options,
-      roots,
-      cache,
-      null,
-      beforeLookup,
-    ));
+    read = await runPython(options, roots, cache, null, beforeLookup);
   }
-  return { summaries, facts, roots, unreadManifests };
+  return { ...read, roots, unreadManifests };
 }
+
+/** What one try at reading the files returns. */
+type RunRead = Pick<ExtractPythonResult, "summaries" | "facts" | "unread">;
 
 /**
  * The directory a summary's id measures its file from. The CLI shortens
@@ -532,7 +528,7 @@ async function runPython(
   cache: RunCache,
   previous: Previous | null,
   beforeLookup: ReadonlyMap<string, PackTally>,
-): Promise<{ summaries: BehavioralSummary[]; facts: Database }> {
+): Promise<RunRead> {
   const { timer, cacheDir } = cache;
   const db = new Database();
   const summaryRoot = summaryRootOf(options);
@@ -1127,7 +1123,6 @@ async function runPython(
     });
   }
 
-  options.onRunUnread?.(unread);
   options.onExtractionReport?.(
     buildPythonExtractionReport({
       packs: options.packs,
@@ -1138,7 +1133,7 @@ async function runPython(
   );
   options.onTiming?.(timer.report());
 
-  return { summaries: composed, facts: db };
+  return { summaries: composed, facts: db, unread };
 }
 
 /** Whether the file imports, at module level, a module that starts with the prefix. */

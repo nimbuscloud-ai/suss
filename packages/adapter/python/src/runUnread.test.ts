@@ -1,5 +1,5 @@
 /**
- * What a run could not read is reported on every run: one that reads
+ * What a run could not read comes back from every run: one that reads
  * every file, one the cache serves whole, and one that reads only what
  * changed, which says what a full run would. A run from source declines
  * to cache, so `./version.js` is mocked here to let a cache directory
@@ -115,12 +115,10 @@ async function run(
   packs: PythonPack[] = [ENTRIES, BREAKS],
   cache: string | null = cacheDir,
 ): Promise<Run> {
-  const reported: RunUnread[] = [];
   const diagnostics: CacheDiagnostic[] = [];
   const noise = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-  let summaries: BehavioralSummary[];
   try {
-    ({ summaries } = await extractPythonProject({
+    const { summaries, unread } = await extractPythonProject({
       files: fs
         .readdirSync(root)
         .filter((name) => name.endsWith(".py"))
@@ -131,19 +129,17 @@ async function run(
       projectRoot: root,
       workspaceRoot: root,
       cacheDir: cache,
-      onRunUnread: (unread) => reported.push(unread),
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
-    }));
+    });
+    return {
+      summaries,
+      unread,
+      kind: diagnostics.at(-1)?.kind ?? "miss",
+      readAgain: diagnostics.at(-1)?.partial?.rootsReextracted,
+    };
   } finally {
     noise.mockRestore();
   }
-  expect(reported).toHaveLength(1);
-  return {
-    summaries,
-    unread: reported[0] as RunUnread,
-    kind: diagnostics.at(-1)?.kind ?? "miss",
-    readAgain: diagnostics.at(-1)?.partial?.rootsReextracted,
-  };
 }
 
 function edit(name: string, text: string): void {

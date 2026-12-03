@@ -207,8 +207,6 @@ export interface ExtractRubyOptions {
   onTiming?: (report: TimingReport) => void;
   /** Called once with the file-by-file funnel, for `suss extract --explain`. */
   onExtractionReport?: (report: ExtractionReport) => void;
-  /** Called once with what the run could not read, on a run the cache serves too. */
-  onRunUnread?: (unread: RunUnread) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
@@ -250,6 +248,8 @@ async function parseRubyRoot(source: string): Promise<RbNode> {
 export interface ExtractRubyResult {
   summaries: BehavioralSummary[];
   facts: Database;
+  /** What the run could not read. A run the cache serves returns what the run that wrote the entry could not read. */
+  unread: RunUnread;
 }
 
 /**
@@ -693,9 +693,12 @@ export async function extractRubyProject(
     });
   if (lookup.kind === "hit") {
     options.onCacheDiagnostic?.(lookup.diagnostic);
-    options.onRunUnread?.(lookup.unread);
     options.onTiming?.(timer.report());
-    return { summaries: composed(lookup.summaries), facts: new Database() };
+    return {
+      summaries: composed(lookup.summaries),
+      facts: new Database(),
+      unread: lookup.unread,
+    };
   }
 
   const plan =
@@ -716,9 +719,12 @@ export async function extractRubyProject(
       // A failed refresh costs the next run a rehash, nothing more.
     }
     options.onCacheDiagnostic?.({ kind: "hit" });
-    options.onRunUnread?.(plan.unread);
     options.onTiming?.(timer.report());
-    return { summaries: composed(plan.allSummaries()), facts: new Database() };
+    return {
+      summaries: composed(plan.allSummaries()),
+      facts: new Database(),
+      unread: plan.unread,
+    };
   }
 
   const cache: RunCache = { timer, cacheDir, layer, input };
@@ -1364,7 +1370,6 @@ async function runRuby(
     });
   }
 
-  options.onRunUnread?.(unread);
   options.onExtractionReport?.(
     buildRubyExtractionReport({
       packs: options.packs,
@@ -1375,7 +1380,7 @@ async function runRuby(
   );
   options.onTiming?.(timer.report());
 
-  return { summaries: composed, facts: db };
+  return { summaries: composed, facts: db, unread };
 }
 
 /** What one file's discovery found and depended on, replayed or done in this run. */
