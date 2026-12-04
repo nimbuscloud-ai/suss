@@ -8,13 +8,13 @@
 // treat it as a hard stop? They all ask it here, so a callback whose
 // calls count as the unit's cannot have branches that do not.
 //
-// This is ECMAScript knowledge, not runtime or framework knowledge, so
-// it lives in the adapter (see docs/theory/architecture.md, "Adapter vs pack
-// ownership"). A nested `FunctionExpression` / `ArrowFunction` is
-// lexical scope: a Promise executor, a `.then` callback, an
-// `array.forEach` body, an IIFE. The behavior inside it (calls, config
-// reads, response writes) is behavior of the enclosing unit, so the
-// walker descends and recognizers fire there as if the code were inline.
+// These rules live in the adapter. ECMAScript defines them, and a pack
+// adds only what a runtime or a framework defines. A nested
+// `FunctionExpression` / `ArrowFunction` is lexical scope: a Promise
+// executor, a `.then` callback, an `array.forEach` body, an IIFE. The
+// behavior inside it (calls, config reads, response writes) is behavior
+// of the enclosing unit, so the walker descends and recognizers fire
+// there as if the code were inline.
 // A nested `FunctionDeclaration` / `MethodDeclaration` is a named unit of
 // record reached through discovery or the reachable-closure pass; the
 // walker stops so its behavior isn't attributed twice.

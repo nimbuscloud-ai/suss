@@ -73,13 +73,15 @@ The report's changes come from [`suss inspect --diff`](/reference/cli/inspect), 
 
 ## Hooks
 
-| Hook | When | What it does | Waits up to |
-|---|---|---|---|
-| `SessionStart` | the session opens | Reads the whole project into the session record. This reading is the baseline everything later is compared with. It never blocks. | 90s |
-| `UserPromptSubmit` | you send a message | Keeps your message in the session record, and passes on any result that came in late. When the request has no change list yet, it tells the agent where to write one. It never blocks and never reads the project. | none |
-| `PostToolUse` | the agent runs Edit, Write, MultiEdit or NotebookEdit | Reads the project again (the extract cache keeps this cheap), finds the boundaries the edit changed, and compares the findings with the ones from before the edit. | 5s |
-| `Stop` | the agent finishes its turn | Reads the project once more, to catch a write made from Bash, and reports what changed since the baseline, checked against the change list when there is one. | 60s |
-| `SessionEnd` | the session closes | Stops any suss still running for the session and removes the summaries it kept. | 5s |
+| Hook | When | What it does | Waits up to | Timeout |
+|---|---|---|---|---|
+| `SessionStart` | the session opens | Reads the whole project into the session record. This reading is the baseline everything later is compared with. It never blocks. | 85s | 90s |
+| `UserPromptSubmit` | you send a message | Keeps your message in the session record, and passes on any result that came in late. When the request has no change list yet, it tells the agent where to write one. It never blocks and never reads the project. | doesn't wait | 5s |
+| `PostToolUse` | the agent runs Edit, Write, MultiEdit or NotebookEdit | Reads the project again (the extract cache keeps this cheap), finds the boundaries the edit changed, and compares the findings with the ones from before the edit. | 5s | 8s |
+| `Stop` | the agent finishes its turn | Reads the project once more, to catch a write made from Bash, and reports what changed since the baseline, checked against the change list when there is one. | 55s in all, 45s of it for the last edits | 60s |
+| `SessionEnd` | the session closes | Stops any suss still running for the session and removes the summaries it kept. | doesn't wait | 5s |
+
+The wait is how long the hook waits for suss to finish reading or comparing. The variables under [Large projects](#large-projects) change it. The timeout is the limit the plugin gives Claude Code. Claude Code stops the hook when it runs that long. Each wait ends a few seconds before its hook's timeout. The hook uses those seconds to reply.
 
 ### Feedback after an edit
 
@@ -248,6 +250,8 @@ To give the hooks more time, set these in the environment Claude Code runs in, i
 | `SUSS_SUPERVISOR_EDIT_MS` | 5000 | How long an edit's hook waits for its result. |
 | `SUSS_SUPERVISOR_STOP_MS` | 45000 | How long a stop waits for the last edits to be read, before it compares. |
 | `SUSS_SUPERVISOR_COMPARE_MS` | 60000 | How long each comparison a stop runs may take, the change list check among them. |
+
+Claude Code still stops each hook at the timeout in the [hook table](#hooks). A wait set longer than that doesn't give the hook more time, and the result arrives with a later hook instead.
 
 The hooks tell the agent about every new finding, each low-confidence one with its reason, and list the findings one cause explains once. Set `SUSS_SUPERVISOR_CONFIDENCE=high` to leave the low-confidence findings out of what the agent is told and of what keeps it from stopping, the way [`suss check --confidence high`](/reference/cli/check) does.
 

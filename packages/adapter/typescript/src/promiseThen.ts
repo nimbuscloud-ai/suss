@@ -1,10 +1,10 @@
 // promiseThen.ts: the `derivedFrom` link for Promise `.then` / `.catch`
 // callback parameters.
 //
-// ECMAScript defines what `Promise.prototype.then` resolves to, so this
-// binding lives in the adapter (docs/theory/architecture.md, "Adapter vs pack
-// ownership"). In `expr.then(cb)` the first parameter of `cb` is the
-// resolved value of `expr`. The proposal
+// This binding lives in the adapter. ECMAScript defines what
+// `Promise.prototype.then` resolves to, and a pack adds only what a
+// runtime or a framework defines. In `expr.then(cb)` the first
+// parameter of `cb` is the resolved value of `expr`. The proposal
 // (design/proposals/adapter-ecmascript-spec.md) describes a
 // `derivedFrom: { kind: "promise.then", upstream }` annotation that
 // multiple consumers follow. This module materializes that link once so
