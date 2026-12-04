@@ -5,9 +5,9 @@
  * An OpenAPI 3.0 document can't say whether a field written as a bare
  * `$ref` may be null, and its reader marks the null it adds there
  * `unstated`. A consumer reads the provider's response as the actual
- * side, where an unstated null asks nothing of it. The checks that walk
- * a body field by field would take the variant for a body that may be
- * null and stop seeing its fields, so they get the responses without it.
+ * side, where an unstated null asks nothing of it. The checks on a
+ * consumer get the responses without it, which keeps any of them from
+ * taking the variant for a claim that the value may be null.
  * Comparing a handler with its own document keeps every unstated null,
  * because there the document is the declared side, where the variant
  * accepts a null.
@@ -15,6 +15,8 @@
 
 import { readHttpMetadata } from "@suss/behavioral-ir";
 import { withChildShapes } from "@suss/ir-core";
+
+import { withoutVariants } from "./body/unionVariants.js";
 
 import type {
   BehavioralSummary,
@@ -28,17 +30,10 @@ export function isUnstatedNull(shape: TypeShape): boolean {
 
 /** The shape with every unstated null taken out, at any depth. */
 export function withoutUnstatedNull(shape: TypeShape): TypeShape {
-  const inner = withChildShapes(shape, withoutUnstatedNull);
-  if (inner.type !== "union") {
-    return inner;
-  }
-  const variants = inner.variants.filter((v) => !isUnstatedNull(v));
-  if (variants.length === 0 || variants.length === inner.variants.length) {
-    return inner;
-  }
-  return variants.length === 1
-    ? (variants[0] as TypeShape)
-    : { ...inner, variants };
+  return withoutVariants(
+    withChildShapes(shape, withoutUnstatedNull),
+    isUnstatedNull,
+  );
 }
 
 /** The summary with the unstated nulls taken out of its responses and its declared contract. */

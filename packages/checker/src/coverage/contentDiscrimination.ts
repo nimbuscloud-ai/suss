@@ -10,6 +10,7 @@
  * to tell the two apart.
  */
 
+import { withoutNull } from "../body/unionVariants.js";
 import {
   bodyAccessorsFor,
   statusAccessorsFor,
@@ -249,11 +250,11 @@ function sentBodies(provider: BehavioralSummary): SentBody[] {
 }
 
 /**
- * Whether reading `field` off this body gives a falsy value: the record
- * provably lacks it, or declares it as `false`, `0`, `""`, null or
- * undefined. A union needs every variant to.
+ * Whether reading `field` off every variant of this body other than null
+ * finds nothing there, or `false`, `0`, `""`, null or undefined.
  */
-function fieldIsFalsy(shape: TypeShape, field: string): boolean {
+function fieldIsFalsy(body: TypeShape, field: string): boolean {
+  const shape = withoutNull(body);
   if (shape.type === "union") {
     return shape.variants.every((variant) => fieldIsFalsy(variant, field));
   }

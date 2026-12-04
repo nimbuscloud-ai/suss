@@ -245,4 +245,37 @@ describe("checkConsumerContract", () => {
 
     expect(checkConsumerContract(p, c)).toEqual([]);
   });
+
+  it("reads the fields of an object the contract allows to be null", () => {
+    const orNull = (shape: TypeShape): TypeShape => ({
+      type: "union",
+      variants: [shape, { type: "null" }],
+    });
+    const p = withContractBodies(
+      provider("getUser", [
+        transition("t-200", { output: response(200), isDefault: true }),
+      ]),
+      [
+        {
+          statusCode: 200,
+          body: orNull(
+            record({ id: text, team: orNull(record({ name: text })) }),
+          ),
+        },
+      ],
+    );
+    const reading = (team: Record<string, TypeShape>) =>
+      checkConsumerContract(
+        p,
+        withExpectedInput(consumerWithFields("UserPage", 200, {}), 0, {
+          id: unknown,
+          team: record(team),
+        }),
+      ).map((f) => f.description);
+
+    expect(reading({ name: unknown })).toEqual([]);
+    expect(reading({ size: unknown })).toEqual([
+      'Consumer reads "team.size" on status 200, which the declared contract does not promise, so it relies on something the provider never agreed to keep',
+    ]);
+  });
 });

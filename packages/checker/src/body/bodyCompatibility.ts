@@ -18,6 +18,7 @@ import {
   makeBoundary,
   makeSide,
 } from "../coverage/responseMatch.js";
+import { withoutNull, withoutVariants } from "./unionVariants.js";
 
 import type {
   BehavioralSummary,
@@ -50,30 +51,22 @@ export function providerCoversConsumerFields(
     return "match";
   }
 
-  if (provider.type === "unknown" || provider.type === "ref") {
+  // A field that may be left out or null has the object's fields whenever
+  // it has any. findOptionalAccesses reports the optionality as its own info.
+  const present = withoutNull(unwrapOptional(provider));
+
+  if (present.type === "unknown" || present.type === "ref") {
     return "unknown";
   }
 
-  // An optional field (`union<T, undefined>`) still exists, so compare
-  // against the defined variant. findOptionalAccesses reports the
-  // optionality as its own info finding.
-  if (isOptionalShape(provider)) {
-    return providerCoversConsumerFields(
-      unwrapOptional(provider),
-      consumer,
-      missing,
-      at,
-    );
-  }
-
-  if (consumer.type === "record" && provider.type === "record") {
+  if (consumer.type === "record" && present.type === "record") {
     let result: MatchResult = "match";
     for (const key of Object.keys(consumer.properties)) {
       const path = at === "" ? key : `${at}.${key}`;
-      const providerProp = provider.properties[key];
+      const providerProp = present.properties[key];
       if (providerProp === undefined) {
         // A spread could supply the field.
-        if (provider.spreads && provider.spreads.length > 0) {
+        if (present.spreads && present.spreads.length > 0) {
           result = combineResults(result, "unknown");
           continue;
         }
@@ -93,7 +86,7 @@ export function providerCoversConsumerFields(
   }
 
   // A dictionary can have any key.
-  if (consumer.type === "record" && provider.type === "dictionary") {
+  if (consumer.type === "record" && present.type === "dictionary") {
     return "match";
   }
 
@@ -127,12 +120,13 @@ export function findOptionalAccesses(
   consumer: TypeShape,
   prefix: string[] = [],
 ): string[][] {
-  if (consumer.type !== "record" || provider.type !== "record") {
+  const present = withoutNull(provider);
+  if (consumer.type !== "record" || present.type !== "record") {
     return [];
   }
   const out: string[][] = [];
   for (const key of Object.keys(consumer.properties)) {
-    const providerProp = provider.properties[key];
+    const providerProp = present.properties[key];
     if (providerProp === undefined) {
       continue;
     }
@@ -157,14 +151,7 @@ function isOptionalShape(shape: TypeShape): boolean {
 }
 
 function unwrapOptional(shape: TypeShape): TypeShape {
-  if (!isOptionalShape(shape) || shape.type !== "union") {
-    return shape;
-  }
-  const nonUndef = shape.variants.filter((v) => v.type !== "undefined");
-  if (nonUndef.length === 1) {
-    return nonUndef[0];
-  }
-  return { type: "union", variants: nonUndef };
+  return withoutVariants(shape, (variant) => variant.type === "undefined");
 }
 
 /**

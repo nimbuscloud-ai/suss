@@ -377,6 +377,74 @@ describe("checkResponseMisread", () => {
     expect(findings[0].description).toContain('reads "missing"');
   });
 
+  describe("a body declared as an object or null", () => {
+    const orNull = (shape: TypeShape): TypeShape => ({
+      type: "union",
+      variants: [shape, { type: "null" }],
+    });
+
+    it("reports a field the object lacks", () => {
+      const p = provider("api", [
+        transition("t-200", {
+          output: response(200, orNull(record({ id: text }))),
+        }),
+      ]);
+      const c = consumer("client", [
+        reading("ct-200", {
+          conditions: [statusEq(200)],
+          fields: ["id", "label"],
+        }),
+      ]);
+
+      const findings = checkResponseMisread(p, c);
+      expect(findings.map((f) => f.description)).toEqual([
+        'This consumer branch reads "label", but the 200 body the provider sends does not include it, and neither does any other response.',
+      ]);
+    });
+
+    it("keeps a body-field guard off a body whose object lacks the field", () => {
+      // `if (!res.ok && res.error) show(res.message)` never runs on a 404
+      // whose object has no error, and the null can't make it truthy either.
+      const p = provider("api", [
+        transition("t-400", { output: response(400, record({ error: text })) }),
+        transition("t-404", {
+          output: response(404, orNull(record({ code: text }))),
+        }),
+      ]);
+      const c = consumer("client", [
+        reading("ct-failure", {
+          conditions: [successFlag(true), bodyFieldTruthy("error")],
+          fields: ["message"],
+        }),
+      ]);
+
+      const findings = checkResponseMisread(p, c);
+      expect(findings.map((f) => f.description)).toEqual([
+        expect.stringContaining("the 400 body"),
+      ]);
+    });
+
+    it("doesn't name a body whose object lacks the field as one that has it", () => {
+      const p = provider("api", [
+        transition("t-409", {
+          output: response(409, orNull(record({ code: text }))),
+        }),
+        transition("t-400", { output: response(400, record({ error: text })) }),
+        transition("t-404", {
+          output: response(404, orNull(record({ code: text }))),
+        }),
+      ]);
+      const c = consumer("client", [
+        reading("ct-404", { conditions: [statusEq(404)], fields: ["error"] }),
+      ]);
+
+      const findings = checkResponseMisread(p, c);
+      expect(findings.map((f) => f.description)).toEqual([
+        expect.stringContaining("apart from the 400 whose body"),
+      ]);
+    });
+  });
+
   it("stays quiet when another response with the same status carries the field", () => {
     const p = provider("api", [
       transition("t-200a", { output: response(200, record({ a: text })) }),
