@@ -1,11 +1,12 @@
 /**
- * A field written as a bare `$ref`, read end to end from made-up
- * projects in each language. An OpenAPI 3.0 document can't say whether
- * such a field may be null, and a handler that returns null there gets
- * no body error. A 3.1 document can, and the same handler keeps the
- * error, as does a handler that returns null at a typed 3.0 property.
- * A client that reads the same responses gets its findings about the
- * fields it reads, as it would if the document stated nothing about null.
+ * A field that may be null, read end to end from made-up projects in
+ * each language. An OpenAPI 3.0 document can't say whether a field
+ * written as a bare `$ref` may be null, and a handler that returns null
+ * there gets no body error. A 3.1 document can, and the same handler
+ * keeps the error, as does a handler that returns null at a typed 3.0
+ * property. A client that reads a field under an object that may be
+ * null gets its findings about the object's fields, whether the document
+ * leaves the null unstated or allows it.
  */
 
 import fs from "node:fs";
@@ -17,24 +18,10 @@ import { describe, expect, it } from "vitest";
 import { checkContractAgreement } from "@suss/checker";
 import { openApiToSummaries } from "@suss/contract-openapi";
 
-import { runCli } from "./run.js";
+import { quietly } from "./__fixtures__/quietly.js";
 
 import type { Finding } from "@suss/behavioral-ir";
 import type { OpenApiSpec } from "@suss/contract-openapi";
-
-async function quietly(argv: string[]): Promise<number> {
-  const swallow = (() => true) as typeof process.stdout.write;
-  const origOut = process.stdout.write.bind(process.stdout);
-  const origErr = process.stderr.write.bind(process.stderr);
-  process.stdout.write = swallow;
-  process.stderr.write = swallow;
-  try {
-    return await runCli(argv);
-  } finally {
-    process.stdout.write = origOut;
-    process.stderr.write = origErr;
-  }
-}
 
 function project(prefix: string, files: Record<string, string>): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -45,22 +32,28 @@ function project(prefix: string, files: Record<string, string>): string {
   return root;
 }
 
-/** Two routes return a parcel: `showParcel` with a null courier, `showDraft` with a null id too. */
-function parcelDocument(version: string): string {
-  const route = (path: string, operationId: string) => [
+const ref = (name: string) => `{ $ref: "#/components/schemas/${name}" }`;
+
+/** A GET route with an `id` in its path, as YAML lines under `paths`. */
+function route(path: string, operationId: string, body: string): string[] {
+  return [
     `  ${path}:`,
     "    get:",
     `      operationId: ${operationId}`,
     "      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]",
     "      responses:",
-    '        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ParcelRead" } } } }',
+    `        "200": { description: ok, content: { application/json: { schema: ${body} } } }`,
   ];
+}
+
+/** Two routes return a parcel: `showParcel` with a null courier, `showDraft` with a null id too. */
+function parcelDocument(version: string): string {
   return [
     `openapi: ${version}`,
     'info: { title: parcels, version: "1" }',
     "paths:",
-    ...route("/parcels/{id}", "showParcel"),
-    ...route("/drafts/{id}", "showDraft"),
+    ...route("/parcels/{id}", "showParcel", ref("ParcelRead")),
+    ...route("/drafts/{id}", "showDraft", ref("ParcelRead")),
     "components:",
     "  schemas:",
     "    CourierRead:",
@@ -77,18 +70,17 @@ function parcelDocument(version: string): string {
   ].join("\n");
 }
 
-type BodyErrors = Record<"showParcel" | "showDraft", Finding[]>;
-
-/** The body errors against each document, by the operation they're about. */
-async function bodyErrorsAgainst(
+/** The findings from checking the project's code against one document. */
+async function findingsAgainst(
   root: string,
   extract: string[],
+  text: string,
   version: string,
-): Promise<BodyErrors> {
+): Promise<Finding[]> {
   const out = path.join(root, `.out-${version}`);
   fs.mkdirSync(out);
   const document = path.join(root, `openapi-${version}.yaml`);
-  fs.writeFileSync(document, parcelDocument(version));
+  fs.writeFileSync(document, text);
   expect(
     await quietly([
       ...extract,
@@ -111,8 +103,19 @@ async function bodyErrorsAgainst(
   ).toBe(0);
   const report = path.join(root, `check-${version}.json`);
   await quietly(["check", "--dir", out, "--json", "-o", report]);
+  return JSON.parse(fs.readFileSync(report, "utf8")).findings as Finding[];
+}
+
+type BodyErrors = Record<"showParcel" | "showDraft", Finding[]>;
+
+/** The body errors against each document, by the operation they're about. */
+async function bodyErrorsAgainst(
+  root: string,
+  extract: string[],
+  version: string,
+): Promise<BodyErrors> {
   const bodies = (
-    JSON.parse(fs.readFileSync(report, "utf8")).findings as Finding[]
+    await findingsAgainst(root, extract, parcelDocument(version), version)
   ).filter((f) => f.description.includes("does not match the declared schema"));
   const about = (operation: string) =>
     bodies.filter((f) => f.consumer.summary.endsWith(`::${operation}`));
@@ -255,83 +258,79 @@ describe("a field the document writes as a bare $ref", () => {
   });
 });
 
+/** A fetch client function that reads `read` off the 200 body of `${prefix}/{id}`. */
+function reading(name: string, prefix: string, read: string): string {
+  return [
+    `export async function ${name}(id: number) {`,
+    `  const res = await fetch(\`${prefix}/\${id}\`);`,
+    "  if (res.status === 200) {",
+    "    const body = await res.json();",
+    `    return body.${read};`,
+    "  }",
+    "  return null;",
+    "}",
+    "",
+  ].join("\n");
+}
+
+type FindingsAbout = (name: string) => string[][];
+
+/** The kind, severity and description of each finding on a function of a made-up fetch client. */
+async function clientFindings(
+  functions: string[],
+  document: string,
+  version: string,
+): Promise<FindingsAbout> {
+  const root = project("suss-nullable-client-", {
+    "tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        target: "ES2022",
+        module: "NodeNext",
+        moduleResolution: "NodeNext",
+        lib: ["ES2022", "DOM"],
+        strict: true,
+      },
+      include: ["src"],
+    }),
+    "src/client.ts": functions.join("\n"),
+  });
+  const extract = [
+    "extract",
+    "-p",
+    path.join(root, "tsconfig.json"),
+    "-f",
+    "fetch",
+  ];
+  const findings = await findingsAgainst(root, extract, document, version);
+  return (name) =>
+    findings
+      .filter((f) => f.consumer.summary.endsWith(`::${name}`))
+      .map((f) => [f.kind, f.severity, f.description]);
+}
+
+/** A read of a field the 200 body lacks, reported by the misread check and against the contract. */
+function expectLabelReported(about: FindingsAbout, name: string): void {
+  const label = about(name);
+  expect(label.map(([kind]) => kind).sort()).toEqual([
+    "consumerContractViolation",
+    "misreadProviderResponse",
+  ]);
+  for (const [, , description] of label) {
+    expect(description).toContain('"label"');
+  }
+}
+
 describe("a client reading a response the document writes as a bare $ref", () => {
   it("gets a finding for each field it reads that the document doesn't promise, and says which", async () => {
-    const root = project("suss-unstated-client-", {
-      "tsconfig.json": JSON.stringify({
-        compilerOptions: {
-          target: "ES2022",
-          module: "NodeNext",
-          moduleResolution: "NodeNext",
-          lib: ["ES2022", "DOM"],
-          strict: true,
-        },
-        include: ["src"],
-      }),
-      "src/client.ts": [
-        "export async function parcelId(id: number) {",
-        "  const res = await fetch(`/parcels/${id}`);",
-        "  if (res.status === 200) {",
-        "    const body = await res.json();",
-        "    return body.id;",
-        "  }",
-        "  return null;",
-        "}",
-        "",
-        "export async function courierName(id: number) {",
-        "  const res = await fetch(`/parcels/${id}`);",
-        "  if (res.status === 200) {",
-        "    const body = await res.json();",
-        "    return body.courier.name;",
-        "  }",
-        "  return null;",
-        "}",
-        "",
-        "export async function draftLabel(id: number) {",
-        "  const res = await fetch(`/drafts/${id}`);",
-        "  if (res.status === 200) {",
-        "    const body = await res.json();",
-        "    return body.label;",
-        "  }",
-        "  return null;",
-        "}",
-        "",
-      ].join("\n"),
-    });
-    const out = path.join(root, ".out");
-    fs.mkdirSync(out);
-    const document = path.join(root, "openapi.yaml");
-    fs.writeFileSync(document, parcelDocument("3.0.3"));
-    expect(
-      await quietly([
-        "extract",
-        "-p",
-        path.join(root, "tsconfig.json"),
-        "-f",
-        "fetch",
-        "--no-cache",
-        "-o",
-        path.join(out, "code.json"),
-      ]),
-    ).toBe(0);
-    expect(
-      await quietly([
-        "contract",
-        "--from",
-        "openapi",
-        document,
-        "-o",
-        path.join(out, "contract.json"),
-      ]),
-    ).toBe(0);
-    const report = path.join(root, "check.json");
-    await quietly(["check", "--dir", out, "--json", "-o", report]);
-    const findings = JSON.parse(fs.readFileSync(report, "utf8"))
-      .findings as Finding[];
-    const about = (name: string) =>
-      findings
-        .filter((f) => f.consumer.summary.endsWith(`::${name}`))
-        .map((f) => [f.kind, f.severity, f.description]);
+    const about = await clientFindings(
+      [
+        reading("parcelId", "/parcels", "id"),
+        reading("courierName", "/parcels", "courier.name"),
+        reading("draftLabel", "/drafts", "label"),
+      ],
+      parcelDocument("3.0.3"),
+      "3.0.3",
+    );
 
     expect(about("parcelId")).toEqual([]);
     expect(about("courierName")).toEqual([
@@ -341,16 +340,88 @@ describe("a client reading a response the document writes as a bare $ref", () =>
         'Consumer reads "courier" on status 200, but the provider declares it optional',
       ],
     ]);
-    const label = about("draftLabel");
-    expect(label).toHaveLength(2);
-    expect(label.map(([kind]) => kind).sort()).toEqual([
-      "consumerContractViolation",
-      "misreadProviderResponse",
-    ]);
-    for (const [, , description] of label) {
-      expect(description).toContain('"label"');
-    }
+    expectLabelReported(about, "draftLabel");
   });
+});
+
+type Version = "3.0.3" | "3.1.0";
+
+/** How each version writes an object that may be null. */
+const OR_NULL: Record<
+  Version,
+  { ref: (name: string) => string; inline: string }
+> = {
+  "3.0.3": {
+    ref: (name) => `{ nullable: true, allOf: [${ref(name)}] }`,
+    inline: "type: object, nullable: true",
+  },
+  "3.1.0": {
+    ref: (name) => `{ anyOf: [${ref(name)}, { type: "null" }] }`,
+    inline: 'type: [object, "null"]',
+  },
+};
+
+/**
+ * A parcel whose courier and sender may be null and whose origin is a
+ * bare `$ref`. `showDraft` returns the parcel or null.
+ */
+function nullableDocument(version: Version): string {
+  const orNull = OR_NULL[version];
+  return [
+    `openapi: ${version}`,
+    'info: { title: parcels, version: "1" }',
+    "paths:",
+    ...route("/parcels/{id}", "showParcel", ref("ParcelRead")),
+    ...route("/drafts/{id}", "showDraft", orNull.ref("ParcelRead")),
+    "components:",
+    "  schemas:",
+    "    CourierRead:",
+    "      type: object",
+    "      required: [name]",
+    "      properties: { name: { type: string }, phone: { type: string } }",
+    "    ParcelRead:",
+    "      type: object",
+    "      required: [id, courier, sender, origin]",
+    "      properties:",
+    "        id: { type: integer }",
+    `        courier: ${orNull.ref("CourierRead")}`,
+    `        sender: { ${orNull.inline}, required: [name], properties: { name: { type: string } } }`,
+    `        origin: ${ref("CourierRead")}`,
+    "",
+  ].join("\n");
+}
+
+describe("a client reading an object the document allows to be null", () => {
+  it.each<Version>(["3.0.3", "3.1.0"])(
+    "gets its findings about the object's fields in %s",
+    async (version) => {
+      const about = await clientFindings(
+        [
+          reading("courierName", "/parcels", "courier.name"),
+          reading("courierPhone", "/parcels", "courier.phone"),
+          reading("senderName", "/parcels", "sender.name"),
+          reading("originName", "/parcels", "origin.name"),
+          reading("draftId", "/drafts", "id"),
+          reading("draftLabel", "/drafts", "label"),
+        ],
+        nullableDocument(version),
+        version,
+      );
+
+      expect(about("courierName")).toEqual([]);
+      expect(about("courierPhone")).toEqual([
+        [
+          "consumerContractViolation",
+          "info",
+          'Consumer reads "courier.phone" on status 200, but the provider declares it optional',
+        ],
+      ]);
+      expect(about("senderName")).toEqual([]);
+      expect(about("originName")).toEqual([]);
+      expect(about("draftId")).toEqual([]);
+      expectLabelReported(about, "draftLabel");
+    },
+  );
 });
 
 describe("two documents for one route", () => {

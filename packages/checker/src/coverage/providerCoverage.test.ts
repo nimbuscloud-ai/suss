@@ -343,6 +343,11 @@ describe("checkProviderCoverage", () => {
         { type: "union", variants: [recordBody("error"), existsFalse] },
         [],
       ],
+      [
+        "an object without it, or null",
+        { type: "union", variants: [recordBody("error"), { type: "null" }] },
+        [],
+      ],
       ["text, which may say anything", { type: "text" }, ["500"]],
     ])("reads a 500 that sends %s", (_label, failing, reported) => {
       const findings = checkProviderCoverage(
