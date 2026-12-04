@@ -263,6 +263,7 @@ export function dependenciesThroughLocalPackages(
 ): DeclaredDependency[] {
   const found: DeclaredDependency[] = [];
   const seen = new Set<string>();
+  const workspaceAt = workspaceReader();
   const queue: Array<{ dir: string; through: string | null }> = [
     { dir: path.resolve(dir), through: null },
   ];
@@ -276,7 +277,7 @@ export function dependenciesThroughLocalPackages(
     const fields =
       next.through === null ? OWN_DEPENDENCY_FIELDS : RUNTIME_DEPENDENCY_FIELDS;
     for (const [name, field] of declaredIn(manifest, fields)) {
-      const local = localPackageDir(next.dir, name);
+      const local = localPackageDir(next.dir, name, workspaceAt);
       found.push({ name, field, through: next.through, local });
       if (local !== null) {
         queue.push({ dir: local, through: name });
@@ -322,7 +323,11 @@ function declaredIn(
  * repository. Before an install there are no links, and the workspace
  * declaration at the top says where each package is instead.
  */
-export function localPackageDir(from: string, name: string): string | null {
+export function localPackageDir(
+  from: string,
+  name: string,
+  workspaceAt: (top: string) => WorkspaceLayout = readWorkspace,
+): string | null {
   const top = repositoryTopAbove(from);
   for (const dir of foldersUpTo(from, top)) {
     const resolved = realPath(path.join(dir, "node_modules", name));
@@ -338,8 +343,22 @@ export function localPackageDir(from: string, name: string): string | null {
   if (top === null) {
     return null;
   }
-  const declared = readWorkspace(top).packages.find((pkg) => pkg.name === name);
+  const declared = workspaceAt(top).packages.find((pkg) => pkg.name === name);
   return declared === undefined ? null : path.join(top, declared.directory);
+}
+
+/**
+ * `readWorkspace` that reads each folder's workspace once. Before an
+ * install every dependency falls through to the declaration, and reading
+ * it for each one would make init quadratic in the number of packages.
+ */
+function workspaceReader(): (top: string) => WorkspaceLayout {
+  const read = new Map<string, WorkspaceLayout>();
+  return (top) => {
+    const layout = read.get(top) ?? readWorkspace(top);
+    read.set(top, layout);
+    return layout;
+  };
 }
 
 /** The nearest folder at or above `from` with a `.git` entry, which a linked worktree writes as a file. */
