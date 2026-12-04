@@ -142,6 +142,27 @@ describe("what a helper raises under a try in a FastAPI route", () => {
       "try:\n    find(x)\nexcept HTTPException:\n    pass\nreturn find(y)",
       ["200", "200", "404"],
     ],
+    [
+      "err = None\ntry:\n    find(x)\nexcept HTTPException as e:\n    err = e\nif err:\n    raise err\nreturn None",
+      ["throw", "throw", "200", "200", "404"],
+    ],
+    [
+      "err = None\nfor one in x:\n    try:\n        find(one)\n    except HTTPException as e:\n        err = e\nif err is not None:\n    raise err\nreturn None",
+      ["throw", "200", "404"],
+    ],
+    [
+      "err = None\nfor one in x:\n    try:\n        find(one)\n    except HTTPException as e:\n        err = err or e\nif err is not None:\n    raise err\nreturn None",
+      ["throw", "200", "404"],
+    ],
+    [
+      "err = None\ntry:\n    find(x)\nexcept HTTPException as e:\n    err = e\nif x == 'quiet':\n    return None\nif err:\n    raise err\nreturn None",
+      ["200", "200", "throw", "throw", "200", "200", "404 maybe"],
+    ],
+    [
+      "err = None\ntry:\n    find(x)\nexcept HTTPException as e:\n    if x:\n        err = e\nif err:\n    raise err\nreturn None",
+      ["throw", "throw", "200", "200", "404 maybe"],
+    ],
+    [under("(KeyError, *LISTED)"), ["200", "200"]],
   ])("reads %j", async (body, expected) => {
     expect(await responses(body)).toEqual(expected);
   });

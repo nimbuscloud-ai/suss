@@ -9,20 +9,22 @@ import {
   handlersAround,
   leavesOnEveryPath,
   raisesAgainOf,
+  raisesOnceKept,
 } from "@suss/extractor";
 
 import { calledName, children, field, NodeMap, NodeSet } from "./ast.js";
+import { decidesPresence } from "./defaulted.js";
 import { classesListed, statusCallsOf } from "./exceptionClasses.js";
 import { exceptClausesOf } from "./handlers.js";
 import { caseArmOf } from "./paths/caseArms.js";
 import { lowerPythonBody } from "./paths/lowering.js";
 import { raisedResponses } from "./paths/raisedResponses.js";
 import { callsOneOf, gathersExceptions, suppressorsOf } from "./suppressors.js";
-import { moduleOf } from "./values/evaluator.js";
+import { moduleOf, writtenNodesOf } from "./values/evaluator.js";
 
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CaughtTest } from "@suss/extractor";
+import type { CaughtTest, RaiseAfter } from "@suss/extractor";
 import type { PyNode } from "./parser.js";
 
 /** The handlers written in one body. */
@@ -46,7 +48,7 @@ export function handlersIn(
   if (!HANDLER_WORDS.test(body.text)) {
     return NO_HANDLERS;
   }
-  const reading: Reading = { facts, read: new NodeMap() };
+  const reading: Reading = { facts, read: new NodeMap(), body };
   return {
     around: (node) => handlersAt(node, body, reading),
     classNodes: classNodesIn(body),
@@ -57,6 +59,8 @@ interface Reading {
   facts: Database | undefined;
   /** Each clause once it has been read, since many calls are under the same one. */
   read: NodeMap<CatchClause>;
+  /** The body the handlers are written in. */
+  body: PyNode;
 }
 
 function handlersAt(node: PyNode, body: PyNode, reading: Reading): CaughtBy[] {
@@ -261,18 +265,28 @@ function raisedAgainIn(
   clause: PyNode,
   body: PyNode,
   caught: string | null,
-  { facts }: Reading,
+  reading: Reading,
 ): CatchClause["raisesAgain"] {
+  const { facts } = reading;
   const rebound = caught !== null && rebinds(body, caught);
   const derived = rebound && rebindsFromItself(body, caught);
   const name = rebound ? null : caught;
-  const raises = within(body, (one) => one.type === "raise_statement");
-  const again = raises.filter((raise) =>
+  const raises = within(body, isRaise);
+  const spelled = raises.filter((raise) =>
     children(raise)[0] === undefined
       ? !inOtherClause(raise, clause)
       : raisesByName(raise, derived ? caught : name),
   );
-  if (again.length === 0) {
+  // The facts don't know a later write replaces the caught name, so its own raises are left to the reading above.
+  const throughValue = raises.filter(
+    (raise) =>
+      !raisesByName(raise, caught) && heldIn(raise, clause, facts) !== "never",
+  );
+  const again = raises.filter(
+    (raise) => spelled.includes(raise) || throughValue.includes(raise),
+  );
+  const kept = caught === null ? undefined : keptFor(clause, body, reading);
+  if (again.length === 0 && kept === undefined) {
     return undefined;
   }
   const { calls, constants } = statusCallsOf(facts);
@@ -296,9 +310,133 @@ function raisedAgainIn(
     // After `e = wrap(e)`, a `raise e` may or may not raise what was caught.
     unsure: (raise) =>
       clausesAround(raise, body, facts).length > 0 ||
-      (derived && children(raise)[0] !== undefined),
+      (derived && children(raise)[0] !== undefined) ||
+      (!spelled.includes(raise) &&
+        throughValue.includes(raise) &&
+        heldIn(raise, clause, facts) === "sometimes"),
     testOf: (condition) => testOf(condition, name, facts),
+    kept,
   });
+}
+
+function isRaise(node: PyNode): boolean {
+  return node.type === "raise_statement";
+}
+
+/** Whether a raise raises what a clause caught: surely, sometimes among other values, or never. */
+type Held = "surely" | "sometimes" | "never";
+
+/** Reads a raise's error through the facts, which give `except E as e` the clause as the value of `e`. */
+function heldIn(
+  raise: PyNode,
+  clause: PyNode,
+  facts: Database | undefined,
+): Held {
+  const [raised] = children(raise);
+  const written = raised === undefined ? [] : writtenNodesOf(raised, facts);
+  if (!written.some((one) => one?.id === clause.id)) {
+    return "never";
+  }
+  return written.every((one) => one?.id === clause.id || one?.type === "none")
+    ? "surely"
+    : "sometimes";
+}
+
+/**
+ * Whether a clause keeps what it caught for a later raise, `failure = e`
+ * then `if failure: raise failure`. Sure when one of the body's own
+ * statements keeps it and only tests of whether it was kept come before the raise.
+ */
+function keptFor(
+  clause: PyNode,
+  body: PyNode,
+  reading: Reading,
+): { unsure: boolean } | undefined {
+  const { facts } = reading;
+  const raises = within(reading.body, isRaise).filter(
+    (raise) => !isWithin(raise, clause),
+  );
+  const later = raises.filter(
+    (raise) => heldIn(raise, clause, facts) !== "never",
+  );
+  if (later.length === 0) {
+    return undefined;
+  }
+  const sure =
+    keepsAtTopLevel(body, clause, facts) &&
+    later.some(
+      (raise) =>
+        heldIn(raise, clause, facts) === "surely" &&
+        raisesOnceKept(raiseAfter(raise, raises, clause, reading)),
+    );
+  return { unsure: !sure };
+}
+
+function isWithin(node: PyNode, outer: PyNode): boolean {
+  return node.startIndex >= outer.startIndex && node.endIndex <= outer.endIndex;
+}
+
+const WRITES = new Set(["assignment", "augmented_assignment"]);
+
+/** Whether one of the body's own statements writes what the clause caught, so every path leaving by the body's end has kept it. */
+function keepsAtTopLevel(
+  body: PyNode,
+  clause: PyNode,
+  facts: Database | undefined,
+): boolean {
+  return children(body).some((statement) => {
+    const [written] =
+      statement.type === "expression_statement" ? children(statement) : [];
+    const right =
+      written !== undefined && WRITES.has(written.type)
+        ? field(written, "right")
+        : null;
+    return right !== null && keepsCaught(right, clause, facts);
+  });
+}
+
+/** `failure = e`, or `failure = failure or e`, which is set afterwards because an exception is truthy. */
+function keepsCaught(
+  node: PyNode,
+  clause: PyNode,
+  facts: Database | undefined,
+): boolean {
+  const either =
+    node.type === "boolean_operator" && field(node, "operator")?.text === "or";
+  return either
+    ? children(node).some((side) => keepsCaught(side, clause, facts))
+    : holdsCaught(node, clause, facts);
+}
+
+function holdsCaught(
+  node: PyNode,
+  clause: PyNode,
+  facts: Database | undefined,
+): boolean {
+  return writtenNodesOf(node, facts).some((one) => one?.id === clause.id);
+}
+
+function raiseAfter(
+  raise: PyNode,
+  raises: readonly PyNode[],
+  clause: PyNode,
+  reading: Reading,
+): RaiseAfter<PyNode, PyNode> {
+  const otherEnds = [
+    ...raises.filter((one) => one.id !== raise.id),
+    ...exitsFrom(reading.body),
+  ];
+  const over = clause.parent?.endIndex ?? clause.endIndex;
+  return {
+    ...lowerPythonBody(reading.body, [raise, ...otherEnds]),
+    raise,
+    otherEnds,
+    afterHandler: (condition) => condition.startIndex >= over,
+    keptPasses: (condition, positive) =>
+      decidesPresence(condition, positive, (expression) =>
+        holdsCaught(expression, clause, reading.facts),
+      ),
+  };
 }
 
 /** `raise e`, `raise e.with_traceback(t)`, or a new error of its class: `raise type(e)("why")`. */

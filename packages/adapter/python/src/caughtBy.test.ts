@@ -250,6 +250,38 @@ describe("what a handler in Python stops", () => {
     ).toBe("maybe");
   });
 
+  it.each([
+    ["yes", "err = e\nraise err", "", ""],
+    ["yes", "err = e", "if err is not None:\n  raise err", ""],
+    ["yes", "err = err or e", "if not err:\n  return 1\nraise err", ""],
+    ["yes", "err = e", "if err and err is not None:\n  raise err", ""],
+    ["maybe", "err = e", "if x:\n  return 1\nif err:\n  raise err", ""],
+    ["maybe", "err = e", "if err and x:\n  raise err", ""],
+    ["maybe", "if x:\n  err = e", "if err:\n  raise err", ""],
+    ["maybe", "err = e", "if err:\n  raise err", "err = wrap(err)"],
+    ["no", "err = e", "if err:\n  raise HTTPError(409)", ""],
+    ["no", "log(e)", "if err:\n  raise err", ""],
+  ])(
+    "lets %s out of an except that keeps the error with %j, then runs %j",
+    async (answer, handler, after, before) => {
+      const indent = (lines: string, by: string) =>
+        lines
+          .split("\n")
+          .map((line) => `${by}${line}`)
+          .join("\n");
+      const body = [
+        "err = None",
+        ...(before === "" ? [] : [before]),
+        "try:",
+        "  read()",
+        "except Exception as e:",
+        indent(handler, "  "),
+        ...(after === "" ? [] : [after]),
+      ].join("\n");
+      expect(await leaves(body)).toBe(answer);
+    },
+  );
+
   it("goes by the class the library raises for the status a call states", async () => {
     const under = (listed: string, asked: Asked) =>
       leaves(`try:\n  read()\nexcept ${listed}:\n  pass`, {
