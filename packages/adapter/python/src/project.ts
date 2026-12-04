@@ -45,6 +45,7 @@ import {
   pooledWords,
   runDigest,
   runRootOf,
+  runUnreadOf,
   stampModuleImports,
   stampModules,
   storedPathsOfRun,
@@ -117,6 +118,7 @@ import type {
   PartialPlan,
   RawCodeStructure,
   ReceiverOrigin,
+  RunUnread,
   Timer,
   TimingReport,
 } from "@suss/extractor";
@@ -216,6 +218,8 @@ async function parseAndBind(
 export interface ExtractPythonResult {
   summaries: BehavioralSummary[];
   facts: Database;
+  /** What the run could not read. A run the cache serves returns what the run that wrote the entry could not read. */
+  unread: RunUnread;
   /** The roots absolute imports were resolved against. */
   roots: string[];
   /** A manifest that might have declared a source directory and could not be read. */
@@ -440,6 +444,7 @@ export async function extractPythonProject(
     return {
       summaries: composed(lookup.summaries),
       facts: new Database(),
+      unread: lookup.unread,
       roots,
       unreadManifests,
     };
@@ -453,7 +458,12 @@ export async function extractPythonProject(
     // Stamps moved but every content hash matched: a touch, not an edit.
     // Writing the entry again lets the next run hit on stats alone.
     try {
-      await layer.write(input, plan.allSummaries(), plan.attribution());
+      await layer.write(
+        input,
+        plan.allSummaries(),
+        plan.unread,
+        plan.attribution(),
+      );
     } catch {
       // A failed refresh costs the next run a rehash, nothing more.
     }
@@ -462,6 +472,7 @@ export async function extractPythonProject(
     return {
       summaries: composed(plan.allSummaries()),
       facts: new Database(),
+      unread: plan.unread,
       roots,
       unreadManifests,
     };
@@ -475,35 +486,31 @@ export async function extractPythonProject(
     plan === null || claimsLambdas(options.packs)
       ? null
       : recordsToReplay<PythonFileRecord>(plan.roots);
-  let summaries: BehavioralSummary[] | null = null;
-  let facts: Database | null = null;
+  let read: RunRead | null = null;
   if (plan !== null && records !== null) {
     try {
-      ({ summaries, facts } = await runPython(
+      read = await runPython(
         options,
         roots,
         cache,
         { plan, records },
         beforeLookup,
-      ));
+      );
     } catch (error) {
       if (!(error instanceof ReplayFailed)) {
         throw error;
       }
     }
   }
-  if (summaries === null || facts === null) {
+  if (read === null) {
     options.onCacheDiagnostic?.(lookup.diagnostic);
-    ({ summaries, facts } = await runPython(
-      options,
-      roots,
-      cache,
-      null,
-      beforeLookup,
-    ));
+    read = await runPython(options, roots, cache, null, beforeLookup);
   }
-  return { summaries, facts, roots, unreadManifests };
+  return { ...read, roots, unreadManifests };
 }
+
+/** What one try at reading the files returns. */
+type RunRead = Pick<ExtractPythonResult, "summaries" | "facts" | "unread">;
 
 /**
  * The directory a summary's id measures its file from. The CLI shortens
@@ -521,7 +528,7 @@ async function runPython(
   cache: RunCache,
   previous: Previous | null,
   beforeLookup: ReadonlyMap<string, PackTally>,
-): Promise<{ summaries: BehavioralSummary[]; facts: Database }> {
+): Promise<RunRead> {
   const { timer, cacheDir } = cache;
   const db = new Database();
   const summaryRoot = summaryRootOf(options);
@@ -530,9 +537,9 @@ async function runPython(
   }
   const summaries: BehavioralSummary[] = [];
   const gapHandling = options.gapHandling ?? "permissive";
-  const tallies = createPackTallies(options.packs, beforeLookup);
-  // With a cache, every question and every read of another file is charged
-  // to the file's discovery or the function's scan that made it.
+  // With a cache, every question, every read of another file and every hook
+  // that throws is charged to the file's discovery or the function's scan
+  // it happened in.
   const ledger =
     cacheDir === null
       ? null
@@ -540,6 +547,9 @@ async function runPython(
           options.files,
           storedPathsOfRun(options.files[0]).paths.keyText,
         );
+  const tallies = createPackTallies(options.packs, beforeLookup, () =>
+    ledger?.hookThrew(),
+  );
   const log = ledger === null ? null : new FactLog(db, ledger);
   if (ledger !== null) {
     observeDemand(db, ledger);
@@ -1051,6 +1061,7 @@ async function runPython(
   const walkedFiles = new Map(
     bound.map(({ file, displayPath }) => [displayPath, file]),
   );
+  const unread = runUnreadOf({ tallies });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is never cached. Serving one would skip the
     // stages that fill the funnel, so a misconfigured project would
@@ -1062,6 +1073,7 @@ async function runPython(
       await cache.layer.write(
         cache.input,
         summaries,
+        unread,
         log === null || ledger === null || overBudget
           ? undefined
           : pythonAttribution({
@@ -1121,7 +1133,7 @@ async function runPython(
   );
   options.onTiming?.(timer.report());
 
-  return { summaries: composed, facts: db };
+  return { summaries: composed, facts: db, unread };
 }
 
 /** Whether the file imports, at module level, a module that starts with the prefix. */

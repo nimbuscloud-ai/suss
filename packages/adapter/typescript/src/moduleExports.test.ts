@@ -1,10 +1,13 @@
 import { Node, Project } from "ts-morph";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { createDependencySink, withDependencySink } from "./depTracking.js";
 import { ResolutionStore } from "./facts/store.js";
 import {
   exportedDeclarationsOf,
+  forgetUnreadableExportFiles,
   resolveAliasedSymbol,
+  unreadableExportFiles,
 } from "./moduleExports.js";
 
 // Deep enough that resolving the chain in one recursive descent
@@ -181,6 +184,31 @@ describe("resolveAliasedSymbol", () => {
     expect(resolved?.getDeclarations()[0]?.getSourceFile().getBaseName()).toBe(
       "m0.ts",
     );
+  });
+
+  it("charges the file that did not read to every walk that met it", () => {
+    const project = new Project({ useInMemoryFileSystem: true });
+    const sf = project.createSourceFile("src/d.ts", "export const z = 1;\n");
+    const symbol = sf.getVariableDeclarationOrThrow("z").getSymbolOrThrow();
+    vi.spyOn(symbol, "getAliasedSymbol").mockImplementation(() => {
+      throw new RangeError("Maximum call stack size exceeded");
+    });
+    const noise = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const sinks = [createDependencySink(), createDependencySink()];
+    try {
+      for (const sink of sinks) {
+        withDependencySink(sink, () => resolveAliasedSymbol(symbol));
+      }
+      expect(unreadableExportFiles()).toEqual(["/src/d.ts"]);
+    } finally {
+      noise.mockRestore();
+      forgetUnreadableExportFiles();
+    }
+
+    expect(sinks.map((sink) => [...sink.files])).toEqual([
+      ["/src/d.ts"],
+      ["/src/d.ts"],
+    ]);
   });
 
   it("answers undefined for a symbol that aliases nothing", () => {

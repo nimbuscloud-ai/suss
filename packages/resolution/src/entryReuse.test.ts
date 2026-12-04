@@ -16,6 +16,7 @@ import {
 } from "./dependencyLedger.js";
 import {
   EntryReuse,
+  type FileChanges,
   factsKeptFrom,
   fileOfKey,
   recordsToReplay,
@@ -28,6 +29,12 @@ import { noteFileMissing, observeDemand } from "./program.js";
 
 const ORDERS = "/project/orders.rb";
 const BILLING = "/project/billing.rb";
+
+const NO_CHANGES: FileChanges = {
+  changed: new Set(),
+  added: new Set(),
+  removed: new Set(),
+};
 
 type Record_ = StoredFileRecord<string, string> & { seeds: string[] };
 
@@ -104,6 +111,27 @@ describe("EntryReuse", () => {
 
     expect(reuse.walkOf(`${ORDERS}:1-9`)).toBeUndefined();
     expect(reuse.discoveryOf(ORDERS)).toBeUndefined();
+  });
+
+  it("drops a walk a hook threw in, and the discovery of each file whose units start from it", () => {
+    const start = walk(`${ORDERS}:1-9`);
+    const threw = {
+      ...start,
+      dependencies: { ...start.dependencies, hookThrew: true },
+    };
+    const reuse = reuseOver(
+      new Map<string, Record_>([
+        [ORDERS, record([start.key], [threw, walk(`${ORDERS}:20-30`)])],
+        [BILLING, record([], [walk(`${BILLING}:10-40`)])],
+      ]),
+      [],
+      [],
+    );
+
+    expect(reuse.walkOf(start.key)).toBeUndefined();
+    expect(reuse.discoveryOf(ORDERS)).toBeUndefined();
+    expect(reuse.walkOf(`${ORDERS}:20-30`)).toBeDefined();
+    expect(reuse.discoveryOf(BILLING)).toBeDefined();
   });
 
   it("drops a changed file's records, and its own discovery on a changed value", () => {
@@ -235,9 +263,9 @@ describe("replayChanges", () => {
     const changes = replayChanges({
       files: [ORDERS, BILLING, ADDED],
       plan: {
+        ...NO_CHANGES,
         changed: new Set([ADDED]),
         added: new Set([ADDED]),
-        removed: new Set(),
       },
       records,
       ...after,
@@ -254,7 +282,7 @@ describe("replayChanges", () => {
   it("looks a path up again among this run's files", () => {
     const changes = replayChanges({
       files: [ORDERS, ADDED],
-      plan: { changed: new Set(), added: new Set(), removed: new Set() },
+      plan: NO_CHANGES,
       records: new Map(),
       ...factsOf({ [ORDERS]: [], [ADDED]: [] }),
       lookAgain: (id) => `asked ${id}`,
@@ -275,9 +303,9 @@ describe("replayChanges", () => {
       replayChanges({
         files,
         plan: {
+          ...NO_CHANGES,
           changed: new Set(files.filter((file) => file === ADDED)),
           added: new Set(files.filter((file) => file === ADDED)),
-          removed: new Set(),
         },
         records: new Map(),
         ...factsOf(Object.fromEntries(files.map((file) => [file, []]))),
@@ -295,11 +323,7 @@ describe("replayChanges", () => {
     });
     const changes = replayChanges({
       files: [ORDERS],
-      plan: {
-        changed: new Set(),
-        added: new Set(),
-        removed: new Set([BILLING]),
-      },
+      plan: { ...NO_CHANGES, removed: new Set([BILLING]) },
       records,
       ...factsOf({ [ORDERS]: [importOf(BILLING)] }),
       lookAgain: () => null,
@@ -314,25 +338,17 @@ describe("factsKeptFrom", () => {
   const files = [ORDERS, BILLING];
 
   it("keeps the stored facts of every file whose content is the same, while the set of files is too", () => {
-    const plan = {
-      changed: new Set([ORDERS]),
-      added: new Set<string>(),
-      removed: new Set<string>(),
-    };
+    const plan = { ...NO_CHANGES, changed: new Set([ORDERS]) };
     expect([...factsKeptFrom(files, plan)]).toEqual([BILLING]);
   });
 
   it("keeps none once a file joined or left the set, or without a stored entry", () => {
     const joined = {
+      ...NO_CHANGES,
       changed: new Set([ADDED]),
       added: new Set([ADDED]),
-      removed: new Set<string>(),
     };
-    const left = {
-      changed: new Set<string>(),
-      added: new Set<string>(),
-      removed: new Set([ADDED]),
-    };
+    const left = { ...NO_CHANGES, removed: new Set([ADDED]) };
     expect(factsKeptFrom(files, joined).size).toBe(0);
     expect(factsKeptFrom(files, left).size).toBe(0);
     expect(factsKeptFrom(files, null).size).toBe(0);

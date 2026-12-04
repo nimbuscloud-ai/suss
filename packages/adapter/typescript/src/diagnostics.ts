@@ -129,16 +129,20 @@ export function unresolvedGatesFor(
  * then matched, each written with the file it was read from, so
  * somebody can see which routes went missing.
  */
-function helpersWithNoCall(
-  patterns: ReadonlyArray<DiscoveryPattern>,
-  matched: ReadonlySet<string>,
-  projectRoot: string | undefined,
+export function helpersUnmatchedIn(
+  pack: PatternPack,
+  tally: PackTally | undefined,
+  run: {
+    projectRoot: string | undefined;
+    /** The patterns the pack made from the project's own helpers. */
+    contributed: ReadonlyArray<DiscoveryPattern>;
+  },
 ): string[] {
   const missing: string[] = [];
-  for (const pattern of patterns) {
+  for (const pattern of [...pack.discovery, ...run.contributed]) {
     if (
       pattern.match.type !== "registrationTemplate" ||
-      matched.has(pattern.match.helperName)
+      tally?.helpersMatched.has(pattern.match.helperName) === true
     ) {
       continue;
     }
@@ -146,7 +150,7 @@ function helpersWithNoCall(
     missing.push(
       from === undefined
         ? pattern.match.helperName
-        : `${pattern.match.helperName} from ${shortModule(from, projectRoot)}`,
+        : `${pattern.match.helperName} from ${shortModule(from, run.projectRoot)}`,
     );
   }
   return missing;
@@ -205,11 +209,10 @@ export function buildExtractionReport(args: {
       unitsClaimed: tally.unitsClaimed,
       summariesProduced: tally.summariesProduced,
       failures: tally.failures,
-      helpersUnmatched: helpersWithNoCall(
-        [...pack.discovery, ...(args.contributedPatterns?.(pack.name) ?? [])],
-        tally.helpersMatched,
-        args.projectRoot,
-      ),
+      helpersUnmatched: helpersUnmatchedIn(pack, tally, {
+        projectRoot: args.projectRoot,
+        contributed: args.contributedPatterns?.(pack.name) ?? [],
+      }),
       summariesBound: counted.bound,
       providerSummaries: counted.providers,
       summariesWithBehavior: counted.withBehavior,

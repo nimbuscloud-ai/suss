@@ -16,9 +16,11 @@ import { runDigest } from "./adapterStamp.js";
 import { createCacheLayer } from "./cache.js";
 import { extractionCacheDirFor } from "./cacheLocation.js";
 import { storedPathsOfRun } from "./cachePaths.js";
+import { NOTHING_UNREAD } from "./runUnread.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { CacheAttribution, CacheInput } from "./cache.js";
+import type { RunUnread } from "./runUnread.js";
 
 const made: string[] = [];
 
@@ -119,7 +121,7 @@ async function writeIn(
   const { summaries, attribution } = summariesIn(checkout);
   const cache = createCacheLayer(extractionCacheDirFor(checkout));
   await cache.lookup(input);
-  await cache.write(input, summaries, attribution);
+  await cache.write(input, summaries, NOTHING_UNREAD, attribution);
 }
 
 /** A run's input when a pack also reads a template that no walk reads. */
@@ -224,6 +226,58 @@ describe("a cache shared by the worktrees of a repository", () => {
       expect(await cache.tryHit(inputIn(checkout))).toEqual(
         summariesIn(checkout).summaries,
       );
+    }
+  });
+
+  it("gives a worktree what another checkout could not read, with its own paths", async () => {
+    const { main, linked } = repositoryWithWorktree(FILES);
+    const unreadIn = (checkout: string): RunUnread => ({
+      filesWithUnreadableExports: [path.join(checkout, "src/b.ts")],
+      failures: [
+        {
+          pack: "express",
+          hook: "invocationRecognizers",
+          file: path.join(checkout, "src/a.ts"),
+          line: 1,
+          message: `no declaration at ${path.join(checkout, "src/a.ts")}`,
+        },
+      ],
+      helpersUnmatched: [
+        { pack: "express", helper: "registerCrud from crud.ts" },
+      ],
+    });
+    const { summaries, attribution } = summariesIn(main);
+    const written = inputIn(main);
+    const inMain = createCacheLayer(extractionCacheDirFor(main));
+    await inMain.lookup(written);
+    await inMain.write(written, summaries, unreadIn(main), attribution);
+
+    // The worktree's first run has no manifest of its own, so it plans
+    // from the other checkout's and serves the whole entry.
+    const cache = createCacheLayer(extractionCacheDirFor(linked));
+    const input = inputIn(linked);
+    await cache.lookup(input);
+    const plan = await cache.plan(input);
+    expect(plan?.changed).toEqual(new Set());
+    expect(plan?.unread).toEqual(unreadIn(linked));
+    // Both files read b.ts, whose exports could not be followed.
+    expect(plan?.validRoots).toEqual(new Set());
+
+    await cache.write(
+      input,
+      plan?.allSummaries() ?? [],
+      plan?.unread ?? NOTHING_UNREAD,
+      plan?.attribution(),
+    );
+    const hit = await cache.lookup(inputIn(linked));
+    expect(hit.kind === "hit" && hit.unread).toEqual(unreadIn(linked));
+    for (const name of fs.readdirSync(checkoutsOf(main))) {
+      const stored = fs.readFileSync(
+        path.join(checkoutsOf(main), name, "manifest.json"),
+        "utf8",
+      );
+      expect(stored).not.toContain(main);
+      expect(stored).not.toContain(linked);
     }
   });
 

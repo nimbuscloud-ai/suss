@@ -142,6 +142,23 @@ describe("DependencyLedger", () => {
     expect([...charge.checks]).toEqual([["topLevel load", hashString("one")]]);
   });
 
+  it("marks every piece of work that is running when a hook throws, and stores the mark", () => {
+    const ledger = new DependencyLedger([ORDERS]);
+    const outer = noDependencies();
+    const inner = noDependencies();
+    const after = noDependencies();
+
+    ledger.charging(outer, () => {
+      ledger.charging(inner, () => ledger.hookThrew());
+      ledger.charging(after, () => ledger.readFile(ORDERS));
+    });
+    ledger.hookThrew();
+
+    expect(ledger.store(outer).hookThrew).toBe(true);
+    expect(ledger.store(inner).hookThrew).toBe(true);
+    expect(ledger.store(after)).not.toHaveProperty("hookThrew");
+  });
+
   it("stops telling a database's observer once it is let go", () => {
     const db = new Database();
     const release = observeDemand(db, new DependencyLedger([]));
@@ -255,6 +272,10 @@ describe("stillValid", () => {
     expect(stillValid(stored, changes({ lookAgain: () => null }))).toBe(false);
   });
 
+  it("fails on work a hook threw in, though what it depended on is the same", () => {
+    expect(stillValid({ ...stored, hookThrew: true }, changes({}))).toBe(false);
+  });
+
   it("merges two stored records into one that depends on both", () => {
     const other: StoredDependencies = {
       files: packHashes([hashString(BILLING)]),
@@ -268,6 +289,14 @@ describe("stillValid", () => {
       [hashString(ORDERS), hashString(BILLING)].sort(),
     );
     expect(merged.checks).toHaveLength(2);
+    expect(merged).not.toHaveProperty("hookThrew");
+  });
+
+  it("merges a record a hook threw in with one it did not into a record it threw in", () => {
+    const threw: StoredDependencies = { ...stored, hookThrew: true };
+
+    expect(mergeStoredDependencies(stored, threw).hookThrew).toBe(true);
+    expect(mergeStoredDependencies(threw, stored).hookThrew).toBe(true);
   });
 });
 

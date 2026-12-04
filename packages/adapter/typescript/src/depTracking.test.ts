@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   createDependencySink,
   recordFileDependency,
+  recordHelperMatch,
+  recordHookThrow,
   recordMountPrefix,
   recordUnitClaim,
   withDependencySink,
+  withReadsNoted,
 } from "./depTracking.js";
 
 describe("withDependencySink", () => {
@@ -15,9 +18,14 @@ describe("withDependencySink", () => {
       recordFileDependency("/p/a.ts");
       recordMountPrefix("/p/a.ts:1-2", "/api");
       recordUnitClaim("/p/a.ts:1-2-handler", "test-pack");
+      recordHelperMatch("test-pack", "registerCrud");
     });
     recordFileDependency("/p/after.ts");
+    recordHelperMatch("test-pack", "registerAfter");
 
+    expect(sink.helpers).toEqual([
+      { pack: "test-pack", helper: "registerCrud" },
+    ]);
     expect([...sink.files]).toEqual(["/p/a.ts"]);
     expect(sink.mountPrefixes.get("/p/a.ts:1-2")).toBe("/api");
     expect(sink.claims).toEqual([
@@ -51,6 +59,52 @@ describe("withDependencySink", () => {
     });
 
     expect([...outer.files]).toEqual(["/p/outer.ts"]);
+  });
+
+  it("collects a helper matched in work whose files were noted on the way", () => {
+    const sink = createDependencySink();
+    withDependencySink(sink, () => {
+      withReadsNoted(() => recordHelperMatch("test-pack", "registerCrud"));
+    });
+
+    expect(sink.helpers).toEqual([
+      { pack: "test-pack", helper: "registerCrud" },
+    ]);
+  });
+
+  it("collects a throw in work whose files were noted on the way", () => {
+    const sink = createDependencySink();
+    withDependencySink(sink, () => {
+      expect(withReadsNoted(() => recordHookThrow()).hookThrew).toBe(true);
+      expect(withReadsNoted(() => undefined).hookThrew).toBe(false);
+    });
+
+    expect(sink.hookThrew).toBe(true);
+  });
+
+  it("collects a throw in work an error then cut short", () => {
+    const sink = createDependencySink();
+    withDependencySink(sink, () => {
+      expect(() =>
+        withReadsNoted(() => {
+          recordHookThrow();
+          throw new Error("boom");
+        }),
+      ).toThrow("boom");
+    });
+
+    expect(sink.hookThrew).toBe(true);
+  });
+
+  it("leaves a throw in a nested sink out of the outer one", () => {
+    const outer = createDependencySink();
+    const inner = createDependencySink();
+    withDependencySink(outer, () => {
+      withDependencySink(inner, () => recordHookThrow());
+    });
+
+    expect(inner.hookThrew).toBe(true);
+    expect(outer.hookThrew).toBe(false);
   });
 
   it("ignores recordings with nobody collecting", () => {

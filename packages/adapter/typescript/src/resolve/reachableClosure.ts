@@ -136,6 +136,8 @@ export interface ClosureFacts {
    * dependencies of every entry that reaches the function.
    */
   filesByKey?: Map<string, Set<string>>;
+  /** When present, the closure puts here each function a pack's hook threw in while its summary was read. */
+  keysHooksThrewIn?: Set<string>;
   /**
    * What an earlier run's scans found, for bodies whose file and
    * recorded files are unchanged. A body found here is not scanned.
@@ -1696,9 +1698,9 @@ function functionAtKey(
 const NOTHING_READ: ReadonlySet<string> = new Set();
 
 /**
- * Collect the files a scan read into the shared facts, per scanned
- * function, when a caller asked for them. With nobody collecting, the
- * scan runs bare and costs nothing extra.
+ * Collect the files a scan read, and whether a hook threw in it, into the
+ * shared facts, per scanned function, when a caller asked for them. The
+ * scan runs bare when the caller did not ask.
  */
 function scanWithRecording<T>(
   key: string,
@@ -1711,6 +1713,9 @@ function scanWithRecording<T>(
   const sink = createDependencySink();
   const result = withDependencySink(sink, fn);
   noteFilesRead(key, facts, sink.files);
+  if (sink.hookThrew) {
+    facts.keysHooksThrewIn?.add(key);
+  }
   return { result, read: sink.files };
 }
 

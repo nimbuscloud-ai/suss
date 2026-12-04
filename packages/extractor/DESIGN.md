@@ -215,6 +215,20 @@ A partial run reads the manifest three times: the lookup, the plan and the write
 
 A file's record can also list the files it imports, in the order the adapter's loader found them. Where an import resolves depends on the importing file's text and on which files exist, so `plan` hands the lists back for every unchanged file when no file joined or left the set, and none otherwise. The TypeScript loader takes those lists in place of reading and resolving the files again.
 
+### Unread record
+
+Three things are known only to the run that walked the files: a pack's hook that threw, a file whose exports couldn't be followed, and a registration helper that didn't match any call. The manifest keeps them (`RunUnread`), and every adapter reports them on a run the cache serves as well as on a run that read every file. Python and Ruby return them as `unread` in the project result, beside the summaries. TypeScript's `extractAll` returns only summaries, so the TypeScript adapter hands them to `onRunUnread`, the way it hands over its extraction report. Their paths are stored relative to the checkout, like the rest of the manifest, and a worktree that starts from another checkout's manifest reports its files under its root.
+
+A partial run reports what a full run would. An adapter hears about each throw through the tally's `onHookThrow` and marks every record it's making at that point. A later run doesn't reuse a marked record. It asks the hook again, which throws again or doesn't. A result the adapter keeps and gives out again marks the records that ask for it later too. In Python and Ruby a record is one file's discovery or one function's walk, and only that function is walked again. In TypeScript a record is one walked file, and every file that reaches the function is walked again.
+
+Two TypeScript hooks are asked once for the whole run: a pack's `declare`, which says what the project's helpers are, and `dirs`, which says where its generator writes. Any record can be made from what they give back. When one of them throws, the next run reads every file. A run also reads every file when one of them has thrown by the time it works out what to reuse.
+
+Two other TypeScript hooks say which functions are units: a pack's discovery and its `subUnits`. The function can be in a different file from the one the hook was reading, and a file that calls the function is read differently once it's a unit. A hook that throws doesn't say what it would have claimed, and the adapter can't tell which records to mark. It compares the throws of these two hooks with the ones in the entry instead. When they're the same, the same functions are claimed, and the run reuses what it can. When they differ, it drops what it read and reads every file.
+
+A file whose exports couldn't be followed counts as changed. A partial run reads it again, and every file that read it. The mark can't do this, because the type checker keeps the answer it gave to the first file that asked, and the failure isn't seen again when others ask.
+
+A partial run skips most of the files that call a helper. The TypeScript adapter keeps the helpers each file's walk matched in that file's record, and counts them again for every file it reuses.
+
 ### Where the summaries are kept
 
 An entry directory has a folder for each checkout that wrote it, a folder of shards and a folder of records. Each checkout's folder has its own manifest and index:
