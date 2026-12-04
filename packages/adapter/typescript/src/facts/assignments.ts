@@ -46,6 +46,7 @@ import type {
   PropertyDeclaration,
   SourceFile,
   Statement,
+  Symbol as TsSymbol,
   VariableDeclaration,
 } from "ts-morph";
 
@@ -125,6 +126,12 @@ export function writesToBinding(
   return answer;
 }
 
+/** Every value the variable behind a symbol takes, or undefined when no variable declares the symbol. */
+export function writesToVariable(symbol: TsSymbol): BindingWrites | undefined {
+  const declaration = symbol.getDeclarations().find(Node.isVariableDeclaration);
+  return declaration === undefined ? undefined : writesToBinding(declaration);
+}
+
 function writesToBindingUncached(
   declaration: VariableDeclaration,
 ): BindingWrites {
@@ -182,7 +189,7 @@ export function describeWrites(values: ReadonlyArray<Node>): NameWrite[] {
 }
 
 /** A `null` or `undefined` literal, which a later write is expected to replace. */
-function isNotYetPlaceholder(value: Node): boolean {
+export function isNotYetPlaceholder(value: Node): boolean {
   return value.getKind() === SyntaxKind.NullKeyword || writesUndefined(value);
 }
 

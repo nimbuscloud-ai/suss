@@ -22,19 +22,23 @@ import {
   handlersAround,
   leavesOnEveryPath,
   raisesAgainOf,
+  raisesOnceKept,
   UnmodeledFlow,
 } from "@suss/extractor";
 
 import { recordFileDependency } from "../depTracking.js";
+import { isNotYetPlaceholder, writesToVariable } from "../facts/assignments.js";
 import { lowerFunctionBody } from "../paths/lowering.js";
 import { receiverIsPromiseTyped, thenLikeCall } from "../promiseThen.js";
+import { decidesPresence } from "../walk/defaulted.js";
 import { passesValueThrough, peelSyntax } from "../walk/unwrap.js";
 import { classesListed } from "./exceptionClasses.js";
-import { functionCalledAt } from "./functionBehind.js";
+import { functionCalledAt, symbolBehind } from "./functionBehind.js";
 import { isParameter } from "./readName.js";
 
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { CaughtTest } from "@suss/extractor";
+import type { Identifier, Symbol as TsSymbol } from "ts-morph";
 import type { ConditionNode } from "../conditions.js";
 
 /** The handlers written in one function. */
@@ -282,14 +286,13 @@ function callbackClause(handler: Node, func: Node): CatchClause {
   }
   const body = handler.getBody();
   const written = handler.getParameters()[0]?.getNameNode();
-  const name =
-    written !== undefined && Node.isIdentifier(written)
-      ? written.getText()
-      : null;
+  const caught =
+    written !== undefined && Node.isIdentifier(written) ? written : undefined;
   if (!Node.isBlock(body)) {
-    return expressionClause(body, name);
+    return expressionClause(body, caught?.getText() ?? null);
   }
-  const raisesAgain = raisedAgainInBlock(body, name, func);
+  // The callback may run after the code that follows it, so nothing after it can raise what it kept.
+  const raisesAgain = raisedAgainInBlock(body, caught, null, func);
   return raisesAgain === undefined ? {} : { raisesAgain };
 }
 
@@ -308,7 +311,8 @@ function raisedAgainIn(
   const name = clause.getVariableDeclaration()?.getNameNode();
   return raisedAgainInBlock(
     clause.getBlock(),
-    name !== undefined && Node.isIdentifier(name) ? name.getText() : null,
+    name !== undefined && Node.isIdentifier(name) ? name : undefined,
+    clause.getParent(),
     func,
   );
 }
@@ -321,17 +325,28 @@ function raisedAgainIn(
  */
 function raisedAgainInBlock(
   block: Block,
-  caught: string | null,
+  caughtName: Identifier | undefined,
+  keptAfter: Node | null,
   func: Node,
 ): CatchClause["raisesAgain"] {
+  const caught = caughtName?.getText() ?? null;
   const rebound = caught !== null && assignsTo(block, caught, false);
   const derived = rebound && assignsTo(block, caught, true);
   const name = rebound ? null : caught;
   const raised = derived ? caught : name;
   const throws = throwsIn(block);
   const returns = ownDescendants(block, SyntaxKind.ReturnStatement);
-  const thrownAgain = throws.filter((one) =>
-    isName(one.getExpression(), raised),
+  const symbol =
+    caughtName === undefined ? undefined : symbolBehind(caughtName);
+  const spelled = throws.filter((one) => isName(one.getExpression(), raised));
+  // The writes to a name don't say a later one replaces the caught name, so its own throws are left to the reading above.
+  const throughValue = throws.filter(
+    (one) =>
+      !isName(one.getExpression(), caught) &&
+      heldIn(one.getExpression(), symbol) !== "never",
+  );
+  const thrownAgain = throws.filter(
+    (one) => spelled.includes(one) || throughValue.includes(one),
   );
   const rejectedAgain = returns.filter((one) =>
     rejectsWith(one.getExpression(), raised),
@@ -340,14 +355,24 @@ function raisedAgainInBlock(
     (call) => handsOn(call, raised),
   );
   const again: Node[] = [...thrownAgain, ...rejectedAgain, ...handedOn];
-  if (again.length === 0) {
+  const kept =
+    keptAfter === null || symbol === undefined
+      ? undefined
+      : keptFor(block, keptAfter, symbol, func);
+  if (again.length === 0 && kept === undefined) {
     return undefined;
   }
   const otherEnds: Node[] = [
     ...throws.filter((one) => !thrownAgain.includes(one)),
     ...returns.filter((one) => !rejectedAgain.includes(one)),
   ];
-  const unsure = new Set<Node>([...handedOn, ...(derived ? thrownAgain : [])]);
+  const unsure = new Set<Node>([
+    ...handedOn,
+    ...(derived ? spelled : []),
+    ...throughValue.filter(
+      (one) => heldIn(one.getExpression(), symbol) === "sometimes",
+    ),
+  ]);
   try {
     return raisesAgainOf<ConditionNode, Node>({
       ...lowerFunctionBody(block, [...again, ...otherEnds], func),
@@ -355,10 +380,159 @@ function raisedAgainInBlock(
       otherEnds,
       unsure: (end) => unsure.has(end) || caughtInside(end, block),
       testOf: (condition) => testOf(condition, name),
+      kept,
     });
   } catch (error) {
     if (error instanceof UnmodeledFlow) {
       return MAYBE_AGAIN.raisesAgain;
+    }
+    throw error;
+  }
+}
+
+/** Whether an expression's value is what a clause caught: surely, sometimes among other values, or never. */
+type Held = "surely" | "sometimes" | "never";
+
+/** Reads a name through the values written to it, so `err = e` then `throw err` throws what `e` caught. */
+function heldIn(
+  expression: Node | undefined,
+  caught: TsSymbol | undefined,
+): Held {
+  if (expression === undefined || caught === undefined) {
+    return "never";
+  }
+  if (isCaught(expression, caught)) {
+    return "surely";
+  }
+  const values = valuesWrittenTo(expression);
+  if (!values.some((value) => isCaught(value, caught))) {
+    return "never";
+  }
+  return values.every(
+    (value) => isCaught(value, caught) || isNotYetPlaceholder(value),
+  )
+    ? "surely"
+    : "sometimes";
+}
+
+/** The values a local takes, when this is a read of a `let` or `var` the run can read every write to. */
+function valuesWrittenTo(read: Node): Node[] {
+  const inner = peelSyntax(read);
+  const local = Node.isIdentifier(inner) ? symbolBehind(inner) : undefined;
+  const writes = local === undefined ? undefined : writesToVariable(local);
+  if (local === undefined || writes === undefined) {
+    return [];
+  }
+  // `err = err ?? e` keeps what `err` had, which its other writes already say.
+  return writes.values
+    .flatMap(eitherSideOf)
+    .filter((value) => !isCaught(value, local));
+}
+
+/** `a ?? b` and `a || b` come out as one side or the other. */
+function eitherSideOf(value: Node): Node[] {
+  const inner = peelSyntax(value);
+  return Node.isBinaryExpression(inner) &&
+    EITHER_SIDE.has(inner.getOperatorToken().getKind())
+    ? [...eitherSideOf(inner.getLeft()), ...eitherSideOf(inner.getRight())]
+    : [inner];
+}
+
+function isCaught(value: Node, caught: TsSymbol): boolean {
+  const inner = peelSyntax(value);
+  return Node.isIdentifier(inner) && symbolBehind(inner) === caught;
+}
+
+/**
+ * Whether a clause keeps what it caught for a throw after its `try`,
+ * `failure = e` then `if (failure) throw failure`. Sure when one of the
+ * body's own statements keeps it and only tests of whether it was kept come before the throw.
+ */
+function keptFor(
+  block: Block,
+  tried: Node,
+  caught: TsSymbol,
+  func: Node,
+): { unsure: boolean } | undefined {
+  const body = bodyBlockOf(func);
+  const throws = body === undefined ? [] : throwsIn(body);
+  const later = throws.filter(
+    (one) =>
+      one.getStart() >= tried.getEnd() &&
+      heldIn(one.getExpression(), caught) !== "never",
+  );
+  if (body === undefined || later.length === 0) {
+    return undefined;
+  }
+  const sure =
+    keepsAtTopLevel(block, caught) &&
+    later.some(
+      (one) =>
+        heldIn(one.getExpression(), caught) === "surely" &&
+        raisesOnceKeptIn(one, throws, body, { tried, caught, func }),
+    );
+  return { unsure: !sure };
+}
+
+function bodyBlockOf(func: Node): Block | undefined {
+  const body =
+    Node.isBodied(func) || Node.isBodyable(func) ? func.getBody() : undefined;
+  return body !== undefined && Node.isBlock(body) ? body : undefined;
+}
+
+/** Whether one of the block's own statements writes what the clause caught, so every path leaving by the block's end has kept it. */
+function keepsAtTopLevel(block: Block, caught: TsSymbol): boolean {
+  return block.getStatements().some((statement) => {
+    const written = Node.isExpressionStatement(statement)
+      ? peelSyntax(statement.getExpression())
+      : undefined;
+    return (
+      written !== undefined &&
+      Node.isBinaryExpression(written) &&
+      written.getOperatorToken().getKind() === SyntaxKind.EqualsToken &&
+      keepsCaught(written.getRight(), caught)
+    );
+  });
+}
+
+/** `failure = e`, or `failure = failure ?? e`, which is set afterwards because the right side is. */
+function keepsCaught(value: Node, caught: TsSymbol): boolean {
+  return eitherSideOf(value).some((side) => heldIn(side, caught) !== "never");
+}
+
+const EITHER_SIDE = new Set([
+  SyntaxKind.BarBarToken,
+  SyntaxKind.QuestionQuestionToken,
+]);
+
+/** Whether the throw surely runs once the clause has kept what it caught. Code the lowering can't model may skip it. */
+function raisesOnceKeptIn(
+  raise: Node,
+  throws: readonly Node[],
+  body: Block,
+  { tried, caught, func }: { tried: Node; caught: TsSymbol; func: Node },
+): boolean {
+  const otherEnds = [
+    ...throws.filter((one) => one !== raise),
+    ...ownDescendants(body, SyntaxKind.ReturnStatement),
+  ];
+  const over = tried.getEnd();
+  try {
+    return raisesOnceKept<ConditionNode, Node>({
+      ...lowerFunctionBody(body, [raise, ...otherEnds], func),
+      raise,
+      otherEnds,
+      afterHandler: (condition) => condition.getStart() >= over,
+      keptPasses: (condition, positive) =>
+        decidesPresence(
+          condition,
+          positive,
+          (expression) => heldIn(expression, caught) !== "never",
+        ),
+    });
+  } catch (error) {
+    if (error instanceof UnmodeledFlow) {
+      return false;
     }
     throw error;
   }

@@ -114,6 +114,30 @@ describe("what a NestJS route throws under a try", () => {
       'try { if (id === "x") { throw new NotFoundException(); } return id; } catch (e) { if (e instanceof ConflictException) { return "none"; } throw e; }',
       ["200", "200", "404", "throw"],
     ],
+    [
+      'let err: unknown; try { this.items.find(id); } catch (e) { err = e; } if (err) { throw err; } return "none";',
+      ["200", "200", "404", "throw", "throw"],
+    ],
+    [
+      'let err: unknown = null; for (const one of [id]) { try { this.items.find(one); } catch (e) { err = err ?? e; } } if (err != null) { throw err; } return "none";',
+      ["200", "404", "throw"],
+    ],
+    [
+      'let err: unknown = null; for (const one of [id]) { try { this.items.find(one); } catch (e) { err = e; } } if (err !== null) { throw err; } return "none";',
+      ["200", "404", "throw"],
+    ],
+    [
+      'let err: unknown; try { this.items.find(id); } catch (e) { err = e; } if (id === "quiet") { return "quiet"; } if (err) { throw err; } return "none";',
+      ["200", "200", "200", "200", "404 maybe", "throw", "throw"],
+    ],
+    [
+      'let err: unknown; try { this.items.find(id); } catch (e) { if (id) { err = e; } } if (err) { throw err; } return "none";',
+      ["200", "200", "404 maybe", "throw", "throw"],
+    ],
+    [
+      'try { this.items.find(id); } catch (e) { const err = e; throw err; } return "none";',
+      ["200", "404", "throw"],
+    ],
   ])("reads %j", async (body, expected) => {
     expect(sorted(await responses(body))).toEqual(sorted(expected));
   });

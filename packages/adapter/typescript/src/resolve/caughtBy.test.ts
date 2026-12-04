@@ -173,6 +173,40 @@ describe("what gets out of the handlers around a call", () => {
   });
 
   it.each([
+    ["yes", "err = e; throw err;", ""],
+    ["yes", "err = e;", "if (err) throw err;"],
+    ["yes", "err = err ?? e;", "if (err == null) return 1; throw err;"],
+    ["yes", "err = e;", "if (err !== undefined && err !== null) throw err;"],
+    ["yes", "err = e;", "if (err !== null) throw err;"],
+    ["yes", "err = e;", "if (null === err) return 1; throw err;"],
+    ["maybe", "err = e;", "if (err === null || given) return 1; throw err;"],
+    ["maybe", "err = e;", "if (given) return 1; if (err) throw err;"],
+    ["maybe", "err = e;", "if (err && given) throw err;"],
+    ["maybe", "if (given) err = e;", "if (err) throw err;"],
+    ["maybe", "err = e;", "if (err) throw err; err = wrap(1);"],
+    ["no", "err = e;", "if (err) throw new Error();"],
+    ["no", "handle(e);", "if (err) throw err;"],
+  ])(
+    "lets %s out of a catch that keeps the error with %j, then runs %j",
+    (expected, handler, after) => {
+      expect(
+        leaves(
+          `let err: unknown;\ntry { await read(); } catch (e) { ${handler} }\n${after}\nreturn 1;`,
+        ),
+      ).toBe(expected);
+    },
+  );
+
+  it("leaves what a callback keeps alone, since the code after it may run first", () => {
+    expect(
+      leaves(
+        "let err: unknown;\nconst p = read().catch((e) => { err = e; });\nif (err) throw err;\nreturn p;",
+        { arrival: "rejected" },
+      ),
+    ).toBe("no");
+  });
+
+  it.each([
     ["yes", "Own", "if (e instanceof NotFoundException) throw e;"],
     ["yes", "Plain", "if (e instanceof Error) throw e;"],
     ["no", "Plain", "if (e instanceof HttpException) throw e;"],
