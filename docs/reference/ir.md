@@ -850,7 +850,8 @@ Shallow references survive a mechanical rename and are cheap to compute. They al
 ```typescript
 type TypeShape =
   | { type: "record"; properties: Record<string, TypeShape>;
-      spreads?: Array<{ sourceText: string }> }
+      spreads?: Array<{ sourceText: string }>;
+      requiredAnyOf?: Array<{ keys: string[] }> }
   | { type: "dictionary"; values: TypeShape }
   | { type: "array"; items: TypeShape }
   | { type: "literal"; value: string | number | boolean; raw?: string }
@@ -868,6 +869,8 @@ type TypeShape =
 A `TypeShape` has enough structure to describe a response body or a return value without reproducing a whole type system. The Python adapter produces these same shapes. Serializing each language's compiler types instead would leave you with shapes that don't compare across languages.
 
 **Record against dictionary.** A `record` is a closed struct with a fixed set of named fields. A `dictionary` is an index signature (`Record<string, T>`), where the key set is open and every access returns a `T`. A comparison has to keep them apart, because a dictionary accepts any key and a record accepts only the ones listed.
+
+**One key of several.** `requiredAnyOf` lists sets of keys of which a value needs at least one. A pydantic request model that accepts a field under its alias or its name has both keys, each optional, and the pair under `requiredAnyOf`. In JSON Schema that's an `anyOf` of `required` lists. A reader that skips it sees each key as optional.
 
 **`ref` is the escape hatch.** It means the extractor got as far as "this is typed as `User`" and didn't inline the definition.
 

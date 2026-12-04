@@ -147,6 +147,77 @@ describe("compareBodyShapes", () => {
     });
   });
 
+  describe("a set of keys the declared object needs one of", () => {
+    const twoKeys: TypeShape = {
+      type: "record",
+      properties: {
+        trackingCode: optional(text),
+        tracking_code: optional(text),
+        note: optional(text),
+      },
+      requiredAnyOf: [{ keys: ["trackingCode", "tracking_code"] }],
+    };
+
+    it("reports both keys when the code gives neither", () => {
+      expect(compareBodyShapes(rec({ note: text }), twoKeys)).toEqual({
+        verdict: "nomatch",
+        differences: [
+          {
+            path: "",
+            keys: ["trackingCode", "tracking_code"],
+            actual: { type: "undefined" },
+            declared: twoKeys,
+            declaredParent: twoKeys,
+            oneOf: false,
+            unevaluated: false,
+          },
+        ],
+      });
+    });
+
+    it("matches when the code gives either key", () => {
+      expect(bodyShapesMatch(rec({ trackingCode: text }), twoKeys)).toBe(
+        "match",
+      );
+      expect(bodyShapesMatch(rec({ tracking_code: text }), twoKeys)).toBe(
+        "match",
+      );
+    });
+
+    it("says the code may leave both out when the key it gives may be undefined", () => {
+      const [difference] = compareBodyShapes(
+        rec({ trackingCode: optional(text) }),
+        twoKeys,
+      ).differences;
+
+      expect(difference).toMatchObject({
+        keys: ["trackingCode", "tracking_code"],
+        oneOf: true,
+      });
+    });
+
+    it("gives the path of the object inside a list", () => {
+      const [difference] = compareBodyShapes(
+        { type: "array", items: rec({ note: text }) },
+        { type: "array", items: twoKeys },
+      ).differences;
+
+      expect(difference).toMatchObject({
+        path: "[]",
+        keys: ["trackingCode", "tracking_code"],
+      });
+    });
+
+    it("lets the code leave out both keys when the object doesn't list them", () => {
+      const { requiredAnyOf: _, ...withoutSets } = twoKeys as Extract<
+        TypeShape,
+        { type: "record" }
+      >;
+
+      expect(bodyShapesMatch(rec({ note: text }), withoutSets)).toBe("match");
+    });
+  });
+
   it("gives the same verdict as bodyShapesMatch", () => {
     const pairs: Array<[TypeShape, TypeShape]> = [
       [rec({ id: integer }), rec({ id: integer, label: text })],

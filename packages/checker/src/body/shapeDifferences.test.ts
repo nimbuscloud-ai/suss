@@ -72,6 +72,21 @@ describe("differencesText", () => {
       { path: "" },
       "the body: the code returns a string, and the declared schema says an object",
     ],
+    [
+      "two keys the code leaves out where one is required",
+      { path: "", keys: ["trackingCode", "tracking_code"], actual: UNDEFINED },
+      "trackingCode or tracking_code: the code leaves both out, and the declared schema requires one of them",
+    ],
+    [
+      "three keys one path may leave out, inside a list",
+      {
+        path: "[]",
+        keys: ["code", "tracking", "ref"],
+        actual: UNDEFINED,
+        oneOf: true,
+      },
+      "[].code or [].tracking or [].ref: the code may leave all 3 out, and the declared schema requires one of them",
+    ],
   ])("describes %s", (_name, overrides, text) => {
     expect(said(difference(overrides))).toBe(text);
   });
@@ -139,6 +154,16 @@ describe("shapeCauses", () => {
     const [cause] = causes(difference({ path: "", declaredParent: null }));
 
     expect(cause?.description).toMatch(/^the body: /);
+  });
+
+  it("names each key of a set the code leaves out", () => {
+    const [cause] = causes(
+      difference({ path: "", keys: ["code", "tracking"], actual: UNDEFINED }),
+    );
+
+    expect(cause?.description).toBe(
+      "code or tracking: the code leaves both out, and the declared schema requires one of them",
+    );
   });
 });
 

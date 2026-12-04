@@ -11,6 +11,8 @@ import {
   fastapiFramework,
   fastapiRoutes,
   fastapiWrappers,
+  PYDANTIC_MODELS,
+  RESPONSE_MODEL_OPTIONS,
   ROUTER_UNREAD,
 } from "./index.js";
 
@@ -25,7 +27,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("5");
+    expect(pack.version).toBe("6");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -57,6 +59,8 @@ describe("fastapiFramework", () => {
           "starlette.status.HTTP_422_UNPROCESSABLE_CONTENT": 422,
         }),
         responseModelKeyword: "response_model",
+        responseModelOptions: RESPONSE_MODEL_OPTIONS,
+        models: PYDANTIC_MODELS,
         statusCodeKeyword: "status_code",
         responsesKeyword: "responses",
         responseStatusCalls: [

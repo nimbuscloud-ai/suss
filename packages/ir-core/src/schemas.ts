@@ -153,6 +153,13 @@ export type TypeShape =
       type: "record";
       properties: Record<string, TypeShape>;
       spreads?: Array<{ sourceText: string }> | undefined;
+      /**
+       * Sets of keys of which a value needs at least one, as for a field
+       * a request may send with either of two keys. Each key is
+       * optional in `properties`, so a reader that skips this sees every
+       * one of them as optional.
+       */
+      requiredAnyOf?: Array<{ keys: string[] }> | undefined;
     }
   | { type: "dictionary"; values: TypeShape }
   | { type: "array"; items: TypeShape }
@@ -213,6 +220,9 @@ export const TypeShapeSchema: z.ZodType<TypeShape> = z.lazy(() =>
       type: z.literal("record"),
       properties: z.record(z.string(), TypeShapeSchema),
       spreads: z.array(z.object({ sourceText: z.string() })).optional(),
+      requiredAnyOf: z
+        .array(z.object({ keys: z.array(z.string()) }))
+        .optional(),
     }),
     z.object({ type: z.literal("dictionary"), values: TypeShapeSchema }),
     z.object({ type: z.literal("array"), items: TypeShapeSchema }),

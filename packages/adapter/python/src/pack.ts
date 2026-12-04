@@ -532,6 +532,10 @@ export interface DecoratedFunctionRoute extends RouteConventions {
   routes: DeclaredRoutes;
   /** Unset leaves the return annotation as the only source for the response shape. */
   responseModelKeyword?: string;
+  /** The decorator's keywords that decide which keys of the response model are sent, and under which names. */
+  responseModelOptions?: PyResponseModelOptions;
+  /** How the library that validates the route's request and serializes its response decides a model's keys. Unset reads every class as its annotated attributes. */
+  models?: PyModelLibrary;
   statusCodeKeyword?: string;
   /**
    * The keyword whose dictionary lists statuses a route may respond
@@ -541,6 +545,152 @@ export interface DecoratedFunctionRoute extends RouteConventions {
    */
   responsesKeyword?: string;
 }
+
+/** A route decorator's keywords that decide how its response model is sent. */
+export interface PyResponseModelOptions {
+  /** Sends each key under its alias. `unstated` is what the library does when the route leaves the keyword out; unset, the model's config decides. */
+  byAlias?: { keyword: string; unstated?: boolean };
+  /** Leaves out a key whose value is None. */
+  excludeNone?: string;
+  /** Leaves out a key whose value was never set. A default isn't set. */
+  excludeUnset?: string;
+  /** Leaves out a key whose value is its default. */
+  excludeDefaults?: string;
+  /** The attributes to keep. */
+  include?: string;
+  /** The attributes to leave out. */
+  exclude?: string;
+  /** The key under which `include` and `exclude` list attributes of every item of a list or a dictionary. */
+  everyItem?: string;
+  /** The classes whose instance the library sends as it is, past the response model, when a handler returns one. */
+  sentAsWritten: readonly string[];
+}
+
+/**
+ * A library whose models a route validates its request against and
+ * serializes its response with, and how it decides each key in the two
+ * directions. Everything here is the library's own. A callee or a class
+ * is written as a file imports it, module and name together. A project
+ * class that happens to be called `BaseModel` isn't one.
+ */
+export interface PyModelLibrary {
+  /** The classes a model descends from, `pydantic.BaseModel`. */
+  bases: readonly string[];
+  /** The models that are sent as the value of one field, in place of a record. */
+  roots: readonly PyRootModel[];
+  config: PyModelConfig;
+  fields: PyModelFields;
+  computedFields: PyComputedFields;
+  serializers: PyModelSerializers;
+  /** The alias generators the library and others ship, with the rule each applies to an attribute's name. */
+  aliasGenerators: readonly PyAliasGenerator[];
+  /** The class that takes a generator for each direction, pydantic's `AliasGenerator`. */
+  generatorsByDirection: PyDirectedGenerators;
+}
+
+/** A model whose one field is the whole body. */
+export interface PyRootModel {
+  /** Only models that descend from this class, whose type argument says the field's type when the class body doesn't: `pydantic.RootModel`. Unset means any model. */
+  base?: string;
+  field: string;
+}
+
+/** Each setting of a model that decides a key, under every spelling the library's versions have for it. */
+export interface PyModelConfigKeys {
+  aliasGenerator: readonly string[];
+  /** A request may use the attribute's name, whether or not it may use the alias. */
+  acceptsName: readonly string[];
+  /** A request may use the alias, which it may when this is unset. */
+  acceptsAlias: readonly string[];
+  /** A response uses the alias, when the route doesn't say. */
+  sendsAlias: readonly string[];
+  /** A dictionary from an attribute to its alias, or to a dictionary of field settings. */
+  fields: readonly string[];
+}
+
+/** Where a model's settings are written. A keyword of the class statement can be one too. */
+export interface PyModelConfig {
+  /** The class attribute the settings are assigned to, `model_config`. */
+  attribute: string;
+  /** The class an older version reads them from, written inside the model: `Config`. */
+  innerClass: string;
+  /** The callables whose keywords are the settings. A dictionary of them says the same. */
+  callees: readonly string[];
+  keys: PyModelConfigKeys;
+}
+
+/** How one field says what its key is, in the call it is assigned or inside its `Annotated[...]`. */
+export interface PyModelFields {
+  callees: readonly string[];
+  /** Where the call takes the field's default, and the keyword for a factory of one. */
+  default: PyCallArgument;
+  defaultFactory: string;
+  alias: string;
+  validationAlias: string;
+  serializationAlias: string;
+  aliasPriority: string;
+  /** Leaves the field out of a response, or the attributes listed out of its value. */
+  exclude: string;
+  /** Leaves the field out of a response when a function the call is passed says so. */
+  excludeIf: string;
+  /** The class that lists several keys, any of which a request may use: `AliasChoices`. */
+  aliasChoices: readonly string[];
+  /** A name that starts with this is an attribute of the instance and not a field. */
+  privatePrefix: string;
+}
+
+/** A property the library adds to a response and not to a request. */
+export interface PyComputedFields {
+  decorators: readonly string[];
+  alias: string;
+  aliasPriority: string;
+  /** The keyword that gives the type, when the property's annotation doesn't. */
+  returnType: string;
+}
+
+/** What lets a function of the project's decide what is sent. */
+export interface PyModelSerializers {
+  /** Decorators on a method that sends the whole model. */
+  model: readonly string[];
+  /** Decorators on a method that sends the fields it lists. */
+  field: readonly string[];
+  /** What a field decorator lists to send every field, `*`. */
+  everyField: string;
+  /** Calls inside `Annotated[...]` that send one value. */
+  annotated: readonly string[];
+  /** The keyword that gives the type of what a field's serializer sends. */
+  returnType: string;
+  /** The keyword that limits when a field's serializer runs, and the value under which it always runs. Under any other value, its type doesn't cover every value. */
+  when: { keyword: string; always: string };
+}
+
+export interface PyAliasGenerator {
+  callee: string;
+  rule: PyKeyRule;
+}
+
+export interface PyDirectedGenerators {
+  callees: readonly string[];
+  /** Each generator by position, and by the keyword at the same place. */
+  alias: PyCallArgument;
+  validationAlias: PyCallArgument;
+  serializationAlias: PyCallArgument;
+}
+
+/**
+ * How a generator turns an attribute's name into a key. The rules differ
+ * on names with digits, capitals or a leading underscore, and the adapter
+ * writes each one out.
+ */
+export type PyKeyRule =
+  | "camelFromWords"
+  | "pascalFromWords"
+  | "snakeFromWords"
+  | "camelAtSeparators"
+  | "pascalAtSeparators"
+  | "snakeAtCapitals"
+  | "kebabAtCapitals"
+  | "underscoresForHyphens";
 
 /**
  * A library's routes as a route table, composed over every file of the

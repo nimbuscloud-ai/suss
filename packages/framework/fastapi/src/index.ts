@@ -17,6 +17,7 @@ import { callbacks, constructedFrom, imported } from "@suss/recognize";
 import { STATUS_CONSTANTS } from "./statusConstants.js";
 
 import type {
+  DecoratedFunctionRoute,
   ParameterSource,
   PyKnownMiddleware,
   PyServedBeside,
@@ -33,7 +34,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "5";
+const VERSION = "6";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -386,6 +387,155 @@ const INJECTED_PARAMETER_TYPES = [
   "starlette.websockets.WebSocket",
 ];
 
+type ModelLibrary = NonNullable<DecoratedFunctionRoute["models"]>;
+type ResponseModelOptions = NonNullable<
+  DecoratedFunctionRoute["responseModelOptions"]
+>;
+
+/** A name under each module that exports it. */
+const exported = (modules: readonly string[], name: string): string[] =>
+  modules.map((module) => `${module}.${name}`);
+
+// `pydantic.v1` is the copy of version 1 that version 2 ships.
+const PYDANTIC_MAIN = ["pydantic", "pydantic.main", "pydantic.v1"];
+const PYDANTIC_FIELDS = ["pydantic", "pydantic.fields", "pydantic.v1"];
+const PYDANTIC_ALIASES = ["pydantic", "pydantic.aliases"];
+const PYDANTIC_SERIALIZERS = ["pydantic", "pydantic.functional_serializers"];
+
+/**
+ * How pydantic decides a model's keys. FastAPI validates a request body
+ * and serializes a response with it, and a SQLModel class is one of its
+ * models. Each part says the keyword, setting or class pydantic reads,
+ * under the spelling of version 1 as well as version 2.
+ */
+export const PYDANTIC_MODELS: ModelLibrary = {
+  bases: [
+    ...exported(PYDANTIC_MAIN, "BaseModel"),
+    ...exported(["pydantic", "pydantic.root_model"], "RootModel"),
+    ...exported(["pydantic.generics", "pydantic.v1.generics"], "GenericModel"),
+    ...exported(["sqlmodel", "sqlmodel.main"], "SQLModel"),
+  ],
+  roots: [
+    { base: "pydantic.RootModel", field: "root" },
+    { base: "pydantic.root_model.RootModel", field: "root" },
+    { field: "__root__" },
+  ],
+  config: {
+    attribute: "model_config",
+    innerClass: "Config",
+    callees: [
+      ...exported(["pydantic", "pydantic.config"], "ConfigDict"),
+      "pydantic_settings.SettingsConfigDict",
+      "sqlmodel._compat.SQLModelConfig",
+      "builtins.dict",
+    ],
+    keys: {
+      aliasGenerator: ["alias_generator"],
+      acceptsName: [
+        "populate_by_name",
+        "validate_by_name",
+        "allow_population_by_field_name",
+      ],
+      acceptsAlias: ["validate_by_alias"],
+      sendsAlias: ["serialize_by_alias"],
+      fields: ["fields"],
+    },
+  },
+  fields: {
+    callees: [
+      ...exported(PYDANTIC_FIELDS, "Field"),
+      ...exported(["sqlmodel", "sqlmodel.main"], "Field"),
+    ],
+    default: { argument: 0, keyword: "default" },
+    defaultFactory: "default_factory",
+    alias: "alias",
+    validationAlias: "validation_alias",
+    serializationAlias: "serialization_alias",
+    aliasPriority: "alias_priority",
+    exclude: "exclude",
+    excludeIf: "exclude_if",
+    aliasChoices: exported(PYDANTIC_ALIASES, "AliasChoices"),
+    privatePrefix: "_",
+  },
+  computedFields: {
+    decorators: exported(["pydantic", "pydantic.fields"], "computed_field"),
+    alias: "alias",
+    aliasPriority: "alias_priority",
+    returnType: "return_type",
+  },
+  serializers: {
+    model: exported(PYDANTIC_SERIALIZERS, "model_serializer"),
+    field: exported(PYDANTIC_SERIALIZERS, "field_serializer"),
+    everyField: "*",
+    annotated: [
+      ...exported(PYDANTIC_SERIALIZERS, "PlainSerializer"),
+      ...exported(PYDANTIC_SERIALIZERS, "WrapSerializer"),
+    ],
+    returnType: "return_type",
+    when: { keyword: "when_used", always: "always" },
+  },
+  aliasGenerators: [
+    {
+      callee: "pydantic.alias_generators.to_camel",
+      rule: "camelFromWords",
+    },
+    {
+      callee: "pydantic.alias_generators.to_pascal",
+      rule: "pascalFromWords",
+    },
+    {
+      callee: "pydantic.alias_generators.to_snake",
+      rule: "snakeFromWords",
+    },
+    // pyhumps exports each one from the package and from its one module.
+    ...["humps", "humps.main"].flatMap((module) => [
+      { callee: `${module}.camelize`, rule: "camelAtSeparators" as const },
+      { callee: `${module}.pascalize`, rule: "pascalAtSeparators" as const },
+      { callee: `${module}.decamelize`, rule: "snakeAtCapitals" as const },
+      { callee: `${module}.depascalize`, rule: "snakeAtCapitals" as const },
+      { callee: `${module}.kebabize`, rule: "kebabAtCapitals" as const },
+      {
+        callee: `${module}.dekebabize`,
+        rule: "underscoresForHyphens" as const,
+      },
+    ]),
+  ],
+  generatorsByDirection: {
+    callees: exported(PYDANTIC_ALIASES, "AliasGenerator"),
+    alias: { argument: 0, keyword: "alias" },
+    validationAlias: { argument: 1, keyword: "validation_alias" },
+    serializationAlias: { argument: 2, keyword: "serialization_alias" },
+  },
+};
+
+/** How a route's decorator says FastAPI sends its response model, under its alias unless the route says otherwise. */
+export const RESPONSE_MODEL_OPTIONS: ResponseModelOptions = {
+  byAlias: { keyword: "response_model_by_alias", unstated: true },
+  excludeNone: "response_model_exclude_none",
+  excludeUnset: "response_model_exclude_unset",
+  excludeDefaults: "response_model_exclude_defaults",
+  include: "response_model_include",
+  exclude: "response_model_exclude",
+  everyItem: "__all__",
+  sentAsWritten: [
+    ...["fastapi", "starlette.responses", "fastapi.responses"].flatMap(
+      (module) => [
+        `${module}.Response`,
+        `${module}.HTMLResponse`,
+        `${module}.JSONResponse`,
+        `${module}.ORJSONResponse`,
+        `${module}.UJSONResponse`,
+        `${module}.PlainTextResponse`,
+        `${module}.RedirectResponse`,
+        `${module}.StreamingResponse`,
+        `${module}.FileResponse`,
+      ],
+    ),
+    "sse_starlette.EventSourceResponse",
+    "sse_starlette.sse.EventSourceResponse",
+  ],
+};
+
 export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
   const modules = ["fastapi", ...(options.wrapperModules ?? [])];
   return {
@@ -418,6 +568,8 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
         validationFailureStatus: 422,
         statusCodeConstants: STATUS_CONSTANTS,
         responseModelKeyword: "response_model",
+        responseModelOptions: RESPONSE_MODEL_OPTIONS,
+        models: PYDANTIC_MODELS,
         statusCodeKeyword: "status_code",
         responsesKeyword: "responses",
         // FastAPI re-exports Starlette's class, and a project may import
