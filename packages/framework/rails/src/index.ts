@@ -330,6 +330,7 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
     // An action reads the request through these, and is handed nothing.
     requestAccessors: ["params", "request"],
     blankToNil: ["presence"],
+    presenceMethods: { "present?": true, "blank?": false },
     // Rails merges the path, the query string and the body into `params`,
     // so an action's read of one cannot be told from the others and all
     // of them are spelled `params`.

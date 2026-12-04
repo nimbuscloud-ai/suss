@@ -79,6 +79,7 @@ import {
   lambdaKey,
 } from "./classBodies.js";
 import { declaredDiscoveryUnits, rubyModuleOps } from "./declaredDiscovery.js";
+import { emitPresenceMethodFacts } from "./defaulted.js";
 import { readDynamicNames } from "./defineMethod.js";
 import {
   buildRubyExtractionReport,
@@ -355,6 +356,10 @@ export class RunFacts {
     emitBlankToNilFacts(
       db,
       packs.flatMap((pack) => pack.blankToNil ?? []),
+    );
+    emitPresenceMethodFacts(
+      db,
+      packs.map((pack) => pack.presenceMethods ?? {}),
     );
   }
 
