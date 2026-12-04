@@ -18,6 +18,7 @@ import {
 
 import {
   firesOn,
+  handOffAt,
   runsBefore,
   splitAtHandOffs,
   withSettledCondition,
@@ -29,7 +30,7 @@ import {
   type ConditionNode,
   conditionInfoToRawCondition,
 } from "./conditions.js";
-import { lineRangeOf } from "./lines.js";
+import { lineRangeOf, startLineOf } from "./lines.js";
 import { computePathConditions } from "./paths/pathConditions.js";
 import { recordProvenance } from "./provenance.js";
 import {
@@ -60,12 +61,13 @@ import type {
   AccessRecognizer,
   BodyContent,
   EffectSite,
-  HandOffSite,
+  HandOffCall,
   InvocationRecognizer,
   KeepsArms,
   RawBranch,
   RawCondition,
   RawEffect,
+  RawTerminal,
   SettledCondition,
   TerminalPattern,
 } from "@suss/extractor";
@@ -329,9 +331,28 @@ export function extractRawBranches(
       .filter(({ terminal }) => terminal.kind === "exit")
       .map(({ node }) => node),
   );
+  const handOffs =
+    handOff === undefined
+      ? []
+      : inOrderRun([
+          ...wrapperHandOff(invocations, handOff),
+          ...handOffSites(
+            invocations,
+            new Set(terminals.map(({ node }) => node)),
+            handOff,
+            {
+              terminalPatterns,
+              resolution,
+              originatesFrom,
+              anchorCallsOf,
+              resolveCallee,
+              keepsArmsIn,
+            },
+          ),
+        ]);
   const { byTerminal, placement } = computePathConditions(
     func,
-    terminals.map(({ node }) => node),
+    [...terminals.map(({ node }) => node), ...handOffs.map(({ call }) => call)],
     barriers,
     endings,
     keepsArms,
@@ -378,40 +399,45 @@ export function extractRawBranches(
   }
 
   const settled = new Map<Node, SettledCondition | null>();
-  const rawBranches: RawBranch[] = terminals.flatMap(
-    ({ node, terminal, whenAlso }) => {
-      // Dead-code terminals (no entry path reaches them) produce no
-      // branches: a terminal that cannot fire is not behavior.
-      const conditionLists = byTerminal.get(node) ?? [];
-      const loopAround = placement.get(node)?.loopAround;
-      return conditionLists.map((infos): RawBranch => {
-        // When two terminals share a node, `whenAlso` is the only thing
-        // that tells them apart. The path conditions cannot, because
-        // both were reached exactly the same way.
-        const conditions: RawCondition[] = [
-          ...infos.map((info) =>
-            withSettledCondition(
-              conditionInfoToRawCondition(info, func),
-              info.expression,
-              settled,
-              () =>
-                info.expression === null
-                  ? null
-                  : settledConditionOf(info.expression, resolution),
-            ),
+  const branchesAt = (
+    node: Node,
+    terminal: RawTerminal,
+    whenAlso?: RawCondition,
+  ): RawBranch[] => {
+    // A terminal that no path from the entry reaches doesn't make a
+    // branch, since a terminal that cannot fire is not behavior.
+    const conditionLists = byTerminal.get(node) ?? [];
+    const loopAround = placement.get(node)?.loopAround;
+    return conditionLists.map((infos): RawBranch => {
+      // When two terminals share a node, `whenAlso` is the only thing
+      // that tells them apart. The path conditions cannot, because
+      // both were reached exactly the same way.
+      const conditions: RawCondition[] = [
+        ...infos.map((info) =>
+          withSettledCondition(
+            conditionInfoToRawCondition(info, func),
+            info.expression,
+            settled,
+            () =>
+              info.expression === null
+                ? null
+                : settledConditionOf(info.expression, resolution),
           ),
-          ...(whenAlso === undefined ? [] : [whenAlso]),
-        ];
-        return {
-          conditions,
-          terminal,
-          effects: [] as RawEffect[],
-          location: terminal.location,
-          ...(loopAround === undefined ? {} : { loopAround }),
-          isDefault: isDefaultConditionList(infos),
-        };
-      });
-    },
+        ),
+        ...(whenAlso === undefined ? [] : [whenAlso]),
+      ];
+      return {
+        conditions,
+        terminal,
+        effects: [] as RawEffect[],
+        location: terminal.location,
+        ...(loopAround === undefined ? {} : { loopAround }),
+        isDefault: isDefaultConditionList(infos),
+      };
+    });
+  };
+  const rawBranches: RawBranch[] = terminals.flatMap(
+    ({ node, terminal, whenAlso }) => branchesAt(node, terminal, whenAlso),
   );
 
   // Two branches with the same conditions, terminal and location are
@@ -433,6 +459,13 @@ export function extractRawBranches(
     return true;
   });
 
+  // The paths to each hand-off call, which a helper's endings are built
+  // from. They skip the dedup, so two calls on one line stay apart.
+  const reaching = handOffs.flatMap(({ call, site }) =>
+    branchesAt(call, site.ending),
+  );
+  const placed = [...distinctBranches, ...reaching];
+
   // A call the terminal reader itself matched, `res.json(body)`, is the
   // terminal and would otherwise count twice. A call whose result a
   // terminal describes, `return toView(row)`, is a different node.
@@ -442,7 +475,7 @@ export function extractRawBranches(
     const sideEffects = invocations.filter(
       (i) => !writesTerminal(i.node, terminalNodes),
     );
-    for (const branch of distinctBranches) {
+    for (const branch of placed) {
       branch.effects = sideEffects
         .filter((i) => firesOn(invocationSite(i), branch))
         .map((i) => i.effect);
@@ -453,7 +486,7 @@ export function extractRawBranches(
   // same call, so it skips the terminal dedup and only takes the two
   // branch tests.
   const firing = new Map<RawBranch, RecognizedEffectLocation[]>();
-  for (const branch of distinctBranches) {
+  for (const branch of placed) {
     const located = recognized.filter((r) => firesOn(r, branch));
     const extra: Effect[] = located.map((r) => r.effect);
     if (extra.length > 0) {
@@ -465,22 +498,11 @@ export function extractRawBranches(
     recordProvenance(func, firing, resolution);
   }
 
-  const sites =
-    handOff === undefined
-      ? []
-      : handOffSites(invocations, terminalNodes, handOff, {
-          terminalPatterns,
-          resolution,
-          originatesFrom,
-          anchorCallsOf,
-          resolveCallee,
-          keepsArmsIn,
-        });
   return {
-    branches:
-      sites.length === 0
-        ? distinctBranches
-        : distinctBranches.flatMap((branch) => splitAtHandOffs(branch, sites)),
+    branches: splitAtHandOffs(
+      placed,
+      handOffs.map(({ site }) => site),
+    ),
     terminals,
     ...(collectCallAccounting
       ? {
@@ -511,8 +533,8 @@ function handOffSites(
   terminalNodes: ReadonlySet<Node>,
   handOff: ResponseHandOffOptions,
   reading: HelperReading,
-): HandOffSite[] {
-  const sites: HandOffSite[] = [];
+): HandOffCall<Node>[] {
+  const sites: HandOffCall<Node>[] = [];
   for (const site of invocations) {
     if (
       !Node.isCallExpression(site.node) ||
@@ -528,13 +550,44 @@ function handOffSites(
     if (helper === null) {
       continue;
     }
-    sites.push({
-      ...invocationSite(site),
-      helper,
-      at: lineRangeOf(site.node),
-    });
+    sites.push(
+      handOffAt(
+        site.node,
+        invocationSite(site),
+        helper,
+        lineRangeOf(site.node),
+      ),
+    );
   }
   return sites;
+}
+
+/** The hand-off at the request call itself, when the call runs a project wrapper that tests the status. */
+function wrapperHandOff(
+  invocations: readonly InvocationEffectLocation[],
+  handOff: ResponseHandOffOptions,
+): HandOffCall<Node>[] {
+  const paths = handOff.responseCallPaths;
+  if (paths === undefined) {
+    return [];
+  }
+  const call = handOff.responseCall;
+  const invoked = invocations.find((one) => one.node === call);
+  return [
+    handOffAt(
+      call,
+      invoked === undefined
+        ? { line: startLineOf(call) }
+        : invocationSite(invoked),
+      paths,
+      lineRangeOf(call),
+    ),
+  ];
+}
+
+/** A call finishes after the calls written in its arguments, so it hands off after them. */
+function inOrderRun(calls: HandOffCall<Node>[]): HandOffCall<Node>[] {
+  return [...calls].sort((a, b) => a.call.getEnd() - b.call.getEnd());
 }
 
 /** A helper's paths, with none of its own effects or hand-offs. */

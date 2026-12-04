@@ -128,7 +128,7 @@ export function moduleLoadCalls(node: PyNode, found: PyNode[] = []): PyNode[] {
   return found;
 }
 
-/** The statement a call is written in, which is the node the lowering keys on. */
+/** The statement a call is written in, as a direct child of a block. */
 export function enclosingStatement(call: PyNode, body: PyNode): PyNode | null {
   let current: PyNode | null = call;
   while (current !== null && current.parent !== null) {
@@ -353,8 +353,8 @@ function sitesIn(
   nodes: readonly PyNode[],
 ): StatementSites<PyNode, PyNode> {
   return statementSites(nodes, {
-    statementOf: (node) => enclosingStatement(node, body),
-    lower: (statements) => lowerPythonBody(body, statements),
+    body,
+    lower: (terminals) => lowerPythonBody(body, terminals),
     firstLine: (node) => rangeOf(node).start,
   });
 }

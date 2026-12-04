@@ -86,7 +86,6 @@ import {
   runUnreadOf,
   type SettledModule,
   type SubUnitOpsCarrier,
-  splitAtHandOffs,
   stampClaimMetadata,
   stampModuleImports,
   stampModules,
@@ -1098,6 +1097,9 @@ function readCodeStructure(
           ),
           members: responseMembersOf(pack),
           resolution,
+          ...(unit.callSite.wrapperPaths === undefined
+            ? {}
+            : { responseCallPaths: unit.callSite.wrapperPaths }),
         };
   const extracted = extractRawBranches(
     func,
@@ -2615,6 +2617,7 @@ function buildCallerSummary(
     responseSemantics: [],
   };
 
+  const wrapperPaths = wrapperStatusPaths(wrapper.summary);
   const unit: DiscoveredUnit = {
     func: callerFunc,
     kind: "client",
@@ -2622,21 +2625,11 @@ function buildCallerSummary(
     callSite: {
       callExpression: callExpr,
       methodName: wrapper.summary.identity.name,
+      ...(wrapperPaths === null ? {} : { wrapperPaths }),
     },
   };
 
   const raw = readBody(unit, syntheticPack);
-  const wrapperPaths = wrapperStatusPaths(wrapper.summary);
-  if (wrapperPaths !== null) {
-    const site = {
-      helper: wrapperPaths,
-      line: startLineOf(callExpr),
-      at: lineRangeOf(callExpr),
-    };
-    raw.branches = raw.branches.flatMap((branch) =>
-      splitAtHandOffs(branch, [site]),
-    );
-  }
   const { base } = wrapper.sink;
   raw.boundaryBinding = restBinding({
     transport: wrapperBinding?.transport ?? "http",

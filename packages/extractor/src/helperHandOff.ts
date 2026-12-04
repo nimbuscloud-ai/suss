@@ -7,17 +7,24 @@
  *   return check_response(resp)
  *
  * Each adapter finds the call, reads the helper's paths with the
- * caller's terminals, and says which parameter got which value. Splitting
- * the caller's branch along those paths is the same in every language,
- * so it lives here.
+ * caller's terminals, and says which parameter got which value. It also
+ * adds a terminal at the call, so the path engine returns the paths that
+ * reach it. Splitting the caller's branches along the helper's paths is
+ * the same in every language, so it lives here.
  */
 
 import { predicateRefs, replacePredicateRefs } from "@suss/behavioral-ir";
 
-import { type EffectSite, firesOn } from "./effectGuards.js";
+import {
+  type EffectSite,
+  firesOn,
+  guardsAsReached,
+  inLoopAround,
+  unstatedGuards,
+} from "./effectGuards.js";
 
 import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
-import type { RawBranch } from "./index.js";
+import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
 
 /**
  * Past this many paths a helper is doing more than reading a response,
@@ -25,51 +32,73 @@ import type { RawBranch } from "./index.js";
  */
 export const MAX_HELPER_PATHS = 16;
 
-/**
- * The caller's branch split along each path of the helper called at
- * `at`. A throw or an exit in the helper ends the caller at the call,
- * and a path that returns goes on to the caller's own ending.
- */
-export function throughHelper(
-  branch: RawBranch,
-  at: { start: number; end: number },
-  helperBranches: readonly RawBranch[],
-): RawBranch[] {
-  return helperBranches.map((helper) => {
-    const conditions = [...branch.conditions, ...helper.conditions];
-    const expectedInput = mergeReadShapes(
-      branch.expectedInput ?? null,
-      helper.expectedInput ?? null,
-    );
-    const reads = expectedInput === null ? {} : { expectedInput };
-    if (helper.terminal.kind !== "throw" && helper.terminal.kind !== "exit") {
-      return {
-        ...branch,
-        ...reads,
-        conditions,
-        isDefault: branch.isDefault && helper.isDefault,
-      };
-    }
-    const { loopAround, ...rest } = branch;
-    return {
-      ...rest,
-      ...reads,
-      conditions,
-      terminal: { ...helper.terminal, location: at },
-      location: at,
-      ...(loopAround !== undefined && within(at, loopAround)
-        ? { loopAround }
-        : {}),
-      isDefault: false,
-    };
-  });
+/** A throw or an exit in the helper ends the caller at the call. */
+function endsCaller(helper: RawBranch): boolean {
+  return helper.terminal.kind === "throw" || helper.terminal.kind === "exit";
 }
 
-function within(
-  inner: { start: number; end: number },
-  outer: { start: number; end: number },
-): boolean {
-  return inner.start >= outer.start && inner.end <= outer.end;
+function readsOfBoth(
+  caller: RawBranch,
+  helper: RawBranch,
+): Pick<RawBranch, "expectedInput"> {
+  const expectedInput = mergeReadShapes(
+    caller.expectedInput ?? null,
+    helper.expectedInput ?? null,
+  );
+  return expectedInput === null ? {} : { expectedInput };
+}
+
+/** The caller's branch going on past the call along a helper path that returned. */
+function returnedThrough(caller: RawBranch, helper: RawBranch): RawBranch {
+  return {
+    ...caller,
+    ...readsOfBoth(caller, helper),
+    conditions: [...caller.conditions, ...helper.conditions],
+    isDefault: caller.isDefault && helper.isDefault,
+  };
+}
+
+/** A path that reached the call, ended there by a helper path that throws or exits. */
+function endedThrough(
+  reaching: RawBranch,
+  helper: RawBranch,
+  at: { start: number; end: number },
+): RawBranch {
+  return {
+    ...reaching,
+    ...readsOfBoth(reaching, helper),
+    conditions: [...reaching.conditions, ...helper.conditions],
+    terminal: { ...helper.terminal, location: at },
+    location: at,
+    isDefault: false,
+  };
+}
+
+function negated(guard: RawCondition): RawCondition {
+  const { neverHolds: _neverHolds, ...rest } = guard;
+  return {
+    ...rest,
+    polarity: guard.polarity === "positive" ? "negative" : "positive",
+  };
+}
+
+/**
+ * The branch where the call did not run, one path per unstated guard:
+ * the first guard was false, or it was true and the second was false,
+ * and so on.
+ */
+function withoutTheCall(
+  branch: RawBranch,
+  unstated: readonly RawCondition[],
+): RawBranch[] {
+  return unstated.map((guard, index) => ({
+    ...branch,
+    conditions: [
+      ...branch.conditions,
+      ...unstated.slice(0, index),
+      negated(guard),
+    ],
+  }));
 }
 
 /**
@@ -105,30 +134,130 @@ export interface HandOffSite extends EffectSite {
   helper: readonly RawBranch[];
   /** The lines the call is written on. */
   at: { start: number; end: number };
+  /**
+   * A terminal the adapter adds at the call, from `handOffEnding`, and
+   * enumerates with its own. The branches that end in this object are
+   * the paths that reach the call, with what the caller did by then.
+   */
+  ending: RawTerminal;
+}
+
+/** A call that hands a helper the response, and the site the split reads. */
+export interface HandOffCall<N> {
+  call: N;
+  site: HandOffSite;
+}
+
+/** The hand-off at `call`, written on the lines `at`, to a helper with these paths. */
+export function handOffAt<N>(
+  call: N,
+  written: EffectSite,
+  helper: readonly RawBranch[],
+  at: { start: number; end: number },
+): HandOffCall<N> {
+  return { call, site: { ...written, helper, at, ending: handOffEnding(at) } };
+}
+
+/** What a path that reaches the hand-off ends in, for the adapter to read those paths as branches. */
+export function reachingEnd(
+  site: HandOffSite,
+): Pick<RawBranch, "terminal" | "location"> {
+  return { terminal: site.ending, location: site.at };
+}
+
+/** The terminal that marks a hand-off call for the path engine, so the paths reaching the call come back as branches. */
+export function handOffEnding(at: { start: number; end: number }): RawTerminal {
+  return {
+    kind: "void",
+    statusCode: null,
+    body: null,
+    exceptionType: null,
+    message: null,
+    component: null,
+    renderTree: null,
+    delegateTarget: null,
+    emitEvent: null,
+    location: at,
+  };
 }
 
 /**
- * The branch split at each hand-off on it, in source order. A path that
- * ended in one helper goes no further, so the hand-offs after it are not
- * asked about on that path.
+ * The branch taken past each hand-off call on it, from `from` up to
+ * `until`, along the helper paths that return. When the branch says
+ * nothing about a guard on the call, the call runs only where the guard
+ * is true, and the branch goes on unchanged where it is false.
  */
-export function splitAtHandOffs(
+function pastHandOffs(
   branch: RawBranch,
   sites: readonly HandOffSite[],
-  from = 0,
+  from: number,
+  until: number,
 ): RawBranch[] {
-  for (let index = from; index < sites.length; index++) {
+  for (let index = from; index < until; index++) {
     const site = sites[index] as HandOffSite;
     if (!firesOn(site, branch)) {
       continue;
     }
-    return throughHelper(branch, site.at, site.helper).flatMap((path) =>
-      path.terminal === branch.terminal
-        ? splitAtHandOffs(path, sites, index + 1)
-        : [path],
-    );
+    const unstated = inLoopAround(site, branch)
+      ? []
+      : unstatedGuards(site.preconditions, branch.conditions);
+    const ran =
+      unstated.length === 0
+        ? branch
+        : {
+            ...branch,
+            conditions: [...branch.conditions, ...unstated],
+            isDefault: false,
+          };
+    const paths = [
+      ...site.helper
+        .filter((helper) => !endsCaller(helper))
+        .map((helper) => returnedThrough(ran, helper)),
+      ...withoutTheCall(branch, unstated),
+    ];
+    return paths.flatMap((path) => pastHandOffs(path, sites, index + 1, until));
   }
   return [branch];
+}
+
+/**
+ * The caller's branches split at each hand-off call. A helper path that
+ * throws or exits ends the caller at the call. It is built from the
+ * paths that reach the call, so it keeps the guards around the call and
+ * none of the tests, calls or reads the caller makes after it. On a
+ * helper path that returns, a branch goes on through the call to its own
+ * ending.
+ */
+export function splitAtHandOffs(
+  branches: readonly RawBranch[],
+  written: readonly HandOffSite[],
+): RawBranch[] {
+  const sites = written.map((site) => ({
+    ...site,
+    preconditions: guardsAsReached(
+      site.preconditions,
+      branches.filter((branch) => branch.terminal === site.ending),
+    ),
+  }));
+  const siteEndedBy = new Map(
+    sites.map((site, index) => [site.ending, index] as const),
+  );
+  const continued = branches
+    .filter((branch) => !siteEndedBy.has(branch.terminal))
+    .flatMap((branch) => pastHandOffs(branch, sites, 0, sites.length));
+  const ended = branches.flatMap((reaching) => {
+    const index = siteEndedBy.get(reaching.terminal);
+    const site = index === undefined ? undefined : sites[index];
+    if (index === undefined || site === undefined) {
+      return [];
+    }
+    return pastHandOffs(reaching, sites, 0, index).flatMap((path) =>
+      site.helper
+        .filter(endsCaller)
+        .map((helper) => endedThrough(path, helper, site.at)),
+    );
+  });
+  return [...ended, ...continued];
 }
 
 /**

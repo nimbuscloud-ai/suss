@@ -10,7 +10,7 @@
 
 import {
   effectsFiringOn,
-  enumerateOrDegrade,
+  enumerateWithCalls,
   withSettledCondition,
 } from "@suss/extractor";
 
@@ -106,6 +106,8 @@ export interface EnumerateBodyOptions {
   facts?: Database | undefined;
   /** The tests whose arms stay separate branches after they rejoin. */
   keepsArms?: KeepsArms<PyNode>;
+  /** Calls to read the paths to, each as a branch that ends in `ending`, the way a hand-off to a helper is read. */
+  pathsToCalls?: readonly { call: PyNode; ending: TerminalBranch }[];
 }
 
 /**
@@ -148,17 +150,15 @@ export function enumerateBodyBranches(
       .filter((found) => found.type === "continuation")
       .map((found) => found.statement),
   ]);
-  const lowered = lowerPythonBody(options.body, statements, leavesByCall);
-  const enumerated = enumerateOrDegrade(
-    {
-      statements: lowered.statements,
-      terminalsByStmt: lowered.terminalsByStmt,
-      ...(options.keepsArms === undefined
-        ? {}
-        : { keepsArms: options.keepsArms }),
-    },
-    statements,
-  );
+  const calls = options.pathsToCalls ?? [];
+  const enumerated = enumerateWithCalls({
+    body: options.body,
+    own: statements,
+    calls: calls.map(({ call }) => call),
+    lower: (terminals) =>
+      lowerPythonBody(options.body, terminals, leavesByCall),
+    keepsArms: options.keepsArms,
+  });
 
   const inputs = conditionInputs(
     [...enumerated.byTerminal.values(), enumerated.fallthrough],
@@ -217,5 +217,13 @@ export function enumerateBodyBranches(
   if (options.fallthrough !== undefined) {
     push(options.fallthrough, enumerated.fallthrough, undefined);
   }
+  calls.forEach(({ ending }, index) => {
+    const key = enumerated.keys[index];
+    const paths =
+      key === undefined ? undefined : enumerated.byTerminal.get(key);
+    if (key !== undefined && paths !== undefined) {
+      push(ending, paths, enumerated.placement.get(key));
+    }
+  });
   return branches;
 }

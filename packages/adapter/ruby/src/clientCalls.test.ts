@@ -25,7 +25,7 @@ import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
-import type { RawCodeStructure } from "@suss/extractor";
+import type { RawBranch, RawCodeStructure } from "@suss/extractor";
 import type { HttpRequests } from "@suss/recognize";
 import type { RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
@@ -669,6 +669,72 @@ describe("a method that calls a request method", () => {
       exceptionType: "RuntimeError",
       location: { start: 9, end: 9 },
     });
+  });
+
+  const checkResponse = [
+    "class OrderClient",
+    "  def check_response(resp)",
+    '    raise "request failed" if resp.status >= 400',
+    "    resp",
+    "  end",
+    "",
+  ];
+
+  it("keeps the guard around a hand-off, written after the call or around it, and the path where it was false", async () => {
+    const guarded = [
+      "  def load(strict)",
+      '    response = HttpClient.get("/orders")',
+      "    check_response(response) if strict",
+      "    response.body",
+      "  end",
+      "",
+      "  def load_block(strict)",
+      '    response = HttpClient.get("/orders")',
+      "    if strict",
+      "      check_response(response)",
+      "    end",
+      "    response.body",
+      "  end",
+      "end",
+    ];
+    const units = await unitsIn([...checkResponse, ...guarded].join("\n"));
+
+    for (const unit of units) {
+      expect(outline(unit)).toEqual([
+        "throw positive strict & positive resp.status >= 400",
+        "return positive strict & negative resp.status >= 400",
+        "return negative strict",
+      ]);
+    }
+    expect(units).toHaveLength(2);
+  });
+
+  it("ends a path at the hand-off with what the caller did before the call, and nothing after it", async () => {
+    const units = await unitsIn(
+      [
+        ...checkResponse,
+        "  def load(verbose)",
+        '    response = HttpClient.get("/orders")',
+        "    check_response(response)",
+        "    record(response)",
+        "    return response.body if verbose",
+        "    response",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "throw positive resp.status >= 400",
+      "return positive verbose & negative resp.status >= 400",
+      "return negative verbose & negative resp.status >= 400",
+    ]);
+    const callees = (branch: RawBranch | undefined) =>
+      (branch?.effects ?? []).flatMap((effect) =>
+        effect.type === "invocation" ? [effect.callee] : [],
+      );
+    expect(callees(units[0]?.branches[0])).not.toContain("record");
+    expect(callees(units[0]?.branches[1])).toContain("record");
   });
 
   it("reads the status test in a helper handed the request call itself, by position or keyword", async () => {

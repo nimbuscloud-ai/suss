@@ -1,14 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  type HandOffSite,
+  handOffAt,
+  handOffEnding,
   helperPathsOnVariables,
   mergeReadShapes,
+  reachingEnd,
   splitAtHandOffs,
-  throughHelper,
 } from "./helperHandOff.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
-import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
+import type {
+  RawBranch,
+  RawCondition,
+  RawEffect,
+  RawTerminal,
+} from "./index.js";
 
 function condition(
   sourceText: string,
@@ -48,73 +56,243 @@ function branch(
   };
 }
 
-describe("throughHelper", () => {
-  const caller = branch("return", { start: 12, end: 12 }, [], true);
-  const failed = condition("resp.status >= 400", "positive");
-  const helper = [
-    branch("throw", { start: 3, end: 3 }, [failed], false),
-    branch(
-      "return",
-      { start: 4, end: 4 },
-      [condition("resp.status >= 400", "negative", "earlyReturn")],
-      true,
-    ),
-  ];
+const lines = (line: number) => ({ start: line, end: line });
 
-  it("ends the caller at the call on a path where the helper throws", () => {
-    const [thrown] = throughHelper(caller, { start: 11, end: 11 }, helper);
+function handOff(
+  line: number,
+  helper: RawBranch[],
+  preconditions?: RawCondition[],
+): HandOffSite {
+  return {
+    helper,
+    line,
+    at: lines(line),
+    ending: handOffEnding(lines(line)),
+    ...(preconditions === undefined ? {} : { preconditions }),
+  };
+}
 
-    expect(thrown?.terminal.kind).toBe("throw");
+/** A path the engine found reaching the call at `site`. */
+function reaching(
+  site: HandOffSite,
+  conditions: RawCondition[],
+  more: Partial<RawBranch> = {},
+): RawBranch {
+  return {
+    conditions,
+    terminal: site.ending,
+    effects: [],
+    location: site.at,
+    isDefault: conditions.length === 0,
+    ...more,
+  };
+}
+
+function call(callee: string, line: number): RawEffect {
+  return {
+    type: "invocation",
+    callee,
+    args: [],
+    async: false,
+    location: lines(line),
+  };
+}
+
+function outline(paths: readonly RawBranch[]): string[] {
+  return paths.map((path) => {
+    const conditions = path.conditions.map(
+      (c) => `${c.polarity === "negative" ? "!" : ""}${c.sourceText}`,
+    );
+    return `${path.terminal.kind}@${path.location.start} [${conditions.join(", ")}]`;
+  });
+}
+
+const failed = condition("bad", "positive");
+const check = [
+  branch("throw", lines(3), [failed], false),
+  branch("return", lines(4), [condition("bad", "negative")], true),
+];
+
+describe("splitAtHandOffs", () => {
+  const caller = branch("return", lines(12), [], true);
+
+  it("ends the caller at the call where the helper throws, and goes on where it returns", () => {
+    const site = handOff(11, check);
+
+    const split = splitAtHandOffs([caller, reaching(site, [])], [site]);
+
+    expect(outline(split)).toEqual(["throw@11 [bad]", "return@12 [!bad]"]);
+    const [thrown, returned] = split;
+    expect(returned?.terminal).toBe(caller.terminal);
+    expect(returned?.isDefault).toBe(true);
     expect(thrown?.terminal.exceptionType).toBe("Error");
-    expect(thrown?.location).toEqual({ start: 11, end: 11 });
-    expect(thrown?.terminal.location).toEqual({ start: 11, end: 11 });
-    expect(thrown?.conditions).toEqual([failed]);
+    expect(thrown?.terminal.location).toEqual(lines(11));
     expect(thrown?.isDefault).toBe(false);
   });
 
-  it("keeps the loop around the caller's ending only when the call that now ends it is inside that loop", () => {
-    const inLoop = { ...caller, loopAround: { start: 10, end: 13 } };
+  it("builds a helper's ending from what the caller did before the call, once, whatever the caller tests after it", () => {
+    const site = handOff(11, check);
+    const later = condition("body.ready", "positive");
+    const own = (line: number, test: RawCondition): RawBranch => ({
+      ...branch("return", lines(line), [test], false),
+      effects: [call("fetch", 10), call("audit", 13)],
+    });
 
-    const [insideLoop] = throughHelper(inLoop, { start: 11, end: 11 }, helper);
-    const [beforeLoop] = throughHelper(inLoop, { start: 8, end: 8 }, helper);
+    const split = splitAtHandOffs(
+      [
+        own(14, later),
+        own(15, { ...later, polarity: "negative" }),
+        reaching(site, [], { effects: [call("fetch", 10)] }),
+      ],
+      [site],
+    );
 
-    expect(insideLoop?.loopAround).toEqual({ start: 10, end: 13 });
-    expect(beforeLoop?.loopAround).toBeUndefined();
+    expect(outline(split)).toEqual([
+      "throw@11 [bad]",
+      "return@14 [body.ready, !bad]",
+      "return@15 [!body.ready, !bad]",
+    ]);
+    expect(split[0]?.effects).toEqual([call("fetch", 10)]);
   });
 
-  it("goes on to the caller's ending on a path where the helper returns", () => {
-    const [, returned] = throughHelper(caller, { start: 11, end: 11 }, helper);
+  it("keeps the guard around the call on the helper's ending, and the branch where the guard was false", () => {
+    const retry = condition("retry", "positive");
+    const site = handOff(11, check, [retry]);
 
-    expect(returned?.terminal).toBe(caller.terminal);
-    expect(returned?.location).toEqual(caller.location);
-    expect(returned?.conditions.map((c) => c.polarity)).toEqual(["negative"]);
-    expect(returned?.isDefault).toBe(true);
+    const split = splitAtHandOffs([caller, reaching(site, [retry])], [site]);
+
+    expect(outline(split)).toEqual([
+      "throw@11 [retry, bad]",
+      "return@12 [retry, !bad]",
+      "return@12 [!retry]",
+    ]);
+    expect(split.map((path) => path.isDefault)).toEqual([false, false, true]);
   });
 
-  it("keeps the caller's own conditions ahead of the helper's", () => {
-    const guarded = branch(
+  it("reads the paths an adapter files under a hand-off's ending as the paths that reach its call", () => {
+    const { call, site } = handOffAt(
+      "check(resp)",
+      { line: 11 },
+      check,
+      lines(11),
+    );
+    const reached: RawBranch = {
+      conditions: [],
+      effects: [],
+      isDefault: true,
+      ...reachingEnd(site),
+    };
+
+    expect(call).toBe("check(resp)");
+    expect(outline(splitAtHandOffs([caller, reached], [site]))).toEqual([
+      "throw@11 [bad]",
+      "return@12 [!bad]",
+    ]);
+  });
+
+  it("writes a guard the way the paths reaching the call read it, on every path", () => {
+    const site = handOff(11, check, [condition("retry", "positive")]);
+    const read: RawCondition = {
+      ...condition("retry", "positive"),
+      structured: {
+        type: "truthinessCheck",
+        subject: { type: "input", inputRef: "retry", path: [] },
+        negated: false,
+      },
+    };
+
+    const split = splitAtHandOffs([caller, reaching(site, [read])], [site]);
+
+    expect(
+      split.map((path) =>
+        path.conditions
+          .filter((one) => one.sourceText === "retry")
+          .map((one) => one.structured?.type ?? null),
+      ),
+    ).toEqual([["truthinessCheck"], ["truthinessCheck"], ["truthinessCheck"]]);
+  });
+
+  it("splits the branch once for each guard it says nothing about", () => {
+    const site = handOff(11, check, [
+      condition("a", "positive"),
+      condition("b", "negative"),
+    ]);
+
+    const split = splitAtHandOffs([caller], [site]);
+
+    expect(outline(split)).toEqual([
+      "return@12 [a, !b, !bad]",
+      "return@12 [!a]",
+      "return@12 [a, b]",
+    ]);
+  });
+
+  it("leaves a branch alone where it states the call's guard the other way", () => {
+    const site = handOff(11, check, [condition("retry", "positive")]);
+    const notRetried = branch(
       "return",
-      { start: 12, end: 12 },
-      [condition("retry", "positive")],
+      lines(12),
+      [condition("retry", "negative")],
       false,
     );
 
-    const split = throughHelper(guarded, { start: 11, end: 11 }, helper);
+    expect(splitAtHandOffs([notRetried], [site])).toEqual([notRetried]);
+  });
 
-    expect(split.map((b) => b.conditions[0]?.sourceText)).toEqual([
-      "retry",
-      "retry",
+  it("splits no guard for a call inside the loop around the ending, where it may have run on an earlier pass", () => {
+    const site = handOff(11, check, [condition("item.ok", "positive")]);
+    const inLoop = { ...caller, loopAround: { start: 10, end: 13 } };
+
+    expect(outline(splitAtHandOffs([inLoop], [site]))).toEqual([
+      "return@12 [!bad]",
     ]);
-    expect(split.map((b) => b.isDefault)).toEqual([false, false]);
+  });
+
+  it("keeps the loop the engine placed around the call on the helper's ending", () => {
+    const site = handOff(11, check);
+    const loopAround = { start: 10, end: 13 };
+
+    const split = splitAtHandOffs([reaching(site, [], { loopAround })], [site]);
+
+    expect(split[0]?.loopAround).toEqual(loopAround);
+  });
+
+  it("goes on to the next hand-off only on a path the first helper returned on", () => {
+    const first = handOff(10, check);
+    const second = handOff(11, check);
+
+    const split = splitAtHandOffs(
+      [caller, reaching(first, []), reaching(second, [])],
+      [first, second],
+    );
+
+    expect(outline(split)).toEqual([
+      "throw@10 [bad]",
+      "throw@11 [!bad, bad]",
+      "return@12 [!bad, !bad]",
+    ]);
+  });
+
+  it("drops the branch past a call whose helper always throws, except where the call did not run", () => {
+    const always = [branch("throw", lines(3), [], false)];
+    const plain = handOff(11, always);
+    const guarded = handOff(11, always, [condition("strict", "positive")]);
+
+    expect(
+      outline(splitAtHandOffs([caller, reaching(plain, [])], [plain])),
+    ).toEqual(["throw@11 []"]);
+    expect(outline(splitAtHandOffs([caller], [guarded]))).toEqual([
+      "return@12 [!strict]",
+    ]);
   });
 
   it("ends the caller on a helper path that exits the process", () => {
-    const [exited] = throughHelper(caller, { start: 11, end: 11 }, [
-      branch("exit", { start: 3, end: 3 }, [failed], false),
-    ]);
+    const site = handOff(11, [branch("exit", lines(3), [failed], false)]);
+
+    const [exited] = splitAtHandOffs([reaching(site, [])], [site]);
 
     expect(exited?.terminal.kind).toBe("exit");
-    expect(exited?.location).toEqual({ start: 11, end: 11 });
+    expect(exited?.location).toEqual(lines(11));
   });
 });
 
@@ -152,103 +330,47 @@ describe("mergeReadShapes", () => {
     expect(mergeReadShapes(null, null)).toBeNull();
   });
 
-  it("gives a split branch the fields its helper read", () => {
-    const helper = {
-      ...branch("return", { start: 4, end: 4 }, [], true),
-      expectedInput: record({ json: record({ data: unknown }) }),
+  it("gives a split branch the fields its helper read, and the fields the caller read", () => {
+    const site = handOff(11, [
+      {
+        ...branch("return", lines(4), [], true),
+        expectedInput: record({ json: record({ data: unknown }) }),
+      },
+    ]);
+    const caller = {
+      ...branch("return", lines(12), [], true),
+      expectedInput: record({ status: unknown }),
     };
-    const [split] = throughHelper(
-      { ...branch("return", { start: 12, end: 12 }, [], true) },
-      { start: 11, end: 11 },
-      [helper],
-    );
+
+    const [split] = splitAtHandOffs([caller], [site]);
 
     expect(split?.expectedInput).toEqual(
-      record({ json: record({ data: unknown }) }),
+      record({ json: record({ data: unknown }), status: unknown }),
     );
   });
 });
 
-describe("splitAtHandOffs", () => {
-  const caller = branch("return", { start: 12, end: 12 }, [], true);
-  const helper = [
-    branch(
-      "throw",
-      { start: 3, end: 3 },
-      [condition("bad", "positive")],
-      false,
-    ),
-  ];
-  const guard = [
-    branch(
-      "throw",
-      { start: 3, end: 3 },
-      [condition("bad", "positive")],
-      false,
-    ),
-    branch(
-      "return",
-      { start: 4, end: 4 },
-      [condition("bad", "negative")],
-      true,
-    ),
-  ];
-  const site = (paths: RawBranch[], line: number) => ({
-    helper: paths,
-    line,
-    at: { start: line, end: line },
-  });
+describe("splitAtHandOffs, where the call is written", () => {
+  const caller = branch("return", lines(12), [], true);
 
-  it("splits at a hand-off on the branch", () => {
-    const split = splitAtHandOffs(caller, [site(helper, 11)]);
+  it("skips a call written after the branch ends", () => {
+    const site = handOff(13, check);
 
-    expect(split).toHaveLength(1);
-    expect(split[0]?.location).toEqual({ start: 11, end: 11 });
-  });
-
-  it("goes on to the next hand-off on a path the first helper returned on", () => {
-    const split = splitAtHandOffs(caller, [site(guard, 10), site(guard, 11)]);
-
-    expect(
-      split.map((path) => `${path.terminal.kind}@${path.location.start}`),
-    ).toEqual(["throw@10", "throw@11", "return@12"]);
-  });
-
-  it("skips a call written after the branch ends, or under a guard the branch ruled out", () => {
-    const guarded = {
-      ...site(helper, 11),
-      preconditions: [condition("retry", "positive")],
-    };
-    const split = splitAtHandOffs(caller, [site(helper, 13), guarded]);
-    const guardedOut = splitAtHandOffs(
-      branch(
-        "return",
-        { start: 12, end: 12 },
-        [condition("retry", "negative")],
-        false,
-      ),
-      [guarded],
-    );
-
-    expect(split[0]?.location).toEqual({ start: 11, end: 11 });
-    expect(guardedOut).toHaveLength(1);
-    expect(guardedOut[0]?.terminal.kind).toBe("return");
+    expect(splitAtHandOffs([caller], [site])).toEqual([caller]);
   });
 
   it("counts a call in a finally block on a branch that ended inside its try", () => {
-    const split = splitAtHandOffs(caller, [
-      { ...site(helper, 14), cleansUpFrom: 9 },
-    ]);
+    const site = { ...handOff(14, check), cleansUpFrom: 9 };
 
-    expect(split[0]?.terminal.kind).toBe("throw");
+    expect(outline(splitAtHandOffs([caller], [site]))).toEqual([
+      "return@12 [!bad]",
+    ]);
   });
 
   it("leaves a finally call off a branch that ended before its try", () => {
-    const split = splitAtHandOffs(caller, [
-      { ...site(helper, 14), cleansUpFrom: 13 },
-    ]);
+    const site = { ...handOff(14, check), cleansUpFrom: 13 };
 
-    expect(split).toEqual([caller]);
+    expect(splitAtHandOffs([caller], [site])).toEqual([caller]);
   });
 });
 

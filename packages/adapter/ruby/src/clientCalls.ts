@@ -17,6 +17,7 @@ import {
   requestBindingFrom,
   runPackHook,
   sharedGatingConditions,
+  splitAtHandOffs,
 } from "@suss/extractor";
 import { factCallOps } from "@suss/recognize/ops";
 import { answersFor, askResolution } from "@suss/resolution";
@@ -38,7 +39,7 @@ import { positionalParameters } from "./reach/closure.js";
 import {
   type HandOffOptions,
   raiseEndings,
-  throughResponseHelpers,
+  responseHandOffs,
 } from "./responseHandOff.js";
 import { type ResponseReads, withResponseReads } from "./responseReads.js";
 import { returnPathBranches } from "./responseStatus.js";
@@ -435,6 +436,10 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
   const effects = sites.map((site) => site.effect);
   const keepsArms = (condition: RbNode): boolean =>
     testsStatus(predicateOf(condition), reading.statusMembers);
+  const handOffs =
+    reading.handOff === undefined
+      ? []
+      : responseHandOffs(sites, reading.handOff);
   const paths = returnPathBranches(
     method,
     sites,
@@ -442,14 +447,17 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     reading.facts,
     keepsArms,
     raiseEndings(method, reading.facts),
+    undefined,
+    handOffs.map(({ call, site }) => ({ call, terminal: site.ending })),
   ) ?? [returnBranch(rangeOf(method), effects)];
   const found =
     reading.reads === undefined
       ? paths
       : withResponseReads(paths, method, reading.reads);
-  return reading.handOff === undefined
-    ? found
-    : throughResponseHelpers(found, sites, reading.handOff);
+  return splitAtHandOffs(
+    found,
+    handOffs.map(({ site }) => site),
+  );
 }
 
 /** What reading a caller's paths needs beyond its body. */
