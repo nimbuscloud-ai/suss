@@ -2592,6 +2592,22 @@
                 "required": ["sourceText"],
                 "additionalProperties": false
               }
+            },
+            "requiredAnyOf": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "keys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": ["keys"],
+                "additionalProperties": false
+              }
             }
           },
           "required": ["type", "properties"],

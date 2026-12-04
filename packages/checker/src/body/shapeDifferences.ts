@@ -36,7 +36,7 @@ export function differencesText(
 ): string {
   const listed = differences
     .slice(0, PLACES_LISTED)
-    .map((d) => differenceText(d, pathLabel(d.path), nouns));
+    .map((d) => differenceText(d, placeLabel(d), nouns));
   const rest = differences.length - listed.length;
   return rest > 0
     ? `${listed.join("; ")}; and ${rest} more place${rest === 1 ? "" : "s"}`
@@ -47,11 +47,26 @@ function pathLabel(path: string): string {
   return path === "" ? "the body" : path;
 }
 
+/** Where a place is. A set of keys is the path to each key, joined with "or". */
+function placeLabel(d: ShapeDifference): string {
+  if (d.keys === undefined) {
+    return pathLabel(d.path);
+  }
+  return d.keys
+    .map((key) => (d.path === "" ? key : `${d.path}.${key}`))
+    .join(" or ");
+}
+
 function differenceText(
   d: ShapeDifference,
   where: string,
   nouns: SideNouns,
 ): string {
+  if (d.keys !== undefined) {
+    const every = d.keys.length === 2 ? "both" : `all ${d.keys.length}`;
+    const leaves = d.oneOf ? `may leave ${every} out` : `leaves ${every} out`;
+    return `${where}: ${nouns.actual} ${leaves}, and ${nouns.declared} requires one of them`;
+  }
   if (d.actual.type === "undefined") {
     const leaves = d.oneOf ? "may leave it out" : "leaves it out";
     return `${where}: ${nouns.actual} ${leaves}, and ${nouns.declared} requires ${describeShape(d.declared)}`;
@@ -109,7 +124,7 @@ function causeOfPlace(
       ),
     };
   }
-  const field = lastField(d.path);
+  const field = d.keys === undefined ? lastField(d.path) : d.keys.join(" or ");
   return {
     key: [
       d.declaredParent === null ? "-" : fingerprint(d.declaredParent),

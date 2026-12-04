@@ -18,7 +18,17 @@ import {
   stringLiteralValue,
 } from "./ast.js";
 import { enumReadingOf } from "./enumMembers.js";
-import { resolveName } from "./scope.js";
+import {
+  forItems,
+  REQUEST,
+  readingSuffix,
+  requestRecord,
+  responseRecord,
+} from "./modelKeys.js";
+import { isFromLibrary, modelMemo, readModel } from "./models.js";
+import { resolveName, scopeAt } from "./scope.js";
+import { kept, oncePerTree } from "./syntaxOnce.js";
+import { mayBeAbsent, unionOf } from "./unions.js";
 import { evaluatedValue, moduleOf } from "./values/evaluator.js";
 import { literalArguments } from "./values/literalType.js";
 import { originOf } from "./values/origin.js";
@@ -27,6 +37,14 @@ import type { TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { Origin } from "@suss/values";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
+import type { KeyedRecord, ModelReading, UnsettledKey } from "./modelKeys.js";
+import type {
+  DeclaredField,
+  ModelClass,
+  ModelMemo,
+  ModelSource,
+} from "./models.js";
+import type { PyModelLibrary } from "./pack.js";
 import type { PyNode } from "./parser.js";
 import type { Scope } from "./scope.js";
 import type { LiteralArgument } from "./values/literalType.js";
@@ -47,12 +65,50 @@ export interface AnnotationContext {
   facts: Database | undefined;
   /** The alias values being expanded, so `A = B` and `B = A` end rather than recurse. */
   expanding: Set<number>;
+  /** The library whose models the types are. Null reads every class as its annotated attributes. */
+  models: PyModelLibrary | null;
+  /** Which way a model is read, or null outside a route's request and response. */
+  reading: ModelReading | null;
+  /** The keys that didn't settle, by the definition they're in. */
+  unsettled: Map<string, readonly UnsettledKey[]>;
+  /** The definitions that are one of the library's models. */
+  modelDefinitions: Set<string>;
+  memo: ReadMemo;
+}
+
+/**
+ * What reading one class worked out, for the other classes of the same
+ * context, which share its bases. It is dropped with the context: a file
+ * is charged only for what reading it asks, and an answer taken from
+ * another file's reading would go uncharged.
+ */
+interface ReadMemo {
+  bases: Map<number, ClassBase[]>;
+  lineages: Map<number, ClassLineage>;
+  /** Whether each class is an enum, which reads the same in both directions. */
+  enums: Map<number, boolean>;
+  /** Where each name in a model comes from. */
+  origins: Map<number, Origin | null>;
+  models: ModelMemo;
+  relationshipMakers: readonly string[] | null;
+}
+
+function readMemo(): ReadMemo {
+  return {
+    bases: new Map(),
+    lineages: new Map(),
+    enums: new Map(),
+    origins: new Map(),
+    models: modelMemo(),
+    relationshipMakers: null,
+  };
 }
 
 export function createAnnotationContext(
   scopeFor: Map<number, Scope>,
   importedDefinition: ImportedDefinitionLookup | null = null,
   facts?: Database,
+  models: PyModelLibrary | null = null,
 ): AnnotationContext {
   return {
     scopeMaps: [scopeFor],
@@ -60,7 +116,27 @@ export function createAnnotationContext(
     importedDefinition,
     facts,
     expanding: new Set(),
+    models,
+    reading: null,
+    unsettled: new Map(),
+    modelDefinitions: new Set(),
+    memo: readMemo(),
   };
+}
+
+/** The same context, reading each model for a request or for a response. */
+export function readAs(
+  ctx: AnnotationContext,
+  reading: ModelReading,
+): AnnotationContext {
+  return ctx.models === null ? ctx : { ...ctx, reading };
+}
+
+/** The same context for the items of a list or the values of a dictionary. */
+function readItems(ctx: AnnotationContext): AnnotationContext {
+  return ctx.reading === null
+    ? ctx
+    : { ...ctx, reading: forItems(ctx.reading) };
 }
 
 function scopeOfNode(ctx: AnnotationContext, node: PyNode): Scope | undefined {
@@ -70,7 +146,8 @@ function scopeOfNode(ctx: AnnotationContext, node: PyNode): Scope | undefined {
       return scope;
     }
   }
-  return undefined;
+  // A class that an alias in another file refers to comes without its file's scopes.
+  return moduleOf(node).scopeFor.get(node.id);
 }
 
 /** The value assigned to a name, in this file or an imported one. */
@@ -169,7 +246,8 @@ const EXPRESSION_SHAPERS: Record<string, ExpressionShaper> = {
   call: shapeFromCall,
 };
 
-function shapeFromExpression(
+/** A type written as a value, as a decorator's keyword writes it. The grammar has no `type` node around it there. */
+export function shapeFromExpression(
   node: PyNode,
   scope: Scope,
   ctx: AnnotationContext,
@@ -180,7 +258,7 @@ function shapeFromExpression(
     : { type: "unknown" };
 }
 
-/** Exported so a decorator keyword that gives a class name reads the same way as that name written in annotation position. */
+/** What a name written in annotation position reads as. */
 export function shapeFromName(
   name: string,
   scope: Scope,
@@ -368,7 +446,7 @@ const firstArgument: GenericShaper = (form, scope, ctx) =>
 
 const arrayOfFirst: GenericShaper = (form, scope, ctx) => ({
   type: "array",
-  items: argumentShape(form, 0, scope, ctx),
+  items: argumentShape(form, 0, scope, readItems(ctx)),
 });
 
 // The key type is dropped here, because the IR's dictionary shape only
@@ -376,7 +454,12 @@ const arrayOfFirst: GenericShaper = (form, scope, ctx) => ({
 // the same.
 const dictionaryOfValues: GenericShaper = (form, scope, ctx) => ({
   type: "dictionary",
-  values: argumentShape(form, form.args.length > 1 ? 1 : 0, scope, ctx),
+  values: argumentShape(
+    form,
+    form.args.length > 1 ? 1 : 0,
+    scope,
+    readItems(ctx),
+  ),
 });
 
 function sharedBy(
@@ -437,9 +520,12 @@ function tupleShape(
     form.args.length === 2 && second?.type === "ellipsis"
       ? form.args.slice(0, 1)
       : form.args;
+  const itemContext = readItems(ctx);
   return {
     type: "array",
-    items: unionOf(items.map((arg) => shapeFromExpression(arg, scope, ctx))),
+    items: unionOf(
+      items.map((arg) => shapeFromExpression(arg, scope, itemContext)),
+    ),
   };
 }
 
@@ -509,24 +595,6 @@ function enumMemberShape(
   return reading.members.get(member.text) ?? { type: "unknown" };
 }
 
-/** One variant per distinct shape, with a nested union's variants taken into this one. */
-function unionOf(shapes: readonly TypeShape[]): TypeShape {
-  const distinct = new Map<string, TypeShape>();
-  for (const shape of shapes) {
-    const variants = shape.type === "union" ? shape.variants : [shape];
-    for (const variant of variants) {
-      distinct.set(JSON.stringify(variant), variant);
-    }
-  }
-  const variants = [...distinct.values()];
-  if (variants.length === 0) {
-    return { type: "unknown" };
-  }
-  return variants.length === 1
-    ? (variants[0] as TypeShape)
-    : { type: "union", variants };
-}
-
 /** The modules whose generics the table reads when an annotation writes one through the module. */
 const TYPING_MODULES = new Set([
   "typing",
@@ -587,13 +655,35 @@ function shapeFromUnionType(
   };
 }
 
-/** Keyed `${name}@${hash}`, following the TypeScript adapter, so two classes with the same name do not collide. */
+/**
+ * Keyed `${name}@${hash}`, following the TypeScript adapter, so two classes
+ * with the same name don't collide. A class read for a request or a
+ * response is keyed by which, since a model in it differs between them. An
+ * enum reads the same both ways.
+ */
+function definitionKey(
+  name: string,
+  classNode: PyNode,
+  ctx: AnnotationContext,
+): string {
+  const key = `${name}@${hashOf(classNode)}`;
+  if (ctx.reading === null) {
+    return key;
+  }
+  const isEnum = kept(
+    ctx.memo.enums,
+    classNode.id,
+    () => enumReadingOf(lineageOf(classNode, ctx), ctx.facts) !== null,
+  );
+  return isEnum ? key : `${key}${readingSuffix(ctx.reading)}`;
+}
+
 function recordShapeRef(
   name: string,
   classNode: PyNode,
   ctx: AnnotationContext,
 ): TypeShape {
-  const key = `${name}@${shortHash(classNode.text)}`;
+  const key = definitionKey(name, classNode, ctx);
   const ref: TypeShape = { type: "ref", name, def: key };
   if (ctx.definitions.has(key)) {
     return ref;
@@ -602,16 +692,31 @@ function recordShapeRef(
   // itself finds its own key already there and stops instead of recursing
   // forever.
   ctx.definitions.set(key, null);
-  ctx.definitions.set(key, classDefinition(classNode, ctx));
+  ctx.definitions.set(key, classDefinition(classNode, key, ctx));
   return ref;
 }
 
-/** An enum class is the values its members serialize to, and any other class is a record of its fields. */
-function classDefinition(classNode: PyNode, ctx: AnnotationContext): TypeShape {
+/** An enum class is the values its members serialize to, a library's model is what it says it is, and any other class is a record of its fields. */
+function classDefinition(
+  classNode: PyNode,
+  key: string,
+  ctx: AnnotationContext,
+): TypeShape {
   const lineage = lineageOf(classNode, ctx);
-  const enumReading = enumReadingOf(lineage, ctx.facts);
+  const isEnum = ctx.memo.enums.get(classNode.id) !== false;
+  const enumReading = isEnum ? enumReadingOf(lineage, ctx.facts) : null;
   if (enumReading !== null) {
     return enumReading.shape;
+  }
+  const source = modelSource(ctx);
+  const model = source === null ? null : readModel(classNode, source);
+  if (model !== null && ctx.reading !== null) {
+    ctx.modelDefinitions.add(key);
+    const { shape, unsettled } = modelDefinition(model, ctx.reading, ctx);
+    if (unsettled.length > 0) {
+      ctx.unsettled.set(key, unsettled);
+    }
+    return shape;
   }
   const fields: FieldReading = lineage.outside.some(isTypedDict)
     ? "typedDict"
@@ -620,6 +725,129 @@ function classDefinition(classNode: PyNode, ctx: AnnotationContext): TypeShape {
     type: "record",
     properties: classFields(classNode, ctx, new Set(), fields),
   };
+}
+
+/** A model in one direction. One whose body is a single value is that value. */
+function modelDefinition(
+  model: ModelClass,
+  reading: ModelReading,
+  ctx: AnnotationContext,
+): KeyedRecord {
+  const read = (type: PyNode, as: ModelReading): TypeShape => {
+    const scope = scopeAt(type, moduleOf(type));
+    const directed = { ...ctx, reading: as };
+    return type.type === "type"
+      ? annotationToShape(type, scope, directed)
+      : shapeFromExpression(type, scope, directed);
+  };
+  if (model.root !== null) {
+    return { shape: read(model.root, reading), unsettled: [] };
+  }
+  return reading.direction === "accepted"
+    ? requestRecord(model, read)
+    : responseRecord(model, reading, read, ctx.facts);
+}
+
+/** What reading a model asks of this module, or null where a class is only its attributes. */
+function modelSource(ctx: AnnotationContext): ModelSource | null {
+  const { memo, models } = ctx;
+  if (models === null || ctx.reading === null) {
+    return null;
+  }
+  const scopeOf = (node: PyNode): Scope => scopeAt(node, moduleOf(node));
+  memo.relationshipMakers ??= (
+    ctx.facts?.facts("associationConstructor") ?? []
+  ).map(([module, name]) => `${module}.${name}`);
+  return {
+    library: models,
+    facts: ctx.facts,
+    memo: memo.models,
+    relationshipMakers: memo.relationshipMakers,
+    lineageOf: (cls) => lineageOf(cls, ctx),
+    projectBases: (cls) =>
+      basesOf(cls, ctx).flatMap((base) =>
+        "project" in base ? [base.project] : [],
+      ),
+    classNamed: (name) => projectClassNamed(name.text, scopeOf(name), ctx),
+    originOf: (node) =>
+      kept(memo.origins, node.id, () => {
+        const written = originOf(node, moduleOf(node));
+        return written !== null && isFromLibrary(written, models)
+          ? written
+          : outsideOrigin(node, scopeOf(node), ctx);
+      }),
+    declaredFields: (cls) => {
+      const body = field(cls, "body");
+      return body === null ? [] : declaredFields(body);
+    },
+    annotatedWith: (annotation) =>
+      annotatedWith(annotation, scopeOf(annotation), ctx),
+  };
+}
+
+/** `Field(...)` in `Annotated[str, Field(...)]`, written in place or behind an alias of it. */
+function annotatedWith(
+  annotation: PyNode,
+  scope: Scope,
+  ctx: AnnotationContext,
+): PyNode[] {
+  const written =
+    annotation.type === "type" ? annotation.namedChild(0) : annotation;
+  if (written?.type === "identifier") {
+    const alias = aliasValueOf(written.text, scope, ctx);
+    return alias === null || alias.node.type === "identifier"
+      ? []
+      : annotatedWith(alias.node, alias.scope, ctx);
+  }
+  const form = written === null ? null : genericFormOf(written);
+  return form !== null && genericName(form.base) === "Annotated"
+    ? form.args.slice(1)
+    : [];
+}
+
+/** A type read as what a request is validated against, with the definitions apart from the summary's own. */
+export function readForValidation(
+  ctx: AnnotationContext,
+  read: (ctx: AnnotationContext) => TypeShape | null,
+): { shape: TypeShape; definitions: Record<string, TypeShape> } {
+  const apart: AnnotationContext = {
+    ...ctx,
+    reading: REQUEST,
+    definitions: new Map(),
+    unsettled: new Map(),
+    modelDefinitions: new Set(),
+  };
+  const shape = read(apart) ?? { type: "unknown" };
+  return { shape, definitions: collectedDefinitions(apart) ?? {} };
+}
+
+/** Whether a type is one of the library's models, or a list, a union or a dictionary of one. */
+export function reachesModel(
+  shape: TypeShape,
+  ctx: AnnotationContext,
+): boolean {
+  if (shape.type === "ref") {
+    return shape.def !== undefined && ctx.modelDefinitions.has(shape.def);
+  }
+  if (shape.type === "array") {
+    return reachesModel(shape.items, ctx);
+  }
+  if (shape.type === "dictionary") {
+    return reachesModel(shape.values, ctx);
+  }
+  return (
+    shape.type === "union" &&
+    shape.variants.some((variant) => reachesModel(variant, ctx))
+  );
+}
+
+/** Every key the reading could not settle, with the definition each is in. */
+export function collectedUnsettled(
+  ctx: AnnotationContext,
+): (UnsettledKey & { definition: string })[] {
+  return [...ctx.unsettled].flatMap(([definition, keys]) =>
+    keys.map((each) => ({ definition, ...each })),
+  );
 }
 
 const TYPING_SOURCES = new Set(["typing", "typing_extensions"]);
@@ -649,6 +877,12 @@ export interface ClassLineage {
 const NOT_A_BASE = new Set(["keyword_argument", "dictionary_splat", "comment"]);
 
 function lineageOf(classNode: PyNode, ctx: AnnotationContext): ClassLineage {
+  return kept(ctx.memo.lineages, classNode.id, () =>
+    readLineage(classNode, ctx),
+  );
+}
+
+function readLineage(classNode: PyNode, ctx: AnnotationContext): ClassLineage {
   const lineage: ClassLineage = { classes: [], outside: [] };
   const visited = new Set<number>();
   const visit = (cls: PyNode): void => {
@@ -657,25 +891,39 @@ function lineageOf(classNode: PyNode, ctx: AnnotationContext): ClassLineage {
     }
     visited.add(cls.id);
     lineage.classes.push(cls);
-    const classScope = scopeOfNode(ctx, cls);
-    for (const base of classBases(cls)) {
-      if (NOT_A_BASE.has(base.type)) {
+    for (const base of basesOf(cls, ctx)) {
+      if ("project" in base) {
+        visit(base.project);
         continue;
       }
-      const project =
-        base.type === "identifier" && classScope !== undefined
-          ? projectClassNamed(base.text, classScope, ctx)
-          : null;
-      if (project !== null) {
-        visit(project);
-        continue;
-      }
-      lineage.outside.push(outsideOrigin(base, classScope, ctx));
+      lineage.outside.push(base.outside);
     }
   };
   visit(classNode);
   return lineage;
 }
+
+/** One base a class lists: a class of the project's, or where one outside it comes from. */
+type ClassBase = { project: PyNode } | { outside: Origin | null };
+
+function basesOf(cls: PyNode, ctx: AnnotationContext): ClassBase[] {
+  return kept(ctx.memo.bases, cls.id, () => {
+    const classScope = scopeOfNode(ctx, cls);
+    return listedBases(cls).map((base): ClassBase => {
+      const project =
+        base.type === "identifier" && classScope !== undefined
+          ? projectClassNamed(base.text, classScope, ctx)
+          : null;
+      return project === null
+        ? { outside: outsideOrigin(base, classScope, ctx) }
+        : { project };
+    });
+  });
+}
+
+const listedBases = oncePerTree((cls) =>
+  classBases(cls).filter((base) => !NOT_A_BASE.has(base.type)),
+);
 
 /** Where a base the project does not define comes from, past a project module that only re-exports it. */
 function outsideOrigin(
@@ -795,11 +1043,6 @@ function statedRequired(annotation: PyNode): boolean | null {
   return wraps && first !== undefined ? statedRequired(first) : null;
 }
 
-/** A key that may be left out reads as its value or `undefined`, as an optional property does in the TypeScript adapter. */
-function mayBeAbsent(shape: TypeShape): TypeShape {
-  return unionOf([shape, { type: "undefined" }]);
-}
-
 /**
  * The bases a class statement lists by a plain name, first to last. A
  * keyword such as `metaclass=` gives no fields, and neither does
@@ -824,11 +1067,11 @@ export function recordShapeOf(
   return { type: "record", properties };
 }
 
-/** Each annotated assignment in a class body, with its annotation. */
-function declaredFields(
-  bodyNode: PyNode,
-): { name: string; typeNode: PyNode }[] {
-  const found: { name: string; typeNode: PyNode }[] = [];
+/** Each annotated assignment in a class body, with its annotation and what it assigns. */
+const declaredFields = oncePerTree(readDeclaredFields);
+
+function readDeclaredFields(bodyNode: PyNode): DeclaredField[] {
+  const found: DeclaredField[] = [];
   for (const stmt of children(bodyNode)) {
     if (stmt === null || stmt.type !== "expression_statement") {
       continue;
@@ -848,11 +1091,15 @@ function declaredFields(
     if (typeNameOf(typeNode) === "ClassVar") {
       continue;
     }
-    found.push({ name: left.text, typeNode });
+    found.push({
+      name: left.text,
+      typeNode,
+      value: field(assignment, "right"),
+    });
   }
   return found;
 }
 
-function shortHash(text: string): string {
-  return createHash("sha1").update(text).digest("hex").slice(0, 12);
-}
+const hashOf = oncePerTree((node) =>
+  createHash("sha1").update(node.text).digest("hex").slice(0, 12),
+);
