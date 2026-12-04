@@ -500,8 +500,12 @@ A call handed a local's address, as `json.Unmarshal(b, &v)`,
 `row.Scan(&n)` and `flag.BoolVar(&on, ...)` are, can write the local
 through it. After a statement that makes such a call, the local is a
 hole, unless the call is a library row above or a builtin other than
-`copy`, `delete`, `clear` and `close`. A call written in a condition,
-as in `if json.Unmarshal(b, &v) != nil`, is not looked at for this.
+`copy`, `delete`, `clear` and `close`. A method that takes a pointer
+gets its receiver's address without an `&` in the source, so after
+`m.enable()` or `o.inner.enable()` the receiver is a hole too. It keeps
+its value when the facts find a method that takes the receiver by
+value. A call written in a condition, as in
+`if json.Unmarshal(b, &v) != nil`, is not looked at for this.
 
 A switch is a chain so that a case whose test settles picks its arm the
 way an `if` does. The value switched on is bound once, and each case
@@ -609,7 +613,8 @@ or element. A route path built from a package constant is settled by
   writes is a hole after the loop in both readers.
 - A map literal stays open, since a key it doesn't list reads as a zero
   value, so its length is a hole.
-- The plain reader misses a change a method makes to its receiver.
+- The plain reader misses a change a method makes to its receiver when
+  the call is written in a condition, as in `if m.load() != nil`.
 - The Go facts state no places where a value is built, so a read under
   a site gets nothing from them, and a field read through a receiver is
   a hole.

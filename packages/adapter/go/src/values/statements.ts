@@ -615,7 +615,7 @@ export function plainStatement(
   if (isDerived(node) || !SIMPLE_STATEMENTS.has(node.type)) {
     return lowerStatement(node, context);
   }
-  const handed = addressesHandedOn(node, context.viewOf);
+  const handed = addressesHandedOn(node, context);
   if (handed.length === 0) {
     return lowerStatement(node, context);
   }

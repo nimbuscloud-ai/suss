@@ -2,9 +2,11 @@
  * Which calls may change what they are handed, and which locals a
  * statement hands a call by address. Go code reads into a variable
  * through its address, as `json.Unmarshal(b, &v)` and `row.Scan(&n)`
- * do. Once such a call returns, the local has whatever value the call
- * wrote. The plain reader writes an unknown value to the local after
- * the statement, and the sound reader stops following it.
+ * do. A method that takes a pointer gets its receiver's address the
+ * same way, without an `&` in the source. Once such a call returns, the
+ * local has whatever value the call wrote. The plain reader writes an
+ * unknown value to the local after the statement, and the sound reader
+ * stops following it.
  */
 
 import { declaresType, localDeclarationFor } from "./bindings.js";
@@ -15,6 +17,7 @@ import { takesAddress } from "./writes.js";
 
 import type { GoNode } from "../parser.js";
 import type { FileView } from "./origin.js";
+import type { StatementContext } from "./statements.js";
 
 /** The builtins that change an argument: `copy` its destination, `delete` and `clear` a map. */
 const CHANGING_BUILTINS = new Set(["copy", "delete", "clear", "close"]);
@@ -54,16 +57,68 @@ function callsIn(node: GoNode): GoNode[] {
   return [...own, ...namedOf(node).flatMap(callsIn)];
 }
 
-/** Each `x` of an `&x` that a statement hands a call that may write through it. */
+/** Whether `x` or `x.f.g` starts at a local variable. */
+function startsAtLocal(node: GoNode): boolean {
+  const bare = peelParens(node);
+  if (bare.type === "selector_expression") {
+    const operand = bare.childForFieldName("operand");
+    return operand !== null && startsAtLocal(operand);
+  }
+  const local = bare.type === "identifier" ? localDeclarationFor(bare) : null;
+  return local !== null && !declaresType(local);
+}
+
+/** Whether a method declaration takes its receiver by value, so a call can't change the caller's copy. */
+function takesValueReceiver(method: GoNode): boolean {
+  const receiver = method
+    .childForFieldName("receiver")
+    ?.namedChildren.find((child) => child.type === "parameter_declaration");
+  const type = receiver?.childForFieldName("type");
+  return (
+    method.type === "method_declaration" &&
+    type !== null &&
+    type !== undefined &&
+    peelParens(type).type !== "pointer_type"
+  );
+}
+
+/**
+ * The receiver of a method call, `x` or `x.f`, when it starts at a
+ * local. Null when the facts find a method that takes its receiver by
+ * value.
+ */
+function receiverOf(
+  call: GoNode,
+  calledFunction: (call: GoNode) => GoNode | null,
+): GoNode | null {
+  const callee = call.childForFieldName("function");
+  const operand =
+    callee?.type === "selector_expression"
+      ? callee.childForFieldName("operand")
+      : null;
+  if (operand === null || !startsAtLocal(operand)) {
+    return null;
+  }
+  const method = calledFunction(call);
+  return method !== null && takesValueReceiver(method) ? null : operand;
+}
+
+/**
+ * What a statement hands a call that may write through it: each `x` of
+ * an `&x`, and the receiver of a method call that may take a pointer.
+ */
 export function addressesHandedOn(
   statement: GoNode,
-  viewOf: (node: GoNode) => FileView,
+  context: StatementContext,
 ): GoNode[] {
   return callsIn(statement)
-    .filter((call) => changesArguments(call, viewOf))
-    .flatMap((call) =>
-      namedOf(call.childForFieldName("arguments")).flatMap(
+    .filter((call) => changesArguments(call, context.viewOf))
+    .flatMap((call) => [
+      ...namedOf(call.childForFieldName("arguments")).flatMap(
         (argument) => addressedLocal(argument) ?? [],
       ),
-    );
+      ...[receiverOf(call, context.calledFunction)].flatMap((receiver) =>
+        receiver === null ? [] : [receiver],
+      ),
+    ]);
 }

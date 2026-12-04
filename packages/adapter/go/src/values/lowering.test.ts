@@ -388,6 +388,43 @@ func Types() {
     expect(read("a.direct")).toBe("false");
   });
 
+  it("leaves a receiver unknown after a method that may take its address", async () => {
+    const at = await project({
+      "app/method.go": `package app
+
+${USE}
+
+type req struct {
+	name string
+	on   bool
+}
+
+type outer struct{ inner *req }
+
+func (r *req) enable() { r.on = true }
+
+func (r req) peek() bool { return r.on }
+
+func Methods() {
+	m := &req{}
+	m.enable()
+	v := req{name: "x"}
+	_ = v.peek()
+	o := outer{inner: &req{}}
+	o.inner.enable()
+	use(m.on, v.on, o.inner.on)
+}
+`,
+    });
+    const file = "app/method.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "selector_expression");
+
+    expect(read("m.on,")).toBe("{on}");
+    expect(read("v.on,")).toBe("false");
+    expect(read("o.inner.on)")).toBe("{on}");
+  });
+
   it("stops at a struct a broken file declares inside itself", async () => {
     const at = await project({
       "app/loop.go": `package app
