@@ -13,7 +13,7 @@ import { Project } from "ts-morph";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
-import { createCacheLayer } from "@suss/extractor";
+import { createCacheLayer, NOTHING_UNREAD } from "@suss/extractor";
 
 import { createTypeScriptAdapter } from "../adapter.js";
 import { createReferenceIndex } from "../referencedFiles.js";
@@ -140,6 +140,7 @@ async function storeRecords(ws: Workspace, run: ClosureRun): Promise<void> {
   await cacheOf(ws).write(
     { files: await ws.files(), adapterPacksDigest: "test" },
     run.summaries,
+    NOTHING_UNREAD,
     { roots: [], owners: run.summaries.map(() => []), units: run.units },
   );
 }

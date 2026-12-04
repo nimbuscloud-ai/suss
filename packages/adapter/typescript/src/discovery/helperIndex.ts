@@ -33,6 +33,9 @@ import type {
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 
+/** The name a failure gives a pack's hook that says what the project's helpers are. */
+export const DECLARE_HOOK = "projectHelpers.declare";
+
 export interface ProjectHelperIndex {
   /** Discovery patterns `packName` contributed after reading the project. */
   patternsFor(packName: string): readonly DiscoveryPattern[];
@@ -115,7 +118,7 @@ export function buildProjectHelperIndex(
     const tally = run.tallies?.get(pack.name);
     const declared = runPackHook(
       tally,
-      { pack: pack.name, hook: "projectHelpers.declare", file: run.root },
+      { pack: pack.name, hook: DECLARE_HOOK, file: run.root },
       () => helpers.declare(readings.map((reading) => reading.helper)),
       {},
     );

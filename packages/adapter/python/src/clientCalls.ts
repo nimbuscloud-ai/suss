@@ -214,7 +214,7 @@ function claimsAt(
       {
         pack: pack.name,
         hook: "requestRecognizers",
-        file: options.filePath,
+        file: options.factsPath ?? options.filePath,
         line: rangeOf(call).start,
       },
       () => hook(call, { ops }),

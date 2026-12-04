@@ -45,6 +45,7 @@ import {
   runDigest,
   runPackHook,
   runRootOf,
+  runUnreadOf,
   stampModuleImports,
   stampModules,
   storedPathsOfRun,
@@ -169,6 +170,7 @@ import type {
   PartialPlan,
   RawCodeStructure,
   RawEffect,
+  RunUnread,
   Timer,
   TimingReport,
 } from "@suss/extractor";
@@ -246,6 +248,8 @@ async function parseRubyRoot(source: string): Promise<RbNode> {
 export interface ExtractRubyResult {
   summaries: BehavioralSummary[];
   facts: Database;
+  /** What the run could not read. A run the cache serves returns what the run that wrote the entry could not read. */
+  unread: RunUnread;
 }
 
 /**
@@ -690,7 +694,11 @@ export async function extractRubyProject(
   if (lookup.kind === "hit") {
     options.onCacheDiagnostic?.(lookup.diagnostic);
     options.onTiming?.(timer.report());
-    return { summaries: composed(lookup.summaries), facts: new Database() };
+    return {
+      summaries: composed(lookup.summaries),
+      facts: new Database(),
+      unread: lookup.unread,
+    };
   }
 
   const plan =
@@ -701,13 +709,22 @@ export async function extractRubyProject(
     // Stamps moved but every content hash matched: a touch, not an edit.
     // Writing the entry again lets the next run hit on stats alone.
     try {
-      await layer.write(input, plan.allSummaries(), plan.attribution());
+      await layer.write(
+        input,
+        plan.allSummaries(),
+        plan.unread,
+        plan.attribution(),
+      );
     } catch {
       // A failed refresh costs the next run a rehash, nothing more.
     }
     options.onCacheDiagnostic?.({ kind: "hit" });
     options.onTiming?.(timer.report());
-    return { summaries: composed(plan.allSummaries()), facts: new Database() };
+    return {
+      summaries: composed(plan.allSummaries()),
+      facts: new Database(),
+      unread: plan.unread,
+    };
   }
 
   const cache: RunCache = { timer, cacheDir, layer, input };
@@ -785,10 +802,9 @@ async function runRuby(
   }
   const summaries: BehavioralSummary[] = [];
   const gapHandling = options.gapHandling ?? "permissive";
-  const tallies = createPackTallies(options.packs, beforeLookup);
-  // With a cache, every question and every read of another file is charged
-  // to the file's discovery or the method's scan that made it. A run whose
-  // packs claim sub-units keeps only its whole result.
+  // With a cache, every question, every read of another file and every hook
+  // that throws is charged to the discovery or the scan it happened in. A
+  // run whose packs claim sub-units keeps only its whole result.
   const ledger =
     cacheDir === null || claimsSubUnits(options.packs)
       ? null
@@ -796,6 +812,9 @@ async function runRuby(
           walked.files,
           storedPathsOfRun(walked.files[0]).paths.keyText,
         );
+  const tallies = createPackTallies(options.packs, beforeLookup, () =>
+    ledger?.hookThrew(),
+  );
   const log = ledger === null ? null : new FactLog(db, ledger);
   if (ledger !== null) {
     observeDemand(db, ledger);
@@ -1289,6 +1308,7 @@ async function runRuby(
   const walkedFiles = new Map(
     parsed.map(({ file }) => [displayPathOf(file), file]),
   );
+  const unread = runUnreadOf({ tallies });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is not cached. A cache hit skips the stages that
     // explain an empty run, so a misconfigured project would keep getting
@@ -1300,6 +1320,7 @@ async function runRuby(
       await cache.layer.write(
         cache.input,
         summaries,
+        unread,
         log === null || ledger === null || overBudget
           ? undefined
           : rubyAttribution({
@@ -1359,7 +1380,7 @@ async function runRuby(
   );
   options.onTiming?.(timer.report());
 
-  return { summaries: composed, facts: db };
+  return { summaries: composed, facts: db, unread };
 }
 
 /** What one file's discovery found and depended on, replayed or done in this run. */

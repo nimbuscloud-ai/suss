@@ -10,7 +10,7 @@
  * on them.
  */
 
-import { stillValid } from "./dependencyLedger.js";
+import { noDependencies, stillValid } from "./dependencyLedger.js";
 import { FILE_LOOKUP } from "./program.js";
 
 import type {
@@ -128,9 +128,7 @@ export function walkRecordsByFile<Scan, Summary>(args: {
           ? stored.dependencies
           : args.merge(stored.dependencies, args.store(charge));
     } else {
-      dependencies = args.store(
-        charge ?? { files: new Set(), values: new Set(), checks: new Map() },
-      );
+      dependencies = args.store(charge ?? noDependencies());
     }
     const summary = args.beforeGaps.get(key);
     const walk: StoredWalkRecord<Scan, Summary> = {

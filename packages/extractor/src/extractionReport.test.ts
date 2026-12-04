@@ -94,6 +94,19 @@ describe("createPackTallies", () => {
     expect(second.get("b")?.failures).toEqual([]);
     expect(earlier.get("a")?.failures).toHaveLength(1);
   });
+
+  it("tells the adapter about each throw, and not about the ones recorded before", () => {
+    const site = { pack: "a", hook: "discovery", file: "/repo/a.py" };
+    const earlier = createPackTallies([{ name: "a" }]);
+    recordPackFailure(earlier.get("a"), { ...site, error: new Error("x") });
+    const onHookThrow = vi.fn();
+
+    const tallies = createPackTallies([{ name: "a" }], earlier, onHookThrow);
+    expect(onHookThrow).not.toHaveBeenCalled();
+    recordPackFailure(tallies.get("a"), { ...site, error: new Error("y") });
+
+    expect(onHookThrow).toHaveBeenCalledOnce();
+  });
 });
 
 describe("recordPackFailure", () => {

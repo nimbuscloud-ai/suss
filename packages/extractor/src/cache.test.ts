@@ -11,6 +11,7 @@ import {
   ownersWhereWritten,
 } from "./cache.js";
 import { CACHE_BUDGET_ENV } from "./cacheEviction.js";
+import { NOTHING_UNREAD } from "./runUnread.js";
 
 import type {
   BehavioralSummary,
@@ -18,6 +19,7 @@ import type {
   Predicate,
   Transition,
 } from "@suss/behavioral-ir";
+import type { RunUnread } from "./runUnread.js";
 
 async function makeTempDir(): Promise<string> {
   return await fs.mkdtemp(path.join(os.tmpdir(), "suss-cache-"));
@@ -82,7 +84,7 @@ describe("createCacheLayer", () => {
     const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
     const cache = createCacheLayer(cacheDir);
     const input = { files: paths, adapterPacksDigest: "test@1" };
-    await cache.write(input, [fakeSummary]);
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD);
     const result = await cache.tryHit(input);
     expect(result).toEqual([fakeSummary]);
   });
@@ -91,9 +93,8 @@ describe("createCacheLayer", () => {
     const cacheDir = await makeTempDir();
     const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
     const cache = createCacheLayer(cacheDir);
-    await cache.write({ files: paths, adapterPacksDigest: "test@1" }, [
-      fakeSummary,
-    ]);
+    const input = { files: paths, adapterPacksDigest: "test@1" };
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD);
     const result = await cache.tryHit({
       files: paths,
       adapterPacksDigest: "test@2",
@@ -106,7 +107,7 @@ describe("createCacheLayer", () => {
     const { dir, paths } = await writeFiles({ "a.ts": "export const a = 1;" });
     const cache = createCacheLayer(cacheDir);
     const input = { files: paths, adapterPacksDigest: "test@1" };
-    await cache.write(input, [fakeSummary]);
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD);
 
     // Wait a bit (mtime resolution is ms; some FS round to seconds)
     await new Promise((r) => setTimeout(r, 20));
@@ -151,7 +152,7 @@ describe("createCacheLayer", () => {
 
       await cache.lookup(run);
       await fs.writeFile(paths[0] ?? "", "export const a = 22;");
-      await cache.write(run, [fakeSummary]);
+      await cache.write(run, [fakeSummary], NOTHING_UNREAD);
 
       expect((await cache.lookup({ ...run })).kind).toBe("miss");
     });
@@ -167,7 +168,7 @@ describe("createCacheLayer", () => {
 
         await cache.lookup(run);
         await fs.writeFile(file, "export const a = 2;");
-        await cache.write(run, [fakeSummary]);
+        await cache.write(run, [fakeSummary], NOTHING_UNREAD);
 
         expect((await cache.lookup({ ...run })).kind).toBe("miss");
       } finally {
@@ -188,7 +189,7 @@ describe("createCacheLayer", () => {
         await cache.lookup(run);
         await fs.writeFile(file, "export const a = 2;");
         await fs.utimes(file, before.atime, before.mtime);
-        await cache.write(run, [fakeSummary]);
+        await cache.write(run, [fakeSummary], NOTHING_UNREAD);
 
         expect((await cache.lookup({ ...run })).kind).toBe("miss");
       } finally {
@@ -205,7 +206,7 @@ describe("createCacheLayer", () => {
         const cache = createCacheLayer(cacheDir);
         const run = { files: paths, adapterPacksDigest: "test@1" };
         await cache.lookup(run);
-        await cache.write(run, [fakeSummary]);
+        await cache.write(run, [fakeSummary], NOTHING_UNREAD);
 
         const reads = vi.spyOn(fs, "readFile");
         try {
@@ -235,7 +236,7 @@ describe("createCacheLayer", () => {
 
       await cache.lookup(run);
       await fs.writeFile(configPath, '{"compilerOptions":{}}');
-      await cache.write(run, [fakeSummary]);
+      await cache.write(run, [fakeSummary], NOTHING_UNREAD);
 
       const next = await cache.lookup({ ...run });
       expect(next.kind === "miss" && next.diagnostic.missReason).toBe(
@@ -250,7 +251,7 @@ describe("createCacheLayer", () => {
       const run = { files: paths, adapterPacksDigest: "test@1" };
 
       await cache.lookup(run);
-      await cache.write(run, [fakeSummary]);
+      await cache.write(run, [fakeSummary], NOTHING_UNREAD);
 
       expect((await cache.lookup({ ...run })).kind).toBe("hit");
     });
@@ -262,7 +263,11 @@ describe("createCacheLayer", () => {
     const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
     const input = { files: paths, adapterPacksDigest: "test@1" };
 
-    await createCacheLayer(cacheDir).write(input, [fakeSummary]);
+    await createCacheLayer(cacheDir).write(
+      input,
+      [fakeSummary],
+      NOTHING_UNREAD,
+    );
 
     expect(await fs.readFile(path.join(cacheDir, ".gitignore"), "utf8")).toBe(
       "*\n",
@@ -277,9 +282,8 @@ describe("createCacheLayer", () => {
     vi.stubEnv(CACHE_BUDGET_ENV, "0.000001");
 
     for (let index = 0; index < 3; index += 1) {
-      await cache.write({ files: paths, adapterPacksDigest: `test@${index}` }, [
-        fakeSummary,
-      ]);
+      const input = { files: paths, adapterPacksDigest: `test@${index}` };
+      await cache.write(input, [fakeSummary], NOTHING_UNREAD);
     }
     vi.unstubAllEnvs();
 
@@ -292,7 +296,7 @@ describe("createCacheLayer", () => {
     const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
     const cache = createCacheLayer(null);
     const input = { files: paths, adapterPacksDigest: "test@1" };
-    await cache.write(input, [fakeSummary]); // no-op
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD); // no-op
     const result = await cache.tryHit(input);
     expect(result).toBeNull();
   });
@@ -304,8 +308,8 @@ describe("createCacheLayer", () => {
       const cache = createCacheLayer(cacheDir);
       const first = { files: paths, adapterPacksDigest: "test@1" };
       const second = { files: paths, adapterPacksDigest: "test@2" };
-      await cache.write(first, [fakeSummary]);
-      await cache.write(second, []);
+      await cache.write(first, [fakeSummary], NOTHING_UNREAD);
+      await cache.write(second, [], NOTHING_UNREAD);
 
       expect(await cache.tryHit(first)).toEqual([fakeSummary]);
     });
@@ -324,9 +328,8 @@ describe("createCacheLayer", () => {
       const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
       const cache = createCacheLayer(cacheDir);
       for (const digest of ["test@1", "test@2", "test@3"]) {
-        await cache.write({ files: paths, adapterPacksDigest: digest }, [
-          fakeSummary,
-        ]);
+        const input = { files: paths, adapterPacksDigest: digest };
+        await cache.write(input, [fakeSummary], NOTHING_UNREAD);
         if (digest === "test@1") {
           vi.stubEnv(CACHE_BUDGET_ENV, await budgetFor(cacheDir, 2));
         }
@@ -357,18 +360,17 @@ describe("createCacheLayer", () => {
       // in different milliseconds for the order to mean anything.
       const tick = () => new Promise((r) => setTimeout(r, 10));
       const middle = { files: paths, adapterPacksDigest: "test@2" };
-      await cache.write(oldest, [fakeSummary]);
+      await cache.write(oldest, [fakeSummary], NOTHING_UNREAD);
       vi.stubEnv(CACHE_BUDGET_ENV, await budgetFor(cacheDir, 2));
       await tick();
-      await cache.write(middle, [fakeSummary]);
+      await cache.write(middle, [fakeSummary], NOTHING_UNREAD);
       await tick();
       // Reading it is the only way to move it back to the front of the
       // eviction order, since a run that hits the cache never writes.
       expect(await cache.tryHit(oldest)).toEqual([fakeSummary]);
       await tick();
-      await cache.write({ files: paths, adapterPacksDigest: "test@3" }, [
-        fakeSummary,
-      ]);
+      const newest = { files: paths, adapterPacksDigest: "test@3" };
+      await cache.write(newest, [fakeSummary], NOTHING_UNREAD);
       vi.unstubAllEnvs();
 
       expect(await cache.tryHit(oldest)).toEqual([fakeSummary]);
@@ -381,9 +383,8 @@ describe("createCacheLayer", () => {
       const legacy = path.join(cacheDir, "manifest.json");
       await fs.writeFile(legacy, "{}");
       const cache = createCacheLayer(cacheDir);
-      await cache.write({ files: paths, adapterPacksDigest: "test@1" }, [
-        fakeSummary,
-      ]);
+      const input = { files: paths, adapterPacksDigest: "test@1" };
+      await cache.write(input, [fakeSummary], NOTHING_UNREAD);
 
       await expect(fs.stat(legacy)).rejects.toThrow();
     });
@@ -395,9 +396,8 @@ describe("createCacheLayer", () => {
       await fs.mkdir(theirs);
       const cache = createCacheLayer(cacheDir);
       for (const digest of ["test@1", "test@2", "test@3"]) {
-        await cache.write({ files: paths, adapterPacksDigest: digest }, [
-          fakeSummary,
-        ]);
+        const input = { files: paths, adapterPacksDigest: digest };
+        await cache.write(input, [fakeSummary], NOTHING_UNREAD);
       }
 
       expect((await fs.stat(theirs)).isDirectory()).toBe(true);
@@ -407,9 +407,8 @@ describe("createCacheLayer", () => {
       const cacheDir = await makeTempDir();
       const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
       const cache = createCacheLayer(cacheDir);
-      await cache.write({ files: paths, adapterPacksDigest: "test@1" }, [
-        fakeSummary,
-      ]);
+      const input = { files: paths, adapterPacksDigest: "test@1" };
+      await cache.write(input, [fakeSummary], NOTHING_UNREAD);
 
       const result = await cache.lookup({
         files: paths,
@@ -435,7 +434,7 @@ describe("createCacheLayer", () => {
       const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
       const cache = createCacheLayer(cacheDir);
       const input = { files: paths, adapterPacksDigest: "test@1" };
-      await cache.write(input, [fakeSummary]);
+      await cache.write(input, [fakeSummary], NOTHING_UNREAD);
       const result = await cache.lookup(input);
       expect(result.kind).toBe("hit");
       if (result.kind === "hit") {
@@ -475,7 +474,7 @@ describe("createCacheLayer", () => {
       };
       const cache = createCacheLayer(cacheDir);
       const input = { files: paths, adapterPacksDigest: "test@1" };
-      await cache.write(input, [summaryA, summaryB]);
+      await cache.write(input, [summaryA, summaryB], NOTHING_UNREAD);
 
       // Touching a.ts alone used to re-extract it by itself, which finds
       // less than a whole-project walk does, so summaryA came back short
@@ -496,7 +495,7 @@ describe("createCacheLayer", () => {
       });
       const cache = createCacheLayer(cacheDir);
       const input = { files: paths, adapterPacksDigest: "test@1" };
-      await cache.write(input, [fakeSummary]);
+      await cache.write(input, [fakeSummary], NOTHING_UNREAD);
 
       const gonePath = path.join(dir, "gone.ts");
       await fs.unlink(gonePath);
@@ -514,7 +513,7 @@ describe("createCacheLayer", () => {
       });
       const cache = createCacheLayer(cacheDir);
       const input = { files: paths, adapterPacksDigest: "test@1" };
-      await cache.write(input, [fakeSummary]);
+      await cache.write(input, [fakeSummary], NOTHING_UNREAD);
 
       const bPath = path.join(dir, "b.ts");
       await fs.writeFile(bPath, "export const b = 2;");
@@ -529,9 +528,8 @@ describe("createCacheLayer", () => {
       const cacheDir = await makeTempDir();
       const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
       const cache = createCacheLayer(cacheDir);
-      await cache.write({ files: paths, adapterPacksDigest: "test@1" }, [
-        fakeSummary,
-      ]);
+      const input = { files: paths, adapterPacksDigest: "test@1" };
+      await cache.write(input, [fakeSummary], NOTHING_UNREAD);
       const result = await cache.lookup({
         files: paths,
         adapterPacksDigest: "test@2",
@@ -589,6 +587,7 @@ describe("per-file plan", () => {
     await cache.write(
       input,
       [summaryA, summaryB],
+      NOTHING_UNREAD,
       attributionFor(
         dir,
         [
@@ -602,12 +601,98 @@ describe("per-file plan", () => {
     return { cache, cacheDir, input, dir, summaryA, summaryB };
   }
 
+  describe("what the run could not read", () => {
+    async function writeUnreadEntry(unreadOf: (dir: string) => RunUnread) {
+      const entry = await writeTwoFileEntry();
+      const plan = await entry.cache.plan(entry.input);
+      const unread = unreadOf(entry.dir);
+      await entry.cache.write(
+        entry.input,
+        plan?.allSummaries() ?? [],
+        unread,
+        plan?.attribution(),
+      );
+      return { ...entry, unread };
+    }
+
+    const threwOn =
+      (file: string) =>
+      (dir: string): RunUnread => ({
+        ...NOTHING_UNREAD,
+        failures: [
+          {
+            pack: "express",
+            hook: "discovery",
+            file: path.join(dir, file),
+            message: "boom",
+          },
+        ],
+      });
+
+    it("comes back with a hit", async () => {
+      const { cache, input, unread } = await writeUnreadEntry(threwOn("b.ts"));
+
+      const lookup = await cache.lookup(input);
+
+      expect(lookup.kind === "hit" && lookup.unread).toEqual(unread);
+    });
+
+    it("comes back with the plan after a touch, which serves the whole entry", async () => {
+      const { cache, input, dir, unread } = await writeUnreadEntry(
+        threwOn("b.ts"),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      await fs.writeFile(path.join(dir, "a.ts"), "export const a = 1;");
+
+      const plan = await cache.plan(input);
+
+      expect(plan?.changed.size).toBe(0);
+      expect(plan?.unread).toEqual(unread);
+    });
+
+    const unfollowed =
+      (file: string) =>
+      (dir: string): RunUnread => ({
+        ...NOTHING_UNREAD,
+        filesWithUnreadableExports: [path.join(dir, file)],
+      });
+
+    it("reads a file whose exports could not be followed again, and every file that read it", async () => {
+      const { cache, input } = await writeUnreadEntry(unfollowed("b.ts"));
+
+      const plan = await cache.plan(input);
+
+      expect(plan?.changed.size).toBe(0);
+      // a.ts's walk read b.ts.
+      expect(plan?.validRoots.size).toBe(0);
+    });
+
+    it("keeps a file that did not read the one whose exports could not be followed", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(unfollowed("a.ts"));
+
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
+    });
+
+    it("keeps every file a hook threw on, which the adapter says about each record", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(threwOn("b.ts"));
+
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.validRoots ?? [])]).toEqual([
+        path.join(dir, "a.ts"),
+        path.join(dir, "b.ts"),
+      ]);
+    });
+  });
+
   it("returns null for an entry written without attribution", async () => {
     const cacheDir = await makeTempDir();
     const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
     const cache = createCacheLayer(cacheDir);
     const input = { files: paths, adapterPacksDigest: "test@1" };
-    await cache.write(input, [fakeSummary]);
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD);
 
     expect(await cache.plan(input)).toBeNull();
   });
@@ -641,6 +726,7 @@ describe("per-file plan", () => {
     await cache.write(
       run,
       [summaryA, summaryB],
+      NOTHING_UNREAD,
       attributionFor(
         dir,
         [
@@ -699,6 +785,7 @@ describe("per-file plan", () => {
     await cache.write(
       input,
       [summaryA],
+      NOTHING_UNREAD,
       attributionFor(
         dir,
         [{ summary: summaryA, owners: ["a.ts"] }],
@@ -725,6 +812,7 @@ describe("per-file plan", () => {
     await cache.write(
       input,
       [summaryA, marker],
+      NOTHING_UNREAD,
       attributionFor(
         dir,
         [
@@ -755,6 +843,7 @@ describe("per-file plan", () => {
     await cache.write(
       input,
       [shared],
+      NOTHING_UNREAD,
       attributionFor(
         dir,
         [{ summary: shared, owners: ["a.ts", "b.ts"] }],
@@ -784,6 +873,7 @@ describe("per-file plan", () => {
     await cache.write(
       input,
       [summaryA],
+      NOTHING_UNREAD,
       attributionFor(
         dir,
         [{ summary: summaryA, owners: ["a.ts"] }],
@@ -811,7 +901,7 @@ describe("per-file plan", () => {
       if (rootA === undefined || rootB === undefined) {
         throw new Error("expected two roots");
       }
-      await cache.write(input, [summaryA, summaryB], {
+      await cache.write(input, [summaryA, summaryB], NOTHING_UNREAD, {
         ...base,
         roots: [{ ...rootA, imports: [path.join(dir, "b.ts")] }, rootB],
       });
@@ -854,7 +944,7 @@ describe("per-file plan", () => {
         [{ file: "a.ts", deps: ["b.ts"] }, { file: "b.ts" }],
       );
       // The body in a.ts called into b.ts; the body in b.ts read nothing else.
-      await cache.write(input, [summaryA, summaryB], {
+      await cache.write(input, [summaryA, summaryB], NOTHING_UNREAD, {
         ...base,
         units: [
           {
@@ -914,7 +1004,12 @@ describe("per-file plan", () => {
       if (plan === null) {
         throw new Error("expected a plan");
       }
-      await cache.write(input, plan.allSummaries(), plan.attribution());
+      await cache.write(
+        input,
+        plan.allSummaries(),
+        plan.unread,
+        plan.attribution(),
+      );
 
       const again = await cache.plan(input);
       expect(again?.validUnits.size).toBe(2);
@@ -928,7 +1023,12 @@ describe("per-file plan", () => {
     if (plan === null) {
       return;
     }
-    await cache.write(input, plan.allSummaries(), plan.attribution());
+    await cache.write(
+      input,
+      plan.allSummaries(),
+      plan.unread,
+      plan.attribution(),
+    );
 
     const again = await cache.plan(input);
     expect(again?.roots.get(path.join(dir, "a.ts"))?.deps).toEqual([
@@ -956,7 +1056,12 @@ describe("per-file plan", () => {
         if (plan === null) {
           throw new Error("expected a plan");
         }
-        await cache.write(input, plan.allSummaries(), plan.attribution());
+        await cache.write(
+          input,
+          plan.allSummaries(),
+          plan.unread,
+          plan.attribution(),
+        );
         expect(manifestReads(reads)).toBe(1);
       } finally {
         reads.mockRestore();
@@ -973,6 +1078,7 @@ describe("per-file plan", () => {
       await other.write(
         input,
         [summaryA],
+        NOTHING_UNREAD,
         attributionFor(
           dir,
           [{ summary: summaryA, owners: ["a.ts"] }],
@@ -1069,7 +1175,7 @@ describe("the store of shards", () => {
     const cache = createCacheLayer<{ prefixes: string[] }>(cacheDir);
     const input = { files: paths, adapterPacksDigest: "test@1" };
     const write = async (summaries: BehavioralSummary[]) => {
-      await cache.write(input, summaries, {
+      await cache.write(input, summaries, NOTHING_UNREAD, {
         roots: paths.map((p) => ({
           path: p,
           cacheable: true,
@@ -1235,7 +1341,7 @@ describe("the store of shards", () => {
     });
     const cache = createCacheLayer(cacheDir);
     const input = { files: paths, adapterPacksDigest: "test@1" };
-    await cache.write(input, [], {
+    await cache.write(input, [], NOTHING_UNREAD, {
       roots: paths.map((p) => ({
         path: p,
         cacheable: true,

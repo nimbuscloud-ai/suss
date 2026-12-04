@@ -27,6 +27,9 @@ import type { ts } from "ts-morph";
 
 type DirFinder = NonNullable<GeneratedModuleSpec["dirs"]>;
 
+/** The name a failure gives a pack's hook that finds where its generator writes. */
+export const DIRS_HOOK = "generatedModules.dirs";
+
 type GeneratingPack = Pick<PatternPack, "name" | "generatedModules">;
 
 /** One pack's generator, with what it has found so far. */
@@ -204,7 +207,7 @@ export function generatedModulesOf(
         : (fromDir) =>
             runPackHook(
               tallies?.get(name),
-              { pack: name, hook: "generatedModules.dirs", file: fromDir },
+              { pack: name, hook: DIRS_HOOK, file: fromDir },
               () => find(fromDir),
               [],
             );
