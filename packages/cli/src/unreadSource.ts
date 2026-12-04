@@ -14,6 +14,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
+
 import {
   declaredPacks,
   inspectProject,
@@ -23,7 +25,6 @@ import {
 import { isSkippedDirectory } from "./language.js";
 import {
   hasProjectSource,
-  isSameOrUnder,
   PROJECT_WALK_DEPTH,
   TEST_DIRECTORIES,
 } from "./projectSource.js";

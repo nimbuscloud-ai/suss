@@ -20,6 +20,7 @@ import {
   findNearestTsconfig,
   readTsconfigFileList,
 } from "@suss/adapter-typescript";
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
 
 import {
   isSkippedDirectory,
@@ -154,12 +155,6 @@ export function* projectSourceFiles(
       yield file;
     }
   }
-}
-
-/** Whether `file` is `directory` itself or anywhere below it. */
-export function isSameOrUnder(file: string, directory: string): boolean {
-  const relative = path.relative(directory, file);
-  return !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 /**

@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isSameOrUnder } from "./projectSource.js";
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
 
 export interface Workspace {
   /** Relative to the repo root. */

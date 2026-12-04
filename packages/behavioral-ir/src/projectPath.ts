@@ -24,6 +24,12 @@ export function pathInProject(file: string, root: string): string {
   return relative === "" ? "." : relative.split(path.sep).join("/");
 }
 
+/** Whether `file` is `directory` itself or anywhere below it. Both may be relative, read from the same place. */
+export function isSameOrUnder(file: string, directory: string): boolean {
+  const relative = path.relative(directory, file);
+  return !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
 /** The root a reader measures `file` from when its caller gives none. */
 export function defaultProjectRoot(file: string): string {
   return repositoryRoot(path.resolve(file)) ?? process.cwd();

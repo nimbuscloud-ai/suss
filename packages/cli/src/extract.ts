@@ -35,7 +35,7 @@ import {
   withServedBesideMetadata,
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
-import { testFilesUnder } from "@suss/behavioral-ir/files";
+import { isSameOrUnder, testFilesUnder } from "@suss/behavioral-ir/files";
 import { formatProfile, profileEvaluationAsync } from "@suss/datalog";
 import {
   evaluatePackHealth,
@@ -59,7 +59,6 @@ import { LANGUAGE_LABEL, languageOfProject } from "./language.js";
 import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
 import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
-import { isSameOrUnder } from "./projectSource.js";
 import { formatProjectsBelow, projectsBelow } from "./projectsBelow.js";
 import { repositoryRecord, stampRepository } from "./repositoryRecord.js";
 import {
