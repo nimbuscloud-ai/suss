@@ -152,8 +152,8 @@ function problemsOf(
       const file = path.resolve(error.file?.fileName ?? tsConfigFilePath);
       const written = extendsValueAt(error);
       return written === null
-        ? { file, message }
-        : { file, extends: written, message };
+        ? { file, code: error.code, message }
+        : { file, extends: written, code: error.code, message };
     });
 }
 

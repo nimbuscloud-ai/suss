@@ -93,6 +93,8 @@ const tsconfigProblem = {
   file: z.string(),
   /** The `extends` value that did not resolve, when that is the problem. */
   extends: z.string().optional(),
+  /** TypeScript's diagnostic code, such as 5023 for an option name it doesn't know. Absent in a note an older suss wrote. */
+  code: z.number().optional(),
   /** TypeScript's own message. */
   message: z.string(),
 };

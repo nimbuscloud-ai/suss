@@ -335,6 +335,9 @@
               "extends": {
                 "type": "string"
               },
+              "code": {
+                "type": "number"
+              },
               "message": {
                 "type": "string"
               }
