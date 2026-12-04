@@ -14,7 +14,11 @@ import { parsePython } from "./parser.js";
 import { factsForFile } from "./project.js";
 import { bindModule } from "./scope.js";
 
-import type { ClientResponse, RawCodeStructure } from "@suss/extractor";
+import type {
+  ClientResponse,
+  RawBranch,
+  RawCodeStructure,
+} from "@suss/extractor";
 import type { HttpRequests } from "@suss/recognize";
 import type { PythonPack } from "./pack.js";
 
@@ -742,6 +746,66 @@ describe("a function that calls a request function", () => {
     const tested = JSON.stringify(units[0]?.branches[1]?.conditions);
     expect(tested).toContain('"name":"response"');
     expect(tested).toContain('"name":"payload"');
+  });
+
+  const checkResponse = [
+    "import httpclient",
+    "",
+    "def check_response(resp):",
+    "    if resp.status_code >= 400:",
+    '        raise RuntimeError("request failed")',
+    "    return resp",
+    "",
+  ];
+
+  it("keeps the guard around a hand-off, and the path where the guard was false", async () => {
+    const units = await unitsIn(
+      [
+        ...checkResponse,
+        "def load(strict):",
+        '    response = httpclient.get("/orders")',
+        "    if strict:",
+        "        check_response(response)",
+        "    return response",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "throw positive strict & positive resp.status_code >= 400",
+      "return positive strict & negative resp.status_code >= 400",
+      "return negative strict",
+    ]);
+  });
+
+  it("ends a path at the hand-off with what the caller did before the call, and nothing after it", async () => {
+    const units = await unitsIn(
+      [
+        ...checkResponse,
+        "def load(verbose):",
+        '    response = httpclient.get("/orders")',
+        "    check_response(response)",
+        "    record(response)",
+        "    if verbose:",
+        '        return response.json()["items"]',
+        "    return response",
+      ].join("\n"),
+      httpclient({ body: ["json"] }),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "throw positive resp.status_code >= 400",
+      "return positive verbose & negative resp.status_code >= 400",
+      "return negative verbose & negative resp.status_code >= 400",
+    ]);
+    const [thrown, verbose] = units[0]?.branches ?? [];
+    const callees = (branch: RawBranch | undefined) =>
+      (branch?.effects ?? []).flatMap((effect) =>
+        effect.type === "invocation" ? [effect.callee] : [],
+      );
+    expect(callees(thrown)).not.toContain("record");
+    expect(callees(verbose)).toContain("record");
+    expect(thrown?.expectedInput).toBeUndefined();
+    expect(verbose?.expectedInput).toBeDefined();
   });
 
   it("leaves the caller alone when the helper never tests what it got", async () => {

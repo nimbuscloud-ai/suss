@@ -58,6 +58,14 @@ function testsFetchStatus(p: Predicate): boolean {
   return text.includes('"name":"fetch"') && text.includes('"status"');
 }
 
+/** Whether a truthiness test says its subject is truthy, through any negations around it. */
+function testsTruth(p: Predicate): boolean {
+  if (p.type === "negation") {
+    return !testsTruth(p.operand);
+  }
+  return p.type === "truthinessCheck" ? !p.negated : true;
+}
+
 describe("a client caller that hands its response to a helper", () => {
   const readOrder = `
     export async function readOrder(response: Response) {
@@ -163,6 +171,96 @@ describe("a client caller that hands its response to a helper", () => {
     expect(outcomes).toHaveLength(2);
     expect(outcomes.filter((line) => line.startsWith("throw"))).toHaveLength(1);
     expect(outcomes.every((line) => line.includes('"status"'))).toBe(true);
+  });
+
+  it("keeps the guard around a guard call, and the path where the guard was false", async () => {
+    const ensureOk = `
+      async function ensureOk(res: Response): Promise<void> {
+        if (res.status >= 400) {
+          throw new Error("request failed");
+        }
+      }
+    `;
+    const clients = await clientsIn({
+      "client.ts": `
+        ${ensureOk}
+        export async function deleteOrder(id: string, strict: boolean) {
+          const res = await fetch(\`/api/orders/\${id}\`, { method: "DELETE" });
+          if (strict) {
+            await ensureOk(res);
+          }
+          return true;
+        }
+        export async function deleteOrderShort(id: string, strict: boolean) {
+          const res = await fetch(\`/api/orders/\${id}\`, { method: "DELETE" });
+          strict && (await ensureOk(res));
+          return true;
+        }
+      `,
+    });
+
+    for (const name of ["deleteOrder", "deleteOrderShort"]) {
+      const transitions = clients.get(name)?.transitions ?? [];
+      const guarded = (strict: boolean) =>
+        transitions.filter((t) =>
+          t.conditions.some(
+            (c) =>
+              JSON.stringify(c).includes('"strict"') &&
+              testsTruth(c) === strict,
+          ),
+        );
+      expect(transitions, name).toHaveLength(3);
+      expect(
+        guarded(true)
+          .map((t) => t.output.type)
+          .sort(),
+        name,
+      ).toEqual(["return", "throw"]);
+      expect(
+        guarded(true).every((t) => t.conditions.some(testsFetchStatus)),
+        name,
+      ).toBe(true);
+      expect(
+        guarded(false).map((t) => t.output.type),
+        name,
+      ).toEqual(["return"]);
+      expect(guarded(false)[0]?.conditions.some(testsFetchStatus), name).toBe(
+        false,
+      );
+    }
+  });
+
+  it("ends a path at a guard call with what the caller did before the call", async () => {
+    const clients = await clientsIn({
+      "client.ts": `
+        declare function record(value: unknown): void;
+        async function ensureOk(res: Response): Promise<void> {
+          if (res.status >= 400) {
+            throw new Error("request failed");
+          }
+        }
+        export async function deleteOrder(id: string, verbose: boolean) {
+          const res = await fetch(\`/api/orders/\${id}\`, { method: "DELETE" });
+          await ensureOk(res);
+          record(res);
+          if (verbose) {
+            return "deleted";
+          }
+          return true;
+        }
+      `,
+    });
+
+    const transitions = clients.get("deleteOrder")?.transitions ?? [];
+    const thrown = transitions.filter((t) => t.output.type === "throw");
+    expect(thrown).toHaveLength(1);
+    expect(JSON.stringify(thrown[0]?.conditions)).not.toContain('"verbose"');
+    expect(JSON.stringify(thrown[0]?.effects)).not.toContain('"record"');
+    const returned = transitions.filter((t) => t.output.type === "return");
+    expect(returned).toHaveLength(2);
+    expect(
+      returned.every((t) => JSON.stringify(t.effects).includes('"record"')),
+    ).toBe(true);
   });
 
   it("follows a helper handed the parsed body", async () => {

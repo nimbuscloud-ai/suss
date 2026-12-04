@@ -16,6 +16,7 @@ import {
   absentReading,
   effectsFiringOn,
   enumerateOrDegrade,
+  enumerateWithCalls,
   unreadableReading,
   withSettledCondition,
   writtenReading,
@@ -553,7 +554,8 @@ function loopAroundOf(placed: {
  * One branch per path a method, or a block a pack claims, returns on,
  * with the conditions that reach it and no status reading. A client of
  * another service ends every path by returning what it got, so the tests
- * along each path show which statuses it handles.
+ * along each path show which statuses it handles. Each of `reached` also
+ * gets a branch per path to its call, ending in its terminal.
  */
 export function returnPathBranches(
   method: RbNode,
@@ -564,6 +566,7 @@ export function returnPathBranches(
   raises: readonly EndingCall[] = [],
   endingOfReturn: ReturnEnding = (_statement, location) =>
     returnTerminal(location),
+  reached: readonly EndingCall[] = [],
 ): RawBranch[] | null {
   const body = statementsOf(method);
   if (body === null) {
@@ -576,23 +579,16 @@ export function returnPathBranches(
     ...exitCalls,
     ...raises.map((raise) => raise.call),
   ];
+  const claimed = claimedIn(method, facts);
   // The lowering already knows a raise leaves the method, so only an
   // exit call is passed as one that ends it.
-  const lowered = lowerRubyBody(
+  const enumerated = enumerateWithCalls({
     body,
-    terminals,
-    exitCalls,
-    undefined,
-    claimedIn(method, facts),
-  );
-  const enumerated = enumerateOrDegrade(
-    {
-      statements: lowered.statements,
-      terminalsByStmt: lowered.terminalsByStmt,
-      ...(keepsArms === undefined ? {} : { keepsArms }),
-    },
-    terminals,
-  );
+    own: terminals,
+    calls: reached.map((one) => one.call),
+    lower: (asked) => lowerRubyBody(body, asked, exitCalls, undefined, claimed),
+    keepsArms,
+  });
 
   // A claimed block reads the locals of the method it is written in.
   const reading: ConditionReading = {
@@ -646,6 +642,12 @@ export function returnPathBranches(
     );
   }
   push(enumerated.fallthrough, endingOfReturn(null, rangeOf(method)), null);
+  reached.forEach((one, index) => {
+    const key = enumerated.keys[index];
+    if (key !== undefined) {
+      push(enumerated.byTerminal.get(key) ?? [], one.terminal, key);
+    }
+  });
   return branches.length === 0 ? null : branches;
 }
 

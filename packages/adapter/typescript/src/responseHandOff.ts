@@ -46,6 +46,8 @@ export interface ResponseHandOffOptions {
   /** The pack's response members, to tell a body field from a status read. */
   members: ResponseMembers;
   resolution: ResolutionStore;
+  /** The paths of the project wrapper the request call runs, which split the caller at that call as a helper's do. */
+  responseCallPaths?: readonly RawBranch[];
 }
 
 /**

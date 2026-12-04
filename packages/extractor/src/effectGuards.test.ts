@@ -4,9 +4,12 @@ import {
   type BranchEnding,
   effectsFiringOn,
   firesOn,
+  guardsAsReached,
   guardsHoldOn,
+  inLoopAround,
   readsOn,
   runsBefore,
+  unstatedGuards,
 } from "./effectGuards.js";
 
 import type { RawCondition } from "./index.js";
@@ -162,6 +165,58 @@ describe("guardsHoldOn", () => {
         [condition("a", "positive"), condition("b", "negative")],
       ),
     ).toBe(false);
+  });
+});
+
+describe("unstatedGuards", () => {
+  it("lists the guards the branch writes neither way, in the call's order", () => {
+    expect(
+      unstatedGuards(
+        [
+          condition("a", "positive"),
+          condition("b", "negative"),
+          condition("c", "positive"),
+        ],
+        [condition("a", "positive"), condition("c", "negative")],
+      ),
+    ).toEqual([condition("b", "negative")]);
+  });
+
+  it("lists nothing for a call with no guards", () => {
+    expect(unstatedGuards(undefined, [condition("a", "positive")])).toEqual([]);
+  });
+});
+
+describe("guardsAsReached", () => {
+  it("takes each guard from a path that reaches the call, and keeps one no path states", () => {
+    const read: RawCondition = {
+      ...condition("a", "positive"),
+      structured: {
+        type: "opaque",
+        sourceText: "a",
+        reason: "externalFunction",
+      },
+    };
+
+    expect(
+      guardsAsReached(
+        [condition("a", "positive"), condition("b", "negative")],
+        [{ conditions: [read] }, { conditions: [condition("a", "positive")] }],
+      ),
+    ).toEqual([read, condition("b", "negative")]);
+    expect(
+      guardsAsReached(undefined, [{ conditions: [read] }]),
+    ).toBeUndefined();
+  });
+});
+
+describe("inLoopAround", () => {
+  it("says whether the call is written inside the loop around the terminal", () => {
+    const inLoop = endingAt(12, [], { start: 10, end: 13 });
+
+    expect(inLoopAround({ line: 11 }, inLoop)).toBe(true);
+    expect(inLoopAround({ line: 9 }, inLoop)).toBe(false);
+    expect(inLoopAround({ line: 11 }, endingAt(12))).toBe(false);
   });
 });
 
