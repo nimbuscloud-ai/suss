@@ -55,6 +55,25 @@ db.lookup("wantedResolves", 0, "/path/to/app/web/web.go:310-325");
 // the `Find` method `s.repo.Find` calls, found through the field's declared type
 ```
 
+To read what an expression comes to, bind the evaluator to the same
+database and pass it a node:
+
+```ts
+import { bindGoEvaluator, evaluatedValue, soundValueOf } from "@suss/adapter-go";
+
+const facts = emitGoFacts(db, project, read);
+bindGoEvaluator(db, { files: read.files, facts });
+evaluatedValue(pathArgument, db);
+// a string, a template such as "/api/v1/users/{id}", a status number, or a hole
+soundValueOf(errArgument, db);
+// every value it can have in any run, or a hole when the reader can't see every run
+```
+
+Code outside the evaluator doesn't read a node's text to find out what
+a value is. When a spelling isn't read, add the case to the lowering in
+`src/values` or to the facts. [DESIGN.md](./DESIGN.md) says how each Go
+form is read and what the two readers leave out.
+
 The adapter reads source and never runs the go command, so it needs no
 Go toolchain. It parses with tree-sitter compiled to WASM, built from a
 tree-sitter-go change that reads Go 1.26's `new(expr)`;

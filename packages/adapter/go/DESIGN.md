@@ -386,3 +386,198 @@ listed, since its fields are missing.
 - Go cannot spread a slice into a literal, and `append(xs, rest...)` is
   a call, so no Go source writes a spread entry.
 - A type parameter has no type to read members off.
+
+## What a value evaluates to
+
+`src/values` lowers Go into the statements and expressions of
+`@suss/values`, the value engine every adapter shares. `evaluatedValue`
+runs the statements ahead of a node in its function and gives back
+what the node comes to: a string or a number, a few of them, a template
+with holes in it, or a hole.
+
+```go
+const apiPrefix = "/api/v1"
+
+func routes(r *gin.Engine) {
+	users := fmt.Sprintf("%s/users", apiPrefix)
+	r.GET(users+"/:id", getUser)               // "/api/v1/users/:id"
+	r.GET(path.Join(apiPrefix, "teams"), list) // "/api/v1/teams"
+}
+
+func getUser(c *gin.Context) {
+	status := http.StatusOK
+	if c.Param("id") == "" {
+		status = http.StatusBadRequest
+	}
+	c.JSON(status, nil) // 200 or 400, with a fork on the test
+}
+```
+
+`bindGoEvaluator(db, { files, facts })` binds the parsed files and the
+facts `emitGoFacts` stated. A name declared outside every function, a
+field and a call to a project function are then read through the
+facts. A file read without them reads what its own functions write,
+and those reads are holes.
+
+There are two readers:
+
+| Reader | Gives back | For |
+|---|---|---|
+| `evaluatedValue` | the value along the path to the node, joining the arms of a branch it can't settle | a route path, a status, a URL |
+| `soundValueOf` | every value the node has in any run, or a hole when some run could give another | a claim that must be true in every run, such as an error being nil |
+
+### Names
+
+A local is read along the path to the node. A name declared outside
+every function, or read through an import, is the expression the facts
+say it was written as.
+
+- A write in a test file is left out when the reader is in production
+  code, so a test can't give production code a value.
+- When files of one folder each declare the name, which only build
+  constraints allow, the name has the value from each file.
+- `iota` counts on through specs that repeat the one before.
+- net/http's `Status*` names are their numbers.
+- A field read through a receiver needs the place the receiver was
+  built. Without it, the field is a hole named after the field.
+
+Go lets a block declare a name its function already has, as
+`if err := f(); err != nil` does. The first declaration of a spelling
+in a function keeps it, and each later one gets its offset added, so
+the engine keeps the two apart.
+
+### Calls
+
+| Call | Value |
+|---|---|
+| `fmt.Sprintf` with the format written out | a template; `%s`, `%v` and `%d` with no flags write a value the reader knows, and any other verb is a hole named after its argument |
+| `fmt.Errorf`, `errors.New` | an error that is never nil |
+| `path.Join`, `filepath.Join` | the joined path, cleaned the way `path.Clean` does; a hole keeps the slashes around it |
+| `url.JoinPath` | the URL and a nil error, when the base is an absolute URL |
+| `strings.Join` | the elements joined, when the reader knows the slice |
+| `strconv.Itoa`, `strconv.FormatInt` | the number's digits |
+| `len`, `append` | the length; the slice with the elements added |
+| `string(x)`, `int(x)` and the other conversions | x, an integer type dropping the fraction |
+| a conversion to a type the project declares, a generic type, a map or an interface | x |
+| a function literal called in place, or a project function the facts settle on | its body, read with the arguments bound |
+
+A row matches on the import path and the name, so a project function
+called `Join` doesn't match `path.Join`. A body is read three calls
+deep at most, and only when it has no loop. A method's receiver is not
+bound while its body is read.
+
+A call whose body isn't read is the expression the facts say its
+function gives back. When the function returns `nil` on some path, or
+returns a call whose function does, the call is a hole. The facts'
+single answer sets `nil` aside as a placeholder that a later write
+fills in. That is right for a variable and wrong for a function whose
+last line is `return nil`. A chain of such calls more than four deep
+counts as one that may give nil.
+
+A `Sprintf` verb that takes its argument by index, `%[1]d`, or its
+width from one, `%*d`, or a format whose verbs and arguments don't pair
+up, leaves the whole string a hole. `url.JoinPath` on a relative base,
+or on one with a query, is a hole too.
+
+### Statements
+
+| Go | Read as |
+|---|---|
+| `a, b := f()` | each name takes the result at its position |
+| `a, b = b, a` | both values read before either is written |
+| `x += 1`, `x++` | `x = x + 1` |
+| `var` and `const` blocks | one declaration for each spec |
+| `if init; cond` | the initializer, then the `if` |
+| expression `switch` | a chain of `if`s, one for each case in the order Go tests them, with `default` as the last `else` |
+| type `switch` | a branch with an arm for each clause, which never settles |
+| `for` | a loop; a range clause binds its names in the body |
+| `return` | the values given back; a bare `return` gives the named results |
+| `panic`, `log.Fatal`, `os.Exit` | the path ends there |
+| `defer` | skipped, or opaque when the function has named results, which the deferred call could change |
+| `go`, a send, `break`, `continue` | skipped |
+
+A call handed a local's address, as `json.Unmarshal(b, &v)`,
+`row.Scan(&n)` and `flag.BoolVar(&on, ...)` are, can write the local
+through it. After a statement that makes such a call, the local is a
+hole, unless the call is a library row above or a builtin other than
+`copy`, `delete`, `clear` and `close`. A call written in a condition,
+as in `if json.Unmarshal(b, &v) != nil`, is not looked at for this.
+
+A switch is a chain so that a case whose test settles picks its arm the
+way an `if` does. The value switched on is bound once, and each case
+compares it with each of its values. A case that ends in `fallthrough`
+runs the next case's statements in its own arm. A `panic` that a
+deferred `recover` in the same function stops is opaque, since the
+function goes on to return.
+
+A condition is always a `bool` in Go, so only `true` and `false`
+settle a branch. Two `if`s, or two cases, that test the same thing
+share a fork, so a path that takes an arm of the first takes the
+matching arm of the second. A leading `!` is left out, so `if ok` and
+`if !ok` share a fork too.
+
+Two tests share a fork only when everything they read gives the same
+value at both: literals, and variables the function declares and writes
+once, whose address it never takes and which no function literal
+changes. Each variable is spelled the way the engine binds it, so the
+`err` of two `if err := f(); err != nil` statements are two variables
+and two forks. A test that reads a field, an element or a call result,
+or a variable written more than once, gets a fork of its own. A case
+that falls through has no fork, since a path can't take its arm apart
+from the next case's.
+
+### Every run
+
+`soundValueOf` gives a hole wherever some run could give a value the
+reader didn't see. A read of a local variable is a hole when:
+
+| Case | Because |
+|---|---|
+| its address is taken | a write through the pointer is out of sight |
+| a function literal writes it | the literal can run at any time |
+| its function has a `goto` | the order of writes is unknown |
+| a write is inside a loop, or in a statement the reader can't lower | the write may run any number of times |
+| it was handed to a call that may change it, from that call on | the callee's writes are out of sight |
+
+A call may change what it is handed unless it is one of the library
+rows above, or a builtin other than `copy`, `delete`, `clear` and
+`close`. It is handed the variable whose address it takes, the root of
+a method call's receiver, and each argument that is a bare variable. A
+slice passed by value stays settled, since the callee gets its own
+copy of the length. A `go`, `defer` or send statement hands on every
+local it mentions.
+
+The sound reader also leaves a switch opaque when a clause falls
+through or breaks out before its last statement, since the chain of
+`if`s misses those paths. It joins a template only when the reader
+knows one side is a string, and a path join with a hole in it is a
+hole, since `path.Clean` could change the text around the hole.
+
+The engine's sound reader reads only locals. A name declared outside
+every function is a hole to it, a `const` included, and so is any field
+or element. A route path built from a package constant is settled by
+`evaluatedValue` and not by `soundValueOf`.
+
+### What the values leave out
+
+- A struct copied by value shares nothing with the original in Go, and
+  the reader treats a copy as the same object.
+- A `break` inside an `if` inside a case is not followed in the plain
+  reader, so the statements after it count as run.
+- `*p = v` is opaque.
+- `make` has no row, so a slice or a map it makes is a hole. The sound
+  reader lets go of every argument of a call with no row, so `copy`
+  makes its source a hole too.
+- Arithmetic other than `+` and `-` has no row, and a variable a loop
+  writes is a hole after the loop in both readers.
+- A map literal stays open, since a key it doesn't list reads as a zero
+  value, so its length is a hole.
+- The plain reader misses a change a method makes to its receiver.
+- The Go facts state no places where a value is built, so a read under
+  a site gets nothing from them, and a field read through a receiver is
+  a hole.
+- In the plain reader, a hole plus a hole is read as two strings
+  joined.
+- A `var` spec with several names and one call reads the call once for
+  each name.
+- A read of the environment, such as `os.Getenv`, is a hole.
