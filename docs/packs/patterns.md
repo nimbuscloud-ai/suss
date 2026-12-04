@@ -75,6 +75,7 @@ The rest of the pack's fields:
 |---|---|
 | [`protocol`](#protocol) | the transport class the boundary crosses |
 | [`servedBeside`](#servedbeside) | what a framework serves besides its routes |
+| [`requestSpelling`](#requestspelling) | where a REST handler reads each part of the request |
 | [Declared calls](#declared-calls) | the calls a library offers: queries, sends, requests and callbacks |
 | [`responseSemantics`, `failureDelivery`](#responsesemantics-and-failuredelivery) | what a client's response members mean, and how it hands back a refusal |
 | [`invocationRecognizers`, `accessRecognizers`](#recognizers) | a call or a property access that a builder doesn't describe |
@@ -85,9 +86,13 @@ The rest of the pack's fields:
 | [`generatedModules`](#generatedmodules) | a library module a code generator copied into the project |
 | [`discoveryInputs`](#discoveryinputs) | files outside the source that the pack reads |
 | [`projectHelpers`](#projecthelpers) | functions the project wrote around the library |
+| [`graphqlClients` and the client bindings](#graphql-clients) | which service a GraphQL operation goes to |
 | [`transparentWrappers`](#transparentwrappers) | a library wrapper that returns the function it was given |
 | [`parameterSuppliers`](#parametersuppliers) | a parameter decorator whose call is the injected value |
+| [`classBodies`](#classbodies) | what a library reads out of a class body, such as an ORM's associations |
+| [`words`](#words) | what a library's own calls give back, in a language without declared return types |
 | [`environmentObjects`, `libraryEnvVars`](#environmentobjects-and-libraryenvvars) | environment reads the code doesn't spell out |
+| [`streamObjects`](#streamobjects) | the process's output streams |
 | [`contractReading`](#contract-reading) | a framework's own declared responses |
 
 ## The `PatternPack` interface
@@ -197,6 +202,34 @@ servedBeside: {
 The Next.js, Express and Rails packs state this. The adapter writes what it found on every route the pack recognized, under `metadata.servedBeside`.
 
 A `PythonPack` states the same under `servedBeside` as a list of `servers`: the app, a router or a blueprint. Each one lists the paths it serves by itself, its static folder, and the calls on it that mount another app, add a route, add middleware or add an error handler. The FastAPI and flask-restx packs state this, and the Python adapter's DESIGN.md says how each part is read.
+
+### `requestSpelling`
+
+```typescript
+requestSpelling?: {
+  headers?: { path: string[]; saysWhichField: boolean };
+  query?: { path: string[]; saysWhichField: boolean };
+  params?: { path: string[]; saysWhichField: boolean };
+  body?: { path: string[]; saysWhichField: boolean };
+}
+```
+
+`requestSpelling` is for a REST framework pack too. It says where a handler reads each part of the request, in the words `inputMapping` gives the parameters. The adapter writes it on every route the pack recognizes. The intent pass then rewrites the route's reads into the sections an author writes under `receives`.
+
+The Express pack reads every part off the request object:
+
+```ts
+requestSpelling: {
+  headers: { path: ["request", "headers"], saysWhichField: true },
+  query: { path: ["request", "query"], saysWhichField: true },
+  params: { path: ["request", "params"], saysWhichField: true },
+  body: { path: ["request", "body"], saysWhichField: true },
+},
+```
+
+Leave a section out when the framework doesn't have a path for it. Set `saysWhichField: false` when a read under the path never says which field it wanted. Lambda hands the body over as a string the handler parses, and Hono puts a header's name in a call argument.
+
+Express, Fastify, Hono, Lambda, FastAPI, flask-restx and Rails state it. A `PythonPack` and a `RubyPack` take the same field.
 
 ## `DiscoveryMatch` variants
 
@@ -1272,15 +1305,16 @@ Set `producesResponse: true` on the terminal when the framework turns the thrown
 
 | Field | What it does | Default |
 |---|---|---|
-| `functionName` | The function's name. | required |
-| `requiresImport` | Matches only when the name was imported from one of these modules, by prefix. | unset |
+| `functionName` | The callee as the code writes it: a name, such as `json`, or a name and one member, such as `NextResponse.json`. | required |
+| `requiresImport` | Matches only when the name was imported from one of these modules, by prefix. For a name and a member, the name before the dot is the one checked. | unset |
 
 ```ts
 return json(user);
 return redirect("/orders");
+return NextResponse.json(order, { status: 201 });
 ```
 
-React Router, Next.js and Cloudflare Workers use it. Only a bare identifier callee counts. `res.json(...)` doesn't match `functionName: "json"`.
+React Router, Next.js, Cloudflare Workers and Node use it. A call matches only when its callee is written the way `functionName` is. `res.json(...)` doesn't match `functionName: "json"`, and `process.exit(1)` matches `functionName: "process.exit"`. A returned `new Response(...)` matches `functionName: "Response"` too.
 
 Set `requiresImport` whenever the function belongs to a library. Matching on a bare name otherwise picks up a project's own helper of the same name, and reading a library's argument order into one of those gives a wrong answer at high confidence.
 
@@ -1666,6 +1700,25 @@ It records a `message-receive` interaction without a channel, since the deployme
 
 Ruby doesn't declare types. An envelope with `from` doesn't match anything in Ruby.
 
+### `configuredSends`
+
+A project that wraps its queue client never writes the SDK's send. The SDK declarations then don't see its sends. A [dependency stub](/guides/teach-a-dependency#the-spec-field) can say which of the project's own calls send, and `configuredSends(entry, wire)` from `@suss/recognize` turns one entry into `messageSends` declarations on the pack's wire.
+
+An entry takes one of two forms:
+
+| Form | Fields | Matches |
+|---|---|---|
+| A method on a receiver | `module`, `receiver`, `method`, `subjectArg`, `bodyArg` | `dispatcher.dispatch(subject, body)` on any value the program declares as the `receiver` type |
+| An export | `module`, `export`, `subject: { at }`, `payload: { at }` | `publishEntry(...)` called bare or on the module, or `Ledger.append(...)` on an instance the class made or on the class itself |
+
+The subject is the whole channel. Leave the body out when the call doesn't have a single body argument, and the send is recorded without one. The SQS and EventBridge packs take these entries as their `producers` option:
+
+```ts
+const producers = (options.producers ?? []).flatMap((producer) =>
+  configuredSends(producer, "aws_sqs"),
+);
+```
+
 ## Recognizers
 
 Recognizers fire on nodes inside a unit's body, whichever pack discovered the unit. A declared pack's recognizers come from `@suss/recognize`, and a pack can also write one as a function for a call that a builder doesn't describe.
@@ -1815,6 +1868,41 @@ A recognizer `declare` returns counts as the pack's own. Pack health counts its 
 
 When `declare` itself throws, the pack doesn't get anything from the helpers, and pack health lists the failure under `projectHelpers.declare`.
 
+### GraphQL clients
+
+```typescript
+graphqlClients?: Array<{
+  importModule: string;
+  importName: string;
+  uriProperty: string;
+  linkProperty?: string;
+  fragmentRegistry?: {
+    cacheProperty: string;
+    cacheConstructor: { importModule: string; importName: string };
+    registryProperty: string;
+  };
+}>;
+graphqlClientBindings?: Record<string, string>;
+graphqlOperationScopes?: Array<{ files: string[]; workspace: string }>;
+graphqlUnboundClients?: "unchecked" | "pairWithAll";
+```
+
+`graphqlClients` says how a GraphQL library builds its client. With it, an operation summary can say which endpoint its calls go to. Each entry is a constructor imported from `importModule`, and `uriProperty` is the option whose value is the endpoint.
+
+The adapter reads every construction in the project. When there's one distinct client, it writes that client on each operation summary. With two or more it doesn't pick one, unless a call passes its own client.
+
+`linkProperty` is the option a client's transport goes in. `fragmentRegistry` says how the cache option installs a registry that fills in fragments at run time. The adapter records whether each construction configures one, leaves it out, or can't be read.
+
+The other three fields come from the project's own config. Which service a client talks to depends on the deployment, and the library doesn't say.
+
+| Field | What it says | Default |
+|---|---|---|
+| `graphqlClientBindings` | Which service each client talks to, keyed by the endpoint it was built with: the `uri` literal, or the expression as written. The value is a provider workspace or a schema file. | unset |
+| `graphqlOperationScopes` | Which service the operations in a set of files talk to, for a frontend with two clients. The first entry whose globs match wins. | unset |
+| `graphqlUnboundClients` | What happens to an operation that a binding or a scope doesn't tie to a service, when the project builds clients for more than one endpoint. `"unchecked"` lists it as not checked, and `"pairWithAll"` pairs it with every resolver that serves its fields, with a warning. | `"unchecked"` |
+
+The Apollo client pack sets `graphqlClients`, and its `clients`, `operationScopes` and `unboundClients` options fill the other three. [Its README](https://github.com/nimbuscloud-ai/suss/blob/main/packages/client/apollo/README.md#which-service-an-operation-goes-to) shows the spellings it reads.
+
 ## Library internals
 
 ### `transparentWrappers`
@@ -1853,6 +1941,52 @@ constructor(@InjectRepository(User) private repo: Repository<User>) {}
 
 That parameter then reads as the call `InjectRepository(User)`. A recognizer can match `this.repo.find()` by the decorator the value came from. The TypeORM pack declares `InjectRepository`, `InjectDataSource` and `InjectEntityManager` from `@nestjs/typeorm`.
 
+### `classBodies`
+
+```typescript
+classBodies?: Array<{
+  in?: Inherits[];
+  calls: Record<string, ClassBodyMeaning>;
+  fields: { association?: { madeBy: ReceiverOrigin } };
+}>
+```
+
+`classBodies` says what a library reads out of a class body: the calls written there outside every method, and the fields assigned from a call. The adapter states a fact for each one it matches. `in` limits the entry to classes whose ancestry reaches one of these bases, and to bodies that don't write a base class, such as a Ruby module.
+
+Each name under `calls` declares one of three things:
+
+| Meaning | What the call declares | Example |
+|---|---|---|
+| `association` | Instances reach another model under a name. The target is the class the call passes, as in `class_name: "Note"`. Without one, suss inflects the name, as `:comments` becomes `Comment`. | `has_many :comments` |
+| `callback` | The class's own methods run on the library's events, narrowed by an argument such as `on: :create`. | `before_save :normalize` |
+| `method` | A method defined from a function the call is handed, or from its block. | `scope :recent, -> { ... }` |
+
+`fields.association` covers a field assigned from a call of a given origin, as SQLAlchemy's `relationship(...)` is. The ActiveRecord pack declares its associations, its callbacks and `scope` with the `classBody`, `association`, `callback` and `definesMethod` helpers from `@suss/recognize`.
+
+The Python and Ruby adapters read it.
+
+### `words`
+
+```typescript
+words?: {
+  givesBackOne?: Array<{ base: string; method: string }>;
+  givesBackOneOfArgument?: Array<{ base: string; method: string; argument: number }>;
+  givesBackOneOfImport?: Array<{ module: string; name: string; argument: number }>;
+  makesWhenCalled?: Array<{ module: string; name: string; makes: { module: string; name: string } }>;
+}
+```
+
+`words` says what a library's own calls give back, for a language whose code doesn't declare return types. The shared rules read them. A method called on the result then reaches the one the project's class declares.
+
+| Field | What it says | SQLAlchemy example |
+|---|---|---|
+| `givesBackOne` | `method`, called on a class whose ancestry reaches `base`, gives back one of that class. | `.first()` on a query over `User` |
+| `givesBackOneOfArgument` | The same for a method handed the class at position `argument`. | `session.get(User, id)` |
+| `givesBackOneOfImport` | The same for a function `module` exports. | `select(User)` |
+| `makesWhenCalled` | Calling what this export returns makes one of `makes`. | what `sessionmaker(...)` returns makes a `Session` |
+
+The SQLAlchemy and SQLModel packs declare these for their models and sessions.
+
 ### `environmentObjects` and `libraryEnvVars`
 
 ```typescript
@@ -1865,6 +1999,14 @@ libraryEnvVars?: Array<{ module: string; prefixes?: string[]; names?: string[] }
 With that fact, suss can report the reads of a helper that takes a variable's name as a parameter at the calls that supplied the name. The Node pack declares it.
 
 `libraryEnvVars` lists environment variables the library reads from inside `node_modules`, where suss doesn't look. Declaring them stops the checker from reporting a variable in a template as unused when the library reads it on every invocation. AWS Lambda declares the Powertools prefixes.
+
+### `streamObjects`
+
+```typescript
+streamObjects?: string[];
+```
+
+`streamObjects` lists the process's output streams, written as the dotted path the code uses (`"process.stdout"`). The adapter follows each one into the helpers it's passed to. A write through a stream parameter then says which stream it goes to. The Node pack declares `process.stdout` and `process.stderr`.
 
 ## Contract reading
 
