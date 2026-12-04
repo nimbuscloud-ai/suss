@@ -30,13 +30,16 @@ import {
 } from "./testLowering.js";
 import {
   constant,
+  defaultTakenOver,
   force,
   hole,
   holePiece,
   literalOf,
+  overUnread,
   type Piece,
   sequence,
   string,
+  takenOverUnread,
   text,
   textPiece,
   unbounded,
@@ -623,6 +626,24 @@ describe("Evaluator", () => {
       });
       module([expr(target)]);
       expect(literalOf(evaluate(target))).toBe("/a/b");
+    });
+
+    it("keeps the mark of a default taken over an unread value through a method or callee row", () => {
+      const method = call(name("region"), "trim", []);
+      const callee = call(null, "trim", [name("region")], {
+        origin: { module: "lib", name: "trim" },
+      });
+      module([fn(["region"], [expr(method), ret(callee)])]);
+      const region = overUnread(text(" us "), "REGION");
+
+      for (const target of [method, callee]) {
+        const value = evaluate(target, { region });
+        expect(literalOf(value)).toBe("us");
+        expect(defaultTakenOver(value)).toBe("REGION");
+      }
+      expect(takenOverUnread(evaluate(method, { region: text(" us ") }))).toBe(
+        false,
+      );
     });
 
     it("spreads a known array into the arguments", () => {

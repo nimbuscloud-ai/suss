@@ -203,21 +203,44 @@ export function piecesOf(value: Value): readonly Piece[] {
   return [holePiece("value")];
 }
 
-/**
- * The values written one after another. A string built from a default
- * taken over an unread value keeps that mark, so a reader of the whole
- * string, such as a request's URL, can tell it was not read in full. It
- * keeps the name too when only one of the values took a default.
- */
+/** The values written one after another. */
 export function concat(values: readonly Value[]): Value {
-  const joined = string(values.flatMap((value) => piecesOf(value)));
-  const defaulted = values.filter(takenOverUnread);
+  return overUnreadFrom(
+    string(values.flatMap((value) => piecesOf(value))),
+    values,
+  );
+}
+
+const MARKED_KINDS: ReadonlySet<Value["kind"]> = new Set([
+  "string",
+  "constant",
+]);
+
+/**
+ * A string or a constant computed from a default taken over an unread
+ * value keeps that mark, so a reader of the result, such as a request's
+ * URL or a response body, can tell it was not read in full. It keeps the
+ * name too when only one source took a default. A list or a record is
+ * returned as it is, since the item that took the default keeps its own
+ * mark, and a hole is unread already.
+ */
+export function overUnreadFrom(
+  result: Value,
+  sources: readonly (Value | null)[],
+): Value {
+  const forced = force(result);
+  if (takenOverUnread(forced) || !MARKED_KINDS.has(forced.kind)) {
+    return result;
+  }
+  const defaulted = sources.filter(
+    (source): source is Value => source !== null && takenOverUnread(source),
+  );
   if (defaulted.length === 0) {
-    return joined;
+    return result;
   }
   const [only] = defaulted;
   return overUnread(
-    joined,
+    forced,
     defaulted.length === 1 && only !== undefined
       ? defaultTakenOver(only)
       : undefined,
