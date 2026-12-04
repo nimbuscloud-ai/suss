@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createTestProject } from "@suss/test-project";
+import { createStrictTestProject, createTestProject } from "@suss/test-project";
 
 import { fetchRequests } from "./__fixtures__/fetchRequests.js";
 import { createTypeScriptAdapter } from "./adapter.js";
@@ -22,17 +22,22 @@ const fetchPack: PatternPack = {
 /**
  * Each client as `name: METHOD path`, with `?` for a method suss couldn't
  * read, and with `(low)` after it for a summary at low confidence when
- * `confidence` is set.
+ * `confidence` is set. `strict` reads the source as a codebase with
+ * strict null checks, and `file` is the file the source is written to.
  */
 async function requestsIn(
   source: string,
   others: Readonly<Record<string, string>> = {},
-  { confidence = false }: { confidence?: boolean } = {},
+  {
+    confidence = false,
+    strict = false,
+    file = "client.ts",
+  }: { confidence?: boolean; strict?: boolean; file?: string } = {},
 ): Promise<string[]> {
-  const project = createTestProject();
-  project.createSourceFile("client.ts", source);
-  for (const [file, text] of Object.entries(others)) {
-    project.createSourceFile(file, text);
+  const project = strict ? createStrictTestProject() : createTestProject();
+  project.createSourceFile(file, source);
+  for (const [other, text] of Object.entries(others)) {
+    project.createSourceFile(other, text);
   }
   const summaries = await createTypeScriptAdapter({
     project,
@@ -312,6 +317,69 @@ describe("the method a request sends", () => {
       `),
     ).toEqual(["arms: GET /scripts/arms"]);
   });
+
+  it.each([
+    {
+      language: "TypeScript with strict null checks",
+      strict: true,
+      file: "client.ts",
+    },
+    { language: "TypeScript", strict: false, file: "client.ts" },
+    {
+      language: "JavaScript with strict null checks",
+      strict: true,
+      file: "client.js",
+    },
+  ])(
+    "keeps the method at full confidence before a spread of an object only a condition adds, in $language",
+    async ({ strict, file }) => {
+      const typed = file.endsWith(".ts");
+      const optional = typed ? ": string | undefined" : "";
+      const flagType = typed ? ": boolean" : "";
+      expect(
+        await requestsIn(
+          `
+        function authHeader() {
+          return { Authorization: "token" };
+        }
+        export async function whenSet(appId${optional}) {
+          return fetch("/branches/activate", {
+            method: "PUT",
+            ...(appId && { body: appId }),
+          });
+        }
+        export async function whenTrue(flag${flagType}) {
+          return fetch("/branches/pull", {
+            method: "POST",
+            ...(flag && { body: "x" }),
+          });
+        }
+        export async function whenEither(flag${flagType}) {
+          return fetch("/branches/either", {
+            method: "PATCH",
+            ...(flag ? { body: "x" } : {}),
+          });
+        }
+        export async function named(appId${optional}) {
+          const requestOptions = {
+            method: "DELETE",
+            headers: authHeader(),
+            ...(appId && { body: JSON.stringify({ appId }) }),
+          };
+          return fetch("/branches/named", requestOptions);
+        }
+      `,
+          {},
+          { confidence: true, strict, file },
+        ),
+      ).toEqual([
+        "named: DELETE /branches/named",
+        "whenEither: PATCH /branches/either",
+        "whenSet: PUT /branches/activate",
+        "whenTrue: POST /branches/pull",
+      ]);
+    },
+  );
 
   it("reads a method written after the object, by a project function or through an alias", async () => {
     expect(

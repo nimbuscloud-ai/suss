@@ -95,8 +95,26 @@ function allowsNothing(typeNode: Node | undefined): boolean {
  * properties, such as `{}` or a mapped type over a type parameter.
  */
 export function fieldsSpreadMaySet(node: Node): ReadonlySet<string> | null {
-  const names = fieldsOfType(node.getType());
+  const names = fieldsOfType(spreadSource(node).getType());
   return names === null ? null : new Set(names);
+}
+
+/**
+ * What a spread of `node` copies fields from. A spread of `a && b` copies
+ * them from `b` or from nothing, since spreading a falsy value adds no
+ * field in JavaScript.
+ */
+function spreadSource(node: Node): Node {
+  if (Node.isParenthesizedExpression(node)) {
+    return spreadSource(node.getExpression());
+  }
+  if (
+    Node.isBinaryExpression(node) &&
+    node.getOperatorToken().getKind() === SyntaxKind.AmpersandAmpersandToken
+  ) {
+    return spreadSource(node.getRight());
+  }
+  return node;
 }
 
 function fieldsOfType(type: Type): string[] | null {
