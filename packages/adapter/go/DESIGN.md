@@ -618,3 +618,12 @@ or element. A route path built from a package constant is settled by
 - A `var` spec with several names and one call reads the call once for
   each name.
 - A read of the environment, such as `os.Getenv`, is a hole.
+- A parameter is read as the one argument the facts settle on. When
+  one caller passes a literal and another passes a value the facts
+  can't follow, the facts set the second aside, and the parameter reads
+  as the literal alone. With `allows(m.boundary)` in one function and
+  `allows("")` in another, a test of `preset` inside
+  `func allows(preset string)` settles on `""`. `attrs(cmd, nil)` and
+  `attrs(cmd, field.Attrs)` read the second parameter as nil. The rule
+  is in `@suss/resolution`, and Python's evaluator gives the same
+  answer for the same calls.
