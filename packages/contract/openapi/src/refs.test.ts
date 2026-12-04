@@ -31,6 +31,9 @@ function inputsOf(summary: BehavioralSummary | undefined): string[] {
   );
 }
 
+/** A bare 3.0 `$ref` and every 2.0 schema leave open whether the value may be null. */
+const UNSTATED: TypeShape = { type: "null", unstated: true };
+
 function bodyAt(
   summary: BehavioralSummary | undefined,
   status: number,
@@ -108,8 +111,11 @@ describe("a document split across files", () => {
       type: "record",
       properties: {
         customer: {
-          type: "record",
-          properties: { name: { type: "text" } },
+          type: "union",
+          variants: [
+            { type: "record", properties: { name: { type: "text" } } },
+            UNSTATED,
+          ],
         },
       },
     });
@@ -117,7 +123,9 @@ describe("a document split across files", () => {
 
   it("resolves a schema in another file, relative to the file that refers to it", () => {
     const named = byName(readSplit().summaries);
-    const order = bodyAt(named.get("getOrder"), 200);
+    const body = bodyAt(named.get("getOrder"), 200);
+    expect(body?.type === "union" ? body.variants[1] : null).toEqual(UNSTATED);
+    const order = body?.type === "union" ? body.variants[0] : body;
     expect(order?.type).toBe("record");
     if (order?.type !== "record") {
       return;
@@ -127,6 +135,7 @@ describe("a document split across files", () => {
       type: "union",
       variants: [
         { type: "record", properties: { name: { type: "text" } } },
+        UNSTATED,
         { type: "undefined" },
       ],
     });
@@ -385,7 +394,10 @@ describe("refs inside one document", () => {
     };
     const [summary] = openApiToSummaries(spec);
     expect(inputsOf(summary)).toEqual(["queryParams:page"]);
-    expect(bodyAt(summary, 404)).toEqual({ type: "text" });
+    expect(bodyAt(summary, 404)).toEqual({
+      type: "union",
+      variants: [{ type: "text" }, UNSTATED],
+    });
   });
 
   it("follows a path item ref whose pointer escapes a slash", () => {

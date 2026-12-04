@@ -2718,6 +2718,9 @@
             "type": {
               "type": "string",
               "const": "null"
+            },
+            "unstated": {
+              "type": "boolean"
             }
           },
           "required": ["type"],

@@ -101,7 +101,7 @@ components:
       required: [id]
       properties:
         id: { type: integer }
-        courier: { $ref: "#/components/schemas/Courier" }
+        courier: { allOf: [{ $ref: "#/components/schemas/Courier" }] }
         label: { type: string }
 `;
 

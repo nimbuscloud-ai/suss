@@ -50,7 +50,9 @@ const summaries = openApiToSummaries(spec);
 - Request body schemas mapped to a single `requestBody` input
 - `$ref` on a path item, a parameter, a request body, a response or a schema, in 3.x and 2.0, with cycle protection (a recursive schema resolves to a `{ type: "ref", name }` placeholder)
 - A document split across files. `openApiFileToSummaries` reads every file a `$ref` reaches, each ref resolved relative to the file it is written in, and reports on stderr each file it could not read and each ref that points at nothing. A ref with a URL scheme is never fetched.
-- Schema features: `object`/`array`/`string`/`integer`/`number`/`boolean`, `enum`, `oneOf`/`anyOf`, `allOf` (object merge), `nullable`, `additionalProperties` (as `dictionary`)
+- Schema features: `object`/`array`/`string`/`integer`/`number`/`boolean`, a 3.1 `type` list with several types (as a union), `enum`, `oneOf`/`anyOf`, `allOf` (object merge), `additionalProperties` (as `dictionary`)
+- Null as each version states it: 3.0's `nullable`, 3.1's `"null"` type and 2.0's vendor key `x-nullable`. Where the version can't state it, at a bare 3.0 `$ref` or a 2.0 schema without `x-nullable`, the shape gets `{ type: "null", unstated: true }`, which the checker doesn't treat as a claim either way.
+- `readOnly` and `writeOnly` with `required`: a required `writeOnly` property is optional in a response, and a required `readOnly` one is optional in a request.
 
 ## Range codes and `default`
 
