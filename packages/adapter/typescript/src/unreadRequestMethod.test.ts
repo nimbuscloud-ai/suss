@@ -278,6 +278,17 @@ describe("the method a request sends", () => {
     ).toEqual(["built: ? null"]);
   });
 
+  it("sends the default when no arm of a condition states a method", async () => {
+    expect(
+      await requestsIn(`
+        declare const fresh: boolean;
+        export async function arms() {
+          return fetch("/scripts/arms", fresh ? { cache: "no-store" } : {});
+        }
+      `),
+    ).toEqual(["arms: GET /scripts/arms"]);
+  });
+
   it("reads a method written after the object, by a project function or through an alias", async () => {
     expect(
       await requestsIn(`

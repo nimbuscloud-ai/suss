@@ -990,12 +990,12 @@ export class Evaluator<N extends object> {
   }
 
   /**
-   * Where two values meet. A plain run joins them. A sound run that meets
-   * two objects nothing else refers to makes the first one both. Two
-   * objects something else refers to become a copy of both, and both
-   * are widened, since a later write through that other name would not
-   * reach the copy. `bindingsLive` is false where the function's own
-   * names end, at its return.
+   * Where two values meet. Two objects nothing else refers to, such as
+   * the arms of `c ? { a: 1 } : {}`, make the first one both. A plain run
+   * joins anything else as it is. A sound run makes two objects something
+   * else refers to a copy of both, and widens both, since a later write
+   * through that other name would not reach the copy. `bindingsLive` is
+   * false where the function's own names end, at its return.
    */
   private joinedValues(
     left: Value,
@@ -1005,21 +1005,23 @@ export class Evaluator<N extends object> {
   ): Value {
     const a = force(left);
     const b = force(right);
-    if (!this.sound || sameValue(a, b)) {
+    if (sameValue(a, b) || (a.kind !== "ref" && b.kind !== "ref")) {
       return join(a, b);
     }
-    if (a.kind !== "ref" && b.kind !== "ref") {
-      return join(a, b);
-    }
-    const joined = join(this.contentOf(a, state), this.contentOf(b, state));
     if (
       a.kind === "ref" &&
       b.kind === "ref" &&
       !this.referredElsewhere(a.id, state, bindingsLive) &&
       !this.referredElsewhere(b.id, state, bindingsLive)
     ) {
-      state.heap.set(a.id, joined);
+      state.heap.set(
+        a.id,
+        join(this.contentOf(a, state), this.contentOf(b, state)),
+      );
       return a;
+    }
+    if (!this.sound) {
+      return join(a, b);
     }
     this.escape(a, state);
     this.escape(b, state);

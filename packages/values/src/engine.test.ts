@@ -482,8 +482,6 @@ describe("Evaluator", () => {
     });
 
     it("joins a field with a spread that has it on only some runs", () => {
-      // The plain run reads a name bound to either of two objects as a
-      // hole, so only the sound run joins the two records.
       const target = name("options");
       module([
         declare({
@@ -496,12 +494,68 @@ describe("Evaluator", () => {
         }),
         expr(target),
       ]);
+      const joined = { kind: "read", texts: ["GET", "PUT"], orAbsent: false };
+      expect(readField(evaluate(target), "method")).toEqual(joined);
       const sound = new Evaluator(testLowering, { sound: true });
-      expect(readField(force(sound.evaluate(target)), "method")).toEqual({
+      expect(readField(force(sound.evaluate(target)), "method")).toEqual(
+        joined,
+      );
+    });
+
+    it.each([
+      {
+        arms: "both set the method",
+        other: record({ method: lit("PUT") }),
+        method: { kind: "read", texts: ["POST", "PUT"], orAbsent: false },
+      },
+      {
+        arms: "one leaves the method out",
+        other: record({}),
+        method: { kind: "read", texts: ["POST"], orAbsent: true },
+      },
+    ])(
+      "joins either of two objects nothing else refers to field by field, when $arms",
+      ({ other, method }) => {
+        const target = name("options");
+        module([
+          declare({
+            options: cond(name("flag"), record({ method: lit("POST") }), other),
+          }),
+          expr(target),
+        ]);
+        expect(readField(evaluate(target), "method")).toEqual(method);
+      },
+    );
+
+    it("reads a field neither of two objects sets as left out", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: cond(
+            name("flag"),
+            record({ cache: lit("no-store") }),
+            record({}),
+          ),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(ABSENT_FIELD);
+      expect(readField(evaluate(target), "cache")).toEqual({
         kind: "read",
-        texts: ["GET", "PUT"],
-        orAbsent: false,
+        texts: ["no-store"],
+        orAbsent: true,
       });
+    });
+
+    it("leaves either of two objects unread in a plain run when a name still refers to one", () => {
+      // A write through `shared` would change one arm and not the copy.
+      const target = name("options");
+      module([
+        declare({ shared: record({ cache: lit("no-store") }) }),
+        declare({ options: cond(name("flag"), name("shared"), record({})) }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(UNREAD_FIELD);
     });
 
     it("marks the fields before a key it cannot work out", () => {
