@@ -52,7 +52,7 @@ claude plugin install suss@suss
 
 [Use suss with your coding agent](https://suss.sh/start/use-with-your-agent) has one prompt that sets it up in Claude Code, Cursor, Codex or another agent.
 
-To see a whole project at once, run `npx @suss/cli map`. It writes one page of the routes, GraphQL fields, tables and env vars, what each route reaches, and the findings, which you open from disk. [See the map of lobsters](https://suss.sh/examples/lobsters.html).
+To see a whole project at once, run `npx @suss/cli map`. It writes one page of the routes, GraphQL fields, tables and env vars, what each route reaches, and the findings. You open it from disk. [See the map of lobsters](https://suss.sh/examples/lobsters.html).
 
 ## Read one service
 
@@ -60,7 +60,7 @@ To see a whole project at once, run `npx @suss/cli map`. It writes one page of t
 npx @suss/cli inspect
 ```
 
-`inspect` reads the project you run it in. It works out which packs the project needs from its dependencies, the same way `suss init` does, and prints the ones it picked. `suss init` also saves that choice to `suss.json`. Every later command uses the same packs.
+`inspect` reads the project you run it in. It works out which packs the project needs from its dependencies, the same way `suss init` does, and prints the ones it picked.
 
 ```
 src/api.ts
@@ -88,11 +88,15 @@ src/api.ts
        else
          -> 201 { id, name }
            + c.req.json
+
+2 summaries.
 ```
 
-Each handler is listed with every path it can take, and each path shows the status and the body fields it produces, and the calls it makes. When suss can't follow a call, it lists that call under the handler. A path it couldn't read still shows up.
+Each handler is listed with every path it can take. Each path shows the status and the body fields it produces, and the calls it makes.
 
-`suss init` writes the `suss.json` that `inspect`, `check`, `map` and the MCP server read.
+When suss can't follow a call, it lists that call under the handler. A path it couldn't read still shows up.
+
+`suss init` offers to save the packs it picks to `suss.json`. `inspect`, `check`, `map` and the MCP server all read that file.
 
 ## Behavior diffs
 
@@ -113,7 +117,9 @@ src/routes/users.ts
   ~ get
 ```
 
-A deleted account used to get a `410` and now gets a `200` with `status: "deleted"`, and `email` is no longer in the response. Both versions compile and the types still line up. Every caller that treats a `200` as a usable account is now wrong. On a large pull request, read this output first.
+A deleted account used to get a `410` and now gets a `200` with `status: "deleted"`, and `email` is no longer in the response.
+
+Both versions compile and the types still line up. Every caller that treats a `200` as a usable account is now wrong. On a large pull request, read this output first.
 
 ## Use cases
 
@@ -142,7 +148,7 @@ suss reports a disagreement only when it read both sides. If you decide a findin
 
 ## Adoption
 
-Each step takes a little more work than the one before, and needs a little more from the codebase. You can stop at any step that already gives you enough. The [adoption guide](docs/guides/adopting-suss.md) gives the command for each step, what it reports, and what a false positive looks like at that step.
+Each step takes a little more work than the one before, and needs a little more from the codebase. You can stop at any step that already gives you enough.
 
 1. Read one service with `extract` and `inspect`. There's nothing to triage yet.
 2. Question it with `suss ask` or the MCP server.
@@ -151,9 +157,15 @@ Each step takes a little more work than the one before, and needs a little more 
 5. Gate on it: `check --fail-on error` in CI, `inspect --diff` on every pull request.
 6. Reuse the summaries as agent context, as endpoint docs, or as the list of paths a test suite should cover.
 
+The [adoption guide](docs/guides/adopting-suss.md) gives the command for each step, what it reports, and what a false positive looks like at that step.
+
 ## Languages and frameworks
 
-TypeScript is the furthest along: Express, Fastify, Hono, NestJS, Next.js and ts-rest on the server, fetch, axios, openapi-fetch, the clients hey-api generates and Apollo on the client, Prisma, Drizzle, Mongoose, node-postgres and BigQuery for storage, Lambda handlers, and the AWS clients for SQS, SNS, EventBridge, DynamoDB and S3. In Python, suss reads FastAPI and flask-restx routes, SQLAlchemy queries, requests, httpx and aiohttp calls, Celery tasks and pytest tests. In Ruby, it reads Rails controllers, graphql-ruby schemas, ActiveRecord, Faraday and Net::HTTP calls, ActiveJob and Sidekiq jobs, and RSpec and Minitest tests. The full list is in [Packs](#packs) below. One run reads one repository. To check across two repositories, you publish one side's summaries and hand them to the other side's run; see [Work across services](docs/guides/work-across-services.md).
+- TypeScript, the furthest along: HTTP and GraphQL servers and clients, React, ORMs and databases, Lambda and Cloudflare Workers, queues, and the AWS SDK.
+- Python: FastAPI and flask-restx, SQLAlchemy and SQLModel, requests, httpx and aiohttp, Celery, Lambda, and pytest.
+- Ruby: Rails and graphql-ruby, ActiveRecord, Faraday and Net::HTTP, ActiveJob and Sidekiq, Lambda, and RSpec and Minitest.
+
+The full list is in [Packs](#packs) below. One run reads one repository. To check across two repositories, you publish one side's summaries and hand them to the other side's run; see [Work across services](docs/guides/work-across-services.md).
 
 ## Installation
 
@@ -163,34 +175,47 @@ suss ships as one package, `@suss/cli`, with every pack inside it:
 npm install --save-dev @suss/cli
 ```
 
-You pick packs by name, as in `suss extract -f ts-rest -f axios`, and read a declared artifact with `suss contract --from openapi`. Without `-f`, `extract` reads the packs from `suss.json`, and when there's no such file it picks the ones `init` would have. A Python or Ruby project is read with `--dir` instead of a tsconfig; see [Read Python or Ruby](docs/guides/python-and-ruby.md).
+You pick packs by name, as in `suss extract -f ts-rest -f axios`. Without `-f`, `extract` reads the packs from `suss.json`. When there's no such file, it picks the ones `init` would have.
 
-`suss init` reads your project, works out which packs it needs, writes them to `suss.json`, and offers to set them up:
+`suss contract --from openapi` reads a declared artifact instead of code. A Python or Ruby project is read with `--dir` instead of a tsconfig; see [Read Python or Ruby](docs/guides/python-and-ruby.md).
+
+`suss init` reads your project, works out which packs it needs, and offers to set them up and save them to `suss.json`. This is how it goes on the project from the [Quickstart](https://suss.sh/start/quickstart):
 
 ```
 ┌  suss init
 │
-◇  Found ─────────────────────────────╮
-│                                     │
-│  hono          hono in dependencies │
-│  apollo-client @apollo/client in .. │
-│  cloudformation a SAM template at.. │
-│                                     │
-├─────────────────────────────────────╯
+◇  Found ───────────────────────────────────────────────────────────────────────────────╮
+│                                                                                       │
+│  prisma           @prisma/client in dependencies                                      │
+│  hono             hono in dependencies                                                │
+│  prisma           a Prisma schema at prisma/schema.prisma                             │
+│  fetch            TypeScript sources, and fetch reads what the language itself ships  │
+│  node             TypeScript sources, and node reads what the language itself ships   │
+│                                                                                       │
+├───────────────────────────────────────────────────────────────────────────────────────╯
 │
-◇  Install 4 packages as devDependencies?
-│  ● Yes / ○ No
+◇  Install 6 packages as devDependencies?
+│  Yes
 │
-◇  Installed 4 packages
+◇  Installed 6 packages
 │
 ◇  Read the code now and compare what it finds?
-│  ● Yes / ○ No
+│  Yes
 │
-◇  suss extract -f hono -f apollo-client -o summaries/code.json
-◇  suss contract --from cloudformation template.yaml -o summaries/cloudformation.json
+◇  suss extract -f hono -f fetch -f prisma -f node -o summaries/code.json
 │
-◆  Add a .sussignore for findings you decide to accept?
-│  ○ Yes / ● No
+◇  suss contract --from prisma prisma/schema.prisma -o summaries/prisma.json
+│
+◇  Add a .sussignore for findings you decide to accept?
+│  No
+│
+◇  Add a GitHub Actions workflow that runs this on every pull request?
+│  No
+│
+◇  Write suss.json, so later runs know what this project declares?
+│  Yes
+│
+◆  Wrote suss.json. Commit it: it says what the project contains, which is the same for everybody.
 │
 └  Done. Re-run `suss check --dir summaries/` whenever code changes.
 ```
@@ -210,7 +235,9 @@ Two more read the same summaries for you: `suss ask` answers one question about 
 
 `extract` and `contract` produce the same format. A TypeScript handler compares directly against the OpenAPI document for it, a CloudFormation template against the Lambda code it deploys, or a Storybook file against the React component it documents.
 
-suss writes a `BehavioralSummary` for every function reachable from a recognized entry point. The summary lists the transitions the function produces, one per execution path. Each transition records the predicates that guard it, its output, and the side effects along the way. `@suss/checker` and any other downstream tool read that JSON, and `inspect` is one way of printing it.
+suss writes a `BehavioralSummary` for every function reachable from a recognized entry point. The summary lists the transitions the function produces, one per execution path.
+
+Each transition records the predicates that guard it, its output, and the side effects along the way. `@suss/checker` and any other downstream tool read that JSON, and `inspect` is one way of printing it.
 
 ## Example
 
@@ -231,7 +258,7 @@ The documentation site is at [suss.sh](https://suss.sh/).
 - [Cross-boundary checking](./docs/why/cross-boundary-checking.md): how the pairwise checker works.
 - [Accept a finding](./docs/guides/accept-a-finding.md): the `.sussignore` file format.
 
-Reference and theory: [Summary format](./docs/reference/summary-format.md), [IR types](./docs/reference/ir.md), [Architecture](./docs/theory/architecture.md), [What a pack is](./docs/packs/what-a-pack-is.md), [Contract sources](./docs/packs/contract-sources.md).
+Reference and theory: [Summary format](./docs/reference/summary-format.md), [IR types](./docs/reference/ir.md), [Architecture](./docs/theory/architecture.md), [How packs work](./docs/packs/what-a-pack-is.md), [Contract sources](./docs/packs/contract-sources.md).
 
 ## Packs
 
@@ -260,7 +287,9 @@ Sixty-eight packs read code today. You pick them by name with `-f`:
 | In-process, between workspace packages | `package-exports` |
 | Tests a PRD scenario lists as covering it | `vitest` `pytest` `rspec` `minitest`, with `factory-bot` and `fabrication` for what a Ruby test builds |
 
-Ten contract readers turn a declared artifact into the same format, reached with `--from`: `openapi`, `graphql` (SDL), `graphql-documents` (committed `.graphql` operations), `cloudformation` (including SAM, and the API Gateway resources in it), `serverless`, `appsync`, `storybook`, `prisma`, `terraform`, `wrangler`. The intent docs your team writes are read separately, by `suss check --intent`.
+Ten contract readers turn a declared artifact into the same format, reached with `--from`: `openapi`, `graphql` (SDL), `graphql-documents` (committed `.graphql` operations), `cloudformation` (including SAM, and the API Gateway resources in it), `serverless`, `appsync`, `storybook`, `prisma`, `terraform`, `wrangler`.
+
+The intent docs your team writes are read separately, by `suss check --intent`.
 
 ## License
 

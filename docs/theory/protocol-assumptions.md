@@ -22,13 +22,19 @@ These claims decide when two sides describe one boundary.
 
 ### REST endpoint identity
 
-The checker treats a method and a normalized path as one endpoint across the whole run.
+The checker treats a method and a normalized path as one endpoint within a service.
 
-`pairSummaries` buckets REST summaries on `rest <path>` and decides the method inside the bucket. `checkContractAgreement` groups declared contracts on `METHOD /normalized/path`. Neither key contains a host, a base URL, or the service the summary came from.
+`pairSummaries` buckets REST summaries on `rest <path>` and decides the method inside the bucket. The key doesn't contain a host, a base URL, or the service. `servedBy` then picks among the routes a call reaches by service. A route's service is the `location.workspace` of the code that serves it:
 
-When two services in one repository serve the same route, a provider in one gets paired with a consumer in the other, and every per-pair check runs on that pair. `misreadProviderResponse` is an error. A wrong answer here fails a build.
+- A caller whose own service serves the route pairs with that route, and with any spec that describes it.
+- Otherwise, when one service serves the route, the caller pairs with it.
+- When more than one does, the caller doesn't pair, and the run reports `ambiguousProvider`.
 
-GraphQL and storage both filter by workspace to avoid this. REST doesn't, and [#514](https://github.com/nimbuscloud-ai/suss/issues/514) tracks it.
+A route without a workspace belongs to the unnamed service. Python and Ruby don't give a route a workspace. A spec and a client-side route don't belong to any service, because a call never reaches either.
+
+`checkContractAgreement` groups declared contracts on `METHOD /normalized/path`, whatever service they describe.
+
+The claim stops holding when two Python or Ruby services serve one path. Both routes belong to the unnamed service. The run reports `ambiguousProvider` for them as it does for two routes in one app. Its description then says the framework picks one by the order the routes are declared. For two services that's wrong.
 
 ### Route templates
 
@@ -313,7 +319,7 @@ Four of the claims above can't be checked from summaries at all. Each one needs 
 
 | Claim that fails | Issue |
 |---|---|
-| REST pairs across services. | [#514](https://github.com/nimbuscloud-ai/suss/issues/514) |
+| Routes without a workspace, as Python and Ruby write them, all count as one service. | none yet |
 | A client that recorded a built URL doesn't pair with any route, and the run stays quiet about it. | none yet, because the fix belongs in the client packs and the pairing key stays as it is |
 | At-least-once delivery, and a consumer that can't take a repeat | [#516](https://github.com/nimbuscloud-ai/suss/issues/516) |
 | A field added by `extend interface` gets reported as undeclared. | [#517](https://github.com/nimbuscloud-ai/suss/issues/517) |

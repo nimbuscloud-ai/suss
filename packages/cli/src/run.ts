@@ -120,7 +120,7 @@ Commands:
   check     Compare two sides of a boundary and report what disagrees.
             Without arguments, it reads the current project first. --at
             reports on one file, line, boundary, or summary instead of
-            the whole folder
+            the whole folder.
   ask       Answer one question about one boundary from summaries on disk.
             Without one, it reads the current project first.
   map       Read the project, check it, and write one HTML page showing
@@ -219,16 +219,6 @@ Options (extract):
                    as -f vitest, read only the test files its PRDs list
                    under coveredBy, instead of every test.
 
-Options (check):
-  --allow-empty    By default, a run that doesn't compare anything exits
-                   non-zero, since exiting 0 would look the same as both
-                   sides agreeing. This option makes it exit 0. Two files
-                   aren't compared when either one has no summaries
-  --fail-on-unpaired  Exit non-zero when more boundaries went unpaired
-                   than this: a count ("25") or a share ("50%")
-  --fail-on-unreadable  Exit non-zero when a file in --dir could not be
-                   read as summaries, instead of skipping it
-
 Options (inspect):
   --dir            Report how the summaries in a folder pair up, instead of
                    rendering one file. With --at, the folder to look in.
@@ -268,15 +258,17 @@ Options (inspect --flow):
   --json           Write the chains as JSON instead of prose
 
 Options (check):
-  --dir            Folder of summary files, paired up by method and path
+  --dir            Folder of summary files. suss pairs them by boundary:
+                   a route, a GraphQL field, a table, a queue, an env var
   --at             Report on one thing instead of the whole folder: a file
                    (src/dao.ts), a file and a line (src/dao.ts:43), a
                    boundary (dynamodb:editions#by-publication), or a summary
-                   id (pkg::src/dao.ts::byPublication). Needs --dir. Exits
-                   non-zero when it doesn't match anything, since an empty report
-                   would read as agreement.
+                   id (pkg::src/dao.ts::byPublication). Use it with --dir or
+                   on a bare check, not with two files. Exits 1 when it
+                   doesn't match anything.
   --intent         Folder of intent docs (*.intent / *.prd) to check the code
-                   against. Needs --dir.
+                   against. Use it with --dir or on a bare check, not with
+                   two files.
   --since          Folder of summaries from an earlier run. The report
                    narrows to what changed since then: new findings,
                    findings that went away, and the boundaries the code
@@ -291,11 +283,11 @@ Options (check):
                    --changed-files would for the files changed since it.
                    With --dir pointing at a project, reads that project
                    and finds the ref in its git repository.
-  --all            Write out every finding and every list. Without it a run
-                   prints the errors in full and counts the rest, because a
-                   first run over a repository reports far more at warning
-                   and info than at error. --at already prints in full, and
-                   --json is unaffected either way.
+  --all            Write out every finding, every pair and every unpaired
+                   boundary. Without it a run prints errors and warnings in
+                   full, and info findings too under --fail-on info. It
+                   counts the rest. --at already prints in full, and --json
+                   always has everything.
   --json           Write findings as JSON instead of prose
   -o, --output     Write findings to a file instead of stdout
   --fail-on        Which severity fails the run: error (default), warning,
@@ -303,6 +295,13 @@ Options (check):
   --confidence     high leaves out the low-confidence findings, from the
                    report and from --fail-on. low, the default, keeps
                    every finding, each low one with its reason
+  --allow-empty    Exit 0 from a run that doesn't compare anything. Without
+                   it that run exits 3. Two files aren't compared when
+                   either one has no summaries
+  --fail-on-unpaired  Exit non-zero when more boundaries went unpaired
+                   than this: a count ("25") or a share ("50%")
+  --fail-on-unreadable  Exit non-zero when a file in --dir could not be
+                   read as summaries, instead of skipping it
   --sussignore     Path to a .sussignore file, instead of finding one nearby
   --no-suppressions  Report every finding, ignoring any .sussignore
 
@@ -448,7 +447,10 @@ Options (intent keep):
                    is already there is left alone.
 
 Exit codes:
-  check exits non-zero when it finds anything at error severity.
+  check exits 1 when a finding reaches --fail-on (error by default), or
+  when --fail-on-unpaired or --fail-on-unreadable fires. It exits 3 when
+  it doesn't compare anything, unless --allow-empty is given, and 4 when
+  a bare check finds source it can't find a pack for.
   corroborate exits non-zero when a claim is refuted by execution.
   extract and contract exit non-zero when they don't read anything,
   unless --allow-empty is given.

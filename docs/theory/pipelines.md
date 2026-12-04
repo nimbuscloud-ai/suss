@@ -409,9 +409,11 @@ Each of those lines gives a different reason suss didn't compare anything, and t
 
 ### Stores, queues and configuration
 
-The grouping in `pairSummaries` reads only the method and the path. A store, a queue and a runtime's configuration all come back unpaired from it. Each of those has a separate pass, and each records what it compared into the same `pairs` list.
+`pairSummaries` pairs a queue the way it pairs a route, by the key its semantics declares: the bus and the channel for a queue, the path for a route. A store and a runtime's configuration don't declare a key. They come back from `pairSummaries` as `unnamedBoundary`.
 
-`checkAll` then drops those from the unmatched buckets. One table is never reported as compared and unpaired in the same run.
+Stores and runtime configuration each have a separate pass. Each pass records what it compared into the same `pairs` list. The message-bus pass reports a queue that didn't pair as an orphan finding.
+
+`checkAll` then drops what those passes compared or reported from the unmatched lists. One table is never reported as compared and unpaired in the same run.
 
 ### Pairing rules
 

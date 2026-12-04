@@ -31,10 +31,12 @@ doesn't say why. In CI, `init` prints the commands instead of prompting.
 ## Read-only checkouts
 
 suss keeps an extraction cache in `.suss` under the project. In a git
-worktree it uses the main checkout's. Every worktree of a repository
-shares one cache. Pass `--cache-dir <path>` to `init`, `extract`,
-`inspect`, `check` or `ask`, or set `SUSS_CACHE_DIR`, and the cache goes
-there instead. The flag wins. Then suss doesn't write anything into the
+worktree it uses the main checkout's, and every worktree of a
+repository shares one cache.
+
+Pass `--cache-dir <path>` to `init`, `extract`, `inspect`, `check`,
+`ask` or `map`, or set `SUSS_CACHE_DIR`, and the cache goes there
+instead. The flag wins. Then suss doesn't write anything into the
 checkout except where you give `-o`.
 
 ## Commands
@@ -116,11 +118,12 @@ parameters. `POST /orders/{id}/cancel` is a different route.
 `how is` takes a helper, a class or a boundary, such as `how is
 Outbound.fetch used` or `how is Setting used`. It lists every call into
 it, grouped by what each call passes into the boundary, such as the
-key a store call selects by. Then it lists the callers by class or
-module, with the routes and jobs that reach each one, the condition
-each call runs under, how the helper can fail, and the calls around it
-that suss couldn't follow. `what calls` stays the flat list of
-callers.
+key a store call selects by.
+
+Then it lists the callers by class or module, with the routes and jobs
+that reach each one, the condition each call runs under, how the helper
+can fail, and the calls around it that suss couldn't follow. `what
+calls` stays the flat list of callers.
 
 Five of them also have a symbol form, such as `<- <unit>` and
 `<unit> ->`. The reference for
