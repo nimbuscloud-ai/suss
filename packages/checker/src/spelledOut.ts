@@ -28,25 +28,7 @@ export function summaryWithDefinitionsInlined(
   const spellOut = (shape: TypeShape): TypeShape =>
     withDefinitionsInlined(shape, definitions);
 
-  const spelledOut = spelledOutWith(summary, spellOut);
-  // A caller may spell out a summary that was spelled out already.
-  extractedFrom.set(spelledOut, asExtracted(summary));
-  return spelledOut;
-}
-
-/**
- * The summary a spelled-out one was made from, whose refs still say
- * which definition each part of a shape is. Any other summary is its own.
- */
-export function asExtracted(summary: BehavioralSummary): BehavioralSummary {
-  return extractedFrom.get(summary) ?? summary;
-}
-
-function spelledOutWith(
-  summary: BehavioralSummary,
-  spellOut: (shape: TypeShape) => TypeShape,
-): BehavioralSummary {
-  return {
+  const spelledOut: BehavioralSummary = {
     ...summary,
     inputs: summary.inputs.map((input) =>
       "shape" in input && input.shape !== null
@@ -64,6 +46,17 @@ function spelledOutWith(
       ),
     })),
   };
+  // A caller may spell out a summary that was spelled out already.
+  extractedFrom.set(spelledOut, asExtracted(summary));
+  return spelledOut;
+}
+
+/**
+ * The summary a spelled-out one was made from, whose refs still say
+ * which definition each part of a shape is. Any other summary is its own.
+ */
+export function asExtracted(summary: BehavioralSummary): BehavioralSummary {
+  return extractedFrom.get(summary) ?? summary;
 }
 
 /** An interaction's response shape can refer to named types too. */
