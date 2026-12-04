@@ -573,6 +573,62 @@ describe("findOptionalAccesses", () => {
   });
 });
 
+describe("a body or field the provider declares as an object or null", () => {
+  const NULL: TypeShape = { type: "null" };
+  const ABSENT: TypeShape = { type: "undefined" };
+  const nullable = (...variants: TypeShape[]): TypeShape => ({
+    type: "union",
+    variants,
+  });
+  const courier = record({
+    name: text,
+    phone: nullable(text, ABSENT),
+  });
+  const read: TypeShape = { type: "unknown" };
+
+  it.each<[string, TypeShape]>([
+    ["a nullable field", record({ courier: nullable(courier, NULL) })],
+    [
+      "a nullable field that may be left out",
+      record({ courier: nullable(courier, NULL, ABSENT) }),
+    ],
+    ["a nullable body", nullable(record({ courier }), NULL)],
+  ])("finds the object's fields under %s", (_label, provider) => {
+    const missing: string[] = [];
+    const consumer = record({ courier: record({ name: read }) });
+    expect(providerCoversConsumerFields(provider, consumer, missing)).toBe(
+      "match",
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("says which field the object leaves out", () => {
+    const missing: string[] = [];
+    const provider = nullable(
+      record({ courier: nullable(courier, NULL) }),
+      NULL,
+    );
+    const consumer = record({ courier: record({ label: read }) });
+    expect(providerCoversConsumerFields(provider, consumer, missing)).toBe(
+      "nomatch",
+    );
+    expect(missing).toEqual(["courier.label"]);
+  });
+
+  it("finds an optional field inside the object", () => {
+    const consumer = record({ courier: record({ phone: read }) });
+    expect(
+      findOptionalAccesses(
+        record({ courier: nullable(courier, NULL) }),
+        consumer,
+      ),
+    ).toEqual([["courier", "phone"]]);
+    expect(
+      findOptionalAccesses(nullable(record({ courier }), NULL), consumer),
+    ).toEqual([["courier", "phone"]]);
+  });
+});
+
 describe("what body comparison takes for granted", () => {
   const readsUserId = (): BehavioralSummary => {
     const c = consumer("client", [

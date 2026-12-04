@@ -13,6 +13,7 @@
  * responses.
  */
 
+import { withoutNull } from "../body/unionVariants.js";
 import {
   bodyAccessorsFor,
   statusAccessorsFor,
@@ -155,7 +156,8 @@ function requiredBodyFields(
 }
 
 /** Whether a body may include `field`. A shape suss cannot see into may. */
-function carriesField(shape: TypeShape, field: string): boolean {
+function carriesField(body: TypeShape, field: string): boolean {
+  const shape = withoutNull(body);
   if (shape.type === "record") {
     if (shape.properties[field] !== undefined) {
       return true;
@@ -169,7 +171,8 @@ function carriesField(shape: TypeShape, field: string): boolean {
 }
 
 /** Whether a body provably has no `field`: a closed record without it. */
-function fieldAbsent(shape: TypeShape, field: string): boolean {
+function fieldAbsent(body: TypeShape, field: string): boolean {
+  const shape = withoutNull(body);
   if (shape.type === "record") {
     if (shape.properties[field] !== undefined) {
       return false;
