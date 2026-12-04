@@ -10,7 +10,7 @@
  * `unknown`, so the checker treats it as unread rather than empty.
  */
 
-import { force, literalsOf } from "./value.js";
+import { force, literalsOf, takenOverUnread } from "./value.js";
 
 import type { TypeShape } from "@suss/ir-core";
 import type { Constant, Item, Value } from "./value.js";
@@ -95,10 +95,22 @@ const SHAPES: ShapeTable = {
   deferred: () => UNKNOWN,
 };
 
-/** The structure an evaluated value has, with `unknown` wherever the evaluator could not see. */
+/**
+ * The structure an evaluated value has, with `unknown` wherever the
+ * evaluator could not see. A default taken over an unread value, `"us"`
+ * in `ENV["REGION"] || "us"`, is only one of the values the code can
+ * produce, so its shape is a union of `unknown` and the default's.
+ */
 export function shapeOfValue(value: Value): TypeShape {
   const forced = force(value);
-  return (SHAPES[forced.kind] as (v: Value) => TypeShape)(forced);
+  const shape = (SHAPES[forced.kind] as (v: Value) => TypeShape)(forced);
+  if (!takenOverUnread(forced)) {
+    return shape;
+  }
+  return unionOf([
+    UNKNOWN,
+    ...(shape.type === "union" ? shape.variants : [shape]),
+  ]);
 }
 
 /**
