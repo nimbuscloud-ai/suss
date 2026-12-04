@@ -193,8 +193,8 @@ boundaries.
 `suss_stub_draft` drafts a stub for a package suss can't read into,
 from how the project calls it. `suss_intent_outcomes` lists the
 outcomes the boundary intent documents declare, as the `link` a PRD
-scenario writes. `suss_status` reports which commands the server ran
-and which of them failed.
+scenario writes. `suss_status` reports which commands the server ran,
+which of them failed, and what the reads didn't read.
 
 The server extracts again whenever a source file changes. What it
 returns describes the tree as it is now, even if `extract` hasn't run

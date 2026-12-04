@@ -73,17 +73,43 @@ Without `-o`, only the summary JSON goes to stdout, so `suss extract ... | jq` w
 
 ### Incomplete reads
 
-With `-o`, a run that couldn't read part of the project also writes a note beside the summaries, at `summaries.incomplete.json` next to `summaries.json`. It has one key per reason:
+With `-o`, a run that couldn't read part of the project also writes a note beside the summaries, at `summaries.incomplete.json` next to `summaries.json`. `suss check --dir` over the folder lists each part of it under "Not read", and `suss ask` and the MCP server read it too. A run that read everything deletes a note an earlier run left.
 
-| Key | What it lists | `suss check --json` reports it as |
+```json
+{
+  "schemaVersion": 7,
+  "read": { "directory": "." },
+  "unread": [
+    {
+      "kind": "formatNotRead",
+      "workspace": "@shop/web",
+      "directory": ".",
+      "sides": [
+        { "semantics": "rest", "role": "consumer" },
+        { "semantics": "graphql-operation", "role": "consumer" }
+      ],
+      "format": ".vue",
+      "count": 3
+    }
+  ]
+}
+```
+
+Every part says where the code is: `workspace` as the summaries spell it, `directory` relative to the folder the run read, and `files` when the part is narrower than that folder. `sides` lists the sides of a boundary the code there could be, such as a REST consumer for a Vue component. It's empty when the code couldn't be either side of any boundary.
+
+| `kind` | What the run didn't read | `suss check --json` run finding |
 |---|---|---|
-| `filesWithUnreadableExports` | Re-export chains suss couldn't follow, in a TypeScript run. | |
-| `submodulesNotCheckedOut` | An empty submodule, which any language can hit. | |
-| `packsNeedingConfig` | A pack that was left out because an option it needs wasn't given. | `packNeedsConfig` |
-| `packPathsMissing` | A path in a pack config that doesn't exist. | `packPathMissing` |
-| `tsconfigProblems` | A tsconfig TypeScript couldn't read in full, such as one whose `extends` doesn't resolve to a file. | `tsconfigPartlyRead` |
+| `packNeedsConfig` | What a pack would read, when it was left out because an option it needs wasn't given. | `packNeedsConfig` |
+| `packPathMissing` | What a pack would read through a path in its config that doesn't exist. | `packPathMissing` |
+| `tsconfigPartlyRead` | Options in a tsconfig TypeScript couldn't read, such as the ones an `extends` that doesn't resolve would give. | `tsconfigPartlyRead` |
+| `exportsUnread` | The exports of files whose re-export chains TypeScript couldn't follow. | |
+| `packThrew` | What a pack would have read in a file where one of its hooks threw. | |
+| `helperUnmatched` | What a helper the pack found registers, when the pack didn't match any call to it. | |
+| `submoduleNotCheckedOut` | A submodule that isn't checked out, which any language can hit. | |
+| `manifestReadInPart` | Part of a Python manifest, such as a `pyproject.toml` that isn't valid TOML. | |
+| `formatNotRead` | Files in a format suss doesn't read, `.vue` and `.svelte`. | |
 
-`check` reports the last three as run findings. A run that doesn't have anything to report deletes a note an earlier run left.
+A note an older suss wrote, with a key per reason such as `packsNeedingConfig`, is still read.
 
 ## Output folder {#the-whole-project-into-a-folder}
 
@@ -109,9 +135,25 @@ The reads run in their own processes, several at once, with a time and heap limi
 
 ### Failed reads
 
-A read that fails leaves a `<n>-extract.incomplete.json` note in place of its file, which `check --dir` reports as a `readFailed` run finding.
+A read that fails leaves a `<n>-extract.incomplete.json` note in place of its file, with a `readFailed` part, which `check --dir` reports as a `readFailed` run finding.
 
 The run first removes the files an earlier `--out-dir` run wrote in the folder, notes included. An entry that fails this time doesn't leave a stale file behind.
+
+### Notes in the folder
+
+Each read writes its note beside its summaries, as `<n>-extract.incomplete.json`. Its `read` has the command and the folder the read ran in, and the `directory` of each part is relative to the project root. A contract read whose reader didn't find anything in the file leaves a `contractUnread` part in its note.
+
+The run also writes `project.incomplete.json`, for what no single read can see. suss works this out the way `suss init` looks at a project, whether or not the project has a `suss.json`:
+
+| `kind` | What the reads didn't read |
+|---|---|
+| `projectNotRead` | A project deeper than `suss init` looks, with the packs that would read it. |
+| `folderLeftOut` | A folder where an extract with these packs wouldn't read anything, and why. |
+| `projectNoPackRead` | Source in a folder suss didn't find a pack for. |
+| `libraryWithoutPack` | The code that uses a library suss has no pack for, such as Koa. |
+| `formatNotRead` | Files in a format suss doesn't read, outside every read's folder. |
+| `manifestReadInPart` | Part of a manifest. |
+| `contractUnread` | A contract file `suss init` found whose reader didn't find anything in it, when no read listed that file. |
 
 The run exits non-zero when any entry failed, because the folder then describes only part of the project. It also exits non-zero when an extract entry didn't write a summary, the same as a single `extract` does, unless you pass `--allow-empty`.
 
