@@ -554,13 +554,27 @@ type has that type's zero value, so `var s status` is `""` when
 gives them to the fields in order.
 
 The record stays open, so a field it doesn't list is a hole named
-after the field, in three cases:
+after the field, in four cases:
 
 | Case | Because |
 |---|---|
 | the struct embeds another type | a field promoted from the embedded type isn't listed |
 | the facts don't find the declaration, as for a type from the standard library or a module outside the run | the reader doesn't know the fields |
 | a literal by position whose values don't match the fields one for one | the reader can't tell which value goes to which field |
+| the facts gave the struct as the value a name was written as, such as a package variable's literal or the `new(T)` a helper returns | the reader reads it away from the path that wrote it, and a write to one of its fields after that is out of sight |
+
+The last case covers a package variable set up in one function and
+read in another:
+
+```go
+var Config = settings{}
+
+func Setup(base string) { Config.BasePath = base }
+
+func routes(e *gin.Engine) {
+	e.GET(Config.BasePath+"/health", health) // "{BasePath}/health"
+}
+```
 
 A field whose type is a type parameter, or a type the facts don't find,
 is a hole named after the field. Structs nested more than six deep by

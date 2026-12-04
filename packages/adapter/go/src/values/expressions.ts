@@ -34,6 +34,7 @@ import {
   parsedNodeOf,
   peelParens,
   tempName,
+  writtenElsewhere,
 } from "./nodes.js";
 import { importPathOf, isUniverse, originOf } from "./origin.js";
 import { APPEND_ALL, RESULT_AT, RESULTS } from "./rows.js";
@@ -53,6 +54,8 @@ export interface ReadContext {
   readonly packageTypes: (scope: string) => ReadonlySet<string> | null;
   /** The type a named type is declared as, or null when the facts don't find its declaration. */
   readonly declaredTypeOf: (type: GoNode) => GoNode | null;
+  /** Whether the expression is one the facts gave, read away from the path that wrote it. */
+  readonly writtenElsewhere?: boolean;
 }
 
 type Lowered = Expression<GoValueNode>;
@@ -64,6 +67,13 @@ type Wrap = (node: GoNode) => GoValueNode;
 
 function wrapFor(iota: number | null): Wrap {
   return iota === null ? (node) => node : (node) => derived("iota", node, iota);
+}
+
+/** How a literal hands on its elements: marked as the facts' too when the literal is one the facts gave. */
+function elementWrapFor(iota: number | null, context: ReadContext): Wrap {
+  return iota === null && context.writtenElsewhere === true
+    ? (node) => derived("writtenElsewhere", node)
+    : wrapFor(iota);
 }
 
 /**
@@ -304,7 +314,7 @@ const UNKNOWN_STRUCT: Lowered = {
   fields: [{ kind: "spread", node: derived("unknown", null) }],
 };
 
-/** `new(T)`: the zero value of T, or a struct of unknown fields when the reader doesn't know T. */
+/** `new(T)`: the zero value of T, or a struct of unknown fields when the reader doesn't know T or the facts gave the call. */
 function newOf(type: GoNode | undefined, context: ReadContext): Lowered {
   const zero = type === undefined ? OPAQUE : zeroValueOf(type, context);
   return zero.kind === "opaque" ? UNKNOWN_STRUCT : zero;
@@ -489,14 +499,25 @@ function writtenFields(
   });
 }
 
+/**
+ * A struct literal as a record. One the facts gave lists only the
+ * fields it writes and stays open, since a write to another field after
+ * it is out of the reader's sight.
+ */
 function structLiteral(
   elements: readonly GoNode[],
   struct: GoNode,
   wrap: Wrap,
+  context: ReadContext,
 ): Lowered {
   const fields = structFieldsOf(struct);
   const written = writtenFields(elements, fields, wrap);
-  return written === null ? UNKNOWN_STRUCT : structRecord(fields, written, 0);
+  if (written === null) {
+    return UNKNOWN_STRUCT;
+  }
+  return context.writtenElsewhere === true
+    ? { kind: "record", fields: [...written, OPEN] }
+    : structRecord(fields, written, 0);
 }
 
 function arrayLiteral(elements: readonly GoNode[], wrap: Wrap): Lowered {
@@ -529,7 +550,7 @@ function compositeExpression(
   iota: number | null,
   context: ReadContext,
 ): Lowered {
-  const wrap = wrapFor(iota);
+  const wrap = elementWrapFor(iota, context);
   const elements = namedOf(body);
   const type = literalTypeOf(body);
   if (type?.type === "map_type") {
@@ -540,7 +561,7 @@ function compositeExpression(
   }
   const struct = type === null ? null : structTypeOf(type, context);
   if (struct !== null) {
-    return structLiteral(elements, struct, wrap);
+    return structLiteral(elements, struct, wrap, context);
   }
   const keyed = elements.filter((element) => element.type === "keyed_element");
   if (keyed.length === 0 && elements.length > 0) {
@@ -700,7 +721,9 @@ function zeroValueOf(type: GoNode, context: ReadContext, depth = 0): Lowered {
     return OPAQUE;
   }
   if (type.type === "struct_type") {
-    return structRecord(structFieldsOf(type), [], depth);
+    return context.writtenElsewhere === true
+      ? UNKNOWN_STRUCT
+      : structRecord(structFieldsOf(type), [], depth);
   }
   if (NIL_TYPES.has(type.type)) {
     return literal(null);
@@ -800,15 +823,19 @@ const DERIVED_EXPRESSIONS: Partial<
     }
     const others =
       rest.length === 0 || second === undefined
-        ? (second ?? first)
+        ? writtenElsewhere(second ?? first)
         : derived("oneOf", null, 0, [second, ...rest]);
     return {
       kind: "conditional",
       condition: derived("unknown", null),
-      whenTrue: first,
+      whenTrue: writtenElsewhere(first),
       whenFalse: others,
     };
   },
+  writtenElsewhere: (node, context) =>
+    node.node === null
+      ? OPAQUE
+      : expressionOf(node.node, null, { ...context, writtenElsewhere: true }),
   caseTest: (node, context) => {
     const [first, ...rest] = node.options;
     if (node.node === null || first === undefined) {

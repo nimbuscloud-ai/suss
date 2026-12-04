@@ -425,6 +425,57 @@ func Methods() {
     expect(read("o.inner.on)")).toBe("{on}");
   });
 
+  it("keeps a struct open when the facts give the value it was written as somewhere else", async () => {
+    const at = await project({
+      "app/config.go": `package app
+
+import "encoding/json"
+
+${USE}
+
+type settings struct {
+	debug bool
+	inner struct{ on bool }
+}
+
+var Config = settings{}
+
+var Fallback settings
+
+func Setup(debug bool) {
+	Config.debug = debug
+	Config.inner.on = debug
+	Fallback.debug = debug
+}
+
+type hook struct{ commits []string }
+
+func parse(b []byte) (*hook, error) {
+	h := new(hook)
+	return h, json.Unmarshal(b, h)
+}
+
+func fromHook(h *hook) {
+	use(len(h.commits) > 0)
+}
+
+func Read(b []byte) {
+	h, _ := parse(b)
+	fromHook(h)
+	use(Config.debug, Config.inner.on, Fallback.debug)
+}
+`,
+    });
+    const file = "app/config.go";
+    const read = (text: string, type = "selector_expression"): string =>
+      valueAt(at, file, text, type);
+
+    expect(read("len(h.commits) > 0", "binary_expression")).toBe("{value}");
+    expect(read("Config.debug,")).toBe("{debug}");
+    expect(read("Config.inner.on,")).toBe("{on}");
+    expect(read("Fallback.debug)")).toBe("{debug}");
+  });
+
   it("stops at a struct a broken file declares inside itself", async () => {
     const at = await project({
       "app/loop.go": `package app

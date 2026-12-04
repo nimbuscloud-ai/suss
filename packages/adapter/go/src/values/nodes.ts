@@ -51,6 +51,13 @@ export type DerivedKind =
   | "zero"
   /** The zero value of a struct field the code doesn't write, made at the field's name so a value nobody knows is named after it. */
   | "fieldZero"
+  /**
+   * An expression the facts say a value was written as, read away from
+   * the path that wrote it, where a later write to one of its fields is
+   * out of sight. A struct it builds leaves the fields it doesn't list
+   * unknown.
+   */
+  | "writtenElsewhere"
   /** The named results a bare `return` gives back. */
   | "results"
   /** A statement that hands a call a local's address, read the way it is written. */
@@ -127,14 +134,23 @@ export function idOf(node: GoValueNode): unknown {
   return node.id;
 }
 
+/** The made-up nodes that read the same value as the parsed node they are made at. */
+const READ_AS_PARSED = new Set<DerivedKind>(["iota", "writtenElsewhere"]);
+
 /**
  * The parsed node a lowered node reads the same value as, for a lookup
- * in the facts. A repeated `iota` expression is its written expression;
- * any other made-up node has none.
+ * in the facts. A repeated `iota` expression is its written expression,
+ * and so is an expression the facts gave; any other made-up node has
+ * none.
  */
 export function parsedNodeOf(node: GoValueNode): GoNode | null {
   if (!isDerived(node)) {
     return node;
   }
-  return node.derived === "iota" ? node.node : null;
+  return READ_AS_PARSED.has(node.derived) ? node.node : null;
+}
+
+/** An expression the facts gave, marked as read away from the path that wrote it. */
+export function writtenElsewhere(node: GoValueNode): GoValueNode {
+  return isDerived(node) ? node : derived("writtenElsewhere", node);
 }

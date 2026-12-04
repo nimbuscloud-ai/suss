@@ -13,7 +13,13 @@ import {
   localDeclarationFor,
 } from "./bindings.js";
 import { holeNameOf, lowerExpression } from "./expressions.js";
-import { idOf, isDerived, parsedNodeOf, peelParens } from "./nodes.js";
+import {
+  idOf,
+  isDerived,
+  parsedNodeOf,
+  peelParens,
+  writtenElsewhere,
+} from "./nodes.js";
 import { isUniverse } from "./origin.js";
 import { functionOf, siteFinder } from "./sites.js";
 import { plainStatement } from "./statements.js";
@@ -53,10 +59,11 @@ export interface LoweringOptions {
 
 /** The function a call runs: a literal called in place, or the one the facts settle on. */
 function callableOf(
-  node: GoValueNode,
+  value: GoValueNode,
   context: EvaluationContext,
 ): GoValueNode | null {
-  if (isDerived(node) || node.type !== "call_expression") {
+  const node = parsedNodeOf(value);
+  if (node?.type !== "call_expression") {
     return null;
   }
   const callee = node.childForFieldName("function");
@@ -112,7 +119,8 @@ export function goLowering(options: LoweringOptions): Lowering<GoValueNode> {
     functionOf,
     writtenTo: (node, site) => {
       const parsed = parsedNodeOf(node);
-      return parsed === null ? null : context.writtenTo(parsed, site);
+      const written = parsed === null ? null : context.writtenTo(parsed, site);
+      return written === null ? null : writtenElsewhere(written);
     },
     callable: (node) => callableOf(node, context),
     mutatedInNestedFunction: (root, name) =>
