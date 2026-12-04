@@ -5,7 +5,8 @@
  * A pack lists the library callables that end a request with a status. A
  * `raise` of one of them, or a bare call to one written as a statement on
  * its own, becomes a throw terminal that the extractor reads as the
- * response the library sends. Any other `raise` becomes a throw terminal
+ * response the library sends. A callable the pack says raises does so
+ * anywhere in an expression. Any other `raise` becomes a throw terminal
  * with no status, so the outcome is still reported and no status is
  * claimed for it.
  *
@@ -30,9 +31,9 @@ import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
 
 export interface RaisedResponse {
-  /** The statement the path engine gives conditions to. */
+  /** What the path engine gives conditions to: a statement, or a call that raises inside an expression. */
   statement: PyNode;
-  /** True when the statement is not a `raise`, so the lowering has to be told that it ends the unit. */
+  /** True when it is not a `raise`, so the lowering has to be told that it ends the unit. */
   thrownByCall: boolean;
   terminal: RawTerminal;
 }
@@ -148,20 +149,51 @@ export function raisesIn(
   return found;
 }
 
-/** The expression a statement ends the request with, per statement kind. */
-const ENDING_EXPRESSION: Record<string, (statement: PyNode) => PyNode | null> =
-  {
-    raise_statement: (statement) => statement.namedChild(0) ?? null,
-    expression_statement: (statement) => {
-      const only = statement.namedChild(0);
-      return only?.type === "call" ? only : null;
-    },
-  };
+/** What a path ends at when it ends at this call: the statement that is only the call, or else the call itself. */
+export function callStatementOf(call: PyNode): PyNode {
+  const parent = call.parent;
+  return parent?.type === "expression_statement" &&
+    parent.namedChildren.length === 1
+    ? parent
+    : call;
+}
+
+/** The expression a node ends the request with, per kind of node. */
+const ENDING_EXPRESSION: Record<string, (node: PyNode) => PyNode | null> = {
+  raise_statement: (node) => node.namedChild(0) ?? null,
+  expression_statement: (node) => {
+    const only = node.namedChild(0);
+    return only?.type === "call" ? only : null;
+  },
+};
+
+/** A call that raises wherever it is written, in an expression that does more than call it. */
+function raisedInsideExpression(
+  call: PyNode,
+  options: RaisedResponseOptions,
+): RaisedResponse | null {
+  const parent = call.parent;
+  if (parent?.type === "raise_statement" || callStatementOf(call) !== call) {
+    return null;
+  }
+  const callee = calleeOf(call, call);
+  const declared = declaredCallFor(callee, options);
+  return declared?.raises === true
+    ? {
+        statement: call,
+        thrownByCall: true,
+        terminal: terminalOf(call, callee, call, declared, options),
+      }
+    : null;
+}
 
 function raisedResponseOf(
   statement: PyNode,
   options: RaisedResponseOptions,
 ): RaisedResponse | null {
+  if (statement.type === "call") {
+    return raisedInsideExpression(statement, options);
+  }
   const expression = ENDING_EXPRESSION[statement.type]?.(statement) ?? null;
   if (expression === null) {
     return null;

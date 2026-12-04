@@ -15,8 +15,12 @@
 import {
   absentReading,
   effectsFiringOn,
-  enumerateOrDegrade,
   enumerateWithCalls,
+  handOffAt,
+  MAX_HELPER_PATHS,
+  onHelperNamesAsText,
+  reachingEnd,
+  splitAtHandOffs,
   unreadableReading,
   withSettledCondition,
   writtenReading,
@@ -35,23 +39,28 @@ import {
 } from "./ast.js";
 import { claimedIn, claimingMethodOf } from "./claims.js";
 import { isBareMethodCall, localNamesIn } from "./paths/bareCalls.js";
+import { effectSitesIn, methodBody } from "./paths/effects.js";
 import { lowerRubyBody } from "./paths/lowering.js";
 import {
   type GuardInputs,
   operandsOf,
   predicateOf,
 } from "./paths/predicates.js";
-import { settledConditionOf } from "./paths/settledConditions.js";
+import {
+  negationsAround,
+  settledConditionOf,
+} from "./paths/settledConditions.js";
 import { guardInputs } from "./provenance.js";
 import { raisedTerminal } from "./raisedStatuses.js";
 import { escapingRaises } from "./raises.js";
 import { bodyReadingOfCall } from "./responseBody.js";
 import { evaluatedValue } from "./values/evaluator.js";
 
-import type { Effect, TypeShape } from "@suss/behavioral-ir";
+import type { Effect, Predicate, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   ConditionInfo,
+  HandOffCall,
   KeepsArms,
   PlacedEffect,
   RawBranch,
@@ -142,11 +151,20 @@ function declarationOf(
   return name === undefined ? undefined : byName.get(name);
 }
 
-/** What a project method sends when every path through it responds, read for one call to it, or null when it does not respond. */
+/**
+ * What a project method responds with, read for one call to it: one
+ * status when every path through it responds, or its paths when only some
+ * of them do and the rest return to the caller.
+ */
+export type HelperResponse =
+  | { kind: "always"; reading: Reading<number> }
+  | { kind: "sometimes"; branches: readonly RawBranch[] };
+
+/** What a project method responds with for one call to it, or null when it does not respond. */
 export type RespondingHelper = (
   name: string,
   call: RbNode,
-) => Reading<number> | null;
+) => HelperResponse | null;
 
 /** What decides whether a call in a body sends the response. */
 interface Responders {
@@ -168,12 +186,42 @@ function responderOf(
   if (declaration !== undefined) {
     return { kind: "declared", declaration };
   }
+  const helper = helperResponseAt(node, responders);
+  return helper?.kind === "always"
+    ? { kind: "helper", reading: helper.reading }
+    : undefined;
+}
+
+function helperResponseAt(
+  node: RbNode,
+  responders: Responders,
+): HelperResponse | null {
   const name = receiverlessName(node, responders.locals);
-  const reading =
-    name === null || responders.helper === undefined
-      ? null
-      : responders.helper(name, node);
-  return reading === null ? undefined : { kind: "helper", reading };
+  return name === null || responders.helper === undefined
+    ? null
+    : responders.helper(name, node);
+}
+
+/** The calls in a body to a helper that responds on some of its paths, with those paths. */
+function sometimesResponding(
+  node: RbNode,
+  responders: Responders,
+  found: Map<RbNode, readonly RawBranch[]>,
+): Map<RbNode, readonly RawBranch[]> {
+  const helper =
+    node.type === "call" || node.type === "identifier"
+      ? helperResponseAt(node, responders)
+      : null;
+  if (helper?.kind === "sometimes") {
+    found.set(node, helper.branches);
+    return found;
+  }
+  for (const child of children(node)) {
+    if (!OWN_BODY_TYPES.has(child.type)) {
+      sometimesResponding(child, responders, found);
+    }
+  }
+  return found;
 }
 
 /** The method a call with no receiver invokes, written with or without arguments. */
@@ -201,34 +249,32 @@ function readingOfResponder(
     : readingOfCall(call, responder.declaration, names, options);
 }
 
-/** Every call written in a body that sends the response, in source order. */
+/** Every call written in a body that sends the response, in source order. The body of an endless method can be one. */
 function collectResponseCalls(
   node: RbNode,
   responders: Responders,
   found: RbNode[],
 ): RbNode[] {
+  if (responderOf(node, responders) !== undefined) {
+    found.push(node);
+    return found;
+  }
   for (const child of children(node)) {
-    if (child === null || OWN_BODY_TYPES.has(child.type)) {
-      continue;
+    if (!OWN_BODY_TYPES.has(child.type)) {
+      collectResponseCalls(child, responders, found);
     }
-    if (responderOf(child, responders) !== undefined) {
-      found.push(child);
-      continue;
-    }
-    collectResponseCalls(child, responders, found);
   }
   return found;
 }
 
-/** Every `return` written in a body, in source order. */
+/** Every `return` written in a body, in source order. One can have another in its value, `return begin ... return x ... end`. */
 function collectReturns(node: RbNode, found: RbNode[]): RbNode[] {
   for (const child of children(node)) {
-    if (child === null || OWN_BODY_TYPES.has(child.type)) {
+    if (OWN_BODY_TYPES.has(child.type)) {
       continue;
     }
     if (child.type === "return") {
       found.push(child);
-      continue;
     }
     collectReturns(child, found);
   }
@@ -295,6 +341,13 @@ interface ConditionReading {
   readonly inputs: GuardInputs | undefined;
   readonly facts: Database | undefined;
   readonly settled: Map<number, SettledCondition | null>;
+  /** The pack's "already responded" query, for an action whose paths end at a response. */
+  readonly responded?: RespondedQuery | undefined;
+}
+
+interface RespondedQuery {
+  readonly name: string;
+  readonly locals: ReadonlySet<string>;
 }
 
 /** One of the engine's conditions as a raw condition, with the predicate read out of its Ruby expression when it has one. */
@@ -303,10 +356,13 @@ function conditionOf(
   reading: ConditionReading,
 ): RawCondition {
   const expression = condition.expression;
+  const responded =
+    expression === null ? null : respondedTest(expression, reading.responded);
   const raw: RawCondition = {
     sourceText: condition.sourceText,
     structured:
-      expression === null ? null : predicateOf(expression, reading.inputs),
+      responded?.predicate ??
+      (expression === null ? null : predicateOf(expression, reading.inputs)),
     polarity: condition.polarity,
     source: condition.source,
   };
@@ -315,10 +371,46 @@ function conditionOf(
     expression?.id ?? null,
     reading.settled,
     () =>
-      expression === null
+      responded?.settled ??
+      (expression === null
         ? null
-        : settledConditionOf(expression, reading.facts),
+        : settledConditionOf(expression, reading.facts)),
   );
+}
+
+/**
+ * A test of whether the action already responded, such as Rails'
+ * `performed?`, read as a test of the call's truth. A response ends the
+ * path it is on, so every path still being read has not responded, and
+ * the call comes out false there.
+ */
+function respondedTest(
+  expression: RbNode,
+  responded: RespondedQuery | undefined,
+): { predicate: Predicate; settled: SettledCondition } | null {
+  if (responded === undefined) {
+    return null;
+  }
+  const { tested, negated } = negationsAround(expression);
+  if (
+    receiverlessName(tested, responded.locals) !== responded.name ||
+    field(tested, "arguments") !== null
+  ) {
+    return null;
+  }
+  const test: Predicate = {
+    type: "truthinessCheck",
+    subject: { type: "unresolved", sourceText: tested.text },
+    negated: false,
+  };
+  return {
+    predicate: negated ? { type: "negation", operand: test } : test,
+    settled: {
+      truth: negated,
+      values: { type: "literal", value: false },
+      every: "falsy",
+    },
+  };
 }
 
 /**
@@ -436,17 +528,18 @@ const PASSED_FOR: Record<
 };
 
 /**
- * What a helper method responds with, read one hop deep: every path
- * through it has to end at a call the pack declares, or it does not
- * count. A status that differs between paths is reported as unread. A
- * status the caller passes in counts when this call passes a number.
+ * What a helper method responds with, read one hop deep. When every path
+ * through it ends at a call the pack declares, that is one status, and a
+ * status that differs between paths is reported as unread. When only
+ * some do, the caller is split along the helper's paths. A status the
+ * caller passes in counts when this call passes a number.
  */
 export function helperResponse(
   helper: RbNode,
   pattern: ControllerActions,
   facts: Database | undefined,
   boundStatuses: ReadonlyMap<string, number> = new Map(),
-): Reading<number> | null {
+): HelperResponse | null {
   const branches = responseBranches(helper, pattern, [], undefined, {
     fallthrough: "handOn",
     facts,
@@ -454,10 +547,36 @@ export function helperResponse(
   });
   if (
     branches === null ||
-    branches.some((branch) => branch.terminal.kind !== "response")
+    !branches.some((branch) => branch.terminal.kind === "response")
   ) {
     return null;
   }
+  if (branches.some((branch) => branch.terminal.kind !== "response")) {
+    return branches.length > MAX_HELPER_PATHS
+      ? null
+      : { kind: "sometimes", branches: asTheCallerSees(helper, branches) };
+  }
+  return { kind: "always", reading: oneStatusOf(helper, branches) };
+}
+
+function asTheCallerSees(
+  helper: RbNode,
+  branches: readonly RawBranch[],
+): RawBranch[] {
+  const names = localNamesIn(helper);
+  return branches.map((branch) => ({
+    ...branch,
+    conditions: branch.conditions.map((condition) =>
+      onHelperNamesAsText(condition, names),
+    ),
+  }));
+}
+
+/** The status every path of a helper responds with, or unread when they differ. */
+function oneStatusOf(
+  helper: RbNode,
+  branches: readonly RawBranch[],
+): Reading<number> {
   const statuses = new Set(
     branches.map((branch) => {
       const reading = branch.statusCodeReading?.reading;
@@ -564,8 +683,7 @@ export function returnPathBranches(
   facts?: Database,
   keepsArms?: KeepsArms<RbNode>,
   raises: readonly EndingCall[] = [],
-  endingOfReturn: ReturnEnding = (_statement, location) =>
-    returnTerminal(location),
+  endingOfReturn: ReturnEnding = returnWithoutValue,
   reached: readonly EndingCall[] = [],
 ): RawBranch[] | null {
   const body = statementsOf(method);
@@ -574,10 +692,18 @@ export function returnPathBranches(
   }
   const returns = collectReturns(body, []);
   const exitCalls = exits.map((exit) => exit.call);
+  const rescues = rescuesOf(body);
+  // A path that runs off the end of a clause ends on that clause's value,
+  // which only matters to a caller that reads one.
+  const clauseEnds =
+    endingOfReturn === returnWithoutValue || rescues.length === 0
+      ? []
+      : [body, ...rescues];
   const terminals = [
     ...returns,
     ...exitCalls,
     ...raises.map((raise) => raise.call),
+    ...clauseEnds,
   ];
   const claimed = claimedIn(method, facts);
   // The lowering already knows a raise leaves the method, so only an
@@ -586,7 +712,12 @@ export function returnPathBranches(
     body,
     own: terminals,
     calls: reached.map((one) => one.call),
-    lower: (asked) => lowerRubyBody(body, asked, exitCalls, undefined, claimed),
+    lower: (asked) =>
+      lowerRubyBody(body, asked, {
+        responseCalls: exitCalls,
+        claimed,
+        endings: true,
+      }),
     keepsArms,
   });
 
@@ -641,7 +772,20 @@ export function returnPathBranches(
       ending.call,
     );
   }
-  push(enumerated.fallthrough, endingOfReturn(null, rangeOf(method)), null);
+  for (const rescue of clauseEnds.length === 0 ? [] : rescues) {
+    push(
+      enumerated.byTerminal.get(rescue) ?? [],
+      endingOfReturn(rescue, rangeOf(rescue)),
+      rescue,
+    );
+  }
+  push(
+    clauseEnds.length === 0
+      ? enumerated.fallthrough
+      : (enumerated.byTerminal.get(body) ?? []),
+    endingOfReturn(null, rangeOf(method)),
+    null,
+  );
   reached.forEach((one, index) => {
     const key = enumerated.keys[index];
     if (key !== undefined) {
@@ -649,6 +793,11 @@ export function returnPathBranches(
     }
   });
   return branches.length === 0 ? null : branches;
+}
+
+/** The `rescue` clauses a method or a block has of its own. */
+function rescuesOf(body: RbNode): RbNode[] {
+  return children(body).filter((child) => child.type === "rescue");
 }
 
 /** A call that ends the method's run, with the terminal it ends on. */
@@ -659,13 +808,22 @@ export interface EndingCall {
 
 /**
  * The terminal for a path that returns at `statement`, or runs off the
- * end of the body when it is null. A caller whose library reads the
- * value a method returns decides what each path ends on.
+ * end of a `rescue` clause when `statement` is one, or of the body when
+ * it is null. A caller whose library reads the value a method returns
+ * decides what each path ends on.
  */
 export type ReturnEnding = (
   statement: RbNode | null,
   location: Range,
 ) => RawTerminal;
+
+/** The ending for a caller that doesn't read the returned value. A path off the end of a clause doesn't need its own then. */
+function returnWithoutValue(
+  _statement: RbNode | null,
+  location: Range,
+): RawTerminal {
+  return returnTerminal(location);
+}
 
 export function returnTerminal(location: Range): RawTerminal {
   return {
@@ -710,30 +868,31 @@ export function responseBranches(
   const returns = collectReturns(body, []);
   const raises =
     options.raises === undefined ? [] : escapingRaises(method, claimed);
-  const lowered = lowerRubyBody(
+  const handOffs = sometimesRespondingCalls(method, responders, options);
+  const enumerated = enumerateWithCalls({
     body,
-    [...returns, ...raises],
-    responses,
-    pattern.formatSwitch,
-    claimed,
-  );
+    own: [...responses, ...returns, ...raises],
+    asked: [...returns, ...raises],
+    calls: handOffs.map(({ call }) => call),
+    lower: (asked) =>
+      lowerRubyBody(body, asked, {
+        responseCalls: responses,
+        formatSwitch: pattern.formatSwitch,
+        claimed,
+        endings: true,
+      }),
+  });
+  const homes = enumerated.lowered.terminalHome;
 
-  // A `return` written on its own responds with whatever Rails renders
-  // implicitly, so it is an outcome of its own. One written around a
-  // response call is that call's outcome and not a second one.
-  const bareReturns = returns.filter(
-    (node) =>
-      lowered.terminalHome.has(node) &&
-      collectResponseCalls(node, responders, []).length === 0,
-  );
+  // A `return` responds with whatever Rails renders implicitly, so it is
+  // an outcome of its own. One whose value is a response call is that
+  // call's outcome and not a second one.
+  const responding = new Set(responses.map((node) => homes.get(node)));
+  const bareReturns = returns.filter((node) => {
+    const home = homes.get(node);
+    return home !== undefined && !responding.has(home);
+  });
   const terminals = [...responses, ...bareReturns];
-  const enumerated = enumerateOrDegrade(
-    {
-      statements: lowered.statements,
-      terminalsByStmt: lowered.terminalsByStmt,
-    },
-    [...terminals, ...raises],
-  );
 
   const statusNames = pattern.statusCodeNames ?? {};
   const reading: ConditionReading = {
@@ -744,6 +903,10 @@ export function responseBranches(
     ),
     facts: options.facts,
     settled: new Map(),
+    responded:
+      pattern.respondedQuery === undefined
+        ? undefined
+        : { name: pattern.respondedQuery, locals: responders.locals },
   };
   const conditionsOf = (path: readonly PathCondition[]): RawCondition[] =>
     path.map((condition) => conditionOf(condition, reading));
@@ -810,8 +973,57 @@ export function responseBranches(
   if (outcomes.length === 0 && raised.length === 0) {
     return null;
   }
+  const own = outcomes.map((outcome) =>
+    branchOf(outcome, pattern, NO_EFFECTS, options),
+  );
+  const reaching = handOffs.flatMap(({ site }, index) => {
+    const key = enumerated.keys[index];
+    const loopAround =
+      key === undefined ? undefined : enumerated.placement.get(key)?.loopAround;
+    const paths =
+      key === undefined ? [] : (enumerated.byTerminal.get(key) ?? []);
+    return paths.map(
+      (path): RawBranch => ({
+        conditions: conditionsOf(path),
+        ...reachingEnd(site),
+        effects: [],
+        ...loopAroundOf({ loopAround }),
+        isDefault: false,
+      }),
+    );
+  });
   return [
-    ...outcomes.map((outcome) => branchOf(outcome, pattern, placed, options)),
+    ...splitAtHandOffs(
+      [...own, ...reaching],
+      handOffs.map(({ site }) => site),
+    ).map((branch) => withEffectsThatRun(branch, placed)),
     ...raised,
   ];
+}
+
+const NO_EFFECTS: PlacedBodyEffects = { effects: [] };
+
+/**
+ * Each call in the body to a helper that responds on some of its paths.
+ * A path on which the helper responds ends at the call, the way a path
+ * ends at a response the action writes itself.
+ */
+function sometimesRespondingCalls(
+  method: RbNode,
+  responders: Responders,
+  options: BranchOptions,
+): HandOffCall<RbNode>[] {
+  const body = methodBody(method, options.facts);
+  const calls =
+    body === null
+      ? new Map<RbNode, readonly RawBranch[]>()
+      : sometimesResponding(body.body, responders, new Map());
+  if (calls.size === 0) {
+    return [];
+  }
+  const siteOf = effectSitesIn(body, [...calls.keys()]);
+  return [...calls].map(([call, helper]) => {
+    const handed = handOffAt(call, siteOf(call), helper, rangeOf(call));
+    return { ...handed, site: { ...handed.site, writesResponse: true } };
+  });
 }

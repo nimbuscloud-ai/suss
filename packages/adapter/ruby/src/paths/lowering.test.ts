@@ -173,6 +173,130 @@ describe("ruby lowering feeds the shared path engine", () => {
     expect(result.byTerminal.has(returns[1] as RbNode)).toBe(true);
   });
 
+  /** Each return's text with the conditions on every path that reaches it, for a body written in `def get`. */
+  async function returnsIn(
+    ...lines: string[]
+  ): Promise<Record<string, string[]>> {
+    const { returns, result } = await pathsFor(
+      ["def get", ...lines, "end"].join("\n"),
+    );
+    return Object.fromEntries(
+      returns.map((written) => [
+        written.text,
+        (result.byTerminal.get(written) ?? []).map((path) =>
+          path
+            .map(
+              (c) => (c.polarity === "positive" ? "" : "not ") + c.sourceText,
+            )
+            .join(" and "),
+        ),
+      ]),
+    );
+  }
+
+  it("walks the body before a method's own rescue, and each rescue after it", async () => {
+    expect(
+      await returnsIn(
+        "  read",
+        "  return 200 if a",
+        "rescue Lost",
+        "  return 404",
+        "rescue Taken, Gone => e",
+        "  log(e)",
+        "rescue",
+        "  return 500",
+      ),
+    ).toEqual({
+      "return 200": ["a"],
+      "return 404": ["catch"],
+      "return 500": ["catch"],
+    });
+  });
+
+  it("runs a method's else after its body, and its ensure on the way out", async () => {
+    expect(
+      await returnsIn(
+        "  read",
+        "rescue Lost",
+        "  return 404",
+        "else",
+        "  return 201",
+        "ensure",
+        "  close",
+      ),
+    ).toEqual({ "return 404": ["catch"], "return 201": [""] });
+  });
+
+  it("reads the rescue of a block the same way", async () => {
+    expect(
+      await returnsIn(
+        "  items.each do |item|",
+        "    send_one(item)",
+        "  rescue Lost",
+        "    return 404",
+        "  rescue Taken",
+        "    return 409",
+        "  end",
+        "  return 200",
+      ),
+    ).toEqual({
+      "return 404": ["some iteration of: items.each and catch"],
+      "return 409": ["some iteration of: items.each and catch"],
+      "return 200": ["not loop exited via return: items.each"],
+    });
+  });
+
+  it("runs a rescue modifier's handler only when its expression raised", async () => {
+    expect(await returnsIn("  read rescue return 404", "  return 200")).toEqual(
+      { "return 404": ["catch"], "return 200": [""] },
+    );
+  });
+
+  it("reaches the else of a begin, and every rescue in it", async () => {
+    expect(
+      await returnsIn(
+        "  begin",
+        "    read",
+        "  rescue Lost",
+        "    return 404",
+        "  rescue Taken",
+        "    return 409",
+        "  else",
+        "    return 201",
+        "  end",
+        "  return 200",
+      ),
+    ).toEqual({
+      "return 404": ["catch"],
+      "return 409": ["catch"],
+      "return 201": [""],
+      "return 200": [],
+    });
+  });
+
+  it("doesn't reach the code after a begin from a rescue that raises again or retries", async () => {
+    const expected = { "return 200": [""] };
+    for (const ending of ["raise", "fail", "retry", "raise Lost"]) {
+      expect(
+        await returnsIn(
+          "  begin",
+          "    read",
+          "  rescue Lost",
+          "    log",
+          `    ${ending}`,
+          "  end",
+          "  return 200",
+        ),
+      ).toEqual(expected);
+    }
+  });
+
+  it("reads a local called fail as the local", async () => {
+    expect(
+      await returnsIn("  fail = read", "  log", "  fail", "  return 200"),
+    ).toEqual({ "return 200": [""] });
+  });
+
   it("runs one when arm and never the next, so the arms rejoin before the return after the case", async () => {
     const { returns, result } = await pathsFor(
       [
@@ -604,6 +728,200 @@ describe("ruby lowering feeds the shared path engine", () => {
         .get(returns[1] as RbNode)?.[0]
         ?.map((c) => [c.sourceText, c.polarity]),
     ).toEqual([["missing", "negative"]]);
+  });
+
+  /** The conditions on the paths to each `render`, `raise` and other `return` as it is written, and on the paths to the end of the body. */
+  async function endingsOf(
+    ...lines: string[]
+  ): Promise<Record<string, string[]>> {
+    const tree = await parseRuby(["def get", ...lines, "end"].join("\n"));
+    const body = field(tree.rootNode.namedChildren[0] as RbNode, "body");
+    const named = (name: string, node: RbNode): RbNode[] =>
+      node.namedChildren.flatMap((child) => {
+        if (child === null || CAPTURES.has(child.type)) {
+          return [];
+        }
+        const own =
+          child.type === name || field(child, "method")?.text === name;
+        return [...(own ? [child] : []), ...named(name, child)];
+      });
+    const [renders, returns, raises] = ["render", "return", "raise"].map(
+      (name) => named(name, body as RbNode),
+    ) as [RbNode[], RbNode[], RbNode[]];
+    const { statements, terminalsByStmt, terminalHome } = lowerRubyBody(
+      body,
+      [...renders, ...returns, ...raises],
+      { responseCalls: renders, endings: true },
+    );
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+    const written = (path: { polarity: string; sourceText: string }[]) =>
+      path
+        .map((c) => (c.polarity === "positive" ? "" : "not ") + c.sourceText)
+        .join(" and ");
+    const responding = renders.map((node) => terminalHome.get(node));
+    const apart = returns.filter(
+      (node) => !responding.includes(terminalHome.get(node)),
+    );
+    return Object.fromEntries([
+      ...[...renders, ...apart, ...raises].flatMap((node) => {
+        const paths = result.byTerminal.get(node) ?? [];
+        return paths.length === 0 ? [] : [[node.text, paths.map(written)]];
+      }),
+      ...(result.fallthrough.length === 0
+        ? []
+        : [["end", result.fallthrough.map(written)]]),
+    ]);
+  }
+
+  it.each(["x = read or return render(1)", "x = (read || return(render(1)))"])(
+    "reads the exit on the right of an or in %s",
+    async (line) => {
+      const left = line.includes("||") ? "read" : "x = read";
+      expect(await endingsOf(`  ${line}`, "  render(2)")).toEqual({
+        "render(1)": [`not ${left}`],
+        "render(2)": [left],
+      });
+    },
+  );
+
+  it("reads a response or a raise on the right of an and or an or", async () => {
+    expect(await endingsOf("  a and render(1)")).toEqual({
+      "render(1)": ["a"],
+      end: ["not a"],
+    });
+    expect(await endingsOf("  x = a || raise(Lost)", "  render(1)")).toEqual({
+      "raise(Lost)": ["not a"],
+      "render(1)": ["a"],
+    });
+    expect(await endingsOf("  find(a || b) && render(1)")).toEqual({
+      "render(1)": ["find(a || b)"],
+      end: ["not find(a || b)"],
+    });
+  });
+
+  it("ends at the response that comes before an and", async () => {
+    expect(
+      await endingsOf("  render(1) and return if a", "  render(2)"),
+    ).toEqual({ "render(1)": ["a"], "render(2)": ["not a"] });
+  });
+
+  it("reads the exits on the arms of a ternary, wherever its value goes", async () => {
+    const arms = { "render(1)": ["a"], "render(2)": ["not a"] };
+    expect(await endingsOf("  a ? render(1) : render(2)")).toEqual(arms);
+    expect(await endingsOf("  return a ? render(1) : render(2)")).toEqual(arms);
+    expect(await endingsOf("  x = (a ? render(1) : render(2))")).toEqual(arms);
+    expect(
+      await endingsOf("  log(a ? raise(Lost) : 1)", "  render(1)"),
+    ).toEqual({ "raise(Lost)": ["a"], "render(1)": ["not a"] });
+  });
+
+  it.each(["return raise Lost", "x = raise Lost", "log(1, raise(Lost))"])(
+    "ends at the exit inside %s",
+    async (line) => {
+      const raised = line.includes("(Lost)") ? "raise(Lost)" : "raise Lost";
+      expect(await endingsOf(`  ${line} if a`, "  render(1)")).toEqual({
+        [raised]: ["a"],
+        "render(1)": ["not a"],
+      });
+    },
+  );
+
+  it("reads a begin whose value is assigned, returned or given to an operator", async () => {
+    const begun = (first: string) => [
+      `  ${first} begin`,
+      "    read",
+      "  rescue Lost",
+      "    return render(1)",
+      "  end",
+      "  render(2)",
+    ];
+    const expected = { "render(1)": ["catch"], "render(2)": [""] };
+    expect(await endingsOf(...begun("x ="))).toEqual(expected);
+    expect(await endingsOf(...begun("x = y = 1 +"))).toEqual(expected);
+    expect(await endingsOf(...begun("x ||="))).toEqual({
+      "render(1)": ["not x and catch"],
+      "render(2)": [""],
+    });
+    expect(
+      await endingsOf(
+        "  return begin",
+        "    render(1)",
+        "  rescue Lost",
+        "    render(2)",
+        "  end",
+      ),
+    ).toEqual({ "render(1)": [""], "render(2)": ["catch"] });
+  });
+
+  it("keeps a return apart from the response on one side of its value", async () => {
+    expect(await endingsOf("  return a || render(1)")).toEqual({
+      "render(1)": ["not a"],
+      "return a || render(1)": ["a"],
+    });
+  });
+
+  it("reads a branch in a test before the statement the test belongs to", async () => {
+    expect(
+      await endingsOf(
+        "  if a",
+        "    return",
+        "  elsif (x = b or return render(1))",
+        "    render(2)",
+        "  end",
+      ),
+    ).toEqual({
+      return: ["a"],
+      "render(1)": ["not a and not x = b"],
+      "render(2)": ["not a and x = b and (x = b or return render(1))"],
+      end: ["not a and x = b and not (x = b or return render(1))"],
+    });
+    expect(
+      await endingsOf(
+        "  case (a or raise Lost)",
+        "  when 1 then render(1)",
+        "  end",
+      ),
+    ).toEqual({
+      "raise Lost": ["not a"],
+      "render(1)": ["a and (a or raise Lost) == 1"],
+      end: ["a and not (a or raise Lost) == 1"],
+    });
+  });
+
+  it("reads the block of a call inside an expression as the loop it is", async () => {
+    expect(
+      await endingsOf(
+        "  x = items.map { |one| return render(1) if one }.compact",
+        "  items.map { |one| next if one }",
+        "  render(2)",
+      ),
+    ).toEqual({
+      "render(1)": ["some iteration of: items.map and one"],
+      "render(2)": ["not loop exited via return: items.map"],
+    });
+  });
+
+  it("reads a statement a while modifier repeats as a loop", async () => {
+    expect(await endingsOf("  render(1) while a", "  render(2)")).toEqual({
+      "render(1)": ["some iteration of: a"],
+      "render(2)": ["not loop exited via return: a"],
+    });
+    expect(
+      await endingsOf("  begin", "    return if b", "  end until a"),
+    ).toEqual({
+      return: ["some iteration of: a and b"],
+      end: ["not loop exited via return: a"],
+    });
+  });
+
+  it("leaves an expression that can't leave the method as one step", async () => {
+    expect(
+      await endingsOf(
+        "  x = a ? b : c",
+        "  y = -> { return 1 } && d",
+        "  render(1)",
+      ),
+    ).toEqual({ "render(1)": [""] });
   });
 
   it("gates a statement an unless modifier guards on the other side of the test", async () => {

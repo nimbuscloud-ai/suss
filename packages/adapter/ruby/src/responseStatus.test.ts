@@ -444,6 +444,173 @@ describe("responseBranches, one branch per path", () => {
   });
 });
 
+describe("responseBranches, the clauses of a begin and of a method", () => {
+  /** Each branch as the status it sends, or "implicit", with the conditions on it. */
+  async function responses(...lines: string[]): Promise<string[]> {
+    const branches = await branchesOf(
+      lines.map((line) => `    ${line}`).join("\n"),
+    );
+    const written = conditions(branches);
+    return readings(branches).map((reading, at) =>
+      [
+        reading.kind === "written" ? reading.value : "implicit",
+        ...(written[at] ?? []),
+      ].join(" "),
+    );
+  }
+
+  const CREATED = "head :created";
+  const MISSING = "head :not_found";
+  const INVALID = "head :unprocessable_entity";
+
+  it.each([
+    [
+      "a rescue of the method's own",
+      ["read", CREATED, "rescue Missing", MISSING],
+      ["201", "404 catch"],
+    ],
+    [
+      "a rescue per class",
+      ["read", CREATED, "rescue Missing", MISSING, "rescue Invalid", INVALID],
+      ["201", "404 catch", "422 catch"],
+    ],
+    [
+      "an else that responds",
+      ["read", "rescue Missing", MISSING, "else", CREATED],
+      ["404 catch", "201"],
+    ],
+    [
+      "an ensure that cleans up",
+      ["read", CREATED, "rescue Missing", MISSING, "ensure", "close"],
+      ["201", "404 catch"],
+    ],
+    [
+      "an ensure that responds after a body and rescues that do not",
+      [
+        "read",
+        "rescue Missing",
+        "flash[:alert] = 'gone' if loud?",
+        "ensure",
+        CREATED,
+      ],
+      ["201", "201 catch loud?", "201 catch !loud?"],
+    ],
+    [
+      "a rescue in a block",
+      ["items.each do |item|", MISSING, "rescue Missing", INVALID, "end"],
+      [
+        "404 some iteration of: items.each",
+        "422 some iteration of: items.each catch",
+        "implicit",
+      ],
+    ],
+    [
+      "a rescue modifier",
+      ["found = read rescue (return head(:not_found))", CREATED],
+      ["404 catch", "201"],
+    ],
+    [
+      "a rescue that raises again",
+      ["read", CREATED, "rescue Missing", "raise", "rescue Invalid", INVALID],
+      ["201", "422 catch"],
+    ],
+    [
+      "nested begins",
+      [
+        "begin",
+        "  read",
+        "rescue Missing",
+        `  ${MISSING}`,
+        "end",
+        CREATED,
+        "rescue Invalid",
+        INVALID,
+      ],
+      ["404 catch", "201", "422 catch"],
+    ],
+  ])("reads %s", async (_form, lines, expected) => {
+    expect(await responses(...lines)).toEqual(expected);
+  });
+
+  it.each([
+    [
+      "a response on the right of an and",
+      ["missing? and head(:not_found)"],
+      ["404 missing?", "implicit !missing?"],
+    ],
+    [
+      "a return on the right of an or",
+      ["found = read or return head(:not_found)", CREATED],
+      ["404 !found = read", "201 found = read"],
+    ],
+    [
+      "a response on each arm of a ternary",
+      ["missing? ? head(:not_found) : head(:created)"],
+      ["404 missing?", "201 !missing?"],
+    ],
+    [
+      "a begin whose value is assigned",
+      [
+        "found = begin",
+        "  read",
+        "rescue Missing",
+        "  return head(:not_found)",
+        "end",
+        CREATED,
+      ],
+      ["404 catch", "201"],
+    ],
+    [
+      "a return inside the value of a return",
+      ["return begin", "  return if done?", `  ${CREATED}`, "end"],
+      ["201 !done?", "implicit done?"],
+    ],
+    [
+      "a response on one side of a return's value",
+      ["return cached? || head(:not_found)"],
+      ["404 !cached?", "implicit cached?"],
+    ],
+    [
+      "a return whose value is a raise",
+      ["return raise Missing if missing?", CREATED],
+      ["201 !missing?"],
+    ],
+  ])("reads %s", async (_form, lines, expected) => {
+    expect(await responses(...lines)).toEqual(expected);
+  });
+});
+
+describe("responseBranches, an endless method", () => {
+  it.each([
+    ["def create = head(:not_found)", ["404"]],
+    [
+      "def create = missing? ? head(:not_found) : head(:created)",
+      ["404", "201"],
+    ],
+  ])("reads what %s responds with", async (source, statuses) => {
+    const tree = await parseRuby(source);
+    const branches = responseBranches(
+      tree.rootNode.namedChildren[0] as RbNode,
+      controllerActionsPattern(RAILS_LIKE),
+      [],
+      undefined,
+    );
+    expect(
+      readings(branches ?? []).map((reading) =>
+        reading.kind === "written" ? String(reading.value) : reading.kind,
+      ),
+    ).toEqual(statuses);
+  });
+
+  it("raises what its expression raises", async () => {
+    const tree = await parseRuby("def create = raise(Denied)");
+    const method = tree.rootNode.namedChildren[0] as RbNode;
+    expect(escapingRaises(method).map((call) => call.text)).toEqual([
+      "raise(Denied)",
+    ]);
+  });
+});
+
 describe("responseBranches, effects per branch", () => {
   const gated = (sourceText: string, polarity: "positive" | "negative") => ({
     type: "invocation" as const,

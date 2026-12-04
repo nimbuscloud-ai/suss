@@ -27,12 +27,24 @@ export function settledConditionOf(
 
 /** `!x`, `not x` and `(x)` all test the truth of `x`. */
 function withoutNegations(expression: RbNode): RbNode {
+  return negationsAround(expression).tested;
+}
+
+/**
+ * The expression whose truth a condition tests, under any `!`, `not` and
+ * parentheses, and whether an odd number of negations turns its answer
+ * around.
+ */
+export function negationsAround(
+  expression: RbNode,
+  negated = false,
+): { tested: RbNode; negated: boolean } {
   if (expression.type === "parenthesized_statements") {
     const inner = children(expression);
     const only = inner[0];
     return inner.length === 1 && only !== undefined
-      ? withoutNegations(only)
-      : expression;
+      ? negationsAround(only, negated)
+      : { tested: expression, negated };
   }
   const operator = field(expression, "operator")?.text;
   const operand = field(expression, "operand");
@@ -41,7 +53,7 @@ function withoutNegations(expression: RbNode): RbNode {
     (operator === "!" || operator === "not") &&
     operand !== null
   ) {
-    return withoutNegations(operand);
+    return negationsAround(operand, !negated);
   }
-  return expression;
+  return { tested: expression, negated };
 }

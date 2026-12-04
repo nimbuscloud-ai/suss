@@ -334,10 +334,11 @@ function buildStructured(
       kind: "try",
       lines: lineRangeOf(stmt),
       tryBody: lowerList(stmt.getTryBlock().getStatements(), ctx),
-      catchBody:
+      handlers:
         catchClause === undefined
-          ? null
-          : lowerList(catchClause.getBlock().getStatements(), ctx),
+          ? []
+          : [lowerList(catchClause.getBlock().getStatements(), ctx)],
+      elseBody: null,
       finallyBody:
         finallyBlock === undefined
           ? null

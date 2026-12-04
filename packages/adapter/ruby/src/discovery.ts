@@ -154,7 +154,7 @@ import type { RbNode } from "./parser.js";
 import type { EffectAt, InheritedMethods } from "./paths/effects.js";
 import type { HandlerClasses, RaisesRead } from "./raisedStatuses.js";
 import type { HookDefinition } from "./resolverHooks.js";
-import type { RespondingHelper } from "./responseStatus.js";
+import type { HelperResponse, RespondingHelper } from "./responseStatus.js";
 import type { ClassInfo } from "./scope.js";
 import type { ClassTestIndex } from "./testClasses.js";
 import type { SharedGroupIndex } from "./testSharedGroups.js";
@@ -1011,10 +1011,10 @@ function publicInstanceMethods(
 }
 
 /**
- * What each project method the controller can call sends, when every
- * path through it responds, read once per name and status the call
- * passes. A method this run cannot find in the ancestry, or one an
- * unread ancestor might replace, sends nothing it can claim.
+ * What each project method the controller can call responds with, read
+ * once per name and status the call passes. A method this run cannot
+ * find in the ancestry, or one an unread ancestor might replace, sends
+ * nothing it can claim.
  */
 function respondingHelpersOf(
   ancestry: Ancestry,
@@ -1022,7 +1022,7 @@ function respondingHelpersOf(
   options: DiscoveryOptions,
 ): RespondingHelper {
   const methods = new Map<string, RbNode | null>();
-  const known = new Map<string, Reading<number> | null>();
+  const known = new Map<string, HelperResponse | null>();
   const declared = new Set(
     (pattern.responseStatusCalls ?? []).map((call) => call.name),
   );

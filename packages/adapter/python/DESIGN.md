@@ -141,13 +141,25 @@ A route produces a transition for each place it returns or raises. To find those
 | --- | --- |
 | `if` / `elif` / `else` | one `if` per test, with the elif chain nested into the else arm the way Python reads it |
 | `while`, `for` | `loop` |
-| `try` / `except` / `finally` | `try`, with every except arm as the catch body |
+| a loop's `else` | the statements after the loop. When the loop has a `break` of its own, they are in an `if` on `loop ended without break` |
+| `try` / `except` / `else` / `finally` | `try`, with one handler per `except` or `except*`, and `else` as the else body |
+| `with`, `async with` | an `opaque` for what it enters, then its body's statements in the list around it |
+| `with suppress(...)` | an `opaque`, then a `try` with one empty handler |
 | `match` / `case` | `switch`, one group per case that never falls into the next, with `case _` or a case that binds a bare name as the default group |
 | `return`, `raise` | `exit`, so each of them gets its own transition |
 | `break`, `continue` | `exit`, which the engine uses for reachability and does not report as an outcome |
+| `x = find() or abort(404)`, and any other call inside an expression that always raises | an `if` for each operator, ternary or comprehension clause the call is under, in the list before the statement itself |
 | anything else | `opaque` |
 
 A case's condition compares the subject with its pattern, so `case "put" | "patch"` under `match verb` reads `verb == "put" or verb == "patch"`. A literal or a dotted name is compared with `==`, and `None` with `is`. A class, a sequence or a mapping pattern matches some other way, which the condition vocabulary cannot say, so it stays opaque and quotes the source, `verb matches Point(x=0)`. A guard is joined with `and`. `paths/caseArms.ts` reads a case once for the lowering, which writes the text, and for `predicateOf`, which writes the comparison.
+
+A context manager may swallow what its body raises, and only `contextlib.suppress` is known to. A raise under any other manager is an outcome of the function, which is right for a lock, a file or a session and wrong for a project's own manager whose `__exit__` returns true. When a `with` leaves on every path and code follows it, that code can only run after a swallowed raise, so the `with` is lowered as a `try` with one empty handler and the code after it stays an outcome, under `catch`:
+
+```python
+with session.begin() as tx:
+    return save(tx)
+return None  # reached under catch
+```
 
 A statement's exit kind comes from scanning its own subtree for a return or a raise. The scan stops at a nested `def` or `lambda`, because those belong to the function they declare. When the subtree has both, the raise wins, wherever each of them is.
 
@@ -176,7 +188,7 @@ responseStatusCalls: [
 ],
 ```
 
-`callee` is the module and name as the file imports them. Matching on both keeps a project class that is also called `HTTPException` from counting as FastAPI's. A `raise` of one of these becomes a transition that responds with that status. So does a bare call to one written as a statement on its own, which is how Flask's `abort(404)` ends a request. So this handler:
+`callee` is the module and name as the file imports them. Matching on both keeps a project class that is also called `HTTPException` from counting as FastAPI's. A `raise` of one of these becomes a transition that responds with that status. So does a bare call to one written as a statement on its own, which is how Flask's `abort(404)` ends a request. An entry with `raises: true` is a callable that raises by itself, and a call to it ends the request anywhere in an expression, as in `find(id) or abort(404)`. So this handler:
 
 ```python
 @app.get("/items/{item_id}")
@@ -186,7 +198,7 @@ def show(item_id: int):
     return {"id": item_id}
 ```
 
-comes out as a 404 under `item_id > 10` and a 200 under its negation.
+comes out as a 404 under `item_id > 10` and a 200 under its negation. A handler that only raises comes out as that one response, without the decorator's status.
 
 A `raise` of a value built somewhere else reads the status the call that built it was given. That covers a name assigned `HTTPException(401)` at the top of a module, and a call to a project function that returns one, as in `raise unavailable()` where `unavailable` returns `HTTPException(410)`. A `return` of a name or a project call whose value is one of the library's response objects, such as a helper that sets a header on a `JSONResponse(status_code=503)` and hands it back, reads that response's status the same way.
 
@@ -538,7 +550,7 @@ These are the standard library, so the adapter reads them the way it reads `os.e
 
 The spellings are two stream-write chains declared with `@suss/recognize`, in `stdlib/streams.ts`, which the same dispatch as the environment chain hands every call in a body. A stream is read the way the facts spell it, so `from sys import stderr as err` writes through `err` too, and a stream kept in a local or passed to a helper's parameter writes to that stream wherever the helper writes to it.
 
-`sys.exit(n)`, the builtins `exit(n)` and `quit(n)`, and `raise SystemExit(n)` end the process. A reached function has one transition, because nothing tells its paths apart. One that ends the process, or raises a call some pack in the run lists under `responseStatusCalls`, has its paths read one at a time instead, through the same lowering a route uses. Each exit is then an `exit` transition, and each such raise the response it sends, with the conditions that lead to it. Any other raise in it is left out. A route that calls the function sends that status too, as the extractor's DESIGN.md describes under "The throws of the functions a unit calls". No code exits 0 and a message exits 1, as Python does. `sys.exit(main())` makes `main`'s return the exit code: the value each exit hands over seeds the shared `wantedExitSink` question over the run's facts, and every function it reaches gets `metadata.process.exitCodeFrom: "return"`.
+`sys.exit(n)`, the builtins `exit(n)` and `quit(n)`, and `raise SystemExit(n)` end the process. The calls do so anywhere in an expression, as in `ready() or sys.exit(1)`. A reached function has one transition, because nothing tells its paths apart. One that ends the process, or raises a call some pack in the run lists under `responseStatusCalls`, has its paths read one at a time instead, through the same lowering a route uses. Each exit is then an `exit` transition, and each such raise the response it sends, with the conditions that lead to it. Any other raise in it is left out. A route that calls the function sends that status too, as the extractor's DESIGN.md describes under "The throws of the functions a unit calls". No code exits 0 and a message exits 1, as Python does. `sys.exit(main())` makes `main`'s return the exit code: the value each exit hands over seeds the shared `wantedExitSink` question over the run's facts, and every function it reaches gets `metadata.process.exitCodeFrom: "return"`.
 
 `parser.add_argument("--dir")` followed by `parser.parse_args(argv)` records an input read of `--dir` off `argv`, the parameter the parser is handed, and a positional argument becomes a read of its position.
 

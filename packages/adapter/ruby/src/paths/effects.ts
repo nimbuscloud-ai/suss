@@ -473,7 +473,7 @@ function sitesIn(
   return statementSites(nodes, {
     body,
     lower: (terminals) =>
-      lowerRubyBody(body, terminals, [], undefined, read.claimed),
+      lowerRubyBody(body, terminals, { claimed: read.claimed }),
     firstLine: (node) => rangeOf(node).start,
   });
 }

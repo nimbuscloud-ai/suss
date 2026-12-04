@@ -854,7 +854,10 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
     fallthrough: fallthroughBranch(options.definitionNode, options.ctx),
     facts: options.ctx.facts,
   });
-  return branches.length > 1 || soleReturnWritesBody ? branches : null;
+  const alwaysRaises = branches[0]?.terminal.kind === "throw";
+  return branches.length > 1 || soleReturnWritesBody || alwaysRaises
+    ? branches
+    : null;
 }
 
 /** What one return says about the status, through a response the library builds first and the returned tuple second. */

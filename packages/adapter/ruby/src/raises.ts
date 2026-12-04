@@ -43,20 +43,14 @@ export function escapingRaises(
   }
   const found: RbNode[] = [];
   const visit = (node: RbNode): void => {
-    for (const child of children(node)) {
-      if (
-        child === null ||
-        OWN_BODY_TYPES.has(child.type) ||
-        isClaimed(child, claimed)
-      ) {
-        continue;
-      }
-      if (isRaise(child) && !caughtLocally(child, method)) {
-        found.push(child);
-        continue;
-      }
-      visit(child);
+    if (OWN_BODY_TYPES.has(node.type) || isClaimed(node, claimed)) {
+      return;
     }
+    if (isRaise(node) && !caughtLocally(node, method)) {
+      found.push(node);
+      return;
+    }
+    children(node).forEach(visit);
   };
   visit(body);
   return found;

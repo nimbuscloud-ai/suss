@@ -21,7 +21,7 @@ import { constantOf, shapeOfValue } from "@suss/values";
 
 import { methodInAncestry } from "./ancestry.js";
 import { children, field, METHOD_TYPES, rangeOf, spanOf } from "./ast.js";
-import { implicitReturn } from "./facts/values.js";
+import { lastOf } from "./facts/values.js";
 import { withSlotSources } from "./provenance.js";
 import { raiseEndings } from "./responseHandOff.js";
 import { returnPathBranches, withEffectsThatRun } from "./responseStatus.js";
@@ -251,12 +251,17 @@ function hookEnding(
     : refusalTerminal(raised, location);
 }
 
-/** The values a path ends on: those its `return` writes, or the method's last statement when `statement` is null. */
+/** The values a path ends on: those its `return` writes, a `rescue` clause's last statement, or the method's when `statement` is null. */
 export function valuesReturnedAt(
   method: RbNode,
   statement: RbNode | null,
 ): RbNode[] {
-  return statement === null ? lastStatement(method) : returnedValues(statement);
+  if (statement === null) {
+    return lastStatement(method);
+  }
+  return statement.type === "rescue"
+    ? lastOf(field(statement, "body"))
+    : returnedValues(statement);
 }
 
 /** The value a method's body ends on: its last statement before any `rescue`, or the expression an endless `def x = ...` is. */
@@ -265,11 +270,7 @@ function lastStatement(method: RbNode): RbNode[] {
   if (body === null) {
     return [];
   }
-  if (body.type !== "body_statement") {
-    return [body];
-  }
-  const last = implicitReturn(body);
-  return last === null ? [] : [last];
+  return body.type === "body_statement" ? lastOf(body) : [body];
 }
 
 /** The values a `return` statement writes: none, one, or several for `return a, b`. */

@@ -388,6 +388,42 @@ describe("errors a resolver raises or returns", () => {
       "GraphQL::ExecutionError",
       "return",
     ]);
+    expect(
+      named(summaries, "Query.firstCampaign").transitions.map((t) => [
+        t.output.type,
+        t.conditions.length,
+      ]),
+    ).toEqual([
+      ["throw", 1],
+      ["return", 0],
+    ]);
+  });
+
+  it("resolves a field to what the clause a path runs off the end of gives back", async () => {
+    write("app/graphql/types/query_type.rb", [
+      "class Types::QueryType < Types::BaseObject",
+      "  field :campaign, Types::CampaignType",
+      "",
+      "  def campaign",
+      "    log",
+      "  rescue ActiveRecord::RecordNotFound",
+      "    nil",
+      "  rescue Timeout::Error",
+      "    raise",
+      "  else",
+      "    { id: 1 }",
+      "  end",
+      "end",
+    ]);
+    expect(
+      named(await extract(), "Query.campaign").transitions.map((t) => [
+        t.conditions.length,
+        t.output.type === "return" ? t.output.value?.type : t.output.type,
+      ]),
+    ).toEqual([
+      [1, "null"],
+      [0, "record"],
+    ]);
   });
 
   it("drops the return of a path whose every value is an error", async () => {

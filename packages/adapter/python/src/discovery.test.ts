@@ -176,7 +176,9 @@ const flaskRestxWithAbort: PythonPack = {
     {
       ...flaskRestxLike.discovery[0],
       statusFromReturnedTuple: true,
-      responseStatusCalls: [{ callee: "flask.abort", statusArgument: 0 }],
+      responseStatusCalls: [
+        { callee: "flask.abort", statusArgument: 0, raises: true },
+      ],
     } as PythonPack["discovery"][number],
   ],
 };
@@ -1427,6 +1429,193 @@ describe("discoverUnits: a raise the pack says the library responds with", () =>
     ]);
   });
 
+  const ABORTS: [string[], unknown[]][] = [
+    [
+      ["found = find() or abort(404)", "return found, 200"],
+      [
+        ["404", ["!find()"]],
+        ["200", ["find()"]],
+      ],
+    ],
+    [
+      ["missing and abort(404)", "return {}, 200"],
+      [
+        ["404", ["missing"]],
+        ["200", ["!missing"]],
+      ],
+    ],
+    [["return abort(404)"], [["404", []]]],
+    [
+      ["return found or abort(404)"],
+      [
+        ["200", ["found"]],
+        ["404", ["!found"]],
+      ],
+    ],
+    [
+      ["found = find() if known else abort(404)", "return found, 200"],
+      [
+        ["404", ["!known"]],
+        ["200", ["known"]],
+      ],
+    ],
+    [
+      ["if (one := find() or abort(404)):", "    return one, 201", "return {}"],
+      [
+        ["404", ["!find()"]],
+        ["201", ["find()", "one := find() or abort(404)"]],
+        ["200", ["find()", "!one := find() or abort(404)"]],
+      ],
+    ],
+    [
+      ["with opened(find() or abort(404)):", "    return {}, 201"],
+      [
+        ["404", ["!find()"]],
+        ["201", ["find()"]],
+      ],
+    ],
+    [
+      [
+        "found = [one or abort(404) for one in ones if one]",
+        "return found, 200",
+      ],
+      [
+        ["404", ["some iteration of: ones", "one", "!one"]],
+        ["200", ["!loop exited via throw: ones"]],
+      ],
+    ],
+    [["fail = lambda: abort(404)", "return {}, 200"], [["200", []]]],
+  ];
+
+  it.each(ABORTS)(
+    "reads the call that raises in %j",
+    async (body, outcomes) => {
+      const units = await unitsOf(resourceAborting(body), [
+        flaskRestxWithAbort,
+      ]);
+      expect(
+        outcomesOf(units.find((u) => u.identity.name === "Thing.get")),
+      ).toEqual(outcomes);
+    },
+  );
+
+  const CLAUSES: [string, string[], unknown[]][] = [
+    [
+      "an except per class",
+      [
+        "try:",
+        "    one = find()",
+        "except KeyError:",
+        "    raise HTTPException(404)",
+        "except ValueError:",
+        "    raise HTTPException(409)",
+        "return one",
+      ],
+      [
+        ["404", ["catch"]],
+        ["409", ["catch"]],
+        ["200", []],
+      ],
+    ],
+    [
+      "an else",
+      [
+        "try:",
+        "    one = find()",
+        "except KeyError:",
+        "    raise HTTPException(404)",
+        "else:",
+        "    if not one:",
+        "        raise HTTPException(409)",
+        "return one",
+      ],
+      [
+        ["404", ["catch"]],
+        ["409", ["!one"]],
+        ["200", ["!!one"]],
+      ],
+    ],
+    [
+      "an except*",
+      [
+        "try:",
+        "    one = find()",
+        "except* KeyError:",
+        "    raise HTTPException(404)",
+        "except* ValueError:",
+        "    raise HTTPException(409)",
+        "return one",
+      ],
+      [
+        ["404", ["catch"]],
+        ["409", ["catch"]],
+        ["200", []],
+      ],
+    ],
+    [
+      "nested tries",
+      [
+        "try:",
+        "    try:",
+        "        one = find()",
+        "    except KeyError:",
+        "        raise HTTPException(404)",
+        "    return one",
+        "except ValueError:",
+        "    raise HTTPException(409)",
+      ],
+      [
+        ["404", ["catch"]],
+        ["200", []],
+        ["409", ["catch"]],
+      ],
+    ],
+    [
+      "a with",
+      [
+        "with opened() as file:",
+        "    if not file:",
+        "        raise HTTPException(404)",
+        "    return file",
+      ],
+      [
+        ["404", ["!file"]],
+        ["200", ["!!file"]],
+      ],
+    ],
+    [
+      "a with whose body always raises",
+      ["with opened():", "    raise HTTPException(404)"],
+      [["404", []]],
+    ],
+    [
+      "the else of a loop",
+      [
+        "for one in ones:",
+        "    if one:",
+        "        break",
+        "else:",
+        "    raise HTTPException(404)",
+        "return one",
+      ],
+      [
+        ["404", ["loop ended without break: ones"]],
+        ["200", ["!loop ended without break: ones"]],
+      ],
+    ],
+    ["a body that only raises", ["raise HTTPException(404)"], [["404", []]]],
+  ];
+
+  it.each(CLAUSES)(
+    "reads the responses of %s",
+    async (_form, body, outcomes) => {
+      const units = await unitsOf(routeRaising(body), [fastapiWithRaises]);
+      expect(outcomesOf(units.find((u) => u.identity.name === "show"))).toEqual(
+        outcomes,
+      );
+    },
+  );
+
   it("reports a status it cannot resolve as the text it was written as", async () => {
     const units = await unitsOf(
       routeRaising([
@@ -2205,6 +2394,37 @@ describe("a handler whose control flow the path engine declines", () => {
       branch.conditions.map((condition) => condition.sourceText),
     );
     expect(conditions.join(" ")).toContain("unmodeled control flow");
+  });
+});
+
+describe("a handler whose finally returns after a try that does not", () => {
+  it("reads the finally's return on the path through the try and the path through the except", async () => {
+    const source = [
+      "from myapp.wrappers.restx import route",
+      "",
+      "",
+      '@route("/todos")',
+      "class TodoList:",
+      "    def get(self):",
+      "        try:",
+      "            load()",
+      "        except KeyError:",
+      "            log()",
+      "        finally:",
+      "            return [], 200",
+      "",
+    ].join("\n");
+    const units = await unitsOf(source, [flaskRestxWithReturnStatus]);
+    const unit = units.find((u) => u.identity.name === "TodoList.get");
+
+    expect(
+      (unit?.branches ?? []).map((branch) => {
+        const reading = branch.statusCodeReading?.reading;
+        const status = reading?.kind === "written" ? reading.value : null;
+        const when = branch.conditions.map((one) => one.sourceText);
+        return `${status} [${when.join(" & ")}]`;
+      }),
+    ).toEqual(["200 []", "200 [catch]"]);
   });
 });
 

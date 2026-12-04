@@ -26,7 +26,6 @@ import {
   stringLiteralValue,
   symbolValue,
 } from "./ast.js";
-import { rescuedValues } from "./facts/values.js";
 import { withSlotSources } from "./provenance.js";
 import { constructedClassOf } from "./raises.js";
 import { valuesReturnedAt } from "./resolverHooks.js";
@@ -515,8 +514,8 @@ export function resolverBranches(read: ResolverRead): RawBranch[] {
   const effects = body.effects ?? [];
   const range = rangeOf(method);
   const endings = new Map<RawTerminal, Ending>();
-  const endingAt = (values: readonly RbNode[], location: Range) => {
-    const ending = resolverEnding(values, location, read);
+  const endingAt = (value: RbNode | undefined, location: Range) => {
+    const ending = resolverEnding(value, location, read);
     endings.set(ending.terminal, ending);
     return ending.terminal;
   };
@@ -528,11 +527,11 @@ export function resolverBranches(read: ResolverRead): RawBranch[] {
     undefined,
     raiseEndings(method, facts),
     (statement, location) =>
-      endingAt(possibleEndings(method, statement), location),
+      endingAt(valuesReturnedAt(method, statement)[0], location),
   ) ?? [
     {
       conditions: [],
-      terminal: endingAt([], range),
+      terminal: endingAt(undefined, range),
       effects: [],
       location: range,
       isDefault: true,
@@ -582,43 +581,25 @@ function withReturnedErrors(
   return ending.valueToo ? [...throws, branch] : throws;
 }
 
-/**
- * The values a path can end on: what its `return` writes, or for the end
- * of the body its last statement and what each of its `rescue` clauses
- * ends on, since a raise the path does not show can land in one.
- */
-function possibleEndings(method: RbNode, statement: RbNode | null): RbNode[] {
-  const [value] = valuesReturnedAt(method, statement);
-  const body = field(method, "body");
-  const rescued =
-    statement === null && body?.type === "body_statement"
-      ? rescuedValues(body)
-      : [];
-  return [...(value === undefined ? [] : [value]), ...rescued];
-}
-
-/** What a path that ends on one of these values resolves the field to. The first is the value the path itself ends on. */
+/** What a path that ends on this value resolves the field to. One that ends without a value resolves it to null. */
 function resolverEnding(
-  values: readonly RbNode[],
+  value: RbNode | undefined,
   location: Range,
   read: ResolverRead,
 ): Ending {
-  const first = values[0];
-  if (first === undefined) {
+  if (value === undefined) {
     return {
       terminal: returnWith({ type: "null" }, location),
       errors: [],
       valueToo: true,
     };
   }
-  const code = shapeOfValue(evaluatedValue(first, read.facts));
+  const code = shapeOfValue(evaluatedValue(value, read.facts));
   const shape = outputShape(code, read.declared);
-  const each = values.map((value) => returnedErrors(value, read));
   return {
     terminal:
       shape === null ? returnTerminal(location) : returnWith(shape, location),
-    errors: [...new Set(each.flatMap((one) => one.errors))],
-    valueToo: each.some((one) => one.valueToo),
+    ...returnedErrors(value, read),
   };
 }
 

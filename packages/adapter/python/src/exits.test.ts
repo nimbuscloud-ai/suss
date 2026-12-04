@@ -71,6 +71,26 @@ describe("how a Python program exits", () => {
     ]);
   });
 
+  it("reads an exit inside a larger expression, with the test it runs under", async () => {
+    const source = [
+      "import sys",
+      "",
+      "def check(folder):",
+      "    folder or sys.exit(2)",
+      "    return sys.exit(3) if folder == '-' else 0",
+      "",
+      "check(sys.argv[1])",
+      "",
+    ].join("\n");
+    const { transitions } = unit(await extract(source), "check");
+    expect(transitions.map((one) => one.output)).toMatchObject([
+      { type: "exit", code: { type: "literal", value: 2 } },
+      { type: "return" },
+      { type: "exit", code: { type: "literal", value: 3 } },
+    ]);
+    expect(transitions.map((one) => one.conditions.length)).toEqual([1, 2, 2]);
+  });
+
   it("marks the function whose return the process exits with", async () => {
     const summaries = await extract(CLI);
     expect(unit(summaries, "main").metadata?.process).toEqual({
