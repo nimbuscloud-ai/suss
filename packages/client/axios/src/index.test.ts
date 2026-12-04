@@ -1154,8 +1154,8 @@ describe("axiosPack — a config an earlier request was given", () => {
 
   it("loses it after a call given a URL first, which sets url on the config and whose own path suss doesn't read yet", async () => {
     // axios(url, config) and axios.request(url, config) write the URL into
-    // the caller's config before merging it, so the pack leaves the call
-    // of the client and `request` unmarked.
+    // the caller's config, so the pack leaves them unmarked. It reads their
+    // method off the URL, which has none, so they send GET.
     expect(
       await requestsIn(`
         import axios from "axios";
@@ -1170,7 +1170,7 @@ describe("axiosPack — a config an earlier request was given", () => {
           return axios.request({ method: config.method, url: "/orders/second" });
         }
       `),
-    ).toEqual(["? /orders/second", "? null", "? /orders/second", "? null"]);
+    ).toEqual(["GET null", "? /orders/second", "GET null", "? /orders/second"]);
   });
 });
 

@@ -11,6 +11,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { factReadOps, factValueOps } from "@suss/recognize/ops";
 import {
+  ABSENT_FIELD,
   fieldReadingOf,
   isLocalUrl,
   literalsOf,
@@ -26,6 +27,7 @@ import {
   writtenNodeOf,
 } from "../discovery/resolveValue.js";
 import { dottedPathOf, nodeId } from "../facts/extract.js";
+import { declaredTypeLacks } from "../values/declaredType.js";
 import { decodedIn, encodedIn } from "../values/encoded.js";
 import { evaluatedValue, forksAt } from "../values/evaluator.js";
 import { readSitesOf } from "../values/readSites.js";
@@ -242,9 +244,18 @@ export function factSourceFor(
         };
       }),
     fieldReadingOf: (key, name) =>
-      at(key, UNREAD_FIELD, (node) =>
-        fieldReadingOf(evaluatedValue(node, store, undefined, arms), name),
-      ),
+      at(key, UNREAD_FIELD, (node) => {
+        const reading = fieldReadingOf(
+          evaluatedValue(node, store, undefined, arms),
+          name,
+        );
+        // A value suss couldn't read still has no field its type lacks.
+        return reading.kind === "unread" &&
+          name !== null &&
+          declaredTypeLacks(node, name)
+          ? ABSENT_FIELD
+          : reading;
+      }),
     constructionSitesOf: (call) =>
       at(call, [], (node) => {
         const cls = node.getFirstAncestorByKind(SyntaxKind.ClassDeclaration);

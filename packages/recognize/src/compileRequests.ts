@@ -530,7 +530,9 @@ function sentBy(
     // An object a call built and passed as the whole URL argument, such
     // as a `Request`, may carry the method the options leave out.
     const urlObject =
-      meaning.url.property === undefined && builtObject(urlValue, site);
+      meaning.url.property === undefined &&
+      builtObject(urlValue, site) &&
+      mayCarry(urlValue, sends.from.property);
     const method = methodSent(
       leftOut(reading) && urlObject ? UNREAD_FIELD : reading,
       sends.default,
@@ -632,6 +634,22 @@ function builtObject(
     value !== null &&
     value.isString?.(site) !== true &&
     madeBy(value, site, () => null) !== null
+  );
+}
+
+/**
+ * Whether the value may have one of the fields the options state the
+ * method in. A `Request` may, and a string or a URL may not.
+ */
+function mayCarry(
+  value: ValueOps | null,
+  properties: readonly string[] | undefined,
+): boolean {
+  if (value === null || properties === undefined) {
+    return false;
+  }
+  return properties.some(
+    (property) => !leftOut(value.fieldReading?.(property) ?? UNREAD_FIELD),
   );
 }
 

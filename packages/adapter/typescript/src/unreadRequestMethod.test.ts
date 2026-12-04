@@ -278,6 +278,30 @@ describe("the method a request sends", () => {
     ).toEqual(["built: ? null"]);
   });
 
+  it("sends the default for a URL that can't carry a method, whatever made it", async () => {
+    expect(
+      await requestsIn(`
+        declare function signedUrl(key: string): Promise<string>;
+        export async function urlObject(path: string, base: string) {
+          return fetch(new URL(path, base));
+        }
+        export async function fromCall(key: string) {
+          return fetch(await signedUrl(key));
+        }
+        export async function throughCaller(url: string) {
+          return fetch(url);
+        }
+        export async function caller(key: string) {
+          return throughCaller(await signedUrl(key));
+        }
+      `),
+    ).toEqual([
+      "fromCall: GET null",
+      "throughCaller: GET null",
+      "urlObject: GET null",
+    ]);
+  });
+
   it("sends the default when no arm of a condition states a method", async () => {
     expect(
       await requestsIn(`

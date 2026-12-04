@@ -128,6 +128,46 @@ function fieldsOfType(type: Type): string[] | null {
     : properties.map((property) => property.getName());
 }
 
+/**
+ * Whether the declared type of `node` says it has no field `name`: a
+ * string, a number, a URL. A type that may be anything, such as `any`,
+ * `{}` or one with an index signature, may have it.
+ */
+export function declaredTypeLacks(node: Node, name: string): boolean {
+  return !typeMayHave(node.getType(), name);
+}
+
+function typeMayHave(type: Type, name: string): boolean {
+  const members = unionOrIntersectionMembers(type);
+  if (members !== null) {
+    return members.some((member) => typeMayHave(member, name));
+  }
+  if (isPrimitive(type)) {
+    return false;
+  }
+  if (
+    !type.isObject() ||
+    type.getStringIndexType() !== undefined ||
+    type.getProperties().length === 0
+  ) {
+    return true;
+  }
+  return type.getProperty(name) !== undefined;
+}
+
+function isPrimitive(type: Type): boolean {
+  return (
+    type.isString() ||
+    type.isStringLiteral() ||
+    type.isNumber() ||
+    type.isNumberLiteral() ||
+    type.isBoolean() ||
+    type.isBooleanLiteral() ||
+    type.isUndefined() ||
+    type.isNull()
+  );
+}
+
 function unionOrIntersectionMembers(type: Type): Type[] | null {
   if (type.isUnion()) {
     return type.getUnionTypes();

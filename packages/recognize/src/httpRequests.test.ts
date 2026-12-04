@@ -661,6 +661,20 @@ describe("a client called as a function", () => {
     ).toEqual([{ method: "POST", path: "/orders", host: undefined }]);
   });
 
+  it("leaves the method unread for a URL a call made only when that value may have a method", () => {
+    const made = { madeBy: callOps({ method: "build" }) };
+    const call = { callee: "fetch", from: ["httplib"] };
+    expect(
+      claimsOf(FETCH, { ...call, args: [{ ...at("/orders"), ...made }] }),
+    ).toEqual([{ method: null, path: "/orders", host: undefined }]);
+    expect(
+      claimsOf(FETCH, {
+        ...call,
+        args: [{ ...at("/orders"), ...made, object: true }],
+      }),
+    ).toEqual([{ method: "GET", path: "/orders", host: undefined }]);
+  });
+
   it("reads a name written as a call the client made as the client", () => {
     expect(
       claimsOf(FETCH, {
