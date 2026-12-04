@@ -46,6 +46,7 @@ import {
   checkUnknownRoutes,
   type UncheckedRoute,
 } from "./unknown-route/unknownRoute.js";
+import { responsesWithoutUnstatedNull } from "./unstatedNull.js";
 
 import type {
   BehavioralSummary,
@@ -337,6 +338,8 @@ export type { GroundedName, Grounding } from "./storage/grounding.js";
 /**
  * Compare one provider with one consumer. Named types are put back into
  * the shapes first, because comparing two refs only compares their names.
+ * The provider's responses lose the nulls a document leaves unstated,
+ * which ask nothing of the consumer that reads them.
  * `wrappers` is the run's summaries by file and name, which says whether
  * each wrapper around the provider was read. Without it, none counts as
  * read.
@@ -346,7 +349,9 @@ export function checkPair(
   consumer: BehavioralSummary,
   wrappers?: WrapperIndex,
 ): Finding[] {
-  const spelledOut = summaryWithDefinitionsInlined(provider);
+  const spelledOut = responsesWithoutUnstatedNull(
+    summaryWithDefinitionsInlined(provider),
+  );
   const consuming = summaryWithDefinitionsInlined(consumer);
   return checkSpelledOutPair(spelledOut, consuming, wrappers);
 }

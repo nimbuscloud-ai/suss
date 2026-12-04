@@ -91,6 +91,7 @@ export interface OpenApiParameter {
   format?: OpenApiSchema["format"];
   items?: OpenApiSchema["items"];
   enum?: OpenApiSchema["enum"];
+  "x-nullable"?: OpenApiSchema["x-nullable"];
   description?: string;
 }
 
@@ -141,6 +142,8 @@ export interface OpenApiSchema {
   type?: SchemaTypeName | SchemaTypeName[];
   /** 3.0 only. */
   nullable?: boolean;
+  /** 2.0 has no nullable keyword, and go-swagger and NSwag write this vendor key. */
+  "x-nullable"?: boolean;
   /** 3.1 shorthand for a one-value enum. */
   const?: string | number | boolean | null;
   enum?: Array<string | number | boolean | null>;
@@ -152,6 +155,10 @@ export interface OpenApiSchema {
   anyOf?: OpenApiSchema[];
   allOf?: OpenApiSchema[];
   discriminator?: OpenApiDiscriminator;
+  /** Sent only in responses, so `required` doesn't apply to a request. */
+  readOnly?: boolean;
+  /** Sent only in requests, so `required` doesn't apply to a response. */
+  writeOnly?: boolean;
   format?: string;
   description?: string;
   example?: unknown;

@@ -12,7 +12,7 @@ import {
   openApiToSummaries,
 } from "./index.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
 import type { OpenApiSpec } from "./index.js";
 
 function restMethodOf(summary: BehavioralSummary): string | null {
@@ -605,24 +605,31 @@ describe("openApiToSummaries — basic mapping", () => {
 // ---------------------------------------------------------------------------
 
 describe("openApiToSummaries — $ref handling", () => {
-  it("resolves component refs to their target shape", () => {
-    const summaries = openApiToSummaries(refSpec);
-    const ok = summaries[0].transitions[0];
-    if (ok.output.type !== "response") {
-      throw new Error("expected response output");
+  // A bare 3.0 `$ref` leaves open whether the body may be null.
+  function userBody(): TypeShape | undefined {
+    const ok = openApiToSummaries(refSpec)[0].transitions[0];
+    if (ok.output.type !== "response" || ok.output.body?.type !== "union") {
+      throw new Error("expected a union body");
     }
-    expect(ok.output.body?.type).toBe("record");
+    expect(ok.output.body.variants[1]).toEqual({
+      type: "null",
+      unstated: true,
+    });
+    return ok.output.body.variants[0];
+  }
+
+  it("resolves component refs to their target shape", () => {
+    expect(userBody()?.type).toBe("record");
   });
 
   it("breaks cycles by emitting a named ref placeholder for self-references", () => {
-    const summaries = openApiToSummaries(refSpec);
-    const ok = summaries[0].transitions[0];
-    if (ok.output.type !== "response" || ok.output.body?.type !== "record") {
+    const body = userBody();
+    if (body?.type !== "record") {
       throw new Error("expected record body");
     }
     // The `friend` property recurses back to User, should be a ref
     // placeholder rather than infinite expansion.
-    expect(ok.output.body.properties.friend).toEqual({
+    expect(body.properties.friend).toEqual({
       type: "ref",
       name: "User",
     });
@@ -1397,26 +1404,38 @@ describe("Swagger 2.0 shapes", () => {
     },
   };
 
+  // 2.0 has no way to say whether a value may be null.
+  const unstated = { type: "null", unstated: true };
+
   it("reads a scalar parameter's type off the parameter", () => {
     const [summary] = openApiToSummaries(spec);
     expect(
       summary.inputs.map((input) =>
         input.type === "parameter" ? input.shape : null,
       ),
-    ).toEqual([{ type: "text" }, { type: "integer" }]);
+    ).toEqual([
+      { type: "union", variants: [{ type: "text" }, unstated] },
+      { type: "union", variants: [{ type: "integer" }, unstated] },
+    ]);
   });
 
   it("reads a response body written on the response", () => {
     const [summary] = openApiToSummaries(spec);
     const output = summary.transitions[0]?.output;
     expect(output?.type === "response" ? output.body : null).toEqual({
-      type: "record",
-      properties: {
-        name: {
-          type: "union",
-          variants: [{ type: "text" }, { type: "undefined" }],
+      type: "union",
+      variants: [
+        {
+          type: "record",
+          properties: {
+            name: {
+              type: "union",
+              variants: [{ type: "text" }, unstated, { type: "undefined" }],
+            },
+          },
         },
-      },
+        unstated,
+      ],
     });
   });
 
@@ -1424,7 +1443,9 @@ describe("Swagger 2.0 shapes", () => {
     const [summary] = openApiToSummaries(spec);
     const output = summary.transitions[0]?.output;
     const body = output?.type === "response" ? output.body : null;
-    expect(body?.type).toBe("record");
+    expect(body?.type === "union" ? body.variants[0]?.type : null).toBe(
+      "record",
+    );
   });
 });
 

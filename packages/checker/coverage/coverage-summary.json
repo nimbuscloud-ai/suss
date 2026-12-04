@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 5319,
-      "covered": 5093,
+      "total": 5344,
+      "covered": 5118,
       "skipped": 0,
-      "pct": 95.75
+      "pct": 95.77
     },
     "statements": {
-      "total": 5467,
-      "covered": 5238,
+      "total": 5494,
+      "covered": 5265,
       "skipped": 0,
-      "pct": 95.81
+      "pct": 95.83
     },
     "functions": {
-      "total": 1301,
-      "covered": 1253,
+      "total": 1311,
+      "covered": 1263,
       "skipped": 0,
-      "pct": 96.31
+      "pct": 96.33
     },
     "branches": {
-      "total": 3765,
-      "covered": 3317,
+      "total": 3803,
+      "covered": 3353,
       "skipped": 0,
-      "pct": 88.1
+      "pct": 88.16
     },
     "branchesTrue": {
       "total": 0,
@@ -265,6 +265,32 @@
       "pct": 83.33
     }
   },
+  "src/unstatedNull.ts": {
+    "lines": {
+      "total": 16,
+      "covered": 16,
+      "skipped": 0,
+      "pct": 100
+    },
+    "functions": {
+      "total": 7,
+      "covered": 7,
+      "skipped": 0,
+      "pct": 100
+    },
+    "statements": {
+      "total": 17,
+      "covered": 17,
+      "skipped": 0,
+      "pct": 100
+    },
+    "branches": {
+      "total": 26,
+      "covered": 24,
+      "skipped": 0,
+      "pct": 92.3
+    }
+  },
   "src/__fixtures__/pairs.ts": {
     "lines": {
       "total": 28,
@@ -345,28 +371,28 @@
   },
   "src/body/shapeDifferences.ts": {
     "lines": {
-      "total": 73,
-      "covered": 73,
+      "total": 82,
+      "covered": 82,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 28,
-      "covered": 28,
+      "total": 31,
+      "covered": 31,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 79,
-      "covered": 79,
+      "total": 89,
+      "covered": 89,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 62,
-      "covered": 60,
+      "total": 74,
+      "covered": 72,
       "skipped": 0,
-      "pct": 96.77
+      "pct": 97.29
     }
   },
   "src/calls/callFacts.ts": {

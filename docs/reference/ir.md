@@ -859,7 +859,7 @@ type TypeShape =
   | { type: "integer" }
   | { type: "number" }
   | { type: "boolean" }
-  | { type: "null" }
+  | { type: "null"; unstated?: boolean }
   | { type: "undefined" }
   | { type: "union"; variants: TypeShape[] }
   | { type: "ref"; name: string; def?: string; from?: string }
@@ -877,6 +877,10 @@ A `TypeShape` has enough structure to describe a response body or a return value
 A name by itself doesn't identify a type. Two modules can each declare a `User`, and every instantiation of one generic reports the generic's name. `Omit<User, "secret">` and `Omit<Order, "total">` are both `Omit`.
 
 `from` says which file declares the type, when the project declares it, and `def` is the key into the summary's `definitions` table, built from what the type actually is. A type the language or a dependency declares has neither.
+
+**An unstated null.** A null variant with `unstated: true` means the source doesn't say whether the value can be null. An OpenAPI 3.0 document can't say it at a field written as a bare `$ref`, and a Swagger 2.0 schema can't say it without the vendor key `x-nullable`. The OpenAPI reader adds `{ type: "null", unstated: true }` in both places.
+
+The checker doesn't treat that variant as a claim. On the declared side it accepts a null, like any null variant. On the actual side it matches whatever the other side declares. The checks on a consumer leave it out of the responses the consumer reads. A reader that drops the field sees a plain `null`, which still allows null.
 
 #### Wire format
 

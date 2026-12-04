@@ -172,7 +172,15 @@ export type TypeShape =
   | { type: "integer" }
   | { type: "number" }
   | { type: "boolean" }
-  | { type: "null" }
+  | {
+      type: "null";
+      /**
+       * The source can't say at this place whether the value may be null,
+       * as at a bare `$ref` in an OpenAPI 3.0 document. A body comparison
+       * reads this variant as no claim either way.
+       */
+      unstated?: boolean | undefined;
+    }
   | { type: "undefined" }
   | { type: "union"; variants: TypeShape[] }
   | {
@@ -235,7 +243,10 @@ export const TypeShapeSchema: z.ZodType<TypeShape> = z.lazy(() =>
     z.object({ type: z.literal("integer") }),
     z.object({ type: z.literal("number") }),
     z.object({ type: z.literal("boolean") }),
-    z.object({ type: z.literal("null") }),
+    z.object({
+      type: z.literal("null"),
+      unstated: z.boolean().optional(),
+    }),
     z.object({ type: z.literal("undefined") }),
     z.object({
       type: z.literal("union"),
