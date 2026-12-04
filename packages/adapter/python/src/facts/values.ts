@@ -241,6 +241,9 @@ const WRITTEN_VALUE_TYPES = new Set([
   "dictionary_comprehension",
   "set_comprehension",
   "generator_expression",
+  // What `except E as err` writes to `err`: the exception that clause caught.
+  "except_clause",
+  "except_group_clause",
 ]);
 
 /**
@@ -2526,7 +2529,8 @@ function identifierOf(node: PyNode): PyNode | null {
 /**
  * `with open(p) as fh` and `except E as err`: the construct decides what
  * the name gets. Only a pack knows whether `__enter__` returns the call's
- * own object, so this records the call and leaves that to the pack.
+ * own object, so this records the call and leaves that to the pack. An
+ * `except` writes the clause to the name, meaning what the clause caught.
  */
 function readAsPattern(node: PyNode, sink: WriteSink): void {
   const target = field(node, "alias") ?? children(node)[1];
@@ -2536,14 +2540,19 @@ function readAsPattern(node: PyNode, sink: WriteSink): void {
   }
   const opened = children(node)[0];
   const namesOneThing = target !== undefined && target.text === name.text;
+  const handler = EXCEPT_CLAUSES.has(node.parent?.type ?? "")
+    ? node.parent
+    : null;
   sink.record(name.text, {
-    value: null,
+    value: handler,
     given: null,
     at: node,
     direct: false,
     ...(namesOneThing && opened?.type === "call" ? { entered: opened } : {}),
   });
 }
+
+const EXCEPT_CLAUSES = new Set(["except_clause", "except_group_clause"]);
 
 /** A walrus is written inside an expression, and a condition or a loop decides how often that expression runs. */
 function readWalrus(node: PyNode, sink: WriteSink): void {

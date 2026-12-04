@@ -156,6 +156,31 @@ export function writtenNodeOf(
 }
 
 /**
+ * Every node the rules say a value was written as, with a null for an
+ * answer that leads to no node. Empty until a project has been bound, and
+ * for a value the rules settle on nothing.
+ */
+export function writtenNodesOf(
+  node: PyNode,
+  db: Database | undefined,
+): Array<PyNode | null> {
+  const bound = db === undefined ? undefined : projects.get(db);
+  const key = bound?.keyOf(node);
+  if (
+    db === undefined ||
+    bound === undefined ||
+    key === null ||
+    key === undefined
+  ) {
+    return [];
+  }
+  return writtenValuesOf(db, key).map((answer) => {
+    noteKeyRead(db, answer);
+    return nodeOfKey(bound.roots, answer);
+  });
+}
+
+/**
  * The project function a call runs, as the rules settle it. Null when
  * they settle on none or on more than one, and until a project has been
  * bound.

@@ -385,7 +385,7 @@ describe("ruby value facts", () => {
     expect(rows(db, "binds")).toContainEqual(["#value", "#helper"]);
   });
 
-  it("counts the name a rescue binds as a local, not as a call", async () => {
+  it("counts the name a rescue binds as a local written with the rescue, not as a call", async () => {
     const source = [
       "def act",
       "  risky",
@@ -396,7 +396,12 @@ describe("ruby value facts", () => {
     ].join("\n");
     const db = await factsFor(source);
     const [funcKey] = rows(db, "func")[0] ?? [];
-    expect(rows(db, "writesUnstated")).toContainEqual([`${funcKey}#error`]);
+    const rescueKey = `${source.indexOf("rescue")}-${source.indexOf("\nend")}`;
+    expect(rows(db, "binds")).toContainEqual([
+      `${funcKey}#error`,
+      `:${rescueKey}`,
+    ]);
+    expect(rows(db, "writtenValue")).toContainEqual([`:${rescueKey}`]);
     expect(rows(db, "callArg").map((row) => row[2])).toEqual([
       `${funcKey}#error`,
     ]);

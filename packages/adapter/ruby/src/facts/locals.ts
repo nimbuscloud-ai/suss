@@ -154,7 +154,11 @@ function readForVariable(node: RbNode): LocalWrite[] {
   return targetsOf(pattern).map((target) => writeOf(target, null, node, false));
 }
 
-/** `rescue => e` puts the exception in a name, which outlives the rescue body. */
+/**
+ * `rescue => e` puts the exception in a name, which outlives the rescue
+ * body. The value written is the clause, so a name holding `e` later says
+ * which rescue's exception it holds.
+ */
 function readRescueVariable(node: RbNode): LocalWrite[] {
   const variable = field(node, "variable");
   if (variable === null) {
@@ -162,7 +166,7 @@ function readRescueVariable(node: RbNode): LocalWrite[] {
   }
   return bodyStatements(variable)
     .flatMap(targetsOf)
-    .map((target) => writeOf(target, null, node, false));
+    .map((target) => writeOf(target, node, node, false));
 }
 
 function readBlockParameters(node: RbNode): LocalWrite[] {
