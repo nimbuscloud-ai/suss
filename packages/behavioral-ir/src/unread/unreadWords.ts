@@ -85,7 +85,7 @@ export function describeTsconfigProblem(problem: TsconfigProblem): {
 }
 
 const READ_FAILED_REMEDY =
-  "Run that command on its own to see the whole error, and fix what it says.";
+  "Run that command by itself to see the whole error, and fix what it says.";
 
 /** Files in a format suss doesn't read, by extension, worded for one and for several. */
 export const UNREAD_FORMATS: Readonly<

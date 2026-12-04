@@ -57,6 +57,7 @@ import type {
   Ecosystem,
   PackConfiguration,
   PackDeclaration,
+  PackSide,
   ProjectValues,
 } from "@suss/ir-core";
 import type { ContractSource } from "./contract.js";
@@ -130,6 +131,8 @@ export interface SharedLibrary {
 export interface EmptyContract {
   name: string;
   because: string;
+  /** The file, relative to this project. */
+  file: string;
   reason: string;
   /** What the reader said while it read, such as a `$ref` it could not follow. */
   warnings: string[];
@@ -149,6 +152,8 @@ export interface EmptyExtract {
   reason: string;
 }
 
+const REST_PROVIDER: PackSide = { semantics: "rest", role: "provider" };
+
 /**
  * Frameworks and clients that no pack reads yet. The report mentions
  * each one the project depends on, including when other packs
@@ -160,27 +165,45 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
   dependency: string;
   /** What to call it, when the package name is not what people call it. */
   label?: string;
+  /** The sides of boundaries code that uses it could be. */
+  sides: readonly PackSide[];
 }> = [
-  { ecosystem: "pypi", dependency: "flask" },
-  { ecosystem: "pypi", dependency: "quart" },
-  { ecosystem: "pypi", dependency: "django" },
+  { ecosystem: "pypi", dependency: "flask", sides: [REST_PROVIDER] },
+  { ecosystem: "pypi", dependency: "quart", sides: [REST_PROVIDER] },
+  {
+    ecosystem: "pypi",
+    dependency: "django",
+    sides: [REST_PROVIDER, { semantics: "storage", role: "consumer" }],
+  },
   {
     ecosystem: "pypi",
     dependency: "djangorestframework",
     label: "Django REST framework",
+    sides: [REST_PROVIDER],
   },
-  { ecosystem: "pypi", dependency: "bottle" },
-  { ecosystem: "npm", dependency: "koa" },
-  { ecosystem: "npm", dependency: "@hapi/hapi" },
-  { ecosystem: "npm", dependency: "@trpc/server", label: "tRPC" },
+  { ecosystem: "pypi", dependency: "bottle", sides: [REST_PROVIDER] },
+  { ecosystem: "npm", dependency: "koa", sides: [REST_PROVIDER] },
+  { ecosystem: "npm", dependency: "@hapi/hapi", sides: [REST_PROVIDER] },
+  // A tRPC call is none of the kinds of boundary suss reads.
+  { ecosystem: "npm", dependency: "@trpc/server", label: "tRPC", sides: [] },
   {
     ecosystem: "npm",
     dependency: "@angular/common",
     label: "Angular's HttpClient",
+    sides: [{ semantics: "rest", role: "consumer" }],
   },
-  { ecosystem: "rubygems", dependency: "sinatra" },
-  { ecosystem: "rubygems", dependency: "grape" },
+  { ecosystem: "rubygems", dependency: "sinatra", sides: [REST_PROVIDER] },
+  { ecosystem: "rubygems", dependency: "grape", sides: [REST_PROVIDER] },
 ];
+
+/** The sides code that uses a library without a pack could be, by the name init reports it under. */
+export function sidesOfLibraryWithoutPack(name: string): readonly PackSide[] {
+  return (
+    RECOGNIZED_WITHOUT_A_PACK.find(
+      (entry) => (entry.label ?? entry.dependency) === name,
+    )?.sides ?? []
+  );
+}
 
 const BY_FILE: Array<{
   matches: (filename: string, file: string) => boolean;
@@ -761,7 +784,12 @@ async function readContractsOf(report: InitReport): Promise<ContractsRead> {
     }
     read.empty.push({
       suggestion,
-      entry: { name: suggestion.name, because: suggestion.because, ...result },
+      entry: {
+        name: suggestion.name,
+        because: suggestion.because,
+        file: suggestion.file,
+        ...result,
+      },
     });
   }
   return read;
@@ -799,6 +827,11 @@ function withContractsMovedOut(
   };
 }
 
+/** Why a contract file gives nothing, when its reader read it and found nothing it reads. */
+export function readerFoundNothing(from: string): string {
+  return `the ${from} reader didn't find anything it reads there`;
+}
+
 /**
  * What each boundary the reader gives says, or why it gives nothing.
  * What the reader would print on stderr is collected, since it belongs
@@ -818,10 +851,7 @@ async function readForInit(
       return { content: whole ? contentByBoundary(summaries) : null };
     }
 
-    return {
-      reason: `the ${from} reader didn't find anything it reads there`,
-      warnings,
-    };
+    return { reason: readerFoundNothing(from), warnings };
   } catch (error) {
     return {
       reason: `the ${from} reader could not read it: ${error instanceof Error ? error.message : String(error)}`,

@@ -55,7 +55,7 @@ import { loadedSummaries } from "./loadedSummaries.js";
 import { reachTargetOf } from "./reachTarget.js";
 import { sentenceList } from "./sentenceList.js";
 import { readSummaries } from "./summaryFile.js";
-import { packsNeedingConfigIn } from "./summaryFolder.js";
+import { unreadRecordIn } from "./summaryFolder.js";
 import {
   ambiguousBoundarySpelling,
   collapseTouches,
@@ -70,6 +70,7 @@ import type {
   BehavioralSummary,
   Relation,
   TypeShape,
+  UnreadPartOf,
   ValueRef,
 } from "@suss/behavioral-ir";
 import type { CallFacts } from "@suss/checker";
@@ -294,7 +295,7 @@ function loadSummaries(options: AskOptions): LoadedSummaries {
   if (options.dir !== undefined) {
     return loadedSummaries(
       readSummariesFromDir(options.dir),
-      packsNeedingConfigIn(options.dir),
+      unreadRecordIn(options.dir),
     );
   }
   if (options.file !== undefined) {
@@ -440,10 +441,15 @@ function notHere(
  * extracting the same code again would give the same answer.
  */
 function packConfigNeeds(loaded: LoadedSummaries): string[] {
-  return loaded.packsNeedingConfig.map(
-    (need) =>
-      `The ${need.pack} pack didn't read anything, because ${need.option} is not set, so whatever it reads is missing here. Write a JSON file such as ${need.example}, pass it to the extract as -f ${need.pack}=<config.json>, then ask again.`,
-  );
+  return loaded.unread
+    .filter(
+      (part): part is UnreadPartOf<"packNeedsConfig"> =>
+        part.kind === "packNeedsConfig",
+    )
+    .map(
+      (need) =>
+        `The ${need.pack} pack didn't read anything, because ${need.option} is not set, so whatever it reads is missing here. Write a JSON file such as ${need.example}, pass it to the extract as -f ${need.pack}=<config.json>, then ask again.`,
+    );
 }
 
 /**

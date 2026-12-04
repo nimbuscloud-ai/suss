@@ -162,12 +162,9 @@ function linkFor(row, pack) {
   return row.status === "no" ? ASK_FOR_A_PACK : "/packs/catalog";
 }
 
-/** The text between `start` and the `close` that follows it in a CLI source file. */
+/** The text between `start` and the `close` that follows it in a package's source file. */
 function sourceBetween(file, start, close) {
-  const source = fs.readFileSync(
-    path.join(PACKAGES_DIR, "cli", "src", file),
-    "utf8",
-  );
+  const source = fs.readFileSync(path.join(PACKAGES_DIR, file), "utf8");
   const from = source.indexOf(start);
   if (from < 0) {
     throw new Error(`${file} has no ${start} any more.`);
@@ -183,14 +180,14 @@ function checkInitUnread() {
   const expected = [
     ...[
       ...sourceBetween(
-        "init.ts",
+        "cli/src/init.ts",
         "const RECOGNIZED_WITHOUT_A_PACK",
         "];",
       ).matchAll(/dependency: "([^"]+)"/g),
     ].map(([, name]) => ({ key: "dependency", value: name })),
     ...[
       ...sourceBetween(
-        "unreadSource.ts",
+        "behavioral-ir/src/unread/unreadWords.ts",
         "const UNREAD_FORMATS",
         "};",
       ).matchAll(/"(\.\w+)":/g),

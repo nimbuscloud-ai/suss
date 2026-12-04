@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { packSides } from "@suss/ir-core";
+
+import { partsBeside } from "./__fixtures__/unreadNote.js";
 import { checkDir } from "./check.js";
 import {
   builtinDeclarations,
@@ -16,6 +19,7 @@ import {
   languageOfPack,
 } from "./extract.js";
 
+import type { PackDeclaration } from "@suss/ir-core";
 import type { Language } from "./language.js";
 
 const repoRoot = path.resolve(
@@ -149,11 +153,15 @@ describe("a pack that needs an option the run did not give", () => {
     await stderrOf(() =>
       extract({ ...options, frameworks: ["rails", "graphql-ruby"] }),
     );
-    const note = JSON.parse(
-      fs.readFileSync(incompletenessPathFor(output), "utf8"),
-    );
-    expect(note.packsNeedingConfig).toEqual([
+    const graphqlRuby = (await builtinDeclarations()).find(
+      (one) => one.name === "graphql-ruby",
+    )?.declares as PackDeclaration;
+    expect(partsBeside(output, "packNeedsConfig")).toEqual([
       {
+        kind: "packNeedsConfig",
+        directory: ".",
+        language: "ruby",
+        sides: packSides(graphqlRuby),
         pack: "graphql-ruby",
         option: "root",
         example: '{"root":"app/graphql"}',

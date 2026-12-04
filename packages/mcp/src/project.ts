@@ -22,10 +22,10 @@ import {
   declaredReads,
   KeptAdapters,
   loadedSummaries,
-  packHealthOf,
-  packsNeedingConfigIn,
+  notReadLines,
   readProjectInto,
   readSummariesFromDir,
+  unreadRecordIn,
 } from "@suss/cli";
 
 import type { LoadedSummaries } from "@suss/cli";
@@ -69,11 +69,8 @@ export interface BuildReport {
   empty: string[];
   /** False when the project has no `suss.json`, so detection picked the reads. */
   configured: boolean;
-  /**
-   * The pack health block the extracts printed on stderr, such as a pack
-   * that reads nothing until an option is set. Empty when nothing fired.
-   */
-  packHealth: string;
+  /** One line for each part of the project the build didn't read, such as a pack that reads nothing until an option is set. */
+  unread: string[];
 }
 
 /**
@@ -132,7 +129,7 @@ export class Project {
       failed: [],
       empty: [],
       configured: false,
-      packHealth: "",
+      unread: [],
     };
     this.watchWanted = options.watch !== false;
     this.settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
@@ -253,7 +250,7 @@ export class Project {
   summaries(): LoadedSummaries {
     this.loaded ??= loadedSummaries(
       readSummariesFromDir(this.summaryDir),
-      packsNeedingConfigIn(this.summaryDir),
+      unreadRecordIn(this.summaryDir),
     );
     return this.loaded;
   }
@@ -268,7 +265,13 @@ export class Project {
   async build(): Promise<BuildReport> {
     const remote = await this.elsewhere?.(this.summaryDir);
     if (remote !== undefined && remote !== null) {
-      return this.finished({ ...remote, summaryDir: this.summaryDir });
+      // A server from an older suss sends no `unread`, and the notes it
+      // copied here say the same thing.
+      return this.finished({
+        ...remote,
+        summaryDir: this.summaryDir,
+        unread: unreadLinesIn(this.summaryDir),
+      });
     }
 
     const reads = await declaredReads(this.root);
@@ -283,7 +286,7 @@ export class Project {
       failed: read.failed,
       empty: read.empty,
       configured: reads.declared,
-      packHealth: packHealthOf(read),
+      unread: unreadLinesIn(this.summaryDir),
     });
   }
 
@@ -378,7 +381,7 @@ export class Project {
         failed: [messageOf(error)],
         empty: [],
         configured: this.report.configured,
-        packHealth: "",
+        unread: [],
       });
     }
     this.afterBuild();
@@ -441,6 +444,10 @@ export class Project {
 }
 
 /** The path with symlinks followed, or the path itself when it has none. */
+function unreadLinesIn(summaryDir: string): string[] {
+  return notReadLines(unreadRecordIn(summaryDir)).map(({ line }) => line);
+}
+
 function realPath(candidate: string): string {
   try {
     return fs.realpathSync(candidate);

@@ -359,7 +359,7 @@ describe("the tools, on a project bigger than one answer", () => {
         summaryDir: "/nowhere/.suss",
         ran: ["extract tsconfig.json"],
         failed: ["contract openapi.yaml: unreadable"],
-        packHealth: "",
+        unread: [],
       }),
       building: () => false,
     } as unknown as Project;
@@ -367,19 +367,24 @@ describe("the tools, on a project bigger than one answer", () => {
     const text = textOf(statusTool(project));
     expect(text).toContain("ran: extract tsconfig.json");
     expect(text).toContain("failed: contract openapi.yaml: unreadable");
-    expect(text).not.toContain("Pack health");
+    expect(text).not.toContain("Not read");
   });
 
-  it("repeats the pack health block the extracts printed on stderr", async () => {
+  it("lists what the build didn't read, from the notes the reads wrote", async () => {
     const root = railsAppWithoutItsDatabase("suss-tools-health-");
     const project = new Project({ root, watch: false });
     openProjects.push(project);
     await project.start();
 
-    const text = textOf(statusTool(project));
-    expect(text).toMatch(
-      /no-config\s+activerecord\s+doesn't read anything until storageSystem is set/,
-    );
+    const result = statusTool(project);
+    const lines = textOf(result).split("\n");
+    const listed = lines.slice(lines.indexOf("Not read (1):"));
+    expect(listed).toEqual([
+      "Not read (1):",
+      '  the project root: what the activerecord pack would read, because its storageSystem option isn\'t set. Write a JSON file such as {"storageSystem":"postgresql"}, pass it to the extract as -f activerecord=<config.json>, and read the project again.',
+    ]);
+    const payload = result.structuredContent as { unread: string[] };
+    expect(payload.unread).toEqual([listed[1]?.trim()]);
   }, 60_000);
 
   it("says in suss_ask's needs which pack read nothing for want of an option", async () => {
@@ -398,9 +403,7 @@ describe("the tools, on a project bigger than one answer", () => {
 
     expect(answer.found).toBe(false);
     expect(answer.needs).toEqual([
-      expect.stringContaining(
-        "The activerecord pack didn't read anything, because storageSystem is not set",
-      ),
+      'The activerecord pack didn\'t read anything, because storageSystem is not set, so whatever it reads is missing here. Write a JSON file such as {"storageSystem":"postgresql"}, pass it to the extract as -f activerecord=<config.json>, then ask again.',
     ]);
   }, 60_000);
 
@@ -412,7 +415,7 @@ describe("the tools, on a project bigger than one answer", () => {
         summaryDir: "/nowhere/.suss",
         ran: [],
         failed: [],
-        packHealth: "",
+        unread: [],
       }),
       building: () => true,
       hasBuilt: () => false,
@@ -433,7 +436,7 @@ describe("the tools, on a project bigger than one answer", () => {
         summaryDir: "/nowhere/.suss",
         ran: ["extract tsconfig.json"],
         failed: [],
-        packHealth: "",
+        unread: [],
       }),
       building: () => true,
       hasBuilt: () => true,

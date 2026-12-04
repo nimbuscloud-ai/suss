@@ -12,23 +12,18 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { SUMMARY_SCHEMA_VERSION } from "@suss/behavioral-ir";
-import {
-  formatPackHealth,
-  packConfigCheck,
-  packPathCheck,
-  tsconfigCheck,
-} from "@suss/extractor";
+import { projectNameOf } from "@suss/behavioral-ir/files";
+import { ADAPTER_SIDES } from "@suss/ir-core";
 
 import { contract } from "./contract.js";
 import {
   extract,
   incompletenessPathFor,
+  packSidesByName,
   packSpecFrom,
   splitSpec,
 } from "./extract.js";
-import { readExtractNote } from "./extractNote.js";
-import { valuesFor } from "./init.js";
+import { readerFoundNothing, valuesFor } from "./init.js";
 import { findInitTargets } from "./initTargets.js";
 import {
   PROJECT_FILE,
@@ -39,17 +34,28 @@ import {
   readProjectFile,
 } from "./projectFile.js";
 import { setupReads } from "./projectSetup.js";
+import { projectUnreadParts } from "./projectUnread.js";
 import { errorLineOf, readInChild } from "./readInChild.js";
 import { durationText } from "./readLimits.js";
+import { unreadRecordIn } from "./summaryFolder.js";
+import {
+  contractReaderSides,
+  contractUnreadPart,
+  PROJECT_NOTE,
+  placeNoteUnder,
+  readFailedPart,
+  sidesOfRead,
+  writeUnreadNote,
+} from "./unreadNotes.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
-  PackConfigNeed,
-  PackPathMissing,
-  TsconfigProblem,
-} from "@suss/extractor";
+  BehavioralSummary,
+  UnreadPart,
+  UnreadRecord,
+} from "@suss/behavioral-ir";
 import type { ContractSource } from "./contract.js";
 import type { InitReport } from "./init.js";
+import type { InitTarget } from "./initTargets.js";
 import type { KeptAdapters } from "./keptAdapters.js";
 import type { Language } from "./language.js";
 import type {
@@ -59,6 +65,7 @@ import type {
 } from "./projectFile.js";
 import type { ChildReadEnd } from "./readInChild.js";
 import type { ReadLimits } from "./readLimits.js";
+import type { ReadPlace } from "./unreadNotes.js";
 
 export type ReadEntry = ExtractEntry | ContractEntry;
 
@@ -69,6 +76,8 @@ export interface DeclaredReads {
   readonly declared: boolean;
   /** How many entries `suss.json` gave without the folder they read, which this read found for them. */
   readonly foldersFound?: number;
+  /** What `init` found, when detection picked the entries, so the read doesn't look again. */
+  readonly targets?: readonly InitTarget[];
 }
 
 export interface ProjectReadReport {
@@ -86,12 +95,8 @@ export interface ProjectReadReport {
    */
   readonly empty: string[];
   readonly declared: boolean;
-  /** Packs an extract left out because an option was missing, from the note beside its summaries. */
-  readonly packsNeedingConfig: PackConfigNeed[];
-  /** Paths in a pack's config where nothing exists, from the same note. */
-  readonly packPathsMissing: PackPathMissing[];
-  /** Tsconfigs TypeScript could not read in full, from the same note. */
-  readonly tsconfigProblems: TsconfigProblem[];
+  /** Every part of the run that was not read, from the notes the reads and the project read wrote. */
+  readonly unread: UnreadRecord;
 }
 
 /**
@@ -103,7 +108,8 @@ export async function declaredReads(root: string): Promise<DeclaredReads> {
   if (file !== null) {
     return { ...(await withTheirFolders(root, file.read)), declared: true };
   }
-  return { reads: await detectedReads(root), declared: false };
+  const targets = await findInitTargets(root);
+  return { reads: detectedReads(targets), declared: false, targets };
 }
 
 /**
@@ -114,8 +120,7 @@ export async function declaredReads(root: string): Promise<DeclaredReads> {
  * file nobody wrote stays in, unlike in the `suss.json` init writes, so
  * the check reports it as a `packNeedsConfig` finding.
  */
-async function detectedReads(root: string): Promise<readonly ReadEntry[]> {
-  const targets = await findInitTargets(root);
+function detectedReads(targets: readonly InitTarget[]): readonly ReadEntry[] {
   return targets.flatMap((target) =>
     (projectFileFor(target.report, target.directory)?.read ?? []).map((entry) =>
       withSettledConfig(entry, target.report),
@@ -163,7 +168,7 @@ function withSettledConfig(entry: ReadEntry, report: InitReport): ReadEntry {
 async function withTheirFolders(
   root: string,
   reads: readonly ReadEntry[],
-): Promise<{ reads: readonly ReadEntry[]; foldersFound: number }> {
+): Promise<Omit<DeclaredReads, "declared">> {
   const unplaced = new Set(
     reads.filter((entry) => lacksItsFolder(root, entry, reads)),
   );
@@ -171,7 +176,8 @@ async function withTheirFolders(
     return { reads, foldersFound: 0 };
   }
 
-  const candidates = setupReads(await findInitTargets(root)).filter(
+  const targets = await findInitTargets(root);
+  const candidates = setupReads(targets).filter(
     (entry): entry is ExtractEntry => entry.kind === "extract",
   );
   const taken = new Set<ExtractEntry>();
@@ -197,6 +203,7 @@ async function withTheirFolders(
     reads: placed,
     foldersFound: placed.filter((entry, index) => entry !== reads[index])
       .length,
+    targets,
   };
 }
 
@@ -305,27 +312,6 @@ export function packFlags(packs: readonly string[]): string {
 }
 
 /**
- * The pack health block an extract prints on stderr, for the problems a
- * user can fix, built again from the notes the reads left. A server whose
- * stderr nobody reads repeats it in its status. Empty when nothing fired.
- */
-export function packHealthOf(
-  report: Pick<
-    ProjectReadReport,
-    "packsNeedingConfig" | "packPathsMissing" | "tsconfigProblems"
-  >,
-): string {
-  return formatPackHealth(
-    [
-      packConfigCheck(report.packsNeedingConfig),
-      packPathCheck(report.packPathsMissing),
-      tsconfigCheck(report.tsconfigProblems),
-    ],
-    ["run"],
-  );
-}
-
-/**
  * The line a command prints before it reads a project, so the user knows
  * whether the packs came from `suss.json` or from detection.
  */
@@ -391,7 +377,8 @@ type EntryResult =
  * `summaryDir`. An entry that fails loses only its own file, so a project
  * with one unreadable spec still gets summaries for the rest, and a note
  * beside the missing file says which read failed and why, which `check`
- * reports as a `readFailed` run finding.
+ * reports as a `readFailed` run finding. Once every entry has ended,
+ * `project.incomplete.json` lists what no single read can see.
  */
 export async function readProjectInto(
   root: string,
@@ -416,8 +403,8 @@ export async function readProjectInto(
       const result = await readEntry(entry, root, out, options);
       if ("failure" in result) {
         fs.rmSync(out, { force: true });
-        writeFailureNote(out, { command, ...result.failure });
       }
+      await settleNote(entry, root, out, result);
       results[index] = result;
       done++;
       options.onProgress?.({
@@ -434,11 +421,128 @@ export async function readProjectInto(
       });
     }
   };
-  await Promise.all(
+  const reading = Promise.all(
     Array.from({ length: Math.min(jobs, reads.reads.length) }, worker),
+  );
+  // The parts don't depend on how the reads went, and a read in a child
+  // process leaves this one waiting, so the two overlap.
+  const projectParts = projectPartsOf(root, reads);
+  await reading;
+  writeUnreadNote(
+    path.join(summaryDir, PROJECT_NOTE),
+    null,
+    await projectParts,
   );
 
   return reportOf(summaryDir, reads, results);
+}
+
+/**
+ * Writes what the read itself couldn't say: that it failed, or that a
+ * contract had nothing in it. A note an extract wrote moves under the
+ * entry's folder, with the command that ran it.
+ */
+async function settleNote(
+  entry: ReadEntry,
+  root: string,
+  out: string,
+  result: EntryResult,
+): Promise<void> {
+  const note = incompletenessPathFor(out);
+  const read = { command: commandFor(entry), directory: folderOf(entry) };
+  if ("failure" in result) {
+    const place = await placeOf(entry, root);
+    writeUnreadNote(note, read, [
+      readFailedPart({ command: read.command, ...result.failure }, place),
+    ]);
+    return;
+  }
+
+  if (entry.kind === "contract") {
+    const from = entry.from as ContractSource;
+    const nothing = contractUnreadPart(
+      from,
+      entry.file,
+      readerFoundNothing(from),
+    );
+    writeUnreadNote(note, read, result.summaries === 0 ? [nothing] : []);
+    return;
+  }
+
+  placeNoteUnder(note, read);
+}
+
+function folderOf(entry: ReadEntry): string {
+  return entry.kind === "contract"
+    ? path.posix.dirname(entry.file)
+    : (entry.dir ?? ".");
+}
+
+/** Where a read that failed is, and what its packs would have read. */
+async function placeOf(entry: ReadEntry, root: string): Promise<ReadPlace> {
+  if (entry.kind === "contract") {
+    return {
+      directory: folderOf(entry),
+      sides: contractReaderSides(entry.from as ContractSource),
+    };
+  }
+
+  const language = entry.language as Language;
+  const packs = entry.packs.map((spec) => splitSpec(spec).name);
+  const workspace =
+    language === "typescript"
+      ? projectNameOf(path.resolve(root, folderOf(entry)))
+      : null;
+  return {
+    ...(workspace === null ? {} : { workspace }),
+    directory: folderOf(entry),
+    language,
+    sides: sidesOfRead(
+      ADAPTER_SIDES[language],
+      packs,
+      await packSidesByName(packs),
+    ),
+  };
+}
+
+/**
+ * What no single read can see. A read `suss.json` picked asks `init`'s
+ * helpers here, and one detection picked takes what they found then.
+ */
+async function projectPartsOf(
+  root: string,
+  reads: DeclaredReads,
+): Promise<UnreadPart[]> {
+  try {
+    return await projectUnreadParts(
+      root,
+      projectReadsOf(reads.reads),
+      reads.targets ?? (await findInitTargets(root)),
+      packSidesByName,
+    );
+  } catch (error) {
+    process.stderr.write(
+      `suss couldn't work out what these reads leave out, so the list of what wasn't read may be short: ${messageOf(error)}\n`,
+    );
+    return [];
+  }
+}
+
+function projectReadsOf(
+  reads: readonly ReadEntry[],
+): Parameters<typeof projectUnreadParts>[1] {
+  return {
+    extracts: reads.flatMap((entry) =>
+      entry.kind === "extract"
+        ? [{ directory: entry.dir ?? ".", language: entry.language }]
+        : [],
+    ),
+    contracts: reads.flatMap((entry) =>
+      entry.kind === "contract"
+        ? [{ reader: entry.from, file: entry.file }]
+        : [],
+    ),
+  };
 }
 
 function reportOf(
@@ -453,9 +557,7 @@ function reportOf(
     failed: [],
     empty: [],
     declared: reads.declared,
-    packsNeedingConfig: [],
-    packPathsMissing: [],
-    tsconfigProblems: [],
+    unread: unreadRecordIn(summaryDir),
   };
   for (const [index, entry] of reads.reads.entries()) {
     const result = results[index] as EntryResult;
@@ -465,14 +567,6 @@ function reportOf(
       continue;
     }
 
-    const note = readExtractNote(
-      incompletenessPathFor(
-        path.join(summaryDir, readOutputName(index, entry)),
-      ),
-    );
-    report.packsNeedingConfig.push(...(note.packsNeedingConfig ?? []));
-    report.packPathsMissing.push(...(note.packPathsMissing ?? []));
-    report.tsconfigProblems.push(...(note.tsconfigProblems ?? []));
     report.ran.push(command);
     report.counts.push(result.summaries);
     if (entry.kind === "extract" && result.summaries === 0) {
@@ -585,17 +679,6 @@ function summaryCountIn(file: string): number {
 }
 
 /**
- * The note beside a read's file that says the read failed, so a check
- * over the folder later reports it even though no summaries say so.
- */
-function writeFailureNote(out: string, failure: ReadFailure): void {
-  fs.writeFileSync(
-    incompletenessPathFor(out),
-    `${JSON.stringify({ schemaVersion: SUMMARY_SCHEMA_VERSION, readFailed: failure }, null, 2)}\n`,
-  );
-}
-
-/**
  * Reads the project at `root` into `dir`, saying on stderr which reads
  * run, how each one ends, and how long it took. Null when no pack
  * matched, and the caller says so. With `limits`, each extract runs in
@@ -697,7 +780,11 @@ export function clearEarlierReads(dir: string): void {
     return;
   }
   for (const name of fs.readdirSync(dir)) {
-    if (readEntryIndex(name) !== null || readNoteIndex(name) !== null) {
+    if (
+      readEntryIndex(name) !== null ||
+      readNoteIndex(name) !== null ||
+      name === PROJECT_NOTE
+    ) {
       fs.rmSync(path.join(dir, name), { force: true });
     }
   }

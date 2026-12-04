@@ -28,6 +28,7 @@ import {
   exitCodeOf,
   liveRecordFor,
   makeIgnoredDirectory,
+  PROJECT_NOTE,
 } from "@suss/cli";
 
 import type { BuildReport, Project } from "./project.js";
@@ -345,13 +346,13 @@ function checkAheadOfTheCompare(dir: string): void {
   });
 }
 
-/** What a read of `suss.json` writes: `<n>-<kind>.json` and its notes. */
+/** What a read of `suss.json` writes: `<n>-<kind>.json` and its notes, and the project's note. */
 const READ_OUTPUT = /^\d+-(extract|contract)\./;
 
 function copyReads(from: string, to: string): void {
   fs.mkdirSync(to, { recursive: true });
   for (const name of fs.readdirSync(from)) {
-    if (READ_OUTPUT.test(name)) {
+    if (READ_OUTPUT.test(name) || name === PROJECT_NOTE) {
       fs.copyFileSync(
         path.join(from, name),
         path.join(to, name),

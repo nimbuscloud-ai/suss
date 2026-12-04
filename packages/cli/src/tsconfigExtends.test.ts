@@ -8,6 +8,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { partsBeside } from "./__fixtures__/unreadNote.js";
 import { checkDir } from "./check.js";
 import { extract, incompletenessPathFor } from "./extract.js";
 
@@ -98,11 +99,6 @@ async function extractWidgets(
   }
 }
 
-function noteOf(output: string): Record<string, unknown> | null {
-  const note = incompletenessPathFor(output);
-  return fs.existsSync(note) ? JSON.parse(fs.readFileSync(note, "utf8")) : null;
-}
-
 const names = (summaries: readonly BehavioralSummary[]) =>
   summaries.map((summary) => summary.identity.name).sort();
 
@@ -114,7 +110,7 @@ describe("a package that extends a workspace config package nobody installed", (
 
     expect(names(summaries)).toContain("Panel");
     expect(stderr).not.toMatch(/^\s+tsconfig\s/m);
-    expect(noteOf(output)).toBeNull();
+    expect(fs.existsSync(incompletenessPathFor(output))).toBe(false);
   });
 });
 
@@ -132,12 +128,16 @@ describe("a package whose extends names a package that exists nowhere", () => {
     expect(lines[0]).toContain(
       `typescript  ${tsconfig} extends @acme/missing/library.json, which doesn't resolve to anything here, so suss read the project with TypeScript's default options`,
     );
-    expect(noteOf(output)?.tsconfigProblems).toEqual([
-      {
+    expect(partsBeside(output, "tsconfigPartlyRead")).toEqual([
+      expect.objectContaining({
+        workspace: "@acme/widgets",
+        directory: ".",
+        language: "typescript",
         file: tsconfig,
         extends: "@acme/missing/library.json",
+        code: 6053,
         message: "File '@acme/missing/library.json' not found.",
-      },
+      }),
     ]);
   });
 
