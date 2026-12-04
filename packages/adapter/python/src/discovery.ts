@@ -82,6 +82,7 @@ import type {
   DispatchTable,
   Effect,
   TypeShape,
+  UnsettledKeys,
   ValueRef,
   WrapperReference,
 } from "@suss/behavioral-ir";
@@ -1529,10 +1530,14 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
   }
 
   const bodyNode = field(definitionNode, "body");
-  const unsettledKeys = [
+  const unsettledKeys: UnsettledKeys = [
     ...collectedUnsettled(ctx),
-    // A body the summary writes out has no definition to be found by.
-    ...[...unsettledBodies].map((reason) => ({ reason })),
+    // A body the summary writes out has no definition to be found by,
+    // and may be sent with keys other than the ones it has.
+    ...[...unsettledBodies].map((reason) => ({
+      about: "name" as const,
+      reason,
+    })),
   ];
 
   return {

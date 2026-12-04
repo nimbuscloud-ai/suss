@@ -127,6 +127,7 @@ Confidence never changes a severity. A low finding is still reported. You decide
 | What a middleware sets, when a path depends on it | The path may never run on this route. |
 | A wrapper, or a throw suss couldn't follow | It may send a status the summary doesn't show. |
 | A value compared with an enum | It may be one of the enum's values. |
+| A key of a body that suss couldn't settle, such as one an alias generator the project wrote decides | The body may send the key under another name, leave it out, or send another type. A key the body seems to leave out may be one of the keys whose name didn't settle. |
 | Part of a side the finding cites, which the extract marked low confidence | The finding repeats the reason the summary records, such as a return that didn't match anything its pack reads. |
 
 A report prints the high-confidence findings first within each severity, and each low one with its reasons. `check`, `map`, `suss_check`, the plugin and the pull request action all take a filter that leaves the low ones out.
@@ -579,6 +580,7 @@ A finding about one keeps its severity and is marked [low confidence](#confidenc
 | Whether an error handler catches what it throws | A declared 4xx it's said never to produce |
 | What a middleware sets, when a path depends on it | A status or a body on that path |
 | A value compared with an enum, such as a string the handler builds | The body, since the value may be one the enum allows |
+| A key of the body, such as a model's key that an alias generator the project wrote decides | The body at that key, and a required key the body seems to leave out when the name of any key in it didn't settle |
 
 Every `unhandledCase` gap on the provider is reported here. An `unreadOutcome` gap isn't. It comes out as `lowConfidence` at info, because the pack has no pattern for what the handler returns.
 

@@ -15,6 +15,8 @@ import { withDefinitionsInlined } from "@suss/ir-core";
 
 import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
 
+const extractedFrom = new WeakMap<BehavioralSummary, BehavioralSummary>();
+
 /** A summary whose shapes spell out every type it refers to by name. */
 export function summaryWithDefinitionsInlined(
   summary: BehavioralSummary,
@@ -26,7 +28,7 @@ export function summaryWithDefinitionsInlined(
   const spellOut = (shape: TypeShape): TypeShape =>
     withDefinitionsInlined(shape, definitions);
 
-  return {
+  const spelledOut: BehavioralSummary = {
     ...summary,
     inputs: summary.inputs.map((input) =>
       "shape" in input && input.shape !== null
@@ -44,6 +46,29 @@ export function summaryWithDefinitionsInlined(
       ),
     })),
   };
+  return keepingExtracted(spelledOut, summary);
+}
+
+/**
+ * The summary a spelled-out one was made from, whose refs still say
+ * which definition each part of a shape is. Any other summary is its own.
+ */
+export function asExtracted(summary: BehavioralSummary): BehavioralSummary {
+  return extractedFrom.get(summary) ?? summary;
+}
+
+/**
+ * `made`, with `asExtracted` giving back the same summary for it as for
+ * `from`. A step that makes a new summary from a spelled-out one passes
+ * its result through here, or the checks that read a key's definition
+ * lose track of it. `from` may itself be spelled out, any number of times.
+ */
+export function keepingExtracted(
+  made: BehavioralSummary,
+  from: BehavioralSummary,
+): BehavioralSummary {
+  extractedFrom.set(made, asExtracted(from));
+  return made;
 }
 
 /** An interaction's response shape can refer to named types too. */

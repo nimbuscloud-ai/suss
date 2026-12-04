@@ -21,6 +21,7 @@ import {
   readStorageContractMetadata,
   readStorybookMetadata,
   readTestMetadata,
+  readUnsettledKeys,
   readWrapperMetadata,
   withCodeScopeWorkspace,
   withGraphqlMetadata,
@@ -676,6 +677,26 @@ describe("readModuleImports", () => {
     expect(
       readModuleImports(summaryWith({ moduleImports: "src/helper.ts" })),
     ).toBeUndefined();
+  });
+});
+
+describe("readUnsettledKeys", () => {
+  it("returns the keys and refuses a list with an entry that doesn't say what didn't settle", () => {
+    const generated = {
+      definition: "Parcel@1:response",
+      key: "tracking_code",
+      about: "name",
+      reason: "the model's alias generator is a function suss doesn't run",
+    };
+    expect(
+      readUnsettledKeys(summaryWith({ unsettledKeys: [generated] })),
+    ).toEqual([generated]);
+    expect(readUnsettledKeys(summaryWith(undefined))).toEqual([]);
+    expect(
+      readUnsettledKeys(
+        summaryWith({ unsettledKeys: [{ key: "code", reason: "unread" }] }),
+      ),
+    ).toEqual([]);
   });
 });
 

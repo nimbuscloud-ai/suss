@@ -33,11 +33,15 @@ import { evaluatedValue, moduleOf } from "./values/evaluator.js";
 import { literalArguments } from "./values/literalType.js";
 import { originOf } from "./values/origin.js";
 
-import type { TypeShape } from "@suss/behavioral-ir";
+import type { TypeShape, UnsettledKey } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { Origin } from "@suss/values";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
-import type { KeyedRecord, ModelReading, UnsettledKey } from "./modelKeys.js";
+import type {
+  KeyedRecord,
+  ModelReading,
+  UnsettledInRecord,
+} from "./modelKeys.js";
 import type {
   DeclaredField,
   ModelClass,
@@ -70,7 +74,7 @@ export interface AnnotationContext {
   /** Which way a model is read, or null outside a route's request and response. */
   reading: ModelReading | null;
   /** The keys that didn't settle, by the definition they're in. */
-  unsettled: Map<string, readonly UnsettledKey[]>;
+  unsettled: Map<string, readonly UnsettledInRecord[]>;
   /** The definitions that are one of the library's models. */
   modelDefinitions: Set<string>;
   memo: ReadMemo;
@@ -842,9 +846,7 @@ export function reachesModel(
 }
 
 /** Every key the reading could not settle, with the definition each is in. */
-export function collectedUnsettled(
-  ctx: AnnotationContext,
-): (UnsettledKey & { definition: string })[] {
+export function collectedUnsettled(ctx: AnnotationContext): UnsettledKey[] {
   return [...ctx.unsettled].flatMap(([definition, keys]) =>
     keys.map((each) => ({ definition, ...each })),
   );

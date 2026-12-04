@@ -5,6 +5,10 @@ import {
   lowWhenOnlyUnevaluated,
   shapeCauses,
 } from "../body/shapeDifferences.js";
+import {
+  keysEachDifferenceCites,
+  lowWhereKeysUnsettled,
+} from "../body/unsettledKeys.js";
 import { coverageOf } from "../coverage/providerCoverage.js";
 import {
   consumerExpectedStatuses,
@@ -217,11 +221,13 @@ export function checkBodiesAgainstDeclared(
           severity: "error",
           causes: shapeCauses(differences, other.location.file, DECLARED),
         };
+        const marked = lowWhereKeysUnsettled(
+          lowWhenOnlyUnevaluated(finding, differences, DECLARED),
+          provider,
+          keysEachDifferenceCites(pt.id, differences),
+        );
         findings.push(
-          ...allMarkedLow(
-            [lowWhenOnlyUnevaluated(finding, differences, DECLARED)],
-            unreadConditionReason(provider, pt),
-          ),
+          ...allMarkedLow([marked], unreadConditionReason(provider, pt)),
         );
         continue;
       }

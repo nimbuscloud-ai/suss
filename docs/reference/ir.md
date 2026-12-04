@@ -111,6 +111,19 @@ The unit then lists the function's parameters under `inputs`. [Summary format](/
 
 Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadata.http.*`, GraphQL under `metadata.graphql.*`. Semantics-neutral keys such as `metadata.derivedFromWrapper` stay at the top level. A tool that doesn't need any of it can ignore the field.
 
+`metadata.unsettledKeys` lists the keys of a summary's bodies that suss couldn't settle, such as a pydantic model's keys under an alias generator the project wrote:
+
+```typescript
+type UnsettledKey = {
+  definition?: string;   // the definition the key is in, unset for a body the summary writes out
+  key?: string;          // the key as the record has it, unset when the reason covers every key
+  about: "name" | "sent" | "value";
+  reason: string;
+};
+```
+
+`about` says what didn't settle: the key's name, whether it's sent, or the type of its value. A finding about one of those keys is low confidence with the reason. So is a finding that the body leaves a key out, when the name of any key in that record didn't settle.
+
 ### `CodeUnitKind`
 
 ```typescript

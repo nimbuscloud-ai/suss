@@ -14,6 +14,7 @@
  */
 
 import { withoutNull } from "../body/unionVariants.js";
+import { lowWhereKeysUnsettled } from "../body/unsettledKeys.js";
 import {
   bodyAccessorsFor,
   statusAccessorsFor,
@@ -302,7 +303,7 @@ export function checkResponseMisread(
             (r) => !spansIntersect(r, span) && carriesField(r.body, field),
           )?.label ?? null;
         claimed.set(field, [...already, span]);
-        findings.push({
+        const finding: Finding = {
           kind: "misreadProviderResponse",
           aspect: "read",
           boundary,
@@ -312,7 +313,18 @@ export function checkResponseMisread(
           // value that is not there, so this is an error (#471).
           description: describeMisread(ct, field, span.label, carrier),
           severity: "error",
-        });
+        };
+        findings.push(
+          lowWhereKeysUnsettled(
+            finding,
+            provider,
+            arrivals.map((r) => ({
+              transitionId: r.transitionId,
+              path: [],
+              keys: [field],
+            })),
+          ),
+        );
       }
     }
   }
