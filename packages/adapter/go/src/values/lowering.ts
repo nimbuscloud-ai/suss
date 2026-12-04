@@ -36,6 +36,7 @@ const nothing = (): null => null;
 export const WITHOUT_FACTS: EvaluationContext = {
   viewOf: () => ({ names: null }),
   packageTypes: nothing,
+  declaredTypeOf: nothing,
   calledFunction: nothing,
   writtenTo: nothing,
 };

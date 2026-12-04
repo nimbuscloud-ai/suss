@@ -14,6 +14,7 @@ import { stringLiteralValue } from "../facts/literals.js";
 import {
   BLANK,
   enclosingFunction,
+  literalTypeOf,
   newOfValue,
   parameterNamesIn,
   specsOf,
@@ -36,18 +37,22 @@ import {
 } from "./nodes.js";
 import { importPathOf, isUniverse, originOf } from "./origin.js";
 import { APPEND_ALL, RESULT_AT, RESULTS } from "./rows.js";
+import { fieldTypeOf, structFieldsOf } from "./structs.js";
 import { switchOfValue, tagOf } from "./switches.js";
 
 import type { Element, Expression, Field } from "@suss/values";
 import type { GoNode } from "../parser.js";
 import type { Derived, DerivedKind, GoValueNode } from "./nodes.js";
 import type { FileView } from "./origin.js";
+import type { StructFields } from "./structs.js";
 
 export interface ReadContext {
   /** What the file a node is in can see. */
   readonly viewOf: (node: GoNode) => FileView;
   /** The types a package in the run declares, by its scope key, to tell `pkg.T(x)` from a call. */
   readonly packageTypes: (scope: string) => ReadonlySet<string> | null;
+  /** The type a named type is declared as, or null when the facts don't find its declaration. */
+  readonly declaredTypeOf: (type: GoNode) => GoNode | null;
 }
 
 type Lowered = Expression<GoValueNode>;
@@ -293,11 +298,17 @@ function appendAll(call: GoNode, wrap: Wrap): Lowered | null {
   };
 }
 
-/** `new(T)`: a zero value of a struct, whose fields nothing wrote. */
-const ZERO_STRUCT: Lowered = {
+/** A struct whose type the reader doesn't know, so a field nothing wrote is a value nobody knows. */
+const UNKNOWN_STRUCT: Lowered = {
   kind: "record",
   fields: [{ kind: "spread", node: derived("unknown", null) }],
 };
+
+/** `new(T)`: the zero value of T, or a struct of unknown fields when the reader doesn't know T. */
+function newOf(type: GoNode | undefined, context: ReadContext): Lowered {
+  const zero = type === undefined ? OPAQUE : zeroValueOf(type, context);
+  return zero.kind === "opaque" ? UNKNOWN_STRUCT : zero;
+}
 
 /**
  * A conversion to a type the project declares keeps the value it
@@ -322,7 +333,9 @@ function callExpression(
   const view = context.viewOf(node);
   if (callee.text === "new" && isUniverse(callee, view)) {
     const value = view.names === null ? null : newOfValue(view.names, node);
-    return value === null ? ZERO_STRUCT : expressionOf(value, iota, context);
+    return value === null
+      ? newOf(first, context)
+      : expressionOf(value, iota, context);
   }
 
   const spread = callee.text === "append" ? appendAll(node, wrap) : null;
@@ -359,13 +372,13 @@ const OPEN: Field<GoValueNode> = {
   node: derived("unknown", null),
 };
 
-/** A struct literal's fields, or a map literal's keys, as a record. */
-function recordLiteral(
+/** The fields or keys a literal's keyed elements write. */
+function keyedFields(
   elements: readonly GoNode[],
   byFieldName: boolean,
   wrap: Wrap,
-): Lowered {
-  const fields = elements.flatMap((element): Field<GoValueNode>[] => {
+): Field<GoValueNode>[] {
+  return elements.flatMap((element): Field<GoValueNode>[] => {
     const key = element.childForFieldName("key");
     const value = element.childForFieldName("value");
     if (element.type !== "keyed_element" || key === null || value === null) {
@@ -379,7 +392,111 @@ function recordLiteral(
     }
     return [{ kind: "computed", name: wrap(written), value: wrap(value) }];
   });
-  return { kind: "record", fields: [...fields, OPEN] };
+}
+
+/** A literal of a struct whose declaration the reader doesn't have, or a map's keys, as an open record. */
+function recordLiteral(
+  elements: readonly GoNode[],
+  byFieldName: boolean,
+  wrap: Wrap,
+): Lowered {
+  return {
+    kind: "record",
+    fields: [...keyedFields(elements, byFieldName, wrap), OPEN],
+  };
+}
+
+/**
+ * Nested deeper than this, a zero value is one nobody knows, so a broken
+ * file whose struct contains itself by value can't loop.
+ */
+const ZERO_DEPTH = 6;
+
+/** The kinds of type node that refer to a type declared somewhere else. */
+const NAMING_TYPES = new Set([
+  "type_identifier",
+  "qualified_type",
+  "generic_type",
+]);
+
+/** The struct a type is, through the named types it is declared as. */
+function structTypeOf(
+  type: GoNode,
+  context: ReadContext,
+  depth = 0,
+): GoNode | null {
+  if (type.type === "struct_type") {
+    return type;
+  }
+  const declared =
+    depth < ZERO_DEPTH && NAMING_TYPES.has(type.type)
+      ? context.declaredTypeOf(type)
+      : null;
+  return declared === null ? null : structTypeOf(declared, context, depth + 1);
+}
+
+/**
+ * A struct value as Go builds it: the fields the code writes, and every
+ * other field the struct declares at its zero value. It stays open when
+ * the struct embeds another type, since a field read through the
+ * embedded type is one the record doesn't list.
+ */
+function structRecord(
+  fields: StructFields,
+  written: readonly Field<GoValueNode>[],
+  depth: number,
+): Lowered {
+  const listed = new Set(
+    written.flatMap((field) => (field.kind === "field" ? [field.name] : [])),
+  );
+  const zeros = fields.named
+    .filter((name) => !listed.has(name.text))
+    .map(
+      (name): Field<GoValueNode> => ({
+        kind: "field",
+        name: name.text,
+        value: derived("fieldZero", name, depth + 1),
+      }),
+    );
+  return {
+    kind: "record",
+    fields: [...written, ...zeros, ...(fields.embeds ? [OPEN] : [])],
+  };
+}
+
+/**
+ * The fields a struct literal writes: by name, or by position when it
+ * lists one value for each field. Null when the positions can't be
+ * matched to the fields, which an embedded field or a missing value
+ * makes happen.
+ */
+function writtenFields(
+  elements: readonly GoNode[],
+  fields: StructFields,
+  wrap: Wrap,
+): Field<GoValueNode>[] | null {
+  if (elements.every((element) => element.type === "keyed_element")) {
+    return keyedFields(elements, true, wrap);
+  }
+  if (fields.embeds || elements.length !== fields.named.length) {
+    return null;
+  }
+  return fields.named.flatMap((name, index): Field<GoValueNode>[] => {
+    const element = elements[index];
+    return element === undefined
+      ? []
+      : [{ kind: "field", name: name.text, value: wrap(element) }];
+  });
+}
+
+function structLiteral(
+  elements: readonly GoNode[],
+  struct: GoNode,
+  wrap: Wrap,
+): Lowered {
+  const fields = structFieldsOf(struct);
+  const written = writtenFields(elements, fields, wrap);
+  return written === null ? UNKNOWN_STRUCT : structRecord(fields, written, 0);
 }
 
 function arrayLiteral(elements: readonly GoNode[], wrap: Wrap): Lowered {
@@ -401,21 +518,29 @@ const ARRAY_TYPES = new Set([
 /**
  * A composite literal by what its type and its elements say it is: a
  * map's keys or a struct's fields as a record, or a slice's elements as
- * an array. A named type is read from its elements: keys that are bare
- * names are a struct's fields, other keys a map's, and no keys a slice.
+ * an array. The type is the one written or, for a literal inside
+ * another, the element type of the one around it. A struct the facts
+ * find gets its declared fields. Any other named type is read from its
+ * elements: keys that are bare names are a struct's fields, other keys
+ * a map's, and no keys a slice.
  */
 function compositeExpression(
   body: GoNode,
-  type: GoNode | null,
   iota: number | null,
+  context: ReadContext,
 ): Lowered {
   const wrap = wrapFor(iota);
   const elements = namedOf(body);
+  const type = literalTypeOf(body);
   if (type?.type === "map_type") {
     return recordLiteral(elements, false, wrap);
   }
   if (type !== null && ARRAY_TYPES.has(type.type)) {
     return arrayLiteral(elements, wrap);
+  }
+  const struct = type === null ? null : structTypeOf(type, context);
+  if (struct !== null) {
+    return structLiteral(elements, struct, wrap);
   }
   const keyed = elements.filter((element) => element.type === "keyed_element");
   if (keyed.length === 0 && elements.length > 0) {
@@ -537,13 +662,11 @@ const EXPRESSIONS: Record<
       ? expressionOf(operand, iota, context)
       : OPAQUE;
   },
-  composite_literal: (node, iota) => {
+  composite_literal: (node, iota, context) => {
     const body = node.childForFieldName("body");
-    return body === null
-      ? OPAQUE
-      : compositeExpression(body, node.childForFieldName("type"), iota);
+    return body === null ? OPAQUE : compositeExpression(body, iota, context);
   },
-  literal_value: (node, iota) => compositeExpression(node, null, iota),
+  literal_value: compositeExpression,
   binary_expression: (node, iota) => binaryExpression(node, iota),
   unary_expression: unaryExpression,
   index_expression: (node, iota) => {
@@ -566,12 +689,32 @@ function expressionOf(
   return EXPRESSIONS[node.type]?.(node, iota, context) ?? OPAQUE;
 }
 
-/** The zero value of a type Go spells itself, or of a pointer, slice, map, channel, function or interface. */
-function zeroValueOf(type: GoNode): Lowered {
-  if (type.type !== "type_identifier") {
-    return NIL_TYPES.has(type.type) ? literal(null) : OPAQUE;
+/**
+ * The zero value of a type: a struct with every field at its own zero
+ * value, nil for a pointer, slice, map, channel, function or interface,
+ * and the zero of a type Go spells itself. A named type has the zero
+ * value of the type it is declared as.
+ */
+function zeroValueOf(type: GoNode, context: ReadContext, depth = 0): Lowered {
+  if (depth >= ZERO_DEPTH) {
+    return OPAQUE;
   }
-  if (localDeclarationFor(type) !== null) {
+  if (type.type === "struct_type") {
+    return structRecord(structFieldsOf(type), [], depth);
+  }
+  if (NIL_TYPES.has(type.type)) {
+    return literal(null);
+  }
+  const declared = NAMING_TYPES.has(type.type)
+    ? context.declaredTypeOf(type)
+    : null;
+  return declared === null
+    ? universeZeroOf(type)
+    : zeroValueOf(declared, context, depth + 1);
+}
+
+function universeZeroOf(type: GoNode): Lowered {
+  if (type.type !== "type_identifier" || localDeclarationFor(type) !== null) {
     return OPAQUE;
   }
   const zero = UNIVERSE_ZEROS[type.text];
@@ -691,7 +834,12 @@ const DERIVED_EXPRESSIONS: Partial<
           operands: [derived("temp", statement, 0), node.node],
         };
   },
-  zero: (node) => (node.node === null ? OPAQUE : zeroValueOf(node.node)),
+  zero: (node, context) =>
+    node.node === null ? OPAQUE : zeroValueOf(node.node, context, node.index),
+  fieldZero: (node, context) => {
+    const type = node.node === null ? null : fieldTypeOf(node.node);
+    return type === null ? OPAQUE : zeroValueOf(type, context, node.index);
+  },
   results: (node, context) => {
     const names = node.node === null ? [] : namedResultsOf(node.node);
     const [only] = names;
@@ -717,6 +865,9 @@ export function lowerExpression(
 
 /** The name to give a hole that replaces an expression: what the source calls it, where it calls it something. */
 export function holeNameOf(node: GoValueNode): string {
+  if (isDerived(node) && node.derived === "fieldZero") {
+    return node.node?.text ?? "value";
+  }
   const written = parsedNodeOf(node);
   const bare = written === null ? null : peelParens(written);
   const pointed =

@@ -139,9 +139,11 @@ func Digits(n int) {
     expect(read("strconv.FormatInt(int64(n), 10)")).toBe("{value}");
   });
 
-  it("reads new of a value as that value, and new of a type as an empty struct", async () => {
+  it("reads new of a value as that value, and new of a type as its zero value", async () => {
     const at = await project({
       "app/new.go": `package app
+
+import "net/url"
 
 ${USE}
 
@@ -149,12 +151,16 @@ type point struct{ x int }
 
 func New() {
 	p := new(point)
-	use(p.x, new(int))
+	u := new(url.URL)
+	use(p.x, new(int), u.Path)
 }
 `,
     });
+    const file = "app/new.go";
 
-    expect(valueAt(at, "app/new.go", "p.x", "selector_expression")).toBe("{x}");
+    expect(valueAt(at, file, "p.x", "selector_expression")).toBe("0");
+    expect(valueAt(at, file, "new(int)", "call_expression")).toBe("0");
+    expect(valueAt(at, file, "u.Path", "selector_expression")).toBe("{Path}");
   });
 });
 
@@ -193,6 +199,213 @@ func Composite() {
     expect(valueAt(at, file, "keyed,", "identifier")).toBe("{keyed}");
     expect(valueAt(at, file, "len(nested)", "call_expression")).toBe("2");
     expect(valueAt(at, file, "len(nested[1])", "call_expression")).toBe("2");
+  });
+});
+
+describe("struct fields the code doesn't write", () => {
+  const DECISION = `type decision struct {
+	id     string
+	direct bool
+}`;
+
+  it("reads a field a literal leaves out as its zero value or a later write, never the write alone", async () => {
+    const at = await project({
+      "app/decide.go": `package app
+
+${USE}
+
+${DECISION}
+
+func Decide(ok bool, items []string) {
+	d := &decision{id: "x"}
+	if ok {
+		d.direct = true
+	}
+	l := decision{id: "y"}
+	for _, item := range items {
+		if item == "" {
+			l.direct = true
+		}
+	}
+	u := decision{id: "z"}
+	use(d.direct, l.direct, u.direct)
+}
+`,
+    });
+    const file = "app/decide.go";
+
+    expect(valueAt(at, file, "d.direct,", "selector_expression")).toBe(
+      "false|true",
+    );
+    expect(valueAt(at, file, "l.direct,", "selector_expression")).toBe(
+      "false|true",
+    );
+    expect(valueAt(at, file, "u.direct)", "selector_expression")).toBe("false");
+  });
+
+  it("gives every field of new(T) and var x T its zero value", async () => {
+    const at = await project({
+      "app/zero.go": `package app
+
+${USE}
+
+${DECISION}
+
+func Zero(ok bool) {
+	n := new(decision)
+	var v decision
+	if ok {
+		v.id = "set"
+	}
+	var anon struct{ on bool }
+	use(n.direct, n.id, v.id, anon.on)
+}
+`,
+    });
+    const file = "app/zero.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "selector_expression");
+
+    expect(read("n.direct")).toBe("false");
+    expect(read("n.id")).toBe("");
+    expect(read("v.id,")).toBe("(|set)");
+    expect(read("anon.on")).toBe("false");
+  });
+
+  it("matches a literal's values to the fields by position", async () => {
+    const at = await project({
+      "app/pair.go": `package app
+
+${USE}
+
+type pair struct {
+	a string
+	b int
+}
+
+type base struct{ name string }
+
+type wrapped struct {
+	base
+	on bool
+}
+
+func Pairs() {
+	p := pair{"x", 2}
+	w := wrapped{base{"n"}, true}
+	use(p.a, p.b, w.on)
+}
+`,
+    });
+    const file = "app/pair.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "selector_expression");
+
+    expect(read("p.a")).toBe("x");
+    expect(read("p.b")).toBe("2");
+    expect(read("w.on")).toBe("{on}");
+  });
+
+  it("keeps a struct open where it embeds another type or the facts don't find it", async () => {
+    const at = await project({
+      "app/open.go": `package app
+
+import "net/url"
+
+${USE}
+
+type base struct{ name string }
+
+type wrapped struct {
+	base
+	on bool
+}
+
+func Open() {
+	w := wrapped{}
+	u := url.URL{Host: "h"}
+	use(w.on, w.name, u.Host, u.Path)
+}
+`,
+    });
+    const file = "app/open.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "selector_expression");
+
+    expect(read("w.on")).toBe("false");
+    expect(read("w.name")).toBe("{name}");
+    expect(read("u.Host")).toBe("h");
+    expect(read("u.Path")).toBe("{Path}");
+  });
+
+  it("finds the fields of a struct from another package, a generic one, and one a literal in a slice leaves its type off", async () => {
+    const at = await project({
+      "model/model.go": `package model
+
+type Remote struct {
+	URL  string
+	Port int
+}
+`,
+      "app/types.go": `package app
+
+import "example.com/app/model"
+
+${USE}
+
+${DECISION}
+
+type box[T any] struct {
+	item T
+	n    int
+}
+
+type named decision
+
+type alias = decision
+
+func Types() {
+	r := model.Remote{URL: "u"}
+	b := box[string]{}
+	list := []decision{{id: "a"}}
+	byKey := map[string]*decision{"k": {id: "b"}}
+	c := named{id: "c"}
+	a := alias{id: "d"}
+	use(r.Port, b.n, b.item, list[0].direct, byKey["k"].direct, c.direct, a.direct)
+}
+`,
+    });
+    const file = "app/types.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "selector_expression");
+
+    expect(read("r.Port")).toBe("0");
+    expect(read("b.n")).toBe("0");
+    expect(read("b.item")).toBe("{item}");
+    expect(read("list[0].direct")).toBe("false");
+    expect(read(`byKey["k"].direct`)).toBe("false");
+    expect(read("c.direct")).toBe("false");
+    expect(read("a.direct")).toBe("false");
+  });
+
+  it("stops at a struct a broken file declares inside itself", async () => {
+    const at = await project({
+      "app/loop.go": `package app
+
+${USE}
+
+type loop struct{ next loop }
+
+func Loop() {
+	var l loop
+	use(l.next)
+}
+`,
+    });
+
+    expect(valueAt(at, "app/loop.go", "l.next", "selector_expression")).toBe(
+      "record",
+    );
   });
 });
 
@@ -307,10 +520,14 @@ func Results() {
 
 ${USE}
 
-type outer struct{}
+type outer struct{ on bool }
+
+type status string
+
+type reader interface{ Read() }
 
 func Zero() {
-	type inner struct{}
+	type inner struct{ n int }
 	var (
 		n   int
 		s   string
@@ -320,9 +537,12 @@ func Zero() {
 		xs  []string
 		o   outer
 		i   inner
+		st  status
+		r   reader
+		a   [2]int
 	)
 	const k = 3
-	use(n, s, ok, err, p, xs, o, i, k)
+	use(n, s, ok, err, p, xs, o.on, i.n, st, r, a, k)
 }
 `,
     });
@@ -335,8 +555,13 @@ func Zero() {
     expect(read("err, p")).toBe("nil");
     expect(read("p, xs")).toBe("nil");
     expect(read("xs, o")).toBe("nil");
-    expect(read("o, i")).toBe("{o}");
-    expect(read("i, k")).toBe("{i}");
+    expect(valueAt(at, "app/zero.go", "o.on", "selector_expression")).toBe(
+      "false",
+    );
+    expect(valueAt(at, "app/zero.go", "i.n", "selector_expression")).toBe("0");
+    expect(read("st, r")).toBe("");
+    expect(read("r, a")).toBe("nil");
+    expect(read("a, k")).toBe("{a}");
     expect(read("k)")).toBe("3");
   });
 

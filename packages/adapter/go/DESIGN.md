@@ -526,6 +526,43 @@ or a variable written more than once, gets a fork of its own. A case
 that falls through has no fork, since a path can't take its arm apart
 from the next case's.
 
+### Structs
+
+A struct literal, `new(T)` and `var x T` give each field the code
+doesn't write its zero value, as Go does. A field a literal leaves out
+and one branch later sets reads as both values:
+
+```go
+d := &decision{id: id}
+if ok {
+	d.direct = true
+}
+return d.direct // false or true
+```
+
+The fields come from the type's declaration, which the facts find for
+a type declared in the function, in the package or in another package
+of the run, and for a generic type. A literal written inside another
+one with its type left off, as in `[]decision{{id: "a"}}`, takes the
+element type of the one around it. A named type declared as another
+type has that type's zero value, so `var s status` is `""` when
+`type status string`. A literal that lists its values by position
+gives them to the fields in order.
+
+The record stays open, so a field it doesn't list is a hole named
+after the field, in three cases:
+
+| Case | Because |
+|---|---|
+| the struct embeds another type | a field promoted from the embedded type isn't listed |
+| the facts don't find the declaration, as for a type from the standard library or a module outside the run | the reader doesn't know the fields |
+| a literal by position whose values don't match the fields one for one | the reader can't tell which value goes to which field |
+
+A field whose type is a type parameter, or a type the facts don't find,
+is a hole named after the field. Structs nested more than six deep by
+value are holes, so a broken file whose struct contains itself can't
+loop.
+
 ### Every run
 
 `soundValueOf` gives a hole wherever some run could give a value the

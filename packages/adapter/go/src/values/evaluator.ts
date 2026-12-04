@@ -23,6 +23,7 @@ import {
   enclosingFunction,
   FUNCTION_TYPES,
   nodeKey,
+  typeKeyOf,
   valueKeyOf,
 } from "../facts/names.js";
 import { spellingOf } from "./bindings.js";
@@ -339,6 +340,9 @@ function buildVariants(
   return oneName && apart && folders.size === 1 ? nodes : null;
 }
 
+/** The declarations the facts settle a named type on, whose `type` is the type it is declared as. */
+const TYPE_DECLARATIONS = new Set(["type_spec", "type_alias"]);
+
 function projectOver(db: Database, project: GoEvaluatedProject): BoundProject {
   const roots = new Map<string, GoNode>();
   const fileByRoot = new Map<number, string>();
@@ -410,9 +414,24 @@ function projectOver(db: Database, project: GoEvaluatedProject): BoundProject {
     return fn !== null && FUNCTION_TYPES.has(fn.type) ? fn : null;
   };
 
+  const declaredTypeOf = (type: GoNode): GoNode | null => {
+    const names = namesOf(type);
+    const key = names === null ? null : typeKeyOf(names, type);
+    if (key === null) {
+      return null;
+    }
+    const keep = answersFromTestsLeftOut(key, (file) => tests.has(file));
+    const answer = writtenAs(db, key, keep);
+    const declaration = answer === null ? null : nodeAt(answer);
+    return declaration !== null && TYPE_DECLARATIONS.has(declaration.type)
+      ? declaration.childForFieldName("type")
+      : null;
+  };
+
   const context: EvaluationContext = {
     viewOf: (node) => ({ names: namesOf(node) }),
     packageTypes: (scope) => typesByScope.get(scope) ?? null,
+    declaredTypeOf,
     calledFunction,
     writtenTo,
   };

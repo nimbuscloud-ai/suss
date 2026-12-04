@@ -49,6 +49,8 @@ export type DerivedKind =
   | "caseAlias"
   /** The zero value of a declared type. */
   | "zero"
+  /** The zero value of a struct field the code doesn't write, made at the field's name so a value nobody knows is named after it. */
+  | "fieldZero"
   /** The named results a bare `return` gives back. */
   | "results"
   /** A statement that hands a call a local's address, read the way it is written. */
