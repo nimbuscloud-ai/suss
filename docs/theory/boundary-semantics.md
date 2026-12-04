@@ -441,7 +441,7 @@ Keys outside those namespaces are semantics-neutral, such as `metadata.derivedFr
 
 ### Future semantics variants
 
-One variant is still to come: `{ name: "kafka-message"; topic: string }` for Kafka topics beyond the `message-bus` variants already covered by SQS, BullMQ and NATS.
+Kafka doesn't need a separate variant. A topic is a `message-bus` boundary with `messageBus: "kafka"`, the way an SQS queue is one with `aws_sqs`. The NestJS microservices pack writes it today, and a pack for a Kafka client such as kafkajs doesn't exist yet.
 
 A `lambda-invoke` variant was planned here, and `unit-invocation` shipped in its place. Keying on a function name plus a qualifier would have made one identity per cloud and per published copy of a function, and what both sides of an invoke can spell is the platform and the name.
 
@@ -479,10 +479,9 @@ The dispatch registry has also shipped. Each variant declares its behavior (`ide
 
 Deferred:
 
-1. A `kafka-message` semantics variant.
-2. Composable binding identities and transformation descriptors for multi-hop infra chains, described in the section above.
-3. Operation-level consumer-side GraphQL pairing beyond root-field selection. Nested type checking through the SDL is wired, and full variable-type comparison against resolver arguments isn't.
-4. Everything that writes or pairs an `rpc` binding. The semantics, its builder and its metadata ship, but packs, contract readers and checker passes don't use them yet.
+1. Composable binding identities and transformation descriptors for multi-hop infra chains, described in the section above.
+2. Operation-level consumer-side GraphQL pairing beyond root-field selection. Nested type checking through the SDL is wired, and full variable-type comparison against resolver arguments isn't.
+3. Everything that writes or pairs an `rpc` binding. The semantics, its builder and its metadata ship, but packs, contract readers and checker passes don't use them yet.
 
 ## Related decisions
 
