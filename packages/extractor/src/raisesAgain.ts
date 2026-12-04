@@ -13,6 +13,7 @@
  */
 
 import {
+  entersHandlerOrLoop,
   enumerateOrDegrade,
   type StructuredPathConditionsInput,
 } from "./paths/enumeratePaths.js";
@@ -45,6 +46,12 @@ export interface HandlerBody<Cond, Terminal>
   unsure: (again: Terminal) => boolean;
   /** What a condition tests about the caught error, or null for anything else. */
   testOf: (condition: Cond) => CaughtTest<Cond> | null;
+  /**
+   * Set when the body keeps the caught error in a name that a raise after
+   * the handler raises. Each path that leaves the body by its end then
+   * raises it again, and `unsure` says that raise may not run.
+   */
+  kept?: { unsure: boolean } | undefined;
 }
 
 type Read = Required<Pick<RaisedAgain, "tests">> & { unread: boolean };
@@ -53,7 +60,8 @@ type Read = Required<Pick<RaisedAgain, "tests">> & { unread: boolean };
 export function raisesAgainOf<Cond, Terminal>(
   body: HandlerBody<Cond, Terminal>,
 ): CatchClause["raisesAgain"] {
-  if (body.again.length === 0) {
+  const { kept } = body;
+  if (body.again.length === 0 && kept === undefined) {
     return undefined;
   }
   const { byTerminal, fallthrough } = enumerateOrDegrade(body, [
@@ -61,17 +69,65 @@ export function raisesAgainOf<Cond, Terminal>(
     ...body.otherEnds,
   ]);
   const pathsTo = (end: Terminal) => byTerminal.get(end) ?? [];
-  const raised = body.again.flatMap((end) =>
-    pathsTo(end).map((path) => raisedOn(path, body.testOf, body.unsure(end))),
-  );
+  const raised = [
+    ...body.again.flatMap((end) =>
+      pathsTo(end).map((path) => raisedOn(path, body.testOf, body.unsure(end))),
+    ),
+    ...(kept === undefined
+      ? []
+      : fallthrough.map((path) => raisedOn(path, body.testOf, kept.unsure))),
+  ];
   if (raised.length === 0) {
     return undefined;
   }
+  const leavesByItsEnd =
+    fallthrough.length === 0 || (kept !== undefined && !kept.unsure);
   const everyPath =
-    fallthrough.length === 0 &&
+    leavesByItsEnd &&
     !body.otherEnds.some((end) => pathsTo(end).length > 0) &&
     !body.again.some(body.unsure);
   return everyPath ? true : raised;
+}
+
+/** A raise after a handler that may raise the error the handler kept, and the code it is written in. */
+export interface RaiseAfter<Cond, Terminal>
+  extends StructuredPathConditionsInput<Cond, Terminal> {
+  raise: Terminal;
+  /** Every other place the code ends at. */
+  otherEnds: readonly Terminal[];
+  /** Whether a condition is tested once the handler is over. */
+  afterHandler: (condition: Cond) => boolean;
+  /** Whether this condition goes this way whenever the name the error was kept in is set, as `if failure:` does. */
+  keptPasses: (condition: Cond, positive: boolean) => boolean;
+}
+
+/** Whether the raise surely runs once the handler has kept the error: after the handler, every path to it tests only that something was kept. */
+export function raisesOnceKept<Cond, Terminal>(
+  after: RaiseAfter<Cond, Terminal>,
+): boolean {
+  const { byTerminal } = enumerateOrDegrade(after, [
+    after.raise,
+    ...after.otherEnds,
+  ]);
+  const paths = byTerminal.get(after.raise) ?? [];
+  return (
+    paths.length > 0 &&
+    paths.every((path) => path.every((condition) => passes(condition, after)))
+  );
+}
+
+function passes<Cond, Terminal>(
+  condition: ConditionInfo<Cond>,
+  after: RaiseAfter<Cond, Terminal>,
+): boolean {
+  const { expression, polarity } = condition;
+  if (expression === null) {
+    return entersHandlerOrLoop(condition);
+  }
+  return (
+    !after.afterHandler(expression) ||
+    after.keptPasses(expression, polarity === "positive")
+  );
 }
 
 function raisedOn<Cond>(

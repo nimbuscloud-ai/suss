@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { raisesAgainOf } from "./raisesAgain.js";
+import { raisesAgainOf, raisesOnceKept } from "./raisesAgain.js";
 
 import type { StructuredStatement } from "./paths/structuredStatement.js";
 import type { CaughtTest, HandlerBody } from "./raisesAgain.js";
@@ -240,5 +240,129 @@ describe("raisesAgainOf", () => {
     const again = raise();
     const done = ret();
     expect(raisesAgainOf(body([done], [again], [done]))).toBeUndefined();
+  });
+});
+
+describe("raisesAgainOf, for a handler that keeps what it caught for a raise after it", () => {
+  const keeping = (
+    statements: S[],
+    others: S[],
+    unsure: boolean,
+  ): HandlerBody<Toy, S> => ({
+    ...body(statements, [], others),
+    kept: { unsure },
+  });
+
+  it("says every path raises again when the body always ends at its end and the raise surely runs", () => {
+    expect(raisesAgainOf(keeping([opaque()], [], false))).toBe(true);
+  });
+
+  it("raises again on each path that leaves by the body's end, with its class tests", () => {
+    const done = ret();
+    expect(
+      raisesAgainOf(
+        keeping([when({ isa: ["NotFound"] }, [done]), opaque()], [done], false),
+      ),
+    ).toEqual([{ tests: [{ catches: ["NotFound"], matches: false }] }]);
+  });
+
+  it("marks those paths conditional when the raise after the handler may not run", () => {
+    expect(raisesAgainOf(keeping([opaque()], [], true))).toEqual([
+      { tests: [], conditional: true },
+    ]);
+  });
+
+  it("says nothing when the body never leaves by its end", () => {
+    const done = ret();
+    expect(raisesAgainOf(keeping([done], [done], false))).toBeUndefined();
+  });
+});
+
+/** Code after a handler as a toy adapter reads it: a condition named `kept` tests whether the error was kept, and `late` is written after the handler. */
+function codeAfter(statements: S[], end: S, others: S[] = []) {
+  const written = (condition: Toy) =>
+    "other" in condition ? condition.other : "";
+  return {
+    statements,
+    terminalsByStmt: new Map([end, ...others].map((one) => [one, [one]])),
+    raise: end,
+    otherEnds: others,
+    afterHandler: (condition: Toy) => written(condition) !== "early",
+    keptPasses: (condition: Toy, positive: boolean) =>
+      written(condition) === "kept" && positive,
+  };
+}
+
+describe("raisesOnceKept", () => {
+  it("says the raise runs when nothing but a test of the kept name is on the way", () => {
+    const end = raise();
+    expect(
+      raisesOnceKept(codeAfter([when({ other: "kept" }, [end])], end)),
+    ).toBe(true);
+  });
+
+  it("leaves out a condition tested before the handler is over", () => {
+    const end = raise();
+    expect(
+      raisesOnceKept(
+        codeAfter(
+          [when({ other: "early" }, [when({ other: "kept" }, [end])])],
+          end,
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("says the raise may not run when another condition after the handler is on the way", () => {
+    const end = raise();
+    const done = ret();
+    expect(
+      raisesOnceKept(
+        codeAfter(
+          [when({ other: "quiet" }, [done]), when({ other: "kept" }, [end])],
+          end,
+          [done],
+        ),
+      ),
+    ).toBe(false);
+  });
+
+  it("says the raise may not run on the side of the test where nothing was kept", () => {
+    const end = raise();
+    expect(
+      raisesOnceKept(codeAfter([when({ other: "kept" }, [], [end])], end)),
+    ).toBe(false);
+  });
+
+  it("leaves out entering the handler and a loop around it", () => {
+    const end = raise();
+    const tried: S = {
+      kind: "try",
+      tryBody: [opaque()],
+      handlers: [[opaque()]],
+      elseBody: null,
+      finallyBody: null,
+      exitKind: null,
+    };
+    const loop: S = {
+      kind: "loop",
+      condition: { sourceText: "items.each", expression: null },
+      body: [tried],
+      exitKind: null,
+    };
+    expect(
+      raisesOnceKept(codeAfter([loop, when({ other: "kept" }, [end])], end)),
+    ).toBe(true);
+  });
+
+  it("says the raise may not run under a condition the adapter could not read", () => {
+    const end = raise();
+    expect(raisesOnceKept(codeAfter([when(null, [end])], end))).toBe(false);
+  });
+
+  it("says the raise may not run when no path reaches it", () => {
+    const end = raise();
+    const done = ret();
+    expect(raisesOnceKept(codeAfter([done], end, [done]))).toBe(false);
   });
 });

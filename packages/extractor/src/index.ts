@@ -176,7 +176,9 @@ export { commonDirectoryOf, runRootOf } from "./projectRoot.js";
 export {
   type CaughtTest,
   type HandlerBody,
+  type RaiseAfter,
   raisesAgainOf,
+  raisesOnceKept,
 } from "./raisesAgain.js";
 export {
   absentReading,
