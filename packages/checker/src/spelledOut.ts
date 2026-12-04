@@ -46,9 +46,7 @@ export function summaryWithDefinitionsInlined(
       ),
     })),
   };
-  // A caller may spell out a summary that was spelled out already.
-  extractedFrom.set(spelledOut, asExtracted(summary));
-  return spelledOut;
+  return keepingExtracted(spelledOut, summary);
 }
 
 /**
@@ -57,6 +55,20 @@ export function summaryWithDefinitionsInlined(
  */
 export function asExtracted(summary: BehavioralSummary): BehavioralSummary {
   return extractedFrom.get(summary) ?? summary;
+}
+
+/**
+ * `made`, with `asExtracted` giving back the same summary for it as for
+ * `from`. A step that makes a new summary from a spelled-out one passes
+ * its result through here, or the checks that read a key's definition
+ * lose track of it. `from` may itself be spelled out, any number of times.
+ */
+export function keepingExtracted(
+  made: BehavioralSummary,
+  from: BehavioralSummary,
+): BehavioralSummary {
+  extractedFrom.set(made, asExtracted(from));
+  return made;
 }
 
 /** An interaction's response shape can refer to named types too. */

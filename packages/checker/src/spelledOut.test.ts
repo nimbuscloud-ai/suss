@@ -5,7 +5,11 @@
 import { describe, expect, it } from "vitest";
 
 import { checkPair } from "./index.js";
-import { asExtracted, summaryWithDefinitionsInlined } from "./spelledOut.js";
+import {
+  asExtracted,
+  keepingExtracted,
+  summaryWithDefinitionsInlined,
+} from "./spelledOut.js";
 
 import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
 
@@ -160,5 +164,18 @@ describe("a summary that names its types", () => {
     expect(asExtracted(once)).toBe(named);
     expect(asExtracted(twice)).toBe(named);
     expect(asExtracted(named)).toBe(named);
+  });
+
+  it("gives back the same summary for a copy a later step makes, once the step keeps it", () => {
+    const named = summary({
+      kind: "handler",
+      name: "getUser",
+      body: NAMED,
+      defs: TABLE,
+    });
+    const once = summaryWithDefinitionsInlined(named);
+
+    expect(asExtracted({ ...once })).not.toBe(named);
+    expect(asExtracted(keepingExtracted({ ...once }, once))).toBe(named);
   });
 });
