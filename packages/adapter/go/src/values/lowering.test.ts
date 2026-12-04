@@ -425,6 +425,40 @@ func Methods() {
     expect(read("o.inner.on)")).toBe("{on}");
   });
 
+  it("leaves a pointer unknown after a function literal hands it to a call", async () => {
+    const at = await project({
+      "app/wrapped.go": `package app
+
+import "net/http"
+
+${USE}
+
+type recorder struct{ code int }
+
+func (b *recorder) Header() http.Header         { return nil }
+func (b *recorder) Write(p []byte) (int, error) { return len(p), nil }
+func (b *recorder) WriteHeader(code int)        { b.code = code }
+
+func Wrapped(next http.Handler, r *http.Request, release func()) {
+	buf := &recorder{}
+	plain := recorder{}
+	func() {
+		defer release()
+		next.ServeHTTP(buf, r)
+		use(plain)
+	}()
+	use(buf.code, plain.code)
+}
+`,
+    });
+    const file = "app/wrapped.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "selector_expression");
+
+    expect(read("buf.code")).toBe("{code}");
+    expect(read("plain.code")).toBe("0");
+  });
+
   it("keeps a struct open when the facts give the value it was written as somewhere else", async () => {
     const at = await project({
       "app/config.go": `package app

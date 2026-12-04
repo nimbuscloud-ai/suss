@@ -505,7 +505,11 @@ gets its receiver's address without an `&` in the source, so after
 `m.enable()` or `o.inner.enable()` the receiver is a hole too. It keeps
 its value when the facts find a method that takes the receiver by
 value. A call written in a condition, as in
-`if json.Unmarshal(b, &v) != nil`, is not looked at for this.
+`if json.Unmarshal(b, &v) != nil`, is not looked at for this. A
+function literal that hands a call a local declared as a pointer, with
+`&T{}`, `new(T)` or a pointer type, makes every field of that local a
+hole in its function, as a literal that writes one of its fields does,
+since the literal can run before any read.
 
 A switch is a chain so that a case whose test settles picks its arm the
 way an `if` does. The value switched on is bound once, and each case

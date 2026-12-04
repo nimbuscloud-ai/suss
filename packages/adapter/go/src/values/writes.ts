@@ -11,6 +11,7 @@ import {
   declaresType,
   localDeclarationFor,
 } from "./bindings.js";
+import { namedOf, peelParens } from "./nodes.js";
 
 import type { GoNode } from "../parser.js";
 
@@ -19,7 +20,7 @@ export interface VariableWrites {
   readonly writes: GoNode[];
   /** Whether `&x` takes its address anywhere in the function. */
   addressed: boolean;
-  /** Whether a nested function assigns it, writes a field or an element of it, or calls a method on it. */
+  /** Whether a nested function assigns it, writes a field or an element of it, calls a method on it, or hands it to a call when it is a pointer. */
   changedInNested: boolean;
 }
 
@@ -59,6 +60,37 @@ export function takesAddress(node: GoNode): boolean {
   );
 }
 
+/** The value a declaring identifier is given: the one at its position on the right, or in its spec. */
+export function declaredValueOf(declaration: GoNode): GoNode | undefined {
+  const parent = declaration.parent;
+  if (parent === null) {
+    return undefined;
+  }
+  if (parent.type === "expression_list") {
+    const values = namedOf(parent.parent?.childForFieldName("right") ?? null);
+    return values[namedOf(parent).indexOf(declaration)];
+  }
+  const values = namedOf(parent.childForFieldName("value"));
+  return values[parent.childrenForFieldName("name").indexOf(declaration)];
+}
+
+/** Whether a local is declared as a pointer: with a pointer type, `&x` or `new(T)`. */
+function declaredAsPointer(identifier: GoNode): boolean {
+  const name = localDeclarationFor(identifier)?.name;
+  const type = name?.parent?.childForFieldName("type");
+  if (type !== null && type !== undefined) {
+    return peelParens(type).type === "pointer_type";
+  }
+  const value = name === undefined ? undefined : declaredValueOf(name);
+  const bare = value === undefined ? null : peelParens(value);
+  return (
+    bare !== null &&
+    (takesAddress(bare) ||
+      (bare.type === "call_expression" &&
+        bare.childForFieldName("function")?.text === "new"))
+  );
+}
+
 /** Whether a field or element read is where the code writes, takes an address, or calls a method. */
 function changedThrough(access: GoNode): boolean {
   const parent = access.parent;
@@ -89,6 +121,10 @@ function useOf(identifier: GoNode): Use {
   }
   if (takesAddress(parent)) {
     return "address";
+  }
+  // A call handed a pointer can write through it, as one handed `&x` can.
+  if (parent.type === "argument_list" && declaredAsPointer(identifier)) {
+    return "change";
   }
   const accessed =
     ACCESSES.has(parent.type) && identifier.fieldName === "operand";

@@ -27,7 +27,7 @@ import {
   tagOf,
   testedCasesOf,
 } from "./switches.js";
-import { takesAddress, writesIn } from "./writes.js";
+import { declaredValueOf, takesAddress, writesIn } from "./writes.js";
 
 import type { Lowering, Statement } from "@suss/values";
 import type { GoNode } from "../parser.js";
@@ -199,20 +199,6 @@ function isSliceValue(value: GoNode | null | undefined): boolean {
     SLICE_MAKERS.has(callee.text) &&
     (callee.text === "append" || first?.type === "slice_type")
   );
-}
-
-/** The value a declaring identifier is given: the one at its position on the right, or in its spec. */
-function declaredValueOf(declaration: GoNode): GoNode | undefined {
-  const parent = declaration.parent;
-  if (parent === null) {
-    return undefined;
-  }
-  if (parent.type === "expression_list") {
-    const values = namedOf(parent.parent?.childForFieldName("right") ?? null);
-    return values[namedOf(parent).indexOf(declaration)];
-  }
-  const values = namedOf(parent.childForFieldName("value"));
-  return values[parent.childrenForFieldName("name").indexOf(declaration)];
 }
 
 function declaredSlice(identifier: GoNode): boolean {
