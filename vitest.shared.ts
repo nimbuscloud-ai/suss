@@ -35,6 +35,10 @@ export function toolConfig(test: TestUserConfig = {}): ViteUserConfig {
     test: {
       include: ["src/**/*.test.ts"],
       testTimeout: TEST_TIMEOUT_MS,
+      // A setup hook that loads a module fresh can take as long as a test.
+      // With isolate off, one that times out leaves that module half loaded
+      // for the next file in the worker, which then fails on an import.
+      hookTimeout: test.testTimeout ?? TEST_TIMEOUT_MS,
       ...test,
     },
   });
