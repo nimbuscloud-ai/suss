@@ -1,6 +1,6 @@
 # @suss/conformance
 
-One small app is written once per language, and every adapter has to describe its copy the same way: the same routes and statuses, the same client calls, the same store accesses and environment reads, the same findings from `check`, and the same answers from `suss ask`. A new adapter passes when `check` finds the same planted bug in its copy that it finds in the others.
+Each small app is written once per language, and every adapter has to describe its copy the same way: the same routes and statuses, the same client calls, the same store accesses and environment reads, the same findings from `check`, and the same answers from `suss ask`. A new adapter passes when `check` finds the same planted bug in its copy that it finds in the others.
 
 ```bash
 npm run test:conformance
@@ -27,6 +27,12 @@ The second client, the mismatch client, reads `qty` where the server sends `quan
 ## The locals app
 
 `apps/locals/` has one route for each way a function writes a local more than once: straight through, in a branch, in a loop, in a pattern, as a parameter. Each route sends the local back, so its `body` row says what suss takes the local to be. No value there may be one the local can't have when the route sends it. A value that says less than it could goes in `bugs.json`.
+
+## The handlers app
+
+`apps/handlers/` has one route per way to write an error handler, and per way to leave a function from inside an expression. Each copy writes a route with what its language has for it, so `/searched/{id}` is a loop's `else` in Python and a `find` in Ruby, and `/caught-all/{id}` is a method-level `rescue` in Ruby. The calls that raise come from a `lockers` library the copies import and the suite does not have, so a handler is the only place a route's status can come from.
+
+The statuses in `expect.json` are the ones each copy sends when it runs with a `lockers` that raises each error in turn. A server also sends 500 for an error the route does not catch, and `expect.json` leaves that out.
 
 ## How a copy is compared
 

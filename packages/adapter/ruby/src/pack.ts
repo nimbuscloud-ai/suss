@@ -561,6 +561,13 @@ export interface ControllerActions {
   /** The call whose block responds differently for each format the request asks for, Rails' `respond_to`. */
   formatSwitch?: RbFormatSwitch;
   /**
+   * The receiverless call that says whether the action has already
+   * responded, Rails' `performed?`. A response ends the path it is on, so
+   * a path still being read has not responded, and a test of this call
+   * comes out false there.
+   */
+  respondedQuery?: string;
+  /**
    * Methods every controller inherits from the library, which for Rails
    * are `params`, `render` and the rest of what `ActionController` mixes
    * in. Nothing in the project defines them, so a receiverless call to

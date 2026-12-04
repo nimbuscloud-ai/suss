@@ -1690,16 +1690,9 @@ function emitBlockValue(emitter: Emitter, block: RbNode): void {
 }
 
 /** The last expression of a branch body, or nothing for an empty one. */
-function lastOf(body: RbNode | null): RbNode[] {
+export function lastOf(body: RbNode | null): RbNode[] {
   const last = body === null ? null : implicitReturn(body);
   return last === null ? [] : [last];
-}
-
-/** The value each `rescue` clause of a method body ends on, which the method returns when that clause catches. */
-export function rescuedValues(body: RbNode): RbNode[] {
-  return children(body)
-    .filter((child) => child.type === "rescue")
-    .flatMap((rescue) => lastOf(field(rescue, "body")));
 }
 
 /** The expressions a conditional's value can be, by the conditional's node type. */
@@ -2187,6 +2180,10 @@ function implicitReturnOf(written: readonly RbNode[]): RbNode | null {
   const last = statements[statements.length - 1];
   if (last === undefined || last.type === "return") {
     return null;
+  }
+  // The clause after a body's rescues, whose value the body gives back.
+  if (last.type === "else") {
+    return implicitReturn(last);
   }
   return assignedValueOf(last) ?? last;
 }

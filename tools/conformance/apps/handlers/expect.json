@@ -1,0 +1,200 @@
+{
+  "app": "handlers",
+  "rows": [
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/caught/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/caught-all/{}",
+      "statuses": [200, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/implicit/{}",
+      "statuses": [200, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/each-class/{}",
+      "statuses": [200, 404, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/else/{}",
+      "statuses": [201, 404, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/another/{}",
+      "statuses": [200, 410],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/nested/{}",
+      "statuses": [200, 404, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/again/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/cleanup/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/overridden/{}",
+      "statuses": [202],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/assigned/{}",
+      "statuses": [201, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/inline/{}",
+      "statuses": [201, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/loop/{}",
+      "statuses": [200, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/or/{}",
+      "statuses": [201, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/and/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/either/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/opened/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/locked/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/searched/{}",
+      "statuses": [200, 404],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/grouped/{}",
+      "statuses": [200, 404, 409],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": {}
+    },
+    {
+      "kind": "client",
+      "unit": "openLocker",
+      "method": "GET",
+      "path": "/nested/{}",
+      "handles": [404, 409],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "env",
+      "name": "LOCKERS_URL",
+      "read": "defaulted",
+      "default": "http://localhost:8080"
+    }
+  ]
+}

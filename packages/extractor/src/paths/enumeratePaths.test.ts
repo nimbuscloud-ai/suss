@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   enumerateOrDegrade,
   enumerateStructuredPaths,
+  leavesOnEveryPath,
   PathBudgetExceeded,
   placeTerminals,
   UnmodeledFlow,
@@ -86,18 +87,17 @@ function mkLoop(headerText: string, body: S[]): S {
 
 function mkTry(
   tryBody: S[],
-  catchBody: S[] | null,
+  handlers: S[][],
   finallyBody: S[] | null,
+  elseBody: S[] | null = null,
 ): S {
   return {
     kind: "try",
     tryBody,
-    catchBody,
+    handlers,
+    elseBody,
     finallyBody,
-    exitKind: combineExit(
-      exitOfList(tryBody),
-      catchBody === null ? null : exitOfList(catchBody),
-    ),
+    exitKind: exitOfList([...tryBody, ...(elseBody ?? []), ...handlers.flat()]),
   };
 }
 
@@ -389,7 +389,7 @@ describe("enumerateStructuredPaths, loops", () => {
 describe("enumerateStructuredPaths, try/catch/finally", () => {
   it("catch terminals carry the catch condition; rethrows too", () => {
     const t0 = thr(); // catch (err) { throw err }
-    const statements = [mkTry([ret()], [t0], null)];
+    const statements = [mkTry([ret()], [[t0]], null)];
     const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
 
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
@@ -403,7 +403,7 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
     const log1 = opq();
     const log2 = opq();
     const t0 = ret();
-    const statements = [mkTry([log1], [log2], null), t0];
+    const statements = [mkTry([log1], [[log2]], null), t0];
     const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
 
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
@@ -419,7 +419,7 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
     const t1 = ret(); // return 502, a sibling after the if, no else
     const t2 = ret(); // return 200 (after the try)
     const guarded = mkIf(cond("isFatal(err)"), [t0], null);
-    const statements = [mkTry([opq()], [guarded, t1], null), t2];
+    const statements = [mkTry([opq()], [[guarded, t1]], null), t2];
     const terminalsByStmt = new Map<S, string[]>([
       [t0, ["T0"]],
       [t1, ["T1"]],
@@ -439,7 +439,7 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
 
   it("allows a pure-cleanup finally as a pass-through", () => {
     const t0 = ret();
-    const statements = [mkTry([t0], null, [opq()])];
+    const statements = [mkTry([t0], [], [opq()])];
     const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
 
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
@@ -448,7 +448,7 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
   });
 
   it("degrades on a finally that exits", () => {
-    const statements = [mkTry([ret()], null, [ret()])];
+    const statements = [mkTry([ret()], [], [ret()])];
     expect(() =>
       enumerateStructuredPaths({ statements, terminalsByStmt: new Map() }),
     ).toThrow(UnmodeledFlow);
@@ -456,12 +456,169 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
 
   it("degrades on a finally holding a caller-given terminal", () => {
     const t0 = opq(); // not an exit, but the caller cares about it
-    const statements = [mkTry([ret()], null, [t0])];
+    const statements = [mkTry([ret()], [], [t0])];
     const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
 
     expect(() =>
       enumerateStructuredPaths({ statements, terminalsByStmt }),
     ).toThrow(UnmodeledFlow);
+  });
+
+  it("reads a finally that ends every path as the statements after the try, when nothing before it ends", () => {
+    const t0 = opq(); // ensure; redirect_to ...; end
+    const guarded = mkIf(cond("follow?"), [opq()], null);
+    const statements = [mkTry([opq()], [[opq()], [guarded]], [t0])];
+    const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    expect(pathSigs(result.byTerminal.get("T0"))).toEqual([
+      "<unconditional>",
+      "positive:catchBlock:catch",
+      "positive:catchBlock:catch ∧ negative:explicit:follow?",
+      "positive:catchBlock:catch ∧ positive:explicit:follow?",
+    ]);
+  });
+
+  it("still degrades on a finally that ends every path after a handler that can leave", () => {
+    const t0 = opq();
+    const leaves = mkIf(cond("fatal?"), [thr()], null);
+    const statements = [mkTry([opq()], [[leaves]], [t0])];
+    const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
+
+    expect(() =>
+      enumerateStructuredPaths({ statements, terminalsByStmt }),
+    ).toThrow(UnmodeledFlow);
+  });
+
+  it("still degrades on a finally that ends every path after a break out of the try", () => {
+    const t0 = opq();
+    const statements = [
+      mkLoop("loop", [mkTry([mkIf(cond("done?"), [brk()], null)], [], [t0])]),
+    ];
+    const terminalsByStmt = new Map<S, string[]>([[t0, ["T0"]]]);
+
+    expect(() =>
+      enumerateStructuredPaths({ statements, terminalsByStmt }),
+    ).toThrow(UnmodeledFlow);
+  });
+
+  it("walks every handler, whether or not the one before it leaves", () => {
+    const first = ret();
+    const second = thr();
+    const after = ret();
+    const statements = [
+      mkTry([opq()], [[first], [opq()], [second]], null),
+      after,
+    ];
+    const terminalsByStmt = new Map<S, string[]>([
+      [first, ["first"]],
+      [second, ["second"]],
+      [after, ["after"]],
+    ]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    expect(pathSigs(result.byTerminal.get("first"))).toEqual([
+      "positive:catchBlock:catch",
+    ]);
+    expect(pathSigs(result.byTerminal.get("second"))).toEqual([
+      "positive:catchBlock:catch",
+    ]);
+    expect(pathSigs(result.byTerminal.get("after"))).toEqual([
+      "<unconditional>",
+      "positive:catchBlock:catch",
+    ]);
+  });
+
+  it("does not test in one handler what another one tests", () => {
+    const first = ret();
+    const second = ret();
+    const statements = [
+      mkTry([opq()], [[mkIf(cond("a"), [first], null)], [second]], null),
+    ];
+    const terminalsByStmt = new Map<S, string[]>([
+      [first, ["first"]],
+      [second, ["second"]],
+    ]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    expect(pathSigs(result.byTerminal.get("first"))).toEqual([
+      "positive:catchBlock:catch ∧ positive:explicit:a",
+    ]);
+    expect(pathSigs(result.byTerminal.get("second"))).toEqual([
+      "positive:catchBlock:catch",
+    ]);
+  });
+
+  it("leaves one path after a try whose handlers all run to their end", () => {
+    const after = ret();
+    const branching = (text: string) => [mkIf(cond(text), [opq()], null)];
+    const tries = ["a", "b", "c", "d"].map((text) =>
+      mkTry(
+        [opq()],
+        [[opq()], branching(`${text} first`), branching(`${text} second`)],
+        null,
+      ),
+    );
+    const statements = [...tries, opq(), after];
+    const terminalsByStmt = new Map<S, string[]>([[after, ["after"]]]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    // One path through each try's body and one through its handlers.
+    expect(result.byTerminal.get("after")).toHaveLength(2 ** tries.length);
+  });
+
+  it("runs an else body after the try body, and not after a handler", () => {
+    const tried = ret();
+    const otherwise = ret();
+    const after = ret();
+    const statements = [
+      mkTry([mkIf(cond("a"), [tried], null)], [[opq()]], null, [otherwise]),
+      after,
+    ];
+    const terminalsByStmt = new Map<S, string[]>([
+      [tried, ["tried"]],
+      [otherwise, ["otherwise"]],
+      [after, ["after"]],
+    ]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    expect(pathSigs(result.byTerminal.get("otherwise"))).toEqual([
+      "negative:earlyReturn:a",
+    ]);
+    expect(pathSigs(result.byTerminal.get("after"))).toEqual([
+      "positive:catchBlock:catch",
+    ]);
+  });
+
+  it("passes what a try with only an else and a finally runs on to the next statement", () => {
+    const after = ret();
+    const statements = [mkTry([opq()], [], [opq()], [opq()]), after];
+    const terminalsByStmt = new Map<S, string[]>([[after, ["after"]]]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    expect(pathSigs(result.byTerminal.get("after"))).toEqual([
+      "<unconditional>",
+    ]);
+  });
+});
+
+describe("leavesOnEveryPath", () => {
+  it("is true only when every path ends before the statements do", () => {
+    expect(leavesOnEveryPath([opq(), ret()])).toBe(true);
+    expect(leavesOnEveryPath([mkIf(cond("a"), [ret()], [thr()])])).toBe(true);
+    expect(leavesOnEveryPath([mkIf(cond("a"), [ret()], null)])).toBe(false);
+    expect(leavesOnEveryPath([mkTry([ret()], [[opq()]], null)])).toBe(false);
+    expect(leavesOnEveryPath([])).toBe(false);
+  });
+
+  it("is false for a body the engine does not model", () => {
+    expect(leavesOnEveryPath([mkTry([ret()], [], [ret()])])).toBe(false);
   });
 });
 
@@ -1079,7 +1236,7 @@ describe("placeTerminals", () => {
   it("says where the try starts for a terminal in its cleanup body", () => {
     const cleanup = opq();
     const early = ret();
-    const tried = { ...mkTry([early], null, [cleanup]), lines: at(4, 9) };
+    const tried = { ...mkTry([early], [], [cleanup]), lines: at(4, 9) };
     const terminalsByStmt = new Map<S, string[]>([
       [cleanup, ["cleanup"]],
       [early, ["early"]],
@@ -1089,6 +1246,37 @@ describe("placeTerminals", () => {
 
     expect(placement.get("cleanup")).toEqual({ cleansUpFrom: 4 });
     expect(placement.has("early")).toBe(false);
+  });
+
+  it("lists the other clauses of each try a terminal is in", () => {
+    const [tried, first, second, otherwise] = [opq(), ret(), ret(), ret()];
+    const inner = {
+      ...mkTry([opq()], [[first], [opq()]], null),
+      clauseLines: [at(6, 7), at(8, 9)],
+    };
+    const outer = {
+      ...mkTry([tried], [[inner], [second]], null, [otherwise]),
+      clauseLines: [at(4, 9), at(10, 11), at(12, 13)],
+    };
+    const terminalsByStmt = new Map<S, string[]>([
+      [tried, ["tried"]],
+      [first, ["first"]],
+      [second, ["second"]],
+      [otherwise, ["otherwise"]],
+    ]);
+
+    const placement = placeTerminals({ statements: [outer], terminalsByStmt });
+
+    expect(placement.has("tried")).toBe(false);
+    expect(placement.get("first")).toEqual({
+      otherClauses: [at(8, 9), at(10, 11), at(12, 13)],
+    });
+    expect(placement.get("second")).toEqual({
+      otherClauses: [at(4, 9), at(12, 13)],
+    });
+    expect(placement.get("otherwise")).toEqual({
+      otherClauses: [at(4, 9), at(10, 11)],
+    });
   });
 
   it("comes back with the paths, and still when the engine gives up", () => {

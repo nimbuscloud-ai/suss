@@ -32,9 +32,13 @@ describe("flaskRestxFramework", () => {
         defaultStatusCode: 200,
         statusFromReturnedTuple: true,
         responseStatusCalls: [
-          { callee: "flask_restx.abort", statusArgument: 0 },
-          { callee: "flask.abort", statusArgument: 0 },
-          { callee: "werkzeug.exceptions.abort", statusArgument: 0 },
+          { callee: "flask_restx.abort", statusArgument: 0, raises: true },
+          { callee: "flask.abort", statusArgument: 0, raises: true },
+          {
+            callee: "werkzeug.exceptions.abort",
+            statusArgument: 0,
+            raises: true,
+          },
         ],
         wrappers: flaskRestxWrappers(["flask_restx"]),
       },

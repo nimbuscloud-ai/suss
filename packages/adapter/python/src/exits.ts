@@ -23,6 +23,7 @@ import { constantOf } from "@suss/values";
 import { children, field, rangeOf, stringLiteralValue } from "./ast.js";
 import { callArguments, nodeId } from "./facts/values.js";
 import { bodyTerminals, enumerateBodyBranches } from "./paths/bodyBranches.js";
+import { callStatementOf } from "./paths/raisedResponses.js";
 import { returnedBodyShape } from "./paths/returnedShape.js";
 import { isBuiltin, isStdlibMember } from "./stdlibNames.js";
 import { evaluatedValue } from "./values/evaluator.js";
@@ -37,6 +38,7 @@ import type { ModuleBinding, Scope } from "./scope.js";
 
 /** One place a body ends the process, and the value it hands over, if any. */
 export interface ExitSite {
+  /** The statement, or the call when a larger expression contains it, as `ready() or sys.exit(1)` does. */
   statement: PyNode;
   code: PyNode | null;
   /** True for `raise SystemExit(n)`, which the lowering already ends a path at. */
@@ -67,28 +69,32 @@ export function exitSites(root: PyNode, module: ModuleBinding): ExitSite[] {
   return found;
 }
 
-function exitSiteAt(statement: PyNode, scope: Scope): ExitSite | null {
+function exitSiteAt(node: PyNode, scope: Scope): ExitSite | null {
+  if (node.type === "raise_statement") {
+    return raisedExitAt(node, scope);
+  }
+  const callee = node.type === "call" ? field(node, "function") : null;
+  if (callee === null || !endsTheProcess(callee, scope)) {
+    return null;
+  }
+  return {
+    statement: callStatementOf(node),
+    code: firstArgument(node),
+    raised: false,
+  };
+}
+
+function raisedExitAt(statement: PyNode, scope: Scope): ExitSite | null {
   const expression = statement.namedChild(0) ?? null;
-  if (expression === null) {
-    return null;
-  }
-  const call = expression.type === "call" ? expression : null;
+  const call = expression?.type === "call" ? expression : null;
   const callee = call === null ? expression : field(call, "function");
-  if (callee === null) {
-    return null;
-  }
-  const code = call === null ? null : firstArgument(call);
-  if (statement.type === "expression_statement" && call !== null) {
-    return endsTheProcess(callee, scope)
-      ? { statement, code, raised: false }
-      : null;
-  }
-  if (statement.type === "raise_statement") {
-    return isBuiltin(callee, scope, "SystemExit")
-      ? { statement, code, raised: true }
-      : null;
-  }
-  return null;
+  return callee !== null && isBuiltin(callee, scope, "SystemExit")
+    ? {
+        statement,
+        code: call === null ? null : firstArgument(call),
+        raised: true,
+      }
+    : null;
 }
 
 function endsTheProcess(callee: PyNode, scope: Scope): boolean {

@@ -321,3 +321,204 @@ describe("python lowering feeds the shared path engine", () => {
     expect(result.byTerminal.has(returns[0] as PyNode)).toBe(true);
   });
 });
+
+/** Each return's text with the conditions on every path that reaches it, for a body written under `def get():`. */
+async function returnsOf(
+  ...lines: string[]
+): Promise<Record<string, string[]>> {
+  const { returns, result } = await pathsFor(
+    ["def get():", ...lines.map((line) => `    ${line}`)].join("\n"),
+  );
+  return Object.fromEntries(
+    returns.map((written) => [
+      written.text,
+      (result.byTerminal.get(written) ?? []).map((path) =>
+        path
+          .map((c) => (c.polarity === "positive" ? "" : "not ") + c.sourceText)
+          .join(" and "),
+      ),
+    ]),
+  );
+}
+
+describe("a try with several clauses", () => {
+  it("reaches a return in every except, and in the else", async () => {
+    expect(
+      await returnsOf(
+        "try:",
+        "    x = read()",
+        "except A:",
+        "    return 404",
+        "except (B, C) as e:",
+        "    return 409",
+        "except:",
+        "    x = None",
+        "else:",
+        "    return 201",
+        "return 200",
+      ),
+    ).toEqual({
+      "return 404": ["catch"],
+      "return 409": ["catch"],
+      "return 201": [""],
+      "return 200": ["catch"],
+    });
+  });
+
+  it("reads except* the same way", async () => {
+    expect(
+      await returnsOf(
+        "try:",
+        "    x = read()",
+        "except* A:",
+        "    x = 1",
+        "except* B:",
+        "    x = 2",
+        "return 200",
+      ),
+    ).toEqual({ "return 200": ["", "catch"] });
+  });
+});
+
+describe("a with", () => {
+  it("walks its body where it is written", async () => {
+    expect(
+      await returnsOf(
+        "with lock, open(path) as f:",
+        "    if a:",
+        "        return 404",
+        "    read(f)",
+        "return 200",
+      ),
+    ).toEqual({ "return 404": ["a"], "return 200": ["not a"] });
+  });
+
+  it("reaches the code after one whose body always leaves, in case the manager swallows", async () => {
+    expect(
+      await returnsOf("with session() as s:", "    return 200", "return 500"),
+    ).toEqual({ "return 200": [""], "return 500": ["catch"] });
+    expect(
+      await returnsOf(
+        "try:",
+        "    with a:",
+        "        with b:",
+        "            return 200",
+        "except A:",
+        "    return 404",
+        "# a note",
+        "return 500",
+      ),
+    ).toEqual({
+      "return 200": [""],
+      "return 404": ["catch"],
+      "return 500": ["catch"],
+    });
+  });
+
+  it("doesn't assume that when the body leaves at the end of the function", async () => {
+    expect(
+      await returnsOf(
+        "if a:",
+        "    with lock:",
+        "        return 1",
+        "        # a note",
+        "return 2",
+      ),
+    ).toEqual({ "return 1": ["a"], "return 2": ["not a"] });
+  });
+
+  it.each([
+    "from contextlib import suppress",
+    "from contextlib import suppress as quietly",
+    "import contextlib",
+  ])("knows that suppress swallows, imported as %s", async (imported) => {
+    const called: Record<string, string> = {
+      "import contextlib": "contextlib.suppress",
+      "from contextlib import suppress as quietly": "quietly",
+    };
+    const tree = await parsePython(
+      [
+        imported,
+        "def get():",
+        `    with ${called[imported] ?? "suppress"}(A):`,
+        "        x = read()",
+        "    return 200",
+      ].join("\n"),
+    );
+    const fn = tree.rootNode.namedChildren[1] as PyNode;
+    const body = field(fn, "body") as PyNode;
+    const returned = body.namedChildren[1] as PyNode;
+    const lowered = lowerPythonBody(body, [returned]);
+    const result = enumerateStructuredPaths({
+      statements: lowered.statements,
+      terminalsByStmt: lowered.terminalsByStmt,
+    });
+    expect(
+      result.byTerminal
+        .get(returned)
+        ?.map((path) => path.map((c) => c.sourceText)),
+    ).toEqual([[], ["catch"]]);
+  });
+
+  it("doesn't take another function called suppress for it", async () => {
+    expect(
+      await returnsOf("with suppress(A):", "    x = read()", "return 200"),
+    ).toEqual({ "return 200": [""] });
+  });
+});
+
+describe("a loop's else", () => {
+  it("runs whenever the loop has no break of its own", async () => {
+    expect(
+      await returnsOf(
+        "for item in items:",
+        "    for part in item:",
+        "        break",
+        "else:",
+        "    if a:",
+        "        return 404",
+        "return 200",
+      ),
+    ).toEqual({ "return 404": ["a"], "return 200": ["not a"] });
+  });
+
+  it("runs only when the loop wasn't broken out of", async () => {
+    const expected = {
+      "return 404": ["loop ended without break: items"],
+      "return 200": ["not loop ended without break: items"],
+    };
+    expect(
+      await returnsOf(
+        "for item in items:",
+        "    if item:",
+        "        break",
+        "else:",
+        "    return 404",
+        "return 200",
+      ),
+    ).toEqual(expected);
+    // A break in an inner loop's else ends the outer loop.
+    expect(
+      await returnsOf(
+        "for item in items:",
+        "    while item:",
+        "        break",
+        "    else:",
+        "        break",
+        "else:",
+        "    return 404",
+        "return 200",
+      ),
+    ).toEqual(expected);
+    expect(
+      await returnsOf(
+        "while items:",
+        "    with item:",
+        "        break",
+        "else:",
+        "    return 404",
+        "return 200",
+      ),
+    ).toEqual(expected);
+  });
+});

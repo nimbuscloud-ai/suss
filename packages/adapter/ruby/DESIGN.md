@@ -111,7 +111,7 @@ The declared type is read the way the contract's return type is, from the field'
 
 The contract keeps the shape a contract read from SDL writes: no null, and refs by name alone. `contractShapeOf` derives it from the output, so the two cannot disagree about which type a field returns.
 
-Each ending's value is then read from the code. The evaluator gives the shape of what the path returns, and the declared type fills in every part it leaves unread: a model a query returns is unread and takes the declared type whole, and a hash the code builds keeps its keys, each filled from the declared record. `nil` stays null. The end of the body also counts the value each `rescue` clause ends on, since a raise the path does not show can land there.
+Each ending's value is then read from the code. The evaluator gives the shape of what the path returns, and the declared type fills in every part it leaves unread: a model a query returns is unread and takes the declared type whole, and a hash the code builds keeps its keys, each filled from the declared record. `nil` stays null. A path that runs off the end of one of the method's own `rescue` clauses ends on that clause's last expression, so a resolver that rescues to `nil` has a null ending under the catch beside the one its body gives.
 
 An ending that can return an instance of one of the pack's `returnedErrorClassNames` gets a `throw` of that class beside its `return`, or in place of it when every value it can return is an error. `possibleValueNodes` in the evaluator lists those values from one-hop facts: what the ending's expression is written as, a conditional's arms from `conditionalBranch`, and the values a project method returns from `returnsValue`, at most four conditionals deep.
 
@@ -124,20 +124,26 @@ The adapter lowers a method body into the statement form that the shared path en
 | `if` / `elsif` / `else` | one `if` per test, with the elsif chain nested into the else arm |
 | `unless` | the same `if`, with the two arms swapped, so a body that runs when the test fails is recorded that way |
 | `render :gone if expired?` and the `unless` spelling of it | one `if` with a single arm, on whichever side of the test the modifier puts it |
-| `while`, `until`, `for` | `loop` |
+| `while`, `until`, `for`, and the modifier spellings `read while more?` and `read until done?` | `loop` |
 | a call with a `do` block, such as `items.each do \|i\|` | `loop`, because the block runs once per iteration |
-| `begin` / `rescue` / `ensure` | `try` |
+| `begin` with clauses, and the body of a method or a block with clauses of its own | `try`, with one handler per `rescue`, `else` as the else body and `ensure` as the cleanup |
+| `find rescue render_missing` | `try` with one handler |
 | `case` / `when` / `else` | `switch`, one group per `when` that never falls into the next, with `else` as the default group |
 | `case` with no subject | one `if` per `when`, nested the way an elsif chain is, since each arm tests a condition of its own in order |
 | `case` / `in` | `switch`, where an arm that binds a bare name with no guard is the default group. With no default, a value no arm matches raises, so that path ends |
-| `res = case method ...`, `x = if ...` | the branch itself, since one arm runs the same as when it is written as a statement || `return`, `raise`, `break`, `next` | `exit` |
+| `res = case method ...`, `x = if ...` | the branch itself, since one arm runs the same as when it is written as a statement |
+| `return`, `raise`, `break`, `next` | `exit` |
+| `retry` | `exit`, since it runs the body of its `begin` again, and the ways out of that body are read there |
+| `x = read or return missing`, and any other exit inside an expression | an `if` for each operator or ternary the exit is under, in the list before the statement itself |
 | anything else | `opaque` |
+
+Ruby lets a `return`, a `raise` or a call that responds be part of an expression, so a caller that asks for the ways out of a body sets `endings`, and the lowering then reads each expression that has one in the order Ruby evaluates it. `found = read or return head(:not_found)` becomes an `if` on `found = read` whose else arm leaves. A statement whose expression leaves on every path, as `render(...) and return` does, ends there. A caller that only asks under which conditions its calls run leaves `endings` out, because a call on the left of an `or` runs whichever side the path goes on from.
 
 A `when` arm's condition compares the case's subject with each of its patterns, so `when :put, :patch` under `case method` reads `method == :put || method == :patch`, one comparison per pattern. `when` compares with `===`, which for a literal is `==`. A class, a range, a regex or a name compares some other way, which the condition vocabulary cannot say, so that pattern stays opaque and quotes the source, `Integer === value`. An `in` arm reads the same, with a pattern other than a literal quoted as `value in {status: 200}`, and its guard joined on with `&&`. `paths/caseArms.ts` reads an arm once for the lowering, which writes the text, and for `predicateOf`, which writes the comparison.
 
 Three things differ from Python, and they are why Ruby has its own lowering instead of sharing one:
 
-- **`raise` is an ordinary method call.** The adapter recognises a throw by the call's name, since there is no keyword node to match.
+- **`raise` is an ordinary method call.** The adapter recognises a throw by the call's name, since there is no keyword node to match. A bare `raise` parses as an identifier. It ends its path, and it isn't an outcome of its own, because it raises again what its `rescue` caught.
 - **A `return` inside a `do` block returns from the method**, so the scan for returns goes into `do` blocks. A lambda keeps its own `return`, so the scan does not go into a lambda.
 - **A method returns its last expression** without a `return`. Python has no equivalent.
 
