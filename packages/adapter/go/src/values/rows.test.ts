@@ -99,7 +99,7 @@ describe("builtins", () => {
 
   it("keeps appending to a slice of unknown length unknown in length", () => {
     expect(called(BUILTIN, "append", unbounded(text("a")), text("b"))).toBe(
-      "unbounded",
+      "[(a|b)...]",
     );
     expect(called(BUILTIN, "append", hole("xs"), text("b"))).toBe("{value}");
     expect(applied(goRows, APPEND_ALL, hole("xs"), hole("more"))).toBe(

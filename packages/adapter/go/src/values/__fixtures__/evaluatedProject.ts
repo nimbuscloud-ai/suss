@@ -2,7 +2,8 @@
  * A Go project read into facts with the evaluator bound over them, for a
  * test of what an expression evaluates to. A value is rendered as a
  * short string: a hole in braces, a choice of literals in parentheses,
- * and several constants joined by `|`.
+ * several constants joined by `|`, and a list of unknown length as its
+ * element and `...` in brackets.
  */
 
 import { goFixture } from "../../__fixtures__/goProject.js";
@@ -59,6 +60,7 @@ const RENDERED: {
   hole: (value) => `{${value.name}}`,
   sequence: (value) =>
     `[${value.items.map((item) => render(item.value)).join(", ")}]`,
+  unbounded: (value) => `[${render(value.element)}...]`,
 };
 
 /** Any other kind of value renders as the name of its kind. */
