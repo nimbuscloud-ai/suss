@@ -1399,7 +1399,7 @@ export function bodyOfMethod(
     read,
     found.map((one) => one.at),
   );
-  const around = handlersIn(method, bodyRead.exceptions);
+  const around = handlersIn(method, bodyRead.exceptions, facts);
   const extra = found.map(({ effect, at }) => ({
     effect,
     site: siteOf(at),

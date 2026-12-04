@@ -4,7 +4,11 @@
  * paths through it raise the error again.
  */
 
-import { leavesOnEveryPath, raisesAgainOf } from "@suss/extractor";
+import {
+  leavesOnEveryPath,
+  raisesAgainOf,
+  raisesOnceKept,
+} from "@suss/extractor";
 
 import {
   BLOCK_TYPES,
@@ -17,6 +21,7 @@ import {
   readCallArgs,
   statementsOf,
 } from "./ast.js";
+import { decidesPresence, presenceMethodsIn } from "./defaulted.js";
 import { classesOf, RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { handlersOver, rescuesAround } from "./handlers.js";
 import { isBareMethodCall, localNamesIn } from "./paths/bareCalls.js";
@@ -24,6 +29,7 @@ import { caseArmOf } from "./paths/caseArms.js";
 import { lowerRubyBody } from "./paths/lowering.js";
 import { constructedClass } from "./raises.js";
 import { constantRefCandidates, nestingAt } from "./scope.js";
+import { writtenNodeOf, writtenNodesOf } from "./values/evaluator.js";
 
 import type {
   CatchClause,
@@ -31,7 +37,8 @@ import type {
   CaughtClasses,
   RaisedClass,
 } from "@suss/behavioral-ir";
-import type { CaughtTest, RawBranch } from "@suss/extractor";
+import type { Database } from "@suss/datalog";
+import type { CaughtTest, RaiseAfter, RawBranch } from "@suss/extractor";
 import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
 import type { PatternTest } from "./paths/caseArms.js";
@@ -53,6 +60,7 @@ const HANDLER_WORDS = /\b(?:rescue|ensure|suppress)\b/;
 export function handlersIn(
   method: RbNode,
   exceptions: RunExceptions = RUBY_EXCEPTIONS,
+  facts?: Database,
 ): HandlersIn {
   const body = statementsOf(method);
   if (body === null || !HANDLER_WORDS.test(body.text)) {
@@ -63,6 +71,8 @@ export function handlersIn(
     nesting: nestingAt(method),
     locals: localNamesIn(method),
     read: new NodeMap(),
+    body,
+    facts,
   };
   return (node) => handlersAt(node, method, reading);
 }
@@ -86,6 +96,9 @@ interface Reading {
   locals: ReadonlySet<string>;
   /** Each clause once it has been read, since many calls are under the same one. */
   read: NodeMap<CatchClause>;
+  /** The statements of the method the handlers are written in. */
+  body: RbNode;
+  facts: Database | undefined;
 }
 
 function handlersAt(
@@ -200,7 +213,7 @@ function defaultRescued(reading: Reading): HandlerClasses {
   return { classes: [reading.exceptions.read(standard)], someUnread: false };
 }
 
-/** The classes these constants refer to. Anything but a constant, such as `*ERRORS`, is one the run could not read. */
+/** The classes these constants refer to, and those in the array `*ERRORS` spreads. Anything else is one the run could not read. */
 function classesListed(
   nodes: readonly RbNode[],
   reading: Reading,
@@ -208,6 +221,12 @@ function classesListed(
   const classes: ExceptionClass[] = [];
   let someUnread = false;
   for (const node of nodes) {
+    const spread = spreadClasses(node, reading);
+    if (spread !== null) {
+      classes.push(...spread.classes);
+      someUnread ||= spread.someUnread;
+      continue;
+    }
     const candidates = constantRefCandidates(node, reading.nesting);
     if (candidates.length === 0) {
       someUnread = true;
@@ -216,6 +235,22 @@ function classesListed(
     classes.push(reading.exceptions.read({ text: node.text, candidates }));
   }
   return { classes, someUnread };
+}
+
+/** The classes a splat of an array lists, or null for a node that is not a splat of an array the facts can read. */
+function spreadClasses(node: RbNode, reading: Reading): HandlerClasses | null {
+  const spread = node.type === "splat_argument" ? children(node)[0] : null;
+  const written =
+    spread === undefined || spread === null
+      ? null
+      : writtenNodeOf(spread, reading.facts);
+  // The classes in the array are named from where the array is written.
+  return written?.type === "array"
+    ? classesListed(children(written), {
+        ...reading,
+        nesting: nestingAt(written),
+      })
+    : null;
 }
 
 /** An `ensure` that leaves the method drops whatever was raised, on the paths where it does. */
@@ -233,21 +268,33 @@ function raisedAgainIn(
   body: RbNode | null,
   reading: Reading,
 ): Pick<CatchClause, "raisesAgain"> {
+  if (body === null) {
+    return {};
+  }
   const caught = caughtName(clause);
-  const rebound = caught !== null && body !== null && assigns(body, caught);
+  const rebound = caught !== null && assigns(body, caught);
   const derived = rebound && assignsFromItself(body, caught);
   const name = rebound ? null : caught;
-  const raises =
-    body === null ? [] : within(body, (one) => isRaise(one, reading));
-  const again = raises.filter(
+  const raises = within(body, (one) => isRaise(one, reading));
+  const spelled = raises.filter(
     (raise) =>
       raisesByName(raise, derived ? caught : name) ||
       (raisesCurrent(raise) && !inOtherClause(raise, clause)),
   );
-  if (body === null || again.length === 0) {
+  // The facts don't know a later write replaces the caught name, so its own raises are left to the reading above.
+  const throughValue = raises.filter(
+    (raise) =>
+      !raisesByName(raise, caught) &&
+      heldIn(raise, clause, reading) !== "never",
+  );
+  const again = raises.filter(
+    (raise) => spelled.includes(raise) || throughValue.includes(raise),
+  );
+  const kept = caught === null ? undefined : keptFor(clause, body, reading);
+  if (again.length === 0 && kept === undefined) {
     return {};
   }
-  if (isRaise(body, reading)) {
+  if (again.length > 0 && isRaise(body, reading)) {
     return { raisesAgain: true };
   }
   const otherEnds = [
@@ -261,10 +308,110 @@ function raisedAgainIn(
     // After `e = wrap(e)`, a `raise e` may or may not raise what was rescued.
     unsure: (raise) =>
       rescuesAround(raise, (one) => one.id === clause.id).length > 0 ||
-      (derived && raisesByName(raise, caught)),
+      (derived && raisesByName(raise, caught)) ||
+      (!spelled.includes(raise) &&
+        throughValue.includes(raise) &&
+        heldIn(raise, clause, reading) === "sometimes"),
     testOf: (condition) => testOf(condition, name, reading),
+    kept,
   });
   return raisesAgain === undefined ? {} : { raisesAgain };
+}
+
+/** Whether a raise raises what a clause rescued: surely, sometimes among other values, or never. */
+type Held = "surely" | "sometimes" | "never";
+
+/** Reads a raise's argument through the facts, which give `rescue => e` the clause as the value of `e`. */
+function heldIn(raise: RbNode, clause: RbNode, reading: Reading): Held {
+  const first = firstArgument(raise);
+  const written =
+    first === undefined ? [] : writtenNodesOf(first, reading.facts);
+  if (!written.some((one) => one?.id === clause.id)) {
+    return "never";
+  }
+  return written.every((one) => one?.id === clause.id || one?.type === "nil")
+    ? "surely"
+    : "sometimes";
+}
+
+/**
+ * Whether a clause keeps what it rescued for a later raise, `error ||= e`
+ * then `raise error if error`. Sure when one of the body's own statements
+ * keeps it and only tests of whether it was kept come before the raise.
+ */
+function keptFor(
+  clause: RbNode,
+  body: RbNode,
+  reading: Reading,
+): { unsure: boolean } | undefined {
+  const raises = within(reading.body, (one) => isRaise(one, reading)).filter(
+    (raise) => !isWithin(raise, clause),
+  );
+  const later = raises.filter(
+    (raise) => heldIn(raise, clause, reading) !== "never",
+  );
+  if (later.length === 0) {
+    return undefined;
+  }
+  const sure =
+    keepsAtTopLevel(body, clause, reading) &&
+    later.some(
+      (raise) =>
+        heldIn(raise, clause, reading) === "surely" &&
+        raisesOnceKept(raiseAfter(raise, raises, clause, reading)),
+    );
+  return { unsure: !sure };
+}
+
+function isWithin(node: RbNode, outer: RbNode): boolean {
+  return node.startIndex >= outer.startIndex && node.endIndex <= outer.endIndex;
+}
+
+const WRITES = new Set(["assignment", "operator_assignment"]);
+
+/** Whether one of the body's own statements writes what the clause rescued, so every path leaving by the body's end has kept it. */
+function keepsAtTopLevel(
+  body: RbNode,
+  clause: RbNode,
+  reading: Reading,
+): boolean {
+  return children(body).some((statement) => {
+    const right = WRITES.has(statement.type) ? field(statement, "right") : null;
+    return right !== null && holdsCaught(right, clause, reading);
+  });
+}
+
+function holdsCaught(node: RbNode, clause: RbNode, reading: Reading): boolean {
+  return writtenNodesOf(node, reading.facts).some(
+    (one) => one?.id === clause.id,
+  );
+}
+
+function raiseAfter(
+  raise: RbNode,
+  raises: readonly RbNode[],
+  clause: RbNode,
+  reading: Reading,
+): RaiseAfter<RbNode, RbNode> {
+  const otherEnds = [
+    ...raises.filter((one) => one.id !== raise.id),
+    ...exitsFrom(reading.body),
+  ];
+  const over = clause.parent?.endIndex ?? clause.endIndex;
+  const presence = presenceMethodsIn(reading.facts);
+  return {
+    ...lowerRubyBody(reading.body, [raise, ...otherEnds], { endings: true }),
+    raise,
+    otherEnds,
+    afterHandler: (condition) => condition.startIndex >= over,
+    keptPasses: (condition, positive) =>
+      decidesPresence(
+        condition,
+        positive,
+        (expression) => holdsCaught(expression, clause, reading),
+        presence,
+      ),
+  };
 }
 
 /** The name the clause gives what it caught. */

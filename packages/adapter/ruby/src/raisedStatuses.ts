@@ -264,7 +264,7 @@ export function raisesRead(
     return [];
   }
   const nesting = nestingAt(method);
-  const around = handlersIn(method, exceptions);
+  const around = handlersIn(method, exceptions, facts);
   return calls.map((call) => {
     const ref = raisedClassRef(call, nesting, facts);
     const exception = ref === null ? null : exceptions.read(ref);

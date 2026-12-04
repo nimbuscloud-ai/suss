@@ -173,6 +173,10 @@ describe("a raise under a rescue in a Rails action", () => {
       "app/models/grove.rb": "class Grove < ApplicationRecord\nend\n",
       "app/errors/missing.rb": "class Missing < StandardError; end\n",
       "app/errors/lost.rb": "class Lost < Missing; end\n",
+      "app/errors/listed.rb":
+        "module Listed\n  LOST = [Lost].freeze\n  OTHERS = [ArgumentError, KeyError].freeze\nend\n",
+      "app/errors/shelf.rb":
+        "module Shelf\n  class Missing < StandardError; end\n  MISSING = [Missing].freeze\nend\n",
       "app/controllers/application_controller.rb":
         "class ApplicationController < ActionController::API\nend\n",
       "app/controllers/groves_controller.rb": `
@@ -229,6 +233,55 @@ end
     [
       "find_lost\nhead :ok\nrescue *ERRORS\nhead :conflict",
       ["200", "409", "throw maybe", "410 maybe"],
+    ],
+    [
+      "find_lost\nhead :ok\nrescue *Listed::LOST\nhead :conflict",
+      ["200", "409"],
+    ],
+    [
+      "find_lost\nhead :ok\nrescue *Listed::OTHERS\nhead :conflict",
+      ["200", "409", "throw", "410"],
+    ],
+    [
+      "find_lost\nhead :ok\nrescue NameError, *Listed::LOST => e\nhead :conflict",
+      ["200", "409"],
+    ],
+    [
+      "find_lost\nhead :ok\nrescue *Shelf::MISSING\nhead :conflict",
+      ["200", "409", "throw", "410"],
+    ],
+    [
+      "failure = nil\nbegin\nfind_lost\nrescue Lost => e\nfailure = e\nend\nraise failure if failure\nhead :ok",
+      ["200", "200", "throw", "throw", "throw", "410"],
+    ],
+    [
+      "error = nil\n[1, 2].each do |id|\nfind_lost\nrescue Missing => e\nerror ||= e\nend\nraise error if error.present?\nhead :ok",
+      ["200", "throw", "throw", "410"],
+    ],
+    [
+      "failure = nil\nbegin\nfind_lost\nrescue Lost => e\nfailure = e\nend\nreturn head(:accepted) if params[:quiet]\nraise failure unless failure.nil?\nhead :ok",
+      [
+        "202",
+        "202",
+        "200",
+        "200",
+        "throw",
+        "throw",
+        "throw maybe",
+        "410 maybe",
+      ],
+    ],
+    [
+      "failure = nil\nbegin\nfind_lost\nrescue Lost => e\nfailure = e if params[:strict]\nend\nraise failure if failure\nhead :ok",
+      ["200", "200", "throw", "throw", "throw maybe", "410 maybe"],
+    ],
+    [
+      "begin\nfind_lost\nrescue Lost => e\nkept = e\nraise kept\nend\nhead :ok",
+      ["200", "throw", "throw", "410"],
+    ],
+    [
+      "begin\nfind_lost\nrescue Lost => e\ne = ArgumentError.new\nraise e\nend\nhead :ok",
+      ["200", "throw", "410 maybe"],
     ],
     ["(find_lost rescue nil)\nhead :ok", ["200"]],
     ["raise Lost\nrescue Missing\nhead :conflict", ["409"]],

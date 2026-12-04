@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 
+import { Database } from "@suss/datalog";
 import { raiseLeaves } from "@suss/extractor";
 
 import { handlersIn, underHandlers } from "./caughtBy.js";
+import { emitPresenceMethodFacts } from "./defaulted.js";
 import { RUBY_EXCEPTIONS, RunExceptions } from "./exceptionClasses.js";
+import {
+  collectFileConstants,
+  emitConstantBindings,
+} from "./facts/constants.js";
+import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
 import { returnTerminal } from "./responseStatus.js";
+import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
 import type { RbNode } from "./parser.js";
 
@@ -17,6 +25,30 @@ async function leaves(
 ): Promise<string> {
   const root = (await parseRuby(`def show\n${body}\nend\n`))
     .rootNode as unknown as RbNode;
+  return leavesIn(root, raised, exceptions);
+}
+
+/** The same, read with the run's facts, which a kept error and a splatted constant are followed through. */
+async function leavesWithFacts(body: string, prelude = ""): Promise<string> {
+  const root = (await parseRuby(`${prelude}\ndef show\n${body}\nend\n`))
+    .rootNode as unknown as RbNode;
+  const db = new Database();
+  emitValueFacts(db, "f.rb", root);
+  emitConstantBindings(db, [collectFileConstants("f.rb", root)]);
+  emitPresenceMethodFacts(db, [{ "present?": true, "blank?": false }]);
+  bindEvaluator(db, {
+    files: [{ file: "f.rb", root }],
+    definitions: methodDefinitionsIn("f.rb", root),
+  });
+  return leavesIn(root, "KeyError", RUBY_EXCEPTIONS, db);
+}
+
+function leavesIn(
+  root: RbNode,
+  raised: string,
+  exceptions: RunExceptions,
+  facts?: Database,
+): string {
   const method = root.descendantsOfType("method")[0] as RbNode;
   const read = root
     .descendantsOfType("identifier")
@@ -24,7 +56,7 @@ async function leaves(
   const exception = exceptions.read({ text: raised, candidates: [raised] });
   return raiseLeaves({
     terminal: returnTerminal({ start: 1, end: 1 }),
-    ...underHandlers([handlersIn(method, exceptions)(read)], exception),
+    ...underHandlers([handlersIn(method, exceptions, facts)(read)], exception),
   });
 }
 
@@ -172,4 +204,44 @@ describe("what a handler in Ruby stops", () => {
       ),
     ).toBe("no");
   });
+});
+
+describe("a Ruby rescue that keeps what it caught, and one that splats a list", () => {
+  const kept = (keeps: string, after: string) =>
+    `error = nil\nbegin\n  read\nrescue KeyError => e\n  ${keeps}\nend\n${after}`;
+
+  it.each([
+    ["yes", kept("error = e", "raise error if error")],
+    ["yes", kept("error ||= e", "raise error if error.present?")],
+    ["yes", kept("error = e", "return if error.blank?\nraise error")],
+    [
+      "yes",
+      "error = nil\nitems.each do |item|\n  read\nrescue KeyError => e\n  error ||= e\nend\nraise error unless error.nil?",
+    ],
+    ["maybe", kept("error = e if strict?", "raise error if error")],
+    ["maybe", kept("error = e", "return if quiet?\nraise error if error")],
+    ["maybe", kept("error = e", "raise error if error && strict?")],
+    ["maybe", kept("error = e", "return if error.nil? || quiet?\nraise error")],
+    ["no", kept("log(e)", "raise error if error")],
+  ])("lets %s out of %j", async (answer, body) => {
+    expect(await leavesWithFacts(body)).toBe(answer);
+  });
+
+  it.each([
+    ["no", "LISTED = [KeyError].freeze", "*LISTED"],
+    ["yes", "LISTED = [IOError, ArgumentError].freeze", "*LISTED"],
+    ["no", "LISTED = [KeyError].freeze", "IOError, *LISTED"],
+    ["yes", "LISTED = [IOError].freeze", "ArgumentError, *LISTED"],
+    ["maybe", "LISTED = build_list", "*LISTED"],
+  ])(
+    "lets %s out after %j for `rescue %s`",
+    async (answer, prelude, listed) => {
+      expect(
+        await leavesWithFacts(
+          `begin\n  read\nrescue ${listed}\n  nil\nend`,
+          prelude,
+        ),
+      ).toBe(answer);
+    },
+  );
 });

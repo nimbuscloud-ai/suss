@@ -196,7 +196,7 @@ function subUnitStructure(
             EVERY_ARGLESS_CALL,
             reading.facts,
           ),
-          handlersIn(node, reading.exceptions),
+          handlersIn(node, reading.exceptions, reading.facts),
         );
   const found = effectsBesidesCalls(
     {
