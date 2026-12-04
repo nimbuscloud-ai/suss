@@ -9,6 +9,7 @@ import {
   withContractBodies,
 } from "../__fixtures__/pairs.js";
 import { checkPair, summaryWithDefinitionsInlined } from "../index.js";
+import { lowWhereKeysUnsettled } from "./unsettledKeys.js";
 
 import type {
   BehavioralSummary,
@@ -40,6 +41,8 @@ const GENERATOR =
   "the model's alias generator, `shouted`, is a function suss doesn't run";
 const SERIALIZER = "`size_text` doesn't say what type it sends";
 const EXCLUDE = "`exclude` is written in a way suss can't read";
+const HANDLER_WROTE =
+  "a handler returns a value the route's response model doesn't accept, and the body is what the handler wrote";
 
 const generated = (key: string): UnsettledKey => ({
   definition: PARCEL,
@@ -178,11 +181,7 @@ describe("a client reads a key the body leaves out", () => {
   });
 
   it("applies a reason without a definition to a body the summary writes out, and not to a model's", () => {
-    const written: UnsettledKey = {
-      about: "name",
-      reason:
-        "a handler returns a value the route's response model doesn't accept, and the body is what the handler wrote",
-    };
+    const written: UnsettledKey = { about: "name", reason: HANDLER_WROTE };
     const inline = checkPair(
       route({ body: record({ tracking_code: text }), unsettled: [written] }),
       client("trackingCode"),
@@ -273,6 +272,131 @@ describe("a body checked against the document it should match", () => {
     ).toEqual([
       `suss couldn't settle the type of "name" in Owner: ${SERIALIZER}`,
     ]);
+  });
+
+  it("cites a set of keys the document requires one of", () => {
+    const findings = checkPair(
+      route({
+        body: parcel,
+        definitions: { [PARCEL]: record({ tracking_code: text }) },
+        unsettled: [generated("tracking_code")],
+        declared: {
+          type: "record",
+          properties: {
+            trackingCode: optional(text),
+            tracking: optional(text),
+          },
+          requiredAnyOf: [{ keys: ["trackingCode", "tracking"] }],
+        },
+      }),
+      client(),
+    );
+    expect(
+      only(findings, "providerContractViolation").confidence?.reasons,
+    ).toEqual([
+      `suss couldn't settle the name of a key in Parcel, which may be "trackingCode" or "tracking": ${GENERATOR}`,
+    ]);
+  });
+
+  it("reaches a model under a map's values, and counts the keys past three", () => {
+    const findings = checkPair(
+      route({
+        body: { type: "dictionary", values: parcel },
+        definitions: { [PARCEL]: record({ tracking_code: text }) },
+        unsettled: [generated("tracking_code")],
+        declared: {
+          type: "dictionary",
+          values: record({
+            trackingCode: text,
+            isLate: text,
+            courier: text,
+            weight: text,
+          }),
+        },
+      }),
+      client(),
+    );
+    expect(
+      only(findings, "providerContractViolation").confidence?.reasons,
+    ).toEqual([
+      `suss couldn't settle the name of a key in Parcel, which may be "trackingCode", "isLate", "courier" or 1 more: ${GENERATOR}`,
+    ]);
+  });
+
+  it("follows each variant of a union, past one that doesn't have the key", () => {
+    const findings = checkPair(
+      route({
+        body: {
+          type: "union",
+          variants: [record({ owner }), record({ ref: text })],
+        },
+        definitions: { [OWNER]: record({ name: integer }) },
+        unsettled: [
+          {
+            definition: OWNER,
+            key: "name",
+            about: "value",
+            reason: SERIALIZER,
+          },
+        ],
+        declared: record({ owner: record({ name: text }) }),
+      }),
+      client(),
+    );
+    expect(
+      only(findings, "providerContractViolation").confidence?.reasons,
+    ).toEqual([
+      `suss couldn't settle the type of "name" in Owner: ${SERIALIZER}`,
+    ]);
+  });
+
+  it("leaves a difference at a list's items as it was, since it cites no key", () => {
+    const findings = checkPair(
+      route({
+        body: { type: "array", items: integer },
+        unsettled: [{ about: "name", reason: HANDLER_WROTE }],
+        declared: { type: "array", items: text },
+      }),
+      client(),
+    );
+    expect(only(findings, "providerContractViolation").confidence).toBe(
+      undefined,
+    );
+  });
+});
+
+describe("the walk to the record a finding cites", () => {
+  const cited = [{ transitionId: "t-200", path: [], keys: ["trackingCode"] }];
+  const misread = (): Finding =>
+    only(
+      checkPair(
+        route({ body: record({ code: text }), unsettled: [] }),
+        client("trackingCode"),
+      ),
+      "misreadProviderResponse",
+    );
+
+  it("stops at a ref that leads back to itself", () => {
+    const looped = route({
+      body: parcel,
+      definitions: { [PARCEL]: owner, [OWNER]: parcel },
+      unsettled: [generated("tracking_code")],
+    });
+    expect(lowWhereKeysUnsettled(misread(), looped, cited).confidence).toBe(
+      undefined,
+    );
+  });
+
+  it("finds no record in a response without a body", () => {
+    const empty: BehavioralSummary = {
+      ...provider("showParcel", [
+        transition("t-200", { output: response(200), isDefault: true }),
+      ]),
+      metadata: { unsettledKeys: [{ about: "name", reason: HANDLER_WROTE }] },
+    };
+    expect(lowWhereKeysUnsettled(misread(), empty, cited).confidence).toBe(
+      undefined,
+    );
   });
 });
 
