@@ -291,7 +291,10 @@ export {
 export type { UncheckedContract } from "./contract/contractCompleteness.js";
 export type { ComparedPair } from "./pairing/comparedPair.js";
 
-import { summaryWithDefinitionsInlined } from "./spelledOut.js";
+import {
+  keepingExtracted,
+  summaryWithDefinitionsInlined,
+} from "./spelledOut.js";
 
 export { summaryWithDefinitionsInlined } from "./spelledOut.js";
 export {
@@ -349,8 +352,9 @@ export function checkPair(
   consumer: BehavioralSummary,
   wrappers?: WrapperIndex,
 ): Finding[] {
-  const spelledOut = responsesWithoutUnstatedNull(
-    summaryWithDefinitionsInlined(provider),
+  const spelledOut = keepingExtracted(
+    responsesWithoutUnstatedNull(summaryWithDefinitionsInlined(provider)),
+    provider,
   );
   const consuming = summaryWithDefinitionsInlined(consumer);
   return checkSpelledOutPair(spelledOut, consuming, wrappers);

@@ -19,6 +19,7 @@ import {
   makeSide,
 } from "../coverage/responseMatch.js";
 import { withoutNull, withoutVariants } from "./unionVariants.js";
+import { type KeysAt, lowWhereKeysUnsettled } from "./unsettledKeys.js";
 
 import type {
   BehavioralSummary,
@@ -144,6 +145,15 @@ export function findOptionalAccesses(
   return out;
 }
 
+/** The last key of a path `findOptionalAccesses` gives, in the record the rest of the path leads to. */
+function keyAt(transitionId: string, path: readonly string[]): KeysAt {
+  return {
+    transitionId,
+    path: path.slice(0, -1),
+    keys: path.slice(-1),
+  };
+}
+
 function isOptionalShape(shape: TypeShape): boolean {
   return (
     shape.type === "union" && shape.variants.some((v) => v.type === "undefined")
@@ -253,14 +263,20 @@ export function checkBodyCompatibility(
           providerBody,
           consumerBodyShape,
         )) {
-          findings.push({
-            kind: "consumerContractViolation",
-            boundary,
-            provider: makeSide(provider, pt.id),
-            consumer: makeSide(consumer, ct.id),
-            description: `Consumer reads "${path.join(".")}" on status ${status}, but the provider declares it optional`,
-            severity: "info",
-          });
+          findings.push(
+            lowWhereKeysUnsettled(
+              {
+                kind: "consumerContractViolation",
+                boundary,
+                provider: makeSide(provider, pt.id),
+                consumer: makeSide(consumer, ct.id),
+                description: `Consumer reads "${path.join(".")}" on status ${status}, but the provider declares it optional`,
+                severity: "info",
+              },
+              provider,
+              [keyAt(pt.id, path)],
+            ),
+          );
         }
       }
     }
@@ -282,14 +298,20 @@ export function checkBodyCompatibility(
           pt.output.body,
           consumerBodyShape,
         )) {
-          findings.push({
-            kind: "consumerContractViolation",
-            boundary,
-            provider: makeSide(provider, pt.id),
-            consumer: makeSide(consumer, ct.id),
-            description: `Consumer reads "${path.join(".")}" on default branch (status ${successLabel}), but the provider declares it optional`,
-            severity: "info",
-          });
+          findings.push(
+            lowWhereKeysUnsettled(
+              {
+                kind: "consumerContractViolation",
+                boundary,
+                provider: makeSide(provider, pt.id),
+                consumer: makeSide(consumer, ct.id),
+                description: `Consumer reads "${path.join(".")}" on default branch (status ${successLabel}), but the provider declares it optional`,
+                severity: "info",
+              },
+              provider,
+              [keyAt(pt.id, path)],
+            ),
+          );
         }
       }
     }

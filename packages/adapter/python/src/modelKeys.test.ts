@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { readUnsettledKeys } from "@suss/behavioral-ir";
 import { bodyShapesMatch } from "@suss/ir-core";
 
 import { TEST_ROUTE_MODELS } from "./__fixtures__/modelLibrary.js";
@@ -11,7 +12,11 @@ import {
   spelledOut,
 } from "./__fixtures__/modelRoutes.js";
 
-import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  TypeShape,
+  UnsettledKey,
+} from "@suss/behavioral-ir";
 import type { DecoratedFunctionRoute, PythonPack } from "./pack.js";
 
 const TEXT: TypeShape = { type: "text" };
@@ -57,12 +62,6 @@ from pydantic.alias_generators import to_camel, to_pascal
 app = FastAPI()
 
 `;
-
-interface UnsettledKey {
-  definition?: string;
-  key?: string;
-  reason: string;
-}
 
 interface RouteRead {
   request: TypeShape | null;
@@ -118,7 +117,7 @@ def save(parcel: Parcel):
             definitions,
           ),
     response: sentBody(handler),
-    unsettled: (handler.metadata?.unsettledKeys ?? []) as UnsettledKey[],
+    unsettled: readUnsettledKeys(handler),
     handler,
   };
 }
@@ -836,6 +835,7 @@ class Parcel(BaseModel):
       {
         definition: expect.stringMatching(/^Parcel@[0-9a-f]+:response$/),
         key: "code",
+        about: "name",
         reason:
           "the model's alias generator, `shouted`, is a function suss doesn't run",
       },
@@ -954,6 +954,7 @@ class Parcel(AppModel):
     expect(reasonsOf(read, "response")).toEqual([
       {
         definition: expect.stringMatching(/:response$/),
+        about: "name",
         reason:
           "`sent` decides what the model is sent as, and suss doesn't run it",
       },
@@ -990,14 +991,16 @@ class Parcel(BaseModel):
         loose: UNKNOWN,
       }),
     );
-    expect(reasonsOf(read, "response").map(({ key }) => key)).toEqual([
-      "size",
-      "cost",
-      "loose",
+    expect(
+      reasonsOf(read, "response").map(({ key, about }) => [key, about]),
+    ).toEqual([
+      ["size", "value"],
+      ["cost", "value"],
+      ["loose", "value"],
     ]);
   });
 
-  it("gives the reason fora route whose options it can't read", async () => {
+  it("gives the reason for a route whose options it can't read", async () => {
     const aliases = await readRoute(PARCEL, {
       options: "response_model=Parcel, response_model_by_alias=by_alias()",
     });
@@ -1008,7 +1011,11 @@ class Parcel(BaseModel):
         is_late: BOOLEAN,
       }),
     );
-    expect(reasonsOf(aliases, "response")).toHaveLength(3);
+    expect(reasonsOf(aliases, "response").map(({ about }) => about)).toEqual([
+      "name",
+      "name",
+      "name",
+    ]);
     for (const option of [
       "response_model_exclude_none=pick()",
       "response_model_exclude=pick()",
@@ -1021,15 +1028,17 @@ class Parcel(BaseModel):
       expect([option, reasonsOf(read, "response")]).toEqual([
         option,
         [
-          expect.objectContaining({
+          {
+            definition: expect.stringMatching(/:response:/),
+            about: "sent",
             reason: expect.stringContaining("decorator"),
-          }),
+          },
         ],
       ]);
     }
   });
 
-  it("gives the reason forattributes a route lists of a list outside the key for every item", async () => {
+  it("gives the reason for attributes a route lists of a list outside the key for every item", async () => {
     const read = await readRoute(PARCEL, {
       options:
         'response_model=list[Parcel], response_model_exclude={"courier_name"}',
@@ -1043,17 +1052,22 @@ class Parcel(BaseModel):
       }),
     });
     expect(reasonsOf(read, "response")).toEqual([
-      expect.objectContaining({ reason: expect.stringContaining("list") }),
+      expect.objectContaining({
+        about: "sent",
+        reason: expect.stringContaining("list"),
+      }),
     ]);
   });
 
-  it("gives the reason fora field it can't tell is sent", async () => {
+  it("gives the reason for a field it can't tell is sent", async () => {
     const read = await readRoute(`
 class Parcel(BaseModel):
     code: str = Field(exclude=pick())
 `);
     expect(read.response).toEqual(record({ code: optional(TEXT) }));
-    expect(reasonsOf(read, "response").map(({ key }) => key)).toEqual(["code"]);
+    expect(
+      reasonsOf(read, "response").map(({ key, about }) => [key, about]),
+    ).toEqual([["code", "sent"]]);
   });
 });
 

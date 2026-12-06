@@ -107,9 +107,21 @@ async function toldOf(
   decorator: string,
   fields: readonly string[],
 ): Promise<string[]> {
+  const findings = await misreadsOf(decorator, fields);
+  return findings.flatMap(({ description }) =>
+    fields.filter((name) => description.includes(`"${name}"`)),
+  );
+}
+
+/** What a client that reads these fields off the body of a route decorated this way is told it misreads. */
+async function misreadsOf(
+  decorator: string,
+  fields: readonly string[],
+  models = MODELS,
+): Promise<Finding[]> {
   const read = fields.map((name) => `\${body.${name}}`).join(" ");
   const app = written({
-    "api/main.py": `${MODELS}
+    "api/main.py": `${models}
 @app.get("/parcels", ${decorator})
 def show() -> Any:
     parcel = load()
@@ -137,11 +149,7 @@ def show() -> Any:
     ["api", python("fastapi")],
     ["web", typescript("fetch")],
   ]);
-  return findings
-    .filter(({ kind }) => kind === "misreadProviderResponse")
-    .flatMap(({ description }) =>
-      fields.filter((name) => description.includes(`"${name}"`)),
-    );
+  return findings.filter(({ kind }) => kind === "misreadProviderResponse");
 }
 
 /** What a document whose parcel has these properties is told of a route decorated this way. */
@@ -150,6 +158,17 @@ async function againstDocument(
   properties: Record<string, string>,
   isList = false,
 ): Promise<string[]> {
+  const findings = await violationsOf(decorator, properties, isList);
+  return findings.map(({ description }) => description);
+}
+
+/** The findings that a route decorated this way doesn't match a document whose parcel has these properties. */
+async function violationsOf(
+  decorator: string,
+  properties: Record<string, string>,
+  isList: boolean,
+  models = MODELS,
+): Promise<Finding[]> {
   const parcel = [
     "type: object",
     `required: [${Object.keys(properties).join(", ")}]`,
@@ -163,7 +182,7 @@ async function againstDocument(
     ? ["type: array", "items:", ...parcel.map((line) => `  ${line}`)]
     : parcel;
   const app = written({
-    "api/main.py": `${MODELS}
+    "api/main.py": `${models}
 @app.get("/parcels", ${decorator})
 def show() -> Any:
     parcel = load()
@@ -190,9 +209,7 @@ ${schema.map((line) => `                ${line}`).join("\n")}
     ["api", python("fastapi")],
     ["api", contract("openapi", "openapi.yaml")],
   ]);
-  return findings
-    .filter(({ kind }) => kind === "providerContractViolation")
-    .map(({ description }) => description);
+  return findings.filter(({ kind }) => kind === "providerContractViolation");
 }
 
 const SENT = {
@@ -279,5 +296,73 @@ describe("a client that reads what a pydantic model sends", () => {
         ["trackingCode", "courier"],
       ),
     ).toEqual(["courier"]);
+  }, 120_000);
+});
+
+const SHOUTED = `${MODELS}
+def shouted(name: str) -> str:
+    return name.upper()
+
+
+class ShoutedParcel(BaseModel):
+    model_config = ConfigDict(alias_generator=shouted)
+    tracking_code: str
+
+`;
+
+const NOT_RUN =
+  "the model's alias generator, `shouted`, is a function suss doesn't run";
+
+describe("a model whose keys a generator the project wrote decides", () => {
+  it("leaves a client's read an error, at low confidence with the reason", async () => {
+    const findings = await misreadsOf(
+      "response_model=ShoutedParcel",
+      ["TRACKING_CODE"],
+      SHOUTED,
+    );
+    expect(
+      findings.map(({ severity, confidence }) => ({ severity, confidence })),
+    ).toEqual([
+      {
+        severity: "error",
+        confidence: {
+          level: "low",
+          reasons: [
+            `suss couldn't settle the name of a key in ShoutedParcel, which may be "TRACKING_CODE": ${NOT_RUN}`,
+          ],
+        },
+      },
+    ]);
+  }, 120_000);
+
+  it("keeps a read of a key that settled at high confidence", async () => {
+    const findings = await misreadsOf("response_model=ParcelRead", [
+      "tracking_code",
+    ]);
+    expect(findings.map(({ confidence }) => confidence)).toEqual([
+      { level: "high", reasons: [] },
+    ]);
+  }, 120_000);
+
+  it("leaves a document's required key an error, at low confidence with the reason", async () => {
+    const findings = await violationsOf(
+      "response_model=ShoutedParcel",
+      { TRACKING_CODE: "string" },
+      false,
+      SHOUTED,
+    );
+    expect(
+      findings.map(({ severity, confidence }) => ({ severity, confidence })),
+    ).toEqual([
+      {
+        severity: "error",
+        confidence: {
+          level: "low",
+          reasons: [
+            `suss couldn't settle the name of a key in ShoutedParcel, which may be "TRACKING_CODE": ${NOT_RUN}`,
+          ],
+        },
+      },
+    ]);
   }, 120_000);
 });
