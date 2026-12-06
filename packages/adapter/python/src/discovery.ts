@@ -61,6 +61,7 @@ import {
 import { effectSitesIn, invocationSites } from "./paths/effects.js";
 import {
   raisedResponses,
+  returnedResponseBody,
   returnedResponseStatus,
   statusNumberOf,
 } from "./paths/raisedResponses.js";
@@ -728,20 +729,43 @@ export function returnBranch(
   statement: PyNode,
   ctx: TerminalContext,
 ): TerminalBranch {
-  const range = rangeOf(statement);
-  const writtenBody = returnedBodyShape(statement);
-  const throughModel =
-    writtenBody !== null &&
-    ctx.model !== undefined &&
-    isSentThroughModel(statement, writtenBody, ctx.model);
   return responseBranchAt(
-    range,
+    rangeOf(statement),
     returnStatusReading(statement, ctx),
-    writtenBody === null || throughModel
-      ? ctx.responseShape.reading
-      : writtenReading(writtenBody, range),
+    returnBodyReading(statement, ctx),
     ctx,
   );
+}
+
+/**
+ * The body a return sends. A library response it returns sends its own
+ * body, and a value that goes through the response model is sent as the
+ * model. Any other value is its own body, or the route's declared body
+ * when there is no model and the value doesn't settle.
+ */
+function returnBodyReading(
+  statement: PyNode,
+  ctx: TerminalContext,
+): Reading<TypeShape> {
+  const response = returnedResponseBody(statement, {
+    calls: ctx.pattern.responseConstructors ?? [],
+    module: ctx.module,
+    facts: ctx.facts,
+  });
+  if (response !== null) {
+    return response;
+  }
+  const written = returnedBodyShape(statement, ctx.facts);
+  if (
+    ctx.model !== undefined &&
+    isSentThroughModel(statement, written, ctx.model)
+  ) {
+    return ctx.responseShape.reading;
+  }
+  if (written !== null) {
+    return writtenReading(written, rangeOf(statement));
+  }
+  return ctx.model === undefined ? ctx.responseShape.reading : absentReading;
 }
 
 /**
@@ -835,13 +859,6 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
     constants: options.ctx.pattern.statusCodeConstants ?? {},
   });
   const terminals = bodyTerminals(body, raised);
-  // A lone `return {"status": "ok"}` says what the response is even though
-  // the decorator says nothing, so it is read the same as a body with
-  // several exits.
-  const soleReturnWritesBody =
-    terminals.length === 1 &&
-    terminals[0]?.type === "return" &&
-    returnedBodyShape(terminals[0].statement) !== null;
   if (terminals.length === 0) {
     return null;
   }
@@ -855,10 +872,34 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
     fallthrough: fallthroughBranch(options.definitionNode, options.ctx),
     facts: options.ctx.facts,
   });
-  const alwaysRaises = branches[0]?.terminal.kind === "throw";
-  return branches.length > 1 || soleReturnWritesBody || alwaysRaises
+  const [only] = branches;
+  const alwaysRaises = only?.terminal.kind === "throw";
+  return branches.length > 1 ||
+    alwaysRaises ||
+    (only !== undefined && saysMoreThanDeclared(only, options.ctx))
     ? branches
     : null;
+}
+
+/**
+ * Whether a lone exit says more than the route declares: a body of its
+ * own, as `return {"status": "ok"}` writes where the decorator says
+ * nothing, or a status of its own, as `return Response(status_code=204)`
+ * states. It is then read the same as a body with several exits.
+ */
+function saysMoreThanDeclared(
+  branch: RawBranch,
+  ctx: TerminalContext,
+): boolean {
+  const status = branch.statusCodeReading?.reading;
+  const body = branch.bodyShapeReading?.reading;
+  const ownStatus =
+    status !== undefined &&
+    status.kind !== "absent" &&
+    status !== ctx.declaredStatus.reading;
+  return (
+    ownStatus || (body !== undefined && body !== ctx.responseShape.reading)
+  );
 }
 
 /** What one return says about the status, through a response the library builds first and the returned tuple second. */

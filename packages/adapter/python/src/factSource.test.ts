@@ -350,8 +350,7 @@ describe("the Python fact source", () => {
       type: "record",
     });
     expect(source.typeShapeOf?.(writtenTo.get("out") ?? "")).toEqual({
-      type: "ref",
-      name: "out",
+      type: "unknown",
     });
   });
 

@@ -503,6 +503,10 @@ export interface PyStatusCall {
   statusArgument?: number;
   /** What the library sends when the call states no status of its own. */
   defaultStatusCode?: number;
+  /** The keyword whose value a returned response sends as a JSON body, FastAPI's `content`. */
+  bodyKeyword?: string;
+  /** The index of the positional argument giving that body, 0 for `JSONResponse(content)`. */
+  bodyArgument?: number;
   /**
    * Set when the call itself raises, as Flask's `abort(404)` does, so it
    * ends the request wherever in an expression it runs. Left out for an

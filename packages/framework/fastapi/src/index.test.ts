@@ -27,7 +27,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("6");
+    expect(pack.version).toBe("7");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -84,10 +84,14 @@ describe("fastapiFramework", () => {
           {
             callee: "fastapi.responses.JSONResponse",
             statusKeyword: "status_code",
+            bodyKeyword: "content",
+            bodyArgument: 0,
           },
           {
             callee: "starlette.responses.JSONResponse",
             statusKeyword: "status_code",
+            bodyKeyword: "content",
+            bodyArgument: 0,
           },
         ],
         wrappers: fastapiWrappers(["fastapi"]),
