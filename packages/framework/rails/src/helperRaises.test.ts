@@ -164,6 +164,52 @@ describe("a raise in a method a Rails action calls", () => {
   });
 });
 
+/** A service whose methods the reach walk reads, each rescuing in a way only the run's facts settle. */
+const FINDER = `
+class Finder
+  def initialize(id)
+    @id = id
+  end
+
+  def find_lost
+    raise Lost if @id == "lost"
+    @id
+  end
+
+  def kept_in_loop
+    error = nil
+    [1, 2].each do |_|
+      find_lost
+    rescue Missing => e
+      error ||= e
+    end
+    raise error if error.present?
+  end
+
+  def raised_and_kept
+    failure = nil
+    begin
+      raise Lost if @id == "lost"
+    rescue Lost => e
+      failure = e
+    end
+    raise failure if failure
+  end
+
+  def listed
+    find_lost
+  rescue *Listed::LOST
+    nil
+  end
+
+  def others
+    find_lost
+  rescue *Listed::OTHERS
+    nil
+  end
+end
+`;
+
 describe("a raise under a rescue in a Rails action", () => {
   /** The outcomes of `show` with this body, each marked when a handler around it may catch it. */
   async function showing(body: string): Promise<string[]> {
@@ -177,6 +223,7 @@ describe("a raise under a rescue in a Rails action", () => {
         "module Listed\n  LOST = [Lost].freeze\n  OTHERS = [ArgumentError, KeyError].freeze\nend\n",
       "app/errors/shelf.rb":
         "module Shelf\n  class Missing < StandardError; end\n  MISSING = [Missing].freeze\nend\n",
+      "app/services/finder.rb": FINDER,
       "app/controllers/application_controller.rb":
         "class ApplicationController < ActionController::API\nend\n",
       "app/controllers/groves_controller.rb": `
@@ -284,6 +331,13 @@ end
       ["200", "throw", "410 maybe"],
     ],
     ["(find_lost rescue nil)\nhead :ok", ["200"]],
+    ["Finder.new(params[:id]).kept_in_loop\nhead :ok", ["200", "throw", "410"]],
+    [
+      "Finder.new(params[:id]).raised_and_kept\nhead :ok",
+      ["200", "throw", "410"],
+    ],
+    ["Finder.new(params[:id]).listed\nhead :ok", ["200"]],
+    ["Finder.new(params[:id]).others\nhead :ok", ["200", "throw", "410"]],
     ["raise Lost\nrescue Missing\nhead :conflict", ["409"]],
     [
       "raise Lost\nrescue ArgumentError\nhead :conflict",

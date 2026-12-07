@@ -1156,6 +1156,7 @@ async function runRuby(
       inheritedMethods,
       bodyBlocks,
       environmentIn: db,
+      rescuesIn: db,
       dynamicNames: watchedNames,
       exceptions,
       gapHandling,

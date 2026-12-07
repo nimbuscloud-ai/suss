@@ -51,7 +51,7 @@ import {
   spanOf,
 } from "../ast.js";
 import { claimedNodesOf, claimingMethodOf } from "../claims.js";
-import { bodyOfMethod, claimsFactsOf } from "../discovery.js";
+import { bodyOfMethod, claimsFactsOf, rescueFactsOf } from "../discovery.js";
 import { exitingBranches } from "../exits.js";
 import { INVOKE_METHOD, SENDING_METHODS } from "../facts/languageWords.js";
 import { nodeId } from "../facts/values.js";
@@ -409,6 +409,7 @@ export async function reachedFunctions(
               options.exceptions,
               library,
               options.claimsIn,
+              rescueFactsOf(options),
             );
       const raw = libraryUnit(target, options, undefined, raises);
       dropPropertyReads(raw, propertyReadsByKey.get(key));

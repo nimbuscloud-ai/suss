@@ -217,14 +217,20 @@ export function helperRaiseEndings(
   exceptions: RunExceptions | undefined,
   libraryExceptions: Readonly<Record<string, LibraryException>>,
   facts?: Database,
+  rescueFacts: Database | undefined = facts,
 ): EndingCall[] {
-  return endingsAtRaises(method, exceptions, facts, (call, exception) =>
-    raisedTerminal(
-      { libraryExceptions },
-      exception,
-      "eachRoute",
-      rangeOf(call),
-    ),
+  return endingsAtRaises(
+    method,
+    exceptions,
+    facts,
+    (call, exception) =>
+      raisedTerminal(
+        { libraryExceptions },
+        exception,
+        "eachRoute",
+        rangeOf(call),
+      ),
+    rescueFacts,
   );
 }
 
@@ -234,8 +240,9 @@ export function endingsAtRaises(
   exceptions: RunExceptions | undefined,
   facts: Database | undefined,
   terminalOf: (call: RbNode, exception: ExceptionClass | null) => RawTerminal,
+  rescueFacts: Database | undefined = facts,
 ): EndingCall[] {
-  return raisesRead(method, exceptions, facts)
+  return raisesRead(method, exceptions, facts, rescueFacts)
     .map(({ call, exception, under }) => ({
       call,
       terminal: terminalOf(call, exception),
@@ -253,18 +260,23 @@ export interface RaiseRead {
   under: UnderHandlers;
 }
 
-/** Every raise in a method, or in a block or lambda a pack claims, with what the run read about it. */
+/**
+ * Every raise in a method, or in a block or lambda a pack claims, with
+ * what the run read about it. The rescue reader gets the facts in
+ * `rescueFacts`, which a reached method has even when it lacks `facts`.
+ */
 export function raisesRead(
   method: RbNode,
   exceptions: RunExceptions = RUBY_EXCEPTIONS,
   facts?: Database,
+  rescueFacts: Database | undefined = facts,
 ): RaiseRead[] {
   const calls = raisesIn(method, claimedIn(method, facts));
   if (calls.length === 0) {
     return [];
   }
   const nesting = nestingAt(method);
-  const around = handlersIn(method, exceptions, facts);
+  const around = handlersIn(method, exceptions, rescueFacts);
   return calls.map((call) => {
     const ref = raisedClassRef(call, nesting, facts);
     const exception = ref === null ? null : exceptions.read(ref);

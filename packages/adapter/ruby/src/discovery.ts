@@ -222,6 +222,12 @@ export interface BodyReadOptions {
    * over. The reach walk reads a body without `facts` and sets this instead.
    */
   readonly environmentIn?: Database | undefined;
+  /**
+   * The run's facts, which the rescue reader follows a kept error and a
+   * splatted class list through. The reach walk reads a body without
+   * `facts` and sets this instead.
+   */
+  readonly rescuesIn?: Database | undefined;
   /** Reads the classes a body raises and rescues. Without one, every class but Ruby's own is unread. */
   readonly exceptions?: RunExceptions | undefined;
 }
@@ -229,6 +235,13 @@ export interface BodyReadOptions {
 /** The facts a body reader finds the run's claimed blocks through. */
 export function claimsFactsOf(read: BodyReadOptions): Database | undefined {
   return read.facts ?? read.claimsIn;
+}
+
+/** The facts the rescue reader reads a body's handlers over. */
+export function rescueFactsOf(
+  read: Pick<BodyReadOptions, "facts" | "rescuesIn">,
+): Database | undefined {
+  return read.facts ?? read.rescuesIn;
 }
 
 /** The facts the environment chain reads a body's reads over. */
@@ -1399,7 +1412,11 @@ export function bodyOfMethod(
     read,
     found.map((one) => one.at),
   );
-  const around = handlersIn(method, bodyRead.exceptions, facts);
+  const around = handlersIn(
+    method,
+    bodyRead.exceptions,
+    rescueFactsOf(bodyRead),
+  );
   const extra = found.map(({ effect, at }) => ({
     effect,
     site: siteOf(at),
