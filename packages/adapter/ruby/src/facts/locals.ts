@@ -16,6 +16,7 @@
 import { writesRunInOrder } from "@suss/resolution";
 
 import {
+  BLOCK_TYPES,
   bodyStatements,
   enclosingDefinition,
   field,
@@ -28,9 +29,6 @@ import {
 
 import type { NameReads, OrderedWrite } from "@suss/resolution";
 import type { RbNode, RbTree } from "../parser.js";
-
-/** A call's block, which owns the names it declares as parameters. */
-const BLOCK_TYPES = new Set(["block", "do_block"]);
 
 /** A block and a definition both open a body that runs later than the statements around it. */
 const LATER_BODY_TYPES = new Set([...OWN_BODY_TYPES, ...BLOCK_TYPES]);

@@ -24,6 +24,7 @@ import { fileOfKey, isObserved } from "@suss/resolution";
 import { literalOf } from "@suss/values";
 
 import {
+  BLOCK_TYPES,
   bodyStatements,
   children,
   field,
@@ -67,8 +68,6 @@ import type { RbExpectations, RbTestCases, RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { InheritedMethods } from "./paths/effects.js";
 import type { SharedGroupIndex } from "./testSharedGroups.js";
-
-const BLOCK_TYPES = new Set(["block", "do_block"]);
 
 /** What an example runs: its own block first, then every block it runs through. */
 export interface ExampleRun {
