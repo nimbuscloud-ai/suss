@@ -149,6 +149,70 @@ describe("bodyReadingOfCall", () => {
   });
 });
 
+describe("a body field that falls back over a value suss cannot read", () => {
+  function eitherUnknownOr(value: string | number): TypeShape {
+    return {
+      type: "union",
+      variants: [{ type: "unknown" }, { type: "literal", value }],
+    };
+  }
+
+  async function fieldShape(statements: string): Promise<unknown> {
+    const [reading] = await bodyReadings(
+      `${statements}\n    render json: { field: value }`,
+    );
+    return reading?.kind === "written" && reading.value.type === "record"
+      ? reading.value.properties.field
+      : reading;
+  }
+
+  it.each([
+    'value = ENV["REGION"] || "us"',
+    'value = (ENV["REGION"] or "us")',
+    'value = ENV.fetch("REGION", "us")',
+    'value = params[:region] || "us"',
+    'value = params[:region].presence || "us"',
+    'value = ENV["PRIMARY"] || ENV["SECONDARY"] || "us"',
+    'value = params[:region]\n    value ||= "us"',
+  ])("reads `%s` as unknown or the default", async (statements) => {
+    expect(await fieldShape(`    ${statements}`)).toEqual(
+      eitherUnknownOr("us"),
+    );
+  });
+
+  it("keeps the default one of the values through a string method, an interpolation and a list", async () => {
+    expect(
+      await fieldShape('    value = (ENV["REGION"] || "us").upcase'),
+    ).toEqual(eitherUnknownOr("US"));
+    expect(
+      await fieldShape('    value = "#{ENV["REGION"] || "us"}-1"'),
+    ).toEqual(eitherUnknownOr("us-1"));
+    expect(await fieldShape('    value = [ENV["REGION"] || "us"]')).toEqual({
+      type: "array",
+      items: eitherUnknownOr("us"),
+    });
+    expect(await fieldShape("    value = params[:limit] || 10")).toEqual(
+      eitherUnknownOr(10),
+    );
+  });
+
+  it("reads the one value when the value before the fallback settles", async () => {
+    expect(await fieldShape('    value = nil || "us"')).toEqual({
+      type: "literal",
+      value: "us",
+    });
+    expect(
+      await fieldShape('    value = "eu"\n    value = value || "us"'),
+    ).toEqual({ type: "literal", value: "eu" });
+  });
+
+  it("reads a fetch whose default is a block as unknown, since the block's value is not read", async () => {
+    expect(
+      await fieldShape('    value = ENV.fetch("REGION") { "us" }'),
+    ).toEqual({ type: "unknown" });
+  });
+});
+
 describe("bodyReadingOfCall over a project", () => {
   let dir: string | undefined;
 
@@ -225,5 +289,69 @@ describe("bodyReadingOfCall over a project", () => {
       },
     });
     expect(bodyOf("show")).toMatchObject({ type: "response", body: null });
+  });
+
+  it("reads a default through a local and a memoizing helper as unknown or the default, and a fresh ||= as its value", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-ruby-body-"));
+    const controllers = path.join(dir, "app", "controllers");
+    fs.mkdirSync(controllers, { recursive: true });
+    fs.writeFileSync(
+      path.join(controllers, "regions_controller.rb"),
+      [
+        "class RegionsController < ApplicationController",
+        "  def fetched",
+        '    region = ENV.fetch("REGION", "us")',
+        "    render json: { region: region }",
+        "  end",
+        "",
+        "  def memo",
+        "    render json: { region: memo_region }",
+        "  end",
+        "",
+        "  def fresh",
+        '    region ||= "us"',
+        "    render json: { region: region }",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def memo_region",
+        '    @region ||= ENV["REGION"] || "us"',
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+    );
+    const result = await extractRubyProject({
+      files: findRubyFiles(dir),
+      packs: [
+        railsTestPack({
+          ...RENDERS_JSON,
+          root: controllers,
+          routesFor: (_controller, action) => [
+            { method: "GET", path: `/regions/${action}` },
+          ],
+        }),
+      ],
+      projectRoot: dir,
+      cacheDir: null,
+    });
+    const regionOf = (name: string) => {
+      const output = result.summaries.find(
+        (summary) =>
+          summary.kind === "handler" && summary.identity.name === name,
+      )?.transitions[0]?.output;
+      return output?.type === "response" && output.body?.type === "record"
+        ? output.body.properties.region
+        : output;
+    };
+    const either = {
+      type: "union",
+      variants: [{ type: "unknown" }, { type: "literal", value: "us" }],
+    };
+
+    expect(regionOf("fetched")).toEqual(either);
+    expect(regionOf("memo")).toEqual(either);
+    expect(regionOf("fresh")).toEqual({ type: "literal", value: "us" });
   });
 });

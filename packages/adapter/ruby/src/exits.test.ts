@@ -76,6 +76,30 @@ describe("how a Ruby program exits", () => {
     );
   });
 
+  it("reads a code that falls back over a value it cannot read as dynamic", async () => {
+    const source = [
+      "def main(argv, code)",
+      "  exit(code || 2) if argv.empty?",
+      "  exit 3",
+      "end",
+      "",
+      "exit(main(ARGV, ARGV.size))",
+      "",
+    ].join("\n");
+    const outputs = unit(await extract(source), "main").transitions.map(
+      (t) => t.output,
+    );
+    expect(outputs).toEqual(
+      expect.arrayContaining([
+        {
+          type: "exit",
+          code: { type: "unresolved", sourceText: "code || 2" },
+        },
+        { type: "exit", code: { type: "literal", value: 3 } },
+      ]),
+    );
+  });
+
   it("records what abort prints to stderr", async () => {
     const check = unit(await extract(CLI), "check");
     const writes = check.transitions.flatMap((t) =>

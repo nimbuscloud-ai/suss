@@ -1,8 +1,8 @@
 /**
  * A tiny language for the engine's own tests. Each node is a plain
  * object whose `shape` is the lowered form, and `module()` fills in the
- * parent links. The rows cover `+`, `===`, `!`, a few array methods and
- * three callees, enough to exercise every path through the engine.
+ * parent links. The rows cover `+`, `===`, `!`, a few array and string
+ * methods and four callees, enough to exercise every path through it.
  */
 
 import {
@@ -27,6 +27,7 @@ import {
   joined,
   negationRow,
   plus,
+  stripped,
   takesLeftWhenFalse,
 } from "./operations.js";
 import {
@@ -429,6 +430,17 @@ const rows: Row[] = [
     method: "sort",
     on: "any",
     apply: () => ({ result: "receiver" }),
+  },
+  {
+    kind: "method",
+    method: "trim",
+    on: "string",
+    apply: ({ receiver }) => ({ result: stripped(receiver ?? hole("value")) }),
+  },
+  {
+    kind: "callee",
+    origin: { module: "lib", name: "trim" },
+    apply: ({ args }) => ({ result: stripped(args[0] ?? hole("value")) }),
   },
   {
     kind: "callee",
