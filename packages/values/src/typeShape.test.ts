@@ -6,6 +6,7 @@ import {
   deferred,
   hole,
   holePiece,
+  overUnread,
   record,
   sequence,
   string,
@@ -113,6 +114,53 @@ describe("shapeOfValue", () => {
       value: 2,
     });
     expect(shapeOfValue({ kind: "ref", id: 0 })).toEqual({ type: "unknown" });
+  });
+
+  describe("a default taken over an unread value", () => {
+    it("reads it as one of the values, alongside an unknown one", () => {
+      expect(shapeOfValue(overUnread(text("us"), "REGION"))).toEqual({
+        type: "union",
+        variants: [{ type: "unknown" }, { type: "literal", value: "us" }],
+      });
+      expect(shapeOfValue(overUnread(constant(10)))).toEqual({
+        type: "union",
+        variants: [{ type: "unknown" }, { type: "literal", value: 10 }],
+      });
+    });
+
+    it("reads a field that took one the same way, and leaves the record's other fields alone", () => {
+      const body = record([
+        ["region", overUnread(text("us"), "REGION")],
+        ["status", text("ok")],
+      ]);
+
+      expect(shapeOfValue(body)).toEqual({
+        type: "record",
+        properties: {
+          region: {
+            type: "union",
+            variants: [{ type: "unknown" }, { type: "literal", value: "us" }],
+          },
+          status: { type: "literal", value: "ok" },
+        },
+      });
+    });
+
+    it("adds unknown to a default that is already a union, and leaves an unknown one unknown", () => {
+      expect(
+        shapeOfValue(overUnread(string([textPiece(["eu", "us"])]))),
+      ).toEqual({
+        type: "union",
+        variants: [
+          { type: "unknown" },
+          { type: "literal", value: "eu" },
+          { type: "literal", value: "us" },
+        ],
+      });
+      expect(shapeOfValue(overUnread(hole("value")))).toEqual({
+        type: "unknown",
+      });
+    });
   });
 });
 

@@ -18,7 +18,7 @@ import {
   walkDescendants,
 } from "@suss/extractor";
 import { exitCodeFunctions } from "@suss/resolution";
-import { constantOf } from "@suss/values";
+import { settledConstantOf } from "@suss/values";
 
 import { children, field, rangeOf, readCallArgs } from "./ast.js";
 import { nodeId } from "./facts/values.js";
@@ -114,7 +114,7 @@ function exitCodeOf(
   if (written !== undefined) {
     return { type: "literal", value: written };
   }
-  const value = constantOf(evaluatedValue(code, facts));
+  const value = settledConstantOf(evaluatedValue(code, facts));
   return typeof value === "number"
     ? { type: "literal", value }
     : { type: "dynamic", sourceText: code.text };

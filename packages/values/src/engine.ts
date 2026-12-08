@@ -36,6 +36,7 @@ import {
   force,
   hole,
   type Item,
+  overUnreadFrom,
   text,
   unbounded,
   type Value,
@@ -1665,7 +1666,9 @@ export class Evaluator<N extends object> {
         if (output.receiver !== undefined && forced.kind === "ref") {
           state.heap.set(forced.id, output.receiver);
         }
-        return output.result === "receiver" ? receiver : output.result;
+        return output.result === "receiver"
+          ? receiver
+          : overUnreadFrom(output.result, [content, ...args]);
       }
     }
     const candidates = (this.calleeRows.get(callee.name) ?? []).filter(
@@ -1682,14 +1685,15 @@ export class Evaluator<N extends object> {
     if (row === undefined) {
       return null;
     }
+    const content = receiver === null ? null : this.contentOf(receiver, state);
     const output = row.apply({
-      receiver: receiver === null ? null : this.contentOf(receiver, state),
+      receiver: content,
       args,
       contentOf: (value) => this.contentOf(value, state),
     });
     return output.result === "receiver"
       ? (receiver ?? hole("value"))
-      : output.result;
+      : overUnreadFrom(output.result, [content, ...args]);
   }
 
   private inline(

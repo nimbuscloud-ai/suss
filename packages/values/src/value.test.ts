@@ -4,6 +4,7 @@ import {
   concat,
   constant,
   constantOf,
+  defaultTakenOver,
   deferred,
   force,
   hole,
@@ -11,12 +12,15 @@ import {
   literalOf,
   literalsOf,
   normalizePieces,
+  overUnread,
+  overUnreadFrom,
   piecesOf,
   record,
   SET_CAP,
   scalarOf,
   sequence,
   string,
+  takenOverUnread,
   text,
   textPiece,
   truthOf,
@@ -121,6 +125,52 @@ describe("concat and piecesOf", () => {
     expect(piecesOf({ kind: "constant", options: [1, 2] })).toEqual([
       textPiece(["1", "2"]),
     ]);
+  });
+});
+
+describe("overUnreadFrom", () => {
+  const region = overUnread(text("us"), "REGION");
+
+  it("marks a string or a constant computed from a default taken over an unread value, with that value's name", () => {
+    const upper = overUnreadFrom(text("US"), [region]);
+    const length = overUnreadFrom(constant(2), [region, text("x")]);
+
+    expect(takenOverUnread(upper)).toBe(true);
+    expect(defaultTakenOver(upper)).toBe("REGION");
+    expect(takenOverUnread(length)).toBe(true);
+  });
+
+  it("drops the name when more than one source took a default", () => {
+    const both = overUnreadFrom(text("us-eu"), [
+      region,
+      overUnread(text("eu"), "ZONE"),
+    ]);
+
+    expect(takenOverUnread(both)).toBe(true);
+    expect(defaultTakenOver(both)).toBeUndefined();
+  });
+
+  it("leaves a list, a record and a hole unmarked", () => {
+    for (const result of [
+      sequence([region]),
+      record([["r", region]]),
+      hole("value"),
+    ]) {
+      expect(takenOverUnread(overUnreadFrom(result, [region]))).toBe(false);
+    }
+  });
+
+  it("leaves a result alone when no source took a default", () => {
+    expect(
+      takenOverUnread(overUnreadFrom(text("US"), [text("us"), null])),
+    ).toBe(false);
+  });
+
+  it("keeps the mark through concat, as before", () => {
+    const url = concat([region, text("/teams")]);
+
+    expect(literalOf(url)).toBe("us/teams");
+    expect(defaultTakenOver(url)).toBe("REGION");
   });
 });
 
