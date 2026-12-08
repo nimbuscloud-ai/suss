@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 7109,
-      "covered": 6437,
+      "covered": 6438,
       "skipped": 0,
-      "pct": 90.54
+      "pct": 90.56
     },
     "branchesTrue": {
       "total": 0,
@@ -468,9 +468,9 @@
     },
     "branches": {
       "total": 34,
-      "covered": 28,
+      "covered": 29,
       "skipped": 0,
-      "pct": 82.35
+      "pct": 85.29
     }
   },
   "src/factSource.ts": {
