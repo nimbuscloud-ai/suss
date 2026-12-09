@@ -90,15 +90,16 @@ function packRows() {
       return [];
     }
 
+    const status = entry.status ?? "reads";
     return [
       {
         technology: entry.technology,
         group: entry.group,
         languages,
-        status: entry.status ?? "reads",
+        status,
         reads: [pack.declares.reads, entry.part].filter(Boolean).join(" "),
         link: `${PACKAGE_TREE}/${pack.directory}`,
-        reader: `\`${pack.name}\``,
+        reader: status === "no" ? "" : `\`${pack.name}\``,
       },
     ];
   });
