@@ -90,6 +90,7 @@ Then add the section below to `AGENTS.md` at the repository root, creating the f
 ~~~json
 {
   "name": "suss",
+  "version": "1.0.0",
   "repository": "https://github.com/nimbuscloud-ai/suss"
 }
 ~~~
