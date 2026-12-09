@@ -1,8 +1,3 @@
----
-title: Facts and rules
-description: How suss's whole-program analyses are written, as Datalog rules over a shared fact database that any language adapter can fill.
----
-
 # Facts and rules
 
 Extraction's whole-program analyses are Datalog rules over a shared fact database. The work is split into three layers that stay apart. You can review each analysis by itself.
@@ -19,7 +14,7 @@ rule(
 
 Read it as: `reachable(callee) :- reachable(caller), calls(caller, callee).`
 
-Value resolution is the largest rule set over this engine and has a separate page. [Value resolution](/theory/resolving-values) describes the fact vocabulary, the closure the rules build over it, and the proof `suss ask why` prints.
+Value resolution is the largest rule set over this engine and has a separate page. [Value resolution](../../docs/theory/resolving-values.md) describes the fact vocabulary, the closure the rules build over it, and the proof `suss ask why` prints.
 
 ## Benefits of rules
 

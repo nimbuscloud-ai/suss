@@ -29,7 +29,7 @@ The adapter is a compiler front end with a narrow job. It reads an AST, resolves
 
 suss stops short of two things a compiler would do: it doesn't build a control-flow graph, and it doesn't run data-flow analysis. It finds the places a function produces observable output, works out the conditions that gate each one, and pairs them into transitions.
 
-A CFG would capture more, but it would cost orders of magnitude more to build and maintain, and the checker's comparison only needs the cases. [Extraction algorithm](/theory/extraction-algorithm) goes through the five steps in detail.
+A CFG would capture more, but it would cost orders of magnitude more to build and maintain, and the checker's comparison only needs the cases. [Extraction algorithm](https://github.com/nimbuscloud-ai/suss/blob/main/design/docs-internal/extraction-algorithm.md) goes through the five steps in detail.
 
 ## Formal verification
 
@@ -51,7 +51,7 @@ Three pieces come straight out of that literature:
 | The on-demand rewrite in `deriveOnDemand` | magic sets (Bancilhon, Maier, Sagiv and Ullman, 1986) | Each derived relation gets a companion relation listing the rows somebody is waiting on, and a relation is derived only when something asks for it. |
 | The tag algebra | a provenance semiring (Green, Karvounarakis and Tannen, 2007) | It lets `suss ask why` rebuild a proof by walking stored derivations backward, the way Soufflé's provenance mode does, without running a rule again. |
 
-suss differs in scope. The engine doesn't refer to the IR or to any AST. An adapter for a second language emits the same facts and gets every analysis unchanged. The two rule sets that ship are described in [Facts and rules](/theory/facts-and-rules) and [Value resolution](/theory/resolving-values).
+suss differs in scope. The engine doesn't refer to the IR or to any AST. An adapter for a second language emits the same facts and gets every analysis unchanged. The two rule sets that ship are described in [Facts and rules](https://github.com/nimbuscloud-ai/suss/blob/main/design/docs-internal/facts-and-rules.md) and [Value resolution](/theory/resolving-values).
 
 ## Concept design
 
