@@ -140,7 +140,7 @@ We keep the counts because the invariants cannot see a recognizer that stops fir
 
 A refactor moves the internal line too, which is why it is its own line and not part of the export count. Pulling a helper out of a function raises it, and inlining one lowers it. A reviewer who reads "internal fell, exports held" knows to ask which of the two happened. When both counts were one number, there was nothing to ask.
 
-`unfollowedCalls` is the one count that runs the other way. It counts the calls the closure met and could not resolve, so it measures what suss could not see. `check:dogfood` fails when it rises, not when it drops. Better resolution brings it down. New code that reaches something through indirection pushes it up, and a `Dogfood:` line declares that. The classifier that decides which unfollowed calls are counted and which are background noise is documented in `packages/adapter/typescript/src/resolve/README.md`.
+`unfollowedCalls` is the one count that runs the other way. It counts each distinct pair of function and callee the closure couldn't resolve. A function with several caller summaries counts each unfollowed call once. `check:dogfood` fails when it rises, not when it drops. Better resolution brings it down. New code that reaches something through indirection pushes it up, and a `Dogfood:` line declares that. The classifier that decides which unfollowed calls are counted and which are background noise is documented in `packages/adapter/typescript/src/resolve/README.md`.
 
 ### What this blocks, and what to do about it
 
