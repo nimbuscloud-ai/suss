@@ -112,23 +112,28 @@ function manyRoutes(root: string, count: number): void {
   );
 }
 
-/** A handler for `GET /users` in the named service's source tree. */
-function routeServedBy(service: string): BehavioralSummary {
+/** A handler or client summary on one HTTP route. */
+function routeSummary(
+  kind: "handler" | "client",
+  file: string,
+  name: string,
+  routePath: string,
+): BehavioralSummary {
   return {
-    kind: "handler",
+    kind,
     location: {
-      file: `${service}/src/users.ts`,
+      file,
       range: { start: 1, end: 10 },
-      exportName: "listUsers",
+      exportName: name,
     },
     identity: {
-      name: "listUsers",
-      exportPath: ["listUsers"],
+      name,
+      exportPath: [name],
       boundaryBinding: restBinding({
         transport: "http",
-        recognition: "express",
+        recognition: kind === "handler" ? "express" : "fetch",
         method: "GET",
-        path: "/users",
+        path: routePath,
       }),
     },
     inputs: [],
@@ -136,6 +141,16 @@ function routeServedBy(service: string): BehavioralSummary {
     gaps: [],
     confidence: { source: "inferred_static", level: "high" },
   };
+}
+
+/** A handler for `GET /users` in the named service's source tree. */
+function routeServedBy(service: string): BehavioralSummary {
+  return routeSummary(
+    "handler",
+    `${service}/src/users.ts`,
+    "listUsers",
+    "/users",
+  );
 }
 
 async function projectWith(count: number): Promise<Project> {
@@ -173,6 +188,55 @@ describe("the tools, on a project bigger than one answer", () => {
 
     project.close();
   }, 60_000);
+
+  it("lists each boundary once when multiple callers or providers share a key", async () => {
+    const summaryDir = makeTempDir("suss-tools-dedupe-");
+    fs.writeFileSync(
+      path.join(summaryDir, "api.json"),
+      JSON.stringify([
+        routeSummary("handler", "api/orders.ts", "listOrders", "/orders"),
+        routeSummary("handler", "api/health.ts", "health", "/health"),
+        routeServedBy("accounts"),
+      ]),
+    );
+    fs.writeFileSync(
+      path.join(summaryDir, "billing.json"),
+      JSON.stringify([routeServedBy("billing")]),
+    );
+    fs.writeFileSync(
+      path.join(summaryDir, "web.json"),
+      JSON.stringify([
+        routeSummary("client", "web/a.ts", "loadOrdersA", "/orders"),
+        routeSummary("client", "web/b.ts", "loadOrdersB", "/orders"),
+        routeSummary("client", "web/c.ts", "loadOrdersC", "/orders"),
+        routeSummary("client", "web/health.ts", "checkHealth", "/health"),
+        routeSummary("client", "web/billA.ts", "loadBillingA", "/billing"),
+        routeSummary("client", "web/billB.ts", "loadBillingB", "/billing"),
+        routeSummary("client", "web/reports.ts", "loadReports", "/reports"),
+      ]),
+    );
+    const project = {
+      summaryDir,
+      settled: async () => undefined,
+    } as unknown as Project;
+
+    const result = await inspectTool(project);
+    const payload = result.structuredContent as {
+      paired: string[];
+      providerOnly: string[];
+      consumerOnly: string[];
+      counts: { paired: number; providerOnly: number; consumerOnly: number };
+    };
+
+    expect(payload.paired).toEqual(["GET /orders", "GET /health"]);
+    expect(payload.providerOnly).toEqual(["GET /users"]);
+    expect(payload.consumerOnly).toEqual(["GET /billing", "GET /reports"]);
+    expect(payload.counts).toEqual({
+      paired: 2,
+      providerOnly: 1,
+      consumerOnly: 2,
+    });
+  });
 
   it("counts findings by kind alongside the ones it shows", async () => {
     const project = await projectWith(2);
