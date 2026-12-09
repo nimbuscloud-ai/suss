@@ -536,7 +536,7 @@ describe("ruby invocation effects", () => {
       ].join("\n"),
     );
     const read = methodBody(tree.rootNode.namedChildren[0] as RbNode, {
-      formatSwitch: { name: "respond_to", matchesEvery: "any" },
+      formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
     });
     const sites =
       read === null ? [] : invocationSitesIn(read, new Set(["respond_to"]));

@@ -17,6 +17,7 @@ import {
   NodeSet,
   OWN_BODY_TYPES,
   rangeOf,
+  readCallArgs,
 } from "../ast.js";
 import { isBareMethodCall, localNamesIn } from "./bareCalls.js";
 import {
@@ -297,6 +298,7 @@ interface FormatArm {
   format: string;
   /** The arm as written up to its block, `format.json`. */
   header: string;
+  listsFormats: boolean;
   block: RbNode | null;
 }
 
@@ -330,9 +332,18 @@ function armBody(block: RbNode): RbNode {
   return field(block, "body") ?? block;
 }
 
+/** Whether a format call lists formats, as `format.any(:html, :atom)` does. A block passed with `&` isn't a format. */
+function listsFormats(call: RbNode): boolean {
+  return readCallArgs(field(call, "arguments")).positional.some(
+    (argument) => argument.type !== "block_argument",
+  );
+}
+
 /** The arm that runs when no other arm accepts the request. */
 function isCatchAllArm(arm: FormatArm, declared: RbFormatSwitch): boolean {
-  return arm.format === declared.matchesEvery;
+  return (
+    !arm.listsFormats && (declared.matchesEvery ?? []).includes(arm.format)
+  );
 }
 
 /** Without a catch-all arm, a request no arm accepts makes the library raise. */
@@ -358,6 +369,7 @@ function formatArmOf(statement: RbNode, parameter: string): FormatArm | null {
       block === null
         ? statement.text
         : callHeaderOf(statement, block).sourceText,
+    listsFormats: listsFormats(statement),
     block,
   };
 }

@@ -951,7 +951,7 @@ describe("ruby lowering feeds the shared path engine", () => {
   });
 
   const FORMAT_SWITCH: RubyLoweringOptions = {
-    formatSwitch: { name: "respond_to", matchesEvery: "any" },
+    formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
   };
 
   it("states the earlier format arms false on each later arm", async () => {
@@ -992,5 +992,53 @@ describe("ruby lowering feeds the shared path engine", () => {
         "  end",
       ]),
     ).toEqual({ "return 1": [""] });
+  });
+
+  it("reads a format.any that lists formats as an arm, one per call", async () => {
+    expect(
+      await returnsLoweredWith(FORMAT_SWITCH, [
+        "  respond_to do |format|",
+        "    format.any(:html, :atom) { return 1 }",
+        "    format.any(:xml, :json) { return 2 }",
+        "    format.any { return 3 }",
+        "  end",
+      ]),
+    ).toEqual({
+      "return 1": ["format.any(:html, :atom)"],
+      "return 2": ["not format.any(:html, :atom) and format.any(:xml, :json)"],
+      "return 3": [
+        "not format.any(:html, :atom) and not format.any(:xml, :json)",
+      ],
+    });
+  });
+
+  it("reads format.all without formats as the catch-all, the way Rails aliases it", async () => {
+    expect(
+      await returnsLoweredWith(FORMAT_SWITCH, [
+        "  respond_to do |format|",
+        "    format.html { return 1 }",
+        "    format.all { return 2 }",
+        "  end",
+      ]),
+    ).toEqual({
+      "return 1": ["format.html"],
+      "return 2": ["not format.html"],
+    });
+  });
+
+  it("reads a splatted format list as an arm, and empty parentheses as the catch-all", async () => {
+    expect(
+      await returnsLoweredWith(FORMAT_SWITCH, [
+        "  respond_to do |format|",
+        "    format.any(*supported_formats) { return 1 }",
+        "    format.atom { return 2 }",
+        "    format.any() { return 3 }",
+        "  end",
+      ]),
+    ).toEqual({
+      "return 1": ["format.any(*supported_formats)"],
+      "return 2": ["not format.any(*supported_formats) and format.atom"],
+      "return 3": ["not format.any(*supported_formats) and not format.atom"],
+    });
   });
 });

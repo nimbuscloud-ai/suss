@@ -415,7 +415,7 @@ describe("responseBranches, one branch per path", () => {
 
   const FORMATS: Partial<ControllerActions> = {
     ...RAILS_LIKE,
-    formatSwitch: { name: "respond_to", matchesEvery: "any" },
+    formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
   };
 
   it("reads each format block as one branch when the pack declares the format switch", async () => {
@@ -526,6 +526,36 @@ describe("responseBranches, one branch per path", () => {
       { kind: "written", value: 404 },
     ]);
     expect(conditions(branches)).toEqual([["!format.json"], ["format.json"]]);
+  });
+
+  it("keeps each format.any that lists formats, ahead of a format.all catch-all", async () => {
+    const branches = await branchesOf(
+      [
+        "    respond_to do |format|",
+        "      format.any(:html, :atom) { redirect_to login_path }",
+        "      format.any(:xml, :json) { head :unauthorized }",
+        "      format.all { head :not_acceptable }",
+        "    end",
+      ].join("\n"),
+      {
+        ...FORMATS,
+        statusCodeNames: {
+          ...FORMATS.statusCodeNames,
+          unauthorized: 401,
+          not_acceptable: 406,
+        },
+      },
+    );
+    expect(readings(branches)).toMatchObject([
+      { kind: "written", value: 302 },
+      { kind: "written", value: 401 },
+      { kind: "written", value: 406 },
+    ]);
+    expect(conditions(branches)).toEqual([
+      ["format.any(:html, :atom)"],
+      ["!format.any(:html, :atom)", "format.any(:xml, :json)"],
+      ["!format.any(:html, :atom)", "!format.any(:xml, :json)"],
+    ]);
   });
 
   it("keeps reading the block as a loop when it does more than pick a format", async () => {

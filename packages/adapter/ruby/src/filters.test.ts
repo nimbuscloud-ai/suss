@@ -428,7 +428,7 @@ end
         },
       ],
       statusCodeNames: { ...RAILS_LIKE.statusCodeNames, gone: 410 },
-      formatSwitch: { name: "respond_to", matchesEvery: "any" },
+      formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
     });
     const [closed, missing] = before.map((one) =>
       filterUnit(one, pattern, "app/controllers/orders.rb", {

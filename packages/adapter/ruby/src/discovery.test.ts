@@ -1635,7 +1635,7 @@ describe("discoverUnits: controller actions", () => {
         unauthorized: 401,
         not_acceptable: 406,
       },
-      formatSwitch: { name: "respond_to", matchesEvery: "any" },
+      formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
     });
     const units = await discoverActions(
       [
