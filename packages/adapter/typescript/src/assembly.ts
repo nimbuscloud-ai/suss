@@ -17,6 +17,7 @@ import {
 } from "ts-morph";
 
 import {
+  classTestsOn,
   firesOn,
   handOffAt,
   runsBefore,
@@ -33,7 +34,12 @@ import {
 import { lineRangeOf, startLineOf } from "./lines.js";
 import { computePathConditions } from "./paths/pathConditions.js";
 import { recordProvenance } from "./provenance.js";
-import { type HandlersIn, handlersIn } from "./resolve/caughtBy.js";
+import {
+  caughtTestOf,
+  type HandlersIn,
+  handlersIn,
+  rethrowsWhatCallsRaise,
+} from "./resolve/caughtBy.js";
 import { raisedClassOf } from "./resolve/exceptionClasses.js";
 import {
   extractInvocationEffects,
@@ -49,6 +55,7 @@ import {
   functionMayFallThrough,
   makeFallthroughTerminal,
 } from "./terminals/index.js";
+import { parameterNameAt } from "./terminals/shared.js";
 import {
   type DescentBarriers,
   isDescentStop,
@@ -58,7 +65,7 @@ import {
 } from "./walk/descent.js";
 import { forEachDescendantOfKinds } from "./walk/rawDescent.js";
 
-import type { Effect } from "@suss/behavioral-ir";
+import type { Effect, HandedError } from "@suss/behavioral-ir";
 import type {
   AccessRecognizer,
   BodyContent,
@@ -82,6 +89,7 @@ import type {
   RecognizedEffectLocation,
 } from "./resolve/invocationEffects.js";
 import type { ResponseHandOffOptions } from "./responseHandOff.js";
+import type { StatusFromError } from "./terminals/errorStatus.js";
 import type { ResolveCallee } from "./terminals/helperResolution.js";
 
 // ---------------------------------------------------------------------------
@@ -97,28 +105,82 @@ const preconditionsOf = (effect: RawEffect): RawCondition[] | undefined =>
   effect.type === "invocation" ? effect.preconditions : undefined;
 
 /**
- * The class a throw with a status throws, and the handlers around it. A
- * throw without a status keeps its branch whatever catches it, because the
- * branch is the only place its condition is recorded.
+ * The class a throw throws, and the handlers around it. A throw without a
+ * status keeps its branch whatever catches it, because the branch is the
+ * only place its condition is recorded, so its class is recorded only
+ * where it leaves the function. A throw of what a catch caught is marked
+ * where the calls in its `try` pass on what they raise.
  */
 function underHandlers(
   node: Node,
   terminal: RawTerminal,
   handlers: HandlersIn,
-): Pick<RawBranch, "raised" | "caughtBy"> {
-  if (
-    terminal.kind !== "throw" ||
-    terminal.statusCode === null ||
-    !Node.isThrowStatement(node)
-  ) {
+  func: FunctionRoot,
+): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls"> {
+  if (terminal.kind !== "throw" || !Node.isThrowStatement(node)) {
     return {};
   }
-  const raised = raisedClassOf(node.getExpression());
   const caughtBy = handlers.around(node);
-  return {
-    ...(raised === null ? {} : { raised }),
-    ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
-  };
+  const raised = raisedClassOf(node.getExpression());
+  const thrown =
+    raised === null
+      ? {}
+      : {
+          raised: {
+            ...raised,
+            ...(terminal.statusFields === undefined
+              ? {}
+              : { statusFields: terminal.statusFields }),
+          },
+        };
+  if (
+    terminal.statusCode !== null ||
+    terminal.statusWhenUncaught !== undefined
+  ) {
+    return {
+      ...thrown,
+      ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
+    };
+  }
+  if (caughtBy.length > 0) {
+    return {};
+  }
+  return rethrowsWhatCallsRaise(node, func) ? { raisedAtCalls: true } : thrown;
+}
+
+/** The name an error handler gives the error the framework hands it, from the terminals the adapter reads it with. */
+function handedErrorName(
+  func: FunctionRoot,
+  patterns: readonly TerminalPattern[],
+): string | null {
+  for (const { match } of patterns) {
+    if (
+      match.type === "parameterMethodCall" &&
+      match.errorParameterPosition !== undefined
+    ) {
+      return parameterNameAt(func, match.errorParameterPosition);
+    }
+  }
+  return null;
+}
+
+/**
+ * What one path through an error handler asks of the error it was handed:
+ * the class tests on the way, and the fields its status is read from.
+ * Null for a path that asks neither, which runs for any error.
+ */
+function handedErrorOn(
+  infos: readonly ConditionInfo[],
+  errorName: string,
+  fromError: StatusFromError | undefined,
+): HandedError | null {
+  const tests = classTestsOn(infos, (condition) =>
+    caughtTestOf(condition, errorName),
+  );
+  if (tests.length === 0 && fromError === undefined) {
+    return null;
+  }
+  return { tests, ...fromError };
 }
 
 /** Where the call behind a plain invocation is written, for the shared branch test. */
@@ -428,6 +490,7 @@ export function extractRawBranches(
 
   const settled = new Map<Node, SettledCondition | null>();
   const handlers = handlersIn(func);
+  const errorName = handedErrorName(func, terminalPatterns);
   const branchesAt = (
     node: Node,
     terminal: RawTerminal,
@@ -437,8 +500,14 @@ export function extractRawBranches(
     // branch, since a terminal that cannot fire is not behavior.
     const conditionLists = byTerminal.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
-    const raise = underHandlers(node, terminal, handlers);
+    const raise = underHandlers(node, terminal, handlers, func);
+    const fromError =
+      terminal.statusCode?.type === "dynamic"
+        ? terminal.statusCode.fromError
+        : undefined;
     return conditionLists.map((infos): RawBranch => {
+      const handed =
+        errorName === null ? null : handedErrorOn(infos, errorName, fromError);
       // When two terminals share a node, `whenAlso` is the only thing
       // that tells them apart. The path conditions cannot, because
       // both were reached exactly the same way.
@@ -464,6 +533,7 @@ export function extractRawBranches(
         ...(loopAround === undefined ? {} : { loopAround }),
         isDefault: isDefaultConditionList(infos),
         ...raise,
+        ...(handed === null ? {} : { handedError: handed }),
       };
     });
   };

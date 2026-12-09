@@ -215,14 +215,12 @@ export function expressFramework(
         },
       },
       {
-        // throw new SomeError(...); express error middleware sends the
-        // error's status as the wire response.
+        // Express's own error handler sends a thrown error's `status`, or
+        // else its `statusCode`, when the app's handlers pass it on.
         kind: "throw",
         match: { type: "throwExpression" },
-        extraction: {
-          statusCode: { from: "property", name: "status" },
-        },
-        producesResponse: true,
+        extraction: {},
+        thrownStatusFields: ["status", "statusCode"],
       },
     ],
 

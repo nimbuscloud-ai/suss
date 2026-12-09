@@ -41,6 +41,24 @@ describe("reachedThroughUnreadCondition", () => {
     );
   });
 
+  it("counts an error handler's default status sent for an error whose own status suss did not read, and gives the reason", () => {
+    const reason =
+      "the error handler sends 500 when the error has no status, and suss read no status on the error that reaches it";
+    const defaulted = {
+      ...transition("t-500", { output: response(500) }),
+      metadata: withWrapperMetadata(undefined, { from: HANDLER }),
+      confidence: {
+        source: "inferred_static" as const,
+        level: "low" as const,
+        reason,
+      },
+    };
+    const route = provider("update", [defaulted]);
+
+    expect(reachedThroughUnreadCondition(route, defaulted)).toBe(true);
+    expect(unreadConditionReason(route, defaulted)).toBe(reason);
+  });
+
   it("leaves an error handler's outcome alone when the run knows it catches the throw", () => {
     const sure = {
       ...transition("t-403", { output: response(403) }),

@@ -146,7 +146,8 @@ function conditionInputs(
 /**
  * The class a branch raises and the handlers it is written under. A raise
  * suss has no status for keeps its branch, whatever catches it, because
- * the branch is the only record of the condition it runs under.
+ * the branch is the only record of the condition it runs under, so its
+ * class is recorded only where it leaves the function.
  */
 function underHandlers(
   found: BodyTerminal,
@@ -156,6 +157,9 @@ function underHandlers(
     return {};
   }
   const caughtBy = handlers?.around(found.statement) ?? [];
+  if (found.terminal.producesResponse !== true) {
+    return caughtBy.length === 0 ? { raised: found.raised } : {};
+  }
   return {
     raised: found.raised,
     ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),

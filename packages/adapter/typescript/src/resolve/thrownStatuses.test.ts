@@ -1,0 +1,194 @@
+import { SyntaxKind } from "ts-morph";
+import { describe, expect, it } from "vitest";
+
+import { createTestProject } from "@suss/test-project";
+
+import { statusFieldsOf } from "./thrownStatuses.js";
+import { thrownValueOf } from "./thrownValue.js";
+
+function thrownExpressionIn(code: string) {
+  const project = createTestProject();
+  const file = project.createSourceFile("/app/errors.ts", code);
+  const statement = file.getDescendantsOfKind(SyntaxKind.ThrowStatement)[0];
+  if (statement === undefined) {
+    throw new Error("fixture must contain a throw statement");
+  }
+  return statement.getExpression();
+}
+
+describe("statusFieldsOf and thrownValueOf", () => {
+  it("reads status fields off an object literal, including shorthand and computed values", () => {
+    const expr = thrownExpressionIn(`
+      function f() {
+        const statusCode = 409;
+        throw { status: 404, statusCode, message: "missing", invalid: 99 };
+      }
+    `);
+    expect(statusFieldsOf(expr, undefined)).toEqual({
+      status: 404,
+      statusCode: 409,
+    });
+  });
+
+  it("clears earlier fields on an unread spread and keeps fields written after it", () => {
+    const cleared = thrownExpressionIn(`
+      declare const extra: Record<string, unknown>;
+      function f() {
+        throw { status: 404, ...extra };
+      }
+    `);
+    expect(statusFieldsOf(cleared, undefined)).toBeUndefined();
+
+    const overridden = thrownExpressionIn(`
+      declare const extra: Record<string, unknown>;
+      function f() {
+        throw { ...extra, status: 410 };
+      }
+    `);
+    expect(statusFieldsOf(overridden, undefined)).toEqual({ status: 410 });
+  });
+
+  it("reads status fields off Object.assign over a new Error or class instance", () => {
+    const assigned = thrownExpressionIn(`
+      function f() {
+        throw Object.assign(new Error("gone"), { status: 410 });
+      }
+    `);
+    expect(statusFieldsOf(assigned, undefined)).toEqual({ status: 410 });
+
+    const overwrittenByUnknown = thrownExpressionIn(`
+      declare const extra: object;
+      function f() {
+        throw Object.assign(new Error("gone"), { status: 410 }, extra);
+      }
+    `);
+    expect(statusFieldsOf(overwrittenByUnknown, undefined)).toBeUndefined();
+
+    const emptyAssign = thrownExpressionIn(`
+      function f() {
+        throw Object.assign();
+      }
+    `);
+    expect(thrownValueOf(emptyAssign)).toBeNull();
+  });
+
+  it("reads class field initializers, parameter properties, constructor writes, defaults and super() chains", () => {
+    const fromHierarchy = thrownExpressionIn(`
+      class HttpError extends Error {
+        static status = 500;
+        statusCode = 502;
+        constructor(public status: number = 500, ...rest: unknown[]) {
+          super();
+        }
+      }
+      class NotFound extends HttpError {
+        constructor() {
+          super(404);
+        }
+      }
+      function f() {
+        throw new NotFound();
+      }
+    `);
+    expect(statusFieldsOf(fromHierarchy, undefined)).toEqual({
+      status: 404,
+      statusCode: 502,
+    });
+
+    const fromDefaultAndThis = thrownExpressionIn(`
+      class BaseError extends Error {
+        status: number;
+        constructor(code = 422) {
+          super();
+          this.status = code;
+        }
+      }
+      class SubError extends BaseError {}
+      function f() {
+        throw new SubError();
+      }
+    `);
+    expect(statusFieldsOf(fromDefaultAndThis, undefined)).toEqual({
+      status: 422,
+    });
+
+    const conditionalWrite = thrownExpressionIn(`
+      class MaybeError extends Error {
+        status = 400;
+        constructor(flag: boolean) {
+          super();
+          if (flag) {
+            this.status = 409;
+          }
+        }
+      }
+      function f(flag: boolean) {
+        throw new MaybeError(flag);
+      }
+    `);
+    expect(statusFieldsOf(conditionalWrite, undefined)).toBeUndefined();
+  });
+
+  it("follows a single-write local variable and drops fields when the variable is mutated", () => {
+    const kept = thrownExpressionIn(`
+      class Gone extends Error {
+        status = 410;
+      }
+      function f() {
+        const err = new Gone();
+        throw err;
+      }
+    `);
+    expect(statusFieldsOf(kept, undefined)).toEqual({ status: 410 });
+
+    const mutated = thrownExpressionIn(`
+      class Gone extends Error {
+        status = 410;
+      }
+      function f() {
+        const err = new Gone();
+        err.status = 500;
+        throw err;
+      }
+    `);
+    expect(thrownValueOf(mutated)?.fieldsKept).toBe(false);
+    expect(statusFieldsOf(mutated, undefined)).toBeUndefined();
+
+    const reassigned = thrownExpressionIn(`
+      class Gone extends Error { status = 410; }
+      function f(flag: boolean) {
+        let err = new Gone();
+        if (flag) {
+          err = new Error("other");
+        }
+        throw err;
+      }
+    `);
+    expect(thrownValueOf(reassigned)).toBeNull();
+  });
+
+  it("ignores spread constructor args, unknown bases, and library classes", () => {
+    const spreadArgs = thrownExpressionIn(`
+      class HttpError extends Error {
+        constructor(public status: number) { super(); }
+      }
+      class Sub extends HttpError {
+        constructor(...args: [number]) {
+          super(...args);
+        }
+      }
+      declare const args: [number];
+      function f() {
+        throw new Sub(...args);
+      }
+    `);
+    expect(statusFieldsOf(spreadArgs, undefined)).toBeUndefined();
+
+    const libError = thrownExpressionIn(`
+      function f() {
+        throw new Error("boom");
+      }
+    `);
+    expect(statusFieldsOf(libError, undefined)).toBeUndefined();
+  });
+});

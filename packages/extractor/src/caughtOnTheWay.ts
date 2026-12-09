@@ -12,11 +12,12 @@ import type {
   RaisedAgain,
 } from "@suss/behavioral-ir";
 
-/** What the run knows of the class of one exception. */
+/** What the run knows of the class of one exception, and of the statuses it sets. */
 export interface ExceptionRead {
   exceptionType: string | null;
   exceptionAncestors?: readonly string[] | undefined;
   ancestryIncomplete?: boolean | undefined;
+  statusFields?: Readonly<Record<string, number>> | undefined;
 }
 
 /** How an exception reaches the code that called: thrown while the call runs, or rejecting the promise it returned. */
@@ -119,10 +120,16 @@ function raisesAgain(
 }
 
 function runsFor(path: RaisedAgain, exception: ExceptionRead): Answer {
-  const tested = path.tests
-    .map((test) => passes(test, exception))
-    .reduce(unlikelier, "yes");
+  const tested = passesTests(path.tests, exception);
   return path.conditional === true ? unlikelier(tested, "maybe") : tested;
+}
+
+/** Whether an exception passes every class test on a path. */
+export function passesTests(
+  tests: readonly ClassTest[],
+  exception: ExceptionRead,
+): Answer {
+  return tests.map((test) => passes(test, exception)).reduce(unlikelier, "yes");
 }
 
 const OPPOSITE: Record<Answer, Answer> = {
@@ -148,6 +155,6 @@ function likelier(a: Answer, b: Answer): Answer {
   return RANK[a] >= RANK[b] ? a : b;
 }
 
-function unlikelier(a: Answer, b: Answer): Answer {
+export function unlikelier(a: Answer, b: Answer): Answer {
   return RANK[a] <= RANK[b] ? a : b;
 }

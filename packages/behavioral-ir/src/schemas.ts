@@ -23,7 +23,11 @@ import {
   TypeShapeSchema,
 } from "@suss/ir-core/schemas";
 
-import { CaughtBySchema, RaisedClassSchema } from "./caughtBy.js";
+import {
+  CaughtBySchema,
+  HandedErrorSchema,
+  RaisedClassSchema,
+} from "./caughtBy.js";
 
 // ---------------------------------------------------------------------------
 // Enums
@@ -874,8 +878,21 @@ export const TransitionSchema = z.object({
   provenance: z.array(ProvenanceEntrySchema).optional(),
   /** Absent unless the transition can never run. */
   unreachable: UnreachableSchema.optional(),
-  /** Set beside a response that raising an exception sends, until composition takes it off. */
+  /**
+   * The class of what the transition raises, beside a response the raise
+   * sends or a throw whose class the adapter read, until composition
+   * takes it off.
+   */
   raised: RaisedClassSchema.optional(),
+  /** Set on each path through an error handler, until composition takes it off. */
+  handedError: HandedErrorSchema.optional(),
+  /**
+   * Set on a throw of what a catch caught, when every call in the `try`
+   * leads to code the run reads. Composition already passes on what those
+   * calls raise at each call, so this throw adds nothing of its own, and
+   * composition takes the mark off.
+   */
+  raisedAtCalls: z.literal(true).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 

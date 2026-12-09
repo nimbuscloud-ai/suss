@@ -130,6 +130,14 @@ function passes<Cond, Terminal>(
   );
 }
 
+/** The class tests one path makes on an error. An error handler's paths are read this way. */
+export function classTestsOn<Cond>(
+  path: readonly ConditionInfo<Cond>[],
+  testOf: (condition: Cond) => CaughtTest<Cond> | null,
+): ClassTest[] {
+  return raisedOn(path, testOf, false).tests;
+}
+
 function raisedOn<Cond>(
   path: readonly ConditionInfo<Cond>[],
   testOf: (condition: Cond) => CaughtTest<Cond> | null,

@@ -144,6 +144,15 @@ function fromOf(summary: BehavioralSummary): (string | undefined)[] {
   );
 }
 
+/** The fixture app's `@app.exception_handler(ValueError)`. */
+const ON_VALUE_ERROR = {
+  file: "tenants_api/main.py",
+  name: "on_error",
+  onThrow: true,
+  catches: ["builtins.ValueError"],
+  picksNearestClass: true,
+};
+
 describe("FastAPI wrappers", () => {
   it("lists the app's dependency, the middleware, the router's and the route's own, then the error handler", async () => {
     const summaries = await extract("wrapped-routes-fastapi", fastapiLike);
@@ -154,14 +163,14 @@ describe("FastAPI wrappers", () => {
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         { file: "tenants_api/dependencies.py", name: "require_admin" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        ON_VALUE_ERROR,
       ],
     });
     const appOnly = {
       applied: [
         { file: "tenants_api/main.py", name: "rate_limit" },
         { file: "tenants_api/dependencies.py", name: "require_caller" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        ON_VALUE_ERROR,
       ],
     };
     expect(wrappersOf(routeFor(summaries, "GET", "/health"))).toEqual(appOnly);
@@ -269,7 +278,7 @@ describe("FastAPI wrappers", () => {
         { file: "tenants_api/main.py", name: "rate_limit" },
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        ON_VALUE_ERROR,
       ],
     });
     expect(statusesOf(audit)).toEqual([429, 401, 400, 200]);
@@ -470,7 +479,7 @@ describe("FastAPI wrappers", () => {
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         { file: "tenants_api/dependencies.py", name: "require_admin" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        ON_VALUE_ERROR,
       ],
     });
   });
@@ -771,7 +780,12 @@ describe("flask-restx wrappers", () => {
     expect(wrappersOf(routeFor(summaries, "POST", "/v1/tenants"))).toEqual({
       applied: [
         { file: "tenants_api/main.py", name: "require_caller" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        {
+          file: "tenants_api/main.py",
+          name: "on_error",
+          onThrow: true,
+          catches: ["builtins.ValueError"],
+        },
       ],
     });
   });
@@ -828,6 +842,149 @@ describe("a FastAPI error handler", () => {
       "response",
     ]);
     expect(statusesOf(handler as BehavioralSummary)).toEqual([503]);
+  });
+
+  const HANDLERS = [
+    "from fastapi import FastAPI, Request",
+    "from fastapi.responses import JSONResponse",
+    "",
+    "app = FastAPI()",
+    "",
+    "",
+    "class AppError(Exception):",
+    "    pass",
+    "",
+    "",
+    "class Conflict(AppError):",
+    "    pass",
+    "",
+    "",
+    "@app.exception_handler(AppError)",
+    "def on_app_error(request: Request, exc: AppError):",
+    "    return JSONResponse(status_code=400, content={})",
+    "",
+    "",
+    "@app.exception_handler(Conflict)",
+    "def on_conflict(request: Request, exc: Conflict):",
+    "    return JSONResponse(status_code=409, content={})",
+    "",
+    "",
+    "@app.exception_handler(404)",
+    "def on_missing(request: Request, exc):",
+    "    return JSONResponse(status_code=404, content={})",
+    "",
+    "",
+    "@app.exception_handler(ValueError)",
+    "def on_value(request: Request, exc: ValueError):",
+    "    return JSONResponse(status_code=422, content={})",
+    "",
+    "",
+  ];
+
+  it("sends its status for a class a helper raises, from the handler for the nearest class", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        ...HANDLERS,
+        "def check(item_id):",
+        "    if item_id == 'x':",
+        "        raise AppError()",
+        "    if item_id == 'y':",
+        "        raise Conflict()",
+        "    if item_id == 'z':",
+        "        raise UnicodeDecodeError('utf-8', b'', 0, 1, 'bad')",
+        "    if item_id == 'w':",
+        "        raise KeyError(item_id)",
+        "    return item_id",
+        "",
+        "",
+        "@app.get('/checks/{item_id}')",
+        "def read_check(item_id: str):",
+        "    check(item_id)",
+        "    return JSONResponse(status_code=200, content={})",
+        "",
+      ].join("\n"),
+    });
+
+    const route = routeFor(summaries, "GET", "/checks/{item_id}");
+    expect([...new Set(statusesOf(route))].sort()).toEqual([
+      200, 400, 409, 422,
+    ]);
+    expect(fromOf(route)).not.toContain("on_missing");
+  });
+
+  it("leaves out a helper's raise that no handler registered for a class takes", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        ...HANDLERS,
+        "def check(item_id):",
+        "    if item_id == 'w':",
+        "        raise KeyError(item_id)",
+        "    return item_id",
+        "",
+        "",
+        "@app.get('/checks/{item_id}')",
+        "def read_check(item_id: str):",
+        "    check(item_id)",
+        "    return JSONResponse(status_code=200, content={})",
+        "",
+      ].join("\n"),
+    });
+
+    expect(statusesOf(routeFor(summaries, "GET", "/checks/{item_id}"))).toEqual(
+      [200],
+    );
+  });
+});
+
+describe("a project subclass of FastAPI's HTTPException", () => {
+  it("sends the status its constructor passes on, or the one the raise passes", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/errors.py": [
+        "from fastapi import HTTPException",
+        "",
+        "",
+        "class Gone(HTTPException):",
+        "    pass",
+        "",
+        "",
+        "class Missing(HTTPException):",
+        "    def __init__(self, detail):",
+        "        super().__init__(status_code=404, detail=detail)",
+        "",
+        "",
+        "class MissingOrder(Missing):",
+        "    pass",
+        "",
+      ].join("\n"),
+      "app/main.py": [
+        "from fastapi import FastAPI",
+        "from fastapi.responses import JSONResponse",
+        "from app.errors import Gone, MissingOrder",
+        "",
+        "app = FastAPI()",
+        "",
+        "",
+        "def find(order_id):",
+        "    if order_id == '':",
+        "        raise MissingOrder('no order')",
+        "    return order_id",
+        "",
+        "",
+        "@app.get('/orders/{order_id}')",
+        "def read_order(order_id: str):",
+        "    if order_id == 'old':",
+        "        raise Gone(410)",
+        "    find(order_id)",
+        "    return JSONResponse(status_code=200, content={})",
+        "",
+      ].join("\n"),
+    });
+
+    const route = routeFor(summaries, "GET", "/orders/{order_id}");
+    expect([...new Set(statusesOf(route))].sort()).toEqual([200, 404, 410]);
   });
 });
 

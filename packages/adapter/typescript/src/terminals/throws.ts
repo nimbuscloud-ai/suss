@@ -5,6 +5,7 @@
 import { type Expression, Node } from "ts-morph";
 
 import { endLineOf, startLineOf } from "../lines.js";
+import { statusFieldsOf } from "../resolve/thrownStatuses.js";
 import {
   type ExtractionContext,
   extractBody,
@@ -42,6 +43,11 @@ export function tryMatchThrowExpression(
   const statusCode = extractStatusCode(ctx);
   const body = extractBody(ctx);
   const message = extractThrowMessage(callArgs);
+  const statusFields = statusFieldsOf(thrownExpr, resolution);
+  const uncaught =
+    pattern.producesResponse === true
+      ? undefined
+      : statusWhenUncaught(statusCode, pattern, statusFields);
 
   const terminal: RawTerminal = {
     kind: "throw",
@@ -50,6 +56,8 @@ export function tryMatchThrowExpression(
     exceptionType,
     message,
     ...(pattern.producesResponse === true ? { producesResponse: true } : {}),
+    ...(uncaught === undefined ? {} : { statusWhenUncaught: uncaught }),
+    ...(statusFields === undefined ? {} : { statusFields }),
     component: null,
     delegateTarget: null,
     emitEvent: null,
@@ -62,6 +70,25 @@ export function tryMatchThrowExpression(
 
   // No `source`: a throw leaves by a different door than a return.
   return { node, terminal };
+}
+
+/**
+ * The status the framework sends for a throw no handler catches: the one
+ * the pack reads off the thrown class, or the first field it reads off
+ * the thrown value that is an error status. Express sends `err.status`,
+ * then `err.statusCode`, when either is from 400 to 599.
+ */
+function statusWhenUncaught(
+  statusCode: RawTerminal["statusCode"],
+  pattern: TerminalPattern,
+  fields: Readonly<Record<string, number>> | undefined,
+): number | undefined {
+  if (statusCode?.type === "literal") {
+    return statusCode.value;
+  }
+  return (pattern.thrownStatusFields ?? [])
+    .map((field) => fields?.[field])
+    .find((status) => status !== undefined && status >= 400 && status <= 599);
 }
 
 /**

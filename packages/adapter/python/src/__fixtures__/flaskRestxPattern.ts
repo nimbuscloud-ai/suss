@@ -131,7 +131,7 @@ export function flaskRestxTestWrappers(
       type: "decoratedWrapper",
       attribute: "errorhandler",
       registrars: [
-        { made: app, covers: "everyRoute" },
+        { made: app, covers: "everyRoute", picksNearestClass: true },
         {
           made: constructedFrom({ from: modules, named: ["Api"] }),
           covers: "everyRoute",
@@ -142,6 +142,7 @@ export function flaskRestxTestWrappers(
         },
       ],
       throwParam: 0,
+      catchesArgument: 0,
     },
   ];
 }

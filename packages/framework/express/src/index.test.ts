@@ -776,3 +776,133 @@ describe("expressFramework: two middleware written out at app.use", () => {
     expect(statuses).toEqual([401, 403, 200]);
   });
 });
+
+describe("expressFramework: the status of a thrown error", () => {
+  const ERRORS = `
+    export class HttpError extends Error {
+      constructor(public status: number, message?: string) { super(message); }
+    }
+    export class NotFound extends HttpError {
+      constructor() { super(404, "not found"); }
+    }
+    export class Gone extends Error {
+      status = 410;
+    }
+    export class Missing extends Error {}
+  `;
+
+  async function routeOf(app: string): Promise<BehavioralSummary | undefined> {
+    const project = createTestProject();
+    project.createSourceFile("errors.ts", ERRORS);
+    project.createSourceFile("app.ts", app);
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [expressFramework()],
+    });
+    const summaries = await adapter.extractAll();
+    return summaries.find(
+      (one) => one.identity.boundaryBinding?.semantics?.name === "rest",
+    );
+  }
+
+  /** Each response's status, with the confidence level where it is low. */
+  const sent = (route: BehavioralSummary | undefined): unknown[] =>
+    (route?.transitions ?? []).flatMap((t) =>
+      t.output.type === "response" && t.output.statusCode?.type === "literal"
+        ? [
+            t.confidence?.level === "low"
+              ? [t.output.statusCode.value, "low"]
+              : t.output.statusCode.value,
+          ]
+        : [],
+    );
+
+  it("sends the status a thrown error sets where no error handler is registered", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      import { Gone, HttpError, NotFound } from "./errors";
+      const app = express();
+      app.get("/items/:id", (req: any, res: any) => {
+        if (req.params.id === "a") { throw Object.assign(new Error("teapot"), { status: 418 }); }
+        if (req.params.id === "b") { throw { status: 400, message: "bad" }; }
+        if (req.params.id === "c") { throw new NotFound(); }
+        if (req.params.id === "d") { throw new Gone(); }
+        if (req.params.id === "e") { throw new HttpError(409); }
+        res.json({ id: req.params.id });
+      });
+    `);
+    expect(sent(route)).toEqual([418, 400, 404, 410, 409, 200]);
+  });
+
+  it("gives an error handler that sends err.status the status of each error, and its fallback where suss read none", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      import { Missing, NotFound } from "./errors";
+      const app = express();
+      function find(id: string) {
+        if (id === "") { throw new NotFound(); }
+        return id;
+      }
+      app.get("/items/:id", (req: any, res: any) => {
+        if (req.params.id === "x") { throw new Missing(); }
+        find(req.params.id);
+        res.json({ id: req.params.id });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(err.status || 500).json({ error: err.message });
+      });
+    `);
+    expect([...sent(route)].sort()).toEqual([200, 404, [500, "low"]].sort());
+  });
+
+  it("gives a helper's error to the path of an error handler that tests for its class", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      import { Missing } from "./errors";
+      const app = express();
+      function find(id: string) {
+        if (id === "") { throw new Missing(); }
+        return id;
+      }
+      app.get("/items/:id", (req: any, res: any) => {
+        find(req.params.id);
+        res.json({ id: req.params.id });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        if (err instanceof Missing) {
+          return res.status(404).json({ error: "missing" });
+        }
+        res.status(500).json({ error: "internal" });
+      });
+    `);
+    expect(sent(route)).toEqual([200, 404]);
+  });
+
+  it("gives a catch that throws the error again only what the calls in its try throw", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      import { Missing } from "./errors";
+      const app = express();
+      function find(id: string) {
+        if (id === "") { throw new Missing(); }
+        return id;
+      }
+      app.get("/items/:id", (req: any, res: any) => {
+        try {
+          find(req.params.id);
+        } catch (error) {
+          console.warn("lookup failed");
+          throw error;
+        }
+        res.json({ id: req.params.id });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        if (err instanceof Missing) {
+          return res.status(404).json({ error: "missing" });
+        }
+        res.status(500).json({ error: "internal" });
+      });
+    `);
+    expect(sent(route)).toEqual([200, 404]);
+  });
+});

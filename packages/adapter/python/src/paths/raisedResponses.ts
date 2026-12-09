@@ -18,7 +18,7 @@ import { absentReading, writtenReading } from "@suss/extractor";
 import { settledConstantOf } from "@suss/values";
 
 import { children, field, rangeOf, stringLiteralValue } from "../ast.js";
-import { classRaisedBy } from "../exceptionClasses.js";
+import { classRaisedAt, classRaisedBy } from "../exceptionClasses.js";
 import {
   evaluatedValue,
   moduleOf,
@@ -40,7 +40,7 @@ export interface RaisedResponse {
   /** True when it is not a `raise`, so the lowering has to be told that it ends the unit. */
   thrownByCall: boolean;
   terminal: RawTerminal;
-  /** The class it raises, when a pack says which status that sends. */
+  /** The class it raises, where the run can place it. */
   raised?: RaisedClass;
 }
 
@@ -109,7 +109,9 @@ export function statusCallsOfRun(
 
 /**
  * The raises in a function no pack discovered that end the request with
- * a status some pack in the run declares. Any other raise is left out.
+ * a status some pack in the run declares, or raise a class the run can
+ * place, which an exception handler may send a status for. Any other
+ * raise is left out.
  */
 export function declaredRaisesIn(
   body: PyNode | null,
@@ -122,7 +124,11 @@ export function declaredRaisesIn(
     module,
     facts,
     constants: run.constants,
-  }).filter((response) => response.terminal.producesResponse === true);
+  }).filter(
+    (response) =>
+      response.terminal.producesResponse === true ||
+      response.raised?.exceptionAncestors !== undefined,
+  );
 }
 
 /**
@@ -223,6 +229,13 @@ function raisedResponseOf(
   const call = expression.type === "call" ? expression : null;
   const callee = calleeOf(expression, call);
   const declared = declaredCallFor(callee, options);
+  const subclassed =
+    declared === undefined && !thrownByCall
+      ? subclassedEnding(statement, callee, call, options)
+      : null;
+  if (subclassed !== null) {
+    return { statement, thrownByCall, ...subclassed };
+  }
   // A bare call ends the request only when the pack declares it does.
   // Any other bare call is an ordinary step in the body.
   if (declared === undefined && thrownByCall) {
@@ -258,6 +271,129 @@ function prebuiltCallOf(
   return declared === undefined
     ? null
     : { call: written, declared, options: inItsFile };
+}
+
+/**
+ * `raise Gone()` where the project's `Gone` subclasses a class the pack
+ * declares, such as FastAPI's `HTTPException`: the status the nearest
+ * `__init__` on the way passes to `super().__init__`, or the raise's own
+ * argument when no class on the way defines one. The class raised is the
+ * project's own, so a handler registered for it matches.
+ */
+function subclassedEnding(
+  statement: PyNode,
+  callee: PyNode,
+  call: PyNode | null,
+  options: RaisedResponseOptions,
+): Pick<RaisedResponse, "terminal" | "raised"> | null {
+  const definition = writtenNodeOf(callee, options.facts);
+  const found =
+    definition?.type === "class_definition"
+      ? declaredBaseOf(definition, options, new Set())
+      : null;
+  if (found === null) {
+    return null;
+  }
+  const statusCall = found.init === null ? call : superInitCallIn(found.init);
+  const inItsFile =
+    statusCall === null
+      ? options
+      : { ...options, module: moduleOf(statusCall) };
+  const terminal = terminalOf(
+    statement,
+    callee,
+    statusCall,
+    found.declared,
+    inItsFile,
+  );
+  const raised = classRaisedAt(call ?? callee, options.facts);
+  return {
+    terminal: {
+      ...terminal,
+      exceptionType: lastSegmentOf(callee.text),
+      message:
+        terminal.message ?? (call === null ? null : writtenMessageOf(call)),
+    },
+    ...(raised === null ? {} : { raised }),
+  };
+}
+
+/** The class a pack declares that a project class inherits from, and the nearest `__init__` on the way to it. */
+function declaredBaseOf(
+  definition: PyNode,
+  options: RaisedResponseOptions,
+  seen: Set<number>,
+): { declared: PyStatusCall; init: PyNode | null } | null {
+  seen.add(definition.id);
+  const init = initOf(definition);
+  for (const base of children(field(definition, "superclasses"))) {
+    const declared = declaredCallFor(base, {
+      ...options,
+      module: moduleOf(base),
+    });
+    if (declared !== undefined) {
+      return { declared, init };
+    }
+
+    const above = writtenNodeOf(base, options.facts);
+    const found =
+      above?.type === "class_definition" && !seen.has(above.id)
+        ? declaredBaseOf(above, options, seen)
+        : null;
+    if (found !== null) {
+      return { declared: found.declared, init: init ?? found.init };
+    }
+  }
+  return null;
+}
+
+/** The `__init__` a class body defines. */
+function initOf(definition: PyNode): PyNode | null {
+  for (const member of children(field(definition, "body"))) {
+    const func =
+      member.type === "decorated_definition"
+        ? field(member, "definition")
+        : member;
+    if (
+      func?.type === "function_definition" &&
+      field(func, "name")?.text === "__init__"
+    ) {
+      return func;
+    }
+  }
+  return null;
+}
+
+/** `super().__init__(...)` in a constructor's body, outside any function written inside it. */
+function superInitCallIn(init: PyNode): PyNode | null {
+  const visit = (node: PyNode): PyNode | null => {
+    for (const child of children(node)) {
+      if (NESTED_DEFINITION_TYPES.has(child.type)) {
+        continue;
+      }
+      if (isSuperInit(child)) {
+        return child;
+      }
+      const inner = visit(child);
+      if (inner !== null) {
+        return inner;
+      }
+    }
+    return null;
+  };
+  return visit(field(init, "body") ?? init);
+}
+
+function isSuperInit(node: PyNode): boolean {
+  const callee = node.type === "call" ? field(node, "function") : null;
+  const receiver =
+    callee?.type === "attribute" ? field(callee, "object") : null;
+  return (
+    callee?.type === "attribute" &&
+    field(callee, "attribute")?.text === "__init__" &&
+    receiver?.type === "call" &&
+    field(receiver, "function")?.text === "super"
+  );
 }
 
 /** A name, or a call to something the pack does not declare, whose value was built somewhere else. */
@@ -365,7 +501,7 @@ function declaredCallFor(
   return options.calls.find((call) => call.callee === qualified);
 }
 
-/** The throw a statement ends with, and the class it raises when some pack declares the call. */
+/** The throw a statement ends with, and the class it raises where the run can place it. */
 function endingOf(
   statement: PyNode,
   callee: PyNode,
@@ -375,7 +511,8 @@ function endingOf(
 ): Pick<RaisedResponse, "terminal" | "raised"> {
   const terminal = terminalOf(statement, callee, call, declared, options);
   if (declared === undefined) {
-    return { terminal };
+    const raised = classRaisedAt(call ?? callee, options.facts);
+    return raised === null ? { terminal } : { terminal, raised };
   }
   const { statusCode } = terminal;
   const status = statusCode?.type === "literal" ? statusCode.value : null;

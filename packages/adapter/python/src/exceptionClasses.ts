@@ -1,10 +1,11 @@
 /**
  * Which exception classes a handler lists and which one a raise raises.
  *
- * suss has a status only for a raise of a class some pack lists, so those
- * are the classes a handler is matched with. A pack says everything each
- * of them inherits from. A class the project defines, or one from another
- * library, is therefore never one of theirs.
+ * A class some pack lists goes by its path in the pack, and the pack says
+ * everything it inherits from. One of Python's own goes by `builtins` and
+ * its name. A class the project defines goes by its own name, and what it
+ * inherits from is read off its `class` statement. A class from a library
+ * no pack lists is one whose parents the run did not read.
  */
 
 import { children, field } from "./ast.js";
@@ -32,25 +33,79 @@ const BUILTINS = "builtins";
 /** The class every exception a library raises inherits from, and the one above it. */
 const ORDINARY = [`${BUILTINS}.Exception`, `${BUILTINS}.BaseException`];
 
-/** The exception classes Python defines without an import. */
-const BUILTIN_EXCEPTIONS = new Set(
-  `BaseException BaseExceptionGroup GeneratorExit KeyboardInterrupt SystemExit
-  Exception ArithmeticError FloatingPointError OverflowError ZeroDivisionError
-  AssertionError AttributeError BufferError EOFError ExceptionGroup ImportError
-  ModuleNotFoundError LookupError IndexError KeyError MemoryError NameError
-  UnboundLocalError OSError EnvironmentError IOError WindowsError
-  BlockingIOError ChildProcessError ConnectionError BrokenPipeError
-  ConnectionAbortedError ConnectionRefusedError ConnectionResetError
-  FileExistsError FileNotFoundError InterruptedError IsADirectoryError
-  NotADirectoryError PermissionError ProcessLookupError TimeoutError
-  ReferenceError RuntimeError NotImplementedError PythonFinalizationError
-  RecursionError StopAsyncIteration StopIteration SyntaxError IndentationError
-  TabError SystemError TypeError ValueError UnicodeError UnicodeDecodeError
-  UnicodeEncodeError UnicodeTranslateError Warning BytesWarning
-  DeprecationWarning EncodingWarning FutureWarning ImportWarning
-  PendingDeprecationWarning ResourceWarning RuntimeWarning SyntaxWarning
-  UnicodeWarning UserWarning`.split(/\s+/),
+/** Each group of Python's own exception classes, under the classes they inherit from directly. */
+const BUILTIN_BASES: ReadonlyArray<readonly [string, string]> = [
+  ["", "BaseException"],
+  [
+    "BaseException",
+    "BaseExceptionGroup GeneratorExit KeyboardInterrupt SystemExit Exception",
+  ],
+  [
+    "Exception",
+    `ArithmeticError AssertionError AttributeError BufferError EOFError
+    ImportError LookupError MemoryError NameError OSError ReferenceError
+    RuntimeError StopAsyncIteration StopIteration SyntaxError SystemError
+    TypeError ValueError Warning`,
+  ],
+  ["BaseExceptionGroup Exception", "ExceptionGroup"],
+  ["ArithmeticError", "FloatingPointError OverflowError ZeroDivisionError"],
+  ["ImportError", "ModuleNotFoundError"],
+  ["LookupError", "IndexError KeyError"],
+  ["NameError", "UnboundLocalError"],
+  [
+    "OSError",
+    `EnvironmentError IOError WindowsError BlockingIOError ChildProcessError
+    ConnectionError FileExistsError FileNotFoundError InterruptedError
+    IsADirectoryError NotADirectoryError PermissionError ProcessLookupError
+    TimeoutError`,
+  ],
+  [
+    "ConnectionError",
+    "BrokenPipeError ConnectionAbortedError ConnectionRefusedError ConnectionResetError",
+  ],
+  [
+    "RuntimeError",
+    "NotImplementedError PythonFinalizationError RecursionError",
+  ],
+  ["SyntaxError", "IndentationError"],
+  ["IndentationError", "TabError"],
+  ["ValueError", "UnicodeError"],
+  [
+    "UnicodeError",
+    "UnicodeDecodeError UnicodeEncodeError UnicodeTranslateError",
+  ],
+  [
+    "Warning",
+    `BytesWarning DeprecationWarning EncodingWarning FutureWarning
+    ImportWarning PendingDeprecationWarning ResourceWarning RuntimeWarning
+    SyntaxWarning UnicodeWarning UserWarning`,
+  ],
+];
+
+const words = (text: string): string[] => text.split(/\s+/).filter(Boolean);
+
+/** The classes each of Python's own exception classes inherits from directly. */
+const BUILTIN_PARENTS: ReadonlyMap<string, readonly string[]> = new Map(
+  BUILTIN_BASES.flatMap(([bases, classes]) =>
+    words(classes).map((name) => [name, words(bases)] as const),
+  ),
 );
+
+/** Everything one of Python's own exception classes inherits from, nearest first. */
+function builtinAncestors(name: string): string[] {
+  const found: string[] = [];
+  const visit = (one: string): void => {
+    for (const parent of BUILTIN_PARENTS.get(one) ?? []) {
+      const path = `${BUILTINS}.${parent}`;
+      if (!found.includes(path)) {
+        found.push(path);
+        visit(parent);
+      }
+    }
+  };
+  visit(name);
+  return found;
+}
 
 /** A class some pack lists, with every class it inherits from. */
 interface LibraryClass {
@@ -129,6 +184,94 @@ export function classRaisedBy(
   };
 }
 
+/**
+ * The class a node is written as, with everything it inherits from: one
+ * the project defines, one of Python's own, or one a pack lists. Null for
+ * a class the run cannot place, such as one from a library no pack lists.
+ */
+export function classWrittenAs(
+  node: PyNode,
+  db: Database | undefined,
+): RaisedClass | null {
+  return classAt(node, db, new Set());
+}
+
+/** The class a `raise` raises: the one it calls, the class written bare, or the one a variable was built from. */
+export function classRaisedAt(
+  raised: PyNode,
+  db: Database | undefined,
+): RaisedClass | null {
+  if (raised.type === "call") {
+    const callee = field(raised, "function");
+    return callee === null ? null : classWrittenAs(callee, db);
+  }
+  const written = writtenNodeOf(raised, db);
+  if (written?.type === "call") {
+    const callee = field(written, "function");
+    return callee === null ? null : classWrittenAs(callee, db);
+  }
+  return classWrittenAs(raised, db);
+}
+
+function classAt(
+  node: PyNode,
+  db: Database | undefined,
+  seen: ReadonlySet<number>,
+): RaisedClass | null {
+  const origin = originOf(node, moduleOf(node));
+  if (origin?.module === BUILTINS) {
+    return BUILTIN_PARENTS.has(origin.name)
+      ? {
+          exceptionType: `${BUILTINS}.${origin.name}`,
+          exceptionAncestors: builtinAncestors(origin.name),
+        }
+      : null;
+  }
+  const { byPath } = exceptionsOf(db);
+  const paths = [
+    ...(origin === null ? [] : [origin]),
+    ...importOriginsOf(node, db),
+  ].map(({ module, name }) => `${module}.${name}`);
+  const known = paths
+    .map((path) => byPath.get(path))
+    .find((one) => one !== undefined);
+  if (known !== undefined) {
+    return {
+      exceptionType: known.name,
+      exceptionAncestors: [...known.ancestors],
+    };
+  }
+  const written = writtenNodeOf(node, db);
+  if (written?.type !== "class_definition" || seen.has(written.id)) {
+    return null;
+  }
+  return projectClass(written, db, new Set([...seen, written.id]));
+}
+
+/** A class the project defines, by its own name, as an `except` that lists it writes it. */
+function projectClass(
+  definition: PyNode,
+  db: Database | undefined,
+  seen: ReadonlySet<number>,
+): RaisedClass {
+  const parents = children(field(definition, "superclasses"))
+    .filter((base) => base.type !== "keyword_argument")
+    .map((base) => classAt(base, db, seen));
+  const ancestors = parents.flatMap((parent) =>
+    parent === null
+      ? []
+      : [parent.exceptionType, ...(parent.exceptionAncestors ?? [])],
+  );
+  const incomplete = parents.some(
+    (parent) => parent === null || parent.ancestryIncomplete === true,
+  );
+  return {
+    exceptionType: field(definition, "name")?.text ?? "",
+    exceptionAncestors: [...new Set(ancestors)],
+    ...(incomplete ? { ancestryIncomplete: true } : {}),
+  };
+}
+
 /** The classes an `except` clause, `isinstance` or `suppress` lists, however they are written. */
 export function classesListed(
   nodes: readonly PyNode[],
@@ -183,7 +326,7 @@ function classOutside(node: PyNode, db: Database | undefined): Listed | null {
   const path = `${origin.module}.${origin.name}`;
   if (origin.module === BUILTINS) {
     // Any other name that nothing in the file declares may be a class it imports with `*`.
-    return BUILTIN_EXCEPTIONS.has(origin.name)
+    return BUILTIN_PARENTS.has(origin.name)
       ? { name: path, outside: false }
       : null;
   }

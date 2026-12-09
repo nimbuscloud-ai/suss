@@ -940,6 +940,25 @@ function pastFrameworkValue(
   );
 }
 
+/**
+ * A pack's response terminals as they read inside an error handler: a
+ * status read off the error it was handed is that error's own, which
+ * composition fills in for each throw that reaches the handler.
+ */
+function readingHandedError(
+  terminals: TerminalPattern[],
+  at: number | undefined,
+): TerminalPattern[] {
+  if (at === undefined) {
+    return terminals;
+  }
+  return terminals.map((pattern) =>
+    pattern.match.type === "parameterMethodCall"
+      ? { ...pattern, match: { ...pattern.match, errorParameterPosition: at } }
+      : pattern,
+  );
+}
+
 /** The same shift, for the role the pack gives each parameter. */
 function rolesPastFrameworkValue(
   mapping: InputMappingPattern,
@@ -1005,9 +1024,10 @@ function terminalsFor(
   // pack-level terminals per unit. The ones every unit is read with go
   // first, so the call they match is theirs.
   const own = withRouteDefaultStatus(
-    (
+    readingHandedError(
       unit.terminals ??
-      pastFrameworkValue(pack.terminals, frameworkValueAt(unit))
+        pastFrameworkValue(pack.terminals, frameworkValueAt(unit)),
+      unit.pattern?.wraps?.throwParam,
     ).filter((pattern) => pattern.inEveryUnit !== true),
     unit.defaultStatusCode,
   );
@@ -1701,6 +1721,7 @@ function extractFromSourceFile(
         raw.declaredStatuses = unit.declaredStatuses;
       }
       stampWrappers(raw, unit, wrappers);
+      settleUncaughtThrows(raw, unit);
 
       const matchedPattern =
         unit.pattern ?? pack.discovery.find((d) => d.kind === unit.kind);
@@ -1968,6 +1989,43 @@ function stampWrappers(
       recordFileDependency(wrapper.file);
     }
   }
+}
+
+/**
+ * Turns each throw the framework sends a status for into that response,
+ * on a route with no error handler registered. Where one is, the throw
+ * stays for composition to put through it, and a middleware's throws
+ * stay for the routes it runs in front of.
+ */
+function settleUncaughtThrows(
+  raw: RawCodeStructure,
+  unit: DiscoveredUnit,
+): void {
+  if (
+    unit.kind === "middleware" ||
+    (raw.wrappers ?? []).some((wrapper) => wrapper.onThrow === true)
+  ) {
+    return;
+  }
+  raw.branches = raw.branches.map((branch) => {
+    const { terminal } = branch;
+    if (
+      terminal.kind !== "throw" ||
+      terminal.statusWhenUncaught === undefined
+    ) {
+      return branch;
+    }
+    return {
+      ...branch,
+      terminal: {
+        ...terminal,
+        kind: "response",
+        statusCode: { type: "literal", value: terminal.statusWhenUncaught },
+        body: null,
+        exceptionType: null,
+      },
+    };
+  });
 }
 
 /**

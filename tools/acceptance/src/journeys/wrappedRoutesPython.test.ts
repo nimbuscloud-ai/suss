@@ -55,14 +55,26 @@ describe("read a FastAPI service whose statuses come from around the handler", (
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         { file: "tenants_api/dependencies.py", name: "require_admin" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        {
+          file: "tenants_api/main.py",
+          name: "on_error",
+          onThrow: true,
+          catches: ["builtins.ValueError"],
+          picksNearestClass: true,
+        },
       ],
     });
     expect(routeFor(summaries, "GET", "/health").metadata?.wrappers).toEqual({
       applied: [
         { file: "tenants_api/main.py", name: "rate_limit" },
         { file: "tenants_api/dependencies.py", name: "require_caller" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        {
+          file: "tenants_api/main.py",
+          name: "on_error",
+          onThrow: true,
+          catches: ["builtins.ValueError"],
+          picksNearestClass: true,
+        },
       ],
     });
   });
@@ -76,7 +88,13 @@ describe("read a FastAPI service whose statuses come from around the handler", (
         { file: "tenants_api/main.py", name: "rate_limit" },
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
-        { file: "tenants_api/main.py", name: "on_error", onThrow: true },
+        {
+          file: "tenants_api/main.py",
+          name: "on_error",
+          onThrow: true,
+          catches: ["builtins.ValueError"],
+          picksNearestClass: true,
+        },
       ],
     });
     expect(statusesOf(audit)).toEqual([429, 401, 400, 422, 200]);
