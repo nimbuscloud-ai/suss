@@ -45,21 +45,21 @@
     },
     {
       "language": "python",
-      "row": { "kind": "body" },
+      "row": { "kind": "body", "path": "/pattern" },
       "instead": { "values": ["unread"] },
-      "bug": "The reader of a returned dict stops at a name, which it records as a type called `status`, and at a call. It never asks the value engine what either comes to, and the engine can already say for a path. Every field should have the values expect.json gives it."
+      "bug": "Unpacking a list into two names binds neither, though the list on its right is written out. `status` should be \"done\" or \"pending\" and `note` should be \"none\"."
     },
     {
       "language": "python",
-      "row": { "kind": "body", "path": "/later" },
-      "missing": true,
-      "bug": "The route returns a name set to a dict, and the body is recorded as a type called `answer` with no fields. It should have `status`, which is \"pending\"."
+      "row": { "kind": "body", "path": "/counter" },
+      "instead": { "values": ["unread"] },
+      "bug": "A local a loop writes is unread, even when every write keeps the kind of value it starts with. It starts at 0 and the loop adds 1, so it should be a number."
     },
     {
       "language": "python",
-      "row": { "kind": "route", "path": "/later" },
-      "removes": { "responds": { "200": ["status"] } },
-      "bug": "The same body recorded as a type called `answer`: it should have the field `status`."
+      "row": { "kind": "body", "path": "/flag" },
+      "instead": { "values": ["unread"] },
+      "bug": "A local a loop writes is unread, even when every write keeps the kind of value it starts with. It starts False and the loop sets it to True, so it should be a boolean."
     }
   ]
 }

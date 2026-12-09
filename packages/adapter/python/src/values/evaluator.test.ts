@@ -784,13 +784,19 @@ describe("forgetEvaluations", () => {
 });
 
 /** The condition of the first `if` in `def check`, and what it comes to on every run. */
-async function settledCheck(source: string) {
+/** What the sound evaluator settles about the first `if` in `check`, or the one testing `testing`. */
+async function settledCheck(source: string, testing?: string) {
   const { db, parsed } = await projectValues({ "app/main.py": source });
   const root = parsed[0]?.root;
   const check = root
     ?.descendantsOfType("function_definition")
     .find((fn) => field(fn, "name")?.text === "check");
-  const test = check?.descendantsOfType("if_statement")[0];
+  const test = check
+    ?.descendantsOfType("if_statement")
+    .find(
+      (each) =>
+        testing === undefined || field(each, "condition")?.text === testing,
+    );
   const condition = test === undefined ? null : field(test, "condition");
   if (condition === null) {
     throw new Error("check has no if");
@@ -907,7 +913,7 @@ def check():
 `);
   });
 
-  it("leaves a name a loop, a walrus or a second assignment writes alone", async () => {
+  it("leaves a name a loop or a walrus writes alone", async () => {
     await unsettled(`
 def check(rows):
     order = {"id": 1}
@@ -922,14 +928,64 @@ def check(rows):
     if (order := rows):
         pass
 `);
-    await unsettled(`
+  });
+
+  it("follows a name assigned again in order, through the arms of an if", async () => {
+    const truthy = { truth: false, every: "truthy" };
+    expect(
+      await settledCheck(`
+def check():
+    order = None
+    order = {"id": 1}
+    if not order:
+        pass
+`),
+    ).toMatchObject(truthy);
+    expect(
+      await settledCheck(
+        `
+def check(flag):
+    order = None
+    if flag:
+        order = {"id": 1}
+    elif other():
+        order = {"id": 2}
+    else:
+        order = {"id": 3}
+    if not order:
+        pass
+`,
+        "not order",
+      ),
+    ).toMatchObject(truthy);
+    expect(
+      await settledCheck(
+        `
 def check(flag):
     order = {"id": 1}
     if flag:
         order = None
     if not order:
         pass
-`);
+`,
+        "not order",
+      ),
+    ).toBeNull();
+  });
+
+  it("leaves a name assigned again in a loop, a try or a with alone", async () => {
+    for (const block of [
+      ["for row in rows():", '    order = {"id": 1}'],
+      ["try:", '    order = {"id": 1}', "finally:", "    pass"],
+      ["with lock():", '    order = {"id": 1}'],
+    ]) {
+      const body = ["order = None", ...block, "if not order:", "    pass"];
+      const source = `def check():\n${body.map((line) => `    ${line}`).join("\n")}\n`;
+      expect([block[0], await settledCheck(source, "not order")]).toEqual([
+        block[0],
+        null,
+      ]);
+    }
   });
 
   it("leaves a name bound inside a with alone after the with", async () => {

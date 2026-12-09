@@ -181,7 +181,7 @@ export function exitingBranches(
     branchOf: (found) =>
       found.type === "raise"
         ? { terminal: found.terminal, location: found.terminal.location }
-        : returnBranch(found.statement),
+        : returnBranch(found.statement, facts),
     fallthrough: {
       terminal: returnTerminal(null, range),
       location: range,
@@ -220,12 +220,15 @@ export function markExitCodeFunctions(
   );
 }
 
-function returnBranch(statement: PyNode): {
+function returnBranch(
+  statement: PyNode,
+  facts: Database | undefined,
+): {
   terminal: RawTerminal;
   location: RawTerminal["location"];
 } {
   const location = rangeOf(statement);
-  const shape = returnedBodyShape(statement);
+  const shape = returnedBodyShape(statement, facts);
   return { terminal: returnTerminal(shape, location), location };
 }
 

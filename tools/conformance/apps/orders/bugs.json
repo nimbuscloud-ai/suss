@@ -15,12 +15,6 @@
     },
     {
       "language": "python",
-      "row": { "kind": "route" },
-      "removes": { "responds": { "400": ["error"], "404": ["error"] } },
-      "bug": "A JSONResponse(status_code=..., content={...}) is read for its status and not for its content, so the 400 and 404 responses have no body."
-    },
-    {
-      "language": "python",
       "row": { "kind": "route", "method": "GET", "path": "/orders/{}" },
       "removes": {
         "statuses": [200],

@@ -14,6 +14,7 @@
  * called `abort` is not mistaken for Flask's.
  */
 
+import { absentReading, writtenReading } from "@suss/extractor";
 import { settledConstantOf } from "@suss/values";
 
 import { children, field, rangeOf, stringLiteralValue } from "../ast.js";
@@ -23,9 +24,11 @@ import {
   writtenNodeOf,
 } from "../values/evaluator.js";
 import { originOf } from "../values/origin.js";
+import { evaluatedBodyShape } from "./returnedShape.js";
 
+import type { TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { RawTerminal } from "@suss/extractor";
+import type { RawTerminal, Reading } from "@suss/extractor";
 import type { PyStatusCall, PythonDiscoveryPattern } from "../pack.js";
 import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
@@ -239,11 +242,7 @@ function raisedResponseOf(
 function prebuiltCallOf(
   expression: PyNode,
   options: RaisedResponseOptions,
-): {
-  call: PyNode;
-  declared: PyStatusCall;
-  options: RaisedResponseOptions;
-} | null {
+): ResponseCall | null {
   if (!buildsElsewhere(expression, options)) {
     return null;
   }
@@ -272,14 +271,22 @@ function buildsElsewhere(
   );
 }
 
+interface ResponseCall {
+  call: PyNode;
+  declared: PyStatusCall;
+  /** The options for the file the call is written in. */
+  options: RaisedResponseOptions;
+}
+
 /**
- * The status a `return` states by returning one of the library's own
- * response objects, built in place or through a name or a project call.
+ * The call that builds the library response a `return` sends, built in
+ * place or through a name or a project call. Null when the return sends
+ * no response the pack declares.
  */
-export function returnedResponseStatus(
+function returnedResponseCall(
   statement: PyNode,
   options: RaisedResponseOptions,
-): RawTerminal["statusCode"] | null {
+): ResponseCall | null {
   const returned = statement.namedChild(0);
   if (
     options.calls.length === 0 ||
@@ -290,14 +297,50 @@ export function returnedResponseStatus(
   }
   const prebuilt = prebuiltCallOf(returned, options);
   if (prebuilt !== null) {
-    return statusOf(prebuilt.declared, prebuilt.call, prebuilt.options);
+    return prebuilt;
   }
   const callee = returned.type === "call" ? field(returned, "function") : null;
   if (callee === null) {
     return null;
   }
   const declared = declaredCallFor(callee, options);
-  return declared === undefined ? null : statusOf(declared, returned, options);
+  return declared === undefined ? null : { call: returned, declared, options };
+}
+
+/** The status a `return` states by returning one of the library's own response objects. */
+export function returnedResponseStatus(
+  statement: PyNode,
+  options: RaisedResponseOptions,
+): RawTerminal["statusCode"] | null {
+  const response = returnedResponseCall(statement, options);
+  return response === null
+    ? null
+    : statusOf(response.declared, response.call, response.options);
+}
+
+/**
+ * The body a `return` sends by returning one of the library's own
+ * response objects: the shape of the value the pack says the library
+ * sends as JSON. Absent when the response has no such value or the value
+ * doesn't settle, and null when the return sends no library response.
+ */
+export function returnedResponseBody(
+  statement: PyNode,
+  options: RaisedResponseOptions,
+): Reading<TypeShape> | null {
+  const response = returnedResponseCall(statement, options);
+  if (response === null) {
+    return null;
+  }
+  const { call, declared } = response;
+  const written = argumentOf(call, declared.bodyKeyword, declared.bodyArgument);
+  if (written === null) {
+    return absentReading;
+  }
+  const shape = evaluatedBodyShape(written, response.options.facts);
+  return shape === null
+    ? absentReading
+    : writtenReading(shape, rangeOf(written));
 }
 
 /** The name being called, which for a class written without parentheses is the class itself. */
@@ -357,7 +400,10 @@ function statusOf(
   call: PyNode | null,
   options: RaisedResponseOptions,
 ): RawTerminal["statusCode"] {
-  const written = call === null ? null : statusArgumentOf(declared, call);
+  const written =
+    call === null
+      ? null
+      : argumentOf(call, declared.statusKeyword, declared.statusArgument);
   if (written === null) {
     return declared.defaultStatusCode === undefined
       ? null
@@ -374,22 +420,28 @@ function argumentsOf(call: PyNode): PyNode[] {
   return children(field(call, "arguments"));
 }
 
-function statusArgumentOf(declared: PyStatusCall, call: PyNode): PyNode | null {
+/** The argument a call passes under `keyword`, or else at `position` among its positional ones. */
+function argumentOf(
+  call: PyNode,
+  keyword: string | undefined,
+  position: number | undefined,
+): PyNode | null {
   const args = argumentsOf(call);
   const keyed = args.find(
     (arg) =>
+      keyword !== undefined &&
       arg.type === "keyword_argument" &&
-      field(arg, "name")?.text === declared.statusKeyword,
+      field(arg, "name")?.text === keyword,
   );
   if (keyed !== undefined) {
     return field(keyed, "value");
   }
 
-  if (declared.statusArgument === undefined) {
+  if (position === undefined) {
     return null;
   }
   const positional = args.filter((arg) => arg.type !== "keyword_argument");
-  return positional[declared.statusArgument] ?? null;
+  return positional[position] ?? null;
 }
 
 /**
