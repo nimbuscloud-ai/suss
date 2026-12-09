@@ -139,7 +139,21 @@ export const sidebar: SidebarItem[] = [
           },
         ],
       },
-      { text: "Findings catalog", link: "/reference/findings" },
+      {
+        text: "Findings catalog",
+        collapsed: true,
+        items: [
+          { text: "Overview", link: "/reference/findings/" },
+          { text: "Generic boundaries", link: "/reference/findings/generic" },
+          { text: "REST", link: "/reference/findings/rest" },
+          {
+            text: "GraphQL, React, messages and runtime",
+            link: "/reference/findings/protocols",
+          },
+          { text: "Meta and runs", link: "/reference/findings/meta-and-runs" },
+          { text: "Intent", link: "/reference/findings/intent" },
+        ],
+      },
       { text: "Summary format", link: "/reference/summary-format" },
       { text: "Intent format", link: "/reference/intent-format" },
       { text: "IR types", link: "/reference/ir" },

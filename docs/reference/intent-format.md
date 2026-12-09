@@ -17,7 +17,7 @@ There are two kinds, and a third format for a change that is about to be made:
 
 `.yml` and `.json` work as well. Whatever the file is called, the `kind` at the top of it sets which fields it takes.
 
-[Check against your intent](/guides/check-against-intent) walks through writing both from a codebase that already exists, and [the findings catalog](/reference/findings#intent-findings) lists what the checker reports when the two disagree.
+[Check against your intent](/guides/check-against-intent) walks through writing both from a codebase that already exists, and [the findings catalog](/reference/findings/intent) lists what the checker reports when the two disagree.
 
 ## Boundary intent
 
@@ -311,7 +311,7 @@ A path off the request outside its four parts, such as the claims a middleware p
 | What the code does | What the checker reports |
 |---|---|
 | Takes the column from that source | Nothing. The line is satisfied. |
-| Takes it from somewhere else suss can identify, an input path or a literal | [`valueFromElsewhere`](/reference/findings#valuefromelsewhere), with the source it found. |
+| Takes it from somewhere else suss can identify, an input path or a literal | [`valueFromElsewhere`](/reference/findings/intent#valuefromelsewhere), with the source it found. |
 | Takes it from a value whose walk stopped at something suss can't follow, such as a call into a library that a pack doesn't describe | The claim goes under `unchecked`, with where the walk stopped. |
 
 suss stops loading a document whose `from` gives a column the line doesn't list, or a source not written as `input.<path>`. A change list and an `always` line don't take `from`.
@@ -367,7 +367,7 @@ always:
 
 A throw is an outcome like the others. A transition that throws needs the effect unless its outcome is listed under `except`.
 
-A transition that doesn't produce any declared outcome isn't checked, and the checker reports it as `undeclaredOutcome`. Each transition that lacks the effect is a separate [`pathWithoutEffect`](/reference/findings#pathwithouteffect) finding.
+A transition that doesn't produce any declared outcome isn't checked, and the checker reports it as `undeclaredOutcome`. Each transition that lacks the effect is a separate [`pathWithoutEffect`](/reference/findings/intent#pathwithouteffect) finding.
 
 An `except` id has to be the id of a transition in the document, and suss stops on one that isn't. It also has to be an outcome with a `response`, `returns`, `throws` or `exits`. An outcome that states only its effects matches every transition. Exempting it would exempt them all.
 

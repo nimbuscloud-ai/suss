@@ -96,7 +96,7 @@ Of two files with the same boundaries, it keeps the one nearer the top of the pr
 
 `init` finds a generated client by the `.openapi-generator` folder OpenAPI Generator writes, including one in `vendor` that the Gemfile loads by path. It matches the client to the document whose title its files start with.
 
-Each document still gets its `contract` command. Whether the code serves a document is something only the check can tell. When the code doesn't serve or call one, the check reports a [`contractUnpaired`](/reference/findings#contractunpaired) note about the document, instead of reporting each operation as unimplemented.
+Each document still gets its `contract` command. Whether the code serves a document is something only the check can tell. When the code doesn't serve or call one, the check reports a [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about the document, instead of reporting each operation as unimplemented.
 
 ### Nested projects
 
