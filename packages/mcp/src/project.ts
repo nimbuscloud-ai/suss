@@ -265,12 +265,14 @@ export class Project {
   async build(): Promise<BuildReport> {
     const remote = await this.elsewhere?.(this.summaryDir);
     if (remote !== undefined && remote !== null) {
-      // A server from an older suss sends no `unread`, and the notes it
-      // copied here say the same thing.
+      // Copied `.incomplete.json` notes take precedence over wire text,
+      // falling back to `remote.unread` when an older owner sent `packHealth`
+      // without writing those notes.
+      const unread = unreadLinesIn(this.summaryDir);
       return this.finished({
         ...remote,
         summaryDir: this.summaryDir,
-        unread: unreadLinesIn(this.summaryDir),
+        unread: unread.length > 0 ? unread : remote.unread,
       });
     }
 
