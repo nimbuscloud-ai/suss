@@ -9,6 +9,7 @@ import {
   transition,
 } from "../__fixtures__/pairs.js";
 import {
+  analyzeConsumerFields,
   checkBodyCompatibility,
   findOptionalAccesses,
   providerCoversConsumerFields,
@@ -499,9 +500,83 @@ describe("providerCoversConsumerFields", () => {
     expect(providerCoversConsumerFields(provider, consumer)).toBe("unknown");
   });
 
-  it("returns nomatch when the consumer expects a record but the provider is a scalar", () => {
+  it("returns nomatch and names the read keys when the provider is a scalar", () => {
+    const missing: string[] = [];
     const consumer = record({ name: { type: "unknown" } });
-    expect(providerCoversConsumerFields(text, consumer)).toBe("nomatch");
+    expect(providerCoversConsumerFields(text, consumer, missing)).toBe(
+      "nomatch",
+    );
+    expect(missing).toEqual(["name"]);
+  });
+
+  it("checks every variant of a union and splits missing fields by whether any variant has them", () => {
+    const note = record({ kind: text, name: text });
+    const link = record({ kind: text, url: text });
+    const body: TypeShape = { type: "union", variants: [note, link] };
+    const read: TypeShape = { type: "unknown" };
+
+    expect(analyzeConsumerFields(body, record({ kind: read }))).toEqual({
+      result: "match",
+      missingEverywhere: [],
+      missingInSome: [],
+    });
+
+    expect(
+      analyzeConsumerFields(
+        body,
+        record({ kind: read, url: read, bogus: read }),
+      ),
+    ).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["bogus"],
+      missingInSome: ["url"],
+    });
+
+    const missing: string[] = [];
+    expect(
+      providerCoversConsumerFields(
+        body,
+        record({ url: read, bogus: read }),
+        missing,
+      ),
+    ).toBe("nomatch");
+    expect(missing).toEqual(["bogus", "url"]);
+  });
+
+  it("returns unknown when a union has an opaque variant and no variant provably lacks the field", () => {
+    const body: TypeShape = {
+      type: "union",
+      variants: [record({ kind: text }), { type: "ref", name: "Other" }],
+    };
+    const read: TypeShape = { type: "unknown" };
+
+    expect(analyzeConsumerFields(body, record({ kind: read }))).toEqual({
+      result: "unknown",
+      missingEverywhere: [],
+      missingInSome: [],
+    });
+    expect(analyzeConsumerFields(body, record({ missing: read }))).toEqual({
+      result: "nomatch",
+      missingEverywhere: [],
+      missingInSome: ["missing"],
+    });
+
+    // Concrete scalar consumer leaf inside a record stays unknown, and
+    // calling analyzeConsumerFields with a non-empty prefix prefixes paths.
+    expect(
+      analyzeConsumerFields(record({ a: text }), record({ a: num })),
+    ).toEqual({ result: "unknown", missingEverywhere: [], missingInSome: [] });
+    expect(
+      analyzeConsumerFields(
+        record({ a: text }),
+        record({ missing: read }),
+        "top",
+      ),
+    ).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["top.missing"],
+      missingInSome: [],
+    });
   });
 
   it("returns match when the consumer expects a record and the provider is a dictionary", () => {
@@ -570,6 +645,23 @@ describe("findOptionalAccesses", () => {
     });
 
     expect(findOptionalAccesses(provider, consumer)).toEqual([["profile"]]);
+  });
+
+  it("finds an optional field declared inside one variant of a union", () => {
+    const optionalPhone: TypeShape = {
+      type: "union",
+      variants: [text, { type: "undefined" }],
+    };
+    const body: TypeShape = {
+      type: "union",
+      variants: [
+        record({ kind: text, phone: optionalPhone }),
+        record({ kind: text, url: text }),
+      ],
+    };
+    expect(
+      findOptionalAccesses(body, record({ phone: { type: "unknown" } })),
+    ).toEqual([["phone"]]);
   });
 });
 

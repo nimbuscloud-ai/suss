@@ -11,7 +11,7 @@ import {
 } from "../__fixtures__/pairs.js";
 import { checkConsumerContract } from "./consumerContract.js";
 
-import type { TypeShape } from "@suss/behavioral-ir";
+import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
 
 const record = (props: Record<string, TypeShape>): TypeShape => ({
   type: "record",
@@ -277,5 +277,164 @@ describe("checkConsumerContract", () => {
     expect(reading({ size: unknown })).toEqual([
       'Consumer reads "team.size" on status 200, which the declared contract does not promise, so it relies on something the provider never agreed to keep',
     ]);
+  });
+
+  describe("a declared union (oneOf) of objects", () => {
+    const bodyRef: ValueRef = {
+      type: "dependency",
+      name: "res",
+      accessChain: ["body"],
+    };
+    const fieldRef = (...path: string[]): ValueRef =>
+      path.reduce<ValueRef>(
+        (from, property) => ({
+          type: "derived",
+          from,
+          derivation: { type: "propertyAccess", property },
+        }),
+        bodyRef,
+      );
+
+    const note = record({
+      kind: { type: "literal", value: "note" },
+      name: text,
+    });
+    const link = record({
+      kind: { type: "literal", value: "link" },
+      url: text,
+    });
+    const thingUnion: TypeShape = { type: "union", variants: [note, link] };
+
+    const providerWithUnion = (body: TypeShape) =>
+      withContractBodies(
+        provider("showThing", [
+          transition("t-200", { output: response(200), isDefault: true }),
+        ]),
+        [{ statusCode: 200, body }],
+      );
+
+    const branch = (
+      conditions: Predicate[],
+      fields: Record<string, TypeShape>,
+    ) =>
+      consumer("ThingPage", [
+        {
+          ...transition("ct", {
+            conditions,
+            output: { type: "return", value: null },
+          }),
+          expectedInput: record({ body: record(fields) }),
+        },
+      ]);
+
+    it("covers a field every variant has", () => {
+      const p = providerWithUnion(thingUnion);
+      const c = branch([statusEq(200)], { kind: unknown });
+      expect(checkConsumerContract(p, c)).toEqual([]);
+    });
+
+    it("covers a variant-specific field when the client narrows to that variant first", () => {
+      const p = providerWithUnion(thingUnion);
+      const kindIsLink: Predicate = {
+        type: "comparison",
+        left: fieldRef("kind"),
+        op: "eq",
+        right: { type: "literal", value: "link" },
+      };
+      const linkBranch = branch([statusEq(200), kindIsLink], {
+        kind: unknown,
+        url: unknown,
+      });
+      const noteBranch = branch(
+        [statusEq(200), { type: "negation", operand: kindIsLink }],
+        { kind: unknown, name: unknown },
+      );
+
+      expect(checkConsumerContract(p, linkBranch)).toEqual([]);
+      expect(checkConsumerContract(p, noteBranch)).toEqual([]);
+    });
+
+    it("reports a field only some variants have at low confidence when the client doesn't narrow", () => {
+      const p = providerWithUnion(thingUnion);
+      const c = branch([statusEq(200)], { url: unknown });
+
+      const findings = checkConsumerContract(p, c);
+      expect(findings).toHaveLength(1);
+      expect(findings[0].kind).toBe("consumerContractViolation");
+      expect(findings[0].severity).toBe("warning");
+      expect(findings[0].description).toBe(
+        'Consumer reads "url" on status 200, which only some variants of the declared contract promise',
+      );
+      expect(findings[0].confidence).toEqual({
+        level: "low",
+        reasons: [
+          'only some variants of the union have "url", and suss couldn\'t tell whether this branch narrows to them',
+        ],
+      });
+    });
+
+    it("reports a field no variant has at high confidence and names it", () => {
+      const p = providerWithUnion(thingUnion);
+      const c = branch([statusEq(200)], { missing: unknown });
+
+      const findings = checkConsumerContract(p, c);
+      expect(findings).toHaveLength(1);
+      expect(findings[0].kind).toBe("consumerContractViolation");
+      expect(findings[0].severity).toBe("warning");
+      expect(findings[0].confidence).toBeUndefined();
+      expect(findings[0].description).toBe(
+        'Consumer reads "missing" on status 200, which the declared contract does not promise, so it relies on something the provider never agreed to keep',
+      );
+    });
+
+    it("ignores the false arm's discriminator test of a variant field", () => {
+      const p = providerWithUnion({
+        type: "union",
+        variants: [
+          record({ kind: text, name: text }),
+          record({ kind: text, url: record({ href: text }) }),
+        ],
+      });
+      const urlTruthy: Predicate = {
+        type: "truthinessCheck",
+        subject: fieldRef("url"),
+        negated: false,
+      };
+      const c = consumer("ThingPage", [
+        {
+          ...transition("ct-if", {
+            conditions: [statusEq(200), urlTruthy],
+            output: { type: "return", value: null },
+          }),
+          expectedInput: record({
+            body: record({ url: record({ href: unknown }) }),
+          }),
+        },
+        {
+          ...transition("ct-else", {
+            conditions: [
+              statusEq(200),
+              { type: "negation", operand: urlTruthy },
+            ],
+            output: { type: "return", value: null },
+          }),
+          expectedInput: record({
+            body: record({ url: unknown, name: unknown }),
+          }),
+        },
+      ]);
+
+      expect(checkConsumerContract(p, c)).toEqual([]);
+    });
+
+    it("names the read field when the declared body is a scalar instead of an object", () => {
+      const p = providerWithUnion(text);
+      const c = branch([statusEq(200)], { id: unknown });
+
+      const findings = checkConsumerContract(p, c);
+      expect(findings.map((f) => f.description)).toEqual([
+        'Consumer reads "id" on status 200, which the declared contract does not promise, so it relies on something the provider never agreed to keep',
+      ]);
+    });
   });
 });

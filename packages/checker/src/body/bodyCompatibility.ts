@@ -18,7 +18,8 @@ import {
   makeBoundary,
   makeSide,
 } from "../coverage/responseMatch.js";
-import { withoutNull, withoutVariants } from "./unionVariants.js";
+import { narrowShape } from "./narrowUnion.js";
+import { flatVariants, withoutNull, withoutVariants } from "./unionVariants.js";
 import { type KeysAt, lowWhereKeysUnsettled } from "./unsettledKeys.js";
 
 import type {
@@ -30,6 +31,160 @@ import type {
 import type { MatchResult } from "../match.js";
 
 /**
+ * How a provider shape covers one read path:
+ * - "match": every non-null variant has it (or a dictionary covers it)
+ * - "nomatch": every non-null variant provably lacks it
+ * - "partial": at least one non-null variant lacks it and another has or may have it
+ * - "unknown": no variant provably lacks it, and at least one is opaque or has spreads
+ */
+export type PathCoverage = "match" | "nomatch" | "partial" | "unknown";
+
+/** Field coverage of a consumer shape against a provider shape. */
+export interface ConsumerFieldCoverage {
+  result: MatchResult;
+  /** Fields absent from every non-null variant of the provider shape. */
+  missingEverywhere: string[];
+  /** Fields absent from at least one non-null variant while another has or may have them. */
+  missingInSome: string[];
+}
+
+function combineUnionPathStatuses(
+  statuses: readonly PathCoverage[],
+): PathCoverage {
+  if (statuses.every((s) => s === "match")) {
+    return "match";
+  }
+
+  if (statuses.every((s) => s === "nomatch")) {
+    return "nomatch";
+  }
+
+  if (statuses.some((s) => s === "partial" || s === "nomatch")) {
+    return "partial";
+  }
+
+  return "unknown";
+}
+
+/** Whether `provider` covers the field at `path` across every non-null variant. */
+export function readPathStatus(
+  provider: TypeShape,
+  path: readonly string[],
+): PathCoverage {
+  if (path.length === 0) {
+    return "match";
+  }
+
+  // A field that may be left out or null has the object's fields whenever
+  // it has any. Optionality and null dereferences are reported separately.
+  const present = withoutNull(unwrapOptional(provider));
+
+  if (present.type === "unknown" || present.type === "ref") {
+    return "unknown";
+  }
+
+  if (present.type === "dictionary") {
+    return "match";
+  }
+
+  if (present.type === "union") {
+    return combineUnionPathStatuses(
+      flatVariants(present).map((variant) => readPathStatus(variant, path)),
+    );
+  }
+
+  if (present.type === "record") {
+    const [head, ...rest] = path;
+    const providerProp = present.properties[head as string];
+    if (providerProp === undefined) {
+      return present.spreads && present.spreads.length > 0
+        ? "unknown"
+        : "nomatch";
+    }
+
+    return readPathStatus(providerProp, rest);
+  }
+
+  return "nomatch";
+}
+
+/**
+ * Compare every field path `consumer` reads against `provider`, splitting
+ * missing fields into those no variant has and those only some variants have.
+ */
+export function analyzeConsumerFields(
+  provider: TypeShape,
+  consumer: TypeShape,
+  at = "",
+): ConsumerFieldCoverage {
+  if (consumer.type === "unknown") {
+    return { result: "match", missingEverywhere: [], missingInSome: [] };
+  }
+
+  if (consumer.type !== "record") {
+    // Field tracking records consumer reads as a record, so this is not expected.
+    return { result: "unknown", missingEverywhere: [], missingInSome: [] };
+  }
+
+  const missingEverywhere: string[] = [];
+  const missingInSome: string[] = [];
+  let sawUnknown = false;
+
+  const walk = (node: TypeShape, prefix: readonly string[]): void => {
+    if (node.type === "unknown") {
+      return;
+    }
+
+    if (node.type !== "record") {
+      sawUnknown = true;
+      return;
+    }
+
+    for (const key of Object.keys(node.properties)) {
+      const nextPath = [...prefix, key];
+      const dotted =
+        at === "" ? nextPath.join(".") : `${at}.${nextPath.join(".")}`;
+      const child = node.properties[key] as TypeShape;
+      const status = readPathStatus(provider, nextPath);
+
+      if (status === "nomatch") {
+        missingEverywhere.push(dotted);
+        continue;
+      }
+
+      if (child.type === "record" && Object.keys(child.properties).length > 0) {
+        walk(child, nextPath);
+        continue;
+      }
+
+      if (child.type !== "unknown" && child.type !== "record") {
+        sawUnknown = true;
+        continue;
+      }
+
+      if (status === "partial") {
+        missingInSome.push(dotted);
+        continue;
+      }
+
+      if (status === "unknown") {
+        sawUnknown = true;
+      }
+    }
+  };
+
+  walk(consumer, []);
+
+  const result: MatchResult =
+    missingEverywhere.length > 0 || missingInSome.length > 0
+      ? "nomatch"
+      : sawUnknown
+        ? "unknown"
+        : "match";
+  return { result, missingEverywhere, missingInSome };
+}
+
+/**
  * Whether `provider` has every field that `consumer` reads.
  *
  * `bodyShapesMatch` compares types, and this compares field presence.
@@ -37,10 +192,10 @@ import type { MatchResult } from "../match.js";
  * records which fields a consumer read and not what types it expected,
  * so an unknown leaf counts as present.
  *
- * Returns "match" when every field the consumer reads exists in the
- * provider, "nomatch" when one does not, and "unknown" when the
- * provider shape is opaque (a ref or an unknown) or has a spread that
- * could supply the field.
+ * Returns "match" when every field the consumer reads exists in every
+ * non-null variant of the provider, "nomatch" when any variant lacks
+ * one, and "unknown" when a variant is opaque (a ref or an unknown) or
+ * has a spread that could supply the field.
  */
 export function providerCoversConsumerFields(
   provider: TypeShape,
@@ -48,65 +203,17 @@ export function providerCoversConsumerFields(
   missing: string[] = [],
   at = "",
 ): MatchResult {
-  if (consumer.type === "unknown") {
-    return "match";
-  }
-
-  // A field that may be left out or null has the object's fields whenever
-  // it has any. findOptionalAccesses reports the optionality as its own info.
-  const present = withoutNull(unwrapOptional(provider));
-
-  if (present.type === "unknown" || present.type === "ref") {
-    return "unknown";
-  }
-
-  if (consumer.type === "record" && present.type === "record") {
-    let result: MatchResult = "match";
-    for (const key of Object.keys(consumer.properties)) {
-      const path = at === "" ? key : `${at}.${key}`;
-      const providerProp = present.properties[key];
-      if (providerProp === undefined) {
-        // A spread could supply the field.
-        if (present.spreads && present.spreads.length > 0) {
-          result = combineResults(result, "unknown");
-          continue;
-        }
-        missing.push(path);
-        result = "nomatch";
-        continue;
-      }
-      const nested = providerCoversConsumerFields(
-        providerProp,
-        consumer.properties[key],
-        missing,
-        path,
-      );
-      result = combineResults(result, nested);
+  const coverage = analyzeConsumerFields(provider, consumer, at);
+  for (const path of [
+    ...coverage.missingEverywhere,
+    ...coverage.missingInSome,
+  ]) {
+    if (!missing.includes(path)) {
+      missing.push(path);
     }
-    return result;
   }
 
-  // A dictionary can have any key.
-  if (consumer.type === "record" && present.type === "dictionary") {
-    return "match";
-  }
-
-  if (consumer.type === "record") {
-    return "nomatch";
-  }
-
-  // Field tracking records consumer reads as a record, so this is not expected.
-  return "unknown";
-}
-
-function combineResults(a: MatchResult, b: MatchResult): MatchResult {
-  if (a === "nomatch" || b === "nomatch") {
-    return "nomatch";
-  }
-  if (a === "unknown" || b === "unknown") {
-    return "unknown";
-  }
-  return "match";
+  return coverage.result;
 }
 
 /**
@@ -121,19 +228,42 @@ export function findOptionalAccesses(
   consumer: TypeShape,
   prefix: string[] = [],
 ): string[][] {
-  const present = withoutNull(provider);
-  if (consumer.type !== "record" || present.type !== "record") {
+  if (consumer.type !== "record") {
     return [];
   }
+
+  const present = withoutNull(provider);
+  if (present.type === "union") {
+    const seen = new Set<string>();
+    const out: string[][] = [];
+    for (const variant of flatVariants(present)) {
+      for (const path of findOptionalAccesses(variant, consumer, prefix)) {
+        const key = path.join("\0");
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(path);
+        }
+      }
+    }
+
+    return out;
+  }
+
+  if (present.type !== "record") {
+    return [];
+  }
+
   const out: string[][] = [];
   for (const key of Object.keys(consumer.properties)) {
     const providerProp = present.properties[key];
     if (providerProp === undefined) {
       continue;
     }
+
     if (isOptionalShape(providerProp)) {
       out.push([...prefix, key]);
     }
+
     const inner = unwrapOptional(providerProp);
     out.push(
       ...findOptionalAccesses(inner, consumer.properties[key], [
@@ -142,6 +272,7 @@ export function findOptionalAccesses(
       ]),
     );
   }
+
   return out;
 }
 
@@ -205,9 +336,10 @@ export function checkBodyCompatibility(
   const findings: Finding[] = [];
   const boundary = makeBoundary(provider, consumer);
   const statusAccessors = statusAccessorsFor(consumer);
+  const bodyAccessors = new Set(bodyAccessorsFor(consumer));
   const notAClaimAbout200 = new Set([
     ...failureOnlyBodyFields(provider).flatMap((entry) => [...entry.fields]),
-    ...bodyAccessorsFor(consumer),
+    ...bodyAccessors,
   ]);
 
   for (const ct of consumer.transitions) {
@@ -240,9 +372,14 @@ export function checkBodyCompatibility(
         }
 
         const consumerBodyShape = unwrapBodyField(expectedInput, consumer);
+        const narrowedBody = narrowShape(
+          providerBody,
+          ct.conditions,
+          bodyAccessors,
+        );
 
         const result = providerCoversConsumerFields(
-          providerBody,
+          narrowedBody,
           consumerBodyShape,
         );
 
@@ -260,7 +397,7 @@ export function checkBodyCompatibility(
         }
 
         for (const path of findOptionalAccesses(
-          providerBody,
+          narrowedBody,
           consumerBodyShape,
         )) {
           findings.push(
@@ -294,8 +431,13 @@ export function checkBodyCompatibility(
           unwrapBodyField(expectedInput, consumer),
           notAClaimAbout200,
         );
-        for (const path of findOptionalAccesses(
+        const narrowedBody = narrowShape(
           pt.output.body,
+          ct.conditions,
+          bodyAccessors,
+        );
+        for (const path of findOptionalAccesses(
+          narrowedBody,
           consumerBodyShape,
         )) {
           findings.push(

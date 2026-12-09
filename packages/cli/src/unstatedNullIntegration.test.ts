@@ -401,34 +401,193 @@ function nullableDocument(version: Version): string {
 }
 
 describe("a client reading an object the document allows to be null", () => {
+  const checkedRead = (
+    name: string,
+    prefix: string,
+    guard: string,
+    read: string,
+  ): string =>
+    [
+      `export async function ${name}(id: number) {`,
+      `  const res = await fetch(\`${prefix}/\${id}\`);`,
+      "  if (res.status === 200) {",
+      "    const body = await res.json();",
+      `    if (${guard}) {`,
+      `      return body.${read};`,
+      "    }",
+      "  }",
+      "  return null;",
+      "}",
+      "",
+    ].join("\n");
+
   it.each<Version>(["3.0.3", "3.1.0"])(
     "gets its findings about the object's fields in %s",
     async (version) => {
       const about = await clientFindings(
         [
           reading("courierName", "/parcels", "courier.name"),
+          checkedRead(
+            "checkedCourierName",
+            "/parcels",
+            "body.courier !== null",
+            "courier.name",
+          ),
           reading("courierPhone", "/parcels", "courier.phone"),
+          checkedRead(
+            "checkedCourierPhone",
+            "/parcels",
+            "body.courier !== null",
+            "courier.phone",
+          ),
           reading("senderName", "/parcels", "sender.name"),
           reading("originName", "/parcels", "origin.name"),
           reading("draftId", "/drafts", "id"),
+          checkedRead("checkedDraftId", "/drafts", "body !== null", "id"),
           reading("draftLabel", "/drafts", "label"),
         ],
         nullableDocument(version),
         version,
       );
 
-      expect(about("courierName")).toEqual([]);
-      expect(about("courierPhone")).toEqual([
+      expect(about("checkedCourierName")).toEqual([]);
+      expect(about("checkedCourierPhone")).toEqual([
         [
           "consumerContractViolation",
           "info",
           'Consumer reads "courier.phone" on status 200, but the provider declares it optional',
         ],
       ]);
-      expect(about("senderName")).toEqual([]);
+      expect(about("checkedDraftId")).toEqual([]);
       expect(about("originName")).toEqual([]);
-      expect(about("draftId")).toEqual([]);
-      expectLabelReported(about, "draftLabel");
+
+      expect(about("courierName")).toEqual([
+        [
+          "misreadProviderResponse",
+          "error",
+          'This consumer branch reads "courier.name" off "courier" in the 200 body, which the provider allows to be null.',
+        ],
+      ]);
+      expect(about("courierPhone")).toEqual([
+        [
+          "misreadProviderResponse",
+          "error",
+          'This consumer branch reads "courier.phone" off "courier" in the 200 body, which the provider allows to be null.',
+        ],
+        [
+          "consumerContractViolation",
+          "info",
+          'Consumer reads "courier.phone" on status 200, but the provider declares it optional',
+        ],
+      ]);
+      expect(about("senderName")).toEqual([
+        [
+          "misreadProviderResponse",
+          "error",
+          'This consumer branch reads "sender.name" off "sender" in the 200 body, which the provider allows to be null.',
+        ],
+      ]);
+      expect(about("draftId")).toEqual([
+        [
+          "misreadProviderResponse",
+          "error",
+          'This consumer branch reads "id" off the 200 body, which the provider allows to be null.',
+        ],
+      ]);
+      expect(about("draftLabel")).toEqual([
+        [
+          "misreadProviderResponse",
+          "error",
+          'This consumer branch reads "label", but the 200 body the provider sends does not include it, and neither does any other response.',
+        ],
+        [
+          "misreadProviderResponse",
+          "error",
+          'This consumer branch reads "label" off the 200 body, which the provider allows to be null.',
+        ],
+        [
+          "consumerContractViolation",
+          "warning",
+          'Consumer reads "label" on status 200, which the declared contract does not promise, so it relies on something the provider never agreed to keep',
+        ],
+      ]);
+    },
+  );
+});
+
+/** A route whose 200 body is a discriminated `oneOf` of two objects. */
+function unionDocument(version: Version): string {
+  return [
+    `openapi: ${version}`,
+    'info: { title: items, version: "1" }',
+    "paths:",
+    ...route("/items/{id}", "showItem", ref("ItemRead")),
+    "components:",
+    "  schemas:",
+    "    NoteItem:",
+    "      type: object",
+    "      required: [kind, name]",
+    "      properties:",
+    '        kind: { type: string, enum: ["note"] }',
+    "        name: { type: string }",
+    "    LinkItem:",
+    "      type: object",
+    "      required: [kind, url]",
+    "      properties:",
+    '        kind: { type: string, enum: ["link"] }',
+    "        url: { type: string }",
+    "    ItemRead:",
+    `      oneOf: [${ref("NoteItem")}, ${ref("LinkItem")}]`,
+    "",
+  ].join("\n");
+}
+
+describe("a client reading a response the document writes as a oneOf of objects", () => {
+  it.each<Version>(["3.0.3", "3.1.0"])(
+    "covers shared and narrowed fields, and flags un-narrowed partial reads in %s",
+    async (version) => {
+      const items = "/items";
+      const narrowed = [
+        "export async function narrowedItem(id: number) {",
+        `  const res = await fetch(\`${items}/\${id}\`);`,
+        "  if (res.status === 200) {",
+        "    const body = await res.json();",
+        '    if (body.kind === "link") {',
+        "      return body.url;",
+        "    }",
+        "    return body.name;",
+        "  }",
+        "  return null;",
+        "}",
+        "",
+      ].join("\n");
+
+      const about = await clientFindings(
+        [
+          reading("itemKind", "/items", "kind"),
+          narrowed,
+          reading("itemUrl", "/items", "url"),
+          reading("itemLabel", "/items", "label"),
+        ],
+        unionDocument(version),
+        version,
+      );
+
+      expect(about("itemKind")).toEqual([]);
+      expect(about("narrowedItem")).toEqual([]);
+      expect(about("itemUrl")).toEqual([
+        [
+          "misreadProviderResponse",
+          "error",
+          'This consumer branch reads "url", which only some variants of the 200 body the provider sends include.',
+        ],
+        [
+          "consumerContractViolation",
+          "warning",
+          'Consumer reads "url" on status 200, which only some variants of the declared contract promise',
+        ],
+      ]);
+      expectLabelReported(about, "itemLabel");
     },
   );
 });

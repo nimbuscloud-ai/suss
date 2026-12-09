@@ -253,7 +253,7 @@ function sentBodies(provider: BehavioralSummary): SentBody[] {
  * Whether reading `field` off every variant of this body other than null
  * finds nothing there, or `false`, `0`, `""`, null or undefined.
  */
-function fieldIsFalsy(body: TypeShape, field: string): boolean {
+export function fieldIsFalsy(body: TypeShape, field: string): boolean {
   const shape = withoutNull(body);
   if (shape.type === "union") {
     return shape.variants.every((variant) => fieldIsFalsy(variant, field));
@@ -327,7 +327,7 @@ function testedFalsy(condition: Predicate): ValueRef | null {
  * straight off the body accessor counts, so a test of some other value
  * that happens to share a field's name is left out.
  */
-function falsyBodyField(
+export function falsyBodyField(
   condition: Predicate,
   accessors: ReadonlySet<string>,
 ): string | null {
