@@ -40,7 +40,7 @@ describe("read a FastAPI service whose statuses come from around the handler", (
       "on_error (tenants_api/main.py) on a throw",
     );
     expect(inspect.stdout).toMatch(
-      /from rate_limit, before the handler\n\s+if {2}request\.headers\.get\("x-burst"\) != null\n\s+-> 429\n/,
+      /from rate_limit, before the handler\n\s+if {2}request\.headers\.get\("x-burst"\) != null\n\s+-> 429 \{ error \}\n/,
     );
   });
 
