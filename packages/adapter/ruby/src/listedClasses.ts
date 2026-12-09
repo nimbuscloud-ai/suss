@@ -39,14 +39,27 @@ export function classesListedIn(
   nesting: readonly string[],
   facts: Database | undefined,
   options: ListedClassesOptions = {},
-  spreading: ReadonlySet<RbNode> = new Set(),
+): ListedClasses {
+  return classesSpreadIn(nodes, nesting, facts, options, new Set());
+}
+
+/**
+ * `spreading` is the arrays whose splats are being read already. An array
+ * that reaches itself through a splat leaves that splat unread.
+ */
+function classesSpreadIn(
+  nodes: readonly RbNode[],
+  nesting: readonly string[],
+  facts: Database | undefined,
+  options: ListedClassesOptions,
+  spreading: ReadonlySet<RbNode>,
 ): ListedClasses {
   const refs: ConstantRef[] = [];
   let someUnread = false;
   for (const node of nodes) {
     const array = spreadArray(node, facts);
     if (array !== null && !spreading.has(array)) {
-      const spread = classesListedIn(
+      const spread = classesSpreadIn(
         children(array),
         nestingAt(array),
         facts,
