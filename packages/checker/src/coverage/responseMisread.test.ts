@@ -521,6 +521,30 @@ describe("checkResponseMisread", () => {
       ]);
     });
 
+    it("reads each arm of a closing if/else in place of the path they rejoin into", () => {
+      // `if (item.kind === "link") { show(item.url) } else { show(item.name) }`
+      // at the end of the function: the rejoined path reads both fields.
+      const p = provider("api", [
+        transition("t-200", { output: response(200, noteOrLink) }),
+      ]);
+      const kindIsLink: Predicate = {
+        type: "comparison",
+        left: fieldRef("kind"),
+        op: "eq",
+        right: { type: "literal", value: "link" },
+      };
+      const c = consumer("client", [
+        reading("ct-end", { isDefault: true, fields: ["url", "name"] }),
+        reading("ct-link", { conditions: [kindIsLink], fields: ["url"] }),
+        reading("ct-note", {
+          conditions: [{ type: "negation", operand: kindIsLink }],
+          fields: ["name"],
+        }),
+      ]);
+
+      expect(checkResponseMisread(p, c)).toEqual([]);
+    });
+
     it("drops only the variants a strict null check excludes", () => {
       // `if (body.parent !== null) return body.parent.name` still runs on a
       // root node, which has no parent at all.

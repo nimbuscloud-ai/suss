@@ -10,6 +10,7 @@ import {
   unwrapBodyField,
 } from "../contract/declaredContract.js";
 import { failureOnlyBodyFields } from "../coverage/contentDiscrimination.js";
+import { branchesToRead } from "../coverage/rejoinedPaths.js";
 import {
   consumerExpectedStatuses,
   extractResponseStatus,
@@ -354,7 +355,7 @@ export function checkBodyCompatibility(
     ...bodyAccessors,
   ]);
 
-  for (const ct of consumer.transitions) {
+  for (const ct of branchesToRead(consumer)) {
     const expectedInput = ct.expectedInput;
     if (expectedInput === undefined || expectedInput === null) {
       continue;

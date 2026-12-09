@@ -20,6 +20,7 @@ import {
   unwrapBodyField,
 } from "../contract/declaredContract.js";
 import { bodyFieldsConsumerTests } from "../coverage/contentDiscrimination.js";
+import { branchesToRead } from "../coverage/rejoinedPaths.js";
 import {
   consumerExpectedStatuses,
   isSuccessStatus,
@@ -87,7 +88,7 @@ export function checkConsumerContract(
   const bodyAccessors = new Set(bodyAccessorsFor(consumer));
   const tested = bodyFieldsConsumerTests(consumer);
 
-  for (const ct of consumer.transitions) {
+  for (const ct of branchesToRead(consumer)) {
     const expectedInput = ct.expectedInput;
     if (expectedInput === undefined || expectedInput === null) {
       continue;

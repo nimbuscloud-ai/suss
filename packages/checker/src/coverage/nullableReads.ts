@@ -24,6 +24,7 @@ import {
   falsyBodyField,
   fieldIsFalsy,
 } from "./contentDiscrimination.js";
+import { branchesToRead } from "./rejoinedPaths.js";
 import { makeBoundary, makeSide } from "./responseMatch.js";
 import {
   groupBySpan,
@@ -263,7 +264,7 @@ export function checkNullableReads(
         ]);
   };
 
-  return consumer.transitions.flatMap((ct) => {
+  return branchesToRead(consumer).flatMap((ct) => {
     const shape =
       ct.expectedInput === undefined || ct.expectedInput === null
         ? null

@@ -22,6 +22,7 @@ import {
   bodyFieldsConsumerTests,
   failureOnlyBodyFields,
 } from "./contentDiscrimination.js";
+import { branchesToRead } from "./rejoinedPaths.js";
 import { makeBoundary, makeSide } from "./responseMatch.js";
 import {
   groupBySpan,
@@ -139,7 +140,7 @@ export function checkResponseMisread(
     failureOnlyBodyFields(provider).flatMap((entry) => [...entry.fields]),
   );
 
-  for (const ct of consumer.transitions) {
+  for (const ct of branchesToRead(consumer)) {
     const expectedInput = ct.expectedInput;
     if (expectedInput === undefined || expectedInput === null) {
       continue;

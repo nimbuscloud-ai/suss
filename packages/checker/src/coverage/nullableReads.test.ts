@@ -404,6 +404,41 @@ describe("checkNullableReads", () => {
     expect(checkNullableReads(p, c)).toEqual([]);
   });
 
+  it("reads each arm of a closing if/else in place of the path they rejoin into", () => {
+    // `const { error } = await res.json(); if (error) { show(error.message) } else { show(null) }`
+    const p = provider("api", [
+      transition("t-200", {
+        output: response(200, record({ error: orNull(record({ message: text })) })),
+      }),
+    ]);
+    const hasError: Predicate = {
+      type: "truthinessCheck",
+      subject: field("error"),
+      negated: false,
+    };
+    const rejoinedWith = (elseReads: TypeShape) =>
+      consumer("client", [
+        {
+          ...reads("ct-end", [], record({ error: leaves("message") })),
+          isDefault: true,
+        },
+        reads("ct-error", [hasError], record({ error: leaves("message") })),
+        reads("ct-none", [{ type: "negation", operand: hasError }], elseReads),
+      ]);
+
+    expect(checkNullableReads(p, rejoinedWith(leaves("error")))).toEqual([]);
+    expect(
+      said(
+        checkNullableReads(p, rejoinedWith(record({ error: leaves("message") }))),
+      ).map(([level, description]) => [level, description]),
+    ).toEqual([
+      [
+        "low",
+        'The consumer\'s fall-through path reads "error.message" off "error" in the 200 body, which the provider allows to be null.',
+      ],
+    ]);
+  });
+
   it("returns nothing when the provider has no readable response bodies", () => {
     const p = provider("api", [
       transition("t-204", { output: response(204, null) }),
