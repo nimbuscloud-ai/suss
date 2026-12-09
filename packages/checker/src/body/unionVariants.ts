@@ -10,6 +10,22 @@
 
 import type { TypeShape } from "@suss/behavioral-ir";
 
+/** A union's variants with any nested union spread out. */
+export function flatVariants(shape: TypeShape): TypeShape[] {
+  if (shape.type !== "union") {
+    return [shape];
+  }
+
+  return shape.variants.flatMap(flatVariants);
+}
+
+/** Whether a shape allows a null the source explicitly stated (not an unstated 3.0/2.0 ref null). */
+export function hasStatedNull(shape: TypeShape): boolean {
+  return flatVariants(shape).some(
+    (variant) => variant.type === "null" && variant.unstated !== true,
+  );
+}
+
 /** The shape without its null variants. A shape that's only null comes back as it is. */
 export function withoutNull(shape: TypeShape): TypeShape {
   return withoutVariants(shape, (variant) => variant.type === "null");
@@ -27,10 +43,13 @@ export function withoutVariants(
   if (shape.type !== "union") {
     return shape;
   }
-  const variants = shape.variants.filter((variant) => !dropped(variant));
-  if (variants.length === 0 || variants.length === shape.variants.length) {
+
+  const all = flatVariants(shape);
+  const variants = all.filter((variant) => !dropped(variant));
+  if (variants.length === 0 || variants.length === all.length) {
     return shape;
   }
+
   return variants.length === 1
     ? (variants[0] as TypeShape)
     : { ...shape, variants };
