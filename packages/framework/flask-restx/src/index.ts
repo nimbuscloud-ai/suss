@@ -162,6 +162,27 @@ export function flaskRestxWrappers(
       throwParam: 0,
       // `@app.errorhandler(NotFound)`, or a status in its place.
       catchesArgument: 0,
+      registeringCalls: {
+        register_error_handler: {
+          function: [{ at: 1 }, { keyword: "f" }],
+          catches: [{ at: 0 }, { keyword: "code_or_exception" }],
+        },
+      },
+    },
+    {
+      type: "decoratedWrapper",
+      attribute: "app_errorhandler",
+      // A blueprint's `app_errorhandler` registers the handler on the app
+      // the blueprint is registered with.
+      registrars: [
+        {
+          made: constructedFrom({ from: ["flask"], named: ["Blueprint"] }),
+          covers: "everyRoute",
+          picksNearestClass: true,
+        },
+      ],
+      throwParam: 0,
+      catchesArgument: 0,
     },
   ];
 }

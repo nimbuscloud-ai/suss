@@ -839,6 +839,78 @@ describe("flask-restx wrappers", () => {
       401, 201, 500,
     ]);
   });
+
+  it("sends the status of a handler registered with register_error_handler or a blueprint's app_errorhandler", async () => {
+    const summaries = await extractWritten(
+      {
+        "errors.py": [
+          "from flask import Blueprint",
+          "",
+          "",
+          "class Gone(Exception):",
+          "    pass",
+          "",
+          "",
+          'errors = Blueprint("errors", __name__)',
+          "",
+          "",
+          "@errors.app_errorhandler(Gone)",
+          "def handle_gone(error):",
+          '    return {"error": "gone"}, 410',
+          "",
+        ].join("\n"),
+        "app.py": [
+          "from flask import Flask",
+          "from flask_restx import Api, Namespace, Resource",
+          "from errors import Gone, errors",
+          "",
+          "",
+          "class Locked(Exception):",
+          "    pass",
+          "",
+          "",
+          "app = Flask(__name__)",
+          "api = Api(app)",
+          'ns = Namespace("items")',
+          'api.add_namespace(ns, path="/items")',
+          "app.register_blueprint(errors)",
+          "",
+          "",
+          "def handle_locked(error):",
+          '    return {"error": "locked"}, 423',
+          "",
+          "",
+          "app.register_error_handler(Locked, handle_locked)",
+          "",
+          "",
+          "def find(item_id):",
+          '    if item_id == "locked":',
+          "        raise Locked()",
+          '    if item_id == "gone":',
+          "        raise Gone()",
+          "    return item_id",
+          "",
+          "",
+          '@ns.route("/<item_id>")',
+          "class Item(Resource):",
+          "    def get(self, item_id):",
+          '        return {"id": find(item_id)}',
+          "",
+        ].join("\n"),
+      },
+      flaskRestxLike,
+    );
+
+    const route = summaries.find(
+      (one) => one.identity.boundaryBinding?.semantics.name === "rest",
+    );
+    expect(route).toBeDefined();
+    const found = route as BehavioralSummary;
+    expect(statusesOf(found).sort()).toEqual([200, 410, 423]);
+    expect(fromOf(found)).toEqual(
+      expect.arrayContaining(["handle_gone", "handle_locked"]),
+    );
+  });
 });
 
 describe("a FastAPI error handler", () => {
@@ -969,6 +1041,101 @@ describe("a FastAPI error handler", () => {
     expect(statusesOf(routeFor(summaries, "GET", "/checks/{item_id}"))).toEqual(
       [200],
     );
+  });
+
+  it("sends the status of a handler registered with add_exception_handler or exception_handlers=", async () => {
+    const summaries = await extractWritten({
+      "main.py": [
+        "from fastapi import FastAPI, Request",
+        "from fastapi.responses import JSONResponse",
+        "",
+        "",
+        "class Locked(Exception):",
+        "    pass",
+        "",
+        "",
+        "class Gone(Exception):",
+        "    pass",
+        "",
+        "",
+        "async def locked_handler(request: Request, exc: Locked):",
+        '    return JSONResponse(status_code=423, content={"detail": "locked"})',
+        "",
+        "",
+        "async def gone_handler(request: Request, exc: Gone):",
+        '    return JSONResponse(status_code=410, content={"detail": "gone"})',
+        "",
+        "",
+        "app = FastAPI(exception_handlers={Gone: gone_handler})",
+        "app.add_exception_handler(Locked, locked_handler)",
+        "",
+        "",
+        "def find(item_id: str):",
+        '    if item_id == "locked":',
+        "        raise Locked()",
+        '    if item_id == "gone":',
+        "        raise Gone()",
+        "    return item_id",
+        "",
+        "",
+        '@app.get("/items/{item_id}")',
+        "def read_item(item_id: str):",
+        '    return {"id": find(item_id)}',
+        "",
+      ].join("\n"),
+    });
+
+    const route = routeFor(summaries, "GET", "/items/{item_id}");
+    expect(statusesOf(route).sort()).toEqual([200, 410, 423]);
+    expect(wrappersOf(route)).toEqual({
+      applied: [
+        {
+          file: "main.py",
+          name: "gone_handler",
+          onThrow: true,
+          catches: ["Gone"],
+          picksNearestClass: true,
+        },
+        {
+          file: "main.py",
+          name: "locked_handler",
+          onThrow: true,
+          catches: ["Locked"],
+          picksNearestClass: true,
+        },
+      ],
+    });
+  });
+
+  it("reads a handler an app factory registers", async () => {
+    const summaries = await extractWritten({
+      "main.py": [
+        "from fastapi import FastAPI, Request",
+        "from fastapi.responses import JSONResponse",
+        "",
+        "",
+        "class Locked(Exception):",
+        "    pass",
+        "",
+        "",
+        "async def locked_handler(request: Request, exc: Locked):",
+        "    return JSONResponse(status_code=423, content={})",
+        "",
+        "",
+        "def create_app() -> FastAPI:",
+        "    app = FastAPI()",
+        "    app.add_exception_handler(exc_class_or_status_code=Locked, handler=locked_handler)",
+        "",
+        '    @app.get("/items")',
+        "    def read_items():",
+        "        raise Locked()",
+        "",
+        "    return app",
+        "",
+      ].join("\n"),
+    });
+
+    expect(statusesOf(routeFor(summaries, "GET", "/items"))).toEqual([423]);
   });
 });
 

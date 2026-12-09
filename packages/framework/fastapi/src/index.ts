@@ -172,6 +172,13 @@ export function fastapiWrappers(modules: readonly string[]): PyWrapperForm[] {
       throwParam: 1,
       // `@app.exception_handler(NotFound)`.
       catchesArgument: 0,
+      registeringCalls: {
+        add_exception_handler: {
+          function: [{ at: 1 }, { keyword: "handler" }],
+          catches: [{ at: 0 }, { keyword: "exc_class_or_status_code" }],
+        },
+      },
+      registeringKeyword: "exception_handlers",
     },
   ];
 }

@@ -507,6 +507,24 @@ export interface PyDecoratedWrapperForm {
    * status, and 500 for any exception no other handler takes.
    */
   catchesArgument?: number;
+  /**
+   * The methods on a registrar that register a function of this form
+   * without the decorator, by method name, as in
+   * `app.add_exception_handler(NotFound, handler)`.
+   */
+  registeringCalls?: Record<string, PyRegisteringCall>;
+  /**
+   * The keyword on a registrar's construction whose dictionary maps what
+   * each function catches to the function, `exception_handlers` in
+   * `FastAPI(exception_handlers={NotFound: handler})`.
+   */
+  registeringKeyword?: string;
+}
+
+/** Where a registering call takes the function, and what it says the function catches, read the way `catchesArgument` is. */
+export interface PyRegisteringCall {
+  function: readonly EntryPick[];
+  catches?: readonly EntryPick[];
 }
 
 /**
