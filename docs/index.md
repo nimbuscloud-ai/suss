@@ -156,12 +156,12 @@ npx @suss/cli check
   <a class="suss-card" href="/start/quickstart">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l5 5-5 5M12 17h8"/></svg>
     <strong>Quickstart</strong>
-    <span>Three commands on your project.</span>
+    <span>One command on your project.</span>
   </a>
   <a class="suss-card" href="/start/use-with-your-agent">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-6 4z"/><path d="M9 10.5h6"/></svg>
     <strong>Use it with your agent</strong>
-    <span>One prompt for Claude Code, Cursor or Codex.</span>
+    <span>One prompt for Claude Code, Cursor, Codex or Antigravity.</span>
   </a>
   <a class="suss-card" href="/start/read-a-pull-request">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-5"/></svg>
