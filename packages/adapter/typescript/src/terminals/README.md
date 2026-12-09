@@ -12,7 +12,8 @@ It runs once per discovered unit, after discovery and before assembly. It receiv
 - `index.ts:functionMayFallThrough` detects an implicit fall-through at the end of a function body, where the last statement is not a return or throw.
 - `index.ts:makeFallthroughTerminal` builds the implicit-return terminal when it detects a fall-through and the pack opted into `functionFallthrough`.
 - `returns.ts:tryMatchReturnShape` matches `return { status, body }` patterns, the response-object terminal.
-- `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message.
+- `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message. It also reads the statuses the thrown value sets, as the next section describes.
+- `errorStatus.ts:statusFromError` reads a status an error handler sends off the error it was handed, `err.status || 500`.
 - `extract.ts` contains field-extraction helpers that the per-pattern matchers share, such as the status code from a constructor name or the body from a property name.
 
 ## Gotchas
@@ -25,6 +26,33 @@ It runs once per discovered unit, after discovery and before assembly. It receiv
 - **Each pack opts into `functionFallthrough`.** HTTP handlers should NOT use it, because a missing return is an actual bug there. React event handlers and `useEffect` bodies SHOULD use it, since they implicitly return undefined. The pack opts in per unit through `subUnits` declarations.
 - **A terminal built from a call is not also an effect.** Every call in the body becomes an invocation effect. Assembly drops the calls that are a terminal node or a link in its receiver chain, such as `res.status(404)` inside `res.status(404).json(body)`. The comparison is by node, so a call on the same line as a terminal, or written as its argument, keeps its effect.
 - **Method-chain matching unwinds from the outside in.** `parameterMethodCall` matches `res.status(200).json(body)` by walking the call chain from the outermost call inward, and checks that the chain root is the parameter at the right position. Walking the other way would miss nested chains.
+
+## The status a thrown error sets
+
+Express sends the `status` or `statusCode` of an error nothing handles, and an error middleware often sends it too:
+
+```ts
+class HttpError extends Error {
+  constructor(public status: number) { super(); }
+}
+class NotFound extends HttpError {
+  constructor() { super(404); }
+}
+
+throw new NotFound();
+throw Object.assign(new Error("gone"), { status: 410 });
+throw { status: 400, message: "bad" };
+
+app.use((err, req, res, next) => {
+  res.status(err.status || 500).json({ error: err.message });
+});
+```
+
+The throw matcher reads each field the thrown value sets to a whole number from 100 to 599, through `resolve/thrownStatuses.ts`, and puts them on the terminal as `statusFields`. It reads an object literal, `Object.assign` onto a new error, a `const` set to either, and a project class: its base classes first with the arguments `super` passes, then its parameter properties, its field initializers and its writes to `this` in the constructor. A library class sets nothing the run reads. The pack's `thrownStatusFields` says which fields the framework sends for an error nothing handles, and the first of them from 400 to 599 becomes the throw's `statusWhenUncaught`. On a route with no error handler the adapter turns that throw into the response straight away, as Express does.
+
+In an error handler, the matcher reads `res.status(err.status || 500)` as a status taken off the error, with 500 for an error that has none. Assembly puts that on the path as `handedError`, beside the class tests the path is under, and composition sends the status each throw set. The extractor's DESIGN.md describes that step.
+
+`resolve/caughtBy.ts:rethrowsWhatCallsRaise` finds a `throw error` in a `catch` whose `try` calls only project functions the run read. That throw raises what those calls raise, which the route gets from their summaries, so assembly marks it `raisedAtCalls`.
 
 ## A return through a project helper
 

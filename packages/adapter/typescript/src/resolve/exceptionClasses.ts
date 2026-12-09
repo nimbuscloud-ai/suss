@@ -20,6 +20,7 @@ import {
 } from "ts-morph";
 
 import { recordFileDependency } from "../depTracking.js";
+import { thrownValueOf } from "./thrownValue.js";
 import { declarationsBehind } from "./unfollowedCall.js";
 
 import type { CaughtClasses, RaisedClass } from "@suss/behavioral-ir";
@@ -74,12 +75,19 @@ export function classesListed(written: Node): CaughtClasses {
   };
 }
 
-/** The class of what `throw new X(...)` throws, with the ancestors the run read. */
+/**
+ * The class of what a `throw` throws, with the ancestors the run read: the
+ * class a `new` makes, and a plain object for an object literal.
+ */
 export function raisedClassOf(thrown: Node): RaisedClass | null {
-  if (!Node.isNewExpression(thrown)) {
+  const value = thrownValueOf(thrown);
+  if (value === null) {
     return null;
   }
-  const made = thrown.getExpression();
+  if (!Node.isNewExpression(value.made)) {
+    return { exceptionType: "globalThis.Object", exceptionAncestors: [] };
+  }
+  const made = value.made.getExpression();
   const named = classNamed(made);
   if (named === null) {
     return { exceptionType: made.getText() };

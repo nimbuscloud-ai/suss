@@ -18,6 +18,7 @@ import { encodedIn } from "../values/encoded.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import { propertyNameOf, propertyWrittenAs } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
+import { statusFromError } from "./errorStatus.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { RawTerminal, TerminalExtraction } from "@suss/extractor";
@@ -71,6 +72,8 @@ export interface ExtractionContext {
    * dynamic (#123).
    */
   resolution?: ResolutionStore;
+  /** In an error handler, the name of the error the framework handed it. */
+  errorName?: string;
 }
 
 /**
@@ -159,12 +162,24 @@ function matchConstructorCode(
  * The status a written value comes to. A value the evaluator settles to
  * one number is the status, whether it was written out or reached
  * through a chain of names, and anything else is reported as source
- * text, so a reader can see where the value comes from.
+ * text, so a reader can see where the value comes from. In an error
+ * handler, a field of the error is whatever the thrown error set.
  */
 function statusOf(
   value: Expression,
   ctx: ExtractionContext,
 ): RawTerminal["statusCode"] {
+  const fromError =
+    ctx.errorName === undefined
+      ? null
+      : statusFromError(value, ctx.errorName, ctx.resolution);
+  if (fromError !== null) {
+    return {
+      type: "dynamic",
+      sourceText: unwrapAs(value).getText(),
+      fromError,
+    };
+  }
   const status = settledConstantOf(evaluatedValue(value, ctx.resolution));
   if (typeof status === "number") {
     return { type: "literal", value: status };
