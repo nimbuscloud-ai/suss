@@ -56,13 +56,15 @@ const MOVES: Record<string, string> = {
   "cross-boundary-checking": "why/cross-boundary-checking",
   architecture: "theory/architecture",
   "boundary-semantics": "theory/boundary-semantics",
-  "extraction-algorithm": "theory/extraction-algorithm",
   "resolving-values": "theory/resolving-values",
   pipelines: "theory/pipelines",
-  "internal/facts-and-rules": "theory/facts-and-rules",
   "internal/protocol-assumptions": "theory/protocol-assumptions",
   "internal/concept-design": "theory/prior-art",
-  // These five left the site and live in the repository now.
+  // These seven left the site and live in the repository now.
+  "extraction-algorithm": `${REPOSITORY_BLOB}/design/docs-internal/extraction-algorithm.md`,
+  "theory/extraction-algorithm": `${REPOSITORY_BLOB}/design/docs-internal/extraction-algorithm.md`,
+  "internal/facts-and-rules": `${REPOSITORY_BLOB}/design/docs-internal/facts-and-rules.md`,
+  "theory/facts-and-rules": `${REPOSITORY_BLOB}/design/docs-internal/facts-and-rules.md`,
   "internal/differential-fuzzing": `${REPOSITORY_BLOB}/design/docs-internal/differential-fuzzing.md`,
   "internal/dogfooding": `${REPOSITORY_BLOB}/design/docs-internal/dogfooding.md`,
   "internal/quality": `${REPOSITORY_BLOB}/design/docs-internal/quality.md`,

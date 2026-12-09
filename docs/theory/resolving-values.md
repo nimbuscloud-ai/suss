@@ -562,5 +562,5 @@ That makes an answer checkable. Follow the tree down and you arrive at lines of 
 
 - `packages/resolution/DESIGN.md` for the fact vocabulary, one line each, and the cases the rules leave unresolved on purpose.
 - `packages/datalog/README.md` for the evaluator: semi-naive fixpoint, stratified negation, rules as plain data.
-- [Facts and rules](/theory/facts-and-rules) for the other rule sets over the same engine, the ones that answer whole-program questions about reachability and effects.
+- [Facts and rules](https://github.com/nimbuscloud-ai/suss/blob/main/design/docs-internal/facts-and-rules.md) for the other rule sets over the same engine, the ones that answer whole-program questions about reachability and effects.
 - [`suss ask`](/reference/cli/ask) for all eleven questions `suss ask` takes.

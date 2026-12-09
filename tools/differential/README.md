@@ -13,7 +13,7 @@ language:
 ## In one paragraph
 
 The extraction algorithm promises exhaustiveness and "no false
-conditions" ([`docs/theory/extraction-algorithm.md`](../../docs/theory/extraction-algorithm.md)).
+conditions" ([`design/docs-internal/extraction-algorithm.md`](../../design/docs-internal/extraction-algorithm.md)).
 This package checks both automatically. fast-check generates handler
 programs from a small DSL that is not tied to any framework. Each
 program is extracted through the production pipeline (an in-memory

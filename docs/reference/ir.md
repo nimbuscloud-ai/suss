@@ -1102,4 +1102,4 @@ Every field is plain JSON, without AST nodes or compiler types in it. Three thin
 2. **The hard parts happen in one place.** The extractor does the opaque wrapping, gap detection, confidence and the final summary structure. Adapters don't reimplement any of it.
 3. **Adding a language is adding an adapter.** The Python adapter produces the same structure, and the extractor doesn't depend on which compiler filled it in.
 
-[The extraction algorithm](/theory/extraction-algorithm) describes how the TypeScript adapter produces one from source files.
+[The extraction algorithm](https://github.com/nimbuscloud-ai/suss/blob/main/design/docs-internal/extraction-algorithm.md) describes how the TypeScript adapter produces one from source files.
