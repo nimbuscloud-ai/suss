@@ -13,7 +13,7 @@ import {
   runStatements,
 } from "./ast.js";
 import { resolveConstantFile } from "./constantPath.js";
-import { couldBeDefined, definedNamesOf } from "./defineMethod.js";
+import { definedNamesOf } from "./defineMethod.js";
 import { nodeId } from "./facts/values.js";
 import { constantRefCandidates, walkDefinitions } from "./scope.js";
 
@@ -23,7 +23,7 @@ import type {
   ConstantFileCache,
   ConstantPathConvention,
 } from "./constantPath.js";
-import type { DynamicNames } from "./defineMethod.js";
+import type { DynamicBody, DynamicNames } from "./defineMethod.js";
 import type { RbNode } from "./parser.js";
 import type { ClassInfo, ConstantRef } from "./scope.js";
 
@@ -383,14 +383,21 @@ function superclassCandidatesOf(
 
 /** What searching an ancestry for one method name came to. */
 export type MethodLookup =
-  /** `block` is the ancestor body the method is written in, which gives a caller its file. */
-  | { type: "found"; method: RbNode; block: ReachedBody }
+  /** `block` is the ancestor body where the lookup matched; `file` and `enclosingQualifiedName` override it when the body lives in another file (as for a concern's class method). */
+  | {
+      type: "found";
+      method: RbNode;
+      block: ReachedBody;
+      file?: string;
+      enclosingQualifiedName?: string | null;
+    }
   /**
    * `reason` finishes the sentence "could be answered by a method ...".
    * `cause` gives the reason as a value, for a caller deciding whether
    * to look further. `unreadAncestor` is a base whose file the run could
-   * not open, and `dynamicDefine` is a `define_method` call that defines
-   * this name or whose own name did not settle.
+   * not open, and `dynamicDefine` is a `define_method` call whose body
+   * can't be read, whose name didn't settle, or where more than one
+   * definition in the ancestry matches.
    */
   | {
       type: "unsettled";
@@ -401,41 +408,164 @@ export type MethodLookup =
     }
   | { type: "none" };
 
+/** The file where a found method's node is written. */
+export function methodFileOf(
+  found: Extract<MethodLookup, { type: "found" }>,
+): string {
+  return found.file ?? found.block.file;
+}
+
+/** The class or module a found method's node is written inside. */
+export function methodOwnerOf(
+  found: Extract<MethodLookup, { type: "found" }>,
+): string | null {
+  return found.enclosingQualifiedName !== undefined
+    ? found.enclosingQualifiedName
+    : found.block.info.qualifiedName;
+}
+
+interface DynamicMatch {
+  readonly block: ReachedBody;
+  readonly body: DynamicBody | null;
+}
+
+interface ResolvedDynamic {
+  readonly block: ReachedBody;
+  readonly body: DynamicBody;
+}
+
+function sameDynamicBody(a: DynamicBody, b: DynamicBody): boolean {
+  return a.file === b.file && a.node.id === b.node.id;
+}
+
+/** The single readable dynamic body among `matches`, or null when any body is unreadable or two distinct bodies match. */
+function singleReadableBody(
+  matches: readonly DynamicMatch[],
+): ResolvedDynamic | null {
+  let picked: ResolvedDynamic | null = null;
+  for (const match of matches) {
+    if (match.body === null) {
+      return null;
+    }
+    if (picked === null) {
+      picked = { block: match.block, body: match.body };
+      continue;
+    }
+    if (!sameDynamicBody(picked.body, match.body)) {
+      return null;
+    }
+  }
+  return picked;
+}
+
+function foundDynamic(match: ResolvedDynamic): MethodLookup {
+  return {
+    type: "found",
+    method: match.body.node,
+    block: match.block,
+    file: match.body.file,
+    enclosingQualifiedName: match.body.enclosingQualifiedName,
+  };
+}
+
+function unsettledDynamic(reason: string): MethodLookup {
+  return {
+    type: "unsettled",
+    reason,
+    cause: "dynamicDefine",
+  };
+}
+
 /**
  * The method `name` resolves to. An unread ancestor nearer than any
- * definition stops the search, since Ruby would have called that one first.
+ * definition stops the search, since Ruby would have called that one
+ * first. A `define_method` block or lambda is followed when the
+ * ancestry has a single matching definition with a readable body; when
+ * more than one matches, the name stayed unread, or the body can't be
+ * read, the lookup stops as `dynamicDefine`.
  */
 export function methodInAncestry(
   ancestry: Ancestry,
   name: string,
   read: BodyReading = {},
 ): MethodLookup {
+  let patternMatch: ResolvedDynamic | null = null;
   for (const [index, entry] of ancestry.entries()) {
     if (entry.type === "root") {
-      return { type: "none" };
+      return patternMatch === null
+        ? { type: "none" }
+        : foundDynamic(patternMatch);
     }
     if (entry.type === "unfollowed") {
-      return {
-        type: "unsettled",
-        reason: `inherited from ${entry.name}, which this run did not read`,
-        cause: "unreadAncestor",
-        definedLater: definedInProjectAfter(ancestry, index, name, read),
-      };
+      if (patternMatch === null) {
+        return {
+          type: "unsettled",
+          reason: `inherited from ${entry.name}, which this run did not read`,
+          cause: "unreadAncestor",
+          definedLater: definedInProjectAfter(ancestry, index, name, read),
+        };
+      }
+      continue;
     }
 
     const found = definitionIn(entry.blocks, name, read);
     if (found.method !== null && found.block !== null) {
+      if (patternMatch !== null) {
+        return unsettledDynamic(
+          "defined with define_method, where more than one definition matches",
+        );
+      }
       return { type: "found", method: found.method, block: found.block };
     }
-    if (found.definedDynamically || found.unreadableDefine) {
-      return {
-        type: "unsettled",
-        reason: "defined with define_method, which this reader does not follow",
-        cause: "dynamicDefine",
-      };
+
+    if (found.unreadableDefine) {
+      return unsettledDynamic(
+        "defined with define_method, whose name wasn't read here",
+      );
+    }
+
+    if (found.exactMatches.length > 0) {
+      const combined = [...found.exactMatches, ...found.patternMatches];
+      const unique = singleReadableBody(combined);
+      if (unique === null) {
+        return unsettledDynamic(
+          combined.some((match) => match.body === null)
+            ? "defined with define_method without a readable body"
+            : "defined with define_method, where more than one definition matches",
+        );
+      }
+      if (
+        patternMatch !== null &&
+        !sameDynamicBody(patternMatch.body, unique.body)
+      ) {
+        return unsettledDynamic(
+          "defined with define_method, where more than one definition matches",
+        );
+      }
+      return foundDynamic(unique);
+    }
+
+    if (found.patternMatches.length > 0) {
+      const unique = singleReadableBody(found.patternMatches);
+      if (unique === null) {
+        return unsettledDynamic(
+          found.patternMatches.some((match) => match.body === null)
+            ? "defined with define_method without a readable body"
+            : "defined with define_method, where more than one definition matches",
+        );
+      }
+      if (
+        patternMatch !== null &&
+        !sameDynamicBody(patternMatch.body, unique.body)
+      ) {
+        return unsettledDynamic(
+          "defined with define_method, where more than one definition matches",
+        );
+      }
+      patternMatch = unique;
     }
   }
-  return { type: "none" };
+  return patternMatch === null ? { type: "none" } : foundDynamic(patternMatch);
 }
 
 /** Whether an ancestor past `index` defines `name` in code the run read. */
@@ -445,14 +575,17 @@ function definedInProjectAfter(
   name: string,
   read: BodyReading,
 ): boolean {
-  return ancestry
-    .slice(index + 1)
-    .some(
-      (entry) =>
-        entry.type !== "root" &&
-        entry.type !== "unfollowed" &&
-        definitionIn(entry.blocks, name, read).method !== null,
+  return ancestry.slice(index + 1).some((entry) => {
+    if (entry.type === "root" || entry.type === "unfollowed") {
+      return false;
+    }
+    const found = definitionIn(entry.blocks, name, read);
+    return (
+      found.method !== null ||
+      found.exactMatches.length > 0 ||
+      found.patternMatches.length > 0
     );
+  });
 }
 
 /**
@@ -473,7 +606,7 @@ export function methodPastUnreadAncestors(
   );
 }
 
-/** What one ancestor's blocks show about `name`: its last definition, since a later `def` replaces an earlier one, and what the `define_method` calls in them define. */
+/** What one ancestor's blocks show about `name`: its last `def`, and any matching `define_method` entries. */
 function definitionIn(
   blocks: readonly ReachedBody[],
   name: string,
@@ -481,14 +614,14 @@ function definitionIn(
 ): {
   method: RbNode | null;
   block: ReachedBody | null;
-  /** Whether a `define_method` here defines `name`, which has no body a reader of `def` nodes can see. */
-  definedDynamically: boolean;
-  /** Whether a `define_method` here has a name that did not fully settle, so it may define `name`. */
+  exactMatches: DynamicMatch[];
+  patternMatches: DynamicMatch[];
   unreadableDefine: boolean;
 } {
   let method: RbNode | null = null;
   let block: ReachedBody | null = null;
-  let definedDynamically = false;
+  const exactMatches: DynamicMatch[] = [];
+  const patternMatches: DynamicMatch[] = [];
   let unreadableDefine = false;
   for (const candidate of blocks) {
     const body = candidate.info.bodyNode;
@@ -504,10 +637,22 @@ function definitionIn(
       read.dynamicNames,
       nodeId(candidate.file, candidate.info.node),
     );
-    definedDynamically ||= defined.names.has(name);
-    unreadableDefine ||= couldBeDefined(defined, name);
+    unreadableDefine ||= defined.unreadable;
+    const exactBodies = defined.bodiesByName.get(name);
+    if (exactBodies !== undefined) {
+      for (const dynamicBody of exactBodies) {
+        exactMatches.push({ block: candidate, body: dynamicBody });
+      }
+    } else if (defined.names.has(name)) {
+      exactMatches.push({ block: candidate, body: null });
+    }
+    for (const entry of defined.patterns) {
+      if (entry.pattern.test(name)) {
+        patternMatches.push({ block: candidate, body: entry.body });
+      }
+    }
   }
-  return { method, block, definedDynamically, unreadableDefine };
+  return { method, block, exactMatches, patternMatches, unreadableDefine };
 }
 
 /** Every statement of every body reached, most distant ancestor first, so a nearer declaration overwrites what it inherits. */

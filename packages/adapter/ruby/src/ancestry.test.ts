@@ -37,6 +37,10 @@ async function lookup(source: string, name: string): Promise<MethodLookup> {
   );
 }
 
+const FOUND = {
+  type: "found",
+};
+
 const DYNAMIC = {
   type: "unsettled",
   cause: "dynamicDefine",
@@ -115,7 +119,7 @@ class Subject
   define_method(:width) { 1 }
 end
 `;
-    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width")).toMatchObject(FOUND);
     expect(await lookup(source, "height")).toEqual({ type: "none" });
   });
 
@@ -125,7 +129,7 @@ class Subject
   define_method("width") { 1 }
 end
 `;
-    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width")).toMatchObject(FOUND);
     expect(await lookup(source, "height")).toEqual({ type: "none" });
   });
 
@@ -137,8 +141,8 @@ class Subject
   end
 end
 `;
-    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "height")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width")).toMatchObject(FOUND);
+    expect(await lookup(source, "height")).toMatchObject(FOUND);
     expect(await lookup(source, "initialize")).toEqual({ type: "none" });
   });
 
@@ -155,7 +159,7 @@ class Subject
   end
 end
 `;
-    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width")).toMatchObject(FOUND);
     expect(await lookup(source, "initialize")).toEqual({ type: "none" });
   });
 
@@ -167,9 +171,9 @@ class Subject
   [:depth].map { |key| define_method(key) { 1 } }
 end
 `;
-    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "height")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "depth")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width")).toMatchObject(FOUND);
+    expect(await lookup(source, "height")).toMatchObject(FOUND);
+    expect(await lookup(source, "depth")).toMatchObject(FOUND);
     expect(await lookup(source, "initialize")).toEqual({ type: "none" });
   });
 
@@ -181,7 +185,7 @@ class Subject
   end
 end
 `;
-    expect(await lookup(source, "width=")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width=")).toMatchObject(FOUND);
     expect(await lookup(source, "width")).toEqual({ type: "none" });
   });
 
@@ -193,8 +197,8 @@ class Subject
   end
 end
 `;
-    expect(await lookup(source, "width_0")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "height_1")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width_0")).toMatchObject(FOUND);
+    expect(await lookup(source, "height_1")).toMatchObject(FOUND);
     expect(await lookup(source, "width_1")).toEqual({ type: "none" });
   });
 
@@ -206,8 +210,8 @@ class Subject
   end
 end
 `;
-    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "height")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width")).toMatchObject(FOUND);
+    expect(await lookup(source, "height")).toMatchObject(FOUND);
     expect(await lookup(source, "depth")).toEqual({ type: "none" });
   });
 
@@ -218,9 +222,9 @@ class Subject
   [[:depth, :d]].each { |(name, short)| define_method("#{short}_#{name}") { 1 } }
 end
 `;
-    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "height")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "d_depth")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "width")).toMatchObject(FOUND);
+    expect(await lookup(source, "height")).toMatchObject(FOUND);
+    expect(await lookup(source, "d_depth")).toMatchObject(FOUND);
     expect(await lookup(source, "depth")).toEqual({ type: "none" });
   });
 
@@ -234,8 +238,8 @@ class Subject
   end
 end
 `;
-    expect(await lookup(source, "w0_width")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "h1_height")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "w0_width")).toMatchObject(FOUND);
+    expect(await lookup(source, "h1_height")).toMatchObject(FOUND);
     expect(await lookup(source, "width")).toEqual({ type: "none" });
   });
 
@@ -249,8 +253,8 @@ class Subject
   end
 end
 `;
-    expect(await lookup(source, "min_width")).toMatchObject(DYNAMIC);
-    expect(await lookup(source, "max_height")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "min_width")).toMatchObject(FOUND);
+    expect(await lookup(source, "max_height")).toMatchObject(FOUND);
     expect(await lookup(source, "width_min")).toEqual({ type: "none" });
   });
 
@@ -336,9 +340,7 @@ end
     expect(await lookupInRun(files, "Subject", "width")).toMatchObject({
       type: "found",
     });
-    expect(await lookupInRun(files, "Subject", "height")).toMatchObject(
-      DYNAMIC,
-    );
+    expect(await lookupInRun(files, "Subject", "height")).toMatchObject(FOUND);
   });
 
   it("reads a loop over a constant another file defines", async () => {
@@ -353,7 +355,7 @@ class Subject < Base
 end
 `,
     };
-    expect(await lookupInRun(files, "Subject", "width")).toMatchObject(DYNAMIC);
+    expect(await lookupInRun(files, "Subject", "width")).toMatchObject(FOUND);
     expect(await lookupInRun(files, "Subject", "depth")).toEqual({
       type: "none",
     });
@@ -370,7 +372,7 @@ end
 `,
     };
     expect(await lookupInRun(files, "Subject", "draft_state")).toMatchObject(
-      DYNAMIC,
+      FOUND,
     );
     expect(await lookupInRun(files, "Subject", "final_state")).toEqual({
       type: "none",
@@ -407,9 +409,7 @@ class Subject < Base
 end
 `,
     };
-    expect(await lookupInRun(files, "Subject", "latest")).toMatchObject(
-      DYNAMIC,
-    );
+    expect(await lookupInRun(files, "Subject", "latest")).toMatchObject(FOUND);
     expect(await lookupInRun(files, "Subject", "expires_in")).toMatchObject({
       type: "found",
     });
@@ -443,9 +443,9 @@ end
     };
     expect(
       await lookupInRun(files, "Subject", "category_latest"),
-    ).toMatchObject(DYNAMIC);
+    ).toMatchObject(FOUND);
     expect(await lookupInRun(files, "Subject", "top_daily")).toMatchObject(
-      DYNAMIC,
+      FOUND,
     );
     expect(await lookupInRun(files, "Subject", "expires_in")).toMatchObject({
       type: "found",
@@ -475,7 +475,7 @@ end
     );
   });
 
-  it("treats a name read only in part as a pattern the lookup has to match", async () => {
+  it("treats a name read only in part as a pattern and follows it when it is the only match", async () => {
     const source = `
 class Base
   def expires_in(time)
@@ -492,10 +492,51 @@ end
     const files = { "/app/subject.rb": source };
     expect(
       await lookupInRun(files, "Subject", "category_latest"),
-    ).toMatchObject(DYNAMIC);
+    ).toMatchObject(FOUND);
     expect(await lookupInRun(files, "Subject", "expires_in")).toMatchObject({
       type: "found",
     });
+  });
+
+  it("stops with dynamicDefine when a define_method passes a proc without a readable body", async () => {
+    const source = `
+class Subject
+  define_method(:width, handler_proc)
+end
+`;
+    expect(await lookup(source, "width")).toMatchObject(DYNAMIC);
+  });
+
+  it("stops with dynamicDefine when two overlapping patterns match the same name", async () => {
+    const source = `
+class Subject
+  OTHER_A.each { |a| define_method("get_#{a}") { 1 } }
+  OTHER_B.each { |b| define_method("#{b}_user") { 2 } }
+end
+`;
+    expect(await lookup(source, "get_user")).toMatchObject(DYNAMIC);
+    expect(await lookup(source, "get_order")).toMatchObject(FOUND);
+  });
+
+  it("stops with dynamicDefine when a subclass pattern overlaps an inherited def", async () => {
+    const source = `
+class Base
+  def category_latest
+    1
+  end
+end
+
+class Subject < Base
+  OTHER_KEYS.each { |key| define_method("category_#{key}") { 2 } }
+end
+`;
+    const files = { "/app/subject.rb": source };
+    expect(
+      await lookupInRun(files, "Subject", "category_latest"),
+    ).toMatchObject(DYNAMIC);
+    expect(await lookupInRun(files, "Subject", "category_other")).toMatchObject(
+      FOUND,
+    );
   });
 
   it("stops at an ancestor this run never read, whatever the class defines", async () => {

@@ -19,10 +19,15 @@ import {
   readAsType,
   runsInPlace,
   spanOf,
+  statementsOf,
 } from "../ast.js";
 import { claimedBodyOf, claimedIn, isClaimed } from "../claims.js";
 import { evaluatedValue } from "../values/evaluator.js";
-import { isBareMethodCall, localNamesIn } from "./bareCalls.js";
+import {
+  isBareMethodCall,
+  localNamesIn,
+  localsVisibleIn,
+} from "./bareCalls.js";
 import { lowerRubyBody } from "./lowering.js";
 
 import type { Effect } from "@suss/behavioral-ir";
@@ -238,8 +243,7 @@ export function methodBody(
   if (ownBody !== null) {
     return { ...ownBody, ...switched };
   }
-
-  const body = field(definitionNode, "body");
+  const body = statementsOf(definitionNode);
   if (body === null) {
     return null;
   }
@@ -247,7 +251,7 @@ export function methodBody(
   const claimed = claimedIn(definitionNode, facts);
   return {
     body,
-    locals: localNamesIn(definitionNode),
+    locals: localsVisibleIn(definitionNode),
     stops: OWN_BODY_TYPES,
     ...(claimed === undefined ? {} : { claimed }),
     ...switched,

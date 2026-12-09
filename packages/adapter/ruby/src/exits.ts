@@ -20,7 +20,7 @@ import {
 import { exitCodeFunctions } from "@suss/resolution";
 import { settledConstantOf } from "@suss/values";
 
-import { children, field, rangeOf, readCallArgs } from "./ast.js";
+import { children, field, rangeOf, readCallArgs, statementsOf } from "./ast.js";
 import { nodeId } from "./facts/values.js";
 import { returnPathBranches } from "./responseStatus.js";
 import { evaluatedValue } from "./values/evaluator.js";
@@ -131,7 +131,7 @@ export function exitingBranches(
   facts?: Database,
   raises: readonly EndingCall[] = [],
 ): RawBranch[] | null {
-  const body = field(method, "body");
+  const body = statementsOf(method);
   const sites = body === null ? [] : exitSites(body);
   if (sites.length === 0 && raises.length === 0) {
     return null;

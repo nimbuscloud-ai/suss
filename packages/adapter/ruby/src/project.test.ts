@@ -733,13 +733,21 @@ describe("the method behind a field", () => {
     ]);
   });
 
-  it("will not say a field has no method while define_method might have defined one", async () => {
+  it("follows a field answered by define_method with an inline block", async () => {
     const organizerType = write(
       "app/graphql/types/organizer_type.rb",
       "class Types::OrganizerType < Types::BaseObject\n  define_method(:display_name) { object.name }\n\n  field :display_name, String, null: false\nend\n",
     );
+    expect(await gapsOfOnlyField(organizerType)).toEqual([]);
+  });
+
+  it("will not say a field has no method while define_method without a readable body might have defined one", async () => {
+    const organizerType = write(
+      "app/graphql/types/organizer_type.rb",
+      "class Types::OrganizerType < Types::BaseObject\n  define_method(:display_name, name_reader)\n\n  field :display_name, String, null: false\nend\n",
+    );
     expect(await gapsOfOnlyField(organizerType)).toEqual([
-      "This field could be answered by a method defined with define_method, which this reader does not follow, so whether one exists was not settled here",
+      "This field could be answered by a method defined with define_method without a readable body, so whether one exists was not settled here",
     ]);
   });
 
