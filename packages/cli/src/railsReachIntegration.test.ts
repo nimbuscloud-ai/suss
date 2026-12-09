@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
 import { functionOf, readCallFacts, touchesOfUnits } from "@suss/checker";
@@ -74,6 +74,20 @@ function action(
   return found as BehavioralSummary;
 }
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-reach-cli-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
 describe("what a Rails controller action reaches", () => {
   it("finds the database one call below the action through the call facts", async () => {
     const summaries = await extracted();
@@ -102,7 +116,7 @@ describe("what a Rails controller action reaches", () => {
 
   it("answers the question the way a user asks it", async () => {
     const summaries = await extracted();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-reach-cli-"));
+    const dir = makeTempDir();
     const out = path.join(dir, "summaries");
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, "code.json"), JSON.stringify(summaries));
@@ -121,7 +135,7 @@ describe("what a Rails controller action reaches", () => {
 
   it("walks the chain for a why question without asking TypeScript to prove a Ruby hop", async () => {
     const summaries = await extracted();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-reach-cli-"));
+    const dir = makeTempDir();
     const out = path.join(dir, "summaries");
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, "code.json"), JSON.stringify(summaries));
@@ -145,7 +159,7 @@ describe("what a Rails controller action reaches", () => {
 
   it("finds the action from the service method it calls", async () => {
     const summaries = await extracted();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-reach-cli-"));
+    const dir = makeTempDir();
     const out = path.join(dir, "summaries");
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, "code.json"), JSON.stringify(summaries));

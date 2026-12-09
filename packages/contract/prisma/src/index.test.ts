@@ -593,8 +593,17 @@ describe("a schema split over several files", () => {
   const LINK =
     "model Link {\n  id     String @id\n  userId String\n  user   User   @relation(fields: [userId], references: [id])\n}\n";
 
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   function folderWith(files: Record<string, string>): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-prisma-split-"));
+    tempDirs.push(dir);
     for (const [name, text] of Object.entries(files)) {
       fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
       fs.writeFileSync(path.join(dir, name), text);

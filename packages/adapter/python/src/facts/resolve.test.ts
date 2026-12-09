@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Database, profileEvaluation } from "@suss/datalog";
 import { askResolution } from "@suss/resolution";
@@ -25,9 +25,18 @@ import {
 } from "./resolve.js";
 import { emitValueFacts } from "./values.js";
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A project on disk, since resolution is about how files reach each other. */
 function project(files: Record<string, string>): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "resolve-"));
+  tempDirs.push(dir);
   for (const [name, source] of Object.entries(files)) {
     const full = path.join(dir, name);
     fs.mkdirSync(path.dirname(full), { recursive: true });

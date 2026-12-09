@@ -14,27 +14,31 @@ const FIXTURES_ROOT = path.resolve(__dirname, "../../../fixtures");
 
 function checkFixture(fixture: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-dangling-"));
-  const extract = spawnSync(
-    process.execPath,
-    [
-      BIN,
-      "extract",
-      "--dir",
-      path.join(FIXTURES_ROOT, "apollo-client", fixture),
-      "-f",
-      "apollo-client",
-      "--no-cache",
-      "-o",
-      path.join(dir, "summaries.json"),
-    ],
-    { encoding: "utf8", timeout: 120_000 },
-  );
-  expect(extract.status, extract.stderr).toBe(0);
-  return spawnSync(
-    process.execPath,
-    [BIN, "check", "--dir", dir, "--all", "--allow-empty"],
-    { encoding: "utf8", timeout: 120_000 },
-  );
+  try {
+    const extract = spawnSync(
+      process.execPath,
+      [
+        BIN,
+        "extract",
+        "--dir",
+        path.join(FIXTURES_ROOT, "apollo-client", fixture),
+        "-f",
+        "apollo-client",
+        "--no-cache",
+        "-o",
+        path.join(dir, "summaries.json"),
+      ],
+      { encoding: "utf8", timeout: 120_000 },
+    );
+    expect(extract.status, extract.stderr).toBe(0);
+    return spawnSync(
+      process.execPath,
+      [BIN, "check", "--dir", dir, "--all", "--allow-empty"],
+      { encoding: "utf8", timeout: 120_000 },
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 describe("dangling fragment spread through the built binary", () => {

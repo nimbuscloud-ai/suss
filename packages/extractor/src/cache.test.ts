@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type CacheAttribution,
@@ -21,8 +21,20 @@ import type {
 } from "@suss/behavioral-ir";
 import type { RunUnread } from "./runUnread.js";
 
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs
+      .splice(0)
+      .map((dir) => fs.rm(dir, { recursive: true, force: true })),
+  );
+});
+
 async function makeTempDir(): Promise<string> {
-  return await fs.mkdtemp(path.join(os.tmpdir(), "suss-cache-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "suss-cache-"));
+  tempDirs.push(dir);
+  return dir;
 }
 
 async function writeFiles(

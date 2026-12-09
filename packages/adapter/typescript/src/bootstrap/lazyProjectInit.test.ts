@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { Project } from "ts-morph";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   createLazyProject,
@@ -15,11 +15,27 @@ import {
 
 import type { PatternPack } from "@suss/extractor";
 
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs
+      .splice(0)
+      .map((dir) => fs.rm(dir, { recursive: true, force: true })),
+  );
+});
+
+async function makeTempDir(): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "suss-lazy-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
 async function makeTempProject(files: Record<string, string>): Promise<{
   dir: string;
   tsconfigPath: string;
 }> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "suss-lazy-"));
+  const dir = await makeTempDir();
   for (const [rel, contents] of Object.entries(files)) {
     const abs = path.join(dir, rel);
     await fs.mkdir(path.dirname(abs), { recursive: true });
@@ -172,7 +188,7 @@ describe("createLazyProject", () => {
   });
 
   it("follows a tsconfig path alias to the wrapper it maps to", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "suss-lazy-"));
+    const dir = await makeTempDir();
     for (const [rel, contents] of Object.entries({
       "src/wrapper.ts": `import { foo } from "@gated/lib"; export const call = () => foo;`,
       "src/consumer.ts": `import { call } from "@app/wrapper"; export const loader = () => call();`,
@@ -203,9 +219,7 @@ describe("createLazyProject", () => {
   });
 
   it("follows a workspace package to the wrapper behind its node_modules symlink", async () => {
-    const dir = await fs.realpath(
-      await fs.mkdtemp(path.join(os.tmpdir(), "suss-lazy-")),
-    );
+    const dir = await fs.realpath(await makeTempDir());
     for (const [rel, contents] of Object.entries({
       "packages/client/package.json": JSON.stringify({
         name: "@mono/client",

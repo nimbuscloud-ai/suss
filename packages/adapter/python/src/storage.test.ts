@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 import { packRecognizers } from "@suss/extractor";
@@ -32,12 +32,21 @@ import type { EvaluatedFile } from "./values/evaluator.js";
 
 const MODELS = ["class Orders:", "    pass", ""].join("\n");
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /**
  * The handler module beside the models, with its facts bound for the
  * evaluator, and the body of `handler` in it.
  */
 async function handlerProject(handler: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-storage-"));
+  tempDirs.push(dir);
   fs.writeFileSync(path.join(dir, "models.py"), MODELS);
   fs.writeFileSync(
     path.join(dir, "handler.py"),

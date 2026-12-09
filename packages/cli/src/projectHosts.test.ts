@@ -42,15 +42,17 @@ function hostOf(summary: BehavioralSummary): string | undefined {
 }
 
 describe("the hosts suss.json says the project serves", () => {
-  let dir: string | undefined;
+  const tempDirs: string[] = [];
+
   afterEach(() => {
-    if (dir !== undefined) {
+    for (const dir of tempDirs.splice(0)) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
   function projectWith(file: unknown): string {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-hosts-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-hosts-"));
+    tempDirs.push(dir);
     fs.writeFileSync(path.join(dir, "suss.json"), JSON.stringify(file));
     const nested = path.join(dir, "web");
     fs.mkdirSync(nested);

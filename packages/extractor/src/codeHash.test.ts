@@ -2,15 +2,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { createCodeHasher } from "./codeHash.js";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 /** Writes each file under a fresh directory, returned with symlinks resolved. */
 function writeTree(files: Record<string, string>): string {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "suss-code-hash-")),
   );
+  tempDirs.push(root);
   for (const [relative, contents] of Object.entries(files)) {
     const file = path.join(root, relative);
     fs.mkdirSync(path.dirname(file), { recursive: true });

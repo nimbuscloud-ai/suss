@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { storageBinding } from "@suss/behavioral-ir";
 
@@ -39,8 +39,17 @@ function captureStdout(fn: () => void): string {
   return chunks.join("");
 }
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function writeTempJson(data: unknown): string {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-snap-"));
+  tempDirs.push(tmpDir);
   const filePath = path.join(tmpDir, "summaries.json");
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
   return filePath;

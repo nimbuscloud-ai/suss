@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { SyntaxKind } from "ts-morph";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   bindModule,
@@ -197,6 +197,14 @@ const SAME_IN_EVERY_LANGUAGE = {
   functions: ["render", "named", "made"],
   component: "Thing",
 };
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe("the value ops over each adapter's facts", () => {
   it("read an object written in place the same way in every language", async () => {
@@ -432,6 +440,7 @@ run(by_side("a"))
     const dir = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "suss-declaration-")),
     );
+    tempDirs.push(dir);
     const pythonFile = (name: string, source: string) => {
       const full = path.join(dir, name);
       fs.writeFileSync(full, source);
@@ -471,7 +480,6 @@ run(by_side("a"))
       }
     }
     const python = argumentsOf(useDb, pythonFactSource(useDb), "register");
-    fs.rmSync(dir, { recursive: true, force: true });
 
     const rubyTree = await parseRuby(
       [

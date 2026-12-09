@@ -147,12 +147,11 @@ end
 `,
 };
 
-let dir: string | undefined;
+const tempDirs: string[] = [];
 
 afterEach(() => {
-  if (dir !== undefined) {
+  for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
-    dir = undefined;
   }
 });
 
@@ -160,7 +159,8 @@ afterEach(() => {
 async function extract(
   order: "asListed" | "reversed",
 ): Promise<BehavioralSummary[]> {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-rescue-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-rescue-"));
+  tempDirs.push(dir);
   for (const [relative, source] of Object.entries({
     "config/routes.rb": ROUTES,
     ...SOURCES,

@@ -6,14 +6,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { installedVersion } from "./updateNotice.js";
 
-describe("the update notice", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    fs.rmSync(path.join(os.tmpdir(), "suss-update-check.json"), {
-      force: true,
-    });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  fs.rmSync(path.join(os.tmpdir(), "suss-update-check.json"), {
+    force: true,
   });
+});
 
+describe("the update notice", () => {
   it("knows which version is installed", () => {
     expect(installedVersion()).toMatch(/^\d+\.\d+\.\d+/);
   });

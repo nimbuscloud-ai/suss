@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { Project, SyntaxKind } from "ts-morph";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   createTypeScriptAdapter,
@@ -201,6 +201,10 @@ describe("a client imported through the tsconfig's baseUrl, before the generator
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), text);
     }
+  });
+
+  afterAll(() => {
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   it("reads User through a class that extends the client", async () => {

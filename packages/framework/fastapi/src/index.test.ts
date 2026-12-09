@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
@@ -167,9 +167,18 @@ describe("fastapiFramework", () => {
   });
 });
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe("a route an api_route decorator declares", () => {
   it("serves each method a methods list, tuple or set names, upper-cased, and GET when it names none", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fastapi-api-route-"));
+    tempDirs.push(dir);
     fs.writeFileSync(
       path.join(dir, "main.py"),
       [
@@ -228,6 +237,7 @@ describe("a route an api_route decorator declares", () => {
 /** What the pack states beside the app's one route, each as `by methods path`, with `*` for every method and `any` for any path. */
 async function besideOf(lines: readonly string[]): Promise<string[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fastapi-beside-"));
+  tempDirs.push(dir);
   fs.writeFileSync(path.join(dir, "main.py"), [...lines, ""].join("\n"));
   const { summaries } = await extractPythonProject({
     files: findPythonFiles(dir),
