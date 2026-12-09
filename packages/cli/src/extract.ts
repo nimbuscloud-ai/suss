@@ -35,17 +35,23 @@ import {
   withServedBesideMetadata,
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
-import { testFilesUnder } from "@suss/behavioral-ir/files";
+import {
+  isSameOrUnder,
+  projectNameOf,
+  testFilesUnder,
+} from "@suss/behavioral-ir/files";
 import { formatProfile, profileEvaluationAsync } from "@suss/datalog";
 import {
   evaluatePackHealth,
   formatPackHealth,
+  NOTHING_UNREAD,
   packConfigCheck,
   packPathCheck,
   processCodeHasher,
   storedPathsOfRun,
   tsconfigCheck,
 } from "@suss/extractor";
+import { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "@suss/ir-core";
 
 import { testFilesListedIn } from "./coveringTests.js";
 import { renderDiagnosis } from "./diagnosis.js";
@@ -54,12 +60,11 @@ import {
   formatMissingSubmodules,
   readSubmodules,
 } from "./gitSubmodules.js";
-import { writeJson, writeSummaries } from "./jsonStream.js";
+import { writeSummaries } from "./jsonStream.js";
 import { LANGUAGE_LABEL, languageOfProject } from "./language.js";
 import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
 import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
-import { isSameOrUnder } from "./projectSource.js";
 import { formatProjectsBelow, projectsBelow } from "./projectsBelow.js";
 import { repositoryRecord, stampRepository } from "./repositoryRecord.js";
 import {
@@ -76,6 +81,15 @@ import {
   stubOverlayOf,
   withStubOptions,
 } from "./stubs.js";
+import { foldersBelow } from "./unreadFormats.js";
+import {
+  type ReadPlace,
+  type ReadReturned,
+  type ReadRoots,
+  sidesOfRead,
+  unreadPartsOfRun,
+  writeUnreadNote,
+} from "./unreadNotes.js";
 import { UsageError } from "./usageError.js";
 
 import type { PythonPack, UnreadManifest } from "@suss/adapter-python";
@@ -96,10 +110,11 @@ import type {
   PackConfigNeed,
   PackPathMissing,
   PatternPack,
+  RunUnread,
   TimingReport,
   TsconfigProblem,
 } from "@suss/extractor";
-import type { PackDeclaration } from "@suss/ir-core";
+import type { PackDeclaration, PackSide } from "@suss/ir-core";
 import type { z } from "zod";
 import type { Diagnosis } from "./diagnosis.js";
 import type { Submodule } from "./gitSubmodules.js";
@@ -229,6 +244,33 @@ export async function builtinDeclarations(): Promise<
     }
   }
   return found;
+}
+
+/** A pack that doesn't declare itself could read anything. */
+function sidesOfModule(mod: PackModule): readonly PackSide[] {
+  return mod.declares === undefined ? EVERY_PACK_SIDE : packSides(mod.declares);
+}
+
+/**
+ * The sides each of these packs reads, by its `-f` name, for a process
+ * that knows a read's packs without having loaded them, such as one whose
+ * read failed. It imports only the packs it is asked about. A pack suss
+ * doesn't ship could read anything.
+ */
+export async function packSidesByName(
+  names: readonly string[],
+): Promise<(name: string) => readonly PackSide[]> {
+  const declared = new Map<string, readonly PackSide[]>();
+  for (const name of new Set(names)) {
+    const specifier = BUILTIN_FRAMEWORKS[name];
+    if (specifier !== undefined) {
+      declared.set(
+        name,
+        sidesOfModule((await import(specifier)) as PackModule),
+      );
+    }
+  }
+  return (name) => declared.get(name) ?? EVERY_PACK_SIDE;
 }
 
 /**
@@ -561,6 +603,8 @@ interface LoadedFactory {
   unmetConfig: PackConfigNeed | null;
   /** Path options in the config file where nothing exists. */
   missingPaths: PackPathMissing[];
+  /** The sides of boundaries the pack reads, from the module the run uses. */
+  sides: readonly PackSide[];
 }
 
 /**
@@ -724,6 +768,7 @@ async function loadPackFactory(
         configFile,
         projectRoot,
       ),
+      sides: sidesOfModule(mod),
     };
   };
 
@@ -784,25 +829,31 @@ async function leaveOutUnconfigured(
   specs: readonly string[],
   language: Language,
   projectRoot: string,
-): Promise<{
-  configured: string[];
-  needs: PackConfigNeed[];
-  missingPaths: PackPathMissing[];
-}> {
+): Promise<{ configured: string[] } & PacksOfRun> {
   const configured: string[] = [];
   const needs: PackConfigNeed[] = [];
   const missingPaths: PackPathMissing[] = [];
+  const sides = new Map<string, readonly PackSide[]>();
   for (const spec of specs) {
     const loaded = await loadPackFactory(spec, projectRoot);
     assertPackLanguage(loaded.name, language);
     missingPaths.push(...loaded.missingPaths);
+    sides.set(loaded.name, loaded.sides);
     if (loaded.unmetConfig === null) {
       configured.push(spec);
       continue;
     }
     needs.push(loaded.unmetConfig);
   }
-  return { configured, needs, missingPaths };
+  return { configured, needs, missingPaths, sides };
+}
+
+/** What the run's packs said before it read anything. */
+interface PacksOfRun {
+  needs: PackConfigNeed[];
+  missingPaths: PackPathMissing[];
+  /** The sides each pack reads, by its name, whether or not the run left it out. */
+  sides: ReadonlyMap<string, readonly PackSide[]>;
 }
 
 function assertPackLanguage(name: string, language: Language): void {
@@ -1069,6 +1120,11 @@ interface LanguageRun {
   packPathsMissing: PackPathMissing[];
   /** Errors TypeScript reported reading the run's tsconfig, with absolute paths so two packages' `tsconfig.json` stay apart. */
   tsconfigProblems: TsconfigProblem[];
+  /** What the walk of the files couldn't read, reported again when the cache serves the run. */
+  unread: RunUnread;
+  /** Python manifests read in part. */
+  unreadManifests: UnreadManifest[];
+  packSides: ReadonlyMap<string, readonly PackSide[]>;
 }
 
 /** What the adapter's callbacks reported during the current run. */
@@ -1076,6 +1132,7 @@ interface AdapterReports {
   timing: TimingReport | null;
   cache: CacheDiagnostic | null;
   extraction: ExtractionReport | null;
+  unread: RunUnread | null;
 }
 
 interface ReportingAdapter {
@@ -1088,6 +1145,7 @@ function clearReports(reports: Partial<AdapterReports>): AdapterReports {
   reports.timing = null;
   reports.cache = null;
   reports.extraction = null;
+  reports.unread = null;
   return reports as AdapterReports;
 }
 
@@ -1164,6 +1222,9 @@ async function runTypeScript(
       onExtractionReport: (report) => {
         reports.extraction = report;
       },
+      onRunUnread: (unread) => {
+        reports.unread = unread;
+      },
     });
     return { adapter, reports };
   };
@@ -1214,6 +1275,9 @@ async function runTypeScript(
     packPathsMissing: packConfig.missingPaths,
     tsconfigProblems:
       source.kind === "tsconfig" ? tsconfigProblemsOf(source.path) : [],
+    unread: reports.unread ?? NOTHING_UNREAD,
+    unreadManifests: [],
+    packSides: packConfig.sides,
   };
 }
 
@@ -1245,37 +1309,39 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
   let timingReport: TimingReport | null = null;
   let extractionReport: ExtractionReport | null = null;
   let cacheDiagnostic: CacheDiagnostic | null = null;
-  const { summaries, roots, unreadManifests } = await extractPythonProject({
-    files,
-    packs,
-    ...(keptParses !== undefined ? { keptParses } : {}),
-    additionalRoots: submodules
-      .filter((submodule) => submodule.checkedOut)
-      .map((submodule) => submodule.directory),
-    projectRoot: runOptions.root,
-    modules: projectModules(runOptions.root),
-    ...(runOptions.options.gaps !== undefined
-      ? { gapHandling: runOptions.options.gaps }
-      : {}),
-    ...(runOptions.options.noCache === true ? { cacheDir: null } : {}),
-    onTiming: (report) => {
-      timingReport = report;
-    },
-    onExtractionReport: (report) => {
-      extractionReport = report;
-    },
-    onCacheDiagnostic: (diagnostic) => {
-      cacheDiagnostic = diagnostic;
-    },
-  });
+  const { summaries, roots, unread, unreadManifests } =
+    await extractPythonProject({
+      files,
+      packs,
+      ...(keptParses !== undefined ? { keptParses } : {}),
+      additionalRoots: submodules
+        .filter((submodule) => submodule.checkedOut)
+        .map((submodule) => submodule.directory),
+      projectRoot: runOptions.root,
+      modules: projectModules(runOptions.root),
+      ...(runOptions.options.gaps !== undefined
+        ? { gapHandling: runOptions.options.gaps }
+        : {}),
+      ...(runOptions.options.noCache === true ? { cacheDir: null } : {}),
+      onTiming: (report) => {
+        timingReport = report;
+      },
+      onExtractionReport: (report) => {
+        extractionReport = report;
+      },
+      onCacheDiagnostic: (diagnostic) => {
+        cacheDiagnostic = diagnostic;
+      },
+    });
   process.stderr.write(
     formatUnreadManifests(unreadManifests, runOptions.root, roots),
   );
-  return languageRun(
+  return languageRun({
     summaries,
-    runOptions.root,
-    files.length,
-    packs.length > 0 &&
+    root: runOptions.root,
+    filesRead: files.length,
+    recognizersOnly:
+      packs.length > 0 &&
       packs.every(
         (p) => p.discovery.length === 0 && (p.tests ?? []).length === 0,
       ),
@@ -1283,7 +1349,9 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     extractionReport,
     cacheDiagnostic,
     packConfig,
-  );
+    unread,
+    unreadManifests,
+  });
 }
 
 /** Empty when every manifest was read. */
@@ -1329,7 +1397,7 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
   let timingReport: TimingReport | null = null;
   let extractionReport: ExtractionReport | null = null;
   let cacheDiagnostic: CacheDiagnostic | null = null;
-  const { summaries } = await extractRubyProject({
+  const { summaries, unread } = await extractRubyProject({
     files,
     packs,
     ...(keptParses !== undefined ? { keptParses } : {}),
@@ -1349,11 +1417,12 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
       cacheDiagnostic = diagnostic;
     },
   });
-  return languageRun(
+  return languageRun({
     summaries,
-    runOptions.root,
-    files.length,
-    packs.length > 0 &&
+    root: runOptions.root,
+    filesRead: files.length,
+    recognizersOnly:
+      packs.length > 0 &&
       packs.every(
         (p) =>
           p.discovery.length === 0 &&
@@ -1364,7 +1433,9 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     extractionReport,
     cacheDiagnostic,
     packConfig,
-  );
+    unread,
+    unreadManifests: [],
+  });
 }
 
 /**
@@ -1394,27 +1465,20 @@ function keptParsesFor<P>(
   return held.parses;
 }
 
-function languageRun(
-  summaries: BehavioralSummary[],
-  root: string,
-  filesRead: number,
-  recognizersOnly: boolean,
-  timingReport: TimingReport | null,
-  extractionReport: ExtractionReport | null,
-  cacheDiagnostic: CacheDiagnostic | null,
-  packConfig: { needs: PackConfigNeed[]; missingPaths: PackPathMissing[] },
-): LanguageRun {
+/** A Python or Ruby run, which has no tsconfig. */
+function languageRun({
+  packConfig,
+  ...run
+}: Omit<
+  LanguageRun,
+  "packsNeedingConfig" | "packPathsMissing" | "tsconfigProblems" | "packSides"
+> & { packConfig: PacksOfRun }): LanguageRun {
   return {
-    summaries,
-    root,
-    filesRead,
-    timingReport,
-    cacheDiagnostic,
-    extractionReport,
-    recognizersOnly,
+    ...run,
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
     tsconfigProblems: [],
+    packSides: packConfig.sides,
   };
 }
 
@@ -1470,9 +1534,6 @@ export async function extract(
   const root = path.resolve(options.dir ?? process.cwd());
 
   const submodules = readSubmodules(root);
-  const missingSubmodules = submodules
-    .filter((submodule) => !submodule.checkedOut)
-    .map((submodule) => submodule.declaredPath);
   process.stderr.write(formatMissingSubmodules(submodules));
 
   // Skip the warning about projects below when a tsconfig says what to
@@ -1521,14 +1582,10 @@ export async function extract(
   if (options.output !== undefined) {
     const outPath = path.resolve(options.output);
     await writeSummaries(summaries, outPath);
-    await writeIncompleteness({
-      outPath,
-      projectRoot,
-      report: extractionReport,
-      missingSubmodules,
-      packsNeedingConfig,
-      packPathsMissing,
-      tsconfigProblems,
+    writeUnreadRecord(incompletenessPathFor(outPath), run, {
+      language,
+      roots: { read: folderReadBy(options), run: projectRoot },
+      submodules,
     });
     if (options.quiet !== true || summaries.length === 0) {
       process.stderr.write(
@@ -1670,58 +1727,57 @@ export function incompletenessPathFor(summariesPath: string): string {
 }
 
 /**
- * Writes the incompleteness note, or deletes one an earlier run left
- * when this run read everything, so a stale note cannot fail a job that
- * has since been fixed.
+ * Writes the parts of the run that weren't read into the note beside its
+ * summaries. A read records them from its own folder, and a read of the
+ * whole project moves them under that folder's place.
  */
-async function writeIncompleteness(args: {
-  outPath: string;
-  projectRoot: string;
-  report: ExtractionReport | null;
-  missingSubmodules: readonly string[];
-  packsNeedingConfig: readonly PackConfigNeed[];
-  packPathsMissing: readonly PackPathMissing[];
-  tsconfigProblems: readonly TsconfigProblem[];
-}): Promise<void> {
-  const notePath = incompletenessPathFor(args.outPath);
-  const unreadable = args.report?.filesWithUnreadableExports ?? [];
-  if (
-    unreadable.length === 0 &&
-    args.missingSubmodules.length === 0 &&
-    args.packsNeedingConfig.length === 0 &&
-    args.packPathsMissing.length === 0 &&
-    args.tsconfigProblems.length === 0
-  ) {
-    fs.rmSync(notePath, { force: true });
-    return;
-  }
+function writeUnreadRecord(
+  notePath: string,
+  run: LanguageRun,
+  read: {
+    language: Language;
+    roots: ReadRoots;
+    submodules: readonly Submodule[];
+  },
+): void {
+  const sidesOf = (pack: string): readonly PackSide[] =>
+    run.packSides.get(pack) ?? EVERY_PACK_SIDE;
+  const workspace =
+    read.language === "typescript" ? projectNameOf(run.root) : null;
+  const place: ReadPlace = {
+    ...(workspace === null ? {} : { workspace }),
+    directory: ".",
+    language: read.language,
+    sides: sidesOfRead(
+      ADAPTER_SIDES[read.language],
+      [...run.packSides.keys()],
+      sidesOf,
+    ),
+  };
+  const returned: ReadReturned = {
+    packsNeedingConfig: run.packsNeedingConfig,
+    packPathsMissing: run.packPathsMissing,
+    tsconfigProblems: run.tsconfigProblems,
+    unread: run.unread,
+    unreadManifests: run.unreadManifests,
+    missingSubmodules: read.submodules
+      .filter((submodule) => !submodule.checkedOut)
+      .map((submodule) => submodule.directory),
+    formats: foldersBelow(read.roots.read).formats,
+    packSides: sidesOf,
+  };
+  writeUnreadNote(
+    notePath,
+    { directory: "." },
+    unreadPartsOfRun(returned, place, read.roots),
+  );
+}
 
-  await writeJson({
-    value: {
-      schemaVersion: SUMMARY_SCHEMA_VERSION,
-      ...(unreadable.length > 0
-        ? {
-            filesWithUnreadableExports: unreadable.map((file) =>
-              path.relative(args.projectRoot, file),
-            ),
-          }
-        : {}),
-      ...(args.missingSubmodules.length > 0
-        ? { submodulesNotCheckedOut: [...args.missingSubmodules] }
-        : {}),
-      ...(args.packsNeedingConfig.length > 0
-        ? { packsNeedingConfig: [...args.packsNeedingConfig] }
-        : {}),
-      ...(args.packPathsMissing.length > 0
-        ? { packPathsMissing: [...args.packPathsMissing] }
-        : {}),
-      ...(args.tsconfigProblems.length > 0
-        ? { tsconfigProblems: [...args.tsconfigProblems] }
-        : {}),
-    },
-    indent: 2,
-    file: notePath,
-  });
+/** The folder a read is pointed at: its `--dir`, or the folder of a tsconfig given without one. */
+function folderReadBy(options: ExtractOptions): string {
+  return options.dir === undefined && options.tsconfig !== undefined
+    ? path.dirname(path.resolve(options.tsconfig))
+    : path.resolve(options.dir ?? process.cwd());
 }
 
 const EMPTY_STAGE_COPY: Record<

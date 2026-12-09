@@ -146,7 +146,7 @@ If you don't have one, the server picks the packs `init` would have picked and p
 | `suss_boundaries` | Lists the boundaries, grouped by which sides are present. | To get oriented, and after `suss_check` comes back empty. |
 | `suss_stub_draft` | Drafts a stub for a package suss can't read into. | When the project uses a compiled binding or a private wrapper. |
 | `suss_intent_outcomes` | Lists the outcomes your boundary intent documents declare. | Before it writes or edits a PRD scenario's `link`. |
-| `suss_status` | Shows which commands ran, which failed, and the pack health block. | When an answer looks thinner than you would expect from the code. |
+| `suss_status` | Shows which commands ran, which failed, and what the reads didn't read. | When an answer looks thinner than you would expect from the code. |
 
 Every tool is marked read-only and doesn't change anything in your tree. The host doesn't have to ask you before it calls one.
 
@@ -204,7 +204,7 @@ An agent calls it before it writes or edits a `link`. The intent name and the ou
 
 `suss_status` shows which extract and contract commands ran, which of them failed, and whether they came from a `suss.json` or the server picked them itself.
 
-It also repeats the pack health block the extracts printed, such as a database pack that doesn't read anything until it's told which database is behind the connection. Call it when an answer looks thinner than you would expect from the code.
+It also lists what the reads didn't read, one line each, the same lines `suss check` prints under "Not read". A database pack that doesn't read anything until it's told which database is behind the connection is one. A Vue component, or a folder deeper than `suss init` looks, is another. Call it when an answer looks thinner than you would expect from the code.
 
 ## Example answer
 

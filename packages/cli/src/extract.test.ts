@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { safeParseSummaries } from "@suss/behavioral-ir";
 import { createCodeHasher } from "@suss/extractor";
 
+import { partsBeside } from "./__fixtures__/unreadNote.js";
 import {
   BUILTIN_FRAMEWORKS,
   builtinDeclarations,
@@ -967,10 +968,34 @@ describe("the note a run writes beside its summaries", () => {
 
     await extract({ dir: root, frameworks: ["fastapi"], output: out });
 
-    const note = JSON.parse(
-      fs.readFileSync(incompletenessPathFor(out), "utf8"),
-    ) as { submodulesNotCheckedOut: string[] };
-    expect(note.submodulesNotCheckedOut).toEqual(["libs/framework"]);
+    expect(
+      partsBeside(out, "submoduleNotCheckedOut").map(
+        ({ directory, sides }) => ({ directory, read: sides.length > 0 }),
+      ),
+    ).toEqual([{ directory: "libs/framework", read: true }]);
+  });
+
+  it("covers nothing with a submodule the read doesn't look in", async () => {
+    const root = projectMissingItsSubmodule();
+    fs.writeFileSync(
+      path.join(root, ".gitmodules"),
+      '[submodule "libs/framework"]\n\tpath = libs/framework\n[submodule ".github/actions/shared"]\n\tpath = .github/actions/shared\n',
+    );
+    fs.mkdirSync(path.join(root, ".github", "actions", "shared"), {
+      recursive: true,
+    });
+    const out = path.join(root, "summaries.json");
+
+    await extract({ dir: root, frameworks: ["fastapi"], output: out });
+
+    expect(
+      partsBeside(out, "submoduleNotCheckedOut").map(
+        ({ directory, sides }) => ({ directory, read: sides.length > 0 }),
+      ),
+    ).toEqual([
+      { directory: "libs/framework", read: true },
+      { directory: ".github/actions/shared", read: false },
+    ]);
   });
 
   it("takes the note away once the submodule is there", async () => {

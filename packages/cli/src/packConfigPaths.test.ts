@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { partsBeside } from "./__fixtures__/unreadNote.js";
 import { checkDir } from "./check.js";
 import {
   BUILTIN_FRAMEWORKS,
@@ -78,11 +79,6 @@ async function extractInto(
   return { stderr, output };
 }
 
-function noteOf(output: string): Record<string, unknown> | null {
-  const note = incompletenessPathFor(output);
-  return fs.existsSync(note) ? JSON.parse(fs.readFileSync(note, "utf8")) : null;
-}
-
 interface RunFindingJson {
   kind: string;
   severity: string;
@@ -124,15 +120,17 @@ describe("a Ruby pack config kept outside the project", () => {
     );
     expect(process.exitCode).toBeUndefined();
 
-    expect(noteOf(output)?.packPathsMissing).toEqual([
-      {
+    expect(partsBeside(output, "packPathMissing")).toEqual([
+      expect.objectContaining({
+        directory: ".",
+        language: "ruby",
         pack: "graphql-ruby",
         option: "root",
         value: "app/graphql",
         configFile: config,
         resolved: path.join(elsewhere, "app", "graphql"),
         inProject: path.join(graphqlApp, "app", "graphql"),
-      },
+      }),
     ]);
   });
 
@@ -166,7 +164,7 @@ describe("a Ruby pack config kept outside the project", () => {
       lang: "ruby",
       frameworks: [`graphql-ruby=${relative}`],
     });
-    expect(noteOf(output)).not.toBeNull();
+    expect(fs.existsSync(incompletenessPathFor(output))).toBe(true);
 
     const absolute = configFile("absolute.json", {
       root: path.join(graphqlApp, "app", "graphql"),
@@ -178,7 +176,7 @@ describe("a Ruby pack config kept outside the project", () => {
     });
 
     expect(stderr).not.toMatch(/no-path/);
-    expect(noteOf(output)).toBeNull();
+    expect(fs.existsSync(incompletenessPathFor(output))).toBe(false);
   });
 
   it("reports each rails path option, including a pattern whose directory is missing", async () => {
@@ -194,10 +192,7 @@ describe("a Ruby pack config kept outside the project", () => {
       frameworks: [`rails=${config}`],
     });
 
-    const missing = noteOf(output)?.packPathsMissing as Array<{
-      option: string;
-      inProject?: string;
-    }>;
+    const missing = partsBeside(output, "packPathMissing");
     expect(missing.map((one) => one.option)).toEqual([
       "root",
       "routesFile",
@@ -268,7 +263,7 @@ describe("a TypeScript pack config kept outside the project", () => {
     expect(stderr).toContain(
       `schemaDir is src in ${config}, and there is nothing at ${path.join(elsewhere, "src")}.`,
     );
-    expect(noteOf(output)?.packPathsMissing).toEqual([
+    expect(partsBeside(output, "packPathMissing")).toEqual([
       expect.objectContaining({ pack, option: "schemaDir", value: "src" }),
     ]);
   });
@@ -287,7 +282,7 @@ describe("a Python pack config kept outside the project", () => {
     });
 
     expect(stderr).not.toMatch(/no-path/);
-    expect(noteOf(output)?.packPathsMissing).toBeUndefined();
+    expect(partsBeside(output, "packPathMissing")).toEqual([]);
   });
 });
 

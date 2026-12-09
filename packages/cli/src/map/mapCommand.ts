@@ -33,8 +33,11 @@ import { renderMapPage } from "./mapPage.js";
 import { terminalSummary } from "./mapSummary.js";
 import { absoluteFile, specDocumentPath } from "./mapUnits.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { ReadFailure } from "../projectFile.js";
+import type {
+  BehavioralSummary,
+  UnreadPartOf,
+  UnreadRecord,
+} from "@suss/behavioral-ir";
 import type { ReadLimits } from "../readLimits.js";
 import type { Card } from "./mapCards.js";
 import type { MapModel, MapRead } from "./mapModel.js";
@@ -116,7 +119,7 @@ export async function runMap(args: string[]): Promise<number> {
   fs.writeFileSync(out, written);
 
   process.stdout.write(
-    `${[`suss map wrote ${shownPath(out)}`, ...terminalSummary(model), ...failedReadLines(checked.readsFailed)].join("\n")}\n`,
+    `${[`suss map wrote ${shownPath(out)}`, ...terminalSummary(model), ...failedReadLines(checked.unread)].join("\n")}\n`,
   );
   return 0;
 }
@@ -183,7 +186,10 @@ function mapJson(
 }
 
 /** The reads the page leaves out because they failed, each with why. */
-function failedReadLines(failed: readonly ReadFailure[]): string[] {
+function failedReadLines(record: UnreadRecord): string[] {
+  const failed = record.filter(
+    (part): part is UnreadPartOf<"readFailed"> => part.kind === "readFailed",
+  );
   if (failed.length === 0) {
     return [];
   }

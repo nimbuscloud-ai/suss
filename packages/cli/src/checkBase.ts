@@ -18,12 +18,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
+
 import { isInlineConfig, packSpecFrom, splitSpec } from "./extract.js";
 import { acquireFolderLock, releaseFolderLock } from "./folderLock.js";
 import { languageOfFile } from "./language.js";
 import { PROJECT_FILE } from "./projectFile.js";
 import { commandFor, declaredReads, readProjectInto } from "./projectRead.js";
-import { isSameOrUnder } from "./projectSource.js";
 import { UsageError } from "./usageError.js";
 
 import type { ExtractEntry } from "./projectFile.js";

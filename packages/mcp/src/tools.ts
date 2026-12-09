@@ -92,9 +92,9 @@ Each list shows the first few; counts has the totals.
 
 To read what one boundary does, use suss_ask with "what can I project from <boundary>".`;
 
-export const STATUS_DESCRIPTION = `What this server is answering from: which extract and contract commands ran, which failed, and whether a suss.json chose them or suss picked them the way \`suss init\` would. It also repeats the pack health block the extracts printed, such as a pack that doesn't read anything until an option is set.
+export const STATUS_DESCRIPTION = `What this server is answering from: which extract and contract commands ran, which failed, and whether a suss.json chose them or suss picked them the way \`suss init\` would. It also lists what the reads didn't read under "Not read", such as a pack that doesn't read anything until an option is set, or Vue components.
 
-Reach for this when an answer looks thinner than the code suggests it should be. A project nothing matched has nothing extracted, a contract that failed to read means one side of every boundary it declares is missing from every answer, and a pack listed under pack health has left its boundaries out.`;
+Reach for this when an answer looks thinner than the code suggests it should be. A project nothing matched has nothing extracted, a contract that failed to read means one side of every boundary it declares is missing from every answer, and a part listed under "Not read" may be where the missing side is.`;
 
 export async function askTool(
   project: Project,
@@ -398,7 +398,12 @@ function reportLines(root: string, report: BuildReport): string[] {
     ...(report.configured ? [] : [whereReadsCameFrom(root, false)]),
     ...report.ran.map((one) => `  ran: ${one}`),
     ...report.failed.map((one) => `  failed: ${one}`),
-    ...(report.packHealth === "" ? [] : [report.packHealth.trimEnd()]),
+    ...(report.unread.length === 0
+      ? []
+      : [
+          `Not read (${report.unread.length}):`,
+          ...report.unread.map((line) => `  ${line}`),
+        ]),
   ];
 }
 

@@ -130,6 +130,7 @@ describe("a tsconfig whose extends resolves to nothing", () => {
       {
         file: tsconfig,
         extends: "@acme/missing/library.json",
+        code: 6053,
         message: "File '@acme/missing/library.json' not found.",
       },
     ]);
@@ -149,7 +150,24 @@ describe("a tsconfig whose extends resolves to nothing", () => {
       {
         file: path.join(repo, "packages/config/library.json"),
         extends: "@acme/absent/base.json",
+        code: 6053,
         message: "File '@acme/absent/base.json' not found.",
+      },
+    ]);
+  });
+
+  it("gives TypeScript's code for an option name it doesn't know, so a check can tell that kind apart", () => {
+    write("package.json", { name: "plain" });
+    write("src/index.ts", "export const ready = true;\n");
+    const tsconfig = write("tsconfig.json", {
+      compilerOptions: { target: "ES2022", fancyNewOption: true },
+    });
+
+    expect(readTsconfig(tsconfig).problems).toEqual([
+      {
+        file: tsconfig,
+        code: 5023,
+        message: "Unknown compiler option 'fancyNewOption'.",
       },
     ]);
   });
@@ -177,6 +195,7 @@ describe("a tsconfig whose extends resolves to nothing", () => {
     expect(read.problems).toEqual([
       {
         file: path.join(repo, "app/tsconfig.json"),
+        code: 5083,
         message: `Cannot read file '${path.join(repo, "app/tsconfig.json")}'.`,
       },
     ]);

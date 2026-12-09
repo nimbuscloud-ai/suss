@@ -24,7 +24,7 @@ Use the tools of the suss MCP server when the host has them. Otherwise run the C
 | Check every boundary | `suss_check` | `npx @suss/cli check --json` |
 | Check what this branch introduced | `suss_check` with `base: "origin/main"` | `npx @suss/cli check --base origin/main --json` |
 | See which boundaries paired | `suss_boundaries` | `pairs` and `unmatched` in `check --json` |
-| Find out why answers look thin | `suss_status` | the pack health block `check` prints |
+| Find out why answers look thin | `suss_status` | `unread` in `check --json` |
 
 If the repository has no `suss.json`, run `npx @suss/cli init --write` once and show the developer what it printed. It writes the packs suss found, so later runs read the same ones.
 

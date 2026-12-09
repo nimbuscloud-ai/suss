@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { summaryIdentifier, wrapperIndex } from "@suss/behavioral-ir";
+import {
+  summaryIdentifier,
+  UNREAD_FINDING_WORDS,
+  unreadLine,
+  wrapperIndex,
+} from "@suss/behavioral-ir";
 import {
   applySuppressions,
   boundaryCollisions,
@@ -33,11 +38,7 @@ import {
   checkIntentAgreement,
 } from "@suss/checker-intent";
 import { loadIntentDirectory } from "@suss/contract-intent";
-import {
-  describeMissingPath,
-  describeTsconfigProblem,
-  distinctTsconfigProblems,
-} from "@suss/extractor";
+import { distinctTsconfigProblems } from "@suss/extractor";
 import { labelWithDetail } from "@suss/ir-core";
 
 import {
@@ -51,10 +52,10 @@ import {
   leftOutLine,
 } from "./confidenceFilter.js";
 import { coveringTestLookup } from "./coveringTests.js";
-import { readExtractNote } from "./extractNote.js";
 import { behaviorDiffText } from "./inspect.js";
 import { languageOfFile } from "./language.js";
 import { recordsUnfollowedCall } from "./map/mapReach.js";
+import { notReadLines, renderNotRead } from "./notRead.js";
 import {
   readEntryIndex,
   readOutputName,
@@ -63,7 +64,11 @@ import {
 } from "./projectFile.js";
 import { commandFor } from "./projectRead.js";
 import { readSummaries } from "./summaryFile.js";
-import { isExtractNote, summaryFilesAmong } from "./summaryFolder.js";
+import {
+  isExtractNote,
+  summaryFilesAmong,
+  unreadRecordOf,
+} from "./summaryFolder.js";
 import { loadSuppressionsOrEmpty } from "./suppressionsLoader.js";
 import { UsageError } from "./usageError.js";
 
@@ -72,6 +77,12 @@ import type {
   Finding,
   FindingCause,
   RunFinding,
+  RunFindingKind,
+  UnreadFindingWords,
+  UnreadKind,
+  UnreadPart,
+  UnreadPartOf,
+  UnreadRecord,
 } from "@suss/behavioral-ir";
 import type {
   BoundaryCollision,
@@ -89,15 +100,8 @@ import type {
   UncheckedRoute,
 } from "@suss/checker";
 import type { CheckIntentResult, IntentFinding } from "@suss/checker-intent";
-import type {
-  PackConfigNeed,
-  PackPathMissing,
-  TsconfigProblem,
-} from "@suss/extractor";
 import type { BaseRevision } from "./checkBase.js";
 import type { CheckOutcome } from "./checkOutcome.js";
-import type { ExtractNote } from "./extractNote.js";
-import type { ReadFailure } from "./projectFile.js";
 
 export type FailOn = "error" | "warning" | "info" | "none";
 
@@ -311,70 +315,76 @@ export interface CheckedDirectory {
   /** The checker's result, with suppressions already applied. */
   result: CheckAllResult;
   suppressions: SuppressionRule[];
-  /** Packs an extract into this directory left out for want of an option. */
-  packsNeedingConfig: PackConfigNeed[];
-  /** Paths in a pack config, used by an extract into this directory, where nothing exists. */
-  packPathsMissing: PackPathMissing[];
-  /** Tsconfigs an extract into this directory could not read in full. */
-  tsconfigProblems: TsconfigProblem[];
-  /** Reads of the project that failed, so their summaries are missing here. */
-  readsFailed: ReadFailure[];
-}
-
-/** Every extract note in the directory, in the order given. */
-function packConfigNotesIn(
-  dir: string,
-  notes: readonly string[],
-): ExtractNote[] {
-  return notes.map((note) => readExtractNote(path.join(dir, note)));
+  /** Every part of the run the notes in this directory say was not read. */
+  unread: UnreadRecord;
 }
 
 /**
- * A `packPathMissing` finding for each path a pack config gives where
- * nothing exists. It is a warning, like `packNeedsConfig`, so a run that
- * paired the rest of the project stays green with this beside it.
+ * The run finding each kind of part makes, in the order the report lists
+ * them. Each is a warning, so the rest of the run is still checked and a
+ * run that paired it passes with this beside it. The other kinds show in
+ * the "Not read" block and change no exit code.
  */
-function packPathFindings(missing: readonly PackPathMissing[]): RunFinding[] {
-  return missing.map((one) => {
-    const { problem, fix } = describeMissingPath(one);
-    return {
-      kind: "packPathMissing",
-      severity: "warning",
-      description: `The ${one.pack} pack's ${problem} Whatever the pack would have read there is missing from these summaries.`,
-      remedy: `${fix} Then run the extract and the check again.`,
-    };
-  });
-}
+const RUN_FINDING_OF_PART: Readonly<Record<UnreadKind, FindingPart | null>> = {
+  readFailed: "readFailed",
+  packNeedsConfig: "packNeedsConfig",
+  packPathMissing: "packPathMissing",
+  tsconfigPartlyRead: "tsconfigPartlyRead",
+  exportsUnread: null,
+  packThrew: null,
+  helperUnmatched: null,
+  submoduleNotCheckedOut: null,
+  projectNotRead: null,
+  projectNoPackRead: null,
+  folderLeftOut: null,
+  formatNotRead: null,
+  libraryWithoutPack: null,
+  manifestReadInPart: null,
+  contractUnread: null,
+  servedBeside: null,
+  routeUnread: null,
+  packStatesNothing: null,
+  entryNotRead: null,
+};
+
+type FindingPart = keyof typeof UNREAD_FINDING_WORDS & RunFindingKind;
 
 /**
- * A `tsconfigPartlyRead` finding for each tsconfig TypeScript could not
- * read in full. It is a warning, like `packPathMissing`, since the rest
- * of the project was read.
+ * The run findings the record makes. Two reads under one tsconfig each
+ * record its problem, and it is reported once, as before the record.
  */
-function tsconfigFindings(problems: readonly TsconfigProblem[]): RunFinding[] {
-  return distinctTsconfigProblems(problems).map((one) => {
-    const { problem, fix } = describeTsconfigProblem(one);
-    return {
-      kind: "tsconfigPartlyRead",
-      severity: "warning",
-      description: `${problem} Code can read differently under those defaults, so summaries can be missing.`,
-      remedy: `${fix} Then run the extract and the check again.`,
-    };
-  });
+export function unreadRunFindings(record: UnreadRecord): RunFinding[] {
+  const order = Object.values(RUN_FINDING_OF_PART).filter(
+    (kind): kind is FindingPart => kind !== null,
+  );
+  const parts = [
+    ...record.filter((part) => part.kind !== "tsconfigPartlyRead"),
+    ...distinctTsconfigProblems(
+      record.filter(
+        (part): part is UnreadPartOf<"tsconfigPartlyRead"> =>
+          part.kind === "tsconfigPartlyRead",
+      ),
+    ),
+  ];
+  return order.flatMap((kind) =>
+    parts
+      .filter((part) => part.kind === kind)
+      .map((part) => ({
+        kind,
+        severity: "warning" as const,
+        ...findingWordsOf(kind, part),
+      })),
+  );
 }
 
-/**
- * A `readFailed` finding for each read of the project that failed or ran
- * past its time limit. It is a warning, so the reads that finished are
- * still checked and a run that paired them passes with this beside it.
- */
-function readFailedFindings(failures: readonly ReadFailure[]): RunFinding[] {
-  return failures.map((failure) => ({
-    kind: "readFailed",
-    severity: "warning",
-    description: `\`${failure.command}\` ${failure.reason}, so the summaries it would have written are missing from this check.`,
-    remedy: `${failure.remedy ?? "Run that command on its own to see the whole error, and fix what it says."} Then run the check again.`,
-  }));
+function findingWordsOf(
+  kind: FindingPart,
+  part: UnreadPart,
+): UnreadFindingWords {
+  const worder = UNREAD_FINDING_WORDS[kind] as (
+    one: UnreadPart,
+  ) => UnreadFindingWords;
+  return worder(part);
 }
 
 /**
@@ -406,20 +416,6 @@ function unpairedContractFindings(
 }
 
 /**
- * A `packNeedsConfig` finding for each pack an extract left out. It is a
- * warning, because the run that follows fails on its own account when the
- * missing pack left nothing to compare.
- */
-function packConfigFindings(needs: readonly PackConfigNeed[]): RunFinding[] {
-  return needs.map((need) => ({
-    kind: "packNeedsConfig",
-    severity: "warning",
-    description: `The ${need.pack} pack doesn't read anything until ${need.option} is set, for example ${need.example}, so its boundaries are missing from these summaries.`,
-    remedy: `Write that to a JSON file, pass it as -f ${need.pack}=<config.json> to the extract, and run the check again.`,
-  }));
-}
-
-/**
  * Reads a directory of summaries and runs every pass over it.
  *
  * `suss check --dir` and `suss check --at` both call this, so a run
@@ -440,29 +436,17 @@ export function checkDirectory(options: {
 
   const entries = fs.readdirSync(resolved);
   const files = summaryFilesAmong(entries);
-
-  // Agreement over an incomplete extract covers only part of the code.
-  // A note for a read that failed outright becomes a run finding instead.
   const notes = entries.filter(isExtractNote);
-  const packConfigNotes = packConfigNotesIn(resolved, notes);
-  for (const [at, note] of notes.entries()) {
-    if (packConfigNotes[at]?.readFailed !== undefined) {
-      continue;
-    }
-
-    process.stderr.write(
-      `${note} says the extract that wrote these summaries was incomplete, so agreement here covers only what it could read. Fix what the note lists, re-extract, and it disappears.\n`,
-    );
-  }
   if (files.length === 0) {
     throw new UsageError(
       `${resolved} has no JSON files in it. Write summaries there first, for example: suss extract -p tsconfig.json -f express -o ${path.join(options.dir, "api.json")}`,
     );
   }
 
-  const { summaries, sourceFile, skipped, rawResult } = checkedFiles(
+  const { summaries, sourceFile, skipped, rawResult, unread } = checkedFiles(
     resolved,
     files,
+    notes,
   );
 
   if (skipped.length === files.length) {
@@ -487,18 +471,7 @@ export function checkDirectory(options: {
       findings: applySuppressions(rawResult.findings, suppressions),
     },
     suppressions,
-    packsNeedingConfig: packConfigNotes.flatMap(
-      (note) => note.packsNeedingConfig ?? [],
-    ),
-    packPathsMissing: packConfigNotes.flatMap(
-      (note) => note.packPathsMissing ?? [],
-    ),
-    tsconfigProblems: packConfigNotes.flatMap(
-      (note) => note.tsconfigProblems ?? [],
-    ),
-    readsFailed: packConfigNotes.flatMap((note) =>
-      note.readFailed === undefined ? [] : [note.readFailed],
-    ),
+    unread,
   };
 }
 
@@ -509,6 +482,7 @@ interface CheckedFiles {
   skipped: string[];
   /** The checker's result before any `.sussignore` rule. */
   rawResult: CheckAllResult;
+  unread: UnreadRecord;
 }
 
 /**
@@ -523,18 +497,25 @@ interface CheckedFiles {
 const checkedFolders = new Map<string, CheckedFiles>();
 const FOLDERS_KEPT = 2;
 
-function checkedFiles(dir: string, files: readonly string[]): CheckedFiles {
+function checkedFiles(
+  dir: string,
+  files: readonly string[],
+  notes: readonly string[],
+): CheckedFiles {
   // The hash streams through each file, so a file larger than one string
   // is still recognised, and parsing reads it a second time on a miss.
   const reads = files.map((file) => hashFolderFile(dir, file));
-  const key = folderIdentity(reads);
+  const key = folderIdentity([
+    ...reads,
+    ...notes.map((note) => hashFolderFile(dir, note)),
+  ]);
   const known = key === null ? undefined : checkedFolders.get(key);
   if (key !== null && known !== undefined) {
     checkedFolders.delete(key);
     checkedFolders.set(key, known);
     return known;
   }
-  const checked = readAndCheck(dir, reads);
+  const checked = readAndCheck(dir, reads, notes);
   if (key !== null) {
     checkedFolders.set(key, checked);
     for (const stale of [...checkedFolders.keys()].slice(0, -FOLDERS_KEPT)) {
@@ -586,7 +567,11 @@ function folderIdentity(reads: readonly FolderFile[]): string | null {
   return parts.join("\n");
 }
 
-function readAndCheck(dir: string, reads: readonly FolderFile[]): CheckedFiles {
+function readAndCheck(
+  dir: string,
+  reads: readonly FolderFile[],
+  notes: readonly string[],
+): CheckedFiles {
   const summaries: BehavioralSummary[] = [];
   const sourceFile = new Map<BehavioralSummary, string>();
   const skipped: string[] = [];
@@ -604,7 +589,13 @@ function readAndCheck(dir: string, reads: readonly FolderFile[]): CheckedFiles {
       sourceFile.set(summary, one.file);
     }
   }
-  return { summaries, sourceFile, skipped, rawResult: checkAll(summaries) };
+  return {
+    summaries,
+    sourceFile,
+    skipped,
+    rawResult: checkAll(summaries),
+    unread: unreadRecordOf(dir, notes),
+  };
 }
 
 function summariesOf(
@@ -644,10 +635,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
     skipped,
     result: unfiltered,
     suppressions,
-    packsNeedingConfig,
-    packPathsMissing,
-    tsconfigProblems,
-    readsFailed,
+    unread,
   } = checkDirectory(options);
 
   const since =
@@ -691,14 +679,12 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
       allSummaries,
       result,
     ),
-    ...readFailedFindings(readsFailed),
-    ...packConfigFindings(packsNeedingConfig),
-    ...packPathFindings(packPathsMissing),
-    ...tsconfigFindings(tsconfigProblems),
+    ...unreadRunFindings(unread),
     ...unreadableFindings(options.failOnUnreadable === true, skipped),
     ...unpairedFindings(options.failOnUnpaired, result),
     ...unpairedContractFindings(result.unchecked.contracts),
   ];
+  const notRead = notReadLines(unread);
 
   const rest = {
     counts: {
@@ -707,6 +693,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
       leftOut,
     },
     run,
+    unread: unread.map((part) => ({ part, line: unreadLine(part) })),
     intent,
     pairs: result.pairs,
     unmatched: result.unmatched,
@@ -738,6 +725,7 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
       renderCollisions(collisions) +
       renderUnreadArtifacts(sourceFile, result.unmatched) +
       renderIntentSection(intent) +
+      renderNotRead(notRead) +
       renderRunFindings(run)
     );
   };

@@ -16,26 +16,25 @@
 import { withConstructions } from "@suss/behavioral-ir";
 import { readCallFacts } from "@suss/checker";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, UnreadRecord } from "@suss/behavioral-ir";
 import type { CallFacts } from "@suss/checker";
-import type { PackConfigNeed } from "@suss/extractor";
 
 export interface LoadedSummaries {
   readonly summaries: BehavioralSummary[];
   readonly callFacts: CallFacts;
-  /** The packs the extracts that wrote these summaries left out for want of an option. */
-  readonly packsNeedingConfig: readonly PackConfigNeed[];
+  /** What the reads that wrote these summaries didn't read, from the notes beside them. */
+  readonly unread: UnreadRecord;
 }
 
 export function loadedSummaries(
   read: BehavioralSummary[],
-  packsNeedingConfig: readonly PackConfigNeed[] = [],
+  unread: UnreadRecord = [],
 ): LoadedSummaries {
   const summaries = withConstructions(read);
   let facts: CallFacts | null = null;
   return {
     summaries,
-    packsNeedingConfig,
+    unread,
     get callFacts(): CallFacts {
       facts ??= readCallFacts(summaries);
       return facts;

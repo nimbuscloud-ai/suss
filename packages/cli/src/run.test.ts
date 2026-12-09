@@ -385,7 +385,10 @@ async function parserAccepts(argv: string[]): Promise<boolean> {
 const STOPS_EARLY: Record<string, (flag: string) => string[]> = {
   ask: (flag) => ["ask", flag],
   map: (flag) => ["map", flag, "--links", "nowhere"],
-  inspect: (flag) => ["inspect", flag, "/nope/summaries.json"],
+  inspect: (flag) =>
+    flag === "--at"
+      ? ["inspect", "--at", "target", "/nope/summaries.json"]
+      : ["inspect", flag, "/nope/summaries.json"],
   "inspect --flow": (flag) => ["inspect", "--flow", "", flag],
   contract: (flag) => ["contract", flag, "/nope/openapi.yaml"],
   "infer stub": (flag) => ["infer", "stub", flag, "/nope"],
@@ -1744,7 +1747,7 @@ describe("runCli field-report fixes", () => {
     expect(parsed.error).toContain("No directory at");
   });
 
-  it("names the incompleteness note instead of skipping it as unreadable", async () => {
+  it("lists what an older suss's note says wasn't read, instead of skipping the note as unreadable", async () => {
     writeJson("provider.json", [minimalSummary]);
     writeJson("consumer.json", [matchingConsumer]);
     fs.writeFileSync(
@@ -1755,7 +1758,9 @@ describe("runCli field-report fixes", () => {
       runCli(["check", "--dir", tmpDir]),
     );
     expect(exit).toBe(0);
-    expect(io.stderr).toContain("incomplete");
+    expect(io.stdout).toContain(
+      "Not read (1):\n  src/a.ts: its exports, because TypeScript couldn't follow them.\n",
+    );
     expect(io.stderr).not.toContain("could not read as summaries");
   });
 });

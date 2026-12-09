@@ -973,6 +973,7 @@ describe("a reader that walks a directory", () => {
       {
         name: "storybook",
         because: `Storybook stories under ${path.join("src", "__stories__")}`,
+        file: path.join("src", "__stories__"),
         reason: "the storybook reader didn't find anything it reads there",
         warnings: [],
       },

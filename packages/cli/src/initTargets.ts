@@ -12,6 +12,8 @@
 
 import path from "node:path";
 
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
+
 import {
   declaredPacks,
   inspectProject,
@@ -20,7 +22,7 @@ import {
   withContractsReadOnce,
   withReadableCode,
 } from "./init.js";
-import { hasProjectSource, isSameOrUnder } from "./projectSource.js";
+import { hasProjectSource } from "./projectSource.js";
 import { filesBelow, isProjectIn, projectsBelow } from "./projectsBelow.js";
 import { withSharedLibraries } from "./sharedLibraries.js";
 import { readWorkspace } from "./workspaces.js";

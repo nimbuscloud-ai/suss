@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   defaultProjectRoot,
   documentSourceLabel,
+  isSameOrUnder,
   pathInProject,
   projectNameOf,
 } from "./projectPath.js";
@@ -133,6 +134,20 @@ describe("pathInProject", () => {
     expect(pathInProject(path.join(root, "..", "shared", "a.ts"), root)).toBe(
       "../shared/a.ts",
     );
+  });
+});
+
+describe("isSameOrUnder", () => {
+  it("takes a folder and everything below it, and leaves out a sibling with the same prefix", () => {
+    expect(isSameOrUnder("apps/api", "apps/api")).toBe(true);
+    expect(isSameOrUnder("apps/api/src/a.ts", "apps/api")).toBe(true);
+    expect(isSameOrUnder("apps/api-gateway", "apps/api")).toBe(false);
+    expect(isSameOrUnder("apps", "apps/api")).toBe(false);
+  });
+
+  it("reads a dot as the folder everything else is read from", () => {
+    expect(isSameOrUnder("apps/api", ".")).toBe(true);
+    expect(isSameOrUnder("../elsewhere", ".")).toBe(false);
   });
 });
 
