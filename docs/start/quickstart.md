@@ -5,7 +5,19 @@ description: Work out which packs a project needs, read its source, and print wh
 
 # Quickstart
 
-suss reads a project's source and prints what each route does on every path. It doesn't run your code, and you don't annotate anything first.
+suss reads a project's source and compares both sides of every route, table and queue it finds. It doesn't run your code, and you don't annotate anything first.
+
+## Try it on your own repository
+
+Run one command at the root of your project:
+
+```bash
+npx @suss/cli check
+```
+
+suss picks the packs your project needs from its dependencies, reads each service and contract, and prints any disagreements between them. Run `npx @suss/cli map` instead to open the routes, tables, env vars and findings as one local HTML page in your browser, or `npx @suss/cli init` to save the packs it picked to `suss.json`.
+
+## Worked example
 
 <!-- suss:example install -->
 
