@@ -14,6 +14,8 @@ Rails.application.routes.draw do
   resources :notes, only: [:show]
   resources :invoices, only: [:show]
   resources :members, only: [:show]
+  resources :gateways, only: [:show]
+  resources :ledgers, only: [:show]
   namespace :api do
     resources :posts, only: [:show]
   end
@@ -72,6 +74,49 @@ class ReportsController < ApplicationController
 
   def show
     render json: Account.find(params[:id])
+  end
+
+  private
+
+  def unavailable
+    head :service_unavailable
+  end
+end
+`,
+  "app/models/gateway.rb": `
+module Gateway
+  class Down < StandardError; end
+  class Slow < StandardError; end
+  class Closed < StandardError; end
+
+  ERRORS = [Down, Slow].freeze
+end
+`,
+  "app/controllers/gateways_controller.rb": `
+class GatewaysController < ApplicationController
+  skip_before_action :load_account
+  rescue_from(*Gateway::ERRORS, with: :unavailable)
+
+  def show
+    raise Gateway::Down if down?
+    head :ok
+  end
+
+  private
+
+  def unavailable
+    head :service_unavailable
+  end
+end
+`,
+  "app/controllers/ledgers_controller.rb": `
+class LedgersController < ApplicationController
+  skip_before_action :load_account
+  rescue_from(*Gateway::ERRORS, with: :unavailable)
+
+  def show
+    raise Gateway::Closed if closed?
+    head :ok
   end
 
   private
@@ -467,6 +512,19 @@ end
       [200, null, false],
       ["throw", null, false],
       [403, "forbidden", false],
+    ]);
+  });
+
+  it("matches a rescue_from splatted constant to the classes in its array", async () => {
+    const summaries = await extract("asListed");
+    expect(outcomesOfShow(summaries, "GatewaysController")).toEqual([
+      [200, null, false],
+      ["throw", null, false],
+      [503, "unavailable", false],
+    ]);
+    expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+      [200, null, false],
+      ["throw", null, false],
     ]);
   });
 });

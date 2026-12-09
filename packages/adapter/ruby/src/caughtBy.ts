@@ -30,6 +30,7 @@ import {
   runExceptionsOf,
 } from "./exceptionClasses.js";
 import { handlersOver, jumpedOverIn, rescuesAround } from "./handlers.js";
+import { classesListedIn } from "./listedClasses.js";
 import { isBareMethodCall, localsVisibleIn } from "./paths/bareCalls.js";
 import { caseArmOf } from "./paths/caseArms.js";
 import {
@@ -38,9 +39,9 @@ import {
   runsBlockOnce,
 } from "./paths/lowering.js";
 import { constructedClass, raisedClassRef } from "./raises.js";
-import { constantRefCandidates, nestingAt } from "./scope.js";
+import { nestingAt } from "./scope.js";
 import { suppressingNamesIn, suppressionAt } from "./suppressingCalls.js";
-import { writtenNodeOf, writtenNodesOf } from "./values/evaluator.js";
+import { writtenNodesOf } from "./values/evaluator.js";
 
 import type {
   CatchClause,
@@ -667,47 +668,15 @@ function defaultRescued(reading: ListReading): HandlerClasses {
   return { classes: [reading.exceptions.read(standard)], someUnread: false };
 }
 
-/** The classes these constants refer to, and those in the array `*ERRORS` spreads. Anything else is one the run could not read. */
 function classesListed(
   nodes: readonly RbNode[],
   reading: ListReading,
 ): HandlerClasses {
-  const classes: ExceptionClass[] = [];
-  let someUnread = false;
-  for (const node of nodes) {
-    const spread = spreadClasses(node, reading);
-    if (spread !== null) {
-      classes.push(...spread.classes);
-      someUnread ||= spread.someUnread;
-      continue;
-    }
-    const candidates = constantRefCandidates(node, reading.nesting);
-    if (candidates.length === 0) {
-      someUnread = true;
-      continue;
-    }
-    classes.push(reading.exceptions.read({ text: node.text, candidates }));
-  }
-  return { classes, someUnread };
-}
-
-/** The classes a splat of an array lists, or null for a node that is not a splat of an array the facts can read. */
-function spreadClasses(
-  node: RbNode,
-  reading: ListReading,
-): HandlerClasses | null {
-  const spread = node.type === "splat_argument" ? children(node)[0] : null;
-  const written =
-    spread === undefined || spread === null
-      ? null
-      : writtenNodeOf(spread, reading.facts);
-  // The classes in the array are named from where the array is written.
-  return written?.type === "array"
-    ? classesListed(children(written), {
-        ...reading,
-        nesting: nestingAt(written),
-      })
-    : null;
+  const listed = classesListedIn(nodes, reading.nesting, reading.facts);
+  return {
+    classes: listed.refs.map((ref) => reading.exceptions.read(ref)),
+    someUnread: listed.someUnread,
+  };
 }
 
 /** An `ensure` that leaves the method drops whatever was raised, on the paths where it does. */
