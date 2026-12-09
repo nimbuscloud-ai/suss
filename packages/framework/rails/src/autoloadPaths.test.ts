@@ -2,12 +2,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { readAutoloadRoots } from "./autoloadPaths.js";
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function projectWith(application: string | null, directories: string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rails-autoload-"));
+  tempDirs.push(dir);
   fs.mkdirSync(path.join(dir, "config"));
   for (const directory of directories) {
     fs.mkdirSync(path.join(dir, directory), { recursive: true });

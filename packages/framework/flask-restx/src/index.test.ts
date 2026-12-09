@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
@@ -81,10 +81,19 @@ describe("flaskRestxFramework", () => {
   });
 });
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe("the path the shipped pack composes for a blueprint-mounted route", () => {
   /** A project on disk, since the mount is read through the facts a run emits. */
   async function servedPath(files: Record<string, string>, name: string) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flask-restx-"));
+    tempDirs.push(dir);
     for (const [file, source] of Object.entries(files)) {
       const full = path.join(dir, file);
       fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -212,6 +221,7 @@ describe("the path the shipped pack composes for a blueprint-mounted route", () 
 /** What the pack states beside the app's routes, each as `by methods path`, with `*` for every method and `any` for any path. */
 async function besideOf(lines: readonly string[]): Promise<string[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flask-restx-beside-"));
+  tempDirs.push(dir);
   fs.writeFileSync(path.join(dir, "app.py"), [...lines, ""].join("\n"));
   const { summaries } = await extractPythonProject({
     files: findPythonFiles(dir),

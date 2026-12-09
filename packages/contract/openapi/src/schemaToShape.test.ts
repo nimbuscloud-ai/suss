@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { openApiFileToSummaries, openApiToSummaries } from "./index.js";
 
@@ -10,6 +10,14 @@ import type { TypeShape } from "@suss/behavioral-ir";
 import type { OpenApiSpec } from "./index.js";
 
 type Version = { openapi: string } | { swagger: string };
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const V30 = { openapi: "3.0.3" };
 const V31 = { openapi: "3.1.0" };
@@ -217,6 +225,7 @@ describe("nullability a 3.0 document can't state", () => {
 
   it("reads a file a $ref reaches under the root document's version", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-openapi-null-"));
+    tempDirs.push(dir);
     const root = (version: string) =>
       [
         `openapi: ${version}`,

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { readRuntimeContractMetadata } from "@suss/behavioral-ir";
 
@@ -79,9 +79,18 @@ const PROVIDER: TerraformPack = {
 
 const PACKS = { packs: [PROVIDER] };
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A root module and the child module directories it calls. */
 function moduleTree(files: Record<string, string>): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tf-module-"));
+  tempDirs.push(root);
   for (const [name, source] of Object.entries(files)) {
     const file = path.join(root, name);
     fs.mkdirSync(path.dirname(file), { recursive: true });

@@ -8,7 +8,7 @@ import {
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   accessContextFor,
@@ -1419,6 +1419,10 @@ describe("a client a generator wrote into the project", () => {
     );
   });
 
+  afterAll(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
   it("recognizes a read through the client the generator wrote", () => {
     const project = createFixtureProject(root, "src/*.ts");
     const sourceFile = project.getSourceFileOrThrow(
@@ -1523,6 +1527,10 @@ describe("the storage system a project's schema declares", () => {
     );
   });
 
+  afterAll(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
   function systemsIn(project: string): (string | null)[] {
     const fixture = createFixtureProject(path.join(root, project), "src/*.ts");
     const sourceFile = fixture.getSourceFileOrThrow(
@@ -1618,6 +1626,10 @@ describe("the compound unique keys a project's schema declares", () => {
          });
        }`,
     );
+  });
+
+  afterAll(() => {
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   it("reads a key by the fields the schema gives it, under a name of its own or through a relation", () => {

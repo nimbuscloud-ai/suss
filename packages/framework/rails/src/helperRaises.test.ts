@@ -79,19 +79,21 @@ end
 `,
 };
 
-let dir: string | undefined;
+const tempDirs: string[] = [];
 
 afterEach(() => {
-  if (dir !== undefined) {
+  for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
-    dir = undefined;
   }
 });
 
 async function extract(
   sources: Record<string, string> = SOURCES,
 ): Promise<BehavioralSummary[]> {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-helper-raises-"));
+  const dir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "suss-rails-helper-raises-"),
+  );
+  tempDirs.push(dir);
   for (const [relative, source] of Object.entries({
     "config/routes.rb": ROUTES,
     ...sources,
