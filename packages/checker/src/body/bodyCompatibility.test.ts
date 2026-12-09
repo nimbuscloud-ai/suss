@@ -506,6 +506,36 @@ describe("analyzeConsumerFields", () => {
     });
   });
 
+  it("counts the length of a string or an array as covered, and nothing else under them", () => {
+    const read: TypeShape = { type: "unknown" };
+    const body = record({
+      language: text,
+      code: { type: "literal", value: "en" },
+      tags: { type: "array", items: text },
+    });
+
+    expect(
+      analyzeConsumerFields(
+        body,
+        record({
+          language: record({ length: read }),
+          code: record({ length: read }),
+          tags: record({ length: read }),
+        }),
+      ),
+    ).toEqual({ result: "match", missingEverywhere: [], missingInSome: [] });
+    expect(
+      analyzeConsumerFields(
+        body,
+        record({ language: record({ name: read, length: read }) }),
+      ),
+    ).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["language.name"],
+      missingInSome: [],
+    });
+  });
+
   it("checks every variant of a union and splits missing fields by whether any variant has them", () => {
     const note = record({ kind: text, name: text });
     const link = record({ kind: text, url: text });

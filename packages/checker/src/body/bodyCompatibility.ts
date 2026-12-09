@@ -126,7 +126,20 @@ export function readPathStatus(
     return readPathStatus(providerProp, rest);
   }
 
+  if (path[0] === "length" && hasLength(present)) {
+    return readPathStatus({ type: "integer" }, path.slice(1));
+  }
+
   return "nomatch";
+}
+
+/** A string or an array has a `length` without the provider declaring one. */
+function hasLength(shape: TypeShape): boolean {
+  return (
+    shape.type === "text" ||
+    shape.type === "array" ||
+    (shape.type === "literal" && typeof shape.value === "string")
+  );
 }
 
 /**
