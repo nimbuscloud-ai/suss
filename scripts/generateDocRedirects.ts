@@ -45,6 +45,7 @@ const MOVES: Record<string, string> = {
   "reference/packages": "packs/catalog",
   "reference/pack-patterns": "packs/patterns",
   "reference/cli": "reference/cli/",
+  "reference/findings": "reference/findings/",
   "contract-sources": "packs/contract-sources",
   "behavioral-summary-format": "reference/summary-format",
   "ir-reference": "reference/ir",
@@ -90,6 +91,7 @@ function page(target: string): string {
     <meta http-equiv="refresh" content="0; url=${href}" />
     <link rel="canonical" href="${canonical}" />
     <title>This page moved</title>
+    <script>location.replace(${JSON.stringify(href)} + location.hash);</script>
   </head>
   <body>
     <p>This page moved. <a href="${href}">Go to its new home</a>.</p>

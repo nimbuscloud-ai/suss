@@ -11,7 +11,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const CATALOG = path.join(ROOT, "docs/reference/findings.md");
+const CATALOG_DIR = path.join(ROOT, "docs/reference/findings");
+const INDEX = path.join(CATALOG_DIR, "index.md");
+const REDIRECTS = path.join(ROOT, "docs/.vitepress/theme/findingsRedirect.ts");
 
 /** The kinds a zod `z.enum([...])` literal declares. */
 function enumMembers(source, schemaName) {
@@ -52,22 +54,48 @@ const declared = [
   ),
 ];
 
-const catalog = fs.readFileSync(CATALOG, "utf8");
-// A shipped kind gets its own heading. A reserved one, with no emitter
-// to describe, is a bullet in the reserved list.
-const documented = new Set([
-  ...[...catalog.matchAll(/^### `([a-zA-Z]+)`/gm)].map((m) => m[1]),
-  ...[...catalog.matchAll(/^- `([a-zA-Z]+)`: (?:error|warning|info)\./gm)].map(
-    (m) => m[1],
-  ),
-]);
+const indexText = fs.readFileSync(INDEX, "utf8");
+const categoryFiles = fs
+  .readdirSync(CATALOG_DIR)
+  .filter((name) => name.endsWith(".md") && name !== "index.md")
+  .sort();
 
-/** The anchor a heading gets, or the reserved list for a kind without one. */
-function anchorFor(kind) {
-  if (catalog.includes(`### \`${kind}\``)) {
-    return kind.toLowerCase();
+/** Map each documented kind to its page slug (null for reserved bullets on index.md). */
+const entryPage = new Map();
+/** Each kind's severity line under its heading, or its reserved bullet. */
+const entrySeverity = new Map();
+
+for (const file of categoryFiles) {
+  const slug = file.slice(0, -".md".length);
+  const text = fs.readFileSync(path.join(CATALOG_DIR, file), "utf8");
+  for (const match of text.matchAll(/^### `([a-zA-Z]+)`/gm)) {
+    entryPage.set(match[1], slug);
   }
-  return "reserved-kinds";
+  for (const match of text.matchAll(
+    /^### `([a-zA-Z]+)`\n\n\*\*Severity:\*\* ([^\n]+)/gm,
+  )) {
+    entrySeverity.set(match[1], match[2]);
+  }
+}
+
+// A shipped kind gets its own heading in a category page. A reserved one,
+// with no emitter to describe, is a bullet in the reserved list on index.md.
+for (const match of indexText.matchAll(
+  /^- `([a-zA-Z]+)`: (error|warning|info)\./gm,
+)) {
+  entryPage.set(match[1], null);
+  entrySeverity.set(match[1], match[2]);
+}
+
+const documented = new Set(entryPage.keys());
+
+/** The link target a row in index.md should use for a kind. */
+function targetFor(kind) {
+  const slug = entryPage.get(kind);
+  if (slug) {
+    return `/reference/findings/${slug}#${kind.toLowerCase()}`;
+  }
+  return "#reserved-kinds";
 }
 
 /** The severities a piece of text mentions. */
@@ -77,20 +105,10 @@ function severitiesIn(text) {
   );
 }
 
-/** Each kind's severity line under its heading, or its reserved bullet. */
-const entrySeverity = new Map([
-  ...[
-    ...catalog.matchAll(/^### `([a-zA-Z]+)`\n\n\*\*Severity:\*\* ([^\n]+)/gm),
-  ].map((m) => [m[1], m[2]]),
-  ...[...catalog.matchAll(/^- `([a-zA-Z]+)`: (error|warning|info)\./gm)].map(
-    (m) => [m[1], m[2]],
-  ),
-]);
-
 const rows = new Map(
   [
-    ...catalog.matchAll(/^\| \[`([a-zA-Z]+)`\]\(#([a-z-]+)\) \| ([^|]+) \|/gm),
-  ].map((m) => [m[1], { anchor: m[2], severity: m[3] }]),
+    ...indexText.matchAll(/^\| \[`([a-zA-Z]+)`\]\(([^)]+)\) \| ([^|]+) \|/gm),
+  ].map((m) => [m[1], { target: m[2], severity: m[3] }]),
 );
 
 const missing = declared.filter((kind) => !documented.has(kind));
@@ -98,15 +116,17 @@ const unknown = [...documented, ...rows.keys()].filter(
   (kind) => !declared.includes(kind),
 );
 const unlisted = declared.filter((kind) => !rows.has(kind));
+
 // A reader scans the table first, so a row cannot give a severity its
 // entry does not, or link to another kind's entry.
 const rowProblems = [...rows]
   .filter(([kind]) => declared.includes(kind))
   .flatMap(([kind, row]) => {
     const problems = [];
-    if (row.anchor !== anchorFor(kind)) {
+    const expected = targetFor(kind);
+    if (row.target !== expected) {
       problems.push(
-        `The row for ${kind} links to #${row.anchor}, and its entry is at #${anchorFor(kind)}.`,
+        `The row for ${kind} links to ${row.target}, and its entry is at ${expected}.`,
       );
     }
     const entry = severitiesIn(entrySeverity.get(kind) ?? "");
@@ -119,6 +139,32 @@ const rowProblems = [...rows]
     }
     return problems;
   });
+
+// Legacy single-page anchors (`/reference/findings#<kind>`) forward through
+// findingsRedirect.ts; verify every non-reserved kind maps to its page.
+const redirectText = fs.readFileSync(REDIRECTS, "utf8");
+const redirectStart = redirectText.indexOf("export const FINDING_PAGES");
+const redirectBody = redirectText.slice(
+  redirectStart,
+  redirectText.indexOf("};", redirectStart),
+);
+const redirectMap = new Map(
+  [...redirectBody.matchAll(/^\s*([a-z]+):\s*"([a-z-]+)",/gm)].map((m) => [
+    m[1],
+    m[2],
+  ]),
+);
+for (const [kind, slug] of entryPage) {
+  if (slug === null) {
+    continue;
+  }
+  const actual = redirectMap.get(kind.toLowerCase());
+  if (actual !== slug) {
+    rowProblems.push(
+      `findingsRedirect.ts maps ${kind.toLowerCase()} to ${actual ?? "nothing"}, expected "${slug}".`,
+    );
+  }
+}
 
 if (
   missing.length > 0 ||
@@ -143,7 +189,7 @@ if (
     console.error(problem);
   }
   console.error(
-    "\nEvery kind needs a heading in docs/reference/findings.md, or a bullet in the reserved list, and a row in the tables at the top.",
+    "\nEvery kind needs a heading in docs/reference/findings/*.md, or a bullet in the reserved list, and a row in docs/reference/findings/index.md.",
   );
   process.exit(1);
 }
