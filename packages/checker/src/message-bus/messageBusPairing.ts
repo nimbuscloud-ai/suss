@@ -416,7 +416,7 @@ function repeatedCalls(summary: BehavioralSummary): RepeatedCall[] {
       if (
         effect.type !== "interaction" ||
         effect.interaction.class !== "service-call" ||
-        !REPEATS_HARM.has(effect.interaction.method.toUpperCase())
+        !REPEATS_HARM.has(effect.interaction.method?.toUpperCase() ?? "")
       ) {
         continue;
       }

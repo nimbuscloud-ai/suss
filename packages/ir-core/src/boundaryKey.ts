@@ -71,6 +71,21 @@ export function withoutOwnHost(
     : { ...binding, semantics };
 }
 
+/** The consumer binding `unreadAgreement` gives, or null when the protocol gives none. */
+export function unreadAgreementBinding(
+  binding: BoundaryBinding,
+): BoundaryBinding | null {
+  const semantics =
+    behaviorOf(binding.semantics).unreadAgreement?.(binding.semantics) ?? null;
+  return semantics === null ? null : { ...binding, semantics };
+}
+
+export function agreementLabel(binding: BoundaryBinding): string | null {
+  return (
+    behaviorOf(binding.semantics).agreementLabel?.(binding.semantics) ?? null
+  );
+}
+
 /**
  * The pairing key after the deployment's values are filled into the
  * boundary's name.

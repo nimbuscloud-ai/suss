@@ -23,13 +23,14 @@ const ANY_WORD = "suss-any";
 
 const HOLE = /^\{[^{}]*\}$/;
 
-/** Whether the entry can serve a call with this method to this path. */
+/** Whether the entry can serve a call with this method to this path. A null method is one suss couldn't read, which may be any. */
 export function servesCall(
   entry: ServedBesideEntry,
-  method: string,
+  method: string | null,
   path: string,
 ): boolean {
   if (
+    method !== null &&
     entry.methods !== undefined &&
     !entry.methods.some((served) => methodsAgree(served, method))
   ) {

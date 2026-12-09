@@ -67,6 +67,20 @@ describe("heyApiPack", () => {
     });
   });
 
+  it("is less sure of a method written before the caller's options, whose type allows a method of their own", async () => {
+    const summaries = await extract("bundled");
+    const levels = Object.fromEntries(
+      summaries.map((summary) => [
+        summary.identity.name,
+        summary.confidence.level,
+      ]),
+    );
+    expect(levels).toMatchObject({
+      forgetHarvest: "low",
+      recordHarvest: "high",
+    });
+  });
+
   it("stops at the SDK function, so the code that calls it is no client", async () => {
     const clients = (await extract("bundled")).filter(
       (summary) => summary.kind === "client",

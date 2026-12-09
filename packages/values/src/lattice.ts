@@ -14,8 +14,10 @@ import {
   hole,
   holePiece,
   type Item,
+  mayBeReplaced,
   type Piece,
   type Range,
+  replaceable,
   string,
   takenOverUnread,
   textPiece,
@@ -30,8 +32,18 @@ export function join(left: Value, right: Value): Value {
   const b = force(right);
   if (sameValue(a, b)) {
     // A default taken over an unread value on either side keeps its mark.
-    return takenOverUnread(b) ? b : a;
+    if (takenOverUnread(a) || takenOverUnread(b)) {
+      return takenOverUnread(b) ? b : a;
+    }
+    return mayBeReplaced(b) ? b : a;
   }
+  const joined = joinUnlike(a, b);
+  return (mayBeReplaced(a) || mayBeReplaced(b)) && joined.kind !== "hole"
+    ? replaceable(joined)
+    : joined;
+}
+
+function joinUnlike(a: Value, b: Value): Value {
   if (a.kind === "hole") {
     return a;
   }

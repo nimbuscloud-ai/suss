@@ -2682,7 +2682,7 @@ function namesAt(
  * The value a pick points at in one call: under its keyword when the call
  * passes one there, else at `index`, then down its path.
  */
-function pickedIn(
+export function pickedIn(
   ops: CallOps,
   pick: ArgumentPick,
   index: number,

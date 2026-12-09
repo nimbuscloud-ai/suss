@@ -9,6 +9,8 @@
  * `EvaluationContext`.
  */
 
+import { readingMethods } from "@suss/values";
+
 import {
   allChildren,
   children,
@@ -17,6 +19,7 @@ import {
   stringContentValue,
   stringLiteralValue,
 } from "../ast.js";
+import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
 import { parameterShapes } from "../facts/values.js";
 import { declaredValueOf } from "./declaredType.js";
 import { pythonTruthiness } from "./truthiness.js";
@@ -43,6 +46,8 @@ export interface EvaluationContext {
   writtenTo(node: PyNode, site?: string): PyNode | null;
   /** The function definition a call's callee resolves to, or null. */
   callable(call: PyNode): PyNode | null;
+  /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
+  leavesArgumentsAlone?(call: PyNode): boolean;
 }
 
 export interface LoweringOptions {
@@ -67,27 +72,11 @@ const LITERAL_TYPES: Record<string, (node: PyNode) => Expression<PyNode>> = {
   none: () => ({ kind: "literal", value: null }),
 };
 
-/** The method rows that write to their receiver rather than read it. */
-const WRITING_ROWS = new Set(["append", "extend"]);
-
-/**
- * A method the rows model as a read leaves its receiver as it was. Any
- * other method call on a name may write to it, so a nested call widens
- * the name.
- */
-function readingMethodsOf(rows: readonly Row[]): Set<string> {
-  return new Set(
-    rows.flatMap((row) =>
-      row.kind === "method" && !WRITING_ROWS.has(row.method)
-        ? [row.method]
-        : [],
-    ),
-  );
-}
-
 export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
   const { context, originOf, rows } = options;
-  const readingMethods = readingMethodsOf(rows);
+  // Any method call on a name but a read the rows model may write to
+  // it, so a nested call widens the name.
+  const reading = readingMethods(rows);
   const mutatedByRoot = new Map<number, Set<string>>();
   const writtenAs = (name: PyNode): PyNode | null =>
     context === null ? null : context.writtenTo(name);
@@ -109,10 +98,17 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     mutatedInNestedFunction: (root, name) => {
       let mutated = mutatedByRoot.get(root.id);
       if (mutated === undefined) {
-        mutated = namesMutatedInNestedFunctions(root, readingMethods);
+        mutated = namesMutatedInNestedFunctions(root, reading);
         mutatedByRoot.set(root.id, mutated);
       }
       return mutated.has(name);
+    },
+    leavesArgumentsAlone: (call) => {
+      const peeled = peelValue(call);
+      return (
+        callsBuiltinLeavingArgumentsAlone(peeled, originOf) ||
+        context?.leavesArgumentsAlone?.(peeled) === true
+      );
     },
     freeNamesOf,
     holeNameOf: placeholderName,
@@ -140,6 +136,18 @@ export function peelValue(node: PyNode): PyNode {
     node.type === "parenthesized_expression" || node.type === "await";
   const inner = wraps ? children(node)[0] : undefined;
   return inner === undefined ? node : peelValue(inner);
+}
+
+function callsBuiltinLeavingArgumentsAlone(
+  call: PyNode,
+  originOf: (callee: PyNode) => Origin | null,
+): boolean {
+  const callee = call.type === "call" ? field(call, "function") : null;
+  const origin = callee === null ? null : originOf(callee);
+  return (
+    origin?.module === "builtins" &&
+    BUILTINS_LEAVING_ARGUMENTS_ALONE.has(origin.name)
+  );
 }
 
 const OPAQUE = { kind: "opaque" } as const;
@@ -307,8 +315,8 @@ function callExpression(
     OPAQUE,
     (callee, argumentList) => {
       const peeledCallee = peelValue(callee);
-      const args =
-        argumentList.type === "argument_list" ? argumentsOf(argumentList) : [];
+      const listed = argumentList.type === "argument_list";
+      const args = listed ? argumentsOf(argumentList) : [];
       const isMethod = peeledCallee.type === "attribute";
       return {
         kind: "call",
@@ -319,6 +327,9 @@ function callExpression(
         },
         args,
         constructs: false,
+        ...(!listed || hasDictionarySplat(node)
+          ? { leavesOut: true as const }
+          : {}),
       };
     },
   );

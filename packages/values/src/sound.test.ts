@@ -118,10 +118,29 @@ describe("a sound evaluator", () => {
     expect(soundly(test)).toEqual(constant(false));
   });
 
-  it("gives a plain evaluator's join of two objects back as a hole", () => {
+  it("joins two objects nothing else refers to in a plain run too", () => {
     const { load, toOrder } = orderHelpers();
     const target = call(null, "loadOrder", [lit("1")], { calls: load });
     module([toOrder, load, expr(target)]);
+
+    expect(force(new Evaluator(testLowering).evaluate(target)).kind).toBe(
+      "record",
+    );
+    expect(soundly(target).kind).toBe("record");
+  });
+
+  it("gives a plain evaluator's join of two objects back as a hole when a name still refers to one", () => {
+    const target = name("picked");
+    module([
+      fn(
+        [],
+        [
+          declare({ shared: record({ id: lit("1") }) }),
+          declare({ picked: cond(name("flag"), name("shared"), record({})) }),
+          expr(target),
+        ],
+      ),
+    ]);
 
     expect(force(new Evaluator(testLowering).evaluate(target)).kind).toBe(
       "hole",

@@ -27,6 +27,7 @@ import {
 } from "../facts/resolve.js";
 import { parameterShapes, readKey } from "../facts/values.js";
 import { bindModule } from "../scope.js";
+import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
 import { forkTests } from "./forks.js";
 import { pythonLowering } from "./lowering.js";
 import { originOf } from "./origin.js";
@@ -35,7 +36,7 @@ import { pythonSoundLowering } from "./soundLowering.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CallForks } from "@suss/extractor";
+import type { CallForks, RequestRecognizer } from "@suss/extractor";
 import type { Origin, Value } from "@suss/values";
 import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
@@ -60,12 +61,21 @@ const withoutFacts = new WeakMap<object, Evaluator<PyNode>>();
 const soundWithoutFacts = new WeakMap<object, Evaluator<PyNode>>();
 const modulesByTree = new WeakMap<object, ModuleBinding>();
 
-/** Register the parsed project, so reads through `db` can follow the facts back to nodes. */
-export function bindEvaluator(db: Database, nodes: ProjectNodes): void {
+/**
+ * Register the parsed project, so reads through `db` can follow the
+ * facts back to nodes. `argumentsLeftAloneBy` are the request
+ * recognizers whose packs mark some calls as leaving their arguments
+ * alone.
+ */
+export function bindEvaluator(
+  db: Database,
+  nodes: ProjectNodes,
+  argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
+): void {
   for (const entry of nodes.files) {
     modulesByTree.set(entry.root.tree, entry.module);
   }
-  const bound = projectOver(db, nodes);
+  const bound = projectOver(db, nodes, argumentsLeftAloneBy);
   projects.set(db, bound);
   startEvaluators(db, bound.context);
 }
@@ -437,7 +447,11 @@ interface BoundProject {
   context: EvaluationContext;
 }
 
-function projectOver(db: Database, nodes: ProjectNodes): BoundProject {
+function projectOver(
+  db: Database,
+  nodes: ProjectNodes,
+  argumentsLeftAloneBy: readonly RequestRecognizer[],
+): BoundProject {
   const filesByRoot = new Map<number, EvaluatedFile>();
   const rootsByFile = new Map<string, PyNode>();
   for (const entry of nodes.files) {
@@ -445,15 +459,20 @@ function projectOver(db: Database, nodes: ProjectNodes): BoundProject {
     rootsByFile.set(entry.file, entry.root);
   }
 
+  const fileOf = (node: PyNode): string | null =>
+    filesByRoot.get(node.tree.rootNode.id)?.file ?? null;
+
   const keyOf = (node: PyNode): string | null => {
-    const entry = filesByRoot.get(node.tree.rootNode.id);
-    if (entry === undefined) {
-      return null;
-    }
-    return readKey(entry.file, node, enclosingFunction(node));
+    const file = fileOf(node);
+    return file === null ? null : readKey(file, node, enclosingFunction(node));
   };
 
   const context: EvaluationContext = {
+    leavesArgumentsAlone: argumentsLeftAloneIn(
+      db,
+      argumentsLeftAloneBy,
+      fileOf,
+    ),
     writtenTo: (node, site) => {
       const key = keyOf(node);
       if (key === null) {

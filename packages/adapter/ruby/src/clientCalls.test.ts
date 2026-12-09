@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Database, profileEvaluationAsync } from "@suss/datalog";
+import { argumentsLeftAloneBy, assessConfidence } from "@suss/extractor";
 import {
   constructedFrom,
   httpRequests,
@@ -34,18 +35,23 @@ const PACK = httpClientTestPack();
 
 const FILE = "app/clients/order_client.rb";
 
-/** The file's tree, with the facts a run states about it. */
+/** The file's tree, with the facts a run of these packs states about it. */
 async function factsFor(
   source: string,
+  packs: readonly RubyPack[] = [],
 ): Promise<{ root: RbNode; facts: Database }> {
   const tree = await parseRuby(source);
   const facts = new Database();
   emitValueFacts(facts, FILE, tree.rootNode);
   emitConstantBindings(facts, [collectFileConstants(FILE, tree.rootNode)]);
-  bindEvaluator(facts, {
-    files: [{ file: FILE, root: tree.rootNode }],
-    definitions: methodDefinitionsIn(FILE, tree.rootNode),
-  });
+  bindEvaluator(
+    facts,
+    {
+      files: [{ file: FILE, root: tree.rootNode }],
+      definitions: methodDefinitionsIn(FILE, tree.rootNode),
+    },
+    argumentsLeftAloneBy(packs),
+  );
   return { root: tree.rootNode, facts };
 }
 
@@ -60,7 +66,7 @@ async function unitsOf(
   source: string,
   ...packs: RubyPack[]
 ): Promise<RawCodeStructure[]> {
-  const { root, facts } = await factsFor(source);
+  const { root, facts } = await factsFor(source, packs);
   return clientCallUnits(root, packs, { filePath: FILE, facts });
 }
 
@@ -1705,5 +1711,209 @@ describe("a request a branch before the call picks", () => {
         "end",
       ]),
     ).toEqual(["/ping"]);
+  });
+});
+
+describe("a method suss can't read", () => {
+  const SENDING = [
+    httpRequests({
+      client: imported({ from: ["HttpClient"], named: ["*"] }),
+    }).methods({
+      send_request: { sends: { from: { at: 0 } }, url: { at: 1 } },
+    }),
+  ];
+
+  /** Each unit's method and path, with `?` for a method suss couldn't read and `(low)` after a unit at low confidence. */
+  async function sentIn(lines: string[]): Promise<string[]> {
+    const units = await unitsIn(
+      ["class OrderClient", ...lines, "end"].join("\n"),
+      SENDING,
+    );
+    return units.map((unit) => {
+      const semantics = unit.boundaryBinding?.semantics;
+      const low = assessConfidence(unit).level === "low" ? " (low)" : "";
+      return semantics?.name === "rest"
+        ? `${semantics.method ?? "?"} ${semantics.path}${low}`
+        : "";
+    });
+  }
+
+  it("is unread for a parameter's default, which a caller may replace", async () => {
+    expect(
+      await sentIn([
+        '  def defaulted(verb = "PUT")',
+        '    HttpClient.send_request(verb, "/orders/defaulted")',
+        "  end",
+      ]),
+    ).toEqual(["? /orders/defaulted"]);
+  });
+
+  it("is unread, and the call kept, when the method is one of several and no branch in the method picks it", async () => {
+    expect(
+      await sentIn([
+        '  PICKED = ENV["LOUD"] ? "PUT" : "POST"',
+        "  def picked",
+        '    HttpClient.send_request(PICKED, "/orders/picked")',
+        "  end",
+      ]),
+    ).toEqual(["? /orders/picked"]);
+  });
+
+  /** What `send_request` reads for the method after `call` changes the hash it was written in. */
+  async function afterChange(call: string): Promise<string[]> {
+    return sentIn([
+      "  def changed",
+      '    options = { method: "POST" }',
+      `    ${call}`,
+      '    HttpClient.send_request(options[:method], "/orders/changed")',
+      "  end",
+    ]);
+  }
+
+  it.each([
+    "options.merge!(Settings.load)",
+    "options.update(Settings.load)",
+    "options.merge!(**Settings.load)",
+    "options.merge!({ timeout: 3 }) { |_key, old, _new| old }",
+  ])(
+    "keeps it at low confidence after %s, which may replace any key",
+    async (call) => {
+      expect(await afterChange(call)).toEqual(["POST /orders/changed (low)"]);
+    },
+  );
+
+  it.each([
+    "options.replace(Settings.load)",
+    "options.clear",
+    "options.delete_if { |key, _| key == :timeout }",
+    "options.keep_if { |key, _| key == :method }",
+    "options.select! { |key, _| key == :method }",
+    "options.filter! { |key, _| key == :method }",
+    "options.reject! { |key, _| key == :timeout }",
+    "options.compact!",
+    "options.shift",
+    "options.transform_keys!(&:to_s)",
+    "options.transform_values!(&:upcase)",
+    "options.compare_by_identity",
+  ])(
+    "is unread after %s, which changes the hash in a way suss doesn't follow",
+    async (call) => {
+      expect(await afterChange(call)).toEqual(["? /orders/changed"]);
+    },
+  );
+
+  it.each([
+    "options.merge!({ timeout: 3 })",
+    "options.merge!(timeout: 3)",
+    "options.update(timeout: 3)",
+    "options.store(:timeout, 3)",
+    "options.delete(:timeout)",
+  ])("keeps it after %s, which changes only other keys", async (call) => {
+    expect(await afterChange(call)).toEqual(["POST /orders/changed"]);
+  });
+
+  it("keeps it at low confidence after store under a key suss can't read, as after options[key] = value", async () => {
+    expect(await afterChange("options.store(Settings.key, 3)")).toEqual([
+      "POST /orders/changed (low)",
+    ]);
+  });
+
+  it.each([
+    'options.merge!({ method: "GET" })',
+    'options.merge!(method: "GET")',
+    'options.store(:method, "GET")',
+  ])("reads the method %s writes", async (call) => {
+    expect(await afterChange(call)).toEqual(["GET /orders/changed"]);
+  });
+
+  it("keeps a key written before a ** suss can't read at low confidence, and one after it outright", async () => {
+    expect(
+      await sentIn([
+        "  def spread_after",
+        '    options = { method: "POST", **Settings.load }',
+        '    HttpClient.send_request(options[:method], "/orders/after")',
+        "  end",
+        "",
+        "  def spread_before",
+        '    options = { **Settings.load, method: "POST" }',
+        '    HttpClient.send_request(options[:method], "/orders/before")',
+        "  end",
+      ]),
+    ).toEqual(["POST /orders/after (low)", "POST /orders/before"]);
+  });
+
+  it("keeps a hash after a method that only reads it", async () => {
+    expect(
+      await sentIn([
+        "  def asked",
+        '    options = { method: "POST" }',
+        "    options.key?(:timeout)",
+        '    HttpClient.send_request(options[:method], "/orders/asked")',
+        "  end",
+      ]),
+    ).toEqual(["POST /orders/asked"]);
+  });
+
+  it("keeps a hash that freeze hands back", async () => {
+    expect(
+      await sentIn([
+        "  def frozen",
+        '    options = { method: "POST" }.freeze',
+        '    HttpClient.send_request(options[:method], "/orders/frozen")',
+        "  end",
+      ]),
+    ).toEqual(["POST /orders/frozen"]);
+  });
+
+  it("keeps a hash an earlier request was given only when the pack says that request leaves its arguments alone", async () => {
+    const twice = (marked: boolean) =>
+      unitsIn(
+        [
+          "class OrderClient",
+          "  def twice",
+          '    options = { method: "POST" }',
+          '    HttpClient.send_request("GET", "/orders/first", options)',
+          '    HttpClient.send_request(options[:method], "/orders/second")',
+          '    HttpClient.send_request(options[:method], "/orders/third")',
+          "  end",
+          "",
+          "  def shifted",
+          '    options = { method: "POST" }',
+          "    Settings.log << options",
+          '    HttpClient.send_request(options[:method], "/orders/shifted")',
+          "  end",
+          "end",
+        ].join("\n"),
+        [
+          httpRequests({
+            client: imported({ from: ["HttpClient"], named: ["*"] }),
+          }).methods({
+            send_request: {
+              sends: { from: { at: 0 } },
+              url: { at: 1 },
+              ...(marked ? { leavesArgumentsAlone: true } : {}),
+            },
+          }),
+        ],
+      );
+    const sent = (units: RawCodeStructure[]) =>
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      });
+    expect(sent(await twice(true))).toEqual([
+      "GET /orders/first",
+      "POST /orders/second",
+      "POST /orders/third",
+      "? /orders/shifted",
+    ]);
+    expect(sent(await twice(false))).toEqual([
+      "GET /orders/first",
+      "? /orders/second",
+      "? /orders/third",
+      "? /orders/shifted",
+    ]);
   });
 });

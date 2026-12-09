@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { restBinding } from "@suss/behavioral-ir";
+
 import {
   dao,
   dashboard,
@@ -94,6 +96,46 @@ describe("suss check --at", () => {
     );
     expect(high.result.findings).toEqual([]);
     expect(high.result.hasErrors).toBe(false);
+  });
+
+  it("lists a call whose method suss could not read as unchecked when routes under several methods serve its path", () => {
+    const deleteRoute: typeof route = {
+      ...route,
+      location: { ...route.location, exportName: "dropEditions" },
+      identity: {
+        ...route.identity,
+        name: "dropEditions",
+        exportPath: ["dropEditions"],
+        boundaryBinding: restBinding({
+          transport: "http",
+          recognition: "express",
+          method: "DELETE",
+          path: "/editions",
+        }),
+      },
+    };
+    const unreadClient: typeof routeClient = {
+      ...routeClient,
+      identity: {
+        ...routeClient.identity,
+        boundaryBinding: restBinding({
+          transport: "http",
+          recognition: "fetch",
+          method: null,
+          path: "/editions",
+        }),
+      },
+    };
+    fs.writeFileSync(
+      path.join(dir, "app.json"),
+      JSON.stringify([route, deleteRoute, unreadClient]),
+    );
+
+    const { output } = report("web/editionsList.ts");
+
+    expect(output).toContain(
+      "  web/editionsList.ts::EditionsList ((method unread) /editions): suss could not read the method this call sends (web/editionsList.ts:1), and the routes at its path serve DELETE and GET",
+    );
   });
 
   it("says the second unit in a file has nothing wrong with it", () => {

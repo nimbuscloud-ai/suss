@@ -26,7 +26,7 @@ import {
   tupleKeyParts,
   witnesses,
 } from "@suss/datalog";
-import { pooledWords } from "@suss/extractor";
+import { argumentsLeftAloneBy, pooledWords } from "@suss/extractor";
 import {
   ASKING_RELATIONS,
   addPackWords,
@@ -117,6 +117,7 @@ import type {
   PackWords,
   ParameterSupplier,
   PatternPack,
+  RequestRecognizer,
   TransparentWrapper,
 } from "@suss/extractor";
 import type {
@@ -457,6 +458,8 @@ export class ResolutionStore {
     parameterSuppliers: readonly ParameterSupplier[] = [],
     readonly generatedModules: GeneratedModules = NO_GENERATOR,
     words: PackWords = {},
+    /** The request recognizers whose packs mark some calls as leaving their arguments alone. */
+    readonly argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
   ) {
     this.table = createNodeTable(environmentObjects, runtime, generatedModules);
     addPackWords(this.db, {
@@ -479,6 +482,7 @@ export class ResolutionStore {
       packs.flatMap((pack) => pack.parameterSuppliers ?? []),
       generatedModulesOf(packs, tallies),
       pooledWords(packs),
+      argumentsLeftAloneBy(packs),
     );
   }
 

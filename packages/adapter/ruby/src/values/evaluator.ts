@@ -31,6 +31,7 @@ import {
   writtenValuesOf,
 } from "../facts/resolve.js";
 import { nodeId, readKey } from "../facts/values.js";
+import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
 import { forkTests } from "./forks.js";
 import { declaredParameters, rubyLowering } from "./lowering.js";
 import { rubyRows } from "./rows.js";
@@ -38,7 +39,7 @@ import { rubySoundLowering } from "./soundLowering.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CallForks } from "@suss/extractor";
+import type { CallForks, RequestRecognizer } from "@suss/extractor";
 import type { Value } from "@suss/values";
 import type { RbNode } from "../parser.js";
 import type { EvaluationContext } from "./lowering.js";
@@ -67,8 +68,17 @@ const soundEvaluators = new WeakMap<Database, Evaluator<RbNode>>();
 const soundWithoutFacts = new WeakMap<object, Evaluator<RbNode>>();
 const definitionCounts = new WeakMap<Database, ReadonlyMap<string, number>>();
 
-/** Registers the parsed project, so reads through `db` can follow the facts back to nodes. */
-export function bindEvaluator(db: Database, nodes: ProjectNodes): void {
+/**
+ * Registers the parsed project, so reads through `db` can follow the
+ * facts back to nodes. `argumentsLeftAloneBy` are the request
+ * recognizers whose packs mark some calls as leaving their arguments
+ * alone.
+ */
+export function bindEvaluator(
+  db: Database,
+  nodes: ProjectNodes,
+  argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
+): void {
   for (const entry of nodes.files) {
     filesByTree.set(entry.root.tree, entry.file);
   }
@@ -76,7 +86,14 @@ export function bindEvaluator(db: Database, nodes: ProjectNodes): void {
     db,
     new Map(nodes.files.map((entry) => [entry.file, entry.root])),
   );
-  const context = contextOver(db, nodes);
+  const context: EvaluationContext = {
+    ...contextOver(db, nodes),
+    leavesArgumentsAlone: argumentsLeftAloneIn(
+      db,
+      argumentsLeftAloneBy,
+      (node) => filesByTree.get(node.tree) ?? null,
+    ),
+  };
   contexts.set(db, context);
   const named = namesOfDefinitions(nodes.definitions.values());
   definitionCounts.set(db, named);

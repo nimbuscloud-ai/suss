@@ -21,7 +21,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "1";
+const PACK_VERSION = "2";
 
 /**
  * What a caller reads off the `{ data, error, response }` a call
@@ -37,9 +37,17 @@ const RESPONSE: ClientResponse = {
   plainObject: true,
 };
 
-/** A verb method, which takes the path first and the request init after it. */
+/**
+ * A verb method, which takes the path first and the request init after
+ * it. Every method spreads the init into a new object before it sends.
+ */
 function verb(sends: string): RequestMethod {
-  return { sends, url: { at: 0 }, options: { at: 1 } };
+  return {
+    sends,
+    url: { at: 0 },
+    options: { at: 1 },
+    leavesArgumentsAlone: true,
+  };
 }
 
 /** The verb methods, and `request(method, path, init)`, which takes the verb as written. */
@@ -52,7 +60,12 @@ const METHODS: Record<string, RequestMethod> = {
   HEAD: verb("HEAD"),
   PATCH: verb("PATCH"),
   TRACE: verb("TRACE"),
-  request: { sends: { from: { at: 0 } }, url: { at: 1 }, options: { at: 2 } },
+  request: {
+    sends: { from: { at: 0 } },
+    url: { at: 1 },
+    options: { at: 2 },
+    leavesArgumentsAlone: true,
+  },
 };
 
 /**

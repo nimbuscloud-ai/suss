@@ -20,7 +20,7 @@ import {
   type TestNode,
   testLowering,
 } from "./testLowering.js";
-import { force, literalOf, type Value } from "./value.js";
+import { force, literalOf, literalsOf, SET_CAP, type Value } from "./value.js";
 
 function evaluator(): Evaluator<TestNode> {
   return new Evaluator(testLowering);
@@ -62,12 +62,13 @@ describe("a run that takes arms", () => {
       ),
     ]);
     const run = evaluator();
-    expect(force(run.evaluate(target)).kind).toBe("hole");
+    const joined = ["/gadgets", "/gadgets/1"];
+    expect(literalsOf(run.evaluate(target), SET_CAP)).toEqual(joined);
     expect(keysOf(target)).toEqual([{ key: "hasId", under: null }]);
     expect(literalUnder(target, { hasId: 0 }, run)).toBe("/gadgets/1");
     expect(literalUnder(target, { hasId: 1 }, run)).toBe("/gadgets");
     // The plain question after a run with arms is still the joined value.
-    expect(force(run.evaluate(target)).kind).toBe("hole");
+    expect(literalsOf(run.evaluate(target), SET_CAP)).toEqual(joined);
   });
 
   it("takes the same arm at every fork that tests the same thing", () => {

@@ -61,6 +61,10 @@ export interface TestNode {
   writtenTo?: TestNode;
   /** Set on a call node to say which function it calls. */
   calls?: TestNode;
+  /** Set on a call node the engine can't follow that only reads what it is given. */
+  leavesArgumentsAlone?: boolean;
+  /** Set on a spread to say which fields its declared type allows. */
+  spreadFields?: string[];
   /** Set on a read to say what its declared type limits it to. */
   declared?: Value;
   mutatedNames?: string[];
@@ -115,6 +119,19 @@ export const record = (
             value,
           }),
         ),
+  });
+/** A record whose fields and spreads come in the order given. */
+export const fieldsInOrder = (
+  ...entries: ({ spread: TestNode } | [string, TestNode])[]
+): TestNode =>
+  node({
+    kind: "record",
+    fields: entries.map(
+      (entry): Field<TestNode> =>
+        Array.isArray(entry)
+          ? { kind: "field", name: entry[0], value: entry[1] }
+          : { kind: "spread", node: entry.spread },
+    ),
   });
 export const template = (...parts: (string | TestNode)[]): TestNode =>
   node({
@@ -484,6 +501,9 @@ export const testLowering: Lowering<TestNode> = {
   followsWrites: (root, text) =>
     !(root.reboundNames?.includes(text) ?? false) &&
     !(root.mutatedNames?.includes(text) ?? false),
+  leavesArgumentsAlone: (n) => n.leavesArgumentsAlone === true,
+  fieldsSpreadMaySet: (n) =>
+    n.spreadFields === undefined ? null : new Set(n.spreadFields),
   freeNamesOf: (f) => f.freeNames ?? [],
   holeNameOf: (n) => {
     if (n.shape.kind === "name") {

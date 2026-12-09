@@ -9,6 +9,7 @@ import { readSpellingsOf } from "@suss/recognize";
 import {
   appended,
   caseRows,
+  changedInPlaceRows,
   concat,
   environmentRows,
   equals,
@@ -26,6 +27,9 @@ import {
   plus,
   type Row,
   readableFallback,
+  removingKeyRows,
+  spreadInPlaceRows,
+  storingKeyRows,
   stripped,
   takesLeftWhenFalse,
   truthOf,
@@ -212,6 +216,7 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
       kind: "method",
       method,
       on: on as "sequence" | "unbounded",
+      writes: true,
       apply: ({ receiver, args }) => ({
         result: "receiver",
         receiver: appended(operand(receiver), args),
@@ -222,12 +227,38 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
     kind: "method",
     method: "concat",
     on: on as "sequence" | "unbounded",
+    writes: true,
     apply: ({ receiver, args, contentOf }) => ({
       result: "receiver",
       receiver: extended(operand(receiver), contentOf(operand(args[0]))),
     }),
   },
 ]);
+
+/**
+ * The methods of Ruby's Hash that change it, from the Hash docs. A
+ * write through `[]=` or `default=` is an assignment, which the lowering
+ * reads apart.
+ */
+const hashRows: Row[] = [
+  ...spreadInPlaceRows(["merge!", "update"]),
+  ...storingKeyRows(["store"]),
+  ...removingKeyRows(["delete"]),
+  ...changedInPlaceRows([
+    "replace",
+    "clear",
+    "delete_if",
+    "keep_if",
+    "select!",
+    "filter!",
+    "reject!",
+    "compact!",
+    "shift",
+    "transform_keys!",
+    "transform_values!",
+    "compare_by_identity",
+  ]),
+];
 
 const calleeRows: Row[] = [
   {
@@ -268,6 +299,7 @@ export const rubyRows: readonly Row[] = [
   ...operatorRows,
   ...stringRows,
   ...sequenceRows,
+  ...hashRows,
   ...calleeRows,
 ];
 

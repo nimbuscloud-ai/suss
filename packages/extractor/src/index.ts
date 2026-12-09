@@ -175,6 +175,7 @@ export {
   valueToReadFurtherFrom,
   writtenReading,
 } from "./reading.js";
+export { type RequestFields, requestFieldsOf } from "./requestFields.js";
 export { requestKey } from "./requestKey.js";
 export {
   decidesResponse,
@@ -627,6 +628,8 @@ export interface RawCodeStructure {
   redirectDelivery?: RedirectDelivery;
   /** True when part of the client's URL comes from a value that did not read and the path does not show it. */
   urlPartUnread?: boolean;
+  /** True when something written after the client's method that suss couldn't read may replace it. */
+  methodMayBeReplaced?: boolean;
   /** True when the client returns the response its request produced, so its caller handles the status. */
   handsResponseToCaller?: boolean;
   /** Statuses the handler's own code lists as possible responses, such as FastAPI's `responses=`. */
@@ -1286,6 +1289,15 @@ export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
     };
   }
 
+  if (raw.methodMayBeReplaced === true) {
+    return {
+      source: "inferred_static",
+      level: "low",
+      reason:
+        "something suss couldn't read is written after the method this call sends and may replace it",
+    };
+  }
+
   const written = raw.branches.flatMap((branch) =>
     branch.conditions.filter((c) => c.testedByFramework !== true),
   );
@@ -1525,6 +1537,7 @@ export {
   tallyUnit,
 } from "./extractionReport.js";
 export {
+  argumentsLeftAloneBy,
   declaredMatchOf,
   generatedFileLibrary,
   pooledWords,
@@ -1604,6 +1617,7 @@ export type {
   FactRows,
   FactSource,
   FieldCall,
+  FieldReading,
   Global,
   HandedBy,
   HandedIn,

@@ -12,6 +12,8 @@
 
 import { gzipSync } from "node:zlib";
 
+import { METHOD_UNREAD } from "@suss/checker";
+
 import { entryNoun, firstPerTable } from "./mapCards.js";
 import pageScript from "./mapClient.js?raw";
 import { count, esc, fromTag, joinWords, plural, unitLink } from "./mapHtml.js";
@@ -518,6 +520,18 @@ function entryLabel(entry: MapEntry): string {
     : `${entry.method}.${entry.path}`;
 }
 
+/** How many HTTP calls send a method suss could not read, which pair only where one method is served at their path. */
+function methodUnreadLine(model: MapModel): string[] {
+  const unread = model.clients.filter((client) => client.method === null);
+  if (unread.length === 0) {
+    return [];
+  }
+  const calls = unread.length === 1 ? "HTTP call where" : "HTTP calls where";
+  return [
+    `<li><span class="num">${count(unread.length)}</span><span>${calls} ${esc(METHOD_UNREAD)}</span></li>`,
+  ];
+}
+
 function checkBlock(model: MapModel, ctx: CardContext): string {
   const rest = model.entries.filter((entry) => entry.kind === "rest");
   const fields = model.entries.filter((entry) => entry.kind === "graphql");
@@ -545,6 +559,7 @@ function checkBlock(model: MapModel, ctx: CardContext): string {
           `<li><span class="num">${count(model.clients.length)}</span><span>HTTP calls, ${count(model.clients.filter((client) => client.entries.length > 0).length)} paired with a route here</span></li>`,
         ]
       : []),
+    ...methodUnreadLine(model),
   ];
   const kinds = model.check.byKind
     .map(

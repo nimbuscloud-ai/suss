@@ -71,8 +71,8 @@ describe("a project whose requests go through a generated client", () => {
     });
   });
 
-  it("leaves the request layer itself with no path, since it states none", () => {
-    expect(requestsByName().request).toBe("GET <none>");
+  it("leaves the request layer itself with no path and no method, since its caller passes both", () => {
+    expect(requestsByName().request).toBe("<none> <none>");
   });
 
   it("stops at the service method, which is where the path is written", () => {

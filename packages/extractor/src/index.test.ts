@@ -17,6 +17,8 @@ import {
   type RawEffect,
   type RawParameter,
   type RawTerminal,
+  type RequestClaim,
+  requestFieldsOf,
   type SourceSpelling,
   sourceRefsOf,
   terminalToOutput,
@@ -1495,6 +1497,33 @@ describe("effectToIR", () => {
   });
 });
 
+describe("requestFieldsOf", () => {
+  const claim: RequestClaim = {
+    method: "POST",
+    path: "/orders",
+    host: undefined,
+    read: { entry: null, url: { at: 0 }, method: "POST" },
+  };
+
+  it("takes only the fields the request states", () => {
+    expect(requestFieldsOf(claim)).toEqual({});
+    expect(
+      requestFieldsOf({
+        ...claim,
+        redirectDelivery: "response",
+        failureDelivery: "exception",
+        urlPartUnread: true,
+        methodMayBeReplaced: true,
+      }),
+    ).toEqual({
+      redirectDelivery: "response",
+      failureDelivery: "exception",
+      urlPartUnread: true,
+      methodMayBeReplaced: true,
+    });
+  });
+});
+
 describe("paramToInput", () => {
   it("converts a typed parameter to an Input with a ref shape", () => {
     const param: RawParameter = {
@@ -1548,6 +1577,17 @@ describe("assessConfidence", () => {
       level: "low",
       reason: "one of its returns doesn't match anything its pack reads",
     });
+  });
+
+  it("returns 'low' when something suss couldn't read may replace the method", () => {
+    expect(assessConfidence({ ...baseRaw, methodMayBeReplaced: true })).toEqual(
+      {
+        source: "inferred_static",
+        level: "low",
+        reason:
+          "something suss couldn't read is written after the method this call sends and may replace it",
+      },
+    );
   });
 
   it("says how many returns went unread when it was more than one", () => {

@@ -16,9 +16,11 @@ import {
   staysInItsFunction,
 } from "@suss/resolution";
 import {
+  fieldReadingOf,
   literalOf as literalOfValue,
   requestUrlOf,
   scalarOf,
+  UNREAD_FIELD,
 } from "@suss/values";
 
 import {
@@ -219,6 +221,12 @@ export function pythonFactSource(
       }
       const value = evaluated(node, site);
       return requestUrlOf(value);
+    },
+    fieldReadingOf: (key, name, at) => {
+      const node = argumentNode(at) ?? valueNode(key);
+      return node === null
+        ? UNREAD_FIELD
+        : fieldReadingOf(evaluated(node), name);
     },
     constructionSitesOf: (call) => {
       const node = nodeAt(call);

@@ -14,16 +14,9 @@
 
 import type { CallFork, CallOps, ForkArm, RequestClaim } from "@suss/extractor";
 
-/** A request the call makes, and how sure suss is of its method. */
+/** A request the call makes. Its method is null when suss couldn't read it, or when it can be one of several. */
 export interface Reading {
   readonly claim: RequestClaim;
-  /** Whether the call states a method as a value that does not come to one string. */
-  readonly methodOpen: boolean;
-  /**
-   * Whether the method is the library's default only because suss could
-   * not read the method the call states, or the options it passes.
-   */
-  readonly methodGuessed: boolean;
 }
 
 /** Reads the request the call makes with the values its ops give. */
@@ -44,8 +37,8 @@ const SET_PIECE = /\([^()]*\|[^()]*\)/;
 
 /**
  * Whether the plain reading misses something an arm could settle: no
- * request at all, no method, a stated method that did not settle, no
- * path, or a path with a set of texts in it.
+ * request at all, no method, no path, or a path with a set of texts in
+ * it.
  */
 export function lacking(reading: Reading | null): boolean {
   if (reading === null) {
@@ -53,18 +46,15 @@ export function lacking(reading: Reading | null): boolean {
   }
   const { claim } = reading;
   return (
-    claim.method === null ||
-    reading.methodOpen ||
-    claim.path === null ||
-    SET_PIECE.test(claim.path)
+    claim.method === null || claim.path === null || SET_PIECE.test(claim.path)
   );
 }
 
 /**
  * One claim per request the arms of a branch before the call give, or
  * null when the call keeps its plain reading: the ops cannot take arms,
- * no fork changes the request, no arm reads a path, or the split gave
- * up.
+ * no fork changes the request, no arm reads both a path and a method,
+ * or the split gave up.
  */
 export function alternativeClaims(
   ops: CallOps,
@@ -84,8 +74,10 @@ export function alternativeClaims(
   }
   const requests = merged(leaves);
   // Requests none of which pairs would only add unread clients.
-  const anyPath = requests.some((claim) => claim.path !== null);
-  if (!anyPath || (requests.length === 1 && plain !== null)) {
+  const anyRead = requests.some(
+    (claim) => claim.path !== null && claim.method !== null,
+  );
+  if (!anyRead || (requests.length === 1 && plain !== null)) {
     return null;
   }
   return requests;
@@ -121,11 +113,6 @@ function splitAt(
   const [only, ...others] = differing;
   if (only === undefined) {
     const reading = readUnder(at);
-    // A default method in place of one suss could not read would pair
-    // each arm's URL with a route the code may never call.
-    if (reading?.methodGuessed === true) {
-      return GIVE_UP;
-    }
     return reading === null ? [] : [{ reading, arms: chosen }];
   }
   if (others.length > 0) {
@@ -220,7 +207,7 @@ function claimOf({ reading, arms }: Leaf): RequestClaim {
   const { claim } = reading;
   const stated = claim.read.stated;
   const read =
-    reading.methodOpen || stated?.method === undefined
+    claim.method === null || stated?.method === undefined
       ? claim.read
       : {
           ...claim.read,

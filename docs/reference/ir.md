@@ -651,7 +651,7 @@ type Interaction =
   | { class: "storage-access"; kind: "read" | "write"; fields: string[];
       selector?: string[]; operation?: string;
       relationPath?: string[]; relationKey?: boolean }
-  | { class: "service-call"; method: string; payload?: unknown;
+  | { class: "service-call"; method?: string; payload?: unknown;
       responseShape?: TypeShape }
   | { class: "message-send"; body?: unknown; routingKey?: string }
   | { class: "message-receive"; body?: unknown }
@@ -679,6 +679,8 @@ type Interaction =
 | `metadata-read` | A read of something the runtime provides by itself: `__dirname`, `import.meta.url`, `process.cwd`, `process.platform`. | Nothing, because deploy files don't declare these. |
 | `schedule` | A callback handed to `setTimeout`, `process.nextTick` or a library hook. | Nothing. |
 | `stream-write` | A write to one of the process's own streams: `console.log`, `process.stdout.write`, Python's `print`, Ruby's `puts`. | Nothing. Whoever reads a stream is a person, a shell or a test that a run doesn't declare. |
+
+A `service-call` leaves out `method` when suss couldn't read the method the call sends. Its binding has a null method then too.
 
 A `message-receive` doesn't state a channel, because a handler signature never tells you which channel it's for. The checker reads the channel off the enclosing summary's binding instead.
 

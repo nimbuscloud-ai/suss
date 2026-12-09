@@ -4252,6 +4252,42 @@ describe("consumer extraction", () => {
     expect(serviceCall.binding.semantics.name).toBe("rest");
   });
 
+  it("keeps the service-call effect, with no method, when suss could not read the method", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      declare function loadOptions(): RequestInit;
+      export async function saveUser(id: string) {
+        const res = await fetch("/users/" + id, loadOptions());
+        return res.json();
+      }
+    `,
+    );
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [fetchPack],
+    });
+    const summaries = await adapter.extractAll();
+    const summary =
+      summaries.find((s) => s.identity.name === "saveUser") ??
+      raise("saveUser summary missing");
+    const effects = summary.transitions
+      .filter((t) => t.isDefault)
+      .flatMap((t) => t.effects)
+      .filter(
+        (e) =>
+          e.type === "interaction" && e.interaction.class === "service-call",
+      );
+
+    expect(
+      effects.map((e) => e.type === "interaction" && e.interaction),
+    ).toEqual([{ class: "service-call" }]);
+    expect(summary.identity.boundaryBinding?.semantics).toMatchObject({
+      method: null,
+    });
+  });
+
   it("extracts a template-literal path with substitutions as OpenAPI placeholders", async () => {
     const project = createTestProject();
     project.createSourceFile(

@@ -29,6 +29,7 @@ import {
 import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
 import {
+  argumentsLeftAloneBy,
   assembleSummary,
   composeUnits,
   createCacheLayer,
@@ -338,10 +339,16 @@ export function factsForFile(options: FileFactsOptions): Database {
   emitValueFacts(db, options.file, options.root);
   const definitions = new Map<string, PyNode>();
   indexDefinitions(definitions, options.file, options.root);
-  bindEvaluator(db, {
-    files: [{ file: options.file, root: options.root, module: options.module }],
-    definitions,
-  });
+  bindEvaluator(
+    db,
+    {
+      files: [
+        { file: options.file, root: options.root, module: options.module },
+      ],
+      definitions,
+    },
+    argumentsLeftAloneBy(options.packs),
+  );
   bindEnvFacts(db, [envFactsIn(options.file, options.root, options.module)]);
   bindRequestObjects(
     db,
@@ -600,7 +607,11 @@ async function runPython(
       indexDefinitions(definitions, file, root);
     }
     log?.startJoined();
-    bindEvaluator(db, { files: bound, definitions });
+    bindEvaluator(
+      db,
+      { files: bound, definitions },
+      argumentsLeftAloneBy(options.packs),
+    );
     bindEnvFacts(db, envFacts);
     bindJobQueues(db, options.packs, roots);
     bindRequestObjects(

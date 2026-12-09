@@ -3144,6 +3144,27 @@ describe("a request's URL and the receiver it is made on, over the facts", () =>
     expect(ops?.constructionSites?.()).toEqual(["c1"]);
   });
 
+  it("asks the source what an argument says for a field, read where the call states it, and takes the field as unread when the source can't say", () => {
+    const { facts } = requesting();
+    const asked: { key: string; name: string | null; at?: unknown }[] = [];
+    const reading = {
+      ...facts,
+      fieldReadingOf: (key: string, name: string | null, at?: unknown) => {
+        asked.push({ key, name, at });
+        return { kind: "read" as const, texts: ["POST"], orAbsent: false };
+      },
+    };
+    expect(
+      factCallOps("viaModule", reading)?.valueAt(0)?.fieldReading?.("method"),
+    ).toEqual({ kind: "read", texts: ["POST"], orAbsent: false });
+    expect(asked).toEqual([
+      { key: "url", name: "method", at: { call: "viaModule", at: 0 } },
+    ]);
+    expect(
+      factCallOps("viaModule", facts)?.valueAt(0)?.fieldReading?.("method"),
+    ).toEqual({ kind: "unread" });
+  });
+
   it("hands the forks of a call on from the source, and reads it again through the source that takes arms", () => {
     const { facts } = requesting();
     const met = { forks: [], reached: true, exhausted: false };
