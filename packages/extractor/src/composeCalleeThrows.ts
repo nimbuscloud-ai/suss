@@ -9,7 +9,8 @@
  * around a call catches what it raises, and the route gets a transition
  * at its call for each raise that reaches it. A throw with no status the
  * framework sends counts only where an error handler surely catches it.
- * This package's DESIGN.md has the rest.
+ * A `catch` that throws again what its calls raised adds a throw only
+ * where a call couldn't pass that on. This package's DESIGN.md has more.
  */
 
 import { createHash } from "node:crypto";
@@ -115,14 +116,14 @@ function withCalleeThrows(
   };
   const added = new Map<string, Transition>();
   const seen = new Set<string>();
+  const dropping = new Set<string>();
   for (const transition of unit.transitions) {
     transition.effects.forEach((effect, index) => {
       if (effect.type !== "invocation") {
         return;
       }
       const site = `${effect.callee}@${effect.location?.start ?? ""}`;
-      // A call folded with others is under their handlers as well on the paths that make them.
-      const under = `${site} ${JSON.stringify(effect.caughtBy)}`;
+      const under = callUnder(effect);
       const callee = targets.reachedBy(effect, unit);
       const reached = callee === null ? undefined : raised.get(callee);
       if (reached === undefined || seen.has(under)) {
@@ -131,6 +132,9 @@ function withCalleeThrows(
       seen.add(under);
       const conditions = [...(effect.preconditions ?? []), raisedAt(effect)];
       const past = raisesPast(effect, reached);
+      if (dropsWhatAHandlerMaySee(past, unit, handlers)) {
+        dropping.add(under);
+      }
       const atCall = outputsAtCall(past, unit, handlers);
       for (const { output, raised: thrown, sure } of atCall) {
         const id = transitionIdAtCall(unit, output, conditions, thrown);
@@ -152,10 +156,11 @@ function withCalleeThrows(
       }
     });
   }
+  const own = withRethrowsSettled(unit.transitions, dropping);
   if (added.size === 0) {
-    return unit;
+    return own === unit.transitions ? unit : { ...unit, transitions: own };
   }
-  const transitions = withDistinctIds([...unit.transitions, ...added.values()]);
+  const transitions = withDistinctIds([...own, ...added.values()]);
   // A status the contract declares that only a helper sends is produced.
   return keepGaps
     ? {
@@ -272,17 +277,20 @@ function outputAtCall(
   if (output.statusWhenUncaught !== undefined) {
     return settledLater ? output : uncaughtResponse(output.statusWhenUncaught);
   }
-  const caught = caughtByClass(handlers, raise.exception ?? output);
+  const caught = surelyHandled(handlers, exceptionOfRaise(raise));
   return unit.kind !== "middleware" && caught ? output : null;
 }
 
+function exceptionOfRaise(raise: HelperRaise): ExceptionRead {
+  return raise.exception ?? { exceptionType: null };
+}
+
 /**
- * Whether an error handler on the route surely responds to the exception
- * for its class: the handler lists the class, or the paths through it
- * that the class can take all respond. A handler that does neither
- * responds to any throw, and a throw with no status adds nothing there.
+ * Whether an error handler on the route surely responds to the exception.
+ * One the run has no summary for counts only when it lists the class,
+ * since composition has nothing of it to add for a throw.
  */
-function caughtByClass(
+function surelyHandled(
   handlers: RouteHandlers,
   exception: ExceptionRead,
 ): boolean {
@@ -295,17 +303,68 @@ function caughtByClass(
         catchMatch(handler, exception) === "yes",
     ) ||
     handlers.read.some(
-      (handler) =>
-        (handler.reference.catches !== undefined || testsClasses(handler)) &&
-        handlerCatches(handler, exception) === "yes",
+      (handler) => handlerCatches(handler, exception) === "yes",
     )
   );
 }
 
-function testsClasses(handler: ResolvedWrapper): boolean {
-  return handler.summary.transitions.some(
-    (path) => (path.handedError?.tests.length ?? 0) > 0,
+/**
+ * Whether a raise past the call goes unpassed there although an error
+ * handler may see it. Code the framework runs around a route passes on
+ * no throw without a status, and the route's handlers are not its own.
+ */
+function dropsWhatAHandlerMaySee(
+  past: readonly HelperRaise[],
+  unit: BehavioralSummary,
+  handlers: RouteHandlers,
+): boolean {
+  return past.some(
+    (raise) =>
+      outputAtCall(raise, unit, handlers) === null &&
+      (unit.kind === "middleware" ||
+        handlers.read.some(
+          (handler) =>
+            handlerCatches(handler, exceptionOfRaise(raise)) !== "no",
+        )),
   );
+}
+
+/** A call, beside the handlers around it. A call folded with others is under their handlers as well on the paths that make them. */
+function callUnder(effect: Invocation): string {
+  const site = `${effect.callee}@${effect.location?.start ?? ""}`;
+  return `${site} ${JSON.stringify(effect.caughtBy)}`;
+}
+
+/**
+ * The unit's transitions, with a throw of what a `catch` caught left to
+ * the calls in its `try` only where each of them passed on what it
+ * raises. Otherwise the throw reaches the error handlers itself.
+ */
+function withRethrowsSettled(
+  transitions: Transition[],
+  dropping: ReadonlySet<string>,
+): Transition[] {
+  if (dropping.size === 0) {
+    return transitions;
+  }
+  let changed = false;
+  const settled = transitions.map((transition) => {
+    if (
+      transition.raisedAtCalls !== true ||
+      !transition.effects.some(
+        (effect) =>
+          effect.type === "invocation" &&
+          effect.caughtBy !== undefined &&
+          dropping.has(callUnder(effect)),
+      )
+    ) {
+      return transition;
+    }
+    changed = true;
+    const { raisedAtCalls: _left, ...rest } = transition;
+    return rest;
+  });
+  return changed ? settled : transitions;
 }
 
 /** The class of what a raise throws, with the statuses it sets, where the run read the class. */

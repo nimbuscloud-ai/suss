@@ -168,10 +168,9 @@ export function raisedByHelper(
 
 /**
  * How a helper's transition ends the request of the unit that calls it: a
- * response a helper raised, a throw the framework has a status for, or a
- * throw whose class the run read, which a handler listing classes can be
- * sure it catches. A throw's message stays on the helper. Null for any
- * other transition.
+ * response a helper raised, or a throw. A throw's message stays on the
+ * helper. A throw of what a `catch` caught, which the helper's calls
+ * already raise, adds nothing. Null for any other transition.
  */
 function raiseOf(
   transition: Transition,
@@ -182,12 +181,7 @@ function raiseOf(
   if (output.type === "response") {
     return { output, exception: transition.raised ?? null, arrival };
   }
-  if (
-    output.type !== "throw" ||
-    (output.statusWhenUncaught === undefined &&
-      output.exceptionAncestors === undefined &&
-      transition.raised?.exceptionAncestors === undefined)
-  ) {
+  if (output.type !== "throw" || transition.raisedAtCalls === true) {
     return null;
   }
   const { exceptionType, exceptionAncestors, ancestryIncomplete } = output;
