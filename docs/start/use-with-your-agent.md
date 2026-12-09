@@ -129,7 +129,7 @@ Add this to the host's MCP config and point it at the project:
 | Claude Code | `.mcp.json` at the repository root |
 | Cursor | `.cursor/mcp.json` |
 
-Both take that block unchanged. If you drop the path argument, the server reads whichever directory the host started it in.
+Both take that block unchanged. If you drop the path argument, the server reads whichever directory the host started it in. Keep the path argument in a global MCP config when your host can start in your home directory, because the server watches its root directory and runs `init` there.
 
 In Claude Code, [the suss plugin](/guides/supervise-an-agent) starts this server for you, and also checks each edit the agent makes.
 

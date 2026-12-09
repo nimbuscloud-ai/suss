@@ -4,6 +4,33 @@ suss runs beside your coding agent and shows what each change does to the code a
 
 See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python and Ruby on your machine, and the same code gives the same answer every run.
 
+## Check a project
+
+Run one command at the root of a repository:
+
+```bash
+npx @suss/cli check
+```
+
+suss picks the packs your project uses from its dependencies, reads each service and schema, pairs both sides of every route, table and queue, and prints where they disagree. Here's a finding from the [Quickstart](https://suss.sh/start/quickstart) project:
+
+```
+[WARNING] unhandledProviderCase
+  Provider produces status 404 but no consumer branch handles it
+  provider: src/api.ts::get (src/api.ts:7)
+  consumer: src/client.ts::loadOrder (src/client.ts:1)
+  boundary: hono (http) GET /orders/:reference
+  to silence this one, add to the rules in .sussignore.yml:
+    - kind: unhandledProviderCase
+      boundary: "GET /orders/{reference}"
+      provider: { transitionId: "get:response:404:ca40ca7" }
+      reason: TODO say why you accept this
+```
+
+suss reports a disagreement only when it read both sides. If you decide a finding is fine, paste the rule it prints into `.sussignore.yml`.
+
+To see the whole project at once, run `npx @suss/cli map`. It writes one HTML page with the routes, GraphQL fields, tables and env vars, what each route reaches, and the findings. You open it from disk. [See the map of lobsters](https://suss.sh/examples/lobsters.html).
+
 ## Ask a question
 
 This is lobsters, a public Rails app. Before changing how stories are saved, ask what else writes the table:
@@ -51,8 +78,6 @@ claude plugin install suss@suss
 ```
 
 [Use suss with your coding agent](https://suss.sh/start/use-with-your-agent) has one prompt that sets it up in Claude Code, Cursor, Codex or another agent.
-
-To see a whole project at once, run `npx @suss/cli map`. It writes one page of the routes, GraphQL fields, tables and env vars, what each route reaches, and the findings. You open it from disk. [See the map of lobsters](https://suss.sh/examples/lobsters.html).
 
 ## Read one service
 
@@ -128,23 +153,6 @@ Both versions compile and the types still line up. Every caller that treats a `2
 - An agent about to edit something. Over MCP it asks what a route reaches, what writes a table, or what calls a function, and gets file and line for each.
 - A spec that drifted. `suss contract` reads an OpenAPI document, a Prisma schema or a CloudFormation template into the same form, and `check` reports where the code and the document disagree.
 - A field you want to remove. `check` pairs every handler with the clients that call it and tells you which client reads the field, or never handles a status the handler produces.
-
-Here's what a finding looks like, taken from the project in the [Quickstart](https://suss.sh/start/quickstart):
-
-```
-[WARNING] unhandledProviderCase
-  Provider produces status 404 but no consumer branch handles it
-  provider: src/api.ts::get (src/api.ts:7)
-  consumer: src/client.ts::loadOrder (src/client.ts:1)
-  boundary: hono (http) GET /orders/:reference
-  to silence this one, add to the rules in .sussignore.yml:
-    - kind: unhandledProviderCase
-      boundary: "GET /orders/{reference}"
-      provider: { transitionId: "get:response:404:ca40ca7" }
-      reason: TODO say why you accept this
-```
-
-suss reports a disagreement only when it read both sides. If you decide a finding is fine, paste the rule it prints into `.sussignore.yml`.
 
 ## Adoption
 
