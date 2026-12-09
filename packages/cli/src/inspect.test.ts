@@ -885,7 +885,7 @@ describe("inspect, two guards in front of a route, in each language", () => {
       "      if  request input fails validation",
       "        -> 422",
       "      elif  note",
-      "        -> 200 note",
+      "        -> 200",
       "      else",
       "        -> 404",
     ]);

@@ -44,7 +44,7 @@ const MAX_FOLLOWED = 4;
 /** Whether the library sends what this returns through the route's response model. */
 export function isSentThroughModel(
   statement: PyNode,
-  written: TypeShape,
+  written: TypeShape | null,
   route: RouteModel,
 ): boolean {
   const value = statement.namedChild(0);
@@ -59,8 +59,8 @@ export function isSentThroughModel(
     );
     return false;
   }
-  // A name may be anything, so its shape can't rule the model out.
-  if (written.type === "ref") {
+  // A value that doesn't settle may be anything, so it can't rule the model out.
+  if (written === null) {
     return true;
   }
   const { shape, definitions } = route.validates();
@@ -171,7 +171,6 @@ function accepts(
 ): boolean {
   if (
     depth > MAX_DEPTH ||
-    written.type === "ref" ||
     written.type === "unknown" ||
     declared.type === "unknown"
   ) {

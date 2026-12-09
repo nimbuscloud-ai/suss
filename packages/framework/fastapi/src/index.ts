@@ -34,7 +34,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "6";
+const VERSION = "7";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -596,10 +596,14 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
           {
             callee: "fastapi.responses.JSONResponse",
             statusKeyword: "status_code",
+            bodyKeyword: "content",
+            bodyArgument: 0,
           },
           {
             callee: "starlette.responses.JSONResponse",
             statusKeyword: "status_code",
+            bodyKeyword: "content",
+            bodyArgument: 0,
           },
         ],
         wrappers: fastapiWrappers(modules),

@@ -52,7 +52,7 @@ import {
   topPackage,
 } from "./modelNames.js";
 import { argOf } from "./paths/effects.js";
-import { shapeOfReturned } from "./paths/returnedShape.js";
+import { writtenShapeOf } from "./paths/returnedShape.js";
 import { receiverTypeOrigins } from "./receiverTypes.js";
 import { scopeAt } from "./scope.js";
 import { isBuiltin } from "./stdlibNames.js";
@@ -185,9 +185,7 @@ export function pythonFactSource(
     valueTypedAs: (key, origin) => valueTyped(db, key, origin),
     typeShapeOf: (key) => {
       const node = nodeAt(key);
-      return node === null
-        ? { type: "ref", name: nameIn(key) }
-        : shapeOfReturned(node);
+      return node === null ? { type: "unknown" } : writtenShapeOf(node);
     },
     spellsGlobal: (key, path) => importPathOf(db, key) === path,
     callsGlobal: (call, path) => {

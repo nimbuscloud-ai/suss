@@ -5,8 +5,8 @@
  *
  * - A call inlines only when it calls, by its plain name, an undecorated
  *   function defined under that name, and an `async def` only if awaited.
- * - A name is read only when the function binds it once and nothing
- *   writes it again, as a `for`, a `with ... as` or a walrus would.
+ * - A name is read only when it is bound once and each later write is a
+ *   plain assignment the run reaches in order, outside a loop, `try` or `with`.
  * - A statement that may end the function some way the plain lowering
  *   leaves out, an `except` or a loop's `else`, is opaque.
  * - A statement widens every container it may change or hand on.
@@ -81,7 +81,7 @@ export function pythonSoundLowering(
   options: Omit<LoweringOptions, "rows">,
 ): Lowering<PyNode> {
   const base = pythonLowering({ ...options, rows: pythonSoundRows });
-  const writtenOnceByRoot = new Map<number, ReadonlySet<string>>();
+  const followedByRoot = new Map<number, ReadonlySet<string>>();
   return {
     ...base,
     expression: (node) =>
@@ -97,10 +97,10 @@ export function pythonSoundLowering(
         : null;
     },
     followsWrites: (root, name) => {
-      let names = writtenOnceByRoot.get(root.id);
+      let names = followedByRoot.get(root.id);
       if (names === undefined) {
-        names = namesWrittenOnce(root);
-        writtenOnceByRoot.set(root.id, names);
+        names = namesFollowed(root);
+        followedByRoot.set(root.id, names);
       }
       return names.has(name);
     },
@@ -217,12 +217,14 @@ function writesOwn(node: PyNode, type: string): boolean {
 }
 
 /**
- * The names `root` binds exactly once and never writes again. Every
- * identifier anywhere in `root` that binds or writes counts, a nested
- * function's and a comprehension's included, so a name that is local
- * to something nested inside is untrusted too.
+ * The names whose every write in `root` the engine follows: the first
+ * binds the name in a way it trusts, and each one after it is a plain
+ * assignment statement the run reaches in order. Every identifier
+ * anywhere in `root` that binds or writes counts, a nested function's
+ * and a comprehension's included, so a name that is local to something
+ * nested inside is untrusted too.
  */
-function namesWrittenOnce(root: PyNode): ReadonlySet<string> {
+function namesFollowed(root: PyNode): ReadonlySet<string> {
   const writes = new Map<string, PyNode[]>();
   const visit = (node: PyNode): void => {
     for (const child of children(node)) {
@@ -233,14 +235,57 @@ function namesWrittenOnce(root: PyNode): ReadonlySet<string> {
     }
   };
   visit(root);
-  const once = new Set<string>();
-  for (const [name, written] of writes) {
-    const only = written[0];
-    if (written.length === 1 && only !== undefined && isTrusted(only, root)) {
-      once.add(name);
+  const followed = new Set<string>();
+  for (const [name, [binding, ...again]] of writes) {
+    if (
+      binding !== undefined &&
+      isTrusted(binding, root) &&
+      again.every((write) => isRunInOrder(write, root))
+    ) {
+      followed.add(name);
     }
   }
-  return once;
+  return followed;
+}
+
+/** Statements a run passes into once and in order, as long as an `else` belongs to an `if`. */
+const IN_ORDER_TYPES = new Set([
+  "block",
+  "if_statement",
+  "elif_clause",
+  "else_clause",
+]);
+
+/**
+ * Whether a write is a plain `name = value` statement that the run
+ * reaches once and in order: one of `root`'s own statements, or one
+ * inside an `if`. A loop can run a write any number of times, and a
+ * `try` or a `with` can stop partway through its body.
+ */
+function isRunInOrder(id: PyNode, root: PyNode): boolean {
+  const assignment = id.parent;
+  if (
+    assignment?.type !== "assignment" ||
+    field(assignment, "left")?.id !== id.id ||
+    assignment.parent?.type !== "expression_statement"
+  ) {
+    return false;
+  }
+  let parent = assignment.parent.parent;
+  while (parent !== null && parent.id !== root.id) {
+    if (!passesInOrder(parent)) {
+      return false;
+    }
+    parent = parent.parent;
+  }
+  return parent !== null;
+}
+
+function passesInOrder(node: PyNode): boolean {
+  if (node.type === "else_clause") {
+    return node.parent?.type === "if_statement";
+  }
+  return IN_ORDER_TYPES.has(node.type);
 }
 
 /** The names `root` and the functions inside it write more than once. */
@@ -261,7 +306,7 @@ export function namesWrittenAgain(root: PyNode): ReadonlySet<string> {
 }
 
 /**
- * Whether the one write of a name is one the engine follows: a plain
+ * Whether the write that binds a name is one the engine follows: a plain
  * `name = value` statement in `root` itself, or a parameter of `root`
  * whose default, if it has one, nothing can change in place.
  */

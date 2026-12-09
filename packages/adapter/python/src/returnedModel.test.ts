@@ -94,6 +94,9 @@ def moved(gone):
 
 const settled = (body: TypeShape): Sent => ({ bodies: [body], reasons: [] });
 
+/** A route that sends a body suss doesn't read, and doesn't doubt that it sends it. */
+const UNREAD: Sent = { bodies: [], reasons: [] };
+
 describe("a returned value is sent as the route's response model", () => {
   it("sends a local, a lookup's result and a returned dictionary through the model", async () => {
     expect(await sentBy(["parcel = find()", "return parcel"])).toEqual(
@@ -149,16 +152,13 @@ describe("a returned value is sent as the route's response model", () => {
     }
   });
 
-  it("sends a response as it is, however it was built", async () => {
-    const name = (text: string) => settled({ type: "ref", name: text });
+  it("sends a response as it is, however it was built, and never as the model", async () => {
     expect(await sentBy(["gone = JSONResponse({})", "return gone"])).toEqual(
-      name("gone"),
+      UNREAD,
     );
-    expect(await sentBy(["gone = redirect()", "return gone"])).toEqual(
-      name("gone"),
-    );
+    expect(await sentBy(["gone = redirect()", "return gone"])).toEqual(UNREAD);
     expect(await sentBy(["gone = typed_redirect(1)", "return gone"])).toEqual(
-      name("gone"),
+      UNREAD,
     );
     expect(
       await sentBy(
@@ -166,12 +166,12 @@ describe("a returned value is sent as the route's response model", () => {
         "response_model=Parcel",
         "response: Response",
       ),
-    ).toEqual(name("response"));
+    ).toEqual(UNREAD);
   });
 
   it("reads a response past an await and parentheses, and stops at functions that call each other", async () => {
     expect(await sentBy(["gone = await (redirect())", "return gone"])).toEqual(
-      settled({ type: "ref", name: "gone" }),
+      UNREAD,
     );
     expect(
       await sentBy(
@@ -186,12 +186,12 @@ describe("a returned value is sent as the route's response model", () => {
     ).toEqual(settled(SENT));
   });
 
-  it("keeps what the handler writes, with the reason, when it may be a response", async () => {
+  it("leaves the body unread, with the reason, when it may be a response", async () => {
     const { bodies, reasons } = await sentBy([
       "parcel = moved(1)",
       "return parcel",
     ]);
-    expect(bodies).toEqual([{ type: "ref", name: "parcel" }]);
+    expect(bodies).toEqual([]);
     expect(reasons).toEqual([expect.stringContaining("may be a response")]);
   });
 
