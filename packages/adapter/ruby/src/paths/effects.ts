@@ -35,6 +35,7 @@ import type {
   RawEffect,
   StatementSites,
 } from "@suss/extractor";
+import type { RbFormatSwitch } from "../pack.js";
 import type { RbNode } from "../parser.js";
 
 type InvocationEffect = Extract<RawEffect, { type: "invocation" }>;
@@ -213,11 +214,14 @@ export interface ReadableBody {
   readonly claimed?: ReadonlySet<number>;
   /** Whether a node of one of the `stops` types runs with the body anyway, so its statements are read as part of it. */
   readonly runsNow?: (node: RbNode) => boolean;
+  /** The pack's format switch, when the body is an action or a filter. Its arms then guard the calls in them. */
+  readonly formatSwitch?: RbFormatSwitch | undefined;
 }
 
-/** What a reader knows about the run when it asks for a method's body. */
+/** What a reader knows about the run, and about the method, when it asks for a method's body. */
 export interface MethodBodyOptions {
   readonly facts?: Database | undefined;
+  readonly formatSwitch?: RbFormatSwitch | undefined;
 }
 
 /**
@@ -227,22 +231,26 @@ export interface MethodBodyOptions {
  */
 export function methodBody(
   definitionNode: RbNode,
-  { facts }: MethodBodyOptions = {},
+  { facts, formatSwitch }: MethodBodyOptions = {},
 ): ReadableBody | null {
+  const switched = formatSwitch === undefined ? {} : { formatSwitch };
   const ownBody = claimedBodyOf(definitionNode, facts);
   if (ownBody !== null) {
-    return ownBody;
+    return { ...ownBody, ...switched };
   }
+
   const body = field(definitionNode, "body");
   if (body === null) {
     return null;
   }
+
   const claimed = claimedIn(definitionNode, facts);
   return {
     body,
     locals: localNamesIn(definitionNode),
     stops: OWN_BODY_TYPES,
     ...(claimed === undefined ? {} : { claimed }),
+    ...switched,
   };
 }
 
@@ -495,7 +503,10 @@ function sitesIn(
   return statementSites(nodes, {
     body,
     lower: (terminals) =>
-      lowerRubyBody(body, terminals, { claimed: read.claimed }),
+      lowerRubyBody(body, terminals, {
+        claimed: read.claimed,
+        formatSwitch: read.formatSwitch,
+      }),
     firstLine: (node) => rangeOf(node).start,
   });
 }

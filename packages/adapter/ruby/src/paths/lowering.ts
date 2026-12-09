@@ -224,11 +224,15 @@ function strongestExit(kinds: readonly ExitKind[]): ExitKind {
   return kinds.includes("return") ? "return" : null;
 }
 
-/** One arm of a chain that runs the first arm whose test passes, already lowered. */
-interface ChainArm {
-  readonly condition: ConditionHandle<RbNode>;
+/** What one arm runs, already lowered, and how it can leave the method. */
+interface ArmRuns {
   readonly body: StatementBlock<RbNode>;
   readonly exitKind: ExitKind;
+}
+
+/** One arm of a chain that runs the first arm whose test passes. */
+interface ChainArm extends ArmRuns {
+  readonly condition: ConditionHandle<RbNode>;
 }
 
 /** What a chain runs when no arm's test passes. A null body runs nothing. */
@@ -257,6 +261,19 @@ function armChain(
     exitKind: strongestExit(
       [first, ...rest, otherwise].map((arm) => arm.exitKind),
     ),
+  };
+}
+
+/**
+ * A body that always runs, as the one statement its construct lowers to.
+ * The engine has no plain block, and a switch whose only group is the
+ * default runs its body on every path.
+ */
+function alwaysRuns(runs: ArmRuns): StructuredStatement<RbNode> {
+  return {
+    kind: "switch",
+    groups: [{ condition: null, hasTrailingBreak: true, body: runs.body }],
+    exitKind: runs.exitKind,
   };
 }
 
@@ -312,6 +329,17 @@ function blockBodyStatements(block: RbNode): RbNode[] {
 function armBody(block: RbNode): RbNode {
   return field(block, "body") ?? block;
 }
+
+/** The arm that runs when no other arm accepts the request. */
+function isCatchAllArm(arm: FormatArm, declared: RbFormatSwitch): boolean {
+  return arm.format === declared.matchesEvery;
+}
+
+/** Without a catch-all arm, a request no arm accepts makes the library raise. */
+const NO_FORMAT_ACCEPTED: ArmRuns = {
+  body: [{ kind: "exit", exit: "throw", exitKind: "throw" }],
+  exitKind: null,
+};
 
 /** The arm a statement is when it is a call on the block's parameter, or null. */
 function formatArmOf(statement: RbNode, parameter: string): FormatArm | null {
@@ -806,11 +834,9 @@ class Lowerer {
   }
 
   /**
-   * `respond_to do |format| ... end` runs one arm per request, picked by
-   * the format the request accepts, so it lowers to a switch with an arm
-   * per `format.x`. The arm that accepts every format is the default.
-   * Without one, a request no arm accepts makes the library raise. Null
-   * when the block contains anything besides those arms.
+   * `respond_to do |format| ... end` runs one arm per request. The named
+   * arms lower as an `elsif` chain that ends in the catch-all arm, or in
+   * the library's raise without one. Null for anything besides arms.
    */
   private lowerFormatSwitch(
     node: RbNode,
@@ -825,37 +851,43 @@ class Lowerer {
     ) {
       return null;
     }
+
     const parameter = soleBlockParameter(block);
     if (parameter === null) {
       return null;
     }
+
     const arms = blockBodyStatements(block).map((statement) =>
       formatArmOf(statement, parameter),
     );
     if (arms.length === 0 || arms.some((arm) => arm === null)) {
       return null;
     }
-    const groups = (arms as FormatArm[]).map(
-      (arm): CaseGroup<RbNode> => ({
-        condition:
-          arm.format === declared.matchesEvery
-            ? null
-            : { sourceText: arm.header, expression: null },
-        hasTrailingBreak: true,
-        body: arm.block === null ? [] : this.lowerBlock(armBody(arm.block)),
-      }),
-    );
-    const named = groups.filter((group) => group.condition !== null);
-    const fallback = groups.find((group) => group.condition === null) ?? {
-      condition: null,
-      hasTrailingBreak: true,
-      body: [{ kind: "exit", exit: "throw", exitKind: "throw" }],
-    };
-    return {
-      kind: "switch",
-      groups: [...named, fallback],
-      exitKind: this.exitKindOf(node),
-    };
+
+    const formatArms = arms as FormatArm[];
+    const catchAll = formatArms.find((arm) => isCatchAllArm(arm, declared));
+    const [first, ...rest] = formatArms
+      .filter((arm) => !isCatchAllArm(arm, declared))
+      .map((arm) => ({
+        condition: { sourceText: arm.header, expression: null },
+        ...this.formatArmRuns(arm),
+      }));
+    const otherwise =
+      catchAll === undefined
+        ? NO_FORMAT_ACCEPTED
+        : this.formatArmRuns(catchAll);
+    return first === undefined
+      ? alwaysRuns(otherwise)
+      : armChain(first, rest, otherwise);
+  }
+
+  private formatArmRuns(arm: FormatArm): ArmRuns {
+    return arm.block === null
+      ? { body: [], exitKind: null }
+      : {
+          body: this.lowerBlock(armBody(arm.block)),
+          exitKind: this.exitKindOf(arm.block),
+        };
   }
 
   lower(node: RbNode): StructuredStatement<RbNode> {

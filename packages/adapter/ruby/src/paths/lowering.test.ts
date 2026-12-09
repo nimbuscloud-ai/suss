@@ -8,6 +8,7 @@ import { lowerRubyBody } from "./lowering.js";
 import { operandsOf, predicateOf } from "./predicates.js";
 
 import type { RbNode } from "../parser.js";
+import type { RubyLoweringOptions } from "./lowering.js";
 
 const CAPTURES = new Set(["method", "lambda", "class", "module"]);
 
@@ -29,12 +30,12 @@ function returnsOf(body: RbNode): RbNode[] {
   return found;
 }
 
-async function pathsFor(source: string) {
+async function pathsFor(source: string, options: RubyLoweringOptions = {}) {
   const tree = await parseRuby(source);
   const method = tree.rootNode.namedChildren[0] as RbNode;
   const body = field(method, "body");
   const returns = returnsOf(body as RbNode);
-  const lowered = lowerRubyBody(body, returns);
+  const lowered = lowerRubyBody(body, returns, options);
   const result = enumerateStructuredPaths({
     statements: lowered.statements,
     terminalsByStmt: lowered.terminalsByStmt,
@@ -177,8 +178,16 @@ describe("ruby lowering feeds the shared path engine", () => {
   async function returnsIn(
     ...lines: string[]
   ): Promise<Record<string, string[]>> {
+    return returnsLoweredWith({}, lines);
+  }
+
+  async function returnsLoweredWith(
+    options: RubyLoweringOptions,
+    lines: readonly string[],
+  ): Promise<Record<string, string[]>> {
     const { returns, result } = await pathsFor(
       ["def get", ...lines, "end"].join("\n"),
+      options,
     );
     return Object.fromEntries(
       returns.map((written) => [
@@ -939,5 +948,49 @@ describe("ruby lowering feeds the shared path engine", () => {
         .get(returns[1] as RbNode)?.[0]
         ?.map((c) => [c.sourceText, c.polarity]),
     ).toEqual([["ok", "positive"]]);
+  });
+
+  const FORMAT_SWITCH: RubyLoweringOptions = {
+    formatSwitch: { name: "respond_to", matchesEvery: "any" },
+  };
+
+  it("states the earlier format arms false on each later arm", async () => {
+    expect(
+      await returnsLoweredWith(FORMAT_SWITCH, [
+        "  respond_to do |format|",
+        "    format.html { return 1 }",
+        "    format.json { return 2 }",
+        "    format.xml { return 3 }",
+        "  end",
+      ]),
+    ).toEqual({
+      "return 1": ["format.html"],
+      "return 2": ["not format.html and format.json"],
+      "return 3": ["not format.html and not format.json and format.xml"],
+    });
+  });
+
+  it("runs the catch-all arm after every named arm, wherever it's written", async () => {
+    expect(
+      await returnsLoweredWith(FORMAT_SWITCH, [
+        "  respond_to do |format|",
+        "    format.any { return 1 }",
+        "    format.json { return 2 }",
+        "  end",
+      ]),
+    ).toEqual({
+      "return 1": ["not format.json"],
+      "return 2": ["format.json"],
+    });
+  });
+
+  it("runs a catch-all arm written by itself on every path", async () => {
+    expect(
+      await returnsLoweredWith(FORMAT_SWITCH, [
+        "  respond_to do |format|",
+        "    format.any { return 1 }",
+        "  end",
+      ]),
+    ).toEqual({ "return 1": [""] });
   });
 });

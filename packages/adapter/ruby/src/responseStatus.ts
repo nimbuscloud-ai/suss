@@ -873,7 +873,12 @@ export function responseBranches(
   const responses = collectResponseCalls(body, responders, []);
   const returns = collectReturns(body, []);
   const raises = options.raises === undefined ? [] : raisesIn(method, claimed);
-  const handOffs = sometimesRespondingCalls(method, responders, options);
+  const handOffs = sometimesRespondingCalls(
+    method,
+    responders,
+    pattern,
+    options,
+  );
   const enumerated = enumerateWithCalls({
     body,
     own: [...responses, ...returns, ...raises],
@@ -1017,9 +1022,13 @@ const NO_EFFECTS: PlacedBodyEffects = { effects: [] };
 function sometimesRespondingCalls(
   method: RbNode,
   responders: Responders,
+  pattern: ControllerActions,
   options: BranchOptions,
 ): HandOffCall<RbNode>[] {
-  const body = methodBody(method, { facts: options.facts });
+  const body = methodBody(method, {
+    facts: options.facts,
+    formatSwitch: pattern.formatSwitch,
+  });
   const calls =
     body === null
       ? new Map<RbNode, readonly RawBranch[]>()
