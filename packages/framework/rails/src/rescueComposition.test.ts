@@ -1,14 +1,9 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
 
-import { afterEach, describe, expect, it } from "vitest";
-
-import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
 import { readWrapperMetadata } from "@suss/behavioral-ir";
 import { withActiveRecord } from "@suss/framework-activerecord";
 
-import { railsFramework } from "./index.js";
+import { extractRailsProject } from "./__fixtures__/railsProject.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
@@ -147,43 +142,18 @@ end
 `,
 };
 
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 /** The project's summaries, with its files read in path order, or in reverse. */
 async function extract(
   order: "asListed" | "reversed",
 ): Promise<BehavioralSummary[]> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-rescue-"));
-  tempDirs.push(dir);
-  for (const [relative, source] of Object.entries({
-    "config/routes.rb": ROUTES,
-    ...SOURCES,
-  })) {
-    const file = path.join(dir, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, source);
-  }
-  const appRoot = path.join(dir, "app");
-  const pack = withActiveRecord(
-    railsFramework({
-      root: appRoot,
-      routesFile: path.join(dir, "config/routes.rb"),
-    }),
-    { storageSystem: "postgresql" },
+  return extractRailsProject(
+    { "config/routes.rb": ROUTES, ...SOURCES },
+    {
+      reversed: order === "reversed",
+      packFrom: (rails) =>
+        withActiveRecord(rails, { storageSystem: "postgresql" }),
+    },
   );
-  const files = findRubyFiles(appRoot).sort();
-  const { summaries } = await extractRubyProject({
-    files: order === "reversed" ? files.reverse() : files,
-    packs: [pack],
-    workspaceRoot: dir,
-  });
-  return summaries;
 }
 
 /** Each outcome of one controller's `show` as its status or kind, beside the wrapper that added it and whether that wrapper only may catch. */
