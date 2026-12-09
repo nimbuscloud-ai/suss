@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
@@ -30,6 +30,14 @@ import type { ExceptionClass } from "./exceptionClasses.js";
 import type { ControllerActions } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { EvaluatedFile } from "./values/evaluator.js";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 /** Rails' own response calls and the handful of Rack names these tests write. */
 const RAILS_LIKE: Partial<ControllerActions> = {
@@ -213,6 +221,7 @@ describe("responseBranches, reading one response call", () => {
 
   it("reads a status written as a constant another file defines", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-ruby-status-"));
+    tempDirs.push(dir);
     const files: Record<string, string> = {
       "http.rb": "CREATED = 201\n",
       "orders_controller.rb": [

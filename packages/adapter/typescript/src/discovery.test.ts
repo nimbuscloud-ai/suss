@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { parse as graphqlParse, Kind } from "graphql";
 import { Project } from "ts-morph";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   httpRequests,
@@ -30,6 +30,14 @@ import type { SourceFile } from "ts-morph";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function createProject() {
   return createTestProject();
@@ -2880,6 +2888,7 @@ describe("graphqlHookCall discovery, spreads resolved from the project", () => {
   it("indexes a fragment written in a graphql file beside the source", () => {
     const project = createProject();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-fragment-index-"));
+    tempDirs.push(dir);
     fs.writeFileSync(
       path.join(dir, "userCard.graphql"),
       "fragment UserCard on User { id name avatarUrl }\n",
@@ -2898,6 +2907,7 @@ describe("graphqlHookCall discovery, spreads resolved from the project", () => {
   it("uses neither body when a graphql file and a module disagree", () => {
     const project = createProject();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-fragment-index-"));
+    tempDirs.push(dir);
     fs.writeFileSync(
       path.join(dir, "userCard.graphql"),
       "fragment UserCard on User { id email }\n",

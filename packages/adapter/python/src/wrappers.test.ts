@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   fastapiTestRoutes,
@@ -70,8 +70,17 @@ const flaskRestxLike: PythonPack = {
   ],
 };
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 async function extractWritten(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wrappers-"));
+  tempDirs.push(dir);
   for (const [name, source] of Object.entries(files)) {
     const full = path.join(dir, name);
     fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -328,6 +337,7 @@ describe("FastAPI wrappers", () => {
       ],
     };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wrappers-"));
+    tempDirs.push(dir);
     fs.mkdirSync(path.join(dir, "app"));
     fs.writeFileSync(
       path.join(dir, "app/main.py"),
@@ -391,6 +401,7 @@ describe("FastAPI wrappers", () => {
       ],
     };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wrappers-"));
+    tempDirs.push(dir);
     fs.writeFileSync(
       path.join(dir, "main.py"),
       [

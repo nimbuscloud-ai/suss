@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { flaskRestxTestPattern } from "./__fixtures__/flaskRestxPattern.js";
 import { extractPythonProject, findPythonFiles } from "./index.js";
@@ -19,9 +19,18 @@ const flaskRestxLike: PythonPack = {
   discovery: [flaskRestxTestPattern()],
 };
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A project on disk, since a loop over a call is settled across files. */
 async function pathsOf(files: Record<string, string>): Promise<string[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
+  tempDirs.push(dir);
   for (const [name, source] of Object.entries(files)) {
     const full = path.join(dir, name);
     fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -190,6 +199,7 @@ describe("a loop over a call that registers routers", () => {
 
   it("points at the loop whose list it cannot mount", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
+    tempDirs.push(dir);
     const files: Record<string, string> = {
       "endpoint/__init__.py": "",
       "endpoint/orders.py": ordersModule,

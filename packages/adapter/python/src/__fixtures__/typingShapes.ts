@@ -44,27 +44,30 @@ export async function typingProject(
   files: Record<string, string>,
 ): Promise<TypingProject> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "typing-shapes-"));
-  for (const [name, source] of Object.entries(files)) {
-    const full = path.join(dir, name);
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, source);
-  }
   const db = new Database();
   const bound: BoundPythonFile[] = [];
   const definitions = new Map<string, PyNode>();
-  for (const file of findPythonFiles(dir)) {
-    const tree = await parsePython(fs.readFileSync(file, "utf8"));
-    const module = bindModule(tree.rootNode);
-    emitModuleImportFacts(db, file, module, { roots: [dir] });
-    emitValueFacts(db, file, tree.rootNode);
-    for (const fn of functionsIn(tree.rootNode)) {
-      definitions.set(nodeId(file, fn), fn);
+  try {
+    for (const [name, source] of Object.entries(files)) {
+      const full = path.join(dir, name);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, source);
     }
-    bound.push({ file, displayPath: file, root: tree.rootNode, module });
+    for (const file of findPythonFiles(dir)) {
+      const tree = await parsePython(fs.readFileSync(file, "utf8"));
+      const module = bindModule(tree.rootNode);
+      emitModuleImportFacts(db, file, module, { roots: [dir] });
+      emitValueFacts(db, file, tree.rootNode);
+      for (const fn of functionsIn(tree.rootNode)) {
+        definitions.set(nodeId(file, fn), fn);
+      }
+      bound.push({ file, displayPath: file, root: tree.rootNode, module });
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
   bindEvaluator(db, { files: bound, definitions });
   const lookup = importedDefinitionLookup(db, bound);
-  fs.rmSync(dir, { recursive: true, force: true });
 
   return {
     probe: (options = {}) => {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
 import { constructedFrom, imported } from "@suss/recognize";
@@ -20,6 +20,14 @@ import { extractPythonProject } from "./project.js";
 
 import type { PyServedBeside, PythonPack } from "./pack.js";
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** What the pack states beside the run's first route, each as `by methods path`, with `*` for every method and `any` for any path. */
 async function besideOf(
   pack: PythonPack,
@@ -27,6 +35,7 @@ async function besideOf(
   others: Readonly<Record<string, readonly string[]>> = {},
 ): Promise<string[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "python-beside-"));
+  tempDirs.push(dir);
   for (const [file, text] of Object.entries({ "main.py": lines, ...others })) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), [...text, ""].join("\n"));
