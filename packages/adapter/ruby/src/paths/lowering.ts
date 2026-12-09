@@ -17,6 +17,7 @@ import {
   NodeSet,
   OWN_BODY_TYPES,
   rangeOf,
+  readCallArgs,
 } from "../ast.js";
 import { isBareMethodCall, localNamesIn } from "./bareCalls.js";
 import {
@@ -224,6 +225,59 @@ function strongestExit(kinds: readonly ExitKind[]): ExitKind {
   return kinds.includes("return") ? "return" : null;
 }
 
+/** What one arm runs, already lowered, and how it can leave the method. */
+interface ArmRuns {
+  readonly body: StatementBlock<RbNode>;
+  readonly exitKind: ExitKind;
+}
+
+/** One arm of a chain that runs the first arm whose test passes. */
+interface ChainArm extends ArmRuns {
+  readonly condition: ConditionHandle<RbNode>;
+}
+
+/** What a chain runs when no arm's test passes. A null body runs nothing. */
+interface ChainOtherwise {
+  readonly body: StatementBlock<RbNode> | null;
+  readonly exitKind: ExitKind;
+}
+
+/**
+ * The first arm as an `if`, with the arms after it nested in its else, the
+ * way `elsif` reads. A path into a later arm then states every earlier
+ * test false.
+ */
+function armChain(
+  first: ChainArm,
+  rest: readonly ChainArm[],
+  otherwise: ChainOtherwise,
+): StructuredStatement<RbNode> {
+  const [next, ...after] = rest;
+  return {
+    kind: "if",
+    condition: first.condition,
+    thenBody: first.body,
+    elseBody:
+      next === undefined ? otherwise.body : [armChain(next, after, otherwise)],
+    exitKind: strongestExit(
+      [first, ...rest, otherwise].map((arm) => arm.exitKind),
+    ),
+  };
+}
+
+/**
+ * A body that always runs, as the one statement its construct lowers to.
+ * The engine has no plain block, and a switch whose only group is the
+ * default runs its body on every path.
+ */
+function alwaysRuns(runs: ArmRuns): StructuredStatement<RbNode> {
+  return {
+    kind: "switch",
+    groups: [{ condition: null, hasTrailingBreak: true, body: runs.body }],
+    exitKind: runs.exitKind,
+  };
+}
+
 /** The clauses written after the statements of a `begin`, a method body or a block's body. */
 const TRY_CLAUSES = new Set(["rescue", "else", "ensure"]);
 
@@ -244,6 +298,7 @@ interface FormatArm {
   format: string;
   /** The arm as written up to its block, `format.json`. */
   header: string;
+  listsFormats: boolean;
   block: RbNode | null;
 }
 
@@ -277,6 +332,26 @@ function armBody(block: RbNode): RbNode {
   return field(block, "body") ?? block;
 }
 
+/** Whether a format call lists formats, as `format.any(:html, :atom)` does. A block passed with `&` isn't a format. */
+function listsFormats(call: RbNode): boolean {
+  return readCallArgs(field(call, "arguments")).positional.some(
+    (argument) => argument.type !== "block_argument",
+  );
+}
+
+/** The arm that runs when no other arm accepts the request. */
+function isCatchAllArm(arm: FormatArm, declared: RbFormatSwitch): boolean {
+  return (
+    !arm.listsFormats && (declared.matchesEvery ?? []).includes(arm.format)
+  );
+}
+
+/** Without a catch-all arm, a request no arm accepts makes the library raise. */
+const NO_FORMAT_ACCEPTED: ArmRuns = {
+  body: [{ kind: "exit", exit: "throw", exitKind: "throw" }],
+  exitKind: null,
+};
+
 /** The arm a statement is when it is a call on the block's parameter, or null. */
 function formatArmOf(statement: RbNode, parameter: string): FormatArm | null {
   if (statement.type !== "call") {
@@ -294,6 +369,7 @@ function formatArmOf(statement: RbNode, parameter: string): FormatArm | null {
       block === null
         ? statement.text
         : callHeaderOf(statement, block).sourceText,
+    listsFormats: listsFormats(statement),
     block,
   };
 }
@@ -706,7 +782,11 @@ class Lowerer {
     if (field(node, "value") === null) {
       return first === undefined
         ? { kind: "opaque", exitKind: this.exitKindOf(node) }
-        : this.lowerArmChain(first, rest, otherwise ?? null);
+        : armChain(
+            this.conditionArm(first),
+            rest.map((arm) => this.conditionArm(arm)),
+            this.caseOtherwise(otherwise ?? null),
+          );
     }
 
     const groups = arms.map((arm) => this.caseGroupOf(arm));
@@ -740,32 +820,22 @@ class Lowerer {
     };
   }
 
-  /** One arm as an `if`, with the arms after it nested in its else arm. */
-  private lowerArmChain(
-    arm: RbNode,
-    rest: readonly RbNode[],
-    otherwise: RbNode | null,
-  ): StructuredStatement<RbNode> {
-    const covered = [arm, ...rest, ...(otherwise === null ? [] : [otherwise])];
+  /** An arm of a `case` with no subject, which tests a condition of its own. */
+  private conditionArm(arm: RbNode): ChainArm {
     return {
-      kind: "if",
       condition: { sourceText: caseArmText(whenArmOf(arm)), expression: arm },
-      thenBody: this.lowerBlock(field(arm, "body")),
-      elseBody: this.lowerChainTail(rest, otherwise),
-      exitKind: strongestExit(covered.map((node) => this.exitKindOf(node))),
+      body: this.lowerBlock(field(arm, "body")),
+      exitKind: this.exitKindOf(arm),
     };
   }
 
-  /** What runs when an arm's test fails: the next arm, the else body, or nothing. */
-  private lowerChainTail(
-    rest: readonly RbNode[],
-    otherwise: RbNode | null,
-  ): StatementBlock<RbNode> | null {
-    const [next, ...after] = rest;
-    if (next !== undefined) {
-      return [this.lowerArmChain(next, after, otherwise)];
-    }
-    return otherwise === null ? null : this.lowerBlock(otherwise);
+  private caseOtherwise(otherwise: RbNode | null): ChainOtherwise {
+    return otherwise === null
+      ? { body: null, exitKind: null }
+      : {
+          body: this.lowerBlock(otherwise),
+          exitKind: this.exitKindOf(otherwise),
+        };
   }
 
   /** The construct a branch written as a statement or as an assignment's value lowers to. */
@@ -776,11 +846,9 @@ class Lowerer {
   }
 
   /**
-   * `respond_to do |format| ... end` runs one arm per request, picked by
-   * the format the request accepts, so it lowers to a switch with an arm
-   * per `format.x`. The arm that accepts every format is the default.
-   * Without one, a request no arm accepts makes the library raise. Null
-   * when the block contains anything besides those arms.
+   * `respond_to do |format| ... end` runs one arm per request. The named
+   * arms lower as an `elsif` chain that ends in the catch-all arm, or in
+   * the library's raise without one. Null for anything besides arms.
    */
   private lowerFormatSwitch(
     node: RbNode,
@@ -795,37 +863,43 @@ class Lowerer {
     ) {
       return null;
     }
+
     const parameter = soleBlockParameter(block);
     if (parameter === null) {
       return null;
     }
+
     const arms = blockBodyStatements(block).map((statement) =>
       formatArmOf(statement, parameter),
     );
     if (arms.length === 0 || arms.some((arm) => arm === null)) {
       return null;
     }
-    const groups = (arms as FormatArm[]).map(
-      (arm): CaseGroup<RbNode> => ({
-        condition:
-          arm.format === declared.matchesEvery
-            ? null
-            : { sourceText: arm.header, expression: null },
-        hasTrailingBreak: true,
-        body: arm.block === null ? [] : this.lowerBlock(armBody(arm.block)),
-      }),
-    );
-    const named = groups.filter((group) => group.condition !== null);
-    const fallback = groups.find((group) => group.condition === null) ?? {
-      condition: null,
-      hasTrailingBreak: true,
-      body: [{ kind: "exit", exit: "throw", exitKind: "throw" }],
-    };
-    return {
-      kind: "switch",
-      groups: [...named, fallback],
-      exitKind: this.exitKindOf(node),
-    };
+
+    const formatArms = arms as FormatArm[];
+    const catchAll = formatArms.find((arm) => isCatchAllArm(arm, declared));
+    const [first, ...rest] = formatArms
+      .filter((arm) => !isCatchAllArm(arm, declared))
+      .map((arm) => ({
+        condition: { sourceText: arm.header, expression: null },
+        ...this.formatArmRuns(arm),
+      }));
+    const otherwise =
+      catchAll === undefined
+        ? NO_FORMAT_ACCEPTED
+        : this.formatArmRuns(catchAll);
+    return first === undefined
+      ? alwaysRuns(otherwise)
+      : armChain(first, rest, otherwise);
+  }
+
+  private formatArmRuns(arm: FormatArm): ArmRuns {
+    return arm.block === null
+      ? { body: [], exitKind: null }
+      : {
+          body: this.lowerBlock(armBody(arm.block)),
+          exitKind: this.exitKindOf(arm.block),
+        };
   }
 
   lower(node: RbNode): StructuredStatement<RbNode> {

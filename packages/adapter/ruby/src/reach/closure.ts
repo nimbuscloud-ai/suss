@@ -926,7 +926,7 @@ function readableBodyOf(
 ): ReadableBody | null {
   return node.type === PROGRAM_TYPE
     ? moduleScopeBody(node)
-    : methodBody(node, facts);
+    : methodBody(node, { facts });
 }
 
 /**

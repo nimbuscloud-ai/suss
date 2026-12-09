@@ -15,9 +15,10 @@ import {
 import { emitValueFacts } from "./facts/values.js";
 import { emitRequireFacts } from "./facts.js";
 import { parseRuby } from "./parser.js";
+import { invocationSitesIn, methodBody } from "./paths/effects.js";
 import { findRubyFiles } from "./project.js";
 import { raisesIn } from "./raises.js";
-import { responseBranches } from "./responseStatus.js";
+import { helperResponse, responseBranches } from "./responseStatus.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
 import type {
@@ -414,7 +415,7 @@ describe("responseBranches, one branch per path", () => {
 
   const FORMATS: Partial<ControllerActions> = {
     ...RAILS_LIKE,
-    formatSwitch: { name: "respond_to", matchesEvery: "any" },
+    formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
   };
 
   it("reads each format block as one branch when the pack declares the format switch", async () => {
@@ -426,7 +427,93 @@ describe("responseBranches, one branch per path", () => {
       { kind: "written", value: 302 },
       { kind: "written", value: 201 },
     ]);
-    expect(conditions(branches)).toEqual([["format.html"], ["format.json"]]);
+    expect(conditions(branches)).toEqual([
+      ["format.html"],
+      ["!format.html", "format.json"],
+    ]);
+  });
+
+  it("keeps the calls in one format arm off another arm's response", async () => {
+    const method = await actionMethod(
+      [
+        "    respond_to do |format|",
+        "      format.html { prepare_page }",
+        "      format.json { render json: item, status: :ok }",
+        "    end",
+      ].join("\n"),
+    );
+    const pattern = controllerActionsPattern(FORMATS);
+    const read = methodBody(method, { formatSwitch: pattern.formatSwitch });
+    const effects =
+      read === null
+        ? []
+        : invocationSitesIn(read, new Set(["respond_to", "render"]));
+    const branches = responseBranches(method, pattern, effects, undefined);
+    expect(
+      (branches ?? []).map((branch) => ({
+        conditions: branch.conditions.map(
+          (c) => `${c.polarity === "negative" ? "!" : ""}${c.sourceText}`,
+        ),
+        callees: branch.effects.map((effect) =>
+          effect.type === "invocation" ? effect.callee : effect.type,
+        ),
+      })),
+    ).toEqual([
+      { conditions: ["!format.html", "format.json"], callees: ["item"] },
+      { conditions: ["format.html"], callees: ["prepare_page"] },
+    ]);
+  });
+
+  it("keeps a helper's responses in one format arm off a later arm", async () => {
+    const tree = await parseRuby(
+      [
+        "class ReportsController < ApplicationController",
+        "  def index",
+        "    respond_to do |format|",
+        "      format.csv { send_export }",
+        "      format.turbo_stream { head :accepted }",
+        "    end",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def send_export",
+        "    head :ok if ready?",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+    const classBody = field(tree.rootNode.namedChildren[0] as RbNode, "body");
+    const methods = instanceMethodsByName(classBody as RbNode);
+    const pattern = controllerActionsPattern(FORMATS);
+    const helper = helperResponse(
+      methods.get("send_export") as RbNode,
+      pattern,
+      undefined,
+    );
+    const branches = responseBranches(
+      methods.get("index") as RbNode,
+      pattern,
+      [],
+      undefined,
+      {
+        respondingHelper: (name) => (name === "send_export" ? helper : null),
+      },
+    );
+    expect(
+      (branches ?? []).map((branch) => [
+        branch.statusCodeReading?.reading.kind === "written"
+          ? branch.statusCodeReading.reading.value
+          : "implicit",
+        ...branch.conditions.map(
+          (c) => `${c.polarity === "negative" ? "!" : ""}${c.sourceText}`,
+        ),
+      ]),
+    ).toEqual([
+      [200, "format.csv", "ready?"],
+      [202, "!format.csv", "format.turbo_stream"],
+      ["implicit", "format.csv", "!ready?"],
+    ]);
   });
 
   it("runs the format that accepts every request when no other format matched", async () => {
@@ -439,6 +526,36 @@ describe("responseBranches, one branch per path", () => {
       { kind: "written", value: 404 },
     ]);
     expect(conditions(branches)).toEqual([["!format.json"], ["format.json"]]);
+  });
+
+  it("keeps each format.any that lists formats, ahead of a format.all catch-all", async () => {
+    const branches = await branchesOf(
+      [
+        "    respond_to do |format|",
+        "      format.any(:html, :atom) { redirect_to login_path }",
+        "      format.any(:xml, :json) { head :unauthorized }",
+        "      format.all { head :not_acceptable }",
+        "    end",
+      ].join("\n"),
+      {
+        ...FORMATS,
+        statusCodeNames: {
+          ...FORMATS.statusCodeNames,
+          unauthorized: 401,
+          not_acceptable: 406,
+        },
+      },
+    );
+    expect(readings(branches)).toMatchObject([
+      { kind: "written", value: 302 },
+      { kind: "written", value: 401 },
+      { kind: "written", value: 406 },
+    ]);
+    expect(conditions(branches)).toEqual([
+      ["format.any(:html, :atom)"],
+      ["!format.any(:html, :atom)", "format.any(:xml, :json)"],
+      ["!format.any(:html, :atom)", "!format.any(:xml, :json)"],
+    ]);
   });
 
   it("keeps reading the block as a loop when it does more than pick a format", async () => {

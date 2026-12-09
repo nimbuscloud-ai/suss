@@ -54,7 +54,7 @@ export function withResponseReads(
   method: RbNode,
   reads: ResponseReads,
 ): RawBranch[] {
-  const body = methodBody(method, reads.facts);
+  const body = methodBody(method, { facts: reads.facts });
   const found = body === null ? [] : readsIn(body, reads.facts);
   if (found.length === 0) {
     return [...branches];

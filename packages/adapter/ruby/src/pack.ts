@@ -682,8 +682,12 @@ export interface LibraryException {
 export interface RbFormatSwitch {
   /** The call's own name, `respond_to` for Rails. */
   name: string;
-  /** The format that accepts every request, `any` for Rails. */
-  matchesEvery?: string;
+  /**
+   * The names of the format that accepts every request, Rails' `any` and
+   * its alias `all`. A call to one of them is the catch-all only when it
+   * lists no formats. `format.any(:html, :atom)` is an arm like any other.
+   */
+  matchesEvery?: readonly string[];
 }
 
 /**

@@ -53,7 +53,7 @@
   "body": "suss: tree-sitter-ruby field name for a block's own body",
   "receiver": "suss: tree-sitter-ruby field name for a call's receiver expression",
   "method": "suss: tree-sitter-ruby field name for a call's method name",
-  "all": "Rails routing DSL: the via: value on match that routes every HTTP method",
+  "all": "Rails routing DSL: the via: value on match that routes every HTTP method. Rails: ActionController::MimeResponds::Collector#all, an alias of any",
   "_": "Rails routing DSL: ActionDispatch::Routing::Mapper#add_route writes each - in a bare verb's one-word path as _ when it takes the action from the path",
   "mount": "Rails routing DSL: ActionDispatch::Routing::Mapper::Base#mount, serving an engine's route set under a path",
   "routes": "Rails: Rails::Engine#routes, the route set an app or engine draws into",
