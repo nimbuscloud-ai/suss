@@ -164,8 +164,16 @@ export class LiveSocket {
       kind: "read",
       outDir: summaryDir,
     });
-    if (reply !== null && "report" in reply) {
-      return reply.report as BuildReport;
+    if (
+      reply !== null &&
+      "report" in reply &&
+      typeof reply.report === "object" &&
+      reply.report !== null
+    ) {
+      return normalizeBuildReport(
+        reply.report as Record<string, unknown>,
+        summaryDir,
+      );
     }
     await this.takeOver();
     return null;
@@ -199,7 +207,15 @@ export class LiveSocket {
       const report = await this.project.buildNow();
       clearEarlierReads(asked.outDir);
       copyReads(this.project.summaryDir, asked.outDir);
-      return { report };
+      // Older servers read `report.packHealth.trimEnd()` on the wire reply.
+      // Include it here without adding it back to `BuildReport`.
+      return {
+        report: {
+          ...report,
+          packHealth:
+            report.unread.length === 0 ? "" : report.unread.join("\n"),
+        },
+      };
     }
     return await serveCommand(this.project, asked);
   }
@@ -450,6 +466,49 @@ function realPath(candidate: string): string {
   } catch {
     return candidate;
   }
+}
+
+/**
+ * Turns a wire reply's `report` into a valid `BuildReport`. Servers
+ * running different versions of `@suss/mcp` can then share a socket
+ * without crashing on added or renamed fields.
+ */
+function normalizeBuildReport(
+  raw: Record<string, unknown>,
+  summaryDir: string,
+): BuildReport {
+  return {
+    summaryDir:
+      typeof raw.summaryDir === "string" ? raw.summaryDir : summaryDir,
+    ran: stringList(raw.ran),
+    failed: stringList(raw.failed),
+    empty: stringList(raw.empty),
+    configured: raw.configured === true,
+    unread: unreadFromWire(raw),
+  };
+}
+
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+function unreadFromWire(value: Record<string, unknown>): string[] {
+  if (Array.isArray(value.unread)) {
+    return stringList(value.unread);
+  }
+
+  if (typeof value.packHealth === "string" && value.packHealth.trim() !== "") {
+    return value.packHealth
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+  }
+
+  return [];
 }
 
 function messageOf(error: unknown): string {
