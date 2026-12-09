@@ -40,6 +40,7 @@ import {
 } from "@suss/resolution";
 
 import {
+  BLOCK_TYPES,
   bodyStatements,
   enclosingDefinition,
   field,
@@ -947,8 +948,6 @@ function localsOwnerOf(node: RbNode): RbNode | null {
   }
   return BLOCK_TYPES.has(node.type) ? enclosingDefinition(node) : node;
 }
-
-const BLOCK_TYPES = new Set(["block", "do_block"]);
 
 /**
  * The calls this body makes, out of the ones the round asked about. A

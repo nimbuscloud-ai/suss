@@ -12,6 +12,7 @@
 
 import { ancestryOf } from "../ancestry.js";
 import {
+  BLOCK_TYPES,
   bodyStatements,
   field,
   methodsDefinedIn,
@@ -141,14 +142,19 @@ export async function buildReachContext(
   };
 }
 
-/** Every `def` written outside any class, module or other method. Ruby makes each one a private method of every object. */
+/**
+ * Every `def` written outside any class, module, method or block. Ruby
+ * makes each one a private method of every object. A block may run with
+ * another `self`, as RSpec's `describe` and `Class.new` do, and then a
+ * `def` in it belongs to that object's class.
+ */
 function topLevelMethodNodes(root: RbNode, found: RbNode[] = []): RbNode[] {
   for (const child of bodyStatements(root)) {
     if (child.type === "method") {
       found.push(child);
       continue;
     }
-    if (OWN_BODY_TYPES.has(child.type)) {
+    if (OWN_BODY_TYPES.has(child.type) || BLOCK_TYPES.has(child.type)) {
       continue;
     }
     topLevelMethodNodes(child, found);
