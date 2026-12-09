@@ -2514,6 +2514,10 @@
             },
             "negated": {
               "type": "boolean"
+            },
+            "strictly": {
+              "type": "string",
+              "enum": ["null", "undefined"]
             }
           },
           "required": ["type", "subject", "negated"],

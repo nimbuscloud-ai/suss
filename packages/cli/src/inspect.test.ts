@@ -1689,6 +1689,17 @@ describe("formatCondition", () => {
         operand: { type: "nullCheck", subject: id, negated: false },
       }),
     ).toBe("request.params.id != null");
+    expect(
+      formatCondition({
+        type: "negation",
+        operand: {
+          type: "nullCheck",
+          subject: id,
+          negated: false,
+          strictly: "undefined",
+        },
+      }),
+    ).toBe("request.params.id !== undefined");
   });
 
   it("wraps anything else it cannot flip", () => {
