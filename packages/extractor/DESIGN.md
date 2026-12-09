@@ -17,7 +17,22 @@ A pass-through contributes nothing. It passes the request on without responding,
 
 `composeWrappers` applies this across all the summaries in a run. It reads the `wrappers` metadata a unit records, finds each wrapper's summary by file and name, and lists their responses outermost first, in the order `mw1(mw2(handler))` reads. A wrapper the framework only calls on a throw goes last, and its responses are listed when some path ends by throwing, through the unit or through a wrapper in front of it. A Rails `rescue_from` handler covers a raise in a `before_action` the same as one in the action.
 
-A handler whose reference lists the classes it `catches` runs only for a throw of one of those classes or a subclass. The throw's `exceptionType` and `exceptionAncestors` say which classes it is. Handlers that list classes are tried in the order they are listed, and the first one that catches the throw ends the search. When the throw's ancestry is incomplete, a handler that says `mayCatchUnreadClasses` may catch it too, and a handler that says `mayCatchAny`, because the run could not read some of its classes, may catch any throw. Composition adds that handler's outcomes with `wrappers.catchUncertain`, and so does a handler that surely catches the throw but comes after one that may. A throw with no class may be caught by any of them. A handler registered more than once adds its outcomes once, uncertain only when no registration surely catches the throw. The checker counts an uncertain outcome as reached through a condition it could not read, so no finding says the route sends that status. A handler that lists no classes runs for every throw, which is how every adapter but Ruby's records one.
+A handler whose reference lists the classes it `catches` runs only for a throw of one of those classes or a subclass. The throw's `exceptionType` and `exceptionAncestors` say which classes it is. Handlers that list classes are tried in the order they are listed, and the first one that catches the throw ends the search. When the throw's ancestry is incomplete, a handler that says `mayCatchUnreadClasses` may catch it too, and a handler that says `mayCatchAny`, because the run could not read some of its classes, may catch any throw. Composition adds that handler's outcomes with `wrappers.catchUncertain`, and so does a handler that surely catches the throw but comes after one that may. A throw with no class may be caught by any of them. A handler registered more than once adds its outcomes once, uncertain only when no registration surely catches the throw. The checker counts an uncertain outcome as reached through a condition it could not read, so no finding says the route sends that status. A handler that lists no classes runs for every throw, which is how the TypeScript adapter records an Express error middleware.
+
+Starlette and Flask hand an exception to the handler registered for the class nearest it in its ancestry, whatever order the handlers were registered in. A reference that says `picksNearestClass` is tried that way: the handler for the throw's own class first, then the one for each class it inherits from in turn, and last one that lists no classes, which those frameworks keep for any exception no other handler takes. Handlers without the flag are tried before those, in the order listed, as a flask-restx `Api` tries its own before the app's.
+
+An error handler's own paths can test the class and send a status off the error, as Express error middleware does:
+
+```ts
+app.use((err, req, res, next) => {
+  if (err instanceof NotFound) {
+    return res.status(404).json({ error: "missing" });
+  }
+  res.status(err.status || 500).json({ error: err.message });
+});
+```
+
+The adapter records on each such path, in `handedError`, the class tests it is under, the fields of the error its status comes from, and the status it falls back to. A handler catches a throw when every path the throw can take, going by those tests alone, responds. A path that hands the error on or throws again does not respond. Each path the throw takes is added once for each status it sends. Where the throw set one of the fields, as its `raised.statusFields` records, that status is sent. Where it set none, the fallback is sent with low confidence and the reason, which the checker reads the same way as an uncertain catch.
 
 A throw can say the status the framework sends by itself when nothing catches it, in `statusWhenUncaught`. Rails sends 404 for a `RecordNotFound` no `rescue_from` covers. A filter has one summary however many controllers inherit it, and each controller has its own handlers, so the Ruby adapter leaves the filter's raise as a throw with that status and composition settles it on each route. Where no handler on the route catches the throw, it becomes that response. Where a handler only may catch it, the throw and the response both stay. Where a handler surely catches it, the throw stays and the handler's outcomes are added beside it.
 
@@ -63,7 +78,9 @@ What becomes of a throw depends on the unit:
 
 - A route with no error handler gets the status the framework sends for it straight away.
 - A route with error handlers, and a wrapper, keep the throw, and composing the wrappers settles it on each route, the same as a throw the route writes itself.
-- A throw with no status the framework sends counts only on a route with an error handler that lists its class, or one it inherits from, so the handler surely catches it. Any other such throw stays on the helper. What the route sends for it is not known, and a throw no handler surely catches would put every status from 400 up in doubt on the route.
+- A throw with no status the framework sends counts only on a route with an error handler that surely catches it: one that lists its class, or one it inherits from, or one whose paths test for its class. Any other such throw stays on the helper. What the route sends for it is not known, and a throw no handler surely catches would put every status from 400 up in doubt on the route.
+
+A `catch` that throws what it caught again, around calls that all go to code the run read, throws only what those calls raise, and the route already has those from their summaries. The adapter marks that throw `raisedAtCalls`, and composition marks it `caught` and does not put it through the error handlers. Otherwise every handler's outcome would land on the route.
 
 A status the route's contract declares that only a helper sends counts as produced, by the same comparison composing the wrappers runs.
 
@@ -98,13 +115,13 @@ The class of what was raised comes from different places in each language:
 
 | Language | Where the class and its parents come from |
 |---|---|
-| Python | the pack: `raisedClass` on a status call says which class `abort(404)` raises, and `libraryExceptions` lists a library's classes with their parents and the status the framework sends for each |
+| Python | the project's `class Lost(Missing)` declarations, Python's own exception classes, and the pack: `raisedClass` on a status call says which class `abort(404)` raises, and `libraryExceptions` lists a library's classes with their parents and the status the framework sends for each |
 | Ruby | the project's `class Lost < Missing` declarations, and the pack's `libraryExceptions` |
 | TypeScript | `extends` clauses, the library's type declarations included when they are installed |
 
 A class whose parents the run did not read has incomplete ancestry, and a handler that lists a library class may catch it. When such a handler, or a path that may raise again, decides whether an outcome reaches the route, the outcome gets `catchUncertain`, and a finding about it is low confidence with that reason.
 
-`raises` has the outcomes that surely leave a helper, and `mayRaise` adds the ones a handler on the way may catch. `composeUnits` takes `caughtBy`, `raised` and `rejects` off every summary when it is done, so they never reach the output.
+`raises` has the outcomes that surely leave a helper, and `mayRaise` adds the ones a handler on the way may catch. `composeUnits` takes `caughtBy`, `raised`, `handedError`, `raisedAtCalls` and `rejects` off every summary when it is done, so they never reach the output.
 
 ### Gaps in reading handlers
 

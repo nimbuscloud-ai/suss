@@ -1201,6 +1201,7 @@ interface TerminalPattern {
   extraction: TerminalExtraction;
   inEveryUnit?: boolean;
   producesResponse?: boolean;
+  thrownStatusFields?: string[];
 }
 ```
 
@@ -1211,6 +1212,7 @@ interface TerminalPattern {
 | `extraction` | Where the status code and body come from. See [`TerminalExtraction`](#terminalextraction). | required |
 | `inEveryUnit` | Reads the terminal in every unit, whichever pack found it. See [Process exit](#process-exit). | unset |
 | `producesResponse` | On a throw terminal, says the framework turns the thrown status into the wire response. See [`throwExpression`](#throwexpression). | unset |
+| `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
 
 ### `returnShape`
 
@@ -1294,6 +1296,16 @@ throw new HTTPException(404, { message: "no such order" });
 ```
 
 Set `producesResponse: true` on the terminal when the framework turns the thrown status into the wire response, which HTTP packs do. A pack reading a non-HTTP code space off a throw leaves it off and the throw stays a throw.
+
+Set `thrownStatusFields` when the framework reads the status off the thrown value instead. Express sends `err.status`, or else `err.statusCode`, and its pack declares `["status", "statusCode"]`:
+
+```ts
+class NotFound extends Error { status = 404; }
+throw new NotFound();                                    // 404
+throw Object.assign(new Error("gone"), { status: 410 }); // 410
+```
+
+The throw stays a throw, and the app's own error handlers see it first. When no handler responds, the route sends the status.
 
 ### `functionCall`
 

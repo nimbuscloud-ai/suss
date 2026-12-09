@@ -48,12 +48,34 @@ export const CaughtBySchema = z.object({
   rejected: z.enum(["may", "no"]).optional(),
 });
 
-/** The class of what a transition raises, for one whose output is the response the raise sends. */
+/**
+ * The class of what a transition raises: for a response the raise sends,
+ * and for a throw whose class the adapter read.
+ */
 export const RaisedClassSchema = z.object({
   exceptionType: z.string(),
   exceptionAncestors: z.array(z.string()).optional(),
   /** True when an ancestor is a class the run did not read. */
   ancestryIncomplete: z.boolean().optional(),
+  /** The statuses the raised value sets, by field, `{ status: 404 }`, as far as the run read them. */
+  statusFields: z.record(z.string(), z.number().int()).optional(),
+});
+
+/**
+ * One path through an error handler, with what it asks of the error the
+ * framework handed it. Composition puts a raise through the paths whose
+ * tests its class passes.
+ */
+export const HandedErrorSchema = z.object({
+  tests: z.array(ClassTestSchema),
+  /**
+   * The fields of the error the path sends as its status, the first one
+   * that is set: `["status", "statusCode"]` for
+   * `res.status(err.status || err.statusCode || 500)`.
+   */
+  statusFrom: z.array(z.string()).optional(),
+  /** The status the path sends when none of them is set, 500 there. */
+  fallbackStatus: z.number().int().optional(),
 });
 
 export type CaughtClasses = z.infer<typeof CaughtClassesSchema>;
@@ -62,3 +84,4 @@ export type RaisedAgain = z.infer<typeof RaisedAgainSchema>;
 export type CatchClause = z.infer<typeof CatchClauseSchema>;
 export type CaughtBy = z.infer<typeof CaughtBySchema>;
 export type RaisedClass = z.infer<typeof RaisedClassSchema>;
+export type HandedError = z.infer<typeof HandedErrorSchema>;
