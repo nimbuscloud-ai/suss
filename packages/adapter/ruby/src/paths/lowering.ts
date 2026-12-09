@@ -224,6 +224,42 @@ function strongestExit(kinds: readonly ExitKind[]): ExitKind {
   return kinds.includes("return") ? "return" : null;
 }
 
+/** One arm of a chain that runs the first arm whose test passes, already lowered. */
+interface ChainArm {
+  readonly condition: ConditionHandle<RbNode>;
+  readonly body: StatementBlock<RbNode>;
+  readonly exitKind: ExitKind;
+}
+
+/** What a chain runs when no arm's test passes. A null body runs nothing. */
+interface ChainOtherwise {
+  readonly body: StatementBlock<RbNode> | null;
+  readonly exitKind: ExitKind;
+}
+
+/**
+ * The first arm as an `if`, with the arms after it nested in its else, the
+ * way `elsif` reads. A path into a later arm then states every earlier
+ * test false.
+ */
+function armChain(
+  first: ChainArm,
+  rest: readonly ChainArm[],
+  otherwise: ChainOtherwise,
+): StructuredStatement<RbNode> {
+  const [next, ...after] = rest;
+  return {
+    kind: "if",
+    condition: first.condition,
+    thenBody: first.body,
+    elseBody:
+      next === undefined ? otherwise.body : [armChain(next, after, otherwise)],
+    exitKind: strongestExit(
+      [first, ...rest, otherwise].map((arm) => arm.exitKind),
+    ),
+  };
+}
+
 /** The clauses written after the statements of a `begin`, a method body or a block's body. */
 const TRY_CLAUSES = new Set(["rescue", "else", "ensure"]);
 
@@ -706,7 +742,11 @@ class Lowerer {
     if (field(node, "value") === null) {
       return first === undefined
         ? { kind: "opaque", exitKind: this.exitKindOf(node) }
-        : this.lowerArmChain(first, rest, otherwise ?? null);
+        : armChain(
+            this.conditionArm(first),
+            rest.map((arm) => this.conditionArm(arm)),
+            this.caseOtherwise(otherwise ?? null),
+          );
     }
 
     const groups = arms.map((arm) => this.caseGroupOf(arm));
@@ -740,32 +780,22 @@ class Lowerer {
     };
   }
 
-  /** One arm as an `if`, with the arms after it nested in its else arm. */
-  private lowerArmChain(
-    arm: RbNode,
-    rest: readonly RbNode[],
-    otherwise: RbNode | null,
-  ): StructuredStatement<RbNode> {
-    const covered = [arm, ...rest, ...(otherwise === null ? [] : [otherwise])];
+  /** An arm of a `case` with no subject, which tests a condition of its own. */
+  private conditionArm(arm: RbNode): ChainArm {
     return {
-      kind: "if",
       condition: { sourceText: caseArmText(whenArmOf(arm)), expression: arm },
-      thenBody: this.lowerBlock(field(arm, "body")),
-      elseBody: this.lowerChainTail(rest, otherwise),
-      exitKind: strongestExit(covered.map((node) => this.exitKindOf(node))),
+      body: this.lowerBlock(field(arm, "body")),
+      exitKind: this.exitKindOf(arm),
     };
   }
 
-  /** What runs when an arm's test fails: the next arm, the else body, or nothing. */
-  private lowerChainTail(
-    rest: readonly RbNode[],
-    otherwise: RbNode | null,
-  ): StatementBlock<RbNode> | null {
-    const [next, ...after] = rest;
-    if (next !== undefined) {
-      return [this.lowerArmChain(next, after, otherwise)];
-    }
-    return otherwise === null ? null : this.lowerBlock(otherwise);
+  private caseOtherwise(otherwise: RbNode | null): ChainOtherwise {
+    return otherwise === null
+      ? { body: null, exitKind: null }
+      : {
+          body: this.lowerBlock(otherwise),
+          exitKind: this.exitKindOf(otherwise),
+        };
   }
 
   /** The construct a branch written as a statement or as an assignment's value lowers to. */
