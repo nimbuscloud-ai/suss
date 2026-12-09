@@ -13,6 +13,7 @@
 
 import {
   functionCallBinding,
+  normalizeCalleeText,
   placeArgTargets,
   placeCalleeParameters,
   placeCalls,
@@ -61,11 +62,14 @@ import {
   bodyCalls,
   calleeMethodName,
   calleeText,
+  callPlace,
   callsReported,
   handedBlockCalls,
+  innerLinks,
   isArglessReceiverCall,
   methodBody,
   moduleScopeBody,
+  placeOfEffect,
 } from "../paths/effects.js";
 import { askSourcesOfBodies, withSlotSources } from "../provenance.js";
 import { helperRaiseEndings } from "../raisedStatuses.js";
@@ -740,22 +744,24 @@ function subclassAt(
 }
 
 /**
- * Removes property reads from a unit built before the walk ran. The
- * effect list is written while the body is read, before anything decides
- * whether `config.host` runs a method, so every no-argument call goes on
- * it and the ones that reached nothing are removed here.
+ * Removes the calls that reached nothing from a unit built before the
+ * walk ran: property reads, and chain links the outer call covers.
  */
 export function dropPropertyReads(
   raw: RawCodeStructure,
-  callees: ReadonlySet<string> | undefined,
+  dropped: ReadonlySet<string> | undefined,
 ): void {
-  if (callees === undefined) {
+  if (dropped === undefined) {
     return;
   }
   for (const branch of raw.branches) {
-    branch.effects = branch.effects.filter(
-      (effect) => effect.type !== "invocation" || !callees.has(effect.callee),
-    );
+    branch.effects = branch.effects.filter((effect) => {
+      if (effect.type !== "invocation") {
+        return true;
+      }
+      const place = placeOfEffect(effect);
+      return place === undefined || !dropped.has(place);
+    });
   }
   raw.branches = raw.branches.filter((branch) => !saysNothing(branch));
 }
@@ -785,7 +791,7 @@ interface Scan {
   readonly possibleTargets: ReadonlyMap<string, readonly DeclaredAt[]>;
   readonly parameterCalls: readonly ParameterCall[];
   readonly passedPositions: ReadonlySet<string>;
-  /** The no-argument calls in this body that reached no project method, by callee text. */
+  /** The no-argument calls and chain links in this body that reached no project method, by `callPlace`. */
   readonly propertyReads: ReadonlySet<string>;
   /** In a test, the class each call was sent to, by callee text. */
   readonly receiverClasses: ReadonlyMap<string, ReceiverClass>;
@@ -828,8 +834,10 @@ function methodReferenceSymbol(node: RbNode): RbNode | null {
 /** A body's calls, collected before the round asks the rules about all of them at once. */
 interface BodyCalls {
   readonly calls: RbNode[];
-  /** Every call in this body with no arguments. The summary already has an effect for each. */
-  readonly argless: RbNode[];
+  /** Every call in this body with no arguments, and every link of a chain. The summary already has an effect for each, and keeps it only when the walk says so. */
+  readonly walkSettles: RbNode[];
+  /** The links of a chain among the calls, by node id. */
+  readonly links: ReadonlySet<number>;
   readonly site: CallSite;
   /** Where one call is written, which for an example that runs a shared group's blocks can be another file. */
   readonly siteFor: (call: RbNode) => CallSite;
@@ -857,8 +865,11 @@ function bodyOf(source: ReachedFunction, options: ReachOptions): BodyCalls {
   };
   const written = callsWrittenIn(source.node, run, options);
   const reported = (among: RbNode[]): RbNode[] =>
-    callsReported(among, (call) =>
-      mightReadAsACall(call, siteFor(call), options.context),
+    callsReported(
+      among,
+      (call) =>
+        mayRunAnEntry(call) ||
+        mightReadAsACall(call, siteFor(call), options.context),
     );
   const calls = reported(written);
   const handed =
@@ -871,9 +882,13 @@ function bodyOf(source: ReachedFunction, options: ReachOptions): BodyCalls {
           ),
         )
       : [];
+  const links = innerLinks(written);
   return {
     calls,
-    argless: written.filter(isArglessReceiverCall),
+    walkSettles: written.filter(
+      (call) => isArglessReceiverCall(call) || links.has(call.id),
+    ),
+    links,
     site,
     siteFor,
     predicateOf: (call) => run?.predicateOf?.(call) ?? null,
@@ -978,6 +993,45 @@ function readsTheObjectSetUp(
   return outcome.kind === "followed" || outcome.onClass !== undefined;
 }
 
+/** The methods a call runs, one it was followed into or each one a hash or `send` may pick. */
+function methodsRun(
+  settled: CalleeResolution,
+  dispatched: DispatchedCall | undefined,
+): readonly ReachedFunction[] {
+  return settled.kind === "followed"
+    ? [settled.target]
+    : (dispatched?.targets ?? []);
+}
+
+function linksLast(
+  calls: readonly RbNode[],
+  links: ReadonlySet<number>,
+): readonly RbNode[] {
+  return [
+    ...calls.filter((call) => !links.has(call.id)),
+    ...calls.filter((call) => links.has(call.id)),
+  ];
+}
+
+/** What the calls of a body that are not links run, by the text the link step matches them on. */
+class MethodsByText {
+  private readonly ran = new Map<string, string>();
+
+  record(callee: string, runs: readonly ReachedFunction[]): void {
+    this.ran.set(normalizeCalleeText(callee), namesOf(runs));
+  }
+
+  /** Whether a link that runs these can be listed beside them. */
+  agrees(callee: string, runs: readonly ReachedFunction[]): boolean {
+    const other = this.ran.get(normalizeCalleeText(callee));
+    return runs.length > 0 && (other === undefined || other === namesOf(runs));
+  }
+}
+
+function namesOf(runs: readonly ReachedFunction[]): string {
+  return runs.map(keyOf).sort().join("\u0000");
+}
+
 function scanBody(
   source: ReachedFunction,
   ctx: ReachContext,
@@ -1009,8 +1063,9 @@ function scanBody(
   const passedPositions = new Set<string>();
   const seen = new Set<string>();
   const parameterCallsSeen = new Set<string>();
-  // No-argument calls that stay calls: each one that reached a project
-  // method, and in a test each one sent to a class the project defines.
+  // No-argument calls and chain links that stay calls: each one that
+  // reached a project method, and in a test each one sent to a class the
+  // project defines.
   const keptArgless = new Set<number>();
 
   // Records each `method(:name)` argument as passed into that position of
@@ -1085,7 +1140,8 @@ function scanBody(
     }
   };
 
-  for (const call of calls) {
+  const ranByText = new MethodsByText();
+  for (const call of linksLast(calls, read.links)) {
     const callee = calleeText(call);
     const callSite = read.siteFor(call);
     const predicate = read.predicateOf(call);
@@ -1096,6 +1152,20 @@ function scanBody(
     const dispatched =
       settled.kind === "stopped" ? read.dispatched.get(call.id) : undefined;
     const [only] = dispatched?.targets ?? [];
+    // The outer call already covers a link that runs nothing here. The link
+    // step goes by text, so a link that shares its text with a call that
+    // runs something else is followed and left off the list.
+    const link = read.links.has(call.id);
+    const runs = methodsRun(settled, dispatched);
+    if (link && !ranByText.agrees(callee, runs)) {
+      runs.forEach(follow);
+      continue;
+    }
+
+    if (!link) {
+      ranByText.record(callee, runs);
+    }
+
     // A call that may run any of several methods from a hash or a `send`
     // is followed into each, and placed as possible.
     if (dispatched !== undefined && only !== undefined && !dispatched.certain) {
@@ -1104,7 +1174,9 @@ function scanBody(
         callee,
         dispatched.targets.map((target) => placeOf(target, displayPathOf)),
       );
-      if (dispatched.unresolved > 0) {
+      if (link) {
+        keptArgless.add(call.id);
+      } else if (dispatched.unresolved > 0) {
         stops.add({ callee, reason: "unsettledValue" });
       }
       continue;
@@ -1171,7 +1243,7 @@ function scanBody(
       }
       continue;
     }
-    if (isArglessReceiverCall(call)) {
+    if (isArglessReceiverCall(call) || link) {
       keptArgless.add(call.id);
     }
     follow(outcome.target);
@@ -1204,7 +1276,7 @@ function scanBody(
     possibleTargets: placements.possibleTargets,
     parameterCalls,
     passedPositions,
-    propertyReads: propertyReadsAmong(read.argless, calls, keptArgless),
+    propertyReads: propertyReadsAmong(read.walkSettles, calls, keptArgless),
     receiverClasses: receiverClasses.settled,
   };
 }
@@ -1240,29 +1312,23 @@ function placeCallee(
 }
 
 /**
- * The no-argument calls that did not stay calls, by callee text, less any
- * text another kept call shares, since effects are dropped by text.
+ * The calls the walk settles that did not stay calls, by `callPlace`. A test
+ * example runs blocks from several files, so a kept call protects its place.
  */
 function propertyReadsAmong(
-  argless: readonly RbNode[],
+  walkSettles: readonly RbNode[],
   made: readonly RbNode[],
   keptArgless: ReadonlySet<number>,
 ): ReadonlySet<string> {
+  const settled = new Set(walkSettles.map((call) => call.id));
   const kept = new Set(
     made
-      .filter(
-        (call) => !isArglessReceiverCall(call) || keptArgless.has(call.id),
-      )
-      .map(calleeText),
+      .filter((call) => !settled.has(call.id) || keptArgless.has(call.id))
+      .map(callPlace),
   );
-  const reads = new Set<string>();
-  for (const call of argless) {
-    const text = calleeText(call);
-    if (!kept.has(text)) {
-      reads.add(text);
-    }
-  }
-  return reads;
+  return new Set(
+    walkSettles.map(callPlace).filter((place) => !kept.has(place)),
+  );
 }
 
 /**
