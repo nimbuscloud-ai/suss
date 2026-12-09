@@ -128,8 +128,8 @@ Confidence never changes a severity. A low finding is still reported. You decide
 | A wrapper, or a throw suss couldn't follow | It may send a status the summary doesn't show. |
 | A value compared with an enum | It may be one of the enum's values. |
 | A key of a body that suss couldn't settle, such as one an alias generator the project wrote decides | The body may send the key under another name, leave it out, or send another type. A key the body seems to leave out may be one of the keys whose name didn't settle. |
-| A field only some variants of a union body have | The consumer may narrow to those variants in a way suss couldn't follow. |
-| A body or object the provider allows to be null | The consumer may check for null, such as with optional chaining, in a way suss couldn't follow. |
+| A field only some variants of a union body have | The consumer may narrow to those variants in a way suss couldn't follow, or read the field before the guard that narrows. |
+| A body or object the provider allows to be null | The consumer may check for null in a way suss couldn't follow, or read the field only in a condition that checked for null first. |
 | Part of a side the finding cites, which the extract marked low confidence | The finding repeats the reason the summary records, such as a return that didn't match anything its pack reads. |
 
 A report prints the high-confidence findings first within each severity, and each low one with its reasons. `check`, `map`, `suss_check`, the plugin and the pull request action all take a filter that leaves the low ones out.
@@ -459,8 +459,8 @@ It's narrow on purpose.
 
 - A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart. `error` coming back undefined on the 200 is what it was testing for.
 - A body with spreads or an opaque shape isn't checked, and a status the provider returns across several transitions fires only when every one of them lacks the field.
-- A union body (such as an OpenAPI `oneOf`) is narrowed by the branch's guards first. A field every remaining variant has is covered, a field no variant has is reported at high confidence, and a field only some variants have is reported at low confidence.
-- Reading a field off a body or nested object the provider allows to be null without a null check is reported at low confidence, since suss can't always tell whether the client checked for null first.
+- A field no variant of a union body (such as an OpenAPI `oneOf`) has is reported at high confidence. A field only some variants have is covered when the branch's guards leave only variants that have it, such as after `body.kind === "link"`. Otherwise it's reported at low confidence, since the branch may read it before the guard.
+- Reading a field off a body or nested object the provider allows to be null is reported at low confidence. A guard that rules the null out, such as `if (body.courier)` or `body.courier !== null`, clears it, and so does reading with `?.` every time. `body.courier !== undefined` doesn't, since a null gets past it.
 - The branch has to run on the response: a status guard, a range such as `!res.ok`, or the fall-through over the 2xx class. A guard is read the way round it's written. The `else` of `res.status === 200` and the code after `if (res.ok) return` never run on a 200. A branch guarded on a body field never runs on a response whose body can't satisfy the guard.
 - A response declared as a range is one response that may arrive with any status in it. A branch on 404 is judged against the `4XX` body, and the finding mentions the range.
 
