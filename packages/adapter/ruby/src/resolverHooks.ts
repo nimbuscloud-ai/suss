@@ -19,7 +19,7 @@ import {
 } from "@suss/extractor";
 import { constantOf, shapeOfValue } from "@suss/values";
 
-import { methodInAncestry } from "./ancestry.js";
+import { methodFileOf, methodInAncestry, methodOwnerOf } from "./ancestry.js";
 import { children, field, METHOD_TYPES, rangeOf, spanOf } from "./ast.js";
 import { lastOf } from "./facts/values.js";
 import { withSlotSources } from "./provenance.js";
@@ -53,6 +53,8 @@ export interface HookDefinition {
   readonly name: string;
   readonly method: RbNode;
   readonly block: ReachedBody;
+  readonly file: string;
+  readonly enclosingQualifiedName: string | null;
 }
 
 /** The hook definitions that run for a class, in the order they run, and what could not be settled about the rest. */
@@ -97,7 +99,13 @@ function definitionsRun(
       return { definitions, unsettled: unsettledReason(lookup) };
     }
 
-    definitions.push({ name, method: lookup.method, block: lookup.block });
+    definitions.push({
+      name,
+      method: lookup.method,
+      block: lookup.block,
+      file: methodFileOf(lookup),
+      enclosingQualifiedName: methodOwnerOf(lookup),
+    });
     if (!callsSuper(lookup.method)) {
       break;
     }
@@ -194,7 +202,10 @@ export function hookUnit(
       range,
       span: spanOf(hook.method),
       exportName: hook.name,
-      exportPath: [hook.block.info.qualifiedName, hook.name],
+      exportPath:
+        hook.enclosingQualifiedName === null
+          ? [hook.name]
+          : [hook.enclosingQualifiedName, hook.name],
     },
     boundaryBinding: null,
     parameters: [],

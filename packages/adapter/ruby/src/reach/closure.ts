@@ -946,7 +946,26 @@ function siteOf(
     owner: nodeId(source.file, claimer ?? source.node),
     enclosingQualifiedName: source.enclosingQualifiedName,
     receiverClass: source.receiverClass,
+    ...(isDefineMethodBody(source.node) ? { selfIsInstance: true } : {}),
   };
+}
+
+/** Whether `node` is the inline block or lambda passed to a `define_method` call, which always runs on an instance. */
+function isDefineMethodBody(node: RbNode): boolean {
+  const parent = node.parent;
+  if (BLOCK_TYPES.has(node.type)) {
+    return (
+      parent?.type === "call" &&
+      field(parent, "method")?.text === "define_method"
+    );
+  }
+  if (node.type === LAMBDA_TYPE && parent?.type === "argument_list") {
+    const call = parent.parent;
+    return (
+      call?.type === "call" && field(call, "method")?.text === "define_method"
+    );
+  }
+  return false;
 }
 
 function localsOwnerOf(node: RbNode): RbNode | null {

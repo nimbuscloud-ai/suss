@@ -93,9 +93,11 @@ describe("a graphql-ruby field declared in any of the places Ruby allows", () =>
     );
   });
 
-  it("says the resolver behind a define_method field was not settled", () => {
-    expect(inspect.stdout).toContain("gql:R15DefineMethod.value");
-    expect(inspect.stdout).toContain(
+  it("follows the resolver behind a define_method field", () => {
+    expect(inspect.stdout).toMatch(
+      /gql:R15DefineMethod\.value\s+\(graphql-ruby resolver \| line 5\)\n\s+-> return string/,
+    );
+    expect(inspect.stdout).not.toContain(
       "defined with define_method, which this reader does not follow",
     );
   });

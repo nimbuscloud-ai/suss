@@ -1808,6 +1808,12 @@ export interface DefinesMethodMeaning {
    * name written there.
    */
   readonly naming?: { readonly prefix: string; readonly spacesAs: string };
+  /**
+   * Calling the defined method on a class or an instance of it gives back
+   * one of that class, as an ActiveRecord `scope` returns a relation of
+   * the model it is called on.
+   */
+  readonly givesBackOne?: boolean;
 }
 
 /** What a field assigned from a call declares, by what made the call. */

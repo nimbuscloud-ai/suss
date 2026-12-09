@@ -48,6 +48,8 @@ export interface DefinedMethod {
   readonly lambda: RbNode;
   /** Whether the method is the class's own, as a scope is, or its instances', as a Minitest `test` is. */
   readonly defines: "singleton" | "instance";
+  /** Whether calling the method gives back one of the class it is called on. */
+  readonly givesBackOne?: true;
 }
 
 /**
@@ -149,10 +151,21 @@ export function definedMethodsOf(
   for (const [classKey, declared] of bodies) {
     found.set(
       classKey,
-      ofKind(declared, "method").flatMap(({ name, body, defines }) => {
-        const lambda = (body as AstCapableValueOps).ast() as RbNode | null;
-        return lambda === null ? [] : [{ name, lambda, defines }];
-      }),
+      ofKind(declared, "method").flatMap(
+        ({ name, body, defines, givesBackOne }) => {
+          const lambda = (body as AstCapableValueOps).ast() as RbNode | null;
+          return lambda === null
+            ? []
+            : [
+                {
+                  name,
+                  lambda,
+                  defines,
+                  ...(givesBackOne ? { givesBackOne: true as const } : {}),
+                },
+              ];
+        },
+      ),
     );
   }
   return found;

@@ -17,6 +17,7 @@ import {
   createConstantFileCache,
   resolveConstantFileAgain,
 } from "./constantPath.js";
+import { describeDynamicBody } from "./defineMethod.js";
 import { envLookupAgain } from "./envReads.js";
 import { nodeId } from "./facts/values.js";
 import { rubyNodeOfKey } from "./values/evaluator.js";
@@ -155,9 +156,22 @@ function describeDefined(found: DefinedNames | undefined): string {
   if (found === undefined) {
     return "-";
   }
+  const exact = [...found.bodiesByName]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([name, bodies]) =>
+        `${name}=${bodies.map(describeDynamicBody).join("+")}`,
+    )
+    .join(",");
+  const patterns = found.patterns
+    .map(
+      ({ pattern, body }) => `${pattern.source}=${describeDynamicBody(body)}`,
+    )
+    .join(",");
   return [
     [...found.names].sort().join(","),
-    found.patterns.map((pattern) => pattern.source).join(","),
+    exact,
+    patterns,
     String(found.unreadable),
   ].join("|");
 }

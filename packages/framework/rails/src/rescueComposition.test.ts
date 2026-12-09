@@ -235,4 +235,114 @@ describe("rescue_from composed onto each route", () => {
       [500, "oops", false],
     ]);
   });
+
+  it("keeps the 500 when a scoped record calls a method defined via a concern class method's define_method", async () => {
+    const files: Record<string, string> = {
+      "config/routes.rb": `
+Rails.application.routes.draw do
+  resources :assets, only: [:show]
+end
+`,
+      "app/models/application_record.rb": `
+class ApplicationRecord < ActiveRecord::Base
+  self.abstract_class = true
+end
+`,
+      "app/lib/asset_errors.rb": `
+module AssetErrors
+  class ConnectionFailed < StandardError; end
+  class BadGateway < StandardError; end
+end
+`,
+      "app/lib/asset_fetcher.rb": `
+class AssetFetcher
+  def initialize(url)
+    @url = url
+  end
+
+  def perform
+    raise AssetErrors::ConnectionFailed if timed_out?
+  end
+end
+`,
+      "app/models/concerns/remote_asset.rb": `
+module RemoteAsset
+  extend ActiveSupport::Concern
+
+  class_methods do
+    def remote_attachment(attachment_name, limit, suppress_errors: true, attribute_name: nil)
+      attribute_name ||= :"\#{attachment_name}_remote_url"
+
+      define_method(:"download_\#{attachment_name}!") do |url = nil|
+        url ||= self[attribute_name]
+        return if url.blank?
+
+        begin
+          AssetFetcher.new(url).perform
+        rescue AssetErrors::ConnectionFailed, AssetErrors::BadGateway => e
+          raise e unless suppress_errors
+        end
+      end
+    end
+  end
+end
+`,
+      "app/models/asset.rb": `
+class Asset < ApplicationRecord
+  include RemoteAsset
+
+  LIMIT = 1024
+  remote_attachment :payload, LIMIT, suppress_errors: false, attribute_name: :source_url
+
+  scope :ready, -> { where.not(bucket_id: nil) }
+  scope :recent, -> { order(created_at: :desc) }
+end
+`,
+      "app/controllers/application_controller.rb": `
+class ApplicationController < ActionController::Base
+end
+`,
+      "app/controllers/assets_controller.rb": `
+class AssetsController < ApplicationController
+  before_action :load_asset
+  rescue_from AssetErrors::ConnectionFailed, AssetErrors::BadGateway, with: :server_error
+
+  def show
+    refresh! if @asset.stale?
+    head :ok
+  end
+
+  private
+
+  def load_asset
+    @asset = Asset.ready.recent.find(params[:id])
+  end
+
+  def refresh!
+    @asset.download_payload!
+    @asset.save!
+  end
+
+  def server_error
+    head :internal_server_error
+  end
+end
+`,
+    };
+    const summaries = await extractRailsProject(files, {
+      packFrom: (rails) =>
+        withActiveRecord(rails, { storageSystem: "postgresql" }),
+    });
+    const outcomes = outcomesOfShow(summaries, "AssetsController");
+    // `download_payload!` catches `ConnectionFailed` and re-raises it under
+    // `unless suppress_errors`, so the composed 500 is marked uncertain.
+    expect(outcomes).toContainEqual([500, "server_error", true]);
+    expect(outcomes).toContainEqual([404, "load_asset", false]);
+    expect(outcomes).toContainEqual([200, null, false]);
+    const refresh = summaries.find(
+      (summary) =>
+        summary.identity.exportPath?.join(".") === "AssetsController.refresh!",
+    );
+    expect(refresh?.gaps).toEqual([]);
+  });
 });

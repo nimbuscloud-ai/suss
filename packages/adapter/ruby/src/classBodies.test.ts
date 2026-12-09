@@ -10,12 +10,13 @@ import {
   classBody,
   definesMethod,
 } from "@suss/recognize";
-import { classMemberName } from "@suss/resolution";
+import { answersFor, classMemberName } from "@suss/resolution";
 
 import {
   collectFileConstants,
   emitConstantBindings,
 } from "./facts/constants.js";
+import { resolveValues } from "./facts/resolve.js";
 import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
 import { RunFacts } from "./project.js";
@@ -44,7 +45,11 @@ const ACTIVE_RECORD = classBody({
       events: ["create", "update", "destroy"],
       narrowedBy: { keyword: "on" },
     }),
-    scope: definesMethod({ name: { at: 0 }, body: { at: 1 } }),
+    scope: definesMethod({
+      name: { at: 0 },
+      body: { at: 1 },
+      givesBackOne: true,
+    }),
   },
 });
 
@@ -563,5 +568,48 @@ describe("a declaration read only in the library's own classes", () => {
     );
 
     expect(declaredIn(db)).toEqual(["Account: statuses"]);
+  });
+});
+
+describe("a scope whose result is typed as the model's relation", () => {
+  it("settles chained project scopes and concern scopes on the receiver class", async () => {
+    const db = await factsFor(
+      {
+        "models.rb": [
+          "module Filterable",
+          "  included do",
+          "    scope :ready, -> { where(ready: true) }",
+          "  end",
+          "end",
+          "",
+          "class Asset < ActiveRecord::Base",
+          "  include Filterable",
+          "  scope :recent, -> { order(created_at: :desc) }",
+          "end",
+          "",
+          "class Other < ActiveRecord::Base",
+          "end",
+          "",
+          "a = Asset.ready",
+          "b = Asset.ready.recent",
+          "c = Other.ready",
+          "",
+        ].join("\n"),
+      },
+      undefined,
+      RAILS_BODY_BLOCKS,
+    );
+    const named = new Map(
+      db.facts("rbConstantName").map((row) => [String(row[0]), String(row[1])]),
+    );
+    resolveValues(db, ["models.rb#a", "models.rb#b", "models.rb#c"]);
+    const classOf = (key: string) =>
+      answersFor(db, "wantedObjectOf", key)
+        .map((obj) => named.get(obj))
+        .filter((name): name is string => name !== undefined);
+
+    expect(classOf("models.rb#a")).toEqual(["Asset"]);
+    expect(classOf("models.rb#b")).toEqual(["Asset"]);
+    expect(classOf("models.rb#c")).toEqual([]);
   });
 });

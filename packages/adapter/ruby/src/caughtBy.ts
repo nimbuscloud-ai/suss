@@ -24,7 +24,7 @@ import {
 import { decidesPresence, presenceMethodsIn } from "./defaulted.js";
 import { classesOf, RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { handlersOver, rescuesAround } from "./handlers.js";
-import { isBareMethodCall, localNamesIn } from "./paths/bareCalls.js";
+import { isBareMethodCall, localsVisibleIn } from "./paths/bareCalls.js";
 import { caseArmOf } from "./paths/caseArms.js";
 import { lowerRubyBody } from "./paths/lowering.js";
 import { constructedClass } from "./raises.js";
@@ -69,7 +69,7 @@ export function handlersIn(
   const reading: Reading = {
     exceptions,
     nesting: nestingAt(method),
-    locals: localNamesIn(method),
+    locals: localsVisibleIn(method),
     read: new NodeMap(),
     body,
     facts,

@@ -713,6 +713,24 @@ const STATED_RULES = [
     "declared finder",
   ),
 
+  // A method a class body declares that gives back one of whichever class
+  // it is called on, as an ActiveRecord `scope` returns a relation of the
+  // model. `classGivesBackOne` goes first so demand only walks the
+  // receiver's ancestry for a method name some class declared that way.
+  rule(
+    "hop",
+    [v("r"), v("cls"), INSTANCE_STEP],
+    [
+      lit("call", v("r"), v("c")),
+      lit("readsProperty", v("c"), v("o"), v("m")),
+      lit("classGivesBackOne", v("owner"), v("m")),
+      lit("objectOf", v("o"), v("cls")),
+      lit("objectValue", v("cls")),
+      lit("hasAncestor", v("cls"), v("owner")),
+    ],
+    "declared class finder",
+  ),
+
   // The same word, for a library that takes the class as an argument
   // instead of as the receiver. The argument having to reach the base a
   // pack named is what keeps an unrelated `get` out.
@@ -2222,6 +2240,27 @@ const STATED_RULES = [
       lit("extends", v("c"), v("x")),
       lit("comesTo", v("x"), v("b")),
       lit("libraryBase", v("b"), v("n")),
+    ],
+  ),
+
+  // A class reaches itself and every base or mixin in its ancestry.
+  rule("hasAncestor", [v("c"), v("c")], [lit("objectValue", v("c"))]),
+  rule(
+    "hasAncestor",
+    [v("c"), v("a")],
+    [
+      lit("extends", v("c"), v("x")),
+      lit("comesTo", v("x"), v("b")),
+      lit("hasAncestor", v("b"), v("a")),
+    ],
+  ),
+  rule(
+    "hasAncestor",
+    [v("c"), v("a")],
+    [
+      lit("prepends", v("c"), v("x")),
+      lit("comesTo", v("x"), v("b")),
+      lit("hasAncestor", v("b"), v("a")),
     ],
   ),
   // A base a library hands back from a call rather than exporting as a

@@ -406,7 +406,7 @@ export function parameterDefaults(
 }
 
 /** Values to use for the parameters of the block or method around `node`, as a caller would supply them. */
-export type ParameterBindings = ReadonlyMap<string, string>;
+export type ParameterBindings = ReadonlyMap<string, string | Value>;
 
 /**
  * The abstract value `node` comes down to, through the facts when `db`
@@ -431,7 +431,10 @@ export function evaluatedValue(
     );
   }
   const supplied = new Map(
-    [...bindings].map(([name, value]) => [name, text(value)]),
+    [...bindings].map(([name, value]) => [
+      name,
+      typeof value === "string" ? text(value) : value,
+    ]),
   );
   return force(
     evaluator.evaluate(node, {

@@ -131,14 +131,14 @@ const RETURNS_A_RELATION = [
   "references",
   "only",
   "except",
+  "not",
 ];
 
 /**
  * A relation builder runs no query by itself, but code only builds one to
- * fetch the rows it narrows to, so the builders count as reads. `not` is
- * listed separately because `where.not(...)` calls it on a bare `where`.
+ * fetch the rows it narrows to, so the builders count as reads.
  */
-const READS = [...RUNS_A_QUERY, ...RETURNS_A_RELATION, "not"];
+const READS = [...RUNS_A_QUERY, ...RETURNS_A_RELATION];
 
 /**
  * Both take the statement first, either alone or at the head of an array
@@ -252,7 +252,11 @@ export function activeRecordClassBodies(): ClassBodyDeclaration[] {
           plural: true,
         }),
         ...callbacks,
-        scope: definesMethod({ name: { at: 0 }, body: { at: 1 } }),
+        scope: definesMethod({
+          name: { at: 0 },
+          body: { at: 1 },
+          givesBackOne: true,
+        }),
       },
     }),
   ];

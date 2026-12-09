@@ -1009,6 +1009,33 @@ describe("a class the caller makes one of", () => {
       ),
     ).toEqual(["touch"]);
   });
+
+  it("steps a class-declared finder to the receiver's class, including chained and inherited scopes", () => {
+    // module Filterable declares scope :ready; class Asset includes Filterable and declares scope :active;
+    // Asset.ready.active.find(id) settles to Asset, while Other.ready does not.
+    const scopes: Array<[string, ...string[]]> = [
+      ["objectValue", "Filterable"],
+      ["classGivesBackOne", "Filterable", ".ready"],
+      ["classGivesBackOne", "Filterable", "ready"],
+      ["objectValue", "Asset"],
+      ["binds", "FilterableRef", "Filterable"],
+      ["extends", "Asset", "FilterableRef"],
+      ["classGivesBackOne", "Asset", ".active"],
+      ["classGivesBackOne", "Asset", "active"],
+      ["objectValue", "Other"],
+      ["binds", "AssetRef", "Asset"],
+      ["readsProperty", "readyRead", "AssetRef", ".ready"],
+      ["call", "readyCall", "readyRead"],
+      ["readsProperty", "activeRead", "readyCall", "active"],
+      ["call", "activeCall", "activeRead"],
+      ["binds", "OtherRef", "Other"],
+      ["readsProperty", "otherReadyRead", "OtherRef", ".ready"],
+      ["call", "otherReadyCall", "otherReadyRead"],
+    ];
+    expect(kindsReached(scopes, "readyCall", "Asset")).toEqual(["instance"]);
+    expect(kindsReached(scopes, "activeCall", "Asset")).toEqual(["instance"]);
+    expect(kindsReached(scopes, "otherReadyCall", "Other")).toEqual([]);
+  });
 });
 
 describe("a construction as an object of its own", () => {

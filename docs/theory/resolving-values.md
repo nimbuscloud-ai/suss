@@ -59,7 +59,7 @@ Three layers do the work.
 
   <rect class="box" x="60" y="220" width="540" height="86" rx="6" />
   <text class="label" x="330" y="242" text-anchor="middle">2. One rule set joins the facts into a value graph</text>
-  <text class="note" x="330" y="260" text-anchor="middle">298 rules. 19 of them derive stepsTo(x, y, kind): one hop from a value to a value.</text>
+  <text class="note" x="330" y="260" text-anchor="middle">303 rules. 20 of them derive stepsTo(x, y, kind): one hop from a value to a value.</text>
   <text class="note" x="330" y="277" text-anchor="middle">reaches is the transitive closure of those hops, and it records</text>
   <text class="note" x="330" y="294" text-anchor="middle">the strongest kind of step the walk took.</text>
 
@@ -164,11 +164,11 @@ What `__enter__` returns depends on the library. The pack declares `entersAsSelf
 
 ## Layer 2: the value graph
 
-`RESOLUTION_RULES` in `packages/resolution/src/index.ts` is 298 rules. 19 of them derive `stepsTo(x, y, kind)`, which says the value `x` leads to the value `y` in one hop.
+`RESOLUTION_RULES` in `packages/resolution/src/index.ts` is 303 rules. 20 of them derive `stepsTo(x, y, kind)`, which says the value `x` leads to the value `y` in one hop.
 
-Two of them, for an argument and a property read, are written as `stepsTo` directly. The other seventeen are written as `hop`, and each gets a `stepsTo` twin, since a walk under a receiver context reads `hop`.
+Two of them, for an argument and a property read, are written as `stepsTo` directly. The other eighteen are written as `hop`, and each gets a `stepsTo` twin, since a walk under a receiver context reads `hop`.
 
-An adapter can add more hops, each with its twin, and those aren't among the 298. The Ruby adapter adds one, for `Const.new`.
+An adapter can add more hops, each with its twin, and those aren't among the 303. The Ruby adapter adds one, for `Const.new`.
 
 ```ts
 rule("nameHop", [v("x"), v("y")], [lit("binds", v("x"), v("y"))], "alias"),

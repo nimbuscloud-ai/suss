@@ -13,7 +13,15 @@
  * misses a call and never invents one.
  */
 
-import { bodyStatements, field, readAsType } from "../ast.js";
+import {
+  BLOCK_TYPES,
+  bodyStatements,
+  enclosingDefinition,
+  field,
+  LAMBDA_TYPE,
+  OWN_BODY_TYPES,
+  readAsType,
+} from "../ast.js";
 
 import type { RbNode } from "../parser.js";
 
@@ -133,6 +141,37 @@ export function localNamesIn(
     }
   };
   visit(definitionNode);
+  return names;
+}
+
+/**
+ * Every local name visible inside `definitionNode`: its own locals and
+ * parameters, plus those of any enclosing method or blocks when
+ * `definitionNode` is a block or lambda (such as a `define_method` body).
+ */
+export function localsVisibleIn(definitionNode: RbNode): Set<string> {
+  const names = localNamesIn(definitionNode);
+  if (
+    !BLOCK_TYPES.has(definitionNode.type) &&
+    definitionNode.type !== LAMBDA_TYPE
+  ) {
+    return names;
+  }
+  const enclosing = enclosingDefinition(definitionNode);
+  if (enclosing !== null) {
+    for (const name of localNamesIn(enclosing)) {
+      names.add(name);
+    }
+  }
+  let parent = definitionNode.parent;
+  while (parent !== null && parent !== enclosing) {
+    if (BLOCK_TYPES.has(parent.type)) {
+      for (const name of localNamesIn(parent, OWN_BODY_TYPES)) {
+        names.add(name);
+      }
+    }
+    parent = parent.parent;
+  }
   return names;
 }
 

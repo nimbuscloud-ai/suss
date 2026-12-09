@@ -94,6 +94,8 @@ export type ClassDeclaration =
       readonly body: ValueOps;
       /** Whether the method is the class's own or its instances'. */
       readonly defines: "singleton" | "instance";
+      /** Whether calling the method gives back one of the class it is called on. */
+      readonly givesBackOne?: true;
     };
 
 /** What every class and module a file writes declares in its body, in source order. */
@@ -279,6 +281,7 @@ function readDefinedMethod(
           name,
           body,
           defines: meaning.kind ?? "singleton",
+          ...(meaning.givesBackOne ? { givesBackOne: true } : {}),
         },
       ];
 }

@@ -233,6 +233,29 @@ describe("explainResolutionProof", () => {
     ]);
   });
 
+  it("surfaces a class-declared finder such as a scope as an assumption", () => {
+    const db = evaluated([
+      ["objectValue", "Asset"],
+      ["binds", "AssetRef", "Asset"],
+      ["classGivesBackOne", "Asset", ".ready"],
+      ["readsProperty", "readyCallee", "AssetRef", ".ready"],
+      ["call", "scoped", "readyCallee"],
+    ]);
+
+    const proof = proofOf(db, "comesTo", ["scoped", "Asset"]);
+    const explained = explainResolutionProof(proof, { describe: say });
+
+    expect(explained?.steps.map((step) => step.rule)).toEqual([
+      "declared class finder",
+    ]);
+    expect(explained?.steps[0].reason).toBe(
+      "scoped calls .ready on Asset, which gives back one of it",
+    );
+    expect(explained?.assumptions).toEqual([
+      "a class body declaration states that .ready gives back one of the class it is called on",
+    ]);
+  });
+
   it("surfaces a pack-declared finder that takes the class as an argument", () => {
     const db = evaluated([
       ["objectValue", "User"],
