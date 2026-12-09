@@ -345,11 +345,28 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
     );
   });
 
-  it("leaves a method defined with define_method unfollowed, since no fact says the class has it", async () => {
+  it("follows a method defined with define_method when its inline block is readable", async () => {
     writeQueryType("orders", ["OrderService.new.list_orders(current_user)"]);
     write("app/services/order_service.rb", [
       "class OrderService",
       "  define_method(:list_orders) { |user| user.orders }",
+      "end",
+    ]);
+
+    const summaries = await extract();
+    const reached = summaries.filter((summary) => summary.kind === "library");
+    expect(reached.map((summary) => summary.identity.exportPath)).toEqual([
+      ["OrderService", "list_orders"],
+    ]);
+    const field = unitNamed(summaries, "Query.orders");
+    expect(field.gaps).toEqual([]);
+  });
+
+  it("gaps a method defined with define_method when its body can't be read", async () => {
+    writeQueryType("orders", ["OrderService.new.list_orders(current_user)"]);
+    write("app/services/order_service.rb", [
+      "class OrderService",
+      "  define_method(:list_orders, order_lister)",
       "end",
     ]);
 
@@ -522,7 +539,7 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
     ).toEqual([]);
   });
 
-  it("gaps a call on a name a define_method loop was read to define", async () => {
+  it("follows a call on a name a define_method loop was read to define", async () => {
     writeQueryType("orders", [
       "Form::AdminSettings.new.update_site_title(current_user)",
     ]);
@@ -540,14 +557,49 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
 
     const summaries = await extract();
     const field = unitNamed(summaries, "Query.orders");
+    expect(field.gaps).toEqual([]);
+    expect(
+      summaries
+        .filter((summary) => summary.kind === "library")
+        .map((summary) => summary.identity.exportPath),
+    ).toEqual([["Form::AdminSettings", "update_site_title"]]);
+  });
+
+  it("gaps a call matching more than one define_method pattern in the receiver's ancestry", async () => {
+    writeQueryType("orders", [
+      "Form::AdminSettings.new.get_user(current_user)",
+    ]);
+    write("app/forms/admin_settings.rb", [
+      "class Form::AdminSettings",
+      '  OTHER_A.each { |a| define_method("get_\#{a}") { |v| v } }',
+      '  OTHER_B.each { |b| define_method("\#{b}_user") { |v| v } }',
+      "end",
+    ]);
+
+    const summaries = await extract();
+    const field = unitNamed(summaries, "Query.orders");
     expect(field.gaps).toContainEqual(
       expect.objectContaining({
         type: "unfollowedCall",
-        callee: "Form::AdminSettings.new.update_site_title",
+        callee: "Form::AdminSettings.new.get_user",
         description: expect.stringContaining(
           "lands on a method the project defines with define_method",
         ),
       }),
+    );
+  });
+
+  it("does not wildcard-match a define_method pattern on an unknown receiver", async () => {
+    writeQueryType("orders", ["unknown_receiver.get_user(current_user)"]);
+    write("app/forms/admin_settings.rb", [
+      "class Form::AdminSettings",
+      '  OTHER_A.each { |a| define_method("get_\#{a}") { |v| v } }',
+      "end",
+    ]);
+
+    const summaries = await extract();
+    expect(summaries.filter((summary) => summary.kind === "library")).toEqual(
+      [],
     );
   });
 
@@ -1784,11 +1836,28 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
     );
   });
 
-  it("reports the gap a define_method stop gives a no-argument call", async () => {
+  it("follows a no-argument call to a define_method with an inline block", async () => {
     writeQueryType("orders", ["entity = Entity.new", "entity.run"]);
     write("app/services/entity.rb", [
       "class Entity",
       "  define_method(:run) { 1 }",
+      "end",
+    ]);
+
+    const summaries = await extract();
+    expect(
+      summaries
+        .filter((summary) => summary.kind === "library")
+        .map((summary) => summary.identity.exportPath),
+    ).toEqual([["Entity", "run"]]);
+    expect(unitNamed(summaries, "Query.orders").gaps).toEqual([]);
+  });
+
+  it("reports the gap a define_method stop gives a no-argument call when its body can't be read", async () => {
+    writeQueryType("orders", ["entity = Entity.new", "entity.run"]);
+    write("app/services/entity.rb", [
+      "class Entity",
+      "  define_method(:run, runner_proc)",
       "end",
     ]);
 

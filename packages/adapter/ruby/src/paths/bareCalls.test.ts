@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseRuby } from "../parser.js";
-import { isBareMethodCall } from "./bareCalls.js";
+import { isBareMethodCall, localsVisibleIn } from "./bareCalls.js";
 
 import type { RbNode } from "../parser.js";
 
@@ -49,5 +49,41 @@ describe("an identifier in name position, with no locals declared", () => {
     const [, page, limit] = await identifiersIn("def index(page = limit); end");
     expect(isBareMethodCall(page as RbNode, new Set())).toBe(false);
     expect(isBareMethodCall(limit as RbNode, new Set())).toBe(true);
+  });
+});
+
+describe("localsVisibleIn", () => {
+  it("includes locals from enclosing methods and enclosing blocks for a define_method block", async () => {
+    const tree = await parseRuby(
+      [
+        "def make_all(names, suppress_errors: false)",
+        "  names.each do |kind|",
+        '    define_method(:"run_#{kind}") do |arg|',
+        "      local_val = arg",
+        "      raise unless suppress_errors",
+        "    end",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+    let innerBlock: RbNode | null = null;
+    const findInner = (node: RbNode): void => {
+      if (node.type === "do_block" && node.text.includes("local_val")) {
+        innerBlock = node;
+      }
+      for (const child of node.namedChildren) {
+        if (child !== null) {
+          findInner(child);
+        }
+      }
+    };
+    findInner(tree.rootNode);
+    expect(innerBlock).not.toBeNull();
+    const visible = localsVisibleIn(innerBlock as unknown as RbNode);
+    expect(visible.has("arg")).toBe(true);
+    expect(visible.has("local_val")).toBe(true);
+    expect(visible.has("kind")).toBe(true);
+    expect(visible.has("names")).toBe(true);
+    expect(visible.has("suppress_errors")).toBe(true);
   });
 });

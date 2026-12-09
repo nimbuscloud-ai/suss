@@ -25,7 +25,7 @@ import {
   selfResultOf,
 } from "@suss/resolution";
 
-import { methodInAncestry } from "../ancestry.js";
+import { methodFileOf, methodInAncestry, methodOwnerOf } from "../ancestry.js";
 import {
   children,
   definesClassMethod,
@@ -130,6 +130,8 @@ export interface CallSite {
   readonly enclosingQualifiedName: string | null;
   /** The subclass the method being scanned runs on, when it is not the class the method is written in. */
   readonly receiverClass?: SubclassPlace | undefined;
+  /** True when the scanned body is an instance method written inside a class method, as a `define_method` block is. */
+  readonly selfIsInstance?: boolean;
 }
 
 /** The class `self` belongs to where a call is written. */
@@ -815,6 +817,9 @@ function declaredForTheOtherSelf(
 }
 
 function inClassMethod(site: CallSite, ctx: ReachContext): boolean {
+  if (site.selfIsInstance === true) {
+    return false;
+  }
   return (
     site.method !== null && definesClassMethod(site.method, ctx.bodyBlocks)
   );
@@ -872,7 +877,13 @@ function methodOnAncestryOf(
     return followed(
       runningOn(
         qualifiedName,
-        reachedMethod(found.method, found.block, methodName),
+        reachedMethod(
+          found.method,
+          found.block,
+          methodName,
+          methodFileOf(found),
+          methodOwnerOf(found),
+        ),
         ctx,
       ),
     );
@@ -933,13 +944,16 @@ function reachedMethod(
   node: RbNode,
   block: ReachedBody,
   name: string,
+  file: string = block.file,
+  enclosingQualifiedName: string | null = block.info.qualifiedName,
 ): ReachedFunction {
   return {
-    file: block.file,
+    file,
     node,
     name,
-    exportPath: [block.info.qualifiedName, name],
-    enclosingQualifiedName: block.info.qualifiedName,
+    exportPath:
+      enclosingQualifiedName === null ? [name] : [enclosingQualifiedName, name],
+    enclosingQualifiedName,
   };
 }
 

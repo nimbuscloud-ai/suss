@@ -13,13 +13,15 @@
 
 import {
   inheritedStatements,
+  methodFileOf,
   methodInAncestry,
+  methodOwnerOf,
   methodPastUnreadAncestors,
 } from "./ancestry.js";
 import { children, field, rangeOf, readCallArgs, spanOf } from "./ast.js";
 import { withSlotSources } from "./provenance.js";
 import { responseBranches, withEffectsThatRun } from "./responseStatus.js";
-import { constantRefCandidates } from "./scope.js";
+import { constantRefCandidates, nestingAt } from "./scope.js";
 import { stringValueOf } from "./values/evaluator.js";
 import { namesOf } from "./values/literals.js";
 
@@ -272,9 +274,13 @@ function writtenAt(
       methodName: declaration.methodName,
       nameKind: "binding",
       method: found.method,
-      file: found.block.file,
-      enclosingQualifiedName: found.block.info.qualifiedName,
-      nesting: found.block.info.bodyNesting,
+      file: methodFileOf(found),
+      enclosingQualifiedName:
+        methodOwnerOf(found) ?? found.block.info.qualifiedName,
+      nesting:
+        found.file !== undefined
+          ? nestingAt(found.method)
+          : found.block.info.bodyNesting,
     };
   }
 

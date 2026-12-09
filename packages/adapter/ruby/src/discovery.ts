@@ -23,7 +23,9 @@ import { spanOfKey } from "@suss/resolution";
 import {
   ancestryOf,
   inheritedStatements,
+  methodFileOf,
   methodInAncestry,
+  methodOwnerOf,
   reachConstant,
 } from "./ancestry.js";
 import {
@@ -697,22 +699,22 @@ function hookUnitsOf(
   }
   const units = new Map<string, RawCodeStructure>();
   for (const hook of decls.flatMap((decl) => decl.hooks)) {
-    const key = nodeId(hook.block.file, hook.method);
+    const key = nodeId(hook.file, hook.method);
     if (units.has(key)) {
       continue;
     }
     const raw = hookUnit(hook, {
       hooks,
-      body: bodyOfMethod(hook.method, hook.block.file, options),
-      displayPath: displayPathIn(options, hook.block.file),
+      body: bodyOfMethod(hook.method, hook.file, options),
+      displayPath: displayPathIn(options, hook.file),
       facts: options.facts,
       exceptions: options.exceptions,
     });
     units.set(key, raw);
     options.onReachSeed?.(raw, {
-      file: hook.block.file,
+      file: hook.file,
       node: hook.method,
-      enclosingQualifiedName: hook.block.info.qualifiedName,
+      enclosingQualifiedName: hook.enclosingQualifiedName,
     });
   }
   return [...units.values()];
@@ -1469,14 +1471,17 @@ function bodyFromLookup(
   bodyRead: BodyReadOptions,
 ): BodyReport {
   const table: DispatchTable<MethodLookup, BodyReport> = {
-    found: (lookup) => ({
-      ...bodyOfMethod(lookup.method, lookup.block.file, bodyRead),
-      reachSeed: {
-        file: lookup.block.file,
-        node: lookup.method,
-        enclosingQualifiedName: lookup.block.info.qualifiedName,
-      },
-    }),
+    found: (lookup) => {
+      const file = methodFileOf(lookup);
+      return {
+        ...bodyOfMethod(lookup.method, file, bodyRead),
+        reachSeed: {
+          file,
+          node: lookup.method,
+          enclosingQualifiedName: methodOwnerOf(lookup),
+        },
+      };
+    },
     unsettled: (lookup) =>
       methodNotSettled(
         `${subject} could be answered by a method ${lookup.reason}, so whether one exists was not settled here`,
@@ -1998,7 +2003,7 @@ function buildFieldUnit(
   const declared = decl.contract?.output?.definitions ?? {};
   const definitions = Object.keys(declared).length === 0 ? undefined : declared;
   const wrappers = decl.hooks.map((hook) =>
-    hookReference(hook, displayPathIn(options, hook.block.file)),
+    hookReference(hook, displayPathIn(options, hook.file)),
   );
   const parameters: RawParameter[] = (
     decl.contract?.methodArgs ??
