@@ -385,7 +385,10 @@ async function parserAccepts(argv: string[]): Promise<boolean> {
 const STOPS_EARLY: Record<string, (flag: string) => string[]> = {
   ask: (flag) => ["ask", flag],
   map: (flag) => ["map", flag, "--links", "nowhere"],
-  inspect: (flag) => ["inspect", flag, "/nope/summaries.json"],
+  inspect: (flag) =>
+    flag === "--at"
+      ? ["inspect", "--at", "target", "/nope/summaries.json"]
+      : ["inspect", flag, "/nope/summaries.json"],
   "inspect --flow": (flag) => ["inspect", "--flow", "", flag],
   contract: (flag) => ["contract", flag, "/nope/openapi.yaml"],
   "infer stub": (flag) => ["infer", "stub", flag, "/nope"],
