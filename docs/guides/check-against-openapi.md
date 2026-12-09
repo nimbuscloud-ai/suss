@@ -328,7 +328,9 @@ courier:
   $ref: "#/components/schemas/CourierRead"
 ```
 
-suss treats null at that field as unstated. The document doesn't say the value may be null, and it doesn't say it never is. A handler that returns null for `courier` doesn't get a finding, and one that returns a string there still does. A client that reads `courier.name` is checked against the fields of `CourierRead`. When the document explicitly allows null there, reading `courier.name` without a null check also gets a low-confidence misread error. Swagger 2.0 has no `nullable` keyword, and suss treats every 2.0 schema the same way unless it has `x-nullable` written beside it.
+suss treats null at that field as unstated. The document doesn't say the value may be null, and it doesn't say it never is. A handler that returns null for `courier` doesn't get a finding, and one that returns a string there still does.
+
+A client that reads `courier.name` is checked against the fields of `CourierRead`. When the document explicitly allows null there, reading `courier.name` without a null check also gets a low-confidence misread error. Swagger 2.0 has no `nullable` keyword, and suss treats every 2.0 schema the same way unless `x-nullable` is written beside it.
 
 Two places look similar and still say "never null". A bare `$ref` in a 3.1 document is one, since 3.1 could have written `anyOf` with a null type there. A 3.0 property written with a `type` and without `nullable` is the other, even when it's left out of `required`, since `nullable: true` was available. A handler that returns null at either still gets a finding.
 

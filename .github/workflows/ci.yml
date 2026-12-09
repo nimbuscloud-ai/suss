@@ -200,6 +200,9 @@ jobs:
       - name: Markdown links
         run: npm run check:doc-links
 
+      - name: Docs prose scannability
+        run: npm run check:docs
+
       - name: Contract source lists match contract.ts
         run: npm run check:contract-sources
 
