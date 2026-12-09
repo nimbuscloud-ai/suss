@@ -30,6 +30,7 @@ import {
   unlikelier,
 } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
+import { statusSentOn } from "./thrownStatus.js";
 
 import type {
   BehavioralSummary,
@@ -45,6 +46,12 @@ import type {
  */
 export interface ComposeOptions {
   gapHandling?: "strict" | "permissive" | "silent";
+  /**
+   * For each framework, by the name a route's binding gives it as its
+   * recognition, the fields of a thrown value its own error handler sends
+   * as the status, in the order it tries them.
+   */
+  thrownStatusFields?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** A wrapper's reference on the wrapped unit, beside the summary it points at. */
@@ -63,15 +70,15 @@ export function composeWrappers(
   options: ComposeOptions = {},
 ): BehavioralSummary[] {
   const chain = wrapperIndex(summaries);
-  const keepGaps = options.gapHandling !== "silent";
-  return summaries.map((summary) => composeOne(summary, chain, keepGaps));
+  return summaries.map((summary) => composeOne(summary, chain, options));
 }
 
 function composeOne(
   summary: BehavioralSummary,
   chain: WrapperIndex,
-  keepGaps: boolean,
+  options: ComposeOptions,
 ): BehavioralSummary {
+  const keepGaps = options.gapHandling !== "silent";
   const recorded = readWrapperMetadata(summary);
   const applied = recorded?.applied ?? [];
   const covering = applied.filter((reference) =>
@@ -98,8 +105,14 @@ function composeOne(
     return narrowed;
   }
 
-  const responses = settledUncaught(respondedInstead(wrappers), wrappers);
-  const unitOwn = settledUncaught(summary.transitions, wrappers);
+  const sentUncaught = (transition: Transition): number | undefined =>
+    uncaughtStatusOf(transition, summary, options);
+  const responses = settledUncaught(
+    respondedInstead(wrappers),
+    wrappers,
+    sentUncaught,
+  );
+  const unitOwn = settledUncaught(summary.transitions, wrappers, sentUncaught);
   const own = [...responses, ...unitOwn];
   const handled = handledThrows(wrappers, thrownBy(own));
   const transitions = beside(summary, unitOwn, responses, handled);
@@ -150,14 +163,14 @@ function beside(
 function settledUncaught(
   transitions: Transition[],
   wrappers: readonly ResolvedWrapper[],
+  sentUncaught: (transition: Transition) => number | undefined,
 ): Transition[] {
   const handlers = wrappers.filter(
     (wrapper) => wrapper.reference.onThrow === true,
   );
   let changed = false;
   const settled = transitions.flatMap((transition): Transition[] => {
-    const { output } = transition;
-    if (output.type !== "throw") {
+    if (transition.output.type !== "throw") {
       return [transition];
     }
 
@@ -173,18 +186,39 @@ function settledUncaught(
       return [markedCaught(transition)];
     }
 
-    if (output.statusWhenUncaught === undefined) {
+    const status = sentUncaught(transition);
+    if (status === undefined) {
       return [transition];
     }
 
     changed = true;
     const response: Transition = {
       ...transition,
-      output: uncaughtResponse(output.statusWhenUncaught),
+      output: uncaughtResponse(status),
     };
     return caught === "uncertain" ? [transition, response] : [response];
   });
   return changed ? settled : transitions;
+}
+
+/**
+ * The status the framework sends for a throw nothing catches: the one the
+ * adapter read beside the throw, else the one the route's framework sends
+ * for the fields the thrown value sets.
+ */
+function uncaughtStatusOf(
+  transition: Transition,
+  route: BehavioralSummary,
+  options: ComposeOptions,
+): number | undefined {
+  const { output } = transition;
+  if (output.type !== "throw") {
+    return undefined;
+  }
+  return (
+    output.statusWhenUncaught ??
+    statusSentOn(route, transition.raised?.statusFields, options)
+  );
 }
 
 /** The response the framework sends for a throw nothing catches. */

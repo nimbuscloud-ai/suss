@@ -205,6 +205,7 @@ export {
 } from "./responseReads.js";
 export { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
+export { statusFromThrownFields } from "./thrownStatus.js";
 export {
   comesFromInput,
   type SourceSpelling,

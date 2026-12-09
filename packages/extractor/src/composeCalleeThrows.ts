@@ -40,6 +40,7 @@ import {
   raisedByHelper,
   raiseGetsOut,
 } from "./helperRaises.js";
+import { anyFrameworkSendsFor, statusSentOn } from "./thrownStatus.js";
 
 import type {
   BehavioralSummary,
@@ -66,6 +67,13 @@ interface RouteHandlers {
   read: readonly ResolvedWrapper[];
 }
 
+/** The unit whose calls are being read, with its error handlers. */
+interface Caller {
+  unit: BehavioralSummary;
+  handlers: RouteHandlers;
+  options: ComposeOptions;
+}
+
 /**
  * Every summary, with each unit that serves a request given a
  * transition for every way a helper it calls can end the request.
@@ -79,11 +87,10 @@ export function composeCalleeThrows(
   if (raised.size === 0) {
     return [...summaries];
   }
-  const keepGaps = options.gapHandling !== "silent";
   const chain = wrapperIndex(summaries);
   return summaries.map((summary) =>
     servesRequests(summary)
-      ? withCalleeThrows(summary, raised, targets, chain, keepGaps)
+      ? withCalleeThrows(summary, raised, targets, chain, options)
       : summary,
   );
 }
@@ -106,13 +113,17 @@ function withCalleeThrows(
   raised: ReadonlyMap<BehavioralSummary, HelperRaise[]>,
   targets: CallTargets,
   chain: WrapperIndex,
-  keepGaps: boolean,
+  options: ComposeOptions,
 ): BehavioralSummary {
-  const handlers: RouteHandlers = {
-    registered: (readWrapperMetadata(unit)?.applied ?? []).filter(
-      (reference) => reference.onThrow === true,
-    ),
-    read: resolvedHandlersOf(unit, chain),
+  const caller: Caller = {
+    unit,
+    handlers: {
+      registered: (readWrapperMetadata(unit)?.applied ?? []).filter(
+        (reference) => reference.onThrow === true,
+      ),
+      read: resolvedHandlersOf(unit, chain),
+    },
+    options,
   };
   const added = new Map<string, Transition>();
   const seen = new Set<string>();
@@ -132,10 +143,10 @@ function withCalleeThrows(
       seen.add(under);
       const conditions = [...(effect.preconditions ?? []), raisedAt(effect)];
       const past = raisesPast(effect, reached);
-      if (dropsWhatAHandlerMaySee(past, unit, handlers)) {
+      if (dropsWhatAHandlerMaySee(past, caller)) {
         dropping.add(under);
       }
-      const atCall = outputsAtCall(past, unit, handlers);
+      const atCall = outputsAtCall(past, caller);
       for (const { output, raised: thrown, sure } of atCall) {
         const id = transitionIdAtCall(unit, output, conditions, thrown);
         const key = `${site} ${id}`;
@@ -162,7 +173,7 @@ function withCalleeThrows(
   }
   const transitions = withDistinctIds([...own, ...added.values()]);
   // A status the contract declares that only a helper sends is produced.
-  return keepGaps
+  return options.gapHandling !== "silent"
     ? {
         ...unit,
         transitions,
@@ -198,12 +209,11 @@ function raisesPast(
  */
 function outputsAtCall(
   raises: readonly HelperRaise[],
-  unit: BehavioralSummary,
-  handlers: RouteHandlers,
+  caller: Caller,
 ): AtCall[] {
   const byKey = new Map<string, AtCall>();
   for (const raise of raises) {
-    const output = outputAtCall(raise, unit, handlers);
+    const output = outputAtCall(raise, caller);
     if (output !== null) {
       const raised = output.type === "throw" ? classOf(raise) : undefined;
       const fields = raised?.statusFields;
@@ -261,24 +271,31 @@ function transitionIdAtCall(
 /**
  * What a helper's ending is at the call in this unit. A wrapper, or a
  * route with error handlers, keeps a throw for composition to settle. A
- * route with neither gets the framework's status straight away.
+ * route with neither gets the framework's status straight away. The
+ * route's own framework says what status the fields of a throw send, and
+ * a wrapper keeps the throw for the route to say.
  */
-function outputAtCall(
-  raise: HelperRaise,
-  unit: BehavioralSummary,
-  handlers: RouteHandlers,
-): Output | null {
+function outputAtCall(raise: HelperRaise, caller: Caller): Output | null {
   const { output } = raise;
   if (output.type !== "throw") {
     return output;
   }
-  const settledLater =
-    unit.kind === "middleware" || handlers.registered.length > 0;
-  if (output.statusWhenUncaught !== undefined) {
-    return settledLater ? output : uncaughtResponse(output.statusWhenUncaught);
+  const { unit, handlers, options } = caller;
+  const fields = raise.exception?.statusFields;
+  const uncaught =
+    output.statusWhenUncaught ?? statusSentOn(unit, fields, options);
+  if (unit.kind === "middleware") {
+    return uncaught !== undefined || anyFrameworkSendsFor(fields, options)
+      ? output
+      : null;
   }
-  const caught = surelyHandled(handlers, exceptionOfRaise(raise));
-  return unit.kind !== "middleware" && caught ? output : null;
+
+  if (uncaught === undefined) {
+    return surelyHandled(handlers, exceptionOfRaise(raise)) ? output : null;
+  }
+  return handlers.registered.length > 0
+    ? { ...output, statusWhenUncaught: uncaught }
+    : uncaughtResponse(uncaught);
 }
 
 function exceptionOfRaise(raise: HelperRaise): ExceptionRead {
@@ -315,12 +332,12 @@ function surelyHandled(
  */
 function dropsWhatAHandlerMaySee(
   past: readonly HelperRaise[],
-  unit: BehavioralSummary,
-  handlers: RouteHandlers,
+  caller: Caller,
 ): boolean {
+  const { unit, handlers } = caller;
   return past.some(
     (raise) =>
-      outputAtCall(raise, unit, handlers) === null &&
+      outputAtCall(raise, caller) === null &&
       (unit.kind === "middleware" ||
         handlers.read.some(
           (handler) =>

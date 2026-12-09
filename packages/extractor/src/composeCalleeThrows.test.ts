@@ -387,6 +387,80 @@ describe("composeCalleeThrows", () => {
     ]);
   });
 
+  it("sends the status a thrown value's fields set only on a route of the framework that sends those fields", () => {
+    const helper = unit("claim", "library", [
+      {
+        ...ending("claim:throw", {
+          type: "throw",
+          exceptionType: "ConflictError",
+          message: null,
+        }),
+        raised: {
+          exceptionType: "ConflictError",
+          exceptionAncestors: ["Error"],
+          statusFields: { status: 409 },
+        },
+      },
+    ]);
+    const sendsStatus = (recognition: string) => ({
+      thrownStatusFields: { [recognition]: ["status", "statusCode"] },
+    });
+
+    const [ownFramework] = composeUnits(
+      [route("claim"), helper],
+      sendsStatus("fastapi"),
+    );
+    const [otherFramework] = composeUnits(
+      [route("claim"), helper],
+      sendsStatus("express"),
+    );
+
+    expect(outputsOf(ownFramework)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 409 },
+    ]);
+    expect(outputsOf(otherFramework)).toEqual([
+      { type: "literal", value: 200 },
+    ]);
+  });
+
+  it("keeps a throw whose fields some framework sends in code run around a route, for the route's framework to settle", () => {
+    const helper = unit("claim", "library", [
+      {
+        ...ending("claim:throw", {
+          type: "throw",
+          exceptionType: "ConflictError",
+          message: null,
+        }),
+        raised: {
+          exceptionType: "ConflictError",
+          exceptionAncestors: ["Error"],
+          statusFields: { status: 409 },
+        },
+      },
+    ]);
+    const wrapper = unit("authorize", "middleware", [
+      ending("passed", { type: "delegate", to: "next" }, [
+        calls("claim", "app.py::claim", 4),
+      ]),
+    ]);
+    const served = unit(
+      "read_orchard",
+      "handler",
+      [ending("ok", respondsWith(200))],
+      [{ file: "app.py", name: "authorize" }],
+    );
+
+    const [composed] = composeUnits([served, wrapper, helper], {
+      thrownStatusFields: { fastapi: ["status"] },
+    });
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 409 },
+      { type: "literal", value: 200 },
+    ]);
+  });
+
   it("sends the status each throw sets where the error handler sends the error's status", () => {
     const throwing = (id: string, status: number): Transition => ({
       ...ending(id, {
