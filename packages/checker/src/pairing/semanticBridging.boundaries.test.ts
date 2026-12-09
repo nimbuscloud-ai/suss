@@ -230,13 +230,9 @@ describe("aspiration: body constructed by multi-return or method helper", () => 
 
 describe("RESOLVED: fetch .json() response pattern", () => {
   it("bridges through json() intermediate — recognizes .json() as body accessor", () => {
-    // RESOLVED: The checker now recognizes that dependencies whose name
-    // ends with ".json" (e.g., res.json()) are body accessors. Properties
-    // accessed on the return value are treated as body-relative paths.
-    //
-    // Remaining limitation: only ".json()" is recognized. Other body
-    // accessor patterns (custom deserializers, .text() + JSON.parse, etc.)
-    // would need to be added to isBodyAccessorCall.
+    // A call whose last name is one of the consumer's body accessors, such
+    // as fetch's `res.json()`, returns the body, so a property read off its
+    // result is a body field. The pack records the accessors.
 
     const dataStatusRef: ValueRef = {
       type: "derived",
@@ -259,17 +255,21 @@ describe("RESOLVED: fetch .json() response pattern", () => {
         isDefault: true,
       }),
     ]);
-    const c = consumer("HealthCheck", [
-      transition("ct-200-down", {
-        conditions: [statusEq(200), consumerPredicate],
-        output: { type: "return", value: null },
-      }),
-      transition("ct-200-up", {
-        conditions: [statusEq(200)],
-        output: { type: "return", value: null },
-        isDefault: true,
-      }),
-    ]);
+    const c = consumer(
+      "HealthCheck",
+      [
+        transition("ct-200-down", {
+          conditions: [statusEq(200), consumerPredicate],
+          output: { type: "return", value: null },
+        }),
+        transition("ct-200-up", {
+          conditions: [statusEq(200)],
+          output: { type: "return", value: null },
+          isDefault: true,
+        }),
+      ],
+      { http: { bodyAccessors: ["json", "text", "body"] } },
+    );
 
     const findings = checkSemanticBridging(p, c);
 

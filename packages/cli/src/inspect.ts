@@ -180,12 +180,18 @@ function normalizeSourceText(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
+/** `x != null` for a check that matches either empty value, `x !== undefined` for a strict one. */
+function formatNullCheck(p: Extract<Predicate, { type: "nullCheck" }>): string {
+  const equals = p.strictly === undefined ? "=" : "==";
+  return `${formatRef(p.subject)} ${p.negated ? "!" : "="}${equals} ${p.strictly ?? "null"}`;
+}
+
 const CONDITION_FORMATTERS: DispatchTable<Predicate, string> = {
   comparison: (p) =>
     `${formatRef(p.left)} ${formatOp(p.op)} ${formatRef(p.right)}`,
   truthinessCheck: (p) =>
     p.negated ? `!${formatRef(p.subject)}` : formatRef(p.subject),
-  nullCheck: (p) => `${formatRef(p.subject)} ${p.negated ? "!=" : "=="} null`,
+  nullCheck: formatNullCheck,
   typeCheck: (p) => `typeof ${formatRef(p.subject)} === "${p.expectedType}"`,
   negation: (p) => {
     // Print `!(!x)` as `x`, and fold the negation into a check that

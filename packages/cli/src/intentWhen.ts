@@ -178,8 +178,8 @@ const PLAINLY: DispatchTable<
       : `${said(p.subject)} is missing`,
   nullCheck: (p) => (negated, said) =>
     p.negated === negated
-      ? `${said(p.subject)} is null`
-      : `${said(p.subject)} is not null`,
+      ? `${said(p.subject)} is ${p.strictly ?? "null"}`
+      : `${said(p.subject)} is not ${p.strictly ?? "null"}`,
   typeCheck: (p) => (negated, said) =>
     negated
       ? `${said(p.subject)} is not a ${p.expectedType}`

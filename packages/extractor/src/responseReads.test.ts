@@ -210,9 +210,9 @@ describe("readShapeOf", () => {
   it("nests reads that share a member, with each field unknown", () => {
     expect(
       readShapeOf([
-        ["json", "payer", "name"],
-        ["json", "total"],
-        ["json", "payer"],
+        { path: ["json", "payer", "name"] },
+        { path: ["json", "total"] },
+        { path: ["json", "payer"] },
       ]),
     ).toEqual({
       type: "record",
@@ -232,6 +232,65 @@ describe("readShapeOf", () => {
   });
 
   it("is null when nothing was read", () => {
-    expect(readShapeOf([[]])).toBeNull();
+    expect(readShapeOf([{ path: [] }])).toBeNull();
+  });
+
+  it("marks a record null-safe only when every read off it is", () => {
+    // `body.parent?.name` and `body.parent?.id`, then `body.owner?.name`
+    // beside a plain `body.owner.id`.
+    const shape = readShapeOf([
+      { path: ["json", "parent", "name"], nullSafeAt: new Set([2]) },
+      { path: ["json", "parent", "id"], nullSafeAt: new Set([2]) },
+      { path: ["json", "owner", "name"], nullSafeAt: new Set([2]) },
+      { path: ["json", "owner", "id"] },
+    ]);
+    expect(shape).toEqual({
+      type: "record",
+      properties: {
+        json: {
+          type: "record",
+          properties: {
+            parent: {
+              type: "record",
+              properties: {
+                name: { type: "unknown" },
+                id: { type: "unknown" },
+              },
+              nullSafe: true,
+            },
+            owner: {
+              type: "record",
+              properties: {
+                name: { type: "unknown" },
+                id: { type: "unknown" },
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("leaves a later step plain after a null-safe one earlier in the chain", () => {
+    // `body?.parent.name`: a null body short-circuits, a null parent throws.
+    expect(
+      readShapeOf([
+        { path: ["json", "parent", "name"], nullSafeAt: new Set([1]) },
+      ]),
+    ).toEqual({
+      type: "record",
+      properties: {
+        json: {
+          type: "record",
+          properties: {
+            parent: {
+              type: "record",
+              properties: { name: { type: "unknown" } },
+            },
+          },
+          nullSafe: true,
+        },
+      },
+    });
   });
 });

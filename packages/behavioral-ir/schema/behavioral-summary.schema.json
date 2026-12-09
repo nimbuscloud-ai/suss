@@ -2514,6 +2514,10 @@
             },
             "negated": {
               "type": "boolean"
+            },
+            "strictly": {
+              "type": "string",
+              "enum": ["null", "undefined"]
             }
           },
           "required": ["type", "subject", "negated"],
@@ -2720,6 +2724,10 @@
                 "required": ["keys"],
                 "additionalProperties": false
               }
+            },
+            "nullSafe": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": ["type", "properties"],

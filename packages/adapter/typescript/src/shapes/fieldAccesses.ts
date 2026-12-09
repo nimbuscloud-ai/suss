@@ -29,6 +29,7 @@ import type {
   ReadHop,
   ReadStop,
   ResponsePropertyMapping,
+  ResponseRead,
   ResponseReading,
 } from "@suss/extractor";
 import type { ParameterDeclaration } from "ts-morph";
@@ -204,6 +205,8 @@ function parameterDeclarationOf(node: Node): ParameterDeclaration | null {
 interface ValueRead {
   root: Node;
   segments: string[];
+  /** Which of `segments` are read with `?.`, by index. */
+  nullSafe: number[];
   /** Whether the last property is called as a method rather than read. */
   called: boolean;
 }
@@ -258,6 +261,7 @@ function isNameRead(node: Node): boolean {
 
 function readOff(root: Node): ValueRead {
   const segments: string[] = [];
+  const nullSafe: number[] = [];
   let top: Node = root;
   let parent = top.getParent();
   while (
@@ -265,6 +269,9 @@ function readOff(root: Node): ValueRead {
     Node.isPropertyAccessExpression(parent) &&
     parent.getExpression() === top
   ) {
+    if (parent.hasQuestionDotToken()) {
+      nullSafe.push(segments.length);
+    }
     segments.push(parent.getName());
     top = parent;
     parent = top.getParent();
@@ -274,7 +281,7 @@ function readOff(root: Node): ValueRead {
     parent !== undefined &&
     Node.isCallExpression(parent) &&
     parent.getExpression() === top;
-  return { root, segments, called };
+  return { root, segments, nullSafe, called };
 }
 
 /**
@@ -282,11 +289,18 @@ function readOff(root: Node): ValueRead {
  * itself, such as `res.json()`, is one of its members. A method called
  * on anything inside it, such as `items.map(...)`, is not a field.
  */
-function fieldsOfRead(place: readonly string[], read: ValueRead): string[] {
+function fieldsOfRead(place: readonly string[], read: ValueRead): ResponseRead {
   const onResponse = place.length === 0 && read.segments.length === 1;
   const segments =
     read.called && !onResponse ? read.segments.slice(0, -1) : read.segments;
-  return [...place, ...segments];
+  return {
+    path: [...place, ...segments],
+    nullSafeAt: new Set(
+      read.nullSafe
+        .filter((step) => step < segments.length)
+        .map((step) => place.length + step),
+    ),
+  };
 }
 
 /** The names a function declares for values: its variables, destructured names and parameters. */
@@ -313,7 +327,7 @@ function declaredNamesIn(func: Node): Set<string> {
 
 /** A response field `func` reads, as the members read off the response, and where the read is written. */
 interface FieldRead {
-  chain: string[];
+  read: ResponseRead;
   site: EffectSite;
 }
 
@@ -332,7 +346,7 @@ function storeReads(
     const place = placeOf(read.root);
     return place === null
       ? []
-      : [{ chain: fieldsOfRead(place, read), site: siteOf(read.root, func) }];
+      : [{ read: fieldsOfRead(place, read), site: siteOf(read.root, func) }];
   });
 }
 
@@ -476,14 +490,19 @@ function readsPerBranch(
       ? buildNonBodyPropertySet(members.responseSemantics)
       : new Set<string>();
   const bodyReads = reads.filter(
-    ({ chain }) => chain.length > 0 && !nonBodyProps.has(chain[0] ?? ""),
+    ({ read }) => read.path.length > 0 && !nonBodyProps.has(read.path[0] ?? ""),
   );
   const decides = decidesResponse(members.statusMembers);
   return branches.map((branch) =>
     readShapeOf(
       bodyReads
         .filter(({ site }) => readsOn(site, branch, decides))
-        .map(({ chain }) => [...prefix, ...chain]),
+        .map(({ read }) => ({
+          path: [...prefix, ...read.path],
+          nullSafeAt: new Set(
+            [...(read.nullSafeAt ?? [])].map((step) => prefix.length + step),
+          ),
+        })),
     ),
   );
 }

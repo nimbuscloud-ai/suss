@@ -145,6 +145,8 @@ export {
   type BoundaryGuard,
   boundaryCalls,
   boundaryGuardsOf,
+  type EmptyValue,
+  emptyValuesMatched,
   type GuardSubject,
   guardSubject,
   type Polarity,

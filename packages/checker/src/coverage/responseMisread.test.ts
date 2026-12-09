@@ -355,7 +355,7 @@ describe("checkResponseMisread", () => {
     expect(checkResponseMisread(p, c)).toEqual([]);
   });
 
-  it("reports a union body only when every variant lacks the field", () => {
+  it("reports a field no union variant has at high confidence and a partial-variant field at low confidence", () => {
     const union = (...variants: TypeShape[]): TypeShape => ({
       type: "union",
       variants,
@@ -373,8 +373,273 @@ describe("checkResponseMisread", () => {
     ]);
 
     const findings = checkResponseMisread(p, c);
-    expect(findings).toHaveLength(1);
-    expect(findings[0].description).toContain('reads "missing"');
+    expect(findings).toHaveLength(2);
+    expect(findings[0].severity).toBe("error");
+    expect(findings[0].description).toBe(
+      'This consumer branch reads "a", which only some variants of the 200 body the provider sends include.',
+    );
+    expect(findings[0].confidence).toEqual({
+      level: "low",
+      reasons: [
+        'only some variants of the 200 body union have "a", and suss couldn\'t tell whether this path narrows to them',
+      ],
+    });
+    expect(findings[1].severity).toBe("error");
+    expect(findings[1].confidence).toBeUndefined();
+    expect(findings[1].description).toContain('reads "missing"');
+  });
+
+  describe("a body declared as a union (oneOf) of objects", () => {
+    const bodyRef: ValueRef = {
+      type: "dependency",
+      name: "res",
+      accessChain: ["body"],
+    };
+    const fieldRef = (...path: string[]): ValueRef =>
+      path.reduce<ValueRef>(
+        (from, property) => ({
+          type: "derived",
+          from,
+          derivation: { type: "propertyAccess", property },
+        }),
+        bodyRef,
+      );
+    const note = record({
+      kind: { type: "literal", value: "note" },
+      name: text,
+    });
+    const link = record({
+      kind: { type: "literal", value: "link" },
+      url: text,
+    });
+    const noteOrLink: TypeShape = { type: "union", variants: [note, link] };
+
+    it("stays quiet when every variant has the field", () => {
+      const p = provider("api", [
+        transition("t-200", { output: response(200, noteOrLink) }),
+      ]);
+      const c = consumer("client", [
+        reading("ct-200", { conditions: [statusEq(200)], fields: ["kind"] }),
+      ]);
+
+      expect(checkResponseMisread(p, c)).toEqual([]);
+    });
+
+    it("stays quiet when the client narrows by a discriminator equality or in-check first", () => {
+      const p = provider("api", [
+        transition("t-200", { output: response(200, noteOrLink) }),
+      ]);
+      const kindIsLink: Predicate = {
+        type: "comparison",
+        left: fieldRef("kind"),
+        op: "eq",
+        right: { type: "literal", value: "link" },
+      };
+      const hasUrl: Predicate = {
+        type: "propertyExists",
+        subject: bodyRef,
+        property: "url",
+        negated: false,
+      };
+      const c = consumer("client", [
+        reading("ct-link", {
+          conditions: [statusEq(200), kindIsLink],
+          fields: ["kind", "url"],
+        }),
+        reading("ct-note", {
+          conditions: [statusEq(200), { type: "negation", operand: kindIsLink }],
+          fields: ["kind", "name"],
+        }),
+        reading("ct-in", {
+          conditions: [statusEq(200), hasUrl],
+          fields: ["url"],
+        }),
+        reading("ct-not-in", {
+          conditions: [statusEq(200), { type: "negation", operand: hasUrl }],
+          fields: ["name"],
+        }),
+      ]);
+
+      expect(checkResponseMisread(p, c)).toEqual([]);
+    });
+
+    it("keeps a field some variant has at low confidence when the branch narrows to one without it", () => {
+      // `const url = body.url; if (body.kind === "note") return url;` reads
+      // `url` before the guard, and the branch's conditions can't say so.
+      const p = provider("api", [
+        transition("t-200", { output: response(200, noteOrLink) }),
+      ]);
+      const kindIsNote: Predicate = {
+        type: "comparison",
+        left: fieldRef("kind"),
+        op: "eq",
+        right: { type: "literal", value: "note" },
+      };
+      const c = consumer("client", [
+        reading("ct-note", {
+          conditions: [statusEq(200), kindIsNote],
+          fields: ["url"],
+        }),
+      ]);
+
+      const findings = checkResponseMisread(p, c);
+      expect(
+        findings.map((f) => [f.confidence?.level ?? "high", f.description]),
+      ).toEqual([
+        [
+          "low",
+          'This consumer branch reads "url", which only some variants of the 200 body the provider sends include.',
+        ],
+      ]);
+    });
+
+    it("reports a field no variant has at high confidence whatever the branch narrows to", () => {
+      const p = provider("api", [
+        transition("t-200", { output: response(200, noteOrLink) }),
+      ]);
+      const kindIsLink: Predicate = {
+        type: "comparison",
+        left: fieldRef("kind"),
+        op: "eq",
+        right: { type: "literal", value: "link" },
+      };
+      const c = consumer("client", [
+        reading("ct-link", {
+          conditions: [statusEq(200), kindIsLink],
+          fields: ["url", "bogus"],
+        }),
+      ]);
+
+      const findings = checkResponseMisread(p, c);
+      expect(
+        findings.map((f) => [f.confidence?.level ?? "high", f.description]),
+      ).toEqual([
+        [
+          "high",
+          'This consumer branch reads "bogus", but the 200 body the provider sends does not include it, and neither does any other response.',
+        ],
+      ]);
+    });
+
+    it("reads each arm of a closing if/else in place of the path they rejoin into", () => {
+      // `if (item.kind === "link") { show(item.url) } else { show(item.name) }`
+      // at the end of the function: the rejoined path reads both fields.
+      const p = provider("api", [
+        transition("t-200", { output: response(200, noteOrLink) }),
+      ]);
+      const kindIsLink: Predicate = {
+        type: "comparison",
+        left: fieldRef("kind"),
+        op: "eq",
+        right: { type: "literal", value: "link" },
+      };
+      const c = consumer("client", [
+        reading("ct-end", { isDefault: true, fields: ["url", "name"] }),
+        reading("ct-link", { conditions: [kindIsLink], fields: ["url"] }),
+        reading("ct-note", {
+          conditions: [{ type: "negation", operand: kindIsLink }],
+          fields: ["name"],
+        }),
+      ]);
+
+      expect(checkResponseMisread(p, c)).toEqual([]);
+    });
+
+    it("drops only the variants a strict null check excludes", () => {
+      // `if (body.parent !== null) return body.parent.name` still runs on a
+      // root node, which has no parent at all.
+      const parent = record({ name: text });
+      const tree: TypeShape = {
+        type: "union",
+        variants: [
+          record({
+            parent: { type: "union", variants: [parent, { type: "null" }] },
+          }),
+          record({ id: text }),
+        ],
+      };
+      const p = provider("api", [
+        transition("t-200", { output: response(200, tree) }),
+      ]);
+      const parentCheck = (strictly: "null" | "undefined"): Predicate => ({
+        type: "nullCheck",
+        subject: fieldRef("parent"),
+        negated: true,
+        strictly,
+      });
+      const readsName = (id: string, strictly: "null" | "undefined") => ({
+        ...transition(id, {
+          conditions: [statusEq(200), parentCheck(strictly)],
+          output: { type: "return", value: null },
+        }),
+        expectedInput: record({
+          body: record({ parent: record({ name: unknown }) }),
+        }),
+      });
+
+      expect(
+        checkResponseMisread(
+          p,
+          consumer("client", [readsName("ct-not-null", "null")]),
+        ).map((f) => [f.confidence?.level ?? "high", f.description]),
+      ).toEqual([
+        [
+          "low",
+          'This consumer branch reads "parent.name", which only some variants of the 200 body the provider sends include.',
+        ],
+      ]);
+      expect(
+        checkResponseMisread(
+          p,
+          consumer("client", [readsName("ct-not-undefined", "undefined")]),
+        ),
+      ).toEqual([]);
+    });
+
+    it("handles a nested union field with and without narrowing", () => {
+      const p = provider("api", [
+        transition("t-200", {
+          output: response(200, record({ item: noteOrLink })),
+        }),
+      ]);
+      const unnarrowed = consumer("client", [
+        {
+          ...transition("ct-200", {
+            conditions: [statusEq(200)],
+            output: { type: "return", value: null },
+          }),
+          expectedInput: record({
+            body: record({ item: record({ url: unknown }) }),
+          }),
+        },
+      ]);
+      const findings = checkResponseMisread(p, unnarrowed);
+      expect(findings).toHaveLength(1);
+      expect(findings[0].severity).toBe("error");
+      expect(findings[0].confidence?.level).toBe("low");
+      expect(findings[0].description).toContain('reads "item.url"');
+
+      const narrowed = consumer("client", [
+        {
+          ...transition("ct-200", {
+            conditions: [
+              statusEq(200),
+              {
+                type: "comparison",
+                left: fieldRef("item", "kind"),
+                op: "eq",
+                right: { type: "literal", value: "link" },
+              },
+            ],
+            output: { type: "return", value: null },
+          }),
+          expectedInput: record({
+            body: record({ item: record({ url: unknown }) }),
+          }),
+        },
+      ]);
+      expect(checkResponseMisread(p, narrowed)).toEqual([]);
+    });
   });
 
   describe("a body declared as an object or null", () => {

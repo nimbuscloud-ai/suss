@@ -10,6 +10,9 @@
  * to tell the two apart.
  */
 
+import { type DispatchTable, dispatchByType } from "@suss/ir-core";
+
+import { bodyPathOf } from "../body/bodyPath.js";
 import { withoutNull } from "../body/unionVariants.js";
 import {
   bodyAccessorsFor,
@@ -131,25 +134,31 @@ function fieldsInRef(ref: ValueRef, out: Set<string>): void {
   }
 }
 
-function fieldsInPredicate(pred: Predicate, out: Set<string>): void {
-  if (pred.type === "comparison") {
-    fieldsInRef(pred.left, out);
-    fieldsInRef(pred.right, out);
-    return;
-  }
-  if (pred.type === "truthinessCheck") {
-    fieldsInRef(pred.subject, out);
-    return;
-  }
-  if (pred.type === "negation") {
-    fieldsInPredicate(pred.operand, out);
-    return;
-  }
-  if (pred.type === "compound") {
-    for (const operand of pred.operands) {
+/** Adds the property names a guard tests to a set; `"error" in body` tests `error`. */
+const FIELDS_TESTED: DispatchTable<Predicate, (out: Set<string>) => void> = {
+  comparison: (p) => (out) => {
+    fieldsInRef(p.left, out);
+    fieldsInRef(p.right, out);
+  },
+  truthinessCheck: (p) => (out) => fieldsInRef(p.subject, out),
+  nullCheck: (p) => (out) => fieldsInRef(p.subject, out),
+  typeCheck: (p) => (out) => fieldsInRef(p.subject, out),
+  propertyExists: (p) => (out) => {
+    fieldsInRef(p.subject, out);
+    out.add(p.property);
+  },
+  negation: (p) => (out) => fieldsInPredicate(p.operand, out),
+  compound: (p) => (out) => {
+    for (const operand of p.operands) {
       fieldsInPredicate(operand, out);
     }
-  }
+  },
+  call: () => () => undefined,
+  opaque: () => () => undefined,
+};
+
+function fieldsInPredicate(pred: Predicate, out: Set<string>): void {
+  dispatchByType(FIELDS_TESTED, pred)(out);
 }
 
 /**
@@ -253,7 +262,7 @@ function sentBodies(provider: BehavioralSummary): SentBody[] {
  * Whether reading `field` off every variant of this body other than null
  * finds nothing there, or `false`, `0`, `""`, null or undefined.
  */
-function fieldIsFalsy(body: TypeShape, field: string): boolean {
+export function fieldIsFalsy(body: TypeShape, field: string): boolean {
   const shape = withoutNull(body);
   if (shape.type === "union") {
     return shape.variants.every((variant) => fieldIsFalsy(variant, field));
@@ -278,34 +287,6 @@ function isFalsyShape(shape: TypeShape): boolean {
   return shape.type === "literal" && !shape.value;
 }
 
-/** The property a derivation reads, or null when it reads none. */
-function propertyRead(
-  ref: Extract<ValueRef, { type: "derived" }>,
-): string | null {
-  if (ref.derivation.type === "propertyAccess") {
-    return ref.derivation.property;
-  }
-  if (ref.derivation.type === "destructured") {
-    return ref.derivation.field;
-  }
-  return null;
-}
-
-/** Each step of a reference from its root outward: `response`, `json`, `exists`. */
-function readsOf(ref: ValueRef): string[] {
-  if (ref.type === "derived") {
-    const step = propertyRead(ref);
-    return step === null ? [] : [...readsOf(ref.from), step];
-  }
-  if (ref.type === "dependency") {
-    return [...ref.name.split("."), ...ref.accessChain];
-  }
-  if (ref.type === "input") {
-    return [ref.inputRef, ...ref.path];
-  }
-  return [];
-}
-
 /** The value a condition requires to be falsy, `data.exists` in `!data.exists`. */
 function testedFalsy(condition: Predicate): ValueRef | null {
   if (condition.type === "truthinessCheck") {
@@ -327,18 +308,13 @@ function testedFalsy(condition: Predicate): ValueRef | null {
  * straight off the body accessor counts, so a test of some other value
  * that happens to share a field's name is left out.
  */
-function falsyBodyField(
+export function falsyBodyField(
   condition: Predicate,
   accessors: ReadonlySet<string>,
 ): string | null {
   const tested = testedFalsy(condition);
-  if (tested === null) {
-    return null;
-  }
-  const reads = readsOf(tested);
-  const at = reads.findIndex((name) => accessors.has(name));
-  const rest = at === -1 ? [] : reads.slice(at + 1);
-  return rest.length === 1 ? (rest[0] as string) : null;
+  const path = tested === null ? null : bodyPathOf(tested, accessors);
+  return path?.length === 1 ? (path[0] as string) : null;
 }
 
 /**

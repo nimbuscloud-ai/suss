@@ -10,7 +10,12 @@ import { resolveSubject, takenOff } from "./subjects.js";
 import { writesUndefined } from "./walk/undefinedValue.js";
 import { peelParens } from "./walk/unwrap.js";
 
-import type { ComparisonOp, Predicate, ValueRef } from "@suss/behavioral-ir";
+import type {
+  ComparisonOp,
+  EmptyValue,
+  Predicate,
+  ValueRef,
+} from "@suss/behavioral-ir";
 import type { BindingElement, CallExpression, Identifier } from "ts-morph";
 import type { ConditionNode, FunctionRoot } from "./conditions.js";
 
@@ -18,6 +23,7 @@ const MAX_INLINE_DEPTH = 4;
 
 // Operators that check for null/undefined equality
 const NULL_CHECK_OPS = new Set(["===", "!==", "==", "!="]);
+const STRICT_OPS = new Set(["===", "!=="]);
 
 function toComparisonOp(opText: string): ComparisonOp | null {
   switch (opText) {
@@ -40,14 +46,15 @@ function toComparisonOp(opText: string): ComparisonOp | null {
   }
 }
 
-function isNullOrUndefined(expr: Expression): boolean {
+/** The empty value `expr` writes, or null when it writes something else. */
+function emptyValueWritten(expr: Expression): EmptyValue | null {
   if (Node.isNullLiteral(expr)) {
-    return true;
+    return "null";
   }
   if (writesUndefined(expr)) {
-    return true;
+    return "undefined";
   }
-  return false;
+  return null;
 }
 
 function wrapOpaque(
@@ -94,14 +101,19 @@ function comparisonOf(
   unit: Node,
 ): Predicate {
   if (NULL_CHECK_OPS.has(opText)) {
-    const leftIsNull = isNullOrUndefined(left);
-    const rightIsNull = isNullOrUndefined(right);
+    const leftEmpty = emptyValueWritten(left);
+    const empty = leftEmpty ?? emptyValueWritten(right);
 
-    if (leftIsNull || rightIsNull) {
-      const subject = resolveSubject(leftIsNull ? right : left, unit);
+    if (empty !== null) {
+      const subject = resolveSubject(leftEmpty === null ? left : right, unit);
       // negated: true means "is NOT null" (neq)
       const negated = op === "neq";
-      return { type: "nullCheck", subject, negated };
+      return {
+        type: "nullCheck",
+        subject,
+        negated,
+        ...(STRICT_OPS.has(opText) ? { strictly: empty } : {}),
+      };
     }
   }
 

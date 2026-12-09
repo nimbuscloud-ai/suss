@@ -373,9 +373,9 @@ describe("checkProviderCoverage", () => {
         [],
       ],
       [
-        "an input's field",
+        "a parameter's field, which isn't the response",
         { type: "input", inputRef: "res", path: ["body", "exists"] },
-        [],
+        ["400", "500"],
       ],
       [
         "a method's result",

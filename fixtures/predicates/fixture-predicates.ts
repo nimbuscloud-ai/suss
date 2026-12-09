@@ -37,6 +37,18 @@ export function checkStrictUndefinedEq(x: any) {
   return 0;
 }
 
+// Strict inequality: x !== undefined
+export function checkStrictUndefinedNeq(x: any) {
+  if (x !== undefined) return 1;
+  return 0;
+}
+
+// Strict inequality with the literal first: null !== x
+export function checkStrictNullFirst(x: any) {
+  if (null !== x) return 1;
+  return 0;
+}
+
 // Loose null check: x == null
 export function checkLooseNullEq(x: any) {
   if (x == null) return 1;

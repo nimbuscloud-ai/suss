@@ -322,6 +322,16 @@ describe("a guard no boundary and no input explains", () => {
       "request.params.id is not null",
     );
     expect(
+      said([
+        {
+          type: "nullCheck",
+          subject: id,
+          negated: false,
+          strictly: "undefined",
+        },
+      ]),
+    ).toBe("request.params.id is undefined");
+    expect(
       said([{ type: "typeCheck", subject: id, expectedType: "string" }]),
     ).toBe("request.params.id is a string");
     expect(
