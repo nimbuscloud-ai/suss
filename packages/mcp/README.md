@@ -16,9 +16,9 @@ somebody last ran an extract.
 npx @suss/mcp /path/to/project
 ```
 
-With no path it reads the working directory. The project needs a
-`suss.json`, which `suss init` writes. Without one the server starts,
-prints a warning on stderr, and every answer comes back empty.
+With no path it reads the working directory. Keep the path argument in a
+global MCP config if your host can start in `$HOME`. Without `suss.json`,
+the server picks the packs `suss init` would pick and notes that on stderr.
 
 In a host that reads a config file:
 
@@ -44,16 +44,12 @@ In a host that reads a config file:
 | `suss_intent_outcomes` | Every outcome the boundary intent documents declare, as the `link` a PRD scenario writes. |
 | `suss_status` | Which commands ran, which failed, whether the project has a `suss.json`, and what the reads didn't read, one line each, the same lines `suss check` prints under "Not read". |
 
-Every tool only reads. None of them change a file, and each is marked
-read-only, so a host never has to ask a person before calling one.
+Every tool is read-only, so a host doesn't need to prompt before calling one.
 
 Each answer is trimmed to leave the model room to act on it. `suss_check`
-lists the first twenty groups `suss check` prints, counts every finding
-in `counts` and `findingCounts`, and tells the model to ask again about
-one boundary for the rest. When two
-summaries files both provide one boundary, it lists them under
-`collisions`, as `suss check` does. `suss_boundaries` does the same
-trimming with its three lists and keeps the totals in `counts`.
+lists the first twenty groups `suss check` prints, puts full totals in
+`counts` and `findingCounts`, and lists colliding providers under `collisions`.
+`suss_boundaries` trims its three lists the same way and keeps totals in `counts`.
 
 Reach for `suss_ask` first. Ask about a table before changing it, and
 ask what calls a function before changing its signature. When it cannot
@@ -97,8 +93,8 @@ The supervisor plugin's hooks run `extract --out-dir` and
 a repository listens on a local socket and writes its path to
 `.suss/live/server.json`, and the hooks send those commands there and
 get back what the CLI would have printed. A server started later for
-the same repository has the first one build for it and keeps no
-program of its own. When no server is up, or it does not serve a
+the same repository has the first one build for it instead of holding a
+second program. When no server is up, or it doesn't serve a
 command, the hooks run the CLI.
 
 Writes under `node_modules`, `dist`, `.git`, `coverage`, `.next`,

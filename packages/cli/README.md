@@ -2,13 +2,22 @@
 
 Read a codebase and check what it does at every boundary, such as a route or a table, against the clients, specs and infrastructure on the other side. It works on TypeScript, Python and Ruby.
 
-This package is the command line for [suss](https://github.com/nimbuscloud-ai/suss). It gives the same output every time for the same code, and it does not use a model.
+This package is the command line for [suss](https://github.com/nimbuscloud-ai/suss). It gives the same output every time for the same code, and it doesn't use a model.
+
+## Check a project
+
+Run one command at the root of a repository:
+
+```bash
+npx @suss/cli check
+```
+
+suss picks the packs your project uses from its dependencies, reads each service and schema, pairs both sides of every boundary, and prints where they disagree. Run `npx @suss/cli map` to write the whole project as one local HTML page you can open in a browser.
 
 ## Read one service
 
 ```bash
-npx @suss/cli extract -f hono -o api.json
-npx @suss/cli inspect api.json
+npx @suss/cli inspect
 ```
 
 ```
@@ -28,7 +37,7 @@ src/api.ts
          -> 201 { id, name }
 ```
 
-The output lists every path each handler can take, with the status and the body fields it produces. When suss could not follow a call, it reports that under the handler and keeps the path in the list.
+The output lists every path each handler can take, with the status and the body fields it produces. When suss couldn't follow a call, it reports that under the handler and keeps the path in the list.
 
 ## Install
 
@@ -36,18 +45,19 @@ The output lists every path each handler can take, with the status and the body 
 npm install --save-dev @suss/cli
 ```
 
-Every pack ships inside the CLI, so `-f hono` and `-f rails` need nothing else installed. `suss init` reads your dependencies and writes out the commands for your own project.
+Every pack ships inside the CLI, so you don't need separate packages for `-f hono` or `-f rails`. `suss init` reads your dependencies and writes `suss.json` for your project.
 
-## The four commands
+## Main commands
 
 | Command | What it does |
 |---|---|
-| `suss init` | Reads the project and prints the commands to run, or walks you through them |
-| `suss extract` | Reads code into summaries, one pack per framework, client or ORM |
-| `suss contract` | Reads a declared artifact, an OpenAPI document or a SAM template, into the same summaries |
 | `suss check` | Compares every provider against every consumer and reports where the two disagree |
-
-Two more commands read what is already on disk. `suss inspect` renders summaries, including `--diff` between two runs and `--flow` for one request hop by hop, and `suss ask` answers one question about one boundary.
+| `suss ask` | Answers one question about one boundary, such as what writes a table or calls a route |
+| `suss map` | Writes the routes, tables, env vars and findings as one local HTML page |
+| `suss inspect` | Renders summaries, including `--diff` between two runs and `--flow` hop by hop |
+| `suss init` | Reads your dependencies and writes `suss.json` with the packs it picked |
+| `suss extract` | Reads code into summaries, one pack per framework, client or ORM |
+| `suss contract` | Reads a declared artifact, such as an OpenAPI document or a SAM template, into summaries |
 
 The [CLI reference](https://suss.sh/reference/cli/) covers every command and flag.
 
