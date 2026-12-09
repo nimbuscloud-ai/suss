@@ -1,14 +1,14 @@
 {
   "total": {
     "lines": {
-      "total": 43,
-      "covered": 43,
+      "total": 44,
+      "covered": 44,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 46,
-      "covered": 46,
+      "total": 47,
+      "covered": 47,
       "skipped": 0,
       "pct": 100
     },
@@ -33,8 +33,8 @@
   },
   "src/index.ts": {
     "lines": {
-      "total": 39,
-      "covered": 39,
+      "total": 40,
+      "covered": 40,
       "skipped": 0,
       "pct": 100
     },
@@ -45,8 +45,8 @@
       "pct": 100
     },
     "statements": {
-      "total": 41,
-      "covered": 41,
+      "total": 42,
+      "covered": 42,
       "skipped": 0,
       "pct": 100
     },
