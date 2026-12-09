@@ -215,10 +215,16 @@ function outputsAtCall(
   for (const raise of raises) {
     const output = outputAtCall(raise, caller);
     if (output !== null) {
-      const raised = output.type === "throw" ? classOf(raise) : undefined;
+      const handed = output.type === "throw" || mayBeHandled(raise, caller);
+      const raised = handed ? classOf(raise) : undefined;
       const fields = raised?.statusFields;
+      const respondedClass =
+        output.type === "response" && raised !== undefined
+          ? ` ${raised.exceptionType}`
+          : "";
       const key =
         JSON.stringify(output) +
+        respondedClass +
         (fields === undefined ? "" : ` ${JSON.stringify(fields)}`);
       const sure = raise.sure || byKey.get(key)?.sure === true;
       byKey.set(key, { output, ...(raised ? { raised } : {}), sure });
@@ -302,6 +308,16 @@ function exceptionOfRaise(raise: HelperRaise): ExceptionRead {
   return raise.exception ?? { exceptionType: null };
 }
 
+/** Whether one of the route's error handlers may catch a raise, so it needs the raise's class. */
+function mayBeHandled(raise: HelperRaise, caller: Caller): boolean {
+  return (
+    raise.exception !== null &&
+    caller.handlers.read.some(
+      (handler) => handlerCatches(handler, exceptionOfRaise(raise)) !== "no",
+    )
+  );
+}
+
 /**
  * Whether an error handler on the route surely responds to the exception.
  * One the run has no summary for counts only when it lists the class,
@@ -334,15 +350,10 @@ function dropsWhatAHandlerMaySee(
   past: readonly HelperRaise[],
   caller: Caller,
 ): boolean {
-  const { unit, handlers } = caller;
   return past.some(
     (raise) =>
       outputAtCall(raise, caller) === null &&
-      (unit.kind === "middleware" ||
-        handlers.read.some(
-          (handler) =>
-            handlerCatches(handler, exceptionOfRaise(raise)) !== "no",
-        )),
+      (caller.unit.kind === "middleware" || mayBeHandled(raise, caller)),
   );
 }
 

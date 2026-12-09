@@ -170,6 +170,12 @@ function settledUncaught(
   );
   let changed = false;
   const settled = transitions.flatMap((transition): Transition[] => {
+    const handled = raisedResponseSettled(transition, handlers);
+    if (handled !== null) {
+      changed = true;
+      return handled;
+    }
+
     if (transition.output.type !== "throw") {
       return [transition];
     }
@@ -199,6 +205,40 @@ function settledUncaught(
     return caught === "uncertain" ? [transition, response] : [response];
   });
   return changed ? settled : transitions;
+}
+
+/**
+ * A raise the framework sends as a response, FastAPI's `HTTPException`
+ * among them, settled against the route's error handlers. One that a
+ * handler catches is a throw it handles, sent as the response only where
+ * the handler may not catch it. Null for any other transition, and for a
+ * raise no handler catches.
+ */
+function raisedResponseSettled(
+  transition: Transition,
+  handlers: readonly ResolvedWrapper[],
+): Transition[] | null {
+  const { output, raised } = transition;
+  if (output.type !== "response" || raised === undefined) {
+    return null;
+  }
+  const caught = caughtOnRoute(handlers, raised);
+  if (caught === "no") {
+    return null;
+  }
+  const status = output.statusCode;
+  const thrown: Transition = {
+    ...transition,
+    output: {
+      type: "throw",
+      exceptionType: raised.exceptionType,
+      message: null,
+      ...(status?.type === "literal"
+        ? { statusWhenUncaught: Number(status.value) }
+        : {}),
+    },
+  };
+  return caught === "sure" ? [markedCaught(thrown)] : [transition, thrown];
 }
 
 /**

@@ -30,7 +30,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "5";
+const VERSION = "6";
 
 /**
  * The CLI checks a `-f flask-restx=config.json` file against this schema.
@@ -323,7 +323,7 @@ const ABORTS_WITH: Record<string, number> = {
 };
 
 const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
-  [HTTP_EXCEPTION]: {},
+  [HTTP_EXCEPTION]: { statusAttribute: "code" },
   ...Object.fromEntries(
     Object.entries(ABORTS_WITH).map(([name, status]) => [
       `werkzeug.exceptions.${name}`,

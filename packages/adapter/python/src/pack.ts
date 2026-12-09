@@ -545,6 +545,13 @@ export interface PyLibraryException {
   alsoAt?: string[];
   /** The status a call that ends the request raises this class for. */
   status?: number;
+  /**
+   * The attribute an instance keeps its status in, `status_code` on
+   * Starlette's `HTTPException`, so an exception handler that sends
+   * `exc.status_code` sends the status of what was raised. A class
+   * below it keeps the status there too.
+   */
+  statusAttribute?: string;
 }
 
 /**

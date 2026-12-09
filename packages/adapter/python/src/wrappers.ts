@@ -38,6 +38,7 @@ import {
   bodyContentOf,
   recognizedBodyEffects,
   returnBranch,
+  returnedStatusExpression,
   withBodyEffects,
 } from "./discovery.js";
 import { classesListed } from "./exceptionClasses.js";
@@ -55,9 +56,14 @@ import {
 } from "./paths/effects.js";
 import { raisedResponses, statusNumberOf } from "./paths/raisedResponses.js";
 import { functionNamed } from "./reach/resolveCallee.js";
+import { resolveName, scopeAt } from "./scope.js";
 import { moduleOf, nodeOfResolutionKey } from "./values/evaluator.js";
 
-import type { CaughtClasses, WrapperReference } from "@suss/behavioral-ir";
+import type {
+  CaughtClasses,
+  HandedError,
+  WrapperReference,
+} from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   CallOps,
@@ -1234,8 +1240,8 @@ function unitAround(
     },
     location: rangeOf(at),
   });
-  const respond = (statement: PyNode): TerminalBranch =>
-    returnBranch(statement, {
+  const respond = (statement: PyNode): TerminalBranch => {
+    const branch = returnBranch(statement, {
       pattern,
       responseShape: { reading: absentReading },
       declaredStatus: {
@@ -1247,6 +1253,13 @@ function unitAround(
       module: file.module,
       facts: options.facts,
     });
+    const handedError = handedErrorAt(statement, node, reading.form, {
+      pattern,
+      module: file.module,
+      facts: options.facts,
+    });
+    return handedError === undefined ? branch : { ...branch, handedError };
+  };
   const branchOf = (terminal: BodyTerminal): TerminalBranch => {
     if (terminal.type === "raise") {
       return {
@@ -1313,6 +1326,61 @@ function returnHandsOn(statement: PyNode, form: PyWrapperForm): boolean {
     return returnsNothing(statement);
   }
   return true;
+}
+
+/**
+ * On a path through an exception handler, the attribute of the exception
+ * it was handed that the path sends as the status, `exc.status_code` in
+ * `JSONResponse(status_code=exc.status_code)`, so each raise it catches
+ * is sent with its own status.
+ */
+function handedErrorAt(
+  statement: PyNode,
+  handler: PyNode,
+  form: PyWrapperForm | null,
+  reading: {
+    pattern: PythonDiscoveryPattern;
+    module: ModuleBinding;
+    facts: Database | undefined;
+  },
+): HandedError | undefined {
+  const position =
+    form?.type === "decoratedWrapper" ? form.throwParam : undefined;
+  const written =
+    position === undefined
+      ? null
+      : returnedStatusExpression(statement, reading.pattern, reading);
+  const object =
+    written?.type === "attribute" ? field(written, "object") : null;
+  const attribute =
+    written?.type === "attribute" ? field(written, "attribute") : null;
+  if (
+    position === undefined ||
+    object === null ||
+    attribute === null ||
+    !isParameterAt(object, handler, position, reading.module)
+  ) {
+    return undefined;
+  }
+  return { tests: [], statusFrom: [attribute.text] };
+}
+
+/** Whether a name in a function's own body is the parameter it takes at this position. */
+function isParameterAt(
+  name: PyNode,
+  func: PyNode,
+  position: number,
+  module: ModuleBinding,
+): boolean {
+  const scope = scopeAt(name, module);
+  const declared = children(field(func, "parameters"))[position];
+  return (
+    name.type === "identifier" &&
+    scope.node === func &&
+    resolveName(scope, name.text)?.kind === "parameter" &&
+    declared !== undefined &&
+    parameterNameAndType(declared)?.name === name.text
+  );
 }
 
 function returnsNothing(statement: PyNode): boolean {

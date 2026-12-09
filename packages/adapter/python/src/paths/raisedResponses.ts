@@ -25,7 +25,11 @@ import {
   ownInit,
   superInitCall,
 } from "../constructions.js";
-import { classRaisedAt, classRaisedBy } from "../exceptionClasses.js";
+import {
+  classRaisedAt,
+  classRaisedBy,
+  withStatusAttribute,
+} from "../exceptionClasses.js";
 import {
   evaluatedValue,
   moduleOf,
@@ -302,7 +306,11 @@ function subclassedEnding(
     return null;
   }
   const status = writtenStatusOf(definition, call, way.declared, options);
-  const raised = classRaisedAt(call ?? callee, options.facts);
+  const placed = classRaisedAt(call ?? callee, options.facts);
+  const raised =
+    placed === null
+      ? null
+      : withStatusAttribute(placed, literalStatusOf(status), options.facts);
   return {
     terminal: {
       ...terminalOf(statement, callee, null, undefined, options),
@@ -496,6 +504,21 @@ function returnedResponseCall(
   return declared === undefined ? null : { call: returned, declared, options };
 }
 
+/** The argument a returned library response object takes its status from, as written. */
+export function returnedResponseStatusArgument(
+  statement: PyNode,
+  options: RaisedResponseOptions,
+): PyNode | null {
+  const response = returnedResponseCall(statement, options);
+  return response === null
+    ? null
+    : argumentOf(
+        response.call,
+        response.declared.statusKeyword,
+        response.declared.statusArgument,
+      );
+}
+
 /** The status a `return` states by returning one of the library's own response objects. */
 export function returnedResponseStatus(
   statement: PyNode,
@@ -564,9 +587,19 @@ function endingOf(
     const raised = classRaisedAt(call ?? callee, options.facts);
     return raised === null ? { terminal } : { terminal, raised };
   }
-  const { statusCode } = terminal;
-  const status = statusCode?.type === "literal" ? statusCode.value : null;
-  return { terminal, raised: classRaisedBy(declared, status, options.facts) };
+  const status = literalStatusOf(terminal.statusCode);
+  return {
+    terminal,
+    raised: withStatusAttribute(
+      classRaisedBy(declared, status, options.facts),
+      status,
+      options.facts,
+    ),
+  };
+}
+
+function literalStatusOf(statusCode: RawTerminal["statusCode"]): number | null {
+  return statusCode?.type === "literal" ? statusCode.value : null;
 }
 
 function terminalOf(

@@ -97,7 +97,9 @@ const fastapiWithExceptions: PythonPack = {
         },
       ],
       libraryExceptions: {
-        "starlette.exceptions.HTTPException": {},
+        "starlette.exceptions.HTTPException": {
+          statusAttribute: "status_code",
+        },
         "fastapi.HTTPException": {
           extends: "starlette.exceptions.HTTPException",
         },
@@ -1053,6 +1055,87 @@ describe("a project subclass of FastAPI's HTTPException", () => {
 
     const route = routeFor(summaries, "GET", "/a/{item_id}");
     expect(statusesOf(route).sort()).toEqual([200, 404, 409]);
+  });
+
+  it("sends a handler's response in place of a raise of the subclass it is registered for", async () => {
+    const summaries = await extractWritten(
+      {
+        "main.py": [
+          "from fastapi import FastAPI, HTTPException, Request",
+          "from fastapi.responses import JSONResponse",
+          "",
+          "app = FastAPI()",
+          "",
+          "",
+          "class Handled(HTTPException):",
+          "    def __init__(self):",
+          '        super().__init__(status_code=400, detail="handled")',
+          "",
+          "",
+          "@app.exception_handler(Handled)",
+          "async def handled_handler(request: Request, exc: Handled):",
+          '    return JSONResponse(status_code=499, content={"detail": "rewritten"})',
+          "",
+          "",
+          '@app.get("/a/{item_id}")',
+          "def read_a(item_id: str):",
+          '    if item_id == "z":',
+          "        raise Handled()",
+          '    return {"id": item_id}',
+          "",
+        ].join("\n"),
+      },
+      fastapiWithExceptions,
+    );
+
+    const route = routeFor(summaries, "GET", "/a/{item_id}");
+    expect(statusesOf(route).sort()).toEqual([200, 499]);
+    expect(fromOf(route)).toContain("handled_handler");
+  });
+
+  it("sends each raise's own status through a handler for Starlette's HTTPException that sends the status it was handed", async () => {
+    const summaries = await extractWritten(
+      {
+        "main.py": [
+          "from fastapi import FastAPI, HTTPException",
+          "from fastapi.responses import JSONResponse",
+          "from starlette.exceptions import HTTPException as StarletteHTTPException",
+          "",
+          "app = FastAPI()",
+          "",
+          "",
+          "@app.exception_handler(StarletteHTTPException)",
+          "async def envelope(request, exc: StarletteHTTPException):",
+          '    return JSONResponse(status_code=exc.status_code, content={"error": exc.detail})',
+          "",
+          "",
+          "def find(item_id: str) -> str:",
+          '    if item_id == "x":',
+          '        raise HTTPException(status_code=404, detail="missing")',
+          "    return item_id",
+          "",
+          "",
+          '@app.get("/b/{item_id}")',
+          "def read_b(item_id: str):",
+          '    if item_id == "y":',
+          '        raise HTTPException(status_code=403, detail="forbidden")',
+          '    return {"id": find(item_id)}',
+          "",
+        ].join("\n"),
+      },
+      fastapiWithExceptions,
+    );
+
+    const route = routeFor(summaries, "GET", "/b/{item_id}");
+    const through = route.transitions.flatMap((transition, at) =>
+      fromOf(route)[at] === "envelope" &&
+      transition.output.type === "response" &&
+      transition.output.statusCode?.type === "literal"
+        ? [Number(transition.output.statusCode.value)]
+        : [],
+    );
+    expect(through.sort()).toEqual([403, 404]);
+    expect(statusesOf(route).sort()).toEqual([200, 403, 404]);
   });
 });
 
