@@ -83,14 +83,6 @@ const NOTHING: DefinedNames = {
   unreadable: false,
 };
 
-/** Whether the class may define `name` through a definition whose name did not fully settle. */
-export function couldBeDefined(defined: DefinedNames, name: string): boolean {
-  return (
-    defined.unreadable ||
-    defined.patterns.some(({ pattern }) => pattern.test(name))
-  );
-}
-
 /** What a class defines dynamically, or an empty result for a class with no dynamic definitions. */
 export function definedNamesOf(
   dynamic: DynamicNames | undefined,

@@ -539,6 +539,71 @@ end
     );
   });
 
+  it("stops with dynamicDefine for two exact definitions, an unreadable pattern body, or overlapping patterns across ancestors", async () => {
+    const twoExact = `
+class Subject
+  define_method(:width) { 1 }
+  define_method(:width) { 2 }
+end
+`;
+    expect(await lookup(twoExact, "width")).toMatchObject(DYNAMIC);
+
+    const unreadablePattern = `
+class Subject
+  OTHER_KEYS.each { |key| define_method("category_#{key}", handler_proc) }
+end
+`;
+    expect(await lookup(unreadablePattern, "category_news")).toMatchObject(
+      DYNAMIC,
+    );
+
+    const patternVsExact = `
+class Base
+  define_method(:category_news) { 1 }
+end
+class Subject < Base
+  OTHER_KEYS.each { |key| define_method("category_#{key}") { 2 } }
+end
+`;
+    expect(
+      await lookupInRun(
+        { "/app/subject.rb": patternVsExact },
+        "Subject",
+        "category_news",
+      ),
+    ).toMatchObject(DYNAMIC);
+
+    const patternVsPattern = `
+class Base
+  OTHER_B.each { |key| define_method("#{key}_news") { 1 } }
+end
+class Subject < Base
+  OTHER_A.each { |key| define_method("category_#{key}") { 2 } }
+end
+`;
+    expect(
+      await lookupInRun(
+        { "/app/subject.rb": patternVsPattern },
+        "Subject",
+        "category_news",
+      ),
+    ).toMatchObject(DYNAMIC);
+
+    const patternWithUnreadAncestor = `
+class Subject < ActiveRecord::Base
+  include UnreadConcern
+  OTHER_KEYS.each { |key| define_method("category_#{key}") { 2 } }
+end
+`;
+    expect(
+      await lookupInRun(
+        { "/app/subject.rb": patternWithUnreadAncestor },
+        "Subject",
+        "category_news",
+      ),
+    ).toMatchObject(FOUND);
+  });
+
   it("stops at an ancestor this run never read, whatever the class defines", async () => {
     const source = `
 class Subject

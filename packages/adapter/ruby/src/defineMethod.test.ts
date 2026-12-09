@@ -218,4 +218,55 @@ describe("readDynamicNames", () => {
       "lambda",
     );
   });
+
+  it("handles optional parameters, splat arguments, proc bodies, self calls, and prepended concerns", async () => {
+    const { ofClass } = await dynamicFor({
+      "macros.rb": [
+        "module ExtraMacros",
+        "  class_methods do",
+        "    def make_reader(name, prefix = :read)",
+        '      define_method(:"#{prefix}_#{name}", proc { 1 })',
+        "    end",
+        "",
+        "    def make_default",
+        "      define_method(:default_entry) { 1 }",
+        "    end",
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+      "holder.rb": [
+        "module Holder",
+        "  included do",
+        "    make_reader :title",
+        "    make_reader :body, :load",
+        "    make_reader(*DYNAMIC_ARGS)",
+        "    self.make_default",
+        "    Other.make_default",
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+      "target.rb": [
+        "class Target",
+        "  prepend ExtraMacros",
+        "  prepend Holder",
+        "  make_default",
+        "end",
+        "",
+      ].join("\n"),
+    });
+
+    const defined = ofClass("Target");
+    expect([...(defined?.names ?? [])].sort()).toEqual([
+      "default_entry",
+      "load_body",
+      "read_title",
+    ]);
+    expect(defined?.bodiesByName.get("read_title")?.[0]?.node.type).toBe(
+      "block",
+    );
+    expect(defined?.patterns).toHaveLength(1);
+    expect(defined?.patterns[0]?.pattern.test("read_item")).toBe(true);
+  });
 });

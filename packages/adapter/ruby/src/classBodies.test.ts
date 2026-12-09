@@ -10,12 +10,13 @@ import {
   classBody,
   definesMethod,
 } from "@suss/recognize";
-import { classMemberName } from "@suss/resolution";
+import { answersFor, classMemberName } from "@suss/resolution";
 
 import {
   collectFileConstants,
   emitConstantBindings,
 } from "./facts/constants.js";
+import { resolveValues } from "./facts/resolve.js";
 import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
 import { RunFacts } from "./project.js";
@@ -572,8 +573,6 @@ describe("a declaration read only in the library's own classes", () => {
 
 describe("a scope whose result is typed as the model's relation", () => {
   it("settles chained project scopes and concern scopes on the receiver class", async () => {
-    const { answersFor } = await import("@suss/resolution");
-    const { resolveValues } = await import("./facts/resolve.js");
     const db = await factsFor(
       {
         "models.rb": [

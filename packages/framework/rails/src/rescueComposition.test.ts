@@ -237,8 +237,6 @@ describe("rescue_from composed onto each route", () => {
   });
 
   it("keeps the 500 when a scoped record calls a method defined via a concern class method's define_method", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-define-"));
-    tempDirs.push(dir);
     const files: Record<string, string> = {
       "config/routes.rb": `
 Rails.application.routes.draw do
@@ -331,19 +329,9 @@ class AssetsController < ApplicationController
 end
 `,
     };
-    for (const [relative, content] of Object.entries(files)) {
-      const full = path.join(dir, relative);
-      fs.mkdirSync(path.dirname(full), { recursive: true });
-      fs.writeFileSync(full, content);
-    }
-    const { summaries } = await extractRubyProject({
-      files: findRubyFiles(dir),
-      packs: [
-        withActiveRecord(railsFramework({ projectRoot: dir }), {
-          storageSystem: "postgresql",
-        }),
-      ],
-      workspaceRoot: dir,
+    const summaries = await extractRailsProject(files, {
+      packFrom: (rails) =>
+        withActiveRecord(rails, { storageSystem: "postgresql" }),
     });
     const outcomes = outcomesOfShow(summaries, "AssetsController");
     // `download_payload!` catches `ConnectionFailed` and re-raises it under
