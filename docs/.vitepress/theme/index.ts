@@ -7,6 +7,7 @@ import { h } from "vue";
 
 import { AgentPrompt, AgentPrompts } from "./agentPrompt.js";
 import { CopyPageMarkdown } from "./copyPageMarkdown.js";
+import { redirectLegacyFindingsHash } from "./findingsRedirect.js";
 import { TableFilter } from "./tableFilter.js";
 
 import type { Theme } from "vitepress";
@@ -25,9 +26,15 @@ export default {
     h(DefaultTheme.Layout, null, {
       "doc-before": () => h(CopyPageMarkdown),
     }),
-  enhanceApp({ app }) {
+  enhanceApp({ app, router }) {
     app.component("AgentPrompts", AgentPrompts);
     app.component("AgentPrompt", AgentPrompt);
     app.component("TableFilter", TableFilter);
+    redirectLegacyFindingsHash();
+    const prevAfter = router.onAfterRouteChange;
+    router.onAfterRouteChange = (to) => {
+      prevAfter?.(to);
+      redirectLegacyFindingsHash();
+    };
   },
 } satisfies Theme;
