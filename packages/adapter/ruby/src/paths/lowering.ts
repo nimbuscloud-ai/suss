@@ -8,6 +8,7 @@
 import { leavesOnEveryPath } from "@suss/extractor";
 
 import {
+  BLOCK_TYPES,
   children,
   field,
   isRaiseCall,
@@ -249,8 +250,7 @@ interface FormatArm {
 function attachedBlockOf(call: RbNode): RbNode | null {
   return (
     children(call).find(
-      (child): child is RbNode =>
-        child !== null && (child.type === "do_block" || child.type === "block"),
+      (child): child is RbNode => child !== null && BLOCK_TYPES.has(child.type),
     ) ?? null
   );
 }

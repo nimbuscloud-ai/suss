@@ -27,6 +27,7 @@ import {
 } from "@suss/resolution";
 
 import {
+  BLOCK_TYPES,
   bareCallArgumentGroups,
   bodyBlockCalls,
   bodyStatements,
@@ -993,9 +994,6 @@ function emitHash(emitter: Emitter, hash: RbNode): void {
   }
   addEntryRows(rowsOf(emitter), objectKey, entries);
 }
-
-/** The two ways to write a block, `{ }` and `do ... end`. */
-const BLOCK_TYPES = new Set(["block", "do_block"]);
 
 /**
  * Iteration methods whose block runs once per element, with the element

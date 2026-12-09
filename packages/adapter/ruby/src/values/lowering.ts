@@ -17,6 +17,7 @@ import { readSpellingsOf } from "@suss/recognize";
 
 import {
   allChildren,
+  BLOCK_TYPES,
   bodyStatements,
   children,
   field,
@@ -77,8 +78,6 @@ const OWN_ROOT_TYPES = new Set([
   "module",
   "singleton_class",
 ]);
-
-const BLOCK_TYPES = new Set(["block", "do_block"]);
 
 const METHOD_TYPES = new Set(["method", "singleton_method"]);
 

@@ -263,7 +263,7 @@ export const PREPEND_CALL = "prepend";
 const ARGUMENT_LIST_TYPE = "argument_list";
 
 /** The two ways to write a block, `{ }` and `do ... end`. */
-const BLOCK_TYPES = new Set(["block", "do_block"]);
+export const BLOCK_TYPES = new Set(["block", "do_block"]);
 
 /** A pack's declaration of one body-block call, with its optional flags defaulted. */
 export interface BodyBlockKind {

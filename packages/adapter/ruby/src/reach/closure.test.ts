@@ -2526,6 +2526,48 @@ describe("what a file calls when it loads", () => {
     ).toBe(summaryIdentifier(reached));
   });
 
+  it.each([
+    ["RSpec's describe", ["RSpec.describe Account do"]],
+    ["Class.new", ["Reporter = Class.new do"]],
+    ["a loop", ["[1, 2].each do |n|"]],
+  ])(
+    "leaves a bare call unlinked to a def inside a block of %s",
+    async (_label, opening) => {
+      writeAccountModel();
+      write("spec/sync_spec.rb", [
+        ...opening,
+        "  def run_report",
+        "    Account.where(state: 'stale').first",
+        "  end",
+        "end",
+      ]);
+      write("bin/run_sync.rb", ["run_report"]);
+
+      const summaries = await extractRails();
+      const linked = summaries
+        .flatMap(calls)
+        .filter(([callee, to]) => callee === "run_report" && to !== undefined);
+      expect(linked).toEqual([]);
+    },
+  );
+
+  it("reaches a def under a top-level if, which runs with the file's own self", async () => {
+    writeAccountModel();
+    write("app/sync.rb", [
+      "if ENV['SYNC']",
+      "  def run_report",
+      "    Account.where(state: 'stale').first",
+      "  end",
+      "end",
+    ]);
+    write("bin/run_sync.rb", ["run_report"]);
+
+    const summaries = await extractRails();
+    expect(
+      callTo(moduleInitOf(summaries, "bin/run_sync.rb"), "run_report"),
+    ).toBe(summaryIdentifier(unitNamed(summaries, "run_report")));
+  });
+
   it("reaches a method run on an instance module scope constructed", async () => {
     writeAccountModel();
     writeReportJob();
