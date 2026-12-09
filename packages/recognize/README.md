@@ -55,6 +55,7 @@ through the same ops.
 
 ## More
 
+- [Build a pack with @suss/recognize](https://suss.sh/packs/recognize/)
 - [Write a pack](https://suss.sh/packs/write-a-pack)
 - [How packs work](https://suss.sh/packs/what-a-pack-is)
 - [What a declaration compiles to](./DESIGN.md)

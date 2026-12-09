@@ -167,7 +167,7 @@ Other packs declare their calls the same way:
 | A test runner pack | Its cases | A `testCases` match |
 | React Router | Its routes | A `routeTable` |
 
-[Pack patterns](/packs/patterns#declared-calls) lists every builder.
+[Build a pack](/packs/recognize/) walks through every `@suss/recognize` builder with worked examples, and [Pack patterns](/packs/patterns#declared-calls) lists the full reference.
 
 ## Pack declaration
 

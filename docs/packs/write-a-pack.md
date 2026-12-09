@@ -189,7 +189,7 @@ export default function keyvPack() {
 
 Run it beside a framework pack, `-f hono -f @acme/suss-pack-keyv`, and every handler that calls the store gets a storage effect for the key it reads or writes.
 
-An HTTP client is declared the same way with `httpRequests`, and its pack lists the compiled chains under `requestRecognizers`. [Pack patterns](/packs/patterns#declared-calls) lists every builder and the shipped pack that uses it.
+An HTTP client is declared the same way with `httpRequests`, and its pack lists the compiled chains under `requestRecognizers`. [Build a pack with `@suss/recognize`](/packs/recognize/) covers every builder, common library patterns and pack testing in full.
 
 ## Hardcoded names
 

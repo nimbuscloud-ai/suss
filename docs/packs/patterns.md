@@ -5,7 +5,7 @@ description: Every pattern type a pack can use, the code each one matches, and t
 
 # Pack patterns
 
-A pack is a `PatternPack` object, and each field on it takes one of the pattern types below. [How packs work](/packs/what-a-pack-is) explains how a run loads a pack, and [Write a pack](/packs/write-a-pack) builds one from start to finish.
+A pack is a `PatternPack` object, and each field on it takes one of the pattern types below. [How packs work](/packs/what-a-pack-is) explains how a run loads a pack, and [Write a pack](/packs/write-a-pack) builds a framework pack from start to finish. For a library your code calls (a database, HTTP client, queue or runtime helper), start with [Build a pack with `@suss/recognize`](/packs/recognize/).
 
 ## Every pattern type
 
@@ -1580,7 +1580,7 @@ It's used where a framework doesn't declare a set of roles and the name a caller
 
 ## Declared calls
 
-Most of what a library does inside a unit is a call: a query, a send, a request. A pack declares each kind of call it reads with a builder from `@suss/recognize`, and every adapter runs the declaration through the same ops over its facts:
+Most of what a library does inside a unit is a call: a query, a send, a request. A pack declares each kind of call it reads with a builder from `@suss/recognize`, and every adapter runs the declaration through the same ops over its facts. [Build a pack](/packs/recognize/) walks through each builder with worked examples in TypeScript, Python and Ruby.
 
 ```ts
 import { declaredBy, pack, storageCalls } from "@suss/recognize";
