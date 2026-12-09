@@ -243,6 +243,29 @@ export function writtenNodeOf(
   return context === undefined ? null : context.writtenTo(node, site);
 }
 
+/**
+ * Every node the facts say `node` was written as, with a null for an
+ * answer that leads to no node. Empty for a database with no project
+ * bound, and for a value the facts settle on nothing.
+ */
+export function writtenNodesOf(
+  node: RbNode,
+  db: Database | undefined,
+): Array<RbNode | null> {
+  const roots = db === undefined ? undefined : rootsByDb.get(db);
+  const file = filesByTree.get(node.tree);
+  if (db === undefined || roots === undefined || file === undefined) {
+    return [];
+  }
+  return writtenValuesOf(
+    db,
+    readKey(file, node, enclosingDefinition(node)),
+  ).map((answer) => {
+    noteKeyRead(db, answer);
+    return rubyNodeOfKey(roots, answer);
+  });
+}
+
 /** How many conditionals deep `possibleValueNodes` follows, each one through what its arms are written as. */
 const ARMS_DEPTH = 4;
 
@@ -290,7 +313,8 @@ export function possibleValueNodes(
 /** The keys of a conditional's arms, or of the values the project method a call runs returns, or none for any other expression. */
 function valuesBehind(value: RbNode, db: Database): string[] {
   const file = filesByTree.get(value.tree);
-  if (file === undefined) {
+  // A rescue here is the exception it caught, and a read of it would go on to its body's last value.
+  if (file === undefined || value.type === "rescue") {
     return [];
   }
   const arms = db

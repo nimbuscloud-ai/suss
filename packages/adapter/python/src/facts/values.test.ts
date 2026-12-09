@@ -1643,22 +1643,21 @@ describe("python value facts", () => {
     expect(rows(db, "writesUnstated")).toEqual([[`${funcKey}#reader`]]);
   });
 
-  it("makes an except-target the function's own name with no value settled", async () => {
-    const db = await factsFor(
-      [
-        "def handler():",
-        "    try:",
-        "        pass",
-        "    except Exception as err:",
-        "        return err",
-        "",
-      ].join("\n"),
-    );
+  it("makes an except-target the function's own name, written with the clause that caught it", async () => {
+    const source = [
+      "def handler():",
+      "    try:",
+      "        pass",
+      "    except Exception as err:",
+      "        return err",
+      "",
+    ].join("\n");
+    const db = await factsFor(source);
     const [funcKey] = rows(db, "func")[0] ?? [];
+    const clause = `:${source.indexOf("except")}-${source.length - 1}`;
     expect(rows(db, "returnsValue")[0]?.[1]).toBe(`${funcKey}#err`);
-    expect(rows(db, "binds").map((row) => row[0])).not.toContain(
-      `${funcKey}#err`,
-    );
+    expect(rows(db, "binds")).toContainEqual([`${funcKey}#err`, clause]);
+    expect(rows(db, "writtenValue")).toContainEqual([clause]);
   });
 
   it("binds a match-case alias the same way an as-pattern does elsewhere", async () => {

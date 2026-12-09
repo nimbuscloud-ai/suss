@@ -20,6 +20,7 @@ import { factCallOps } from "@suss/recognize/ops";
 import { callsRun } from "@suss/resolution";
 
 import { rangeOf, spanOf } from "./ast.js";
+import { handlersIn, withHandlers } from "./caughtBy.js";
 import { claimedBodyOf, claimingPacksIn, registerSubUnits } from "./claims.js";
 import { effectsBesidesCalls } from "./discovery.js";
 import { rubyFactSource } from "./factSource.js";
@@ -52,6 +53,7 @@ import type {
   SubUnitOpsCarrier,
 } from "@suss/extractor";
 import type { MethodClaims, SubUnitRegistry } from "./claims.js";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { RbJobOptions } from "./jobs.js";
 import type { RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
@@ -110,6 +112,8 @@ export function rubySubUnitContext(db: Database): SubUnitOpsCarrier {
 export interface SubUnitReading {
   readonly registry: SubUnitRegistry;
   readonly facts: Database;
+  /** Reads the classes a block raises and rescues. */
+  readonly exceptions?: RunExceptions | undefined;
   readonly displayPathOf: (file: string) => string;
   readonly storage?: RbStorageOptions | undefined;
   readonly jobs?: RbJobOptions | undefined;
@@ -185,11 +189,14 @@ function subUnitStructure(
   const effects =
     read === null
       ? []
-      : invocationSitesIn(
-          read,
-          reading.inheritedMethods,
-          EVERY_ARGLESS_CALL,
-          reading.facts,
+      : withHandlers(
+          invocationSitesIn(
+            read,
+            reading.inheritedMethods,
+            EVERY_ARGLESS_CALL,
+            reading.facts,
+          ),
+          handlersIn(node, reading.exceptions, reading.facts),
         );
   const found = effectsBesidesCalls(
     {
@@ -217,7 +224,7 @@ function subUnitStructure(
     [],
     reading.facts,
     undefined,
-    raiseEndings(node, reading.facts),
+    raiseEndings(node, reading.facts, reading.exceptions),
   ) ?? [onlyReturn(range)];
   return {
     identity: {

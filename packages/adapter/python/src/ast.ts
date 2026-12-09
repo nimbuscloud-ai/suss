@@ -59,6 +59,11 @@ export function isFunction(node: PyNode): boolean {
   return FUNCTION_TYPES.has(node.type);
 }
 
+/** A function whose call returns a coroutine, `async def`. */
+export function isAsync(fn: PyNode): boolean {
+  return fn.children[0]?.type === "async";
+}
+
 /**
  * Whether a function written inside another runs as part of it when the
  * outer one's summary is read. A lambda does, and a nested `def` gets a

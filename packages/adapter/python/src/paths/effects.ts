@@ -20,6 +20,7 @@ import {
   runsAtModuleLoad,
   runsInline,
 } from "../ast.js";
+import { handlersIn } from "../caughtBy.js";
 import { claimedLambdas } from "../lambdaClaims.js";
 import { guardInputs } from "../provenance.js";
 import { askWrittenValues, evaluatedValue } from "../values/evaluator.js";
@@ -27,7 +28,7 @@ import { caseTestedNodes } from "./caseArms.js";
 import { lowerPythonBody } from "./lowering.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
 
-import type { Effect } from "@suss/behavioral-ir";
+import type { CaughtBy, Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   ConditionInfo,
@@ -389,8 +390,14 @@ function invocationEffectsIn(
   // The rules run over the whole project's facts, so this body settles
   // every value it is about to read in one question rather than one per
   // argument and one per condition.
+  const handlers = handlersIn(body, facts);
   askWrittenValues(
-    calls.flatMap((call, index) => effectValueNodes(call, gatingOf[index])),
+    [
+      ...calls.flatMap((call, index) =>
+        effectValueNodes(call, gatingOf[index]),
+      ),
+      ...handlers.classNodes,
+    ],
     facts,
   );
   const inputs = gatingInputs(body, gatingOf, facts);
@@ -401,7 +408,7 @@ function invocationEffectsIn(
     );
     return {
       call,
-      effect: invocationOf(call, facts, conditions),
+      effect: invocationOf(call, facts, conditions, handlers.around(call)),
       site: sites.siteOf(call, conditions),
     };
   });
@@ -420,6 +427,7 @@ function invocationOf(
   call: PyNode,
   facts: Database | undefined,
   conditions: RawCondition[],
+  caughtBy: CaughtBy[] = [],
 ): InvocationEffect {
   return {
     type: "invocation",
@@ -427,6 +435,7 @@ function invocationOf(
     args: argsOf(call, facts),
     async: false,
     ...(conditions.length > 0 ? { preconditions: conditions } : {}),
+    ...(caughtBy.length > 0 ? { caughtBy } : {}),
     location: rangeOf(call),
   };
 }

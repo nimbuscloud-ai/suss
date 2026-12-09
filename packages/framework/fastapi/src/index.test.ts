@@ -75,6 +75,15 @@ describe("fastapiFramework", () => {
             statusArgument: 0,
           },
         ],
+        libraryExceptions: {
+          "starlette.exceptions.HTTPException": {
+            alsoAt: ["fastapi.exceptions.StarletteHTTPException"],
+          },
+          "fastapi.HTTPException": {
+            extends: "starlette.exceptions.HTTPException",
+            alsoAt: ["fastapi.exceptions.HTTPException"],
+          },
+        },
         responseConstructors: [
           { callee: "fastapi.Response", statusKeyword: "status_code" },
           {

@@ -16,7 +16,7 @@ import { emitValueFacts } from "./facts/values.js";
 import { emitRequireFacts } from "./facts.js";
 import { parseRuby } from "./parser.js";
 import { findRubyFiles } from "./project.js";
-import { escapingRaises } from "./raises.js";
+import { raisesIn } from "./raises.js";
 import { responseBranches } from "./responseStatus.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
@@ -605,7 +605,7 @@ describe("responseBranches, an endless method", () => {
   it("raises what its expression raises", async () => {
     const tree = await parseRuby("def create = raise(Denied)");
     const method = tree.rootNode.namedChildren[0] as RbNode;
-    expect(escapingRaises(method).map((call) => call.text)).toEqual([
+    expect(raisesIn(method).map((call) => call.text)).toEqual([
       "raise(Denied)",
     ]);
   });
@@ -675,7 +675,7 @@ describe("responseBranches, reading a raise", () => {
       "    raise Denied if locked?\n    head :created",
     );
     const classes = new NodeMap<ExceptionClass | null>();
-    for (const call of escapingRaises(method)) {
+    for (const call of raisesIn(method)) {
       classes.set(call, {
         name: "Denied",
         ancestors: ["StandardError", "Exception"],

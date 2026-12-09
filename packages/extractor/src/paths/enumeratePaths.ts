@@ -95,12 +95,24 @@ function fixedCond<Cond>(
   };
 }
 
+const LOOP_ITERATION_TEXT = "some iteration of: ";
+
 const loopIterationCond = <Cond>(headerText: string): PathCond<Cond> =>
   fixedCond<Cond>(
-    { sourceText: `some iteration of: ${headerText}`, expression: null },
+    { sourceText: `${LOOP_ITERATION_TEXT}${headerText}`, expression: null },
     "positive",
     "explicit",
   );
+
+/** Whether the engine added this condition for a path that enters a handler, or runs a loop's body at least once. */
+export function entersHandlerOrLoop<Cond>(info: ConditionInfo<Cond>): boolean {
+  return (
+    info.expression === null &&
+    info.polarity === "positive" &&
+    (info.sourceText === CATCH_ENTRY_TEXT ||
+      info.sourceText.startsWith(LOOP_ITERATION_TEXT))
+  );
+}
 
 const loopCompletedCond = <Cond>(
   headerText: string,

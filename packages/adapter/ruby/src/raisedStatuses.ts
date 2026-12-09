@@ -13,20 +13,26 @@
  * catches it, or the library's status where no handler on the route does.
  */
 
+import { raiseLeaves } from "@suss/extractor";
+
 import { rangeOf } from "./ast.js";
+import { handlersIn, underHandlers } from "./caughtBy.js";
 import { claimedIn } from "./claims.js";
 import {
   classesOf,
   listedException,
+  RUBY_EXCEPTIONS,
   unreadException,
 } from "./exceptionClasses.js";
-import { escapingRaises, raisedClassRef } from "./raises.js";
+import { raisedClassRef, raisesIn } from "./raises.js";
+import { nestingAt } from "./scope.js";
 
-import type { Effect } from "@suss/behavioral-ir";
+import type { CaughtBy, Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { RawBranch, RawTerminal } from "@suss/extractor";
 import type { NodeMap, Range } from "./ast.js";
-import type { ExceptionClass, ExceptionReader } from "./exceptionClasses.js";
+import type { UnderHandlers } from "./caughtBy.js";
+import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
 import type {
   ControllerActions,
   LibraryException,
@@ -58,6 +64,8 @@ export interface RaisesRead {
   /** The class each raise raises, or null for one the source computes. */
   classes: NodeMap<ExceptionClass | null>;
   handlers: CoveringHandlers;
+  /** What a branch that ends at each raise says about the handlers written around it. */
+  under?: NodeMap<UnderHandlers>;
 }
 
 /** Whether one of the handlers covering the code catches the exception, or may. */
@@ -127,6 +135,12 @@ export function raisedTerminal(
   };
 }
 
+/** An effect of a body, with the handlers written around the call that has it. */
+export interface HandledEffect {
+  effect: Effect;
+  caughtBy?: CaughtBy[];
+}
+
 /**
  * One branch for each exception a model call in the body raises. A raise
  * the library has no response for, and that no handler may rescue, leaves
@@ -135,29 +149,17 @@ export function raisedTerminal(
 export function raisedStatusBranches(
   pattern: ControllerActions,
   storage: readonly RbStoragePattern[],
-  effects: readonly Effect[] | undefined,
+  effects: readonly HandledEffect[] | undefined,
   handlers: CoveringHandlers,
   location: Range,
 ): RawBranch[] {
-  const operations = new Set(
-    (effects ?? []).flatMap((effect) =>
-      effect.type === "interaction" &&
-      effect.interaction.class === "storage-access" &&
-      effect.interaction.operation !== undefined
-        ? [effect.interaction.operation]
-        : [],
-    ),
-  );
-  const raised = new Set(
-    storage.flatMap((one) =>
-      (one.raises ?? []).flatMap((raise) =>
-        raise.methods.some((method) => operations.has(method))
-          ? [raise.exception]
-          : [],
-      ),
-    ),
-  );
-  return [...raised].flatMap((name) => {
+  const raised = new Map<string, CaughtBy[][]>();
+  for (const { effect, caughtBy = [] } of effects ?? []) {
+    for (const name of raisedByCall(effect, storage)) {
+      raised.set(name, [...(raised.get(name) ?? []), caughtBy]);
+    }
+  }
+  return [...raised].flatMap(([name, caughtBy]): RawBranch[] => {
     const exception =
       listedException(name, pattern.libraryExceptions ?? {}) ??
       unreadException(name);
@@ -167,6 +169,7 @@ export function raisedStatusBranches(
     }
     return [
       {
+        ...underHandlers(caughtBy, exception),
         conditions: [
           {
             sourceText: `${name} raised`,
@@ -184,32 +187,99 @@ export function raisedStatusBranches(
   });
 }
 
+/** The exceptions a model call raises, as the storage packs list them. */
+function raisedByCall(
+  effect: Effect,
+  storage: readonly RbStoragePattern[],
+): string[] {
+  const operation =
+    effect.type === "interaction" &&
+    effect.interaction.class === "storage-access"
+      ? effect.interaction.operation
+      : undefined;
+  return operation === undefined
+    ? []
+    : storage.flatMap((one) =>
+        (one.raises ?? []).flatMap((raise) =>
+          raise.methods.includes(operation) ? [raise.exception] : [],
+        ),
+      );
+}
+
 /**
  * How each raise that leaves a method a route calls ends it. Each one
  * stays a throw of the class it raises, with the status the library
  * sends for that class when nothing rescues it, because which handler
  * catches it depends on the route that makes the call.
  */
-export async function helperRaiseEndings(
+export function helperRaiseEndings(
   method: RbNode,
-  nesting: readonly string[],
-  exceptions: ExceptionReader,
+  exceptions: RunExceptions | undefined,
   libraryExceptions: Readonly<Record<string, LibraryException>>,
   facts?: Database,
-): Promise<EndingCall[]> {
-  const endings: EndingCall[] = [];
-  for (const call of escapingRaises(method, claimedIn(method, facts))) {
-    const ref = raisedClassRef(call, nesting, facts);
-    const exception = ref === null ? null : await exceptions.read(ref);
-    endings.push({
-      call,
-      terminal: raisedTerminal(
+  rescueFacts: Database | undefined = facts,
+): EndingCall[] {
+  return endingsAtRaises(
+    method,
+    exceptions,
+    facts,
+    (call, exception) =>
+      raisedTerminal(
         { libraryExceptions },
         exception,
         "eachRoute",
         rangeOf(call),
       ),
-    });
+    rescueFacts,
+  );
+}
+
+/** How each raise that leaves a method, or may leave it, ends it. `terminalOf` says what it ends it with. */
+export function endingsAtRaises(
+  method: RbNode,
+  exceptions: RunExceptions | undefined,
+  facts: Database | undefined,
+  terminalOf: (call: RbNode, exception: ExceptionClass | null) => RawTerminal,
+  rescueFacts: Database | undefined = facts,
+): EndingCall[] {
+  return raisesRead(method, exceptions, facts, rescueFacts)
+    .map(({ call, exception, under }) => ({
+      call,
+      terminal: terminalOf(call, exception),
+      under,
+    }))
+    .filter(
+      ({ terminal, under }) => raiseLeaves({ terminal, ...under }) !== "no",
+    );
+}
+
+/** A raise, the class it raises, and what a branch that ends at it says about the handlers around it. */
+export interface RaiseRead {
+  call: RbNode;
+  exception: ExceptionClass | null;
+  under: UnderHandlers;
+}
+
+/**
+ * Every raise in a method, or in a block or lambda a pack claims, with
+ * what the run read about it. The rescue reader gets the facts in
+ * `rescueFacts`, which a reached method has even when it lacks `facts`.
+ */
+export function raisesRead(
+  method: RbNode,
+  exceptions: RunExceptions = RUBY_EXCEPTIONS,
+  facts?: Database,
+  rescueFacts: Database | undefined = facts,
+): RaiseRead[] {
+  const calls = raisesIn(method, claimedIn(method, facts));
+  if (calls.length === 0) {
+    return [];
   }
-  return endings;
+  const nesting = nestingAt(method);
+  const around = handlersIn(method, exceptions, rescueFacts);
+  return calls.map((call) => {
+    const ref = raisedClassRef(call, nesting, facts);
+    const exception = ref === null ? null : exceptions.read(ref);
+    return { call, exception, under: underHandlers([around(call)], exception) };
+  });
 }

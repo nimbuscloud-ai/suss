@@ -14,7 +14,7 @@ import {
   unbounded,
 } from "@suss/values";
 
-import { bodyStatements, field } from "../ast.js";
+import { bodyStatements, children, field } from "../ast.js";
 import {
   collectFileConstants,
   emitConstantBindings,
@@ -33,12 +33,26 @@ import {
   parameterDefaults,
   possibleValueNodes,
   stringValueOf,
+  writtenNodesOf,
 } from "./evaluator.js";
 import { rubyTruthiness } from "./truthiness.js";
 
 import type { Value } from "@suss/values";
 import type { RbNode } from "../parser.js";
 import type { EvaluatedFile } from "./evaluator.js";
+
+function nodeWithText(node: RbNode, text: string): RbNode | null {
+  if (node.text === text) {
+    return node;
+  }
+  for (const child of children(node)) {
+    const found = nodeWithText(child, text);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
+}
 
 /** The right side of the top-level `subject = ...` line. */
 function subjectNodeIn(root: RbNode): RbNode {
@@ -1673,6 +1687,34 @@ describe("reading a value under one construction", () => {
     forgetEvaluations(new Database());
 
     expect(literalOf(evaluatedValue(node, db))).toBe("/api/items");
+  });
+
+  it("follows a name that kept a rescued exception to the rescue that caught it", async () => {
+    const { db, root } = await boundTo(
+      [
+        "class Batch",
+        "  def run(ids)",
+        "    error = nil",
+        "    ids.each do |id|",
+        "      take(id)",
+        "    rescue Missing => e",
+        "      error ||= e",
+        "    end",
+        "    raise error if error",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+    const raised = nodeWithText(root, "raise error") as RbNode;
+    const first = children(field(raised, "arguments") as RbNode)[0] as RbNode;
+
+    expect(writtenNodesOf(first, db).map((one) => one?.text)).toEqual([
+      "rescue Missing => e\n      error ||= e",
+    ]);
+    expect(possibleValueNodes(first, db).map((one) => one?.type)).toEqual([
+      "rescue",
+    ]);
+    expect(writtenNodesOf(first, undefined)).toEqual([]);
   });
 });
 

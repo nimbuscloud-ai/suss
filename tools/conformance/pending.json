@@ -29,6 +29,16 @@
       "app": "handlers",
       "language": "go",
       "reason": "suss has no Go adapter yet. The Go track adds the net/http copy with its adapter, with an error check where the others have a handler, and a deferred recover for the method-level ones."
+    },
+    {
+      "app": "lockers",
+      "language": "rust",
+      "reason": "suss has no Rust adapter yet. The Rust track adds the axum copy with its adapter, with a helper that returns an Err where the others raise, and a match on it where they catch."
+    },
+    {
+      "app": "lockers",
+      "language": "go",
+      "reason": "suss has no Go adapter yet. The Go track adds the net/http copy with its adapter, with a helper that returns an error where the others raise, and an error check where they catch."
     }
   ]
 }

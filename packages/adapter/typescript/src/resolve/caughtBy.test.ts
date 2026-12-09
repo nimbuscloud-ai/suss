@@ -1,0 +1,256 @@
+import { SyntaxKind } from "ts-morph";
+import { describe, expect, it } from "vitest";
+
+import { raiseLeaves } from "@suss/extractor";
+import { createTestProject } from "@suss/test-project";
+
+import { handlersIn } from "./caughtBy.js";
+import { raisedClassOf } from "./exceptionClasses.js";
+
+import type { RawTerminal } from "@suss/extractor";
+
+const LIBRARY = `
+export declare class HttpException extends Error {
+  constructor(response: unknown, status: number);
+}
+export declare class NotFoundException extends HttpException {
+  constructor(message?: string);
+}
+`;
+
+const HEAD = `
+import { HttpException, NotFoundException } from "@nestjs/common";
+import * as common from "@nestjs/common";
+import { Missing } from "not-installed";
+class Own extends NotFoundException {}
+class Plain extends Error {}
+declare function read(): Promise<number>;
+declare function wrap(error: unknown): unknown;
+declare function cleanup(): void;
+declare function handle(error: unknown): number;
+declare const items: number[];
+`;
+
+const TERMINAL: RawTerminal = {
+  kind: "throw",
+  statusCode: { type: "literal", value: 404 },
+  body: null,
+  exceptionType: null,
+  message: null,
+  component: null,
+  renderTree: null,
+  delegateTarget: null,
+  emitEvent: null,
+  location: { start: 1, end: 1 },
+};
+
+interface Asked {
+  /** The class of what `read()` raises. */
+  raised?: string;
+  arrival?: "thrown" | "rejected";
+}
+
+/** Whether what `read()` raises gets out of a function with this body. */
+function leaves(body: string, asked: Asked = {}): string {
+  const project = createTestProject();
+  project.createSourceFile("/node_modules/@nestjs/common/index.d.ts", LIBRARY);
+  const file = project.createSourceFile(
+    "/app/view.ts",
+    `${HEAD}
+async function view(given: boolean, next: (error: unknown) => void) {
+${body}
+}
+const thrown = new ${asked.raised ?? "NotFoundException"}();
+`,
+  );
+  const view = file.getFunctionOrThrow("view");
+  const read = view
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .find((call) => call.getExpression().getText() === "read");
+  const made = file.getVariableDeclarationOrThrow("thrown").getInitializer();
+  const raised = made === undefined ? null : raisedClassOf(made);
+  if (read === undefined || raised === null) {
+    throw new Error("the body has to call read()");
+  }
+  const caughtBy = handlersIn(view)
+    .around(read)
+    .map(({ rejected, thrown, ...one }) => {
+      const seen = asked.arrival === "rejected" ? rejected : thrown;
+      return seen === undefined ? one : { ...one, thrown: seen };
+    });
+  return raiseLeaves({
+    terminal: TERMINAL,
+    raised,
+    caughtBy: [caughtBy],
+  });
+}
+
+describe("what gets out of the handlers around a call", () => {
+  it.each([
+    ["yes", "return await read();"],
+    ["yes", "try { await read(); } catch (e) { throw e; }"],
+    ["yes", "try { await read(); } catch (e) { throw (e as Error); }"],
+    [
+      "yes",
+      "try { await read(); } catch (e) { if (e instanceof HttpException) { throw e; } return 1; }",
+    ],
+    [
+      "yes",
+      "try { await read(); } catch (e) { if (e instanceof common.HttpException) throw e; return 1; }",
+    ],
+    [
+      "yes",
+      "try { await read(); } catch (e) { if (!(e instanceof Plain)) throw e; return 1; }",
+    ],
+    [
+      "yes",
+      "try { await read(); } catch (e) { if (e instanceof Plain || e instanceof Error) throw e; return 1; }",
+    ],
+    ["yes", "try { await read(); } catch (e) { return Promise.reject(e); }"],
+    ["yes", "try { await read(); } finally { cleanup(); }"],
+    [
+      "yes",
+      "try { await read(); } finally { for (const x of items) { if (x) break; } }",
+    ],
+    ["yes", "await read().then((x) => x, () => 0);"],
+    ["no", "try { await read(); } catch { return 1; }"],
+    ["no", 'try { await read(); } catch (e) { throw new Error("x"); }'],
+    [
+      "no",
+      "try { await read(); } catch (e) { if (e instanceof HttpException) return 1; throw e; }",
+    ],
+    [
+      "no",
+      "try { await read(); } catch (e) { if (e instanceof Missing) throw e; return 1; }",
+    ],
+    ["no", "try { await read(); } catch (e) { e = new Error(); throw e; }"],
+    ["no", "try { await read(); } finally { return 1; }"],
+    [
+      "no",
+      "for (const x of items) { try { await read(); } finally { break; } }",
+    ],
+    ["maybe", "try { await read(); } catch (e) { next(e); }"],
+    [
+      "maybe",
+      "try { await read(); } catch (e) { if (given) throw e; return 1; }",
+    ],
+    ["maybe", "try { await read(); } catch (e) { e = wrap(e); throw e; }"],
+    ["maybe", "try { await read(); } catch (e) { try { throw e; } catch {} }"],
+    ["maybe", "try { await read(); } finally { if (given) return 1; }"],
+    [
+      "maybe",
+      "try { await read(); } finally { switch (given) { default: return 1; case true: cleanup(); } }",
+    ],
+    [
+      "maybe",
+      "try { await read(); } catch (e) { switch (given) { default: throw e; case true: return 1; } }",
+    ],
+    ["maybe", "try { items.forEach(() => read()); } catch { return 1; }"],
+    [
+      "maybe",
+      "try { await read(); } catch (e) { if (e instanceof Unknown) throw e; return 1; }",
+    ],
+  ])("lets %s out of %s", (expected, body) => {
+    expect(leaves(body)).toBe(expected);
+  });
+
+  it.each([
+    ["yes", "try { return read(); } catch { return 1; }"],
+    ["yes", "try { read(); } catch { return 1; }"],
+    ["no", "try { await read(); } catch { return 1; }"],
+    ["no", "try { return await read(); } catch { return 1; }"],
+    ["no", "try { await (given ? read() : 0); } catch { return 1; }"],
+    ["no", "return read().catch(() => 0);"],
+    ["no", "return read().catch((e) => { return 0; });"],
+    ["no", "return read().then((x) => x, () => 0);"],
+    ["no", "await Promise.allSettled([read()]);"],
+    ["no", "await Promise.all([read()]).catch(() => 0);"],
+    ["yes", "return read().catch((e) => Promise.reject(e));"],
+    ["maybe", "return read().catch(handle);"],
+    ["maybe", "try { const p = read(); await p; } catch { return 1; }"],
+  ])("lets %s of a rejection out of %s", (expected, body) => {
+    expect(leaves(body, { arrival: "rejected" })).toBe(expected);
+  });
+
+  it.each([
+    ["yes", "err = e; throw err;", ""],
+    ["yes", "err = e;", "if (err) throw err;"],
+    ["yes", "err = err ?? e;", "if (err == null) return 1; throw err;"],
+    ["yes", "err = e;", "if (err !== undefined && err !== null) throw err;"],
+    ["yes", "err = e;", "if (err !== null) throw err;"],
+    ["yes", "err = e;", "if (null === err) return 1; throw err;"],
+    ["maybe", "err = e;", "if (err === null || given) return 1; throw err;"],
+    ["maybe", "err = e;", "if (given) return 1; if (err) throw err;"],
+    ["maybe", "err = e;", "if (err && given) throw err;"],
+    ["maybe", "if (given) err = e;", "if (err) throw err;"],
+    ["maybe", "err = e;", "if (err) throw err; err = wrap(1);"],
+    ["no", "err = e;", "if (err) throw new Error();"],
+    ["no", "handle(e);", "if (err) throw err;"],
+  ])(
+    "lets %s out of a catch that keeps the error with %j, then runs %j",
+    (expected, handler, after) => {
+      expect(
+        leaves(
+          `let err: unknown;\ntry { await read(); } catch (e) { ${handler} }\n${after}\nreturn 1;`,
+        ),
+      ).toBe(expected);
+    },
+  );
+
+  it("leaves what a callback keeps alone, since the code after it may run first", () => {
+    expect(
+      leaves(
+        "let err: unknown;\nconst p = read().catch((e) => { err = e; });\nif (err) throw err;\nreturn p;",
+        { arrival: "rejected" },
+      ),
+    ).toBe("no");
+  });
+
+  it.each([
+    ["yes", "Own", "if (e instanceof NotFoundException) throw e;"],
+    ["yes", "Plain", "if (e instanceof Error) throw e;"],
+    ["no", "Plain", "if (e instanceof HttpException) throw e;"],
+    ["maybe", "Missing", "if (e instanceof HttpException) throw e;"],
+    ["yes", "TypeError", "if (e instanceof Error) throw e;"],
+  ])(
+    "lets %s of a %s out of a catch that runs %s",
+    (expected, raised, test) => {
+      expect(
+        leaves(`try { await read(); } catch (e) { ${test} return 1; }`, {
+          raised,
+        }),
+      ).toBe(expected);
+    },
+  );
+});
+
+describe("the name a class goes by", () => {
+  it("names a library class by its package, read from its declarations", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/node_modules/@nestjs/common/index.d.ts",
+      LIBRARY,
+    );
+    const file = project.createSourceFile(
+      "/app/view.ts",
+      `${HEAD}\nconst a = new Own();\nconst b = new Missing();`,
+    );
+    const raised = (name: string) =>
+      raisedClassOf(
+        file.getVariableDeclarationOrThrow(name).getInitializerOrThrow(),
+      );
+    expect(raised("a")).toEqual({
+      exceptionType: "Own",
+      exceptionAncestors: [
+        "@nestjs/common.NotFoundException",
+        "@nestjs/common.HttpException",
+        "globalThis.Error",
+      ],
+    });
+    expect(raised("b")).toEqual({
+      exceptionType: "not-installed.Missing",
+      exceptionAncestors: [],
+      ancestryIncomplete: true,
+    });
+  });
+});

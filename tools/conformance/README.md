@@ -34,6 +34,10 @@ The second client, the mismatch client, reads `qty` where the server sends `quan
 
 The statuses in `expect.json` are the ones each copy sends when it runs with a `lockers` that raises each error in turn. A server also sends 500 for an error the route does not catch, and `expect.json` leaves that out.
 
+## The lockers app
+
+`apps/lockers/` puts the `lockers` library inside each copy, so the errors come from the project's own helpers. `find` raises `Missing`, `take` calls `find` and raises `Stuck`, and the app's error handler sends 404 for `Missing` and 409 for `Stuck`. Each route calls a helper a different way: with no handler around the call, with a handler that catches what the helper raises, with one that catches only some of it, with one that logs and raises it again, and through a helper that catches `Missing` itself. A status the helper's error would get from the error handler is in `expect.json` only when the error can get out of the route.
+
 ## How a copy is compared
 
 The suite extracts the copy with the packs `languages.ts` gives, runs `check --json` and each `suss ask` question in `expect.json` over the summaries, and turns everything into rows that do not depend on the language:

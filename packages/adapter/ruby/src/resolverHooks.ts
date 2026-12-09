@@ -44,6 +44,7 @@ import type {
 } from "./ancestry.js";
 import type { Range } from "./ast.js";
 import type { BodyReport } from "./discovery.js";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { RbResolverHooks } from "./pack.js";
 import type { RbNode } from "./parser.js";
 
@@ -152,6 +153,7 @@ export interface HookUnitInput {
   readonly body: BodyReport;
   readonly displayPath: string;
   readonly facts: Database | undefined;
+  readonly exceptions: RunExceptions | undefined;
 }
 
 /**
@@ -173,7 +175,7 @@ export function hookUnit(
       [],
       facts,
       undefined,
-      raiseEndings(hook.method, facts),
+      raiseEndings(hook.method, facts, input.exceptions),
       (statement, location) => hookEnding(hook, statement, location, input),
     ) ?? [emptyBodyBranch(hook, range, input.hooks)]
   ).map(

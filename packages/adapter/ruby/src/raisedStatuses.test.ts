@@ -5,9 +5,9 @@ import { storageBinding } from "@suss/behavioral-ir";
 import { controllerActionsPattern } from "./__fixtures__/railsControllerPattern.js";
 import { raisedStatusBranches, raisedTerminal } from "./raisedStatuses.js";
 
-import type { Effect } from "@suss/behavioral-ir";
+import type { CaughtBy } from "@suss/behavioral-ir";
 import type { RbStoragePattern } from "./pack.js";
-import type { HandlerClasses } from "./raisedStatuses.js";
+import type { HandledEffect, HandlerClasses } from "./raisedStatuses.js";
 
 const PATTERN = controllerActionsPattern({
   libraryExceptions: {
@@ -38,28 +38,34 @@ const STORAGE = [
   } as unknown as RbStoragePattern,
 ];
 
-function storageCall(operation: string): Effect {
+function storageCall(
+  operation: string,
+  caughtBy: CaughtBy[] = [],
+): HandledEffect {
   return {
-    type: "interaction",
-    binding: storageBinding({
-      recognition: "store",
-      storageSystem: "postgresql",
-      scope: "default",
-      container: "orders",
-    }),
-    callee: `Order.${operation}`,
-    interaction: {
-      class: "storage-access",
-      kind: "read",
-      fields: [],
-      operation,
+    effect: {
+      type: "interaction",
+      binding: storageBinding({
+        recognition: "store",
+        storageSystem: "postgresql",
+        scope: "default",
+        container: "orders",
+      }),
+      callee: `Order.${operation}`,
+      interaction: {
+        class: "storage-access",
+        kind: "read",
+        fields: [],
+        operation,
+      },
     },
+    caughtBy,
   };
 }
 
 const AT = { start: 1, end: 3 };
 
-function statuses(effects: Effect[], rescued: string[] = []): unknown[] {
+function statuses(effects: HandledEffect[], rescued: string[] = []): unknown[] {
   return raisedStatusBranches(
     PATTERN,
     STORAGE,
@@ -169,6 +175,27 @@ describe("raisedStatusBranches", () => {
     const terminal = raisedTerminal(PATTERN, null, rescuing([]), AT);
     expect([terminal.kind, terminal.exceptionType]).toEqual(["throw", null]);
     expect(terminal.exceptionAncestry).toBeUndefined();
+  });
+
+  it("says which handlers each call that raises the exception is under", () => {
+    const notFound = [{ clauses: [{ catches: ["RecordNotFound"] }] }];
+    const branches = raisedStatusBranches(
+      PATTERN,
+      STORAGE,
+      [
+        storageCall("find", notFound),
+        storageCall("find_by!"),
+        storageCall("save!"),
+      ],
+      rescuing([]),
+      AT,
+    );
+    expect(
+      branches.map(({ caughtBy, raised }) => [caughtBy, raised?.exceptionType]),
+    ).toEqual([
+      [[notFound, []], "RecordNotFound"],
+      [undefined, undefined],
+    ]);
   });
 
   it("adds nothing for a body that makes no raising call", () => {

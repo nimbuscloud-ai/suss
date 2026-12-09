@@ -39,7 +39,10 @@ export function contractStatusGaps(
     }
   }
 
-  for (const [status, wrappers] of producers) {
+  // An outcome a handler around the call may catch can produce a declared
+  // status, and is not enough to say an undeclared one is sent.
+  const sure = producersByStatus(transitions.filter((t) => !mayBeCaught(t)));
+  for (const [status, wrappers] of sure) {
     if (declared.has(status)) {
       continue;
     }
@@ -85,6 +88,12 @@ function producersByStatus(
     }
   }
   return producers;
+}
+
+/** Set by composition on an outcome of the unit's own, where a handler may catch what the call raises. */
+function mayBeCaught(transition: Transition): boolean {
+  const wrappers = readWrapperMetadata(transition);
+  return wrappers?.catchUncertain === true && wrappers.from === undefined;
 }
 
 function producerOf(wrappers: ReadonlySet<string>): string {

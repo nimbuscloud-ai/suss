@@ -20,6 +20,7 @@ import type {
   DecoratedFunctionRoute,
   ParameterSource,
   PyKnownMiddleware,
+  PyLibraryException,
   PyServedBeside,
   PyServingCall,
   PythonPack,
@@ -536,6 +537,17 @@ export const RESPONSE_MODEL_OPTIONS: ResponseModelOptions = {
   ],
 };
 
+/** FastAPI's exception and Starlette's, which it inherits from. */
+const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
+  "starlette.exceptions.HTTPException": {
+    alsoAt: ["fastapi.exceptions.StarletteHTTPException"],
+  },
+  "fastapi.HTTPException": {
+    extends: "starlette.exceptions.HTTPException",
+    alsoAt: ["fastapi.exceptions.HTTPException"],
+  },
+};
+
 export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
   const modules = ["fastapi", ...(options.wrapperModules ?? [])];
   return {
@@ -586,6 +598,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
             statusArgument: 0,
           },
         ],
+        libraryExceptions: LIBRARY_EXCEPTIONS,
         // A route may respond by returning one of these built with a status.
         responseConstructors: [
           { callee: "fastapi.Response", statusKeyword: "status_code" },

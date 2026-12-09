@@ -67,6 +67,14 @@ describe("railsFramework", () => {
     expect(pack.blankToNil).toEqual(["presence"]);
   });
 
+  it("says ActiveSupport's present? is true and blank? is false of a value that is present", () => {
+    const pack = railsFramework({
+      root: path.join(fixtureRoot, "app"),
+      routesFile: path.join(fixtureRoot, "config/routes.rb"),
+    });
+    expect(pack.presenceMethods).toEqual({ "present?": true, "blank?": false });
+  });
+
   it("declares the calls Rails gives an action for sending a response, with the status each redirect defaults to and where render takes a JSON body", () => {
     const p = pattern(railsFramework({ configDirectory: "/repo" }));
     expect(p.responseStatusCalls).toEqual([

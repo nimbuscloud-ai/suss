@@ -393,6 +393,12 @@ export interface RouteConventions {
    */
   responseStatusCalls?: PyStatusCall[];
   /**
+   * The classes those callables raise, by the path each is defined at, as
+   * in `starlette.exceptions.HTTPException`. An `except` around a call
+   * that raises one catches it when it lists the class or one above it.
+   */
+  libraryExceptions?: Record<string, PyLibraryException>;
+  /**
    * The library's own classes that are sent as the response when a body
    * returns an instance, and where each takes the status, as in Starlette's
    * `JSONResponse(status_code=...)`. Returning one gives that status, and
@@ -513,6 +519,18 @@ export interface PyStatusCall {
    * exception class, which only ends the request when something raises it.
    */
   raises?: true;
+  /** The class in `libraryExceptions` the call raises, or one below it that has the call's status. Left out when the callee is the class. */
+  raisedClass?: string;
+}
+
+/** One of a library's exception classes. */
+export interface PyLibraryException {
+  /** The class it inherits from, by its path in `libraryExceptions`. `Exception` when left out. */
+  extends?: string;
+  /** The other paths a file can import it by. */
+  alsoAt?: string[];
+  /** The status a call that ends the request raises this class for. */
+  status?: number;
 }
 
 /**

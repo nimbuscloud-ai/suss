@@ -46,7 +46,48 @@ export interface VariableRead {
 type ReadSubject =
   | { kind: "variable"; read: VariableRead }
   | { kind: "local"; local: Local }
-  | { kind: "spelling"; text: string };
+  | { kind: "spelling"; text: string }
+  // Whatever expression a caller picks out.
+  | { kind: "matching"; matches: (expression: PyNode) => boolean };
+
+/**
+ * Whether an expression the caller picks out has a value once `test` has
+ * evaluated to `outcome`, read the way a presence test of a read is.
+ */
+export function isPresentAfter(
+  test: PyNode,
+  outcome: boolean,
+  matches: (expression: PyNode) => boolean,
+): boolean {
+  return isPresentWhen(test, outcome, { kind: "matching", matches });
+}
+
+/**
+ * Whether `test` comes out as `outcome` whenever the expression has a
+ * value. A presence test of it does, and so does `x and x is not None`,
+ * but `x and ready` also asks something else.
+ */
+export function decidesPresence(
+  test: PyNode,
+  outcome: boolean,
+  matches: (expression: PyNode) => boolean,
+): boolean {
+  const expression = peelParens(test);
+  if (expression.type === "not_operator") {
+    const operand = field(expression, "argument");
+    return operand !== null && decidesPresence(operand, !outcome, matches);
+  }
+  if (expression.type !== "boolean_operator") {
+    return isPresentAfter(expression, outcome, matches);
+  }
+  const operands = [field(expression, "left"), field(expression, "right")];
+  const decides = (operand: PyNode | null) =>
+    operand !== null && decidesPresence(operand, outcome, matches);
+  // `a and b` comes out true only when both do, and `a or b` false only when both do.
+  return (field(expression, "operator")?.text === "and") === outcome
+    ? operands.every(decides)
+    : operands.some(decides);
+}
 
 /**
  * Whether the program copes with this read coming back empty. Pass
@@ -80,6 +121,9 @@ function isSubject(subject: ReadSubject, expression: PyNode): boolean {
   }
   if (subject.kind === "variable") {
     return readsVariable(expression, subject.read);
+  }
+  if (subject.kind === "matching") {
+    return subject.matches(expression);
   }
   return expression.text === subject.text;
 }

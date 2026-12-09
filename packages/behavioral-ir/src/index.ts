@@ -394,6 +394,14 @@ export type {
   TypeShape,
   UnitInvocationSemantics,
 } from "@suss/ir-core";
+export type {
+  CatchClause,
+  CaughtBy,
+  CaughtClasses,
+  ClassTest,
+  RaisedAgain,
+  RaisedClass,
+} from "./caughtBy.js";
 
 // ---------------------------------------------------------------------------
 // Derived types

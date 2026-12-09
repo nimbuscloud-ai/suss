@@ -20,6 +20,7 @@ import {
   evaluatedAsOf,
   evaluatedAsUnder,
   evaluatingUnderSite,
+  originsOf,
   resolveCalls,
   settledFunction,
   settleWrittenValues,
@@ -155,6 +156,31 @@ export function writtenNodeOf(
 }
 
 /**
+ * Every node the rules say a value was written as, with a null for an
+ * answer that leads to no node. Empty until a project has been bound, and
+ * for a value the rules settle on nothing.
+ */
+export function writtenNodesOf(
+  node: PyNode,
+  db: Database | undefined,
+): Array<PyNode | null> {
+  const bound = db === undefined ? undefined : projects.get(db);
+  const key = bound?.keyOf(node);
+  if (
+    db === undefined ||
+    bound === undefined ||
+    key === null ||
+    key === undefined
+  ) {
+    return [];
+  }
+  return writtenValuesOf(db, key).map((answer) => {
+    noteKeyRead(db, answer);
+    return nodeOfKey(bound.roots, answer);
+  });
+}
+
+/**
  * The project function a call runs, as the rules settle it. Null when
  * they settle on none or on more than one, and until a project has been
  * bound.
@@ -191,6 +217,32 @@ export function nodeOfResolutionKey(
 ): PyNode | null {
   const bound = db === undefined ? undefined : projects.get(db);
   return bound === undefined ? null : nodeOfKey(bound.roots, key);
+}
+
+/** A place a name comes from, and whether it is a file of the run. */
+export interface ImportOrigin extends Origin {
+  inProject: boolean;
+}
+
+/**
+ * Where a name or a member of a module comes from, from the import in this
+ * file outward, past the project's modules that export it again. Empty for
+ * a name the file doesn't import, and until a project has been bound.
+ */
+export function importOriginsOf(
+  node: PyNode,
+  db: Database | undefined,
+): ImportOrigin[] {
+  const bound = db === undefined ? undefined : projects.get(db);
+  const key = bound?.keyOf(node) ?? null;
+  if (db === undefined || bound === undefined || key === null) {
+    return [];
+  }
+  return originsOf(db, key).map(({ module, name }) => ({
+    module,
+    name,
+    inProject: bound.roots.has(module) || module.startsWith("."),
+  }));
 }
 
 /** The call a value was built by, and where that call's callee came from. */

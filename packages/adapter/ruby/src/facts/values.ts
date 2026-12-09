@@ -249,6 +249,8 @@ const WRITTEN_VALUE_TYPES = new Set([
   "conditional",
   "element_reference",
   "parenthesized_statements",
+  // What `rescue => e` writes to `e`: the exception that clause caught.
+  "rescue",
 ]);
 
 /** `%w[a b]` and `%i[a b]` are arrays whose elements are bare words. */

@@ -38,6 +38,7 @@ import { createSourceFileLookup } from "../bootstrap/sourceFileLookup.js";
 import { endLineOf, startLineOf } from "../lines.js";
 import { lineRangeKey, offsetKeyFor } from "../walk/nodeKeys.js";
 import { resolveDecl } from "./functionBehind.js";
+import { tryCaughtBy } from "./handlers.js";
 
 import type { BehavioralSummary, Transition } from "@suss/behavioral-ir";
 import type { FunctionRoot } from "../conditions.js";
@@ -166,7 +167,7 @@ export function enrichRethrows(
       if (throwStmt === null) {
         continue;
       }
-      const tryStmt = enclosingTry(throwStmt);
+      const tryStmt = tryCaughtBy(throwStmt, isFunctionBoundary);
       if (tryStmt === null) {
         continue;
       }
@@ -295,35 +296,14 @@ function findBareRethrow(
   return found;
 }
 
-/**
- * Walk up from a throw statement to find the enclosing try-catch
- * where this throw lives inside the *catch* block. Re-throws at the
- * top of a function or inside the try block itself aren't the pattern
- * we're enriching.
- */
-function enclosingTry(throwStmt: Node): Node | null {
-  let current: Node | undefined = throwStmt.getParent();
-  let sawCatchClause = false;
-  while (current !== undefined) {
-    if (Node.isCatchClause(current)) {
-      sawCatchClause = true;
-    }
-    if (Node.isTryStatement(current)) {
-      return sawCatchClause ? current : null;
-    }
-    // If we hit a function boundary before a try, the rethrow isn't
-    // inside a catch of an enclosing try: bail.
-    if (
-      Node.isFunctionDeclaration(current) ||
-      Node.isFunctionExpression(current) ||
-      Node.isArrowFunction(current) ||
-      Node.isMethodDeclaration(current)
-    ) {
-      return null;
-    }
-    current = current.getParent();
-  }
-  return null;
+/** The functions a rethrow's `try` is looked for in. */
+function isFunctionBoundary(node: Node): boolean {
+  return (
+    Node.isFunctionDeclaration(node) ||
+    Node.isFunctionExpression(node) ||
+    Node.isArrowFunction(node) ||
+    Node.isMethodDeclaration(node)
+  );
 }
 
 // ---------------------------------------------------------------------------

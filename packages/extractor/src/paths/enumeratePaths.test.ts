@@ -620,6 +620,17 @@ describe("leavesOnEveryPath", () => {
   it("is false for a body the engine does not model", () => {
     expect(leavesOnEveryPath([mkTry([ret()], [], [ret()])])).toBe(false);
   });
+
+  it("passes on an error that is not a reason to degrade, as enumerateOrDegrade does", () => {
+    const broken = { kind: "unknown", exitKind: null } as unknown as S;
+    expect(() => leavesOnEveryPath([broken])).toThrow(TypeError);
+    expect(() =>
+      enumerateOrDegrade(
+        { statements: [broken], terminalsByStmt: new Map() },
+        [],
+      ),
+    ).toThrow(TypeError);
+  });
 });
 
 describe("enumerateStructuredPaths, switch", () => {

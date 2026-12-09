@@ -7,8 +7,8 @@
 import { leavesOnEveryPath } from "@suss/extractor";
 
 import { children, field, NodeMap, NodeSet, rangeOf } from "../ast.js";
-import { moduleOf } from "../values/evaluator.js";
-import { originOf } from "../values/origin.js";
+import { exceptClausesOf } from "../handlers.js";
+import { suppressorsOf } from "../suppressors.js";
 import { caseArmOf, caseArmText, matchesAnything } from "./caseArms.js";
 
 import type {
@@ -152,31 +152,6 @@ function evaluatedFirst(node: PyNode): PyNode[] {
   return header === undefined
     ? children(node)
     : [field(node, header)].flatMap((part) => part ?? []);
-}
-
-/** The managers that end a `with` normally when its body raised. */
-const SWALLOWING_MANAGERS = new Set(["contextlib.suppress"]);
-
-/** The expressions a `with` enters, each without its `as` target. */
-function managersOf(node: PyNode): PyNode[] {
-  const clause = children(node).find((child) => child.type === "with_clause");
-  return children(clause ?? null)
-    .filter((item) => item.type === "with_item")
-    .flatMap((item) => {
-      const value = field(item, "value") ?? item.namedChild(0);
-      const entered =
-        value?.type === "as_pattern" ? value.namedChild(0) : value;
-      return entered === null || entered === undefined ? [] : [entered];
-    });
-}
-
-function swallows(manager: PyNode): boolean {
-  const callee = manager.type === "call" ? field(manager, "function") : null;
-  const origin = callee === null ? null : originOf(callee, moduleOf(callee));
-  return (
-    origin !== null &&
-    SWALLOWING_MANAGERS.has(`${origin.module}.${origin.name}`)
-  );
 }
 
 class Lowerer {
@@ -394,7 +369,7 @@ class Lowerer {
     const header = this.attach({ kind: "opaque", exitKind: null }, [node]);
     const body = this.lowerBlock(field(node, "body"));
     if (
-      managersOf(node).some(swallows) ||
+      suppressorsOf(node).length > 0 ||
       (this.managersMaySwallow && leavesOnEveryPath(body))
     ) {
       return [header, this.tryThatSwallows(node, body)];
@@ -484,12 +459,7 @@ class Lowerer {
   }
 
   private lowerTry(node: PyNode): StructuredStatement<PyNode> {
-    const excepts = children(node).filter(
-      (child): child is PyNode =>
-        child !== null &&
-        (child.type === "except_clause" ||
-          child.type === "except_group_clause"),
-    );
+    const excepts = exceptClausesOf(node);
     const finallyClause =
       children(node).find(
         (child): child is PyNode =>

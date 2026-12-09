@@ -28,6 +28,7 @@ import {
   spellsEnvironment,
 } from "./stdlib/environmentRead.js";
 
+import type { Database } from "@suss/datalog";
 import type { SiteRead } from "@suss/recognize";
 import type { RubyFactSource } from "./factSource.js";
 import type { RbNode } from "./parser.js";
@@ -47,10 +48,87 @@ export interface VariableRead {
  * variable, however the test spells its read or asks `ENV`. It can also
  * be a local the read initializes, or for any other read, its source text.
  */
-type ReadSubject =
+type ReadSubject = (
   | { kind: "variable"; read: VariableRead }
   | { kind: "local"; local: Local }
-  | { kind: "spelling"; text: string };
+  | { kind: "spelling"; text: string }
+  // Whatever expression a caller picks out.
+  | { kind: "matching"; matches: (expression: RbNode) => boolean }
+) & { presence?: PresenceMethods };
+
+/** Methods a library adds to every object, nil included, and what each returns for a receiver that is present. */
+export type PresenceMethods = ReadonlyMap<string, boolean>;
+
+const PRESENCE_METHOD = "rbPresenceMethod";
+
+/** Records the presence methods the run's packs declare, for the readers that ask about a test. */
+export function emitPresenceMethodFacts(
+  db: Database,
+  declared: readonly Record<string, boolean>[],
+): void {
+  for (const methods of declared) {
+    for (const [method, whenPresent] of Object.entries(methods)) {
+      db.add(PRESENCE_METHOD, [method, whenPresent ? "present" : "missing"]);
+    }
+  }
+}
+
+export function presenceMethodsIn(db: Database | undefined): PresenceMethods {
+  return new Map(
+    (db?.facts(PRESENCE_METHOD) ?? []).map((row) => [
+      String(row[0]),
+      row[1] === "present",
+    ]),
+  );
+}
+
+/**
+ * Whether an expression the caller picks out has a value once `test` has
+ * evaluated to `outcome`, read the way a presence test of a read is.
+ */
+export function isPresentAfter(
+  test: RbNode,
+  outcome: boolean,
+  matches: (expression: RbNode) => boolean,
+  presence?: PresenceMethods,
+): boolean {
+  return isPresentWhen(test, outcome, {
+    kind: "matching",
+    matches,
+    ...(presence === undefined ? {} : { presence }),
+  });
+}
+
+/**
+ * Whether `test` comes out as `outcome` whenever the expression has a
+ * value. A presence test of it does, and so does `x && !x.nil?`, but
+ * `x && ready?` also asks something else.
+ */
+export function decidesPresence(
+  test: RbNode,
+  outcome: boolean,
+  matches: (expression: RbNode) => boolean,
+  presence?: PresenceMethods,
+): boolean {
+  const expression = peelParens(test);
+  if (isNegation(expression)) {
+    const operand = field(expression, "operand");
+    return (
+      operand !== null && decidesPresence(operand, !outcome, matches, presence)
+    );
+  }
+  if (expression.type !== "binary" || !isLogical(expression)) {
+    return isPresentAfter(expression, outcome, matches, presence);
+  }
+  const operator = field(expression, "operator")?.text;
+  const operands = [field(expression, "left"), field(expression, "right")];
+  const decides = (operand: RbNode | null) =>
+    operand !== null && decidesPresence(operand, outcome, matches, presence);
+  // `a && b` comes out true only when both do, and `a || b` false only when both do.
+  return (operator === "&&" || operator === "and") === outcome
+    ? operands.every(decides)
+    : operands.some(decides);
+}
 
 /**
  * Whether the program still works when this read comes back empty. Pass
@@ -92,6 +170,9 @@ function isSubject(subject: ReadSubject, expression: RbNode): boolean {
   }
   if (subject.kind === "variable") {
     return readsVariable(expression, subject.read);
+  }
+  if (subject.kind === "matching") {
+    return subject.matches(expression);
   }
   return expression.text === subject.text;
 }
@@ -561,7 +642,7 @@ function isPresentAfterLogical(
   );
 }
 
-/** Whether a call shows the subject is present: `x.nil?` being false, or `ENV.key?("X")` being true. */
+/** Whether a call shows the subject is present: `x.nil?` being false, a pack's `x.present?` being true, or `ENV.key?("X")` being true. */
 function isPresentAfterCall(
   call: RbNode,
   outcome: boolean,
@@ -574,6 +655,14 @@ function isPresentAfterCall(
   }
   if (method === "nil?") {
     return !outcome && isSubject(subject, peelParens(receiver));
+  }
+  const whenPresent = subject.presence?.get(method);
+  if (whenPresent !== undefined) {
+    return (
+      outcome === whenPresent &&
+      field(call, "arguments") === null &&
+      isSubject(subject, peelParens(receiver))
+    );
   }
   const key = readCallArgs(field(call, "arguments")).positional[0];
   return (

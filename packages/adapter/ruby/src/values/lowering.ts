@@ -20,7 +20,6 @@ import {
   allChildren,
   BLOCK_TYPES,
   bodyStatements,
-  children,
   field,
   hashKeySymbolName,
   isRaiseCall,
@@ -32,6 +31,7 @@ import {
   stringLiteralValue,
   symbolValue,
 } from "../ast.js";
+import { rescuesAround } from "../handlers.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
 import { rubyTruthiness } from "./truthiness.js";
 
@@ -572,11 +572,6 @@ function statementOf(node: RbNode): Statement<RbNode> {
     : { kind: "expression", value: node };
 }
 
-const RESCUING_TYPES = new Set(["begin", "body_statement"]);
-
-/** The parts of a `begin` that its own `rescue` does not cover. */
-const UNRESCUED_PARTS = new Set(["rescue", "else", "ensure"]);
-
 /**
  * Whether a `rescue` in the same method or block surrounds the
  * statement. A `begin` lowers to its main statements and its `ensure`,
@@ -584,20 +579,7 @@ const UNRESCUED_PARTS = new Set(["rescue", "else", "ensure"]);
  * the statements after it still run.
  */
 function rescuedInSameFunction(node: RbNode): boolean {
-  let child = node;
-  let parent = node.parent;
-  while (parent !== null && !isRoot(parent)) {
-    if (
-      RESCUING_TYPES.has(parent.type) &&
-      !UNRESCUED_PARTS.has(child.type) &&
-      children(parent).some((part) => part.type === "rescue")
-    ) {
-      return true;
-    }
-    child = parent;
-    parent = parent.parent;
-  }
-  return false;
+  return rescuesAround(node, isRoot).length > 0;
 }
 
 /** `a << b` on its own line rebinds `a`, which matters when `a` is a string. */

@@ -14,7 +14,7 @@
 
 import { ancestryOf, reachConstant } from "./ancestry.js";
 
-import type { AncestorLookup } from "./ancestry.js";
+import type { AncestorLookup, Ancestry } from "./ancestry.js";
 import type { LibraryException } from "./pack.js";
 import type { ConstantRef } from "./scope.js";
 
@@ -108,6 +108,36 @@ export class ExceptionReader {
   }
 }
 
+/**
+ * Reads the class a constant refers to from the index of every class the
+ * run defines, so a reader of a body does not wait on a file. Each read
+ * looks the name up again, since a cache notes what each unit looked up.
+ */
+export class RunExceptions {
+  constructor(
+    private readonly ancestries: ReadonlyMap<string, Ancestry>,
+    private readonly library: Readonly<Record<string, LibraryException>>,
+  ) {}
+
+  read(ref: ConstantRef): ExceptionClass {
+    for (const candidate of ref.candidates) {
+      const known = listedException(candidate, this.library);
+      if (known !== null) {
+        return known;
+      }
+
+      const chain = this.ancestries.get(candidate);
+      if (chain !== undefined) {
+        return classOfChain(candidate, chain, this.library);
+      }
+    }
+    return unreadException(ref.candidates.at(-1) ?? ref.text);
+  }
+}
+
+/** What a body is read with when no run is around it: Ruby's own classes, and every other one unread. */
+export const RUBY_EXCEPTIONS = new RunExceptions(new Map(), {});
+
 /** The exception class a library or Ruby itself defines, by its full name. */
 export function listedException(
   name: string,
@@ -166,43 +196,37 @@ async function readException(
 
     const defined = await reachConstant([candidate], lookup);
     if (defined !== null) {
-      return projectException(defined, lookup, library);
+      const chain = await ancestryOf(defined.name, defined.blocks, lookup);
+      return classOfChain(defined.name, chain, library);
     }
   }
   return unreadException(ref.candidates.at(-1) ?? ref.text);
 }
 
-async function projectException(
-  defined: NonNullable<Awaited<ReturnType<typeof reachConstant>>>,
-  lookup: AncestorLookup,
+/** A class the project defines, from everything it inherits from. The chain ends at a class Ruby or a pack lists, or at one the run did not read. */
+function classOfChain(
+  name: string,
+  chain: Ancestry,
   library: Readonly<Record<string, LibraryException>>,
-): Promise<ExceptionClass> {
-  const chain = await ancestryOf(defined.name, defined.blocks, lookup);
+): ExceptionClass {
   const ancestors: string[] = [];
   let incomplete = false;
   for (const entry of chain) {
-    if (entry.type === "bodies" && entry.name === defined.name) {
+    if (entry.type === "bodies" && entry.name === name) {
       continue;
     }
     ancestors.push(entry.name);
-    if (entry.type === "root") {
-      ancestors.push(
-        ...(listedException(entry.name, library)?.ancestors ?? []),
-      );
+    if (entry.type === "bodies") {
+      continue;
     }
-    if (entry.type === "unfollowed") {
-      incomplete = true;
-    }
+    const listed = listedException(entry.name, library);
+    ancestors.push(...(listed?.ancestors ?? []));
+    incomplete ||= listed === null && entry.type === "unfollowed";
   }
   if (incomplete && !ancestors.includes(ROOT_EXCEPTION)) {
     ancestors.push(ROOT_EXCEPTION);
   }
-  return {
-    name: defined.name,
-    ancestors,
-    incomplete,
-    inheritableByUnread: false,
-  };
+  return { name, ancestors, incomplete, inheritableByUnread: false };
 }
 
 /** The ancestors of one of Ruby's own exception classes, or null for any other name. */

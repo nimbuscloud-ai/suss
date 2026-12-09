@@ -6,7 +6,7 @@ import {
   normalizeCalleeText,
 } from "./effectIdentity.js";
 
-import type { Effect } from "./index.js";
+import type { CaughtBy, Effect } from "./index.js";
 
 type Interaction = Extract<Effect, { type: "interaction" }>;
 type Invocation = Extract<Effect, { type: "invocation" }>;
@@ -119,5 +119,53 @@ describe("foldRepeatedEffects", () => {
     ]);
 
     expect(folded).toEqual([{ ...call("save"), count: 2 }, call("load")]);
+  });
+});
+
+describe("foldRepeatedEffects, handlers around a call", () => {
+  const catching = (name: string): CaughtBy[] => [
+    { clauses: [{ catches: [name] }] },
+  ];
+  const under = (...sites: CaughtBy[][]): Invocation => ({
+    ...call("find"),
+    caughtBy: sites,
+  });
+
+  it("folds two calls under different handlers into one call, keeping the handlers of both", () => {
+    const folded = foldRepeatedEffects([
+      under(catching("Missing")),
+      under(catching("Gone")),
+    ]);
+
+    expect(folded).toEqual([
+      { ...under(catching("Missing"), catching("Gone")), count: 2 },
+    ]);
+  });
+
+  it("lists handlers two sites share once", () => {
+    const folded = foldRepeatedEffects([
+      under(catching("Missing")),
+      under(catching("Missing")),
+    ]);
+
+    expect(folded).toEqual([{ ...under(catching("Missing")), count: 2 }]);
+  });
+
+  it("leaves the call without handlers when another site has none, since it gets out there", () => {
+    const folded = foldRepeatedEffects([
+      under(catching("Missing")),
+      call("find"),
+    ]);
+
+    expect(folded).toEqual([{ ...call("find"), count: 2 }]);
+  });
+
+  it("keeps a call without handlers that way, whatever a later site has", () => {
+    const folded = foldRepeatedEffects([
+      call("find"),
+      under(catching("Missing")),
+    ]);
+
+    expect(folded).toEqual([{ ...call("find"), count: 2 }]);
   });
 });
