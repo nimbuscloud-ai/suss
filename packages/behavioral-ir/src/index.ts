@@ -401,6 +401,7 @@ export type {
   CaughtBy,
   CaughtClasses,
   ClassTest,
+  HandedError,
   RaisedAgain,
   RaisedClass,
 } from "./caughtBy.js";

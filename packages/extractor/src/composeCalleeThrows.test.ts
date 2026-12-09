@@ -257,6 +257,93 @@ describe("composeCalleeThrows", () => {
     ]);
   });
 
+  it("keeps a throw where an error handler registered for any class tests for its class on every path", () => {
+    const busy: Transition = {
+      ...ending("check:throw:busy", {
+        type: "throw",
+        exceptionType: "Busy",
+        message: null,
+      }),
+      raised: { exceptionType: "Busy", exceptionAncestors: ["Error"] },
+    };
+    const helper = unit("check", "library", [busy]);
+    const testsBusy = (matches: boolean): Transition["handedError"] => ({
+      tests: [{ catches: ["Busy"], matches }],
+    });
+    const handler = unit("on_error", "middleware", [
+      {
+        ...ending("on_error:503", respondsWith(503)),
+        handedError: testsBusy(true),
+      },
+      {
+        ...ending("on_error:500", respondsWith(500)),
+        handedError: testsBusy(false),
+      },
+    ]);
+    const onError: WrapperReference = {
+      file: "app.py",
+      name: "on_error",
+      onThrow: true,
+    };
+
+    const [handled] = composeUnits([
+      route("check", [onError]),
+      helper,
+      handler,
+    ]);
+
+    expect(outputsOf(handled)).toEqual([
+      { type: "literal", value: 200 },
+      "throw",
+      { type: "literal", value: 503 },
+    ]);
+  });
+
+  it("sends the status each throw sets where the error handler sends the error's status", () => {
+    const throwing = (id: string, status: number): Transition => ({
+      ...ending(id, {
+        type: "throw",
+        exceptionType: "HttpError",
+        message: null,
+        statusWhenUncaught: status,
+      }),
+      raised: {
+        exceptionType: "HttpError",
+        exceptionAncestors: ["Error"],
+        statusFields: { status },
+      },
+    });
+    const helper = unit("check", "library", [
+      throwing("check:404", 404),
+      throwing("check:409", 409),
+    ]);
+    const handler = unit("on_error", "middleware", [
+      {
+        ...ending("on_error:status", respondsWith(500)),
+        handedError: { tests: [], statusFrom: ["status"], fallbackStatus: 500 },
+      },
+    ]);
+    const onError: WrapperReference = {
+      file: "app.py",
+      name: "on_error",
+      onThrow: true,
+    };
+
+    const [handled] = composeUnits([
+      route("check", [onError]),
+      helper,
+      handler,
+    ]);
+
+    expect(outputsOf(handled)).toEqual([
+      { type: "literal", value: 200 },
+      "throw",
+      "throw",
+      { type: "literal", value: 404 },
+      { type: "literal", value: 409 },
+    ]);
+  });
+
   it("leaves a throw for the route to settle when a wrapper's helper raises it, and adds nothing to a helper", () => {
     const helper = unit("decode", "library", [
       ending("decode:throw", {
@@ -559,5 +646,52 @@ describe("handlers around a call", () => {
       ),
     ).toBe(false);
     expect(composed.some((summary) => "rejects" in summary)).toBe(false);
+  });
+
+  it("keeps the sure outcome when the same call appears on an uncertain path and a sure path", () => {
+    const callUncertain = callsUnder("find", MAY_CATCH);
+    const callSure = calls("find", "app.py::find", 5);
+    const routeWithTwo = unit("show", "handler", [
+      ending("show:uncertain", respondsWith(200), [callUncertain]),
+      ending("show:sure", respondsWith(200), [callSure]),
+      ending("show:uncertain2", respondsWith(200), [
+        callsUnder("find", [[{ clauses: [{}], thrown: "may" }]]),
+      ]),
+    ]);
+    const [composed] = composeUnits([routeWithTwo, raisesMissing("find")]);
+    const added = composed?.transitions.filter(
+      (t) =>
+        t.output.type === "response" &&
+        t.output.statusCode?.type === "literal" &&
+        t.output.statusCode.value === 404,
+    );
+    expect(added).toHaveLength(1);
+    expect(uncertainOf(added?.[0])).toBe(false);
+  });
+
+  it("forwards a helper throw with statusWhenUncaught even when its exception class is null", () => {
+    const helper = unit("find", "library", [
+      ending("find:throw", {
+        type: "throw",
+        exceptionType: null,
+        message: null,
+        statusWhenUncaught: 410,
+      }),
+    ]);
+    const onError: WrapperReference = {
+      file: "app.py",
+      name: "onError",
+      onThrow: true,
+    };
+    const routeUnit = route("find", [
+      { file: "app.py", name: "auth" },
+      onError,
+    ]);
+    const [composed] = composeUnits([
+      routeUnit,
+      helper,
+      unit("onError", "middleware", [ending("e", respondsWith(500))]),
+    ]);
+    expect(outputsOf(composed)).toContainEqual({ type: "literal", value: 500 });
   });
 });

@@ -333,7 +333,9 @@ function storeOf(
  * property's is the parameter, which the language sets the field to
  * before the constructor's first statement runs.
  */
-function startingValueOf(declaration: FieldDeclaration): Node | undefined {
+export function startingValueOf(
+  declaration: FieldDeclaration,
+): Node | undefined {
   return Node.isParameterDeclaration(declaration)
     ? declaration
     : declaration.getInitializer();
@@ -857,6 +859,43 @@ export function runsAsItsOwnBody(node: Node): boolean {
     Node.isConstructorDeclaration(node) ||
     Node.isGetAccessorDeclaration(node) ||
     Node.isSetAccessorDeclaration(node)
+  );
+}
+
+/** Whether the scope declaring `symbol` writes a property of it: `error.status = 500` or `error["status"] = 500`. */
+export function writesPropertyOfVariable(symbol: TsSymbol): boolean {
+  const declaration = symbol.getDeclarations().find(Node.isVariableDeclaration);
+  if (declaration === undefined) {
+    return false;
+  }
+  const name = declaration.getNameNode();
+  if (!Node.isIdentifier(name)) {
+    return true;
+  }
+  const scope = bodyOwning(declaration);
+  return scope
+    .getDescendantsOfKind(SyntaxKind.Identifier)
+    .some(
+      (use) =>
+        use !== name &&
+        use.getText() === name.getText() &&
+        writesPropertyOf(use) &&
+        use.getSymbol() === symbol,
+    );
+}
+
+function writesPropertyOf(use: Node): boolean {
+  const access = use.getParent();
+  const write = access?.getParent();
+  return (
+    access !== undefined &&
+    (Node.isPropertyAccessExpression(access) ||
+      Node.isElementAccessExpression(access)) &&
+    access.getExpression() === use &&
+    write !== undefined &&
+    Node.isBinaryExpression(write) &&
+    write.getLeft() === access &&
+    write.getOperatorToken().getKind() === SyntaxKind.EqualsToken
   );
 }
 

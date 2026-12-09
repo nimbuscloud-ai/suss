@@ -22,7 +22,13 @@ import {
   wrapperIndex,
 } from "@suss/behavioral-ir";
 
-import { catchMatch } from "./caughtOnTheWay.js";
+import {
+  type Answer,
+  catchMatch,
+  type ExceptionRead,
+  passesTests,
+  unlikelier,
+} from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 
 import type {
@@ -42,7 +48,7 @@ export interface ComposeOptions {
 }
 
 /** A wrapper's reference on the wrapped unit, beside the summary it points at. */
-interface ResolvedWrapper {
+export interface ResolvedWrapper {
   reference: WrapperReference;
   summary: BehavioralSummary;
 }
@@ -102,11 +108,10 @@ function composeOne(
       ? narrowed
       : { ...narrowed, transitions };
   }
-  const gaps = withContractStatusGaps(
-    summary,
-    own,
-    everyHandlerOutcome(wrappers),
-  );
+  const gaps = withContractStatusGaps(summary, own, [
+    ...everyHandlerOutcome(wrappers),
+    ...handled,
+  ]);
   if (transitions === summary.transitions && gaps === summary.gaps) {
     return narrowed;
   }
@@ -156,7 +161,13 @@ function settledUncaught(
       return [transition];
     }
 
-    const caught = caughtOnRoute(handlers, output);
+    // Composition passes on what it raises at the calls before it.
+    if (transition.raisedAtCalls === true) {
+      changed = true;
+      return [markedCaught(transition)];
+    }
+
+    const caught = caughtOnRoute(handlers, exceptionOf(transition));
     if (caught === "sure") {
       changed = true;
       return [markedCaught(transition)];
@@ -199,15 +210,84 @@ function markedCaught(transition: Transition): Transition {
 /** Whether one of the route's error handlers surely catches the throw, may catch it, or cannot. */
 function caughtOnRoute(
   handlers: readonly ResolvedWrapper[],
-  thrown: Thrown,
+  exception: ExceptionRead,
 ): Catch | "no" {
-  const matches = handlers.map((handler) =>
-    catchMatch(handler.reference, thrown),
-  );
+  const matches = handlers.map((handler) => handlerCatches(handler, exception));
   if (matches.includes("yes")) {
     return "sure";
   }
   return matches.includes("maybe") ? "uncertain" : "no";
+}
+
+/**
+ * Whether an error handler responds to this exception: its registration
+ * lists the class, and where its paths test the class, the paths the
+ * exception can take respond. One that hands the error on to the next
+ * handler, or throws, does not respond.
+ */
+export function handlerCatches(
+  handler: ResolvedWrapper,
+  exception: ExceptionRead,
+): Answer {
+  const listed = catchMatch(handler.reference, exception);
+  const paths = handler.summary.transitions;
+  if (listed === "no" || !paths.some((t) => t.handedError !== undefined)) {
+    return listed;
+  }
+  const taken = paths.filter((path) => pathRuns(path, exception) !== "no");
+  return unlikelier(listed, allRespond(taken));
+}
+
+/** Whether every one of these paths responds, none does, or some do. */
+function allRespond(paths: readonly Transition[]): Answer {
+  const responding = paths.filter(responds).length;
+  if (responding === 0) {
+    return "no";
+  }
+  return responding === paths.length ? "yes" : "maybe";
+}
+
+function responds(path: Transition): boolean {
+  return path.output.type !== "delegate" && path.output.type !== "throw";
+}
+
+/**
+ * Whether a path through an error handler runs for this exception, by the
+ * class tests on it alone. The handler's paths divide what it is handed
+ * between them, so a condition of another kind decides which path runs,
+ * not whether one does. One with no tests runs for any.
+ */
+function pathRuns(path: Transition, exception: ExceptionRead): Answer {
+  return passesTests(path.handedError?.tests ?? [], exception);
+}
+
+/** What the run knows of what a transition throws: the class the adapter read beside it, else what the output says. */
+export function exceptionOf(transition: Transition): ExceptionRead {
+  if (transition.raised !== undefined) {
+    return transition.raised;
+  }
+  const { output } = transition;
+  return output.type === "throw"
+    ? {
+        exceptionType: output.exceptionType,
+        exceptionAncestors: output.exceptionAncestors,
+        ancestryIncomplete: output.ancestryIncomplete,
+      }
+    : { exceptionType: null };
+}
+
+/** The route's error handlers, beside the summary each registration points at. */
+export function resolvedHandlersOf(
+  unit: BehavioralSummary,
+  chain: WrapperIndex,
+): ResolvedWrapper[] {
+  return (readWrapperMetadata(unit)?.applied ?? []).flatMap((reference) => {
+    if (reference.onThrow !== true || !coversUnit(reference, unit)) {
+      return [];
+    }
+    const found = wrapperFor(chain, reference);
+    return found === undefined ? [] : [{ reference, summary: found }];
+  });
 }
 
 /**
@@ -229,18 +309,17 @@ function respondedInstead(wrappers: readonly ResolvedWrapper[]): Transition[] {
   );
 }
 
-type Thrown = Extract<Transition["output"], { type: "throw" }>;
-
 /** A throw that ends a path, and whether it surely leaves the unit: a handler around a call may have caught it. */
 interface Throw {
-  thrown: Thrown;
+  exception: ExceptionRead;
   sure: boolean;
 }
 
+/** The throws an error handler sees. One composition already passed on at the calls before it is left out. */
 function thrownBy(transitions: readonly Transition[]): Throw[] {
   return transitions.flatMap((t) =>
-    t.output.type === "throw"
-      ? [{ thrown: t.output, sure: !mayBeCaught(t) }]
+    t.output.type === "throw" && t.raisedAtCalls !== true
+      ? [{ exception: exceptionOf(t), sure: !mayBeCaught(t) }]
       : [],
   );
 }
@@ -262,21 +341,118 @@ function everyHandlerOutcome(
 
 /**
  * What the error handlers that catch one of these throws respond with.
- * A handler that lists no classes catches any throw. One that may catch
- * a throw, and may not, has each outcome marked as such.
+ * A handler that lists no classes catches any throw. Where a handler's
+ * paths test the class, a throw goes only through the paths it passes,
+ * and a path that sends a field of the error sends what that throw set.
+ * An outcome a throw only may reach is marked as such.
  */
 function handledThrows(
   wrappers: readonly ResolvedWrapper[],
   thrown: readonly Throw[],
 ): Transition[] {
-  const caught = catchesAny(wrappers, thrown);
-  return [...oncePerHandler(wrappers, caught)].flatMap(([wrapper, how]) =>
-    attribute(
-      wrapper.summary.transitions,
-      wrapper.reference,
-      how === "uncertain",
-    ),
+  const handlers = wrappers.filter(
+    (wrapper) => wrapper.reference.onThrow === true,
   );
+  const catching = thrown.map((one) => ({
+    one,
+    by: catchersFor(handlers, one),
+  }));
+  const chosen = oncePerHandler(wrappers, catchesAny(wrappers, thrown));
+  return [...chosen].flatMap(([wrapper]) => outcomesThrough(wrapper, catching));
+}
+
+/** The outcomes of one handler's paths, one for each different response a throw it catches gets through a path. */
+function outcomesThrough(
+  wrapper: ResolvedWrapper,
+  catching: readonly { one: Throw; by: ReadonlyMap<ResolvedWrapper, Catch> }[],
+): Transition[] {
+  const kept = new Map<string, Transition>();
+  wrapper.summary.transitions.forEach((path, at) => {
+    for (const { one, by } of catching) {
+      const how = catchBySummary(by, wrapper.summary);
+      const runs = how === undefined ? "no" : pathRuns(path, one.exception);
+      if (runs === "no") {
+        continue;
+      }
+
+      const sure = how === "sure" && runs === "yes";
+      const settled = attributed(
+        withErrorStatus(path, one.exception),
+        wrapper.reference,
+        !sure,
+      );
+      const key = `${at} ${JSON.stringify(settled.output)}`;
+      const before = kept.get(key);
+      if (before === undefined || doubts(settled) < doubts(before)) {
+        kept.set(key, settled);
+      }
+    }
+  });
+  return [...kept.values()];
+}
+
+/** How many reasons there are to doubt an outcome happens as written. */
+function doubts(transition: Transition): number {
+  const lowConfidence = transition.confidence?.level === "low" ? 1 : 0;
+  return lowConfidence + (mayBeCaught(transition) ? 1 : 0);
+}
+
+/** How surely any registration of this handler catches a throw. */
+function catchBySummary(
+  by: ReadonlyMap<ResolvedWrapper, Catch>,
+  summary: BehavioralSummary,
+): Catch | undefined {
+  let found: Catch | undefined;
+  for (const [wrapper, how] of by) {
+    if (wrapper.summary === summary && found !== "sure") {
+      found = how;
+    }
+  }
+  return found;
+}
+
+/**
+ * The path with the status it sends for this exception, where the path
+ * sends a field of the error. A status the throw set is sent as it is.
+ * Without one, the path's fallback is a default taken over a value suss
+ * could not read, so the outcome is low confidence.
+ */
+function withErrorStatus(
+  path: Transition,
+  exception: ExceptionRead,
+): Transition {
+  const fields = path.handedError?.statusFrom;
+  const { output } = path;
+  if (fields === undefined || output.type !== "response") {
+    return path;
+  }
+  const status = fields
+    .map((field) => exception.statusFields?.[field])
+    .find((one) => one !== undefined);
+  if (status !== undefined) {
+    return { ...path, output: withStatus(output, status) };
+  }
+  const fallback = path.handedError?.fallbackStatus;
+  if (fallback === undefined) {
+    return path;
+  }
+  const named = fields.join(" or ");
+  return {
+    ...path,
+    output: withStatus(output, fallback),
+    confidence: {
+      source: "inferred_static",
+      level: "low",
+      reason: `the error handler sends ${fallback} when the error has no ${named}, and suss didn't read ${named} on the error that reaches it`,
+    },
+  };
+}
+
+function withStatus(
+  output: Extract<Transition["output"], { type: "response" }>,
+  status: number,
+): Transition["output"] {
+  return { ...output, statusCode: { type: "literal", value: status } };
 }
 
 /**
@@ -308,36 +484,117 @@ function oncePerHandler(
 
 type Catch = "sure" | "uncertain";
 
+/** Each handler that catches one of the throws, and whether any catches it surely. */
 function catchesAny(
   wrappers: readonly ResolvedWrapper[],
   thrown: readonly Throw[],
 ): Map<ResolvedWrapper, Catch> {
-  const caught = new Map<ResolvedWrapper, Catch>();
-  if (thrown.length === 0) {
-    return caught;
-  }
-
   const handlers = wrappers.filter(
     (wrapper) => wrapper.reference.onThrow === true,
   );
-  const anySure = thrown.some((one) => one.sure);
+  const caught = new Map<ResolvedWrapper, Catch>();
+  for (const one of thrown) {
+    for (const [handler, how] of catchersFor(handlers, one)) {
+      if (caught.get(handler) !== "sure") {
+        caught.set(handler, how);
+      }
+    }
+  }
+  return caught;
+}
+
+/**
+ * The handlers that catch one throw. Each that lists no classes catches
+ * it, and of those that list classes, the ones `catchersOf` finds. Where
+ * the framework picks the nearest class, the handlers are tried in the
+ * order `triedFor` gives. A throw a handler around a call may have caught
+ * is caught uncertainly.
+ */
+function catchersFor(
+  handlers: readonly ResolvedWrapper[],
+  one: Throw,
+): Map<ResolvedWrapper, Catch> {
+  const found = new Map<ResolvedWrapper, Catch>();
+  const how = (catching: Catch): Catch => (one.sure ? catching : "uncertain");
+  if (handlers.some((handler) => handler.reference.picksNearestClass)) {
+    const tried = triedFor(handlers, one.exception);
+    for (const [handler, catching] of catchersOf(tried, one.exception)) {
+      found.set(handler, how(catching));
+    }
+    return found;
+  }
+
   for (const handler of handlers) {
     if (handler.reference.catches === undefined) {
-      caught.set(handler, anySure ? "sure" : "uncertain");
+      found.set(handler, how("sure"));
     }
   }
 
   const listing = handlers.filter(
     (handler) => handler.reference.catches !== undefined,
   );
-  for (const { thrown: one, sure } of thrown) {
-    for (const [handler, how] of catchersOf(listing, one)) {
-      if (caught.get(handler) !== "sure") {
-        caught.set(handler, sure ? how : "uncertain");
-      }
-    }
+  for (const [handler, catching] of catchersOf(listing, one.exception)) {
+    found.set(handler, how(catching));
   }
-  return caught;
+  return found;
+}
+
+/**
+ * The handlers in the order the framework tries them for this exception.
+ * Those tried in the order they were registered come first, as an object
+ * with its own handlers takes the exception before the app does, and of
+ * those, one that lists no class is the default left for the rest. The
+ * app's come after, for the exception's own class first.
+ */
+function triedFor(
+  handlers: readonly ResolvedWrapper[],
+  exception: ExceptionRead,
+): ResolvedWrapper[] {
+  const inOrder = handlers.filter(
+    (handler) => !handler.reference.picksNearestClass,
+  );
+  return [
+    ...inOrder.filter((handler) => handler.reference.catches !== undefined),
+    ...inOrder.filter((handler) => handler.reference.catches === undefined),
+    ...nearestClassFirst(
+      handlers.filter((handler) => handler.reference.picksNearestClass),
+      exception,
+    ),
+  ];
+}
+
+/**
+ * Handlers ordered by the class each lists: the exception's own, then
+ * each class it inherits from in turn, and last the ones that list no
+ * class. A handler that may list a class the run did not place goes
+ * first, since that class may be nearer than any read. Of two for one
+ * class, the later registration wins.
+ */
+function nearestClassFirst(
+  handlers: readonly ResolvedWrapper[],
+  exception: ExceptionRead,
+): ResolvedWrapper[] {
+  const lineage = [
+    exception.exceptionType,
+    ...(exception.exceptionAncestors ?? []),
+  ];
+  const nearness = (handler: ResolvedWrapper): number => {
+    const listed = handler.reference.catches;
+    if (listed === undefined) {
+      return Number.POSITIVE_INFINITY;
+    }
+    if (catchMatch(handler.reference, exception) === "maybe") {
+      return -1;
+    }
+    const at = lineage.findIndex(
+      (name) => name !== null && listed.includes(name),
+    );
+    return at === -1 ? Number.POSITIVE_INFINITY : at;
+  };
+  return handlers
+    .map((handler, order) => ({ handler, order, near: nearness(handler) }))
+    .sort((a, b) => a.near - b.near || b.order - a.order)
+    .map(({ handler }) => handler);
 }
 
 /**
@@ -347,11 +604,11 @@ function catchesAny(
  */
 function catchersOf(
   handlers: readonly ResolvedWrapper[],
-  thrown: Thrown,
+  exception: ExceptionRead,
 ): Array<[ResolvedWrapper, Catch]> {
   const found: Array<[ResolvedWrapper, Catch]> = [];
   for (const handler of handlers) {
-    const match = catchMatch(handler.reference, thrown);
+    const match = catchMatch(handler.reference, exception);
     if (match === "yes") {
       found.push([handler, found.length === 0 ? "sure" : "uncertain"]);
       return found;
@@ -433,7 +690,17 @@ function attribute(
   reference: WrapperReference,
   catchUncertain = false,
 ): Transition[] {
-  return transitions.map((transition) => ({
+  return transitions.map((transition) =>
+    attributed(transition, reference, catchUncertain),
+  );
+}
+
+function attributed(
+  transition: Transition,
+  reference: WrapperReference,
+  catchUncertain: boolean,
+): Transition {
+  return {
     ...transition,
     metadata: withWrapperMetadata(transition.metadata, {
       from: reference,
@@ -441,7 +708,7 @@ function attribute(
         ? { catchUncertain: true }
         : {}),
     }),
-  }));
+  };
 }
 
 /**

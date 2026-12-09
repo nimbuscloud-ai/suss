@@ -23,7 +23,7 @@ export function composeUnits(
   );
 }
 
-/** The summary without `caughtBy`, `raised` and `rejects`, or the same one when it has none of them. */
+/** The summary without the fields only composition reads, or the same one when it has none of them. */
 function withoutWorkingFields(summary: BehavioralSummary): BehavioralSummary {
   const transitions = mapChanged(summary.transitions, settledTransition);
   if (summary.rejects === undefined && transitions === summary.transitions) {
@@ -35,10 +35,20 @@ function withoutWorkingFields(summary: BehavioralSummary): BehavioralSummary {
 
 function settledTransition(transition: Transition): Transition {
   const effects = mapChanged(transition.effects, settledEffect);
-  if (transition.raised === undefined && effects === transition.effects) {
+  if (
+    transition.raised === undefined &&
+    transition.handedError === undefined &&
+    transition.raisedAtCalls === undefined &&
+    effects === transition.effects
+  ) {
     return transition;
   }
-  const { raised: _, ...rest } = transition;
+  const {
+    raised: _raised,
+    handedError: _handedError,
+    raisedAtCalls: _raisedAtCalls,
+    ...rest
+  } = transition;
   return { ...rest, effects };
 }
 

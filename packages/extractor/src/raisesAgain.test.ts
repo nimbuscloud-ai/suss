@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { raisesAgainOf, raisesOnceKept } from "./raisesAgain.js";
+import { classTestsOn, raisesAgainOf, raisesOnceKept } from "./raisesAgain.js";
 
 import type { StructuredStatement } from "./paths/structuredStatement.js";
 import type { CaughtTest, HandlerBody } from "./raisesAgain.js";
@@ -364,5 +364,37 @@ describe("raisesOnceKept", () => {
     const end = raise();
     const done = ret();
     expect(raisesOnceKept(codeAfter([done], end, [done]))).toBe(false);
+  });
+});
+
+describe("classTestsOn", () => {
+  it("extracts the positive and negated class tests along a path", () => {
+    const tests = classTestsOn<Toy>(
+      [
+        {
+          expression: { isa: ["NotFound"] },
+          polarity: "negative",
+          source: "explicit",
+          sourceText: "err instanceof NotFound",
+        },
+        {
+          expression: { other: "err.retryable" },
+          polarity: "positive",
+          source: "explicit",
+          sourceText: "err.retryable",
+        },
+        {
+          expression: { isa: ["Conflict"] },
+          polarity: "positive",
+          source: "explicit",
+          sourceText: "err instanceof Conflict",
+        },
+      ],
+      testOf,
+    );
+    expect(tests).toEqual([
+      { catches: ["NotFound"], matches: false },
+      { catches: ["Conflict"], matches: true },
+    ]);
   });
 });

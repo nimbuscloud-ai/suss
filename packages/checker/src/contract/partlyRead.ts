@@ -85,6 +85,10 @@ export function unreadConditionReason(
       ? "a handler written around the code that sends this outcome may catch it first, and suss could not tell whether it does"
       : "an error handler adds this outcome, and suss could not tell whether it catches what the route throws";
   }
+  const low = lowConfidenceReason(transition);
+  if (low !== null) {
+    return low;
+  }
   const unread = transition.conditions.find((p) => conditionUnread(handler, p));
   if (unread === undefined) {
     return null;
@@ -95,7 +99,8 @@ export function unreadConditionReason(
 /**
  * Whether a path is gated on at least one condition suss could not read.
  * An error handler's outcome is gated on the handler catching the throw,
- * which counts when the run could not tell whether it does.
+ * which counts when the run could not tell whether it does, and on the
+ * status it sends, which counts when suss took a default for it.
  */
 export function reachedThroughUnreadCondition(
   handler: BehavioralSummary,
@@ -103,7 +108,23 @@ export function reachedThroughUnreadCondition(
 ): boolean {
   return (
     catchIsUncertain(transition) ||
+    lowConfidenceReason(transition) !== null ||
     transition.conditions.some((p) => conditionUnread(handler, p))
+  );
+}
+
+/**
+ * Why composition doubts an outcome happens as written, such as an error
+ * handler's default status sent for an error whose own status suss did
+ * not read. Null when it has no doubt.
+ */
+function lowConfidenceReason(transition: Transition): string | null {
+  const { confidence } = transition;
+  if (confidence?.level !== "low") {
+    return null;
+  }
+  return (
+    confidence.reason ?? "suss read only part of what decides this outcome"
   );
 }
 

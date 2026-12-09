@@ -120,8 +120,11 @@ export function fastapiTestWrappers(
     {
       type: "decoratedWrapper",
       attribute: "exception_handler",
-      registrars: [{ made: app, covers: "everyRoute" }],
+      registrars: [
+        { made: app, covers: "everyRoute", picksNearestClass: true },
+      ],
       throwParam: 1,
+      catchesArgument: 0,
     },
   ];
 }

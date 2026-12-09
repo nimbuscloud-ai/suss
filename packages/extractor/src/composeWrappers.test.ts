@@ -809,6 +809,36 @@ describe("composeWrappers and the classes an error handler catches", () => {
     ]);
   });
 
+  describe("where the framework picks the handler for the nearest class", () => {
+    const nearest = (reference: WrapperReference): WrapperReference => ({
+      ...reference,
+      picksNearestClass: true,
+    });
+    const limitReached = raises("LimitReached", ["StandardError", "Exception"]);
+
+    it("adds the handler for the class nearest the throw, whatever the order listed", () => {
+      expect(
+        caught(limitReached, [nearest(ANY_ERROR), nearest(LIMIT)]),
+      ).toEqual([["respond_limit", false]]);
+    });
+
+    it("leaves a handler that lists no classes for a throw no other handler catches", () => {
+      const onError = nearest(handler("respond_error", undefined));
+      expect(caught(limitReached, [onError, nearest(LIMIT)])).toEqual([
+        ["respond_limit", false],
+      ]);
+      expect(caught(limitReached, [onError, nearest(MISSING)])).toEqual([
+        ["respond_error", false],
+      ]);
+    });
+
+    it("tries a handler kept in the order registered before the app's", () => {
+      expect(caught(limitReached, [nearest(LIMIT), ANY_ERROR])).toEqual([
+        ["respond_error", false],
+      ]);
+    });
+  });
+
   it("adds a handler that lists no classes for any throw, as before", () => {
     const onError = handler("respond_error", undefined);
     expect(
@@ -935,5 +965,267 @@ describe("composeWrappers and the classes an error handler catches", () => {
       };
       expect(throwsCaught([network])).toEqual([false]);
     });
+  });
+});
+
+describe("composeWrappers and the status an error handler reads off the error", () => {
+  const ON_ERROR: WrapperReference = {
+    file: "src/app.ts",
+    name: "onError",
+    onThrow: true,
+  };
+
+  /** `res.status(err.status || err.statusCode || 500)`, as assembly leaves the path. */
+  const sendsErrorStatus: Transition = {
+    ...responds("e", 500),
+    output: {
+      type: "response",
+      statusCode: { type: "unresolved", sourceText: "err.status || 500" },
+      body: null,
+      headers: {},
+    },
+    handedError: {
+      tests: [],
+      statusFrom: ["status", "statusCode"],
+      fallbackStatus: 500,
+    },
+  };
+
+  function raising(
+    id: string,
+    statusFields?: Record<string, number>,
+  ): Transition {
+    return {
+      ...throws(id, [guard(id)]),
+      raised: {
+        exceptionType: "NotFound",
+        exceptionAncestors: ["Error"],
+        ...(statusFields === undefined ? {} : { statusFields }),
+      },
+    };
+  }
+
+  /** The status each outcome the handler added sends, beside its confidence and the reason for it. */
+  function sent(...thrown: Transition[]): unknown[] {
+    const route = unit(
+      "show",
+      "src/routes.ts",
+      [...thrown, responds("ok", 200)],
+      {
+        wrappers: [ON_ERROR],
+      },
+    );
+    const handlerUnit = unit("onError", "src/app.ts", [sendsErrorStatus]);
+    const [composed] = composeWrappers([route, handlerUnit]);
+    return composed.transitions
+      .filter((transition) => fromOf(transition) === "onError")
+      .map((transition) => [
+        transition.output.type === "response"
+          ? transition.output.statusCode
+          : null,
+        transition.confidence?.level ?? null,
+        transition.confidence?.reason ?? null,
+      ]);
+  }
+
+  it("sends the status the throw set, from the first field the handler reads that it set", () => {
+    expect(sent(raising("missing", { status: 404 }))).toEqual([
+      [{ type: "literal", value: 404 }, null, null],
+    ]);
+    expect(sent(raising("taken", { statusCode: 409 }))).toEqual([
+      [{ type: "literal", value: 409 }, null, null],
+    ]);
+  });
+
+  it("sends one outcome for each status the throws that reach it set", () => {
+    expect(
+      sent(
+        raising("missing", { status: 404 }),
+        raising("taken", { status: 409 }),
+      ),
+    ).toEqual([
+      [{ type: "literal", value: 404 }, null, null],
+      [{ type: "literal", value: 409 }, null, null],
+    ]);
+  });
+
+  it("sends the fallback, as low confidence with the reason, where suss didn't read a status on the throw", () => {
+    expect(sent(raising("missing"))).toEqual([
+      [
+        { type: "literal", value: 500 },
+        "low",
+        "the error handler sends 500 when the error has no status or statusCode, and suss didn't read status or statusCode on the error that reaches it",
+      ],
+    ]);
+  });
+
+  it("leaves the status unresolved when the handler sets no fallback and the throw sets no field", () => {
+    const withoutFallback: Transition = {
+      ...sendsErrorStatus,
+      handedError: { tests: [], statusFrom: ["status"] },
+    };
+    const route = unit("show", "src/routes.ts", [raising("missing")], {
+      wrappers: [ON_ERROR],
+    });
+    const handlerUnit = unit("onError", "src/app.ts", [withoutFallback]);
+    const [composed] = composeWrappers([route, handlerUnit]);
+    const fromHandler = composed.transitions.filter(
+      (transition) => fromOf(transition) === "onError",
+    );
+    expect(fromHandler).toHaveLength(1);
+    expect(fromHandler[0]?.output).toEqual(withoutFallback.output);
+    expect(fromHandler[0]?.confidence).toBeUndefined();
+  });
+
+  it("marks a throw with raisedAtCalls caught and does not run error handlers for it", () => {
+    const rethrown: Transition = {
+      ...raising("again"),
+      raisedAtCalls: true,
+    };
+    const route = unit(
+      "show",
+      "src/routes.ts",
+      [rethrown, responds("ok", 200)],
+      {
+        wrappers: [ON_ERROR],
+      },
+    );
+    const handlerUnit = unit("onError", "src/app.ts", [responds("e", 500)]);
+    const [composed] = composeWrappers([route, handlerUnit]);
+    expect(composed.transitions.filter((t) => fromOf(t) === "onError")).toEqual(
+      [],
+    );
+    const caughtThrow = composed.transitions.find((t) => t.id === "again");
+    expect(caughtThrow).toBeDefined();
+    expect(
+      caughtThrow === undefined
+        ? undefined
+        : readWrapperMetadata(caughtThrow)?.caught,
+    ).toBe(true);
+  });
+
+  it("picks the handler for the nearest class in ancestry, putting uncertain matches first", () => {
+    const sub: Transition = {
+      ...throws("sub", [guard("sub")]),
+      raised: {
+        exceptionType: "NotFound",
+        exceptionAncestors: ["AppError", "Exception"],
+      },
+    };
+    const forBase: WrapperReference = {
+      file: "src/app.ts",
+      name: "onAppError",
+      onThrow: true,
+      catches: ["AppError"],
+      picksNearestClass: true,
+    };
+    const forSub: WrapperReference = {
+      file: "src/app.ts",
+      name: "onNotFound",
+      onThrow: true,
+      catches: ["NotFound"],
+      picksNearestClass: true,
+    };
+    const forMaybe: WrapperReference = {
+      file: "src/app.ts",
+      name: "onUnknown",
+      onThrow: true,
+      catches: [],
+      mayCatchAny: true,
+      picksNearestClass: true,
+    };
+    const forAny: WrapperReference = {
+      file: "src/app.ts",
+      name: "onAny",
+      onThrow: true,
+      picksNearestClass: true,
+    };
+    const route = unit("show", "src/routes.ts", [sub, responds("ok", 200)], {
+      wrappers: [forBase, forSub, forAny],
+    });
+    const [composed] = composeWrappers([
+      route,
+      unit("onAppError", "src/app.ts", [responds("base", 400)]),
+      unit("onNotFound", "src/app.ts", [responds("sub", 404)]),
+      unit("onAny", "src/app.ts", [responds("any", 500)]),
+    ]);
+    expect(
+      composed.transitions
+        .filter((t) => fromOf(t) !== undefined)
+        .map((t) => [
+          fromOf(t),
+          readWrapperMetadata(t)?.catchUncertain ?? false,
+        ]),
+    ).toEqual([["onNotFound", false]]);
+
+    const routeWithMaybe = unit("show", "src/routes.ts", [sub], {
+      wrappers: [forBase, forSub, forMaybe],
+    });
+    const [withMaybe] = composeWrappers([
+      routeWithMaybe,
+      unit("onAppError", "src/app.ts", [responds("base", 400)]),
+      unit("onNotFound", "src/app.ts", [responds("sub", 404)]),
+      unit("onUnknown", "src/app.ts", [responds("maybe", 418)]),
+    ]);
+    expect(
+      withMaybe.transitions
+        .filter((t) => fromOf(t) !== undefined)
+        .map((t) => [
+          fromOf(t),
+          readWrapperMetadata(t)?.catchUncertain ?? false,
+        ]),
+    ).toEqual([
+      ["onNotFound", true],
+      ["onUnknown", true],
+    ]);
+  });
+
+  it("handles middleware paths that test the error class and delegate the rest", () => {
+    const matchPath: Transition = {
+      ...responds("matched", 404),
+      handedError: {
+        tests: [{ catches: ["NotFound"], matches: true }],
+      },
+    };
+    const passPath: Transition = {
+      id: "pass",
+      conditions: [],
+      output: { type: "delegate", to: "next" },
+      effects: [],
+      location: { start: 1, end: 1 },
+      isDefault: false,
+      handedError: {
+        tests: [{ catches: ["NotFound"], matches: false }],
+      },
+    };
+    const route = unit(
+      "show",
+      "src/routes.ts",
+      [
+        raising("missing"),
+        {
+          ...throws("other", [guard("other")]),
+          raised: {
+            exceptionType: "OtherError",
+            exceptionAncestors: ["Error"],
+          },
+        },
+      ],
+      { wrappers: [ON_ERROR] },
+    );
+    const [composed] = composeWrappers([
+      route,
+      unit("onError", "src/app.ts", [matchPath, passPath]),
+    ]);
+    const missing = composed.transitions.find((t) => t.id === "missing");
+    const other = composed.transitions.find((t) => t.id === "other");
+    expect(missing).toBeDefined();
+    expect(other).toBeDefined();
+    expect(
+      missing === undefined ? undefined : readWrapperMetadata(missing)?.caught,
+    ).toBe(true);
+    expect(
+      other === undefined ? undefined : readWrapperMetadata(other)?.caught,
+    ).toBeUndefined();
   });
 });

@@ -144,8 +144,11 @@ export function flaskRestxWrappers(
     {
       type: "decoratedWrapper",
       attribute: "errorhandler",
+      // Flask looks the handler up along the exception's MRO. An `Api`
+      // tries its own and its namespaces' handlers in the order they were
+      // registered.
       registrars: [
-        { made: app, covers: "everyRoute" },
+        { made: app, covers: "everyRoute", picksNearestClass: true },
         {
           made: constructedFrom({ from: modules, named: ["Api"] }),
           covers: "everyRoute",
@@ -157,6 +160,8 @@ export function flaskRestxWrappers(
       ],
       // `def handle(error)`.
       throwParam: 0,
+      // `@app.errorhandler(NotFound)`, or a status in its place.
+      catchesArgument: 0,
     },
   ];
 }

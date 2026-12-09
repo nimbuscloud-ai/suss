@@ -185,7 +185,8 @@ function raiseOf(
   if (
     output.type !== "throw" ||
     (output.statusWhenUncaught === undefined &&
-      output.exceptionAncestors === undefined)
+      output.exceptionAncestors === undefined &&
+      transition.raised?.exceptionAncestors === undefined)
   ) {
     return null;
   }

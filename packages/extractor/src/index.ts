@@ -48,6 +48,7 @@ import type {
   Gap,
   GraphqlDeclaredContract,
   GraphqlMetadata,
+  HandedError,
   HttpMetadata,
   Input,
   Output,
@@ -175,6 +176,7 @@ export {
 export { commonDirectoryOf, runRootOf } from "./projectRoot.js";
 export {
   type CaughtTest,
+  classTestsOn,
   type HandlerBody,
   type RaiseAfter,
   raisesAgainOf,
@@ -422,7 +424,12 @@ export interface RawTerminal {
     | "exit";
   statusCode:
     | { type: "literal"; value: number }
-    | { type: "dynamic"; sourceText: string }
+    | {
+        type: "dynamic";
+        sourceText: string;
+        /** Set in an error handler when the status is a field of the error it was handed. */
+        fromError?: Pick<HandedError, "statusFrom" | "fallbackStatus">;
+      }
     | null;
   body: { typeText: string | null; shape: TypeShape | null } | null;
   exceptionType: string | null;
@@ -430,6 +437,8 @@ export interface RawTerminal {
   exceptionAncestry?: { ancestors: string[]; incomplete: boolean };
   /** On a throw, the status the framework sends when no handler catches it. */
   statusWhenUncaught?: number;
+  /** On a throw, the statuses the thrown value sets, by field, as far as the adapter read them. */
+  statusFields?: Record<string, number>;
   message: string | null;
   /** Set on a throw whose pack declared the thrown status is the wire response. */
   producesResponse?: boolean;
@@ -518,13 +527,17 @@ export interface RawBranch {
    * pass before this path reached the terminal.
    */
   loopAround?: { start: number; end: number };
-  /** The class of what the branch raises, when its terminal is the response that raising it sends. */
+  /** The class of what the branch raises: the response that raising it sends, or a throw. */
   raised?: RaisedClass;
   /**
    * The handlers around each place the branch raises. A branch they surely
    * catch is dropped, so set this only where the handler's path covers it.
    */
   caughtBy?: CaughtBy[][];
+  /** On a path through an error handler, what it asks of the error it was handed. */
+  handedError?: HandedError;
+  /** On a throw of what a catch caught, set when every call in the `try` leads to code the run reads. */
+  raisedAtCalls?: true;
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1003,6 +1016,12 @@ export function assembleSummary(
     }
     if (branch.raised !== undefined) {
       transition.raised = branch.raised;
+    }
+    if (branch.handedError !== undefined) {
+      transition.handedError = branch.handedError;
+    }
+    if (branch.raisedAtCalls === true) {
+      transition.raisedAtCalls = true;
     }
     if (leaves === "maybe") {
       transition.metadata = withWrapperMetadata(undefined, {

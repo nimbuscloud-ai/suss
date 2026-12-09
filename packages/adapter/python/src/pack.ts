@@ -449,6 +449,13 @@ export interface PyWrapperRegistrar {
    * registration reaches the routes decorated on that same object.
    */
   covers: "everyRoute" | "ownRoutes";
+  /**
+   * For an exception handler, true when this object hands an exception to
+   * the handler for the class nearest it in its ancestry, as Starlette and
+   * Flask do. One without it tries its handlers in the order they were
+   * registered, as flask-restx's `Api` does.
+   */
+  picksNearestClass?: true;
 }
 
 /**
@@ -493,6 +500,13 @@ export interface PyDecoratedWrapperForm {
   returnedValueResponds?: boolean;
   /** The parameter position the raised exception is passed at. Set on an exception handler, which runs only when the route raised. */
   throwParam?: number;
+  /**
+   * The decorator argument that lists the classes an exception handler
+   * catches, 0 for `@app.exception_handler(NotFound)`. A status written
+   * there instead registers the handler for an HTTP error with that
+   * status, and 500 for any exception no other handler takes.
+   */
+  catchesArgument?: number;
 }
 
 /**

@@ -38,7 +38,12 @@ import { isParameter } from "./readName.js";
 
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { CaughtTest } from "@suss/extractor";
-import type { Identifier, Symbol as TsSymbol } from "ts-morph";
+import type {
+  CallExpression,
+  Identifier,
+  NewExpression,
+  Symbol as TsSymbol,
+} from "ts-morph";
 import type { ConditionNode } from "../conditions.js";
 
 /** The handlers written in one function. */
@@ -379,7 +384,7 @@ function raisedAgainInBlock(
       again,
       otherEnds,
       unsure: (end) => unsure.has(end) || caughtInside(end, block),
-      testOf: (condition) => testOf(condition, name),
+      testOf: (condition) => caughtTestOf(condition, name),
       kept,
     });
   } catch (error) {
@@ -592,7 +597,7 @@ function handsOn(call: Node, name: string | null): boolean {
 }
 
 /** What a condition tests about the caught error: `err instanceof NotFound`, and `!`, `&&` and `||` of such tests. */
-function testOf(
+export function caughtTestOf(
   condition: ConditionNode,
   name: string | null,
 ): CaughtTest<ConditionNode> | null {
@@ -623,6 +628,48 @@ function testOf(
   return kind === undefined
     ? null
     : { kind, operands: [inner.getLeft(), inner.getRight()] };
+}
+
+/**
+ * Whether a throw throws what the catch it is written in caught, where
+ * every call in that catch's `try` runs a function the run reads. What
+ * those calls raise is passed on at each call, so the throw adds nothing.
+ */
+export function rethrowsWhatCallsRaise(node: Node, func: Node): boolean {
+  if (!Node.isThrowStatement(node)) {
+    return false;
+  }
+  const clause = node
+    .getParentWhile((parent) => !Node.isCatchClause(parent) && parent !== func)
+    ?.getParent();
+  const caught = Node.isCatchClause(clause)
+    ? clause.getVariableDeclaration()?.getNameNode()
+    : undefined;
+  if (
+    !Node.isCatchClause(clause) ||
+    caught === undefined ||
+    !Node.isIdentifier(caught) ||
+    inCallbackBetween(node, clause) ||
+    !isName(node.getExpression(), caught.getText()) ||
+    assignsTo(clause.getBlock(), caught.getText(), false)
+  ) {
+    return false;
+  }
+  const tried = clause.getParentIfKind(SyntaxKind.TryStatement)?.getTryBlock();
+  const calls = [
+    ...(tried?.getDescendantsOfKind(SyntaxKind.CallExpression) ?? []),
+    ...(tried?.getDescendantsOfKind(SyntaxKind.NewExpression) ?? []),
+  ];
+  return calls.length > 0 && calls.every(runsReadCode);
+}
+
+function runsReadCode(call: CallExpression | NewExpression): boolean {
+  const behind = functionCalledAt(call);
+  if (behind === null) {
+    return false;
+  }
+  recordFileDependency(behind.func.getSourceFile().getFilePath());
+  return true;
 }
 
 /** `err = wrap(err)`: with `fromItself`, only an assignment whose value uses the old one. */

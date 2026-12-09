@@ -238,6 +238,13 @@ const WrapperReferenceSchema = z.object({
   /** For an error handler, the exception classes it is registered for. */
   ...CaughtClassesSchema.shape,
   /**
+   * For an error handler, true when the framework hands an exception to
+   * the handler registered for the class nearest it in its ancestry, as
+   * Starlette and Flask do. Otherwise the route's handlers are tried in
+   * the order it lists them.
+   */
+  picksNearestClass: z.literal(true).optional(),
+  /**
    * The path pattern the registration narrowed the wrapper to, if any,
    * under whatever prefix its router was mounted at, so it reads in the
    * same terms as the paths of the routes it covers.
@@ -264,7 +271,9 @@ const WrapperMetadataSchema = z.object({
   /**
    * Set on a throw that an error handler on the route surely catches.
    * The caller gets that handler's response, which composition added
-   * beside the throw, and never the throw itself.
+   * beside the throw, and never the throw itself. Also set on a throw of
+   * what a catch caught, where composition already added what the calls
+   * in its `try` raise, each at its call.
    */
   caught: z.boolean().optional(),
 });

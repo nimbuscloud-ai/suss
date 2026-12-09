@@ -2137,10 +2137,68 @@
                 },
                 "ancestryIncomplete": {
                   "type": "boolean"
+                },
+                "statusFields": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
                 }
               },
               "required": ["exceptionType"],
               "additionalProperties": false
+            },
+            "handedError": {
+              "type": "object",
+              "properties": {
+                "tests": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "catches": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "mayCatchUnreadClasses": {
+                        "type": "boolean"
+                      },
+                      "mayCatchAny": {
+                        "type": "boolean"
+                      },
+                      "matches": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["matches"],
+                    "additionalProperties": false
+                  }
+                },
+                "statusFrom": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "fallbackStatus": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["tests"],
+              "additionalProperties": false
+            },
+            "raisedAtCalls": {
+              "type": "boolean",
+              "const": true
             },
             "metadata": {
               "type": "object",

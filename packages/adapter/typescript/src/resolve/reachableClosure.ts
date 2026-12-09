@@ -112,7 +112,6 @@ import type {
   AccessRecognizer,
   InvocationRecognizer,
   PatternPack,
-  RawBranch,
   TerminalPattern,
   UnitRecord,
 } from "@suss/extractor";
@@ -179,41 +178,48 @@ const reachablePack: PatternPack = {
 };
 
 /**
- * The status each framework in the run sends for a thrown class it lists,
- * such as NestJS's 404 for `NotFoundException`, merged across the packs
- * whose throws produce the response.
+ * How the frameworks in the run send a status for a throw: the status
+ * each sends for a thrown class it lists, such as NestJS's 404 for
+ * `NotFoundException`, and the fields of a thrown value its own error
+ * handler sends, such as Express's `status`. Merged across the packs.
  */
+export interface ThrownStatuses {
+  byClass: Record<string, number>;
+  fields: string[];
+}
+
 export function thrownStatusesOf(
   frameworks: readonly PatternPack[],
-): Record<string, number> {
-  return Object.assign(
-    {},
-    ...frameworks.flatMap((pack) =>
-      pack.terminals.flatMap((terminal) => {
-        const status = terminal.extraction.statusCode;
-        return terminal.kind === "throw" &&
-          terminal.producesResponse === true &&
-          status?.from === "constructor"
-          ? [status.codes]
-          : [];
-      }),
-    ),
+): ThrownStatuses {
+  const throws = frameworks.flatMap((pack) =>
+    pack.terminals.filter((terminal) => terminal.kind === "throw"),
   );
+  const byClass: Record<string, number> = Object.assign(
+    {},
+    ...throws.flatMap((terminal) => {
+      const status = terminal.extraction.statusCode;
+      return terminal.producesResponse === true &&
+        status?.from === "constructor"
+        ? [status.codes]
+        : [];
+    }),
+  );
+  const fields = [
+    ...new Set(throws.flatMap((terminal) => terminal.thrownStatusFields ?? [])),
+  ];
+  return { byClass, fields };
 }
 
 /**
- * The reachable pack, reading the status of a throw of one of these
- * classes. A reached function does not serve the request itself, so the
- * throw stays a throw, and the status is the one sent if nothing catches
- * it on the way to the route.
+ * The reachable pack, reading the status of a throw the way the run's
+ * frameworks do. A reached function does not serve the request itself,
+ * so the throw stays a throw, and the status is the one sent if nothing
+ * catches it on the way to the route.
  */
-function reachablePackFor(
-  thrownStatuses: Readonly<Record<string, number>> | undefined,
-): PatternPack {
-  if (
-    thrownStatuses === undefined ||
-    Object.keys(thrownStatuses).length === 0
-  ) {
+function reachablePackFor(thrown: ThrownStatuses | undefined): PatternPack {
+  const byClass = thrown?.byClass ?? {};
+  const fields = thrown?.fields ?? [];
+  if (Object.keys(byClass).length === 0 && fields.length === 0) {
     return reachablePack;
   }
   return {
@@ -222,24 +228,16 @@ function reachablePackFor(
       terminal.kind === "throw"
         ? {
             ...terminal,
-            extraction: {
-              statusCode: { from: "constructor", codes: { ...thrownStatuses } },
-            },
+            extraction:
+              Object.keys(byClass).length === 0
+                ? {}
+                : {
+                    statusCode: { from: "constructor", codes: { ...byClass } },
+                  },
+            ...(fields.length === 0 ? {} : { thrownStatusFields: fields }),
           }
         : terminal,
     ),
-  };
-}
-
-/** A throw read with a status keeps it as the status sent when nothing catches it. */
-function withStatusWhenUncaught(branch: RawBranch): RawBranch {
-  const { terminal } = branch;
-  if (terminal.kind !== "throw" || terminal.statusCode?.type !== "literal") {
-    return branch;
-  }
-  return {
-    ...branch,
-    terminal: { ...terminal, statusWhenUncaught: terminal.statusCode.value },
   };
 }
 
@@ -1139,7 +1137,6 @@ function extractReachableSummary(
     transport: "in-process",
     recognition: "reachable",
   });
-  raw.branches = raw.branches.map(withStatusWhenUncaught);
   return assembleSummary(raw, options);
 }
 
@@ -1210,8 +1207,8 @@ export interface ClosureRecognizers {
   access: AccessRecognizer[];
   /** What a pack applies in every unit, such as the runtime's own exit. */
   everyUnit?: EveryUnitDeclarations;
-  /** The status the run's frameworks send for each thrown class they list, from `thrownStatusesOf`. */
-  thrownStatuses?: Readonly<Record<string, number>>;
+  /** How the run's frameworks send a status for a throw, from `thrownStatusesOf`. */
+  thrownStatuses?: ThrownStatuses;
 }
 
 const NO_RECOGNIZERS: ClosureRecognizers = { invocation: [], access: [] };

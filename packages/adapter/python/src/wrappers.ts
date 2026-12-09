@@ -40,8 +40,9 @@ import {
   returnBranch,
   withBodyEffects,
 } from "./discovery.js";
+import { classesListed } from "./exceptionClasses.js";
 import { factSourceOf } from "./factSource.js";
-import { nameKeyIn } from "./facts/values.js";
+import { callArguments, nameKeyIn } from "./facts/values.js";
 import {
   bodyTerminals,
   enumerateBodyBranches,
@@ -52,15 +53,16 @@ import {
   enclosingStatement,
   invocationSites,
 } from "./paths/effects.js";
-import { raisedResponses } from "./paths/raisedResponses.js";
+import { raisedResponses, statusNumberOf } from "./paths/raisedResponses.js";
 import { functionNamed } from "./reach/resolveCallee.js";
-import { nodeOfResolutionKey } from "./values/evaluator.js";
+import { moduleOf, nodeOfResolutionKey } from "./values/evaluator.js";
 
-import type { WrapperReference } from "@suss/behavioral-ir";
+import type { CaughtClasses, WrapperReference } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   CallOps,
   DecoratedMatch,
+  Decorator,
   ModuleOps,
   RawBranch,
   RawCodeStructure,
@@ -138,6 +140,10 @@ export interface FormOf {
   pattern: PythonDiscoveryPattern;
   form: PyWrapperForm;
 }
+
+/** Which exceptions an exception handler's registration hands it, and how its object picks among its handlers. */
+type HandlerRegistration = CaughtClasses &
+  Pick<WrapperReference, "picksNearestClass">;
 
 const EVERY_ROUTE = "wrapEvery ";
 const OWN_ROUTES = "wrapOwn ";
@@ -295,8 +301,9 @@ export class PythonWrapperIndex {
       | { kind: "ownRoutes"; key: string },
     target: ReachedFunction,
     declared: FormOf,
+    handles?: HandlerRegistration,
   ): void {
-    const registered = this.registered(target, declared);
+    const registered = this.registered(target, declared, handles);
     const table =
       covers.kind === "everyRoute" ? this.everyRoute : this.ownRoutes;
     const key = covers.kind === "everyRoute" ? covers.pack : covers.key;
@@ -305,8 +312,16 @@ export class PythonWrapperIndex {
     table.set(key, list);
   }
 
-  /** The unit for a function, built once however many registrations point at it. */
-  registered(target: ReachedFunction, declared: FormOf): Registered {
+  /**
+   * The unit for a function, built once however many registrations point
+   * at it, and the reference this registration makes, with what it says
+   * about the exceptions that reach it when it is an exception handler.
+   */
+  registered(
+    target: ReachedFunction,
+    declared: FormOf,
+    handles?: HandlerRegistration,
+  ): Registered {
     this.onRegistered?.(target, declared);
     const span = spanOf(target.node);
     const key = `${target.file.file}:${span.start}-${span.end}`;
@@ -320,7 +335,7 @@ export class PythonWrapperIndex {
     const reference: WrapperReference = {
       file: target.file.displayPath,
       name: target.name,
-      ...(isThrowForm(declared.form) ? { onThrow: true } : {}),
+      ...(isThrowForm(declared.form) ? { onThrow: true, ...handles } : {}),
     };
     if (mayReplaceResponse(target.node, declared.form, this.options.facts)) {
       this.replacing.add(referenceKey(reference));
@@ -898,8 +913,50 @@ function registerDecorated({
       coverageOf(registrar, by.on, declared.pack),
       { file, node, name: unit.name, exportPath: [unit.name] },
       declared,
+      {
+        ...caughtByDecorator(by.decorator, declared, index.options.facts),
+        ...(registrar.picksNearestClass === true
+          ? { picksNearestClass: true }
+          : {}),
+      },
     );
   }
+}
+
+/**
+ * The classes an exception handler's decorator lists. Undefined, for a
+ * handler that catches anything, when the form lists none, the decorator
+ * is not a call, or the argument is 500, which registers the handler for
+ * any exception no other handler takes. Any other status registers it for
+ * an HTTP error with that status, which a raise with no status of its
+ * own never is.
+ */
+function caughtByDecorator(
+  decorator: Decorator,
+  declared: FormOf,
+  facts: Database | undefined,
+): CaughtClasses | undefined {
+  const form = declared.form as PyDecoratedWrapperForm;
+  const site = decorator.form === "call" ? decorator.call.site?.() : undefined;
+  const call =
+    site === undefined || facts === undefined
+      ? null
+      : nodeOfResolutionKey(site, facts);
+  const listed = (call === null ? [] : callArguments(call)).find(
+    (one) => one.kind === "positional" && one.position === form.catchesArgument,
+  );
+  if (listed === undefined) {
+    return undefined;
+  }
+  const status = statusNumberOf(listed.node, {
+    module: moduleOf(listed.node),
+    facts,
+    constants: declared.pattern.statusCodeConstants ?? {},
+  });
+  if (status !== null) {
+    return status === 500 ? undefined : { catches: [] };
+  }
+  return classesListed([listed.node], facts);
 }
 
 /** The `decorated` member that finds the form's decorator on any of its registrars. */

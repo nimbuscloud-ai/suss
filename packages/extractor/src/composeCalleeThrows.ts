@@ -19,11 +19,16 @@ import {
   CallTargets,
   exchangesHttpResponses,
   readWrapperMetadata,
+  type WrapperIndex,
   withWrapperMetadata,
+  wrapperIndex,
 } from "@suss/behavioral-ir";
 
-import { catchMatch } from "./caughtOnTheWay.js";
+import { catchMatch, type ExceptionRead } from "./caughtOnTheWay.js";
 import {
+  handlerCatches,
+  type ResolvedWrapper,
+  resolvedHandlersOf,
   uncaughtResponse,
   withContractStatusGaps,
   withDistinctIds,
@@ -38,6 +43,7 @@ import {
 import type {
   BehavioralSummary,
   Predicate,
+  RaisedClass,
   Transition,
   WrapperReference,
 } from "@suss/behavioral-ir";
@@ -48,7 +54,15 @@ type Output = Transition["output"];
 /** A way a call ends its unit's request, and whether it surely can. */
 interface AtCall {
   output: Output;
+  /** On a throw, the class of what the call raised and the statuses it sets, for an error handler to read. */
+  raised?: RaisedClass;
   sure: boolean;
+}
+
+/** A route's error handlers: every one registered, and the ones the run has a summary for. */
+interface RouteHandlers {
+  registered: readonly WrapperReference[];
+  read: readonly ResolvedWrapper[];
 }
 
 /**
@@ -65,9 +79,10 @@ export function composeCalleeThrows(
     return [...summaries];
   }
   const keepGaps = options.gapHandling !== "silent";
+  const chain = wrapperIndex(summaries);
   return summaries.map((summary) =>
     servesRequests(summary)
-      ? withCalleeThrows(summary, raised, targets, keepGaps)
+      ? withCalleeThrows(summary, raised, targets, chain, keepGaps)
       : summary,
   );
 }
@@ -89,11 +104,15 @@ function withCalleeThrows(
   unit: BehavioralSummary,
   raised: ReadonlyMap<BehavioralSummary, HelperRaise[]>,
   targets: CallTargets,
+  chain: WrapperIndex,
   keepGaps: boolean,
 ): BehavioralSummary {
-  const handlers = (readWrapperMetadata(unit)?.applied ?? []).filter(
-    (reference) => reference.onThrow === true,
-  );
+  const handlers: RouteHandlers = {
+    registered: (readWrapperMetadata(unit)?.applied ?? []).filter(
+      (reference) => reference.onThrow === true,
+    ),
+    read: resolvedHandlersOf(unit, chain),
+  };
   const added = new Map<string, Transition>();
   const seen = new Set<string>();
   for (const transition of unit.transitions) {
@@ -112,8 +131,9 @@ function withCalleeThrows(
       seen.add(under);
       const conditions = [...(effect.preconditions ?? []), raisedAt(effect)];
       const past = raisesPast(effect, reached);
-      for (const { output, sure } of outputsAtCall(past, unit, handlers)) {
-        const id = transitionIdAtCall(unit, output, conditions);
+      const atCall = outputsAtCall(past, unit, handlers);
+      for (const { output, raised: thrown, sure } of atCall) {
+        const id = transitionIdAtCall(unit, output, conditions, thrown);
         const key = `${site} ${id}`;
         const before = added.get(key);
         if (before !== undefined && (!sure || isSure(before))) {
@@ -126,6 +146,7 @@ function withCalleeThrows(
           effects: transition.effects.slice(0, index + 1),
           location: effect.location ?? transition.location,
           isDefault: false,
+          ...(thrown === undefined ? {} : { raised: thrown }),
           ...(sure ? {} : { metadata: MAY_BE_CAUGHT }),
         });
       }
@@ -173,15 +194,19 @@ function raisesPast(
 function outputsAtCall(
   raises: readonly HelperRaise[],
   unit: BehavioralSummary,
-  handlers: readonly WrapperReference[],
+  handlers: RouteHandlers,
 ): AtCall[] {
   const byKey = new Map<string, AtCall>();
   for (const raise of raises) {
-    const output = outputAtCall(raise.output, unit, handlers);
+    const output = outputAtCall(raise, unit, handlers);
     if (output !== null) {
-      const key = JSON.stringify(output);
+      const raised = output.type === "throw" ? classOf(raise) : undefined;
+      const fields = raised?.statusFields;
+      const key =
+        JSON.stringify(output) +
+        (fields === undefined ? "" : ` ${JSON.stringify(fields)}`);
       const sure = raise.sure || byKey.get(key)?.sure === true;
-      byKey.set(key, { output, sure });
+      byKey.set(key, { output, ...(raised ? { raised } : {}), sure });
     }
   }
   return [...byKey]
@@ -205,19 +230,24 @@ function statusOf(output: Output): number {
 /**
  * The id `makeTransitionId` gives a raise the unit writes itself: the
  * unit's name, the status, and a hash of the conditions, so the id stays
- * the same until the call or what it raises changes.
+ * the same until the call or what it raises changes. Two throws of one
+ * class that set different statuses get different ids.
  */
 function transitionIdAtCall(
   unit: BehavioralSummary,
   output: Output,
   conditions: readonly Predicate[],
+  raised: RaisedClass | undefined,
 ): string {
   const status =
     output.type === "response" && output.statusCode?.type === "literal"
       ? String(output.statusCode.value)
       : "none";
+  const fields = raised?.statusFields;
+  const hashed =
+    fields === undefined ? [conditions, output] : [conditions, output, fields];
   const hash = createHash("sha1")
-    .update(JSON.stringify([conditions, output]))
+    .update(JSON.stringify(hashed))
     .digest("hex")
     .slice(0, 7);
   return `${unit.identity.name}:throw:${status}:${hash}`;
@@ -229,22 +259,72 @@ function transitionIdAtCall(
  * route with neither gets the framework's status straight away.
  */
 function outputAtCall(
-  output: Output,
+  raise: HelperRaise,
   unit: BehavioralSummary,
-  handlers: readonly WrapperReference[],
+  handlers: RouteHandlers,
 ): Output | null {
+  const { output } = raise;
   if (output.type !== "throw") {
     return output;
   }
-  const settledLater = unit.kind === "middleware" || handlers.length > 0;
+  const settledLater =
+    unit.kind === "middleware" || handlers.registered.length > 0;
   if (output.statusWhenUncaught !== undefined) {
     return settledLater ? output : uncaughtResponse(output.statusWhenUncaught);
   }
-  const caught = handlers.some(
-    (handler) =>
-      handler.catches !== undefined && catchMatch(handler, output) === "yes",
-  );
+  const caught = caughtByClass(handlers, raise.exception ?? output);
   return unit.kind !== "middleware" && caught ? output : null;
+}
+
+/**
+ * Whether an error handler on the route surely responds to the exception
+ * for its class: the handler lists the class, or the paths through it
+ * that the class can take all respond. A handler that does neither
+ * responds to any throw, and a throw with no status adds nothing there.
+ */
+function caughtByClass(
+  handlers: RouteHandlers,
+  exception: ExceptionRead,
+): boolean {
+  const read = new Set(handlers.read.map((handler) => handler.reference));
+  const unread = handlers.registered.filter((handler) => !read.has(handler));
+  return (
+    unread.some(
+      (handler) =>
+        handler.catches !== undefined &&
+        catchMatch(handler, exception) === "yes",
+    ) ||
+    handlers.read.some(
+      (handler) =>
+        (handler.reference.catches !== undefined || testsClasses(handler)) &&
+        handlerCatches(handler, exception) === "yes",
+    )
+  );
+}
+
+function testsClasses(handler: ResolvedWrapper): boolean {
+  return handler.summary.transitions.some(
+    (path) => (path.handedError?.tests.length ?? 0) > 0,
+  );
+}
+
+/** The class of what a raise throws, with the statuses it sets, where the run read the class. */
+function classOf(raise: HelperRaise): RaisedClass | undefined {
+  const exception = raise.exception;
+  if (exception === null || exception.exceptionType === null) {
+    return undefined;
+  }
+  const { exceptionAncestors, ancestryIncomplete, statusFields } = exception;
+  return {
+    exceptionType: exception.exceptionType,
+    ...(exceptionAncestors === undefined
+      ? {}
+      : { exceptionAncestors: [...exceptionAncestors] }),
+    ...(ancestryIncomplete === true ? { ancestryIncomplete: true } : {}),
+    ...(statusFields === undefined
+      ? {}
+      : { statusFields: { ...statusFields } }),
+  };
 }
 
 /** The condition a helper's ending comes under at the call: the call raised it. */

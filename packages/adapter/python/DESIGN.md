@@ -634,7 +634,25 @@ How the adapter reads a wrapper's body depends on the form:
 - A `dependency` runs to completion before the handler. Each `raise` of a response status is a response of its own, and every `return` passes control on to the route.
 - A `decoratedWrapper` with `continuationParam` (FastAPI middleware) passes control on at the statement that calls that parameter, and anything after the call is not read. A `return` that does not call it responds on its own.
 - A `decoratedWrapper` with `returnedValueResponds` (Flask's `before_request`) responds with whatever it returns, and passes control on only where it returns nothing.
-- A `decoratedWrapper` with `throwParam` (an exception handler) runs only for a request that raised. Its responses replace each of the route's paths that end in a `raise` the pack does not read as a response. A raised `HTTPException` or `abort` already has a status, so no handler applies to it. A `return None`, a bare `return`, or running off the end sends nothing of the handler's own, so each passes control on instead of responding. Starlette sends nothing for it, and Flask fails the request.
+- A `decoratedWrapper` with `throwParam` (an exception handler) runs only for a request that raised. Its responses are added beside each of the route's paths that end in a `raise` the pack does not read as a response, where the handler catches what that path raises. A raised `HTTPException` or `abort` already has a status, so no handler applies to it. A `return None`, a bare `return`, or running off the end sends nothing of the handler's own, so each passes control on instead of responding. Starlette sends nothing for it, and Flask fails the request.
+
+An exception handler's form says, with `catchesArgument`, which decorator argument lists the classes it is registered for, as `@app.exception_handler(Missing)` does. The reference to the handler lists them under `catches`, so the handler catches a raise of one of those classes or a subclass. A status written there instead, `@app.errorhandler(404)`, registers the handler for an HTTP error with that status, which a raise without a status of its own never is, so it lists an empty class list. A handler registered for 500, or without an argument, catches any exception. A registrar with `picksNearestClass` hands an exception to the handler for the class nearest it in its ancestry, as Starlette and Flask do, and the reference sets `picksNearestClass`. flask-restx's `Api` and `Namespace` try their handlers in the order they were registered, so theirs leave it out.
+
+The class a `raise` raises is read where the run can place it: a class the project defines, by its own name, with what it inherits from read off its `class` statement, one of Python's own exception classes, or one a pack lists. A helper's raise of such a class reaches a route whose exception handler is registered for it, and the route gets that handler's status. A project subclass of a class the pack declares as a status call, such as FastAPI's `HTTPException`, is read as that call: the status is the one the nearest `__init__` passes to `super().__init__`, or the one the raise passes when no class on the way defines `__init__`.
+
+```python
+class Missing(HTTPException):
+    def __init__(self, detail):
+        super().__init__(status_code=404, detail=detail)
+
+
+class Gone(HTTPException):
+    pass
+
+
+raise Missing("no order")  # 404
+raise Gone(410)            # 410
+```
 
 Wrappers run in the order the library runs them: middleware first, then dependencies from the app, the mounts and routers outermost first, and the route, then exception handlers over whatever raised. Two registrations of the same function are one wrapper.
 

@@ -1328,6 +1328,13 @@ export type TerminalMatch =
        * when `set` is listed here.
        */
       passThroughMethods?: string[];
+      /**
+       * The parameter the framework hands an error handler the thrown
+       * error in, so a status read off it, `res.status(err.status)`, is
+       * the error's own. Packs leave it out; the adapter sets it on the
+       * terminals of an error handler.
+       */
+      errorParameterPosition?: number;
     }
   | {
       type: "throwExpression";
@@ -1441,6 +1448,13 @@ export interface TerminalPattern {
    * space off throws leaves it off and the throw stays a throw (#149).
    */
   producesResponse?: boolean;
+  /**
+   * On a throw terminal: the fields of the thrown value the framework's
+   * own error handler sends as the status when no handler of the app
+   * catches it, in the order it tries them. Express tries `status`, then
+   * `statusCode`.
+   */
+  thrownStatusFields?: string[];
 }
 
 // =============================================================================

@@ -53,6 +53,19 @@ export function parameterPositionOf(
   return position === -1 ? null : position;
 }
 
+/** The name a parameter binds, or null when there is none there or it is taken apart. */
+export function parameterNameAt(
+  func: FunctionRoot,
+  position: number | undefined,
+): string | null {
+  if (position === undefined) {
+    return null;
+  }
+  const params = func.getParameters() as ParameterDeclaration[];
+  const name = params[position]?.getNameNode();
+  return name !== undefined && Node.isIdentifier(name) ? name.getText() : null;
+}
+
 /**
  * The value inside the wrappers that pass it along unchanged:
  * parentheses, an await, a cast. `await json(payload)` and

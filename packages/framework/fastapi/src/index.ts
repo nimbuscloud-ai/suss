@@ -164,9 +164,14 @@ export function fastapiWrappers(modules: readonly string[]): PyWrapperForm[] {
     {
       type: "decoratedWrapper",
       attribute: "exception_handler",
-      registrars: [{ made: app, covers: "everyRoute" }],
+      // Starlette looks the handler up along the exception's MRO.
+      registrars: [
+        { made: app, covers: "everyRoute", picksNearestClass: true },
+      ],
       // `async def h(request, exc)`.
       throwParam: 1,
+      // `@app.exception_handler(NotFound)`.
+      catchesArgument: 0,
     },
   ];
 }
