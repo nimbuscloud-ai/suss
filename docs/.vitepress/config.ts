@@ -218,6 +218,7 @@ export default defineConfig({
       { text: "Map", link: "/start/map" },
       { text: "Reference", link: "/reference/cli/" },
       { text: "Packs", link: "/packs/catalog" },
+      { text: "Build a pack", link: "/packs/recognize/" },
       { text: "Why suss", link: "/why/the-problem" },
       {
         text: "GitHub",
