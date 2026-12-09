@@ -9,6 +9,7 @@ import { checkDirectory } from "@suss/cli";
 
 import { LIVE_RECORD, LiveSocket, socketPathFor } from "./liveSocket.js";
 import { Project } from "./project.js";
+import { statusTool } from "./tools.js";
 
 const cleanups: Array<() => void> = [];
 
@@ -461,5 +462,115 @@ describe("LiveSocket", () => {
     await second.project.build();
 
     expect(second.live.owner).toBe(true);
+  }, 60_000);
+
+  it("normalizes a build report from an older owner without unread or packHealth", async () => {
+    const root = projectWithOneRoute("/orders");
+    const at = socketPath();
+    const owner = net.createServer((socket) => {
+      socket.setEncoding("utf8");
+      socket.once("data", () => {
+        socket.end(`${JSON.stringify({ report: { configured: true } })}\n`);
+      });
+    });
+    await new Promise<void>((resolve) => owner.listen(at, resolve));
+    cleanups.push(() => owner.close());
+
+    const { project, live } = await open(root, at);
+    const report = await project.start();
+
+    expect(live.owner).toBe(false);
+    expect(report).toEqual({
+      summaryDir: project.summaryDir,
+      ran: [],
+      failed: [],
+      empty: [],
+      configured: true,
+      unread: [],
+    });
+    const status = statusTool(project);
+    expect(status.structuredContent).not.toHaveProperty("packHealth");
+  });
+
+  it("reads an older owner's packHealth into unread when unread is absent", async () => {
+    const root = projectWithOneRoute("/orders");
+    const at = socketPath();
+    let replyReport: Record<string, unknown> = {
+      summaryDir: "/old/.suss",
+      ran: ["suss extract --lang typescript -p tsconfig.json -f express"],
+      failed: [],
+      empty: [],
+      configured: true,
+      packHealth: "",
+    };
+    const owner = net.createServer((socket) => {
+      socket.setEncoding("utf8");
+      socket.once("data", () => {
+        socket.end(`${JSON.stringify({ report: replyReport })}\n`);
+      });
+    });
+    await new Promise<void>((resolve) => owner.listen(at, resolve));
+    cleanups.push(() => owner.close());
+
+    const { project } = await open(root, at);
+    const emptyHealth = await project.start();
+    expect(emptyHealth.unread).toEqual([]);
+
+    replyReport = {
+      ...replyReport,
+      packHealth:
+        "  activerecord: missing storageSystem\n\n  vue: unread component\n",
+    };
+    const withHealth = await project.build();
+    expect(withHealth.unread).toEqual([
+      "activerecord: missing storageSystem",
+      "vue: unread component",
+    ]);
+    const status = statusTool(project);
+    const text = status.content
+      .map((part) => ("text" in part ? String(part.text) : ""))
+      .join("");
+    expect(text).toContain("Not read (2):");
+    expect(text).toContain("activerecord: missing storageSystem");
+    expect(text).toContain("vue: unread component");
+    expect(status.structuredContent).not.toHaveProperty("packHealth");
+  });
+
+  it("includes packHealth on the wire read reply for older clients without adding it to BuildReport", async () => {
+    const root = projectWithOneRoute("/orders");
+    const at = socketPath();
+    const { project } = await open(root, at);
+    const out = path.join(root, ".suss", "wire-empty");
+
+    const emptyReply = (await ask(at, { kind: "read", outDir: out })) as {
+      report: { unread: string[]; packHealth: string };
+    };
+    expect(emptyReply.report.unread).toEqual([]);
+    expect(emptyReply.report.packHealth).toBe("");
+    expect(emptyReply.report.packHealth.trimEnd()).toBe("");
+    expect(project.lastBuild()).not.toHaveProperty("packHealth");
+    expect(statusTool(project).structuredContent).not.toHaveProperty(
+      "packHealth",
+    );
+
+    fs.writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ dependencies: { express: "*", koa: "*" } }),
+    );
+    const outWithUnread = path.join(root, ".suss", "wire-unread");
+    const unreadReply = (await ask(at, {
+      kind: "read",
+      outDir: outWithUnread,
+    })) as {
+      report: { unread: string[]; packHealth: string };
+    };
+    const expectedLine =
+      "the project root: the code that uses koa, because suss has no pack for koa.";
+    expect(unreadReply.report.unread).toEqual([expectedLine]);
+    expect(unreadReply.report.packHealth).toBe(expectedLine);
+    expect(project.lastBuild()).not.toHaveProperty("packHealth");
+    expect(statusTool(project).structuredContent).not.toHaveProperty(
+      "packHealth",
+    );
   }, 60_000);
 });

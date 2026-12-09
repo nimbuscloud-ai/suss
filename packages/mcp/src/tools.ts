@@ -319,9 +319,9 @@ export async function inspectTool(project: Project): Promise<ToolResult> {
     output: NOWHERE,
   });
 
-  const paired = result.result.pairs.map((pair) => pair.key);
-  const providerOnly = result.result.unmatched.providers.map(labelOf);
-  const consumerOnly = result.result.unmatched.consumers.map(labelOf);
+  const paired = unique(result.result.pairs.map((pair) => pair.key));
+  const providerOnly = unique(result.result.unmatched.providers.map(labelOf));
+  const consumerOnly = unique(result.result.unmatched.consumers.map(labelOf));
 
   const payload = {
     paired: paired.slice(0, SHOWN),
@@ -346,6 +346,10 @@ export async function inspectTool(project: Project): Promise<ToolResult> {
 /** A boundary as a reader spells it, falling back to the unit's name. */
 function labelOf(one: { key: string | null; name: string }): string {
   return one.key ?? one.name;
+}
+
+function unique(values: readonly string[]): string[] {
+  return [...new Set(values)];
 }
 
 const BUILDING_LINE = "Building: the first extract has not finished yet.";
