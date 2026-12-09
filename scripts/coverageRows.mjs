@@ -748,6 +748,15 @@ export const OTHER_ROWS = [
     reads: "There is no pack for Redux stores or RTK Query endpoints.",
   },
   {
+    technology: "Antigravity",
+    group: "tools",
+    languages: "Any",
+    status: "works",
+    reads:
+      "Through a project or global plugin that starts the MCP server and loads the suss rules.",
+    link: "/start/use-with-your-agent",
+  },
+  {
     technology: "Claude Code",
     group: "tools",
     languages: "Any",

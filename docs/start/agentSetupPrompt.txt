@@ -82,6 +82,40 @@ Then add the section below to `AGENTS.md` at the repository root, creating the f
 ~~~
 <!-- #endregion windsurf -->
 
+<!-- #region antigravity -->
+4. Create a project plugin for Antigravity under `.agents/plugins/suss/` at the repository root:
+
+- `.agents/plugins/suss/plugin.json`:
+
+~~~json
+{
+  "name": "suss",
+  "repository": "https://github.com/nimbuscloud-ai/suss"
+}
+~~~
+
+- `.agents/plugins/suss/mcp_config.json` (add this file to `.gitignore` if it is not listed there, since the path in it is specific to this machine):
+
+~~~json
+{
+  "mcpServers": {
+    "suss": {
+      "command": "npx",
+      "args": ["-y", "@suss/mcp", "<the absolute path of this repository>"]
+    }
+  }
+}
+~~~
+
+- `.agents/plugins/suss/rules/AGENTS.md`:
+
+~~~md
+<!--@include: ./agentSetupPrompt.txt#instructions-->
+~~~
+
+Tell me to restart Antigravity (or check `agy plugin list`) so the plugin and MCP server load.
+<!-- #endregion antigravity -->
+
 <!-- #region other -->
 4. Add the suss MCP server to the MCP configuration your host reads, as a stdio server whose command is `npx` with the arguments `-y`, `@suss/mcp` and the absolute path of this repository. Then add the section below to the instructions file your host reads, such as `AGENTS.md` at the repository root. If you do not know where your host keeps either one, ask me instead of guessing. Tell me to restart the host so it starts the server.
 
@@ -151,6 +185,10 @@ Step 4 depends on which coding agent you are. Follow the section for your agent 
 ## Windsurf (Devin Desktop)
 
 <!--@include: ./agentSetupPrompt.txt#windsurf-->
+
+## Antigravity
+
+<!--@include: ./agentSetupPrompt.txt#antigravity-->
 
 ## Any other agent
 

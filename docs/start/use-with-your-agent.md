@@ -1,6 +1,6 @@
 ---
 title: Use suss with your coding agent
-description: Paste one prompt into Claude Code, Cursor, Codex, Windsurf or another coding agent, or point it at suss.sh/setup.md, and it sets suss up, runs a first check and tells you what paired. Then the agent asks what a route returns, what writes a table and what calls a function, from the working tree as it is now.
+description: Paste one prompt into Claude Code, Cursor, Codex, Windsurf, Antigravity or another coding agent, or point it at suss.sh/setup.md, and it sets suss up, runs a first check and tells you what paired. Then the agent asks what a route returns, what writes a table and what calls a function, from the working tree as it is now.
 ---
 
 # Use suss with your coding agent
@@ -73,6 +73,20 @@ Pick the tab for the agent you use. Only the step that connects suss to the agen
 
 </AgentPrompt>
 
+<AgentPrompt agent="Antigravity" description="Antigravity installs the CLI, runs one check, and adds a project plugin under .agents/plugins/suss/ with the MCP server and suss rules.">
+
+```md
+<!--@include: ./agentSetupPrompt.txt#setup-->
+
+<!--@include: ./agentSetupPrompt.txt#antigravity-->
+
+<!--@include: ./agentSetupPrompt.txt#ci-->
+
+<!--@include: ./agentSetupPrompt.txt#report-->
+```
+
+</AgentPrompt>
+
 <AgentPrompt agent="Other agent" description="Your agent installs the CLI, runs one check, adds the suss MCP server, and writes a section in its instructions that says when to use it.">
 
 ```md
@@ -101,6 +115,7 @@ The step that connects suss to the agent depends on the agent:
 | Cursor | The MCP server in the project's config ([Cursor](https://cursor.com/docs/context/mcp)), and a short suss section in a project rule ([Cursor rules](https://cursor.com/docs/context/rules)). |
 | Codex | The MCP server in the project's config ([Codex](https://learn.chatgpt.com/docs/extend/mcp)), and a short suss section in [Codex `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md). |
 | Windsurf | The MCP server in the project's config ([Devin Desktop](https://docs.devin.ai/desktop/cascade/mcp), which is what Windsurf is called now), and a short suss section in `AGENTS.md`. |
+| Antigravity | A project plugin under `.agents/plugins/suss/` with `plugin.json`, `mcp_config.json` (gitignored) and `rules/AGENTS.md`. |
 | Other agent | The MCP server, and a short suss section in the instructions the agent reads. This tab is for any other agent that can start an MCP server. |
 
 When the repository uses GitHub Actions, the prompt also adds the workflow from [Run suss in CI](/guides/ci-integration), which posts what each pull request changes about each boundary as a comment.
@@ -128,6 +143,7 @@ Add this to the host's MCP config and point it at the project:
 |---|---|
 | Claude Code | `.mcp.json` at the repository root |
 | Cursor | `.cursor/mcp.json` |
+| Antigravity | `.agents/plugins/suss/mcp_config.json` (per project) or `~/.gemini/config/mcp_config.json` (global) |
 
 Both take that block unchanged. If you drop the path argument, the server reads whichever directory the host started it in. Keep the path argument in a global MCP config when your host can start in your home directory, because the server watches its root directory and runs `init` there.
 

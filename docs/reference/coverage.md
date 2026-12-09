@@ -210,6 +210,7 @@ Look up a language, framework, library, cloud service or tool to see whether sus
 
 | Technology | Languages | Status | What suss reads | Read with |
 |---|---|---|---|---|
+| [Antigravity](/start/use-with-your-agent) | Any | Works with it | Through a project or global plugin that starts the MCP server and loads the suss rules. |  |
 | [Claude Code](/guides/supervise-an-agent) | Any | Works with it | The suss plugin starts the MCP server and checks each edit the agent makes against both sides of every boundary it touches. |  |
 | [Codex](/start/use-with-your-agent) | Any | Works with it | Through the MCP server, which takes the same questions as `suss ask`. |  |
 | [Cursor](/start/use-with-your-agent) | Any | Works with it | Through the MCP server, which takes the same questions as `suss ask`. Links in a `suss map` page can open files in Cursor. |  |
