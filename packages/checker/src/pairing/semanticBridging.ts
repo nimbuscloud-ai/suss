@@ -9,7 +9,11 @@
  * lacks tells them apart in the same way.
  */
 
-import { statusAccessorsFor } from "../contract/declaredContract.js";
+import { bodyPathOf } from "../body/bodyPath.js";
+import {
+  bodyAccessorsFor,
+  statusAccessorsFor,
+} from "../contract/declaredContract.js";
 import { allMarkedLow } from "../contract/partlyRead.js";
 import {
   findDistinguishingFields,
@@ -62,7 +66,10 @@ type ConsumerFieldTest =
  * "deleted"` gives `["status"]` and `"deleted"`, and so does
  * `data.status === "deleted"` when `data` came from `res.json()`.
  */
-function collectConsumerFieldTests(transitions: Transition[]): {
+function collectConsumerFieldTests(
+  transitions: Transition[],
+  accessors: ReadonlySet<string>,
+): {
   tests: ConsumerFieldTest[];
   /** True when a condition could not be decomposed, so the tests may be incomplete (#126). */
   sawOpaqueCondition: boolean;
@@ -71,7 +78,7 @@ function collectConsumerFieldTests(transitions: Transition[]): {
   let sawOpaqueCondition = false;
   for (const ct of transitions) {
     for (const pred of ct.conditions) {
-      collectFieldTestsFromPredicate(pred, ct.id, tests);
+      collectFieldTestsFromPredicate(pred, ct.id, accessors, tests);
       sawOpaqueCondition ||= containsOpaquePredicate(pred);
     }
   }
@@ -94,14 +101,15 @@ function containsOpaquePredicate(pred: Predicate): boolean {
 function collectFieldTestsFromPredicate(
   pred: Predicate,
   transitionId: string,
+  accessors: ReadonlySet<string>,
   out: ConsumerFieldTest[],
   negated = false,
 ): void {
   if (pred.type === "comparison" && (pred.op === "eq" || pred.op === "neq")) {
     // The literal can be on either side.
     const extracted =
-      tryExtractFieldTestBody(pred.left, pred.right) ??
-      tryExtractFieldTestBody(pred.right, pred.left);
+      tryExtractFieldTestBody(pred.left, pred.right, accessors) ??
+      tryExtractFieldTestBody(pred.right, pred.left, accessors);
     if (extracted !== null) {
       // A `!==`, or an `===` under a negation, excludes the value.
       const isNegated = (pred.op === "neq") !== negated;
@@ -115,7 +123,7 @@ function collectFieldTestsFromPredicate(
     return;
   }
   if (pred.type === "truthinessCheck") {
-    const bodyPath = tryExtractBodyPath(pred.subject);
+    const bodyPath = bodyPathOf(pred.subject, accessors);
     if (bodyPath !== null) {
       out.push({ type: "truthiness", bodyPath, transitionId });
     }
@@ -123,90 +131,36 @@ function collectFieldTestsFromPredicate(
   }
   if (pred.type === "compound") {
     for (const op of pred.operands) {
-      collectFieldTestsFromPredicate(op, transitionId, out, negated);
+      collectFieldTestsFromPredicate(op, transitionId, accessors, out, negated);
     }
     return;
   }
   if (pred.type === "negation") {
-    collectFieldTestsFromPredicate(pred.operand, transitionId, out, !negated);
+    collectFieldTestsFromPredicate(
+      pred.operand,
+      transitionId,
+      accessors,
+      out,
+      !negated,
+    );
   }
 }
 
 function tryExtractFieldTestBody(
   ref: ValueRef,
   lit: ValueRef,
+  accessors: ReadonlySet<string>,
 ): { bodyPath: string[]; value: string | number | boolean } | null {
   if (lit.type !== "literal" || lit.value === null) {
     return null;
   }
 
-  const bodyPath = tryExtractBodyPath(ref);
+  const bodyPath = bodyPathOf(ref, accessors);
   if (bodyPath === null) {
     return null;
   }
 
   return { bodyPath, value: lit.value };
-}
-
-/**
- * The body-relative property path a ValueRef reads, through an explicit
- * `.body` accessor (`result.body.status` gives `["status"]`) or through
- * a call that returns the body (`data.status` where `data` is
- * `res.json()`).
- */
-function tryExtractBodyPath(ref: ValueRef): string[] | null {
-  // `const exists = await res.json(); if (exists === 1)` tests the body itself.
-  if (ref.type === "dependency" && isBodyAccessorCall(ref.name)) {
-    return [...ref.accessChain];
-  }
-  const result = extractPropertyChainWithRoot(ref);
-  if (result === null) {
-    return null;
-  }
-
-  const { chain, root } = result;
-
-  const bodyIndex = chain.indexOf("body");
-  if (bodyIndex >= 0 && bodyIndex < chain.length - 1) {
-    return chain.slice(bodyIndex + 1);
-  }
-
-  if (
-    root.type === "dependency" &&
-    isBodyAccessorCall(root.name) &&
-    chain.length > 0
-  ) {
-    return chain;
-  }
-
-  return null;
-}
-
-/** Whether a dependency is a call that returns the response body, such as fetch's `res.json()`. */
-function isBodyAccessorCall(name: string): boolean {
-  return name.endsWith(".json");
-}
-
-/**
- * The property names along a ValueRef's derivation chain, and the
- * ValueRef the chain starts from.
- */
-function extractPropertyChainWithRoot(
-  ref: ValueRef,
-): { chain: string[]; root: ValueRef } | null {
-  const chain: string[] = [];
-  let current: ValueRef = ref;
-
-  while (current.type === "derived") {
-    if (current.derivation.type === "propertyAccess") {
-      chain.unshift(current.derivation.property);
-      current = current.from;
-    } else {
-      return chain.length > 0 ? { chain, root: current } : null;
-    }
-  }
-
-  return chain.length > 0 ? { chain, root: current } : null;
 }
 
 export function checkSemanticBridging(
@@ -236,7 +190,10 @@ export function checkSemanticBridging(
   }
 
   const { tests: consumerFieldTests, sawOpaqueCondition } =
-    collectConsumerFieldTests(consumer.transitions);
+    collectConsumerFieldTests(
+      consumer.transitions,
+      new Set(bodyAccessorsFor(consumer)),
+    );
 
   for (const [status, providerTransitions] of providerByStatus) {
     if (providerTransitions.length <= 1) {

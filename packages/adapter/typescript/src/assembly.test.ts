@@ -1297,6 +1297,50 @@ describe("edge cases", () => {
     expect(callees).toEqual(["setCount", "onChange"]);
   });
 
+  it("does not emit fall-through when every arm of the last statement returns", () => {
+    const project = createProject();
+    const fn = getExportedFunction(
+      project,
+      `
+      export function pick(item: { kind: string }) {
+        if (item.kind === "link") {
+          return 1;
+        } else {
+          return 2;
+        }
+      }
+    `,
+    );
+
+    const patterns: TerminalPattern[] = [
+      { kind: "return", match: { type: "returnStatement" }, extraction: {} },
+      {
+        kind: "return",
+        match: { type: "functionFallthrough" },
+        extraction: {},
+      },
+    ];
+    const branches = extractRawBranches(fn, patterns).branches;
+    expect(branches.map((b) => b.conditions.length)).toEqual([1, 1]);
+    expect(branches.some((b) => b.isDefault)).toBe(false);
+  });
+
+  it("emits fall-through for an empty body", () => {
+    const project = createProject();
+    const fn = getExportedFunction(project, "export function noop() {}");
+
+    const patterns: TerminalPattern[] = [
+      {
+        kind: "return",
+        match: { type: "functionFallthrough" },
+        extraction: {},
+      },
+    ];
+    const branches = extractRawBranches(fn, patterns).branches;
+    expect(branches).toHaveLength(1);
+    expect(branches[0].isDefault).toBe(true);
+  });
+
   it("does not emit fall-through when the pack didn't opt in", () => {
     const project = createProject();
     const fn = getExportedFunction(

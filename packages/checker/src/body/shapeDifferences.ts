@@ -12,6 +12,7 @@
 
 import { markedLow } from "../confidence.js";
 import { isUnstatedNull } from "../unstatedNull.js";
+import { flatVariants } from "./unionVariants.js";
 
 import type { Finding, FindingCause, TypeShape } from "@suss/behavioral-ir";
 import type { ShapeDifference } from "@suss/ir-core";
@@ -149,13 +150,6 @@ function onlyLiterals(shape: TypeShape): boolean {
     (v) => v.type !== "null" && v.type !== "undefined",
   );
   return present.length > 0 && present.every((v) => v.type === "literal");
-}
-
-/** A union's variants with any union inside it spread out, as an optional enum writes one. */
-function flatVariants(shape: TypeShape): TypeShape[] {
-  return shape.type === "union"
-    ? shape.variants.flatMap(flatVariants)
-    : [shape];
 }
 
 /** The field a path ends at, with any list or map steps left out. */

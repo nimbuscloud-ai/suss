@@ -9,9 +9,9 @@ import {
   transition,
 } from "../__fixtures__/pairs.js";
 import {
+  analyzeConsumerFields,
   checkBodyCompatibility,
   findOptionalAccesses,
-  providerCoversConsumerFields,
 } from "./bodyCompatibility.js";
 
 import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
@@ -282,7 +282,7 @@ describe("checkBodyCompatibility", () => {
   });
 
   it("does not emit a missing-field error for required fields wrapped in optional unions", () => {
-    // Regression: when providerCoversConsumerFields encounters a
+    // Regression: when analyzeConsumerFields encounters a
     // union<T, undefined> wrapping a record, it must unwrap and recurse
     // rather than treating the union as a non-record mismatch.
     const optionalRecord: TypeShape = {
@@ -348,7 +348,7 @@ describe("checkBodyCompatibility", () => {
 
   it("treats a non-record consumer expectedInput as opaque (no comparison, no findings)", () => {
     // expectedInput is a bare leaf rather than a `{ body: ... }` record.
-    // unwrapBodyField returns it untouched and providerCoversConsumerFields
+    // unwrapBodyField returns it untouched and analyzeConsumerFields
     // accepts an unknown consumer leaf, so the provider is never inspected.
     const p = provider("api", [
       transition("t-200", {
@@ -482,11 +482,9 @@ describe("checkBodyCompatibility", () => {
 });
 
 // ---------------------------------------------------------------------------
-// providerCoversConsumerFields: field-presence comparison, exported and
-// tested directly for the leaf/edge shapes that the integration paths above
-// don't naturally reach.
+// analyzeConsumerFields on the edge shapes the checks above don't reach.
 // ---------------------------------------------------------------------------
-describe("providerCoversConsumerFields", () => {
+describe("analyzeConsumerFields", () => {
   it("returns unknown when a provider record omits a key but carries spreads", () => {
     const provider: TypeShape = {
       type: "record",
@@ -496,25 +494,132 @@ describe("providerCoversConsumerFields", () => {
     const consumer = record({ email: { type: "unknown" } });
 
     // The key isn't present, but a spread could supply it → can't be sure.
-    expect(providerCoversConsumerFields(provider, consumer)).toBe("unknown");
+    expect(analyzeConsumerFields(provider, consumer).result).toBe("unknown");
   });
 
-  it("returns nomatch when the consumer expects a record but the provider is a scalar", () => {
+  it("returns nomatch and names the read keys when the provider is a scalar", () => {
     const consumer = record({ name: { type: "unknown" } });
-    expect(providerCoversConsumerFields(text, consumer)).toBe("nomatch");
+    expect(analyzeConsumerFields(text, consumer)).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["name"],
+      missingInSome: [],
+    });
+  });
+
+  it("counts the length of a string or an array as covered, and nothing else under them", () => {
+    const read: TypeShape = { type: "unknown" };
+    const body = record({
+      language: text,
+      code: { type: "literal", value: "en" },
+      tags: { type: "array", items: text },
+    });
+
+    expect(
+      analyzeConsumerFields(
+        body,
+        record({
+          language: record({ length: read }),
+          code: record({ length: read }),
+          tags: record({ length: read }),
+        }),
+      ),
+    ).toEqual({ result: "match", missingEverywhere: [], missingInSome: [] });
+    expect(
+      analyzeConsumerFields(
+        body,
+        record({ language: record({ name: read, length: read }) }),
+      ),
+    ).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["language.name"],
+      missingInSome: [],
+    });
+  });
+
+  it("checks every variant of a union and splits missing fields by whether any variant has them", () => {
+    const note = record({ kind: text, name: text });
+    const link = record({ kind: text, url: text });
+    const body: TypeShape = { type: "union", variants: [note, link] };
+    const read: TypeShape = { type: "unknown" };
+
+    expect(analyzeConsumerFields(body, record({ kind: read }))).toEqual({
+      result: "match",
+      missingEverywhere: [],
+      missingInSome: [],
+    });
+
+    expect(
+      analyzeConsumerFields(
+        body,
+        record({ kind: read, url: read, bogus: read }),
+      ),
+    ).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["bogus"],
+      missingInSome: ["url"],
+    });
+  });
+
+  it("lets the narrowed body clear a field only some variants have, and nothing else", () => {
+    const note = record({ name: text });
+    const link = record({ url: text });
+    const body: TypeShape = { type: "union", variants: [note, link] };
+    const read: TypeShape = { type: "unknown" };
+
+    expect(analyzeConsumerFields(body, record({ url: read }), link)).toEqual({
+      result: "match",
+      missingEverywhere: [],
+      missingInSome: [],
+    });
+    // A branch narrowed to the note still reads `url` that the link has, so
+    // the read may come before the guard: it stays a field some variants lack.
+    expect(analyzeConsumerFields(body, record({ url: read }), note)).toEqual({
+      result: "nomatch",
+      missingEverywhere: [],
+      missingInSome: ["url"],
+    });
+    expect(analyzeConsumerFields(body, record({ bogus: read }), link)).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["bogus"],
+      missingInSome: [],
+    });
+  });
+
+  it("returns unknown when a union has an opaque variant and no variant provably lacks the field", () => {
+    const body: TypeShape = {
+      type: "union",
+      variants: [record({ kind: text }), { type: "ref", name: "Other" }],
+    };
+    const read: TypeShape = { type: "unknown" };
+
+    expect(analyzeConsumerFields(body, record({ kind: read }))).toEqual({
+      result: "unknown",
+      missingEverywhere: [],
+      missingInSome: [],
+    });
+    expect(analyzeConsumerFields(body, record({ missing: read }))).toEqual({
+      result: "nomatch",
+      missingEverywhere: [],
+      missingInSome: ["missing"],
+    });
+
+    // A concrete scalar consumer leaf inside a record stays unknown.
+    expect(
+      analyzeConsumerFields(record({ a: text }), record({ a: num })),
+    ).toEqual({ result: "unknown", missingEverywhere: [], missingInSome: [] });
   });
 
   it("returns match when the consumer expects a record and the provider is a dictionary", () => {
     const provider: TypeShape = { type: "dictionary", values: text };
     const consumer = record({ name: { type: "unknown" } });
-    expect(providerCoversConsumerFields(provider, consumer)).toBe("match");
+    expect(analyzeConsumerFields(provider, consumer).result).toBe("match");
   });
 
   it("returns unknown for a non-record, non-unknown consumer leaf", () => {
     // Consumer leaf is a concrete scalar (not `unknown`, not a record):
     // field-presence tracking can't say anything, so it falls through to
     // unknown rather than asserting a match or mismatch.
-    expect(providerCoversConsumerFields(record({ a: text }), num)).toBe(
+    expect(analyzeConsumerFields(record({ a: text }), num).result).toBe(
       "unknown",
     );
   });
@@ -529,7 +634,7 @@ describe("providerCoversConsumerFields", () => {
       ok: record({ id: { type: "unknown" } }),
       nested: record({ absent: { type: "unknown" } }),
     });
-    expect(providerCoversConsumerFields(provider, consumer)).toBe("nomatch");
+    expect(analyzeConsumerFields(provider, consumer).result).toBe("nomatch");
   });
 
   it("propagates unknown (without nomatch) from a nested record up through combineResults", () => {
@@ -543,7 +648,7 @@ describe("providerCoversConsumerFields", () => {
       ok: record({ id: { type: "unknown" } }),
       opaque: record({ field: { type: "unknown" } }),
     });
-    expect(providerCoversConsumerFields(provider, consumer)).toBe("unknown");
+    expect(analyzeConsumerFields(provider, consumer).result).toBe("unknown");
   });
 });
 
@@ -571,6 +676,23 @@ describe("findOptionalAccesses", () => {
 
     expect(findOptionalAccesses(provider, consumer)).toEqual([["profile"]]);
   });
+
+  it("finds an optional field declared inside one variant of a union", () => {
+    const optionalPhone: TypeShape = {
+      type: "union",
+      variants: [text, { type: "undefined" }],
+    };
+    const body: TypeShape = {
+      type: "union",
+      variants: [
+        record({ kind: text, phone: optionalPhone }),
+        record({ kind: text, url: text }),
+      ],
+    };
+    expect(
+      findOptionalAccesses(body, record({ phone: { type: "unknown" } })),
+    ).toEqual([["phone"]]);
+  });
 });
 
 describe("a body or field the provider declares as an object or null", () => {
@@ -594,25 +716,25 @@ describe("a body or field the provider declares as an object or null", () => {
     ],
     ["a nullable body", nullable(record({ courier }), NULL)],
   ])("finds the object's fields under %s", (_label, provider) => {
-    const missing: string[] = [];
     const consumer = record({ courier: record({ name: read }) });
-    expect(providerCoversConsumerFields(provider, consumer, missing)).toBe(
-      "match",
-    );
-    expect(missing).toEqual([]);
+    expect(analyzeConsumerFields(provider, consumer)).toEqual({
+      result: "match",
+      missingEverywhere: [],
+      missingInSome: [],
+    });
   });
 
   it("says which field the object leaves out", () => {
-    const missing: string[] = [];
     const provider = nullable(
       record({ courier: nullable(courier, NULL) }),
       NULL,
     );
     const consumer = record({ courier: record({ label: read }) });
-    expect(providerCoversConsumerFields(provider, consumer, missing)).toBe(
-      "nomatch",
-    );
-    expect(missing).toEqual(["courier.label"]);
+    expect(analyzeConsumerFields(provider, consumer)).toEqual({
+      result: "nomatch",
+      missingEverywhere: ["courier.label"],
+      missingInSome: [],
+    });
   });
 
   it("finds an optional field inside the object", () => {

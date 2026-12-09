@@ -134,33 +134,58 @@ describe("parseConditionExpression — negation (!x)", () => {
 // ---------------------------------------------------------------------------
 
 describe("parseConditionExpression — nullCheck", () => {
-  it("x === null → nullCheck { negated: false }", () => {
+  it("x === null → nullCheck { negated: false, strictly: null }", () => {
     const cond = getFirstIfCondition(sourceFile, "checkStrictNullEq");
     const result = parseConditionExpression(cond);
     expect(result).toEqual({
       type: "nullCheck",
       subject: { type: "input", inputRef: "x", path: [] },
       negated: false,
+      strictly: "null",
     });
   });
 
-  it("x !== null → nullCheck { negated: true }", () => {
+  it("x !== null → nullCheck { negated: true, strictly: null }", () => {
     const cond = getFirstIfCondition(sourceFile, "checkStrictNullNeq");
     const result = parseConditionExpression(cond);
     expect(result).toEqual({
       type: "nullCheck",
       subject: { type: "input", inputRef: "x", path: [] },
       negated: true,
+      strictly: "null",
     });
   });
 
-  it("x === undefined → nullCheck { negated: false }", () => {
+  it("x === undefined → nullCheck { negated: false, strictly: undefined }", () => {
     const cond = getFirstIfCondition(sourceFile, "checkStrictUndefinedEq");
     const result = parseConditionExpression(cond);
     expect(result).toEqual({
       type: "nullCheck",
       subject: { type: "input", inputRef: "x", path: [] },
       negated: false,
+      strictly: "undefined",
+    });
+  });
+
+  it("x !== undefined → nullCheck { negated: true, strictly: undefined }", () => {
+    const cond = getFirstIfCondition(sourceFile, "checkStrictUndefinedNeq");
+    const result = parseConditionExpression(cond);
+    expect(result).toEqual({
+      type: "nullCheck",
+      subject: { type: "input", inputRef: "x", path: [] },
+      negated: true,
+      strictly: "undefined",
+    });
+  });
+
+  it("null !== x → nullCheck on x { negated: true, strictly: null }", () => {
+    const cond = getFirstIfCondition(sourceFile, "checkStrictNullFirst");
+    const result = parseConditionExpression(cond);
+    expect(result).toEqual({
+      type: "nullCheck",
+      subject: { type: "input", inputRef: "x", path: [] },
+      negated: true,
+      strictly: "null",
     });
   });
 
@@ -184,23 +209,25 @@ describe("parseConditionExpression — nullCheck", () => {
     });
   });
 
-  it("!(user === null) → nullCheck { negated: true }", () => {
+  it("!(user === null) → nullCheck { negated: true, strictly: null }", () => {
     const cond = getFirstIfCondition(sourceFile, "checkNegatedNullCheck");
     const result = parseConditionExpression(cond);
     expect(result).toEqual({
       type: "nullCheck",
       subject: { type: "input", inputRef: "user", path: [] },
       negated: true,
+      strictly: "null",
     });
   });
 
-  it("!(user !== null) → nullCheck { negated: false }", () => {
+  it("!(user !== null) → nullCheck { negated: false, strictly: null }", () => {
     const cond = getFirstIfCondition(sourceFile, "checkNegatedNullNeq");
     const result = parseConditionExpression(cond);
     expect(result).toEqual({
       type: "nullCheck",
       subject: { type: "input", inputRef: "user", path: [] },
       negated: false,
+      strictly: "null",
     });
   });
 });

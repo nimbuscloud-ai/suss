@@ -1,14 +1,16 @@
 # coverage/
 
-Two checks run here. They look at the same paired summaries and ask different questions.
+Three checks run here. They look at the same paired summaries and ask different questions.
 
 `checkProviderCoverage` asks whether consumer branches handle every status the provider can produce. That includes sub-cases where the provider distinguishes outcomes within the same status code. A status that nothing covers is a smell and may not be a defect, so the check reports it at warning.
 
 `checkResponseMisread` asks whether a consumer path would misread a response the provider sends. Three things must be true: the path runs on the response, it reads a field the response's body does not have, and nothing on the path tells that response apart from one that does have the field. A finding like that identifies both the input and the wrong result, so the check reports it at error.
 
+`checkNullableReads` asks whether a consumer path reads a field off a body, or an object inside it, that the provider allows to be null. That read throws on the null. A branch's conditions don't say whether a read came before or after them, so the check reports every finding at error with low confidence and the reason.
+
 ## Place in the pipeline
 
-`checkAll()` runs both after pairing, over paired (provider, consumer) summaries.
+`checkAll()` runs all three after pairing, over paired (provider, consumer) summaries.
 
 They emit `unhandledProviderCase`, `misreadProviderResponse` and `lowConfidence` findings.
 
@@ -16,6 +18,9 @@ They emit `unhandledProviderCase`, `misreadProviderResponse` and `lowConfidence`
 
 - `providerCoverage.ts:checkProviderCoverage` is the coverage entry point. It analyzes sub-cases when several provider branches share a status code.
 - `responseMisread.ts:checkResponseMisread` is the misread entry point.
+- `nullableReads.ts:checkNullableReads` is the entry point for reads off a null.
+- `sentResponses.ts:responsesOnBranch` says which of the provider's responses a consumer branch runs on. The misread and nullable read checks both use it.
+- `rejoinedPaths.ts:branchesToRead` gives the consumer branches a check on reads looks at, with each arm of a closing `if`/`else` in place of the path the arms rejoin into.
 - `responseMatch.ts:extractResponseStatus` pulls a literal status code out of a transition's response output.
 - `responseMatch.ts:consumerExpectedStatuses` collects literal status numbers from consumer predicates.
 - `responseMatch.ts:refLooksLikeStatus` is the heuristic for whether a ValueRef points at something that looks like a status property.
@@ -45,9 +50,20 @@ Two kinds of consumer are left out before any of that is asked.
 
 - **Which responses a path runs on.** A status guard or a range admits its statuses, read by `branchRunsOnStatus` in `statusRanges.ts` the way round the guard is written. The consumer contract check reads a branch the same way. Coverage counts a status a guard mentions whichever way round the guard tests it, which is right for "does this consumer handle 404" and wrong for "does this path run on a 200". The `else` of `if (res.status === 200)` never runs on a 200, and neither does the code after `if (res.ok) return`. Read the coverage way, a read of `error` on either path was judged against the 200 body whenever the provider's failure bodies came from a handler suss could not read. A fall-through path with no range guard runs on the 2xx class. One with a range guard, such as the code after `if (res.ok) return`, runs on what the range admits. An equality on a fall-through is not read, for the reason under "Status ranges" below, so the code after `if (res.status === 404) return` runs on the 2xx class and not on the 404. A branch whose guard requires a body field to be truthy, or equal to something, never runs on a response whose body cannot supply that field.
 - **Which reads count.** The reads are the fields on a transition's `expectedInput`, past the client's body accessor, minus every field any of the consumer's guards test. A tested field is a discriminator. `if (res.error)` reads `error` to recognise the failure body, and getting undefined on the 200 is the result the code wants. The exclusion applies across the whole consumer, because the extractor attributes a read inside a callback to every path through it, so a guarded read shows up on the fall-through's `expectedInput` too. dub's `refresh-domain.tsx` is the case this protects: it was the corpus's one false error before this check existed. For the same reason, fields that a failure body uses to mark its case are removed from claims about a 2xx, whether or not a guard tests them.
-- **When absence is proven.** A closed record without the field proves it. A record with spreads, a dictionary, or an opaque shape proves nothing. A union lacks the field only when every variant does, apart from a null variant. A body declared as an object or null has the object's fields whenever it has any, and reading a field off the null throws, which this check doesn't report. When the provider returns one status with several bodies, every one of them has to lack the field. If one variant includes it, the read is only speculative, and the untested-discriminator warning in `semanticBridging` already covers that case.
+- **A closing `if`/`else` is read arm by arm.** After an `if`/`else` that ends the function, the extractor keeps each arm as a path and adds the path they rejoin into. That path has neither arm's test and takes both arms' reads. `branchesToRead` in `rejoinedPaths.ts` drops it when its arms are there beside it, ending at the same place with its conditions and more, so each arm is judged under its own test. An arm whose own tests say nothing about the status runs on what the rejoined path runs on. The misread, nullable read, contract and body checks all read branches this way. A rejoin earlier in the function leaves no arms behind. In `if (item.kind === "link") { label = item.url } else { label = item.name } return label;` the return reads both fields under neither test, so a field only some variants have is reported at low confidence.
+- **When absence is proven.** A closed record without the field proves it. A record with spreads, a dictionary, an array, a scalar or an opaque shape proves nothing, since an array or a scalar has members of its own such as `length`. A union lacks the field only when every variant does, apart from a null variant. That is decided against the whole body, because a branch's guards don't say whether a read came before them. A field only some variants have is reported at low confidence, unless the branch's guards leave only variants that have it. When the provider returns one status with several bodies, every one of them has to lack the field. If one includes it, the read is only speculative, and the untested-discriminator warning in `semanticBridging` already covers that case.
 
 The provider's responses are its extracted transitions. In a pair against an OpenAPI or ts-rest document, the document's summary contains the declared responses as transitions, so a declared body is compared the same way an extracted one is. A response declared as a range is one response that may arrive with any status in the range. A branch on 404 runs on a declared `4XX`. The absence proof takes in every response the same status may arrive with, so a declared `404` and a declared `4XX` both count. Overlapping declarations are claimed once, under the most specific label. This check does not read an independent `declaredContract` on an extracted provider, on purpose. The implementation may send more than it declared, so a read beyond the declaration gets `checkConsumerContract`'s warning and is not a misread.
+
+## Reads off a null
+
+`checkNullableReads` reports a read off a body or nested object that the provider allows to be null, when it's stated. A null a 3.0 document leaves unstated doesn't count. It runs on the same responses the misread check does, and it leaves three kinds of read alone.
+
+- **The branch's guards rule the null out.** `if (body.courier)`, `body.courier != null` and `body.courier !== null` all do. `body.courier !== undefined` doesn't, since a null gets past it.
+- **Every read of the value uses `?.`.** The TS adapter records this as `nullSafe` on the record of reads. `body?.courier.name` still throws when the courier is null.
+- **A read of the value itself.** `return body.courier` reads nothing off a null.
+
+A condition such as `if (body.courier && body.courier.name)` reads `name` right after checking the courier. That read is safe, and the same read after the condition isn't. The branch's reads don't say which one it was, so the finding is still reported, with a reason that says so.
 
 ## Status ranges
 

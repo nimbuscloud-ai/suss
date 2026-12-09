@@ -22,6 +22,9 @@ const literal = (v: string | number | boolean): TypeShape => ({
 });
 const text: TypeShape = { type: "text" };
 
+/** What the fetch pack records about where a consumer reads the body. */
+const FETCH_READS = { http: { bodyAccessors: ["json", "text", "body"] } };
+
 // A consumer predicate that tests result.body.field === value
 function bodyFieldEq(
   field: string,
@@ -404,25 +407,29 @@ describe("checkSemanticBridging", () => {
       from: { type: "dependency", name: "res.json", accessChain: [] },
       derivation: { type: "propertyAccess", property: "status" },
     };
-    const c = consumer("HealthCheck", [
-      transition("ct-200-down", {
-        conditions: [
-          statusEq(200),
-          {
-            type: "comparison",
-            op: "eq",
-            left: dataStatusRef,
-            right: { type: "literal", value: "down" },
-          },
-        ],
-        output: { type: "return", value: null },
-      }),
-      transition("ct-200-up", {
-        conditions: [statusEq(200)],
-        output: { type: "return", value: null },
-        isDefault: true,
-      }),
-    ]);
+    const c = consumer(
+      "HealthCheck",
+      [
+        transition("ct-200-down", {
+          conditions: [
+            statusEq(200),
+            {
+              type: "comparison",
+              op: "eq",
+              left: dataStatusRef,
+              right: { type: "literal", value: "down" },
+            },
+          ],
+          output: { type: "return", value: null },
+        }),
+        transition("ct-200-up", {
+          conditions: [statusEq(200)],
+          output: { type: "return", value: null },
+          isDefault: true,
+        }),
+      ],
+      FETCH_READS,
+    );
 
     const findings = checkSemanticBridging(p, c);
     // Consumer tests for "down" through .json() accessor, no finding for t-200-down
@@ -451,16 +458,20 @@ describe("checkSemanticBridging", () => {
       left: exists,
       right: { type: "literal", value: 1 },
     };
-    const c = consumer("SlugField", [
-      transition("ct-taken", {
-        conditions: [statusEq(200), taken],
-        output: { type: "return", value: null },
-      }),
-      transition("ct-free", {
-        conditions: [statusEq(200), { type: "negation", operand: taken }],
-        output: { type: "return", value: null },
-      }),
-    ]);
+    const c = consumer(
+      "SlugField",
+      [
+        transition("ct-taken", {
+          conditions: [statusEq(200), taken],
+          output: { type: "return", value: null },
+        }),
+        transition("ct-free", {
+          conditions: [statusEq(200), { type: "negation", operand: taken }],
+          output: { type: "return", value: null },
+        }),
+      ],
+      FETCH_READS,
+    );
 
     expect(checkSemanticBridging(p, c)).toEqual([]);
   });

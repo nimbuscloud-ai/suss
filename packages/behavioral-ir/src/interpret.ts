@@ -14,6 +14,9 @@
 
 import { type DispatchTable, dispatchByType } from "@suss/ir-core";
 
+import { emptyValuesMatched } from "./conditions.js";
+
+import type { EmptyValue } from "./conditions.js";
 import type { ComparisonOp, Predicate, ValueRef } from "./index.js";
 
 /** Three-valued truth: definitely true / definitely false / abstain. */
@@ -143,6 +146,11 @@ const COMPARATORS: Record<ComparisonOp, Comparator> = {
   lte: orderedComparison((a, b) => a <= b),
 };
 
+const IS_EMPTY: Record<EmptyValue, (value: unknown) => boolean> = {
+  null: (value) => value === null,
+  undefined: (value) => value === undefined,
+};
+
 const TYPEOF_TYPES = new Set([
   "string",
   "number",
@@ -169,7 +177,9 @@ export function evalPredicate(predicate: Predicate, env: InterpretEnv): Tri {
         return "unknown";
       }
       return applyNegated(
-        fromBoolean(subject.value === null || subject.value === undefined),
+        fromBoolean(
+          emptyValuesMatched(p).some((empty) => IS_EMPTY[empty](subject.value)),
+        ),
         p.negated,
       );
     },

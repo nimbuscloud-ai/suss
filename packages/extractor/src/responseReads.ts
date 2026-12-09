@@ -216,19 +216,29 @@ export function decidesResponse(
 }
 
 /**
- * The record of fields a set of reads takes, each read given as the
- * members read off the response, outermost first. Reads that share a
- * prefix nest, so `["json", "name"]` and `["json", "email"]` make one
- * `json` record with both fields. A leaf is `unknown`, since a read says
- * the caller needs the field and nothing about its type.
+ * One read of the response: the members read off it, outermost first, and
+ * the steps among them read null-safe. Step `i` reads `path[i]` off the
+ * value the members before it lead to, so `body.parent?.name` read off
+ * the body is `["parent", "name"]` with step 1 null-safe.
  */
-export function readShapeOf(
-  reads: readonly (readonly string[])[],
-): TypeShape | null {
-  const nested = new Map<string, (readonly string[])[]>();
+export interface ResponseRead {
+  path: readonly string[];
+  nullSafeAt?: ReadonlySet<number>;
+}
+
+/**
+ * The record of fields a set of reads takes. Reads that share a prefix
+ * nest, so `["json", "name"]` and `["json", "email"]` make one `json`
+ * record with both fields. A leaf is `unknown`, since a read says the
+ * caller needs the field and nothing about its type. A record is
+ * `nullSafe` when every read of a field off it is.
+ */
+export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
+  const nested = new Map<string, ResponseRead[]>();
   const leaves = new Set<string>();
-  for (const read of reads) {
-    const [head, ...tail] = read;
+  const counted = reads.filter((read) => read.path.length > 0);
+  for (const read of counted) {
+    const [head, ...tail] = read.path;
     if (head === undefined) {
       continue;
     }
@@ -236,7 +246,10 @@ export function readShapeOf(
       leaves.add(head);
       continue;
     }
-    nested.set(head, [...(nested.get(head) ?? []), tail]);
+    nested.set(head, [
+      ...(nested.get(head) ?? []),
+      { path: tail, nullSafeAt: stepsAfterFirst(read.nullSafeAt) },
+    ]);
   }
   const properties: Record<string, TypeShape> = {};
   for (const leaf of leaves) {
@@ -247,7 +260,20 @@ export function readShapeOf(
   for (const [name, tails] of nested) {
     properties[name] = readShapeOf(tails) ?? { type: "unknown" };
   }
-  return Object.keys(properties).length === 0
-    ? null
+  if (Object.keys(properties).length === 0) {
+    return null;
+  }
+  const nullSafe = counted.every((read) => read.nullSafeAt?.has(0) === true);
+  return nullSafe
+    ? { type: "record", properties, nullSafe: true }
     : { type: "record", properties };
+}
+
+/** The null-safe steps of a read's tail, counted from the tail's own start. */
+function stepsAfterFirst(
+  steps: ReadonlySet<number> | undefined,
+): ReadonlySet<number> {
+  return new Set(
+    [...(steps ?? [])].filter((step) => step > 0).map((step) => step - 1),
+  );
 }

@@ -160,6 +160,13 @@ export type TypeShape =
        * one of them as optional.
        */
       requiredAnyOf?: Array<{ keys: string[] }> | undefined;
+      /**
+       * Set on the shape of what a consumer reads when it reads every
+       * field off this value null-safe, as `value?.field` does in
+       * TypeScript. A null or undefined value then gives undefined back,
+       * where a plain read throws.
+       */
+      nullSafe?: true | undefined;
     }
   | { type: "dictionary"; values: TypeShape }
   | { type: "array"; items: TypeShape }
@@ -231,6 +238,7 @@ export const TypeShapeSchema: z.ZodType<TypeShape> = z.lazy(() =>
       requiredAnyOf: z
         .array(z.object({ keys: z.array(z.string()) }))
         .optional(),
+      nullSafe: z.literal(true).optional(),
     }),
     z.object({ type: z.literal("dictionary"), values: TypeShapeSchema }),
     z.object({ type: z.literal("array"), items: TypeShapeSchema }),

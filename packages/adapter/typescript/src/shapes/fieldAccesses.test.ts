@@ -661,4 +661,40 @@ describe("expectedInput on client transitions", () => {
 
     expect(fields).toEqual(["lineNames /invoices/{id}: lines"]);
   });
+
+  it("marks a value null-safe when every field read off it uses `?.`", async () => {
+    const project = createProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      export async function parentName(id: string) {
+        const res = await fetch("/nodes/" + id);
+        const body = await res.json();
+        return [body.parent?.name, body.parent?.id, body?.owner.name];
+      }
+    `,
+    );
+    const adapter = createTypeScriptAdapter({ project, frameworks: [webPack] });
+    const [summary] = await adapter.extractAll();
+    const unknown = { type: "unknown" };
+
+    expect(summary?.transitions.map((t) => t.expectedInput)).toEqual([
+      {
+        type: "record",
+        properties: {
+          json: {
+            type: "record",
+            properties: {
+              parent: {
+                type: "record",
+                properties: { name: unknown, id: unknown },
+                nullSafe: true,
+              },
+              owner: { type: "record", properties: { name: unknown } },
+            },
+          },
+        },
+      },
+    ]);
+  });
 });

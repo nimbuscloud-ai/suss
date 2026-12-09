@@ -156,6 +156,22 @@ export function polarityOf(condition: Predicate): Polarity | null {
   return null;
 }
 
+/** A value a null check counts as empty. */
+export type EmptyValue = "null" | "undefined";
+
+/**
+ * The empty values a null check matches as written: both, unless it's a
+ * strict equality with one of them. `x !== null` is true when `x` is
+ * undefined, and a reader of the check has to keep that difference.
+ */
+export function emptyValuesMatched(
+  check: Extract<Predicate, { type: "nullCheck" }>,
+): readonly EmptyValue[] {
+  return check.strictly === undefined
+    ? ["null", "undefined"]
+    : [check.strictly];
+}
+
 /**
  * The value a test of truth is about, `x` in `x`, `!x` or `not x`, or
  * null for any other condition.

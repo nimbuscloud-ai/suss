@@ -281,7 +281,18 @@ export const ValueRefSchema: z.ZodType<ValueRefT> = z.lazy(() =>
 );
 
 type PredicateT =
-  | { type: "nullCheck"; subject: ValueRefT; negated: boolean }
+  | {
+      type: "nullCheck";
+      subject: ValueRefT;
+      negated: boolean;
+      /**
+       * The one empty value a strict equality tests for: `x === null` is
+       * false when `x` is undefined. Absent when the check matches both,
+       * as `x == null` does, and as a test in a language with one empty
+       * value always does.
+       */
+      strictly?: "null" | "undefined" | undefined;
+    }
   | { type: "truthinessCheck"; subject: ValueRefT; negated: boolean }
   | {
       type: "comparison";
@@ -311,6 +322,7 @@ export const PredicateSchema: z.ZodType<PredicateT> = z.lazy(() =>
       type: z.literal("nullCheck"),
       subject: ValueRefSchema,
       negated: z.boolean(),
+      strictly: z.enum(["null", "undefined"]).optional(),
     }),
     z.object({
       type: z.literal("truthinessCheck"),

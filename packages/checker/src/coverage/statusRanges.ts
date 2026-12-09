@@ -316,6 +316,25 @@ export function branchRunsOnStatus(
   return inGuards ?? branchHandlesStatus(ct.conditions, guards, status);
 }
 
+/** Whether a single predicate constrains the response status code. */
+export function isStatusPredicate(
+  pred: Predicate,
+  accessors: StatusAccessors,
+  successAccessors: StatusAccessors,
+): boolean {
+  if (statusesNamedIn([pred], accessors).length > 0) {
+    return true;
+  }
+
+  return (
+    branchStatusRanges([pred], {
+      accessors,
+      successAccessors,
+      readsEquality: true,
+    }) !== null
+  );
+}
+
 /**
  * Whether any of the consumer's branches handles `status`. Two checks use
  * this, so they cannot disagree about a consumer and report the same code

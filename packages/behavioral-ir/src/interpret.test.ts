@@ -296,6 +296,27 @@ describe("evalPredicate: operator and type-check coverage", () => {
     ).toBe("unknown");
   });
 
+  it("evaluates a strict nullCheck against only the value it names", () => {
+    const strict = (
+      subject: ValueRef,
+      negated: boolean,
+      strictly: "null" | "undefined",
+    ): Predicate => ({ type: "nullCheck", subject, negated, strictly });
+    const missing = reqField("query", "id");
+    const noId = env({ query: {} });
+    // `id !== null` is true for a missing id, and `id !== undefined` is false.
+    expect(evalPredicate(strict(missing, true, "null"), noId)).toBe("true");
+    expect(evalPredicate(strict(missing, true, "undefined"), noId)).toBe(
+      "false",
+    );
+    expect(evalPredicate(strict(lit(null), false, "null"), env({}))).toBe(
+      "true",
+    );
+    expect(evalPredicate(strict(lit(null), false, "undefined"), env({}))).toBe(
+      "false",
+    );
+  });
+
   it("propertyExists abstains on primitives and honors negation", () => {
     const exists = (
       subject: ValueRef,

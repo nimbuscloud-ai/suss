@@ -5,14 +5,22 @@
  * without breaking its contract, and the consumer breaks.
  */
 
-import { providerCoversConsumerFields } from "../body/bodyCompatibility.js";
 import {
+  analyzeConsumerFields,
+  readPathStatus,
+} from "../body/bodyCompatibility.js";
+import { narrowShape } from "../body/narrowUnion.js";
+import { markedLow } from "../confidence.js";
+import {
+  bodyAccessorsFor,
   type DeclaredContract,
   readDeclaredContract,
   statusAccessorsFor,
   successAccessorsFor,
   unwrapBodyField,
 } from "../contract/declaredContract.js";
+import { bodyFieldsConsumerTests } from "../coverage/contentDiscrimination.js";
+import { branchesToRead } from "../coverage/rejoinedPaths.js";
 import {
   consumerExpectedStatuses,
   isSuccessStatus,
@@ -26,6 +34,35 @@ import type {
   Finding,
   TypeShape,
 } from "@suss/behavioral-ir";
+
+/**
+ * Drops leaf reads of fields tested as union discriminators when the
+ * un-narrowed contract body declares them on at least one variant, so the
+ * false arm of `if (body.url)` isn't flagged for testing `url`.
+ */
+function withoutUnionDiscriminatorTests(
+  consumerShape: Extract<TypeShape, { type: "record" }>,
+  contractBody: TypeShape,
+  tested: ReadonlySet<string>,
+): TypeShape {
+  if (tested.size === 0) {
+    return consumerShape;
+  }
+
+  const kept = Object.entries(consumerShape.properties).filter(
+    ([key, child]) =>
+      !(
+        tested.has(key) &&
+        child.type === "unknown" &&
+        readPathStatus(contractBody, [key]) !== "nomatch"
+      ),
+  );
+  if (kept.length === Object.keys(consumerShape.properties).length) {
+    return consumerShape;
+  }
+
+  return { ...consumerShape, properties: Object.fromEntries(kept) };
+}
 
 export function checkConsumerContract(
   provider: BehavioralSummary,
@@ -48,8 +85,10 @@ export function checkConsumerContract(
 
   const statusAccessors = statusAccessorsFor(consumer);
   const successAccessors = successAccessorsFor(consumer);
+  const bodyAccessors = new Set(bodyAccessorsFor(consumer));
+  const tested = bodyFieldsConsumerTests(consumer);
 
-  for (const ct of consumer.transitions) {
+  for (const ct of branchesToRead(consumer)) {
     const expectedInput = ct.expectedInput;
     if (expectedInput === undefined || expectedInput === null) {
       continue;
@@ -76,23 +115,44 @@ export function checkConsumerContract(
           : [];
 
     for (const { label, body } of toCheck) {
-      const missing: string[] = [];
-      const result = providerCoversConsumerFields(
-        body,
+      const narrowed = narrowShape(body, ct.conditions, bodyAccessors);
+      const checkedShape = withoutUnionDiscriminatorTests(
         consumerBodyShape,
-        missing,
+        body,
+        tested,
       );
+      const { result, missingEverywhere, missingInSome } =
+        analyzeConsumerFields(body, checkedShape, narrowed);
 
-      if (result === "nomatch") {
+      if (missingEverywhere.length > 0) {
         findings.push({
           kind: "consumerContractViolation",
           boundary,
           provider: makeSide(provider),
           consumer: makeSide(consumer, ct.id),
-          description: `Consumer reads ${missing.map((field) => `"${field}"`).join(", ")} on status ${label}, which the declared contract does not promise, so it relies on something the provider never agreed to keep`,
+          description: `Consumer reads ${missingEverywhere.map((field) => `"${field}"`).join(", ")} on status ${label}, which the declared contract does not promise, so it relies on something the provider never agreed to keep`,
           severity: "warning",
         });
-      } else if (result === "unknown") {
+      }
+
+      if (missingInSome.length > 0) {
+        const quoted = missingInSome.map((field) => `"${field}"`).join(", ");
+        findings.push(
+          markedLow(
+            {
+              kind: "consumerContractViolation",
+              boundary,
+              provider: makeSide(provider),
+              consumer: makeSide(consumer, ct.id),
+              description: `Consumer reads ${quoted} on status ${label}, which only some variants of the declared contract promise`,
+              severity: "warning",
+            },
+            `only some variants of the union have ${quoted}, and suss couldn't tell whether this branch narrows to them`,
+          ),
+        );
+      }
+
+      if (result === "unknown") {
         findings.push({
           kind: "lowConfidence",
           boundary,

@@ -388,7 +388,7 @@ export function extractRawBranches(
   // Synthesise a fall-through terminal when (a) the pack opted in by
   // including `{ type: "functionFallthrough" }` in its terminals,
   // (b) no existing terminal covers the default-path exit, and
-  // (c) the function's last statement is non-terminating.
+  // (c) some path through the body runs off its end.
   //
   // Fall-through is a JS language fact (every function implicitly
   // returns `undefined`) but whether it counts as a *terminal* is
@@ -408,7 +408,6 @@ export function extractRawBranches(
     );
     if (!hasDefaultTerminal) {
       const synthetic = makeFallthroughTerminal(func, fallthroughPattern);
-      terminals.push(synthetic);
       // The synthetic terminal anchors at the body itself; its
       // condition lists are the paths that fall through the body's end.
       const pathResult = computePathConditions(
@@ -418,10 +417,12 @@ export function extractRawBranches(
         endings,
         keepsArms,
       );
-      byTerminal.set(
-        synthetic.node,
-        pathResult.fallthrough.length > 0 ? pathResult.fallthrough : [[]],
-      );
+      // An `if` whose arms both return is the last statement and isn't a
+      // return, yet no path reaches the end of the body.
+      if (pathResult.fallthrough.length > 0) {
+        terminals.push(synthetic);
+        byTerminal.set(synthetic.node, pathResult.fallthrough);
+      }
     }
   }
 

@@ -24,9 +24,10 @@ Both take paired (provider, consumer) summaries. They emit findings when a consu
 - **A provider status suss could not read makes every dead branch low confidence.** The provider may send the status the branch tests from there. The finding is still a `deadConsumerBranch` at its own severity, and it gives that reason.
 - **A provider read only in part has statuses no path shows.** A `deadConsumerBranch` on a status the provider may send from a part suss did not read is low confidence. `statusesSentUnread` in `contract/partlyRead.ts` decides which statuses those are and gives the reason, the same way it does for a handler judged against its document. A wrapper around the route with no summary in the run, such as one a library factory built, puts every redirect and failure in doubt, so a dead branch on 401 is low confidence and one on 204 is high. `checkAll` passes the run's summaries so a wrapper suss read counts as read. `checkPair` called on its own has none, so it counts every wrapper as unread.
 - **`consumerContract` reads the consumer's own accessors.** It unwraps body fields with `bodyAccessorsFor(consumer)` and ignores the provider's accessors. The IR records how the consumer reaches into the body, and that record is the ground truth for what the consumer reads.
+- **Unions are narrowed per branch.** A declared `oneOf` or union body is narrowed by each branch's guards. A field no variant has gets a high-confidence warning. A field only some variants have is covered when the guards leave only variants that have it, and otherwise gets a low-confidence warning, since the branch may read it before the guard. A field a guard tests anywhere in the consumer, as `body.url` in `if (body.url)` or `body.parent` in `body.parent != null`, isn't reported on the arm where the test fails.
 
 ## Sibling modules
 
-- `body/bodyCompatibility.ts` provides `providerCoversConsumerFields`, which `consumerContract` calls to compare field sets.
+- `body/bodyCompatibility.ts` provides `analyzeConsumerFields`, which `consumerContract` calls to compare field sets.
 - `coverage/responseMatch.ts` supplies status-code extraction and the `statusAccessorsFor` helper.
 - `contract/declaredContract.ts` supplies the declared contract and the accessor metadata.

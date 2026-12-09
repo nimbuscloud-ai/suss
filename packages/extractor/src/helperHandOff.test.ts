@@ -332,6 +332,23 @@ describe("mergeReadShapes", () => {
     expect(mergeReadShapes(null, null)).toBeNull();
   });
 
+  it("keeps a record null-safe only when both readers read it that way", () => {
+    const nullSafe = (properties: Record<string, TypeShape>): TypeShape => ({
+      type: "record",
+      properties,
+      nullSafe: true,
+    });
+    expect(
+      mergeReadShapes(nullSafe({ a: unknown }), nullSafe({ b: unknown })),
+    ).toEqual(nullSafe({ a: unknown, b: unknown }));
+    expect(
+      mergeReadShapes(nullSafe({ a: unknown }), record({ b: unknown })),
+    ).toEqual(record({ a: unknown, b: unknown }));
+    expect(
+      mergeReadShapes(record({ a: unknown }), nullSafe({ b: unknown })),
+    ).toEqual(record({ a: unknown, b: unknown }));
+  });
+
   it("gives a split branch the fields its helper read, and the fields the caller read", () => {
     const site = handOff(11, [
       {
