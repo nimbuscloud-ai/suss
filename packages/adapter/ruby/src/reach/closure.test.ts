@@ -910,7 +910,7 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
     ).toEqual(["only", "list_orders"]);
   });
 
-  it("follows a chain through a method that returns self", async () => {
+  it("follows a chain through a method that returns self, and into that method", async () => {
     writeQueryType("orders", ["OrderService.new.only(1).list_orders(2)"]);
     write("app/services/order_service.rb", [
       "class OrderService",
@@ -928,7 +928,7 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
       summaries
         .filter((summary) => summary.kind === "library")
         .map((summary) => summary.identity.name),
-    ).toEqual(["list_orders"]);
+    ).toEqual(["list_orders", "only"]);
   });
 
   it("follows a call on a name aliased through two more", async () => {

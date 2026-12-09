@@ -43,8 +43,9 @@ function always(): boolean {
  */
 const SPELLS_A_NAME: Record<string, (parent: RbNode, node: RbNode) => boolean> =
   {
-    call: (parent, node) =>
-      isFieldOf(parent, node, "method") || isFieldOf(parent, node, "receiver"),
+    // A receiver reads a value: in `connection.exec_params(sql)`, with no
+    // local named `connection`, Ruby runs the method on self first.
+    call: (parent, node) => isFieldOf(parent, node, "method"),
     method: namedAt,
     singleton_method: namedAt,
     assignment: (parent, node) => isFieldOf(parent, node, "left"),

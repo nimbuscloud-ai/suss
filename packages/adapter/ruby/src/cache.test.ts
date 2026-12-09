@@ -689,6 +689,124 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(diagnostics[1]?.kind).toBe("partial");
     });
 
+    it("gives what a run without the cache gives when a chain moves within its file", async () => {
+      const { files, packs } = shopProject();
+      const controller =
+        "class ItemsController < ApplicationController\n  def index\n    Item.where(id: 1).update(copy: Item.where(id: 2))\n    shelf.sort(1)\n  end\n\n  private\n\n  def shelf\n    Item.all\n  end\nend\n";
+      write("app/controllers/items_controller.rb", controller);
+      const diagnostics: CacheDiagnostic[] = [];
+      await bothRuns(files(), packs, diagnostics);
+      write("app/controllers/items_controller.rb", `# Items.\n${controller}`);
+
+      const { cached, cold } = await bothRuns(files(), packs, diagnostics);
+
+      expect(cold).toContain("ItemsController.shelf");
+      expect(cached).toBe(cold);
+      expect(diagnostics[1]?.kind).toBe("partial");
+    });
+
+    const CONTEXT_SPEC =
+      'describe Order do\n  include_context "with a vault"\n  it "reopens" do\n    Order.all\n  end\nend\n';
+
+    const SHARED_GROUPS = [
+      [
+        "a hook with a bare chain and nothing else",
+        'RSpec.shared_context "with a vault" do\n  before { vault.unlock(1) }\nend\n',
+        CONTEXT_SPEC,
+      ],
+      [
+        "a hook whose chain starts at a bare name",
+        'RSpec.shared_context "with a vault" do\n  before { report(vault, vault.unlock(1)) }\nend\n',
+        CONTEXT_SPEC,
+      ],
+      [
+        "a hook with two calls of one text on a line",
+        'RSpec.shared_context "with a vault" do\n  before { Order.where(id: 1).update(copy: Order.where(id: 2)) }\nend\n',
+        CONTEXT_SPEC,
+      ],
+      [
+        "a value the example reads",
+        'RSpec.shared_context "with a vault" do\n  let(:opened) { report(vault, vault.unlock(1)) }\nend\n',
+        CONTEXT_SPEC.replace("Order.all", "opened"),
+      ],
+      [
+        "an example of its own",
+        'RSpec.shared_examples "with a vault" do\n  it "reopens" do\n    report(vault, vault.unlock(1))\n  end\nend\n',
+        'describe Order do\n  it_behaves_like "with a vault"\nend\n',
+      ],
+    ] as const;
+
+    /** The calls the one example reports, as their text and the line each starts on. */
+    function exampleCallsIn(summaries: string): string[] {
+      const units = JSON.parse(summaries) as BehavioralSummary[];
+      const example = units.find((unit) =>
+        unit.identity.name.includes("reopens"),
+      );
+      return (example?.transitions ?? []).flatMap((transition) =>
+        transition.effects.flatMap((effect) =>
+          effect.type === "invocation"
+            ? [`${effect.callee}@${effect.location?.start}`]
+            : [],
+        ),
+      );
+    }
+
+    async function afterEditing(
+      shared: string,
+      spec: string,
+      edit: (text: string) => string,
+    ) {
+      const { files, packs } = shopProject();
+      write("spec/support/vault.rb", shared);
+      write("spec/models/order_spec.rb", spec);
+      const withTests = [...packs, rspecTestPack()];
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files(), withTests, diagnostics);
+      write("spec/support/vault.rb", edit(shared));
+      const after = await bothRuns(files(), withTests, diagnostics);
+      return { before, after, partial: diagnostics[1] };
+    }
+
+    it.each(SHARED_GROUPS)(
+      "gives what a run without the cache gives when another file's shared group moves %s",
+      async (_what, shared, spec) => {
+        const { before, after, partial } = await afterEditing(
+          shared,
+          spec,
+          (text) => `# Shared.\n\n${text}`,
+        );
+
+        expect(before.cached).toBe(before.cold);
+        expect(exampleCallsIn(before.cold).join()).toMatch(
+          /unlock@2|update@2|report@[23]/,
+        );
+        expect(exampleCallsIn(after.cold)).not.toEqual(
+          exampleCallsIn(before.cold),
+        );
+        expect(exampleCallsIn(after.cached)).toEqual(
+          exampleCallsIn(after.cold),
+        );
+        expect(after.cached).toBe(after.cold);
+        expect(partial?.kind).toBe("partial");
+      },
+    );
+
+    it.each(SHARED_GROUPS)(
+      "gives what a run without the cache gives when another file's shared group gains a call beside %s",
+      async (_what, shared, spec) => {
+        const { after, partial } = await afterEditing(shared, spec, (text) =>
+          text.replace(/end\n$/, "  before { audit(vault) }\nend\n"),
+        );
+
+        expect(exampleCallsIn(after.cold).join()).toContain("audit@");
+        expect(exampleCallsIn(after.cached)).toEqual(
+          exampleCallsIn(after.cold),
+        );
+        expect(after.cached).toBe(after.cold);
+        expect(partial?.kind).toBe("partial");
+      },
+    );
+
     /** Changes by hand the file records the runs so far stored. */
     function editRecords(
       edit: (metas: ReturnType<typeof JSON.parse>[]) => void,
