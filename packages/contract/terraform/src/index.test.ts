@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   readMetricContractMetadata,
@@ -18,6 +18,14 @@ import { terraformFileToSummaries, terraformToSummaries } from "./index.js";
 
 import type { BehavioralSummary, StorageSemantics } from "@suss/behavioral-ir";
 import type { TerraformPack } from "./pack.js";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 /**
  * What a pack says about the two resources these tests use. The reader
@@ -217,6 +225,7 @@ describe("a table Terraform declares", () => {
 
   it("reads every .tf file in a directory", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tf-"));
+    tempDirs.push(dir);
     fs.writeFileSync(path.join(dir, "main.tf"), ORDERS);
     fs.writeFileSync(
       path.join(dir, "sessions.tf"),
@@ -934,6 +943,7 @@ resource "signals_counter" "pong" {
 
   it("resolves a reference to a resource another file in the module states", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tf-refs-"));
+    tempDirs.push(dir);
     fs.writeFileSync(
       path.join(dir, "counters.tf"),
       [

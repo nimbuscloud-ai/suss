@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createPackTallies } from "@suss/extractor";
 
@@ -26,6 +26,10 @@ beforeAll(() => {
   fs.mkdirSync(path.join(root, "src/handwritten"), { recursive: true });
   fs.writeFileSync(path.join(root, "src/handwritten/index.ts"), "");
   consumer = path.join(root, "src/db.ts");
+});
+
+afterAll(() => {
+  fs.rmSync(root, { recursive: true, force: true });
 });
 
 /** The generated modules of one pack, `orm`, that writes a copy of `orm-client`. */

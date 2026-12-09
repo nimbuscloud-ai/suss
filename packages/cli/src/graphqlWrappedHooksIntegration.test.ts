@@ -26,29 +26,33 @@ let summaries: BehavioralSummary[];
 
 beforeAll(() => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-wrapped-hooks-"));
-  const output = path.join(dir, "summaries.json");
-  const extract = spawnSync(
-    process.execPath,
-    [
-      BIN,
-      "extract",
-      "--dir",
-      FIXTURE,
-      "-f",
-      "apollo-client",
-      "--no-cache",
-      "-o",
-      output,
-    ],
-    { encoding: "utf8", timeout: 120_000 },
-  );
-  expect(extract.status, extract.stderr).toBe(0);
-  summaries = Object.values(
-    JSON.parse(fs.readFileSync(output, "utf8")) as Record<
-      string,
-      BehavioralSummary
-    >,
-  );
+  try {
+    const output = path.join(dir, "summaries.json");
+    const extract = spawnSync(
+      process.execPath,
+      [
+        BIN,
+        "extract",
+        "--dir",
+        FIXTURE,
+        "-f",
+        "apollo-client",
+        "--no-cache",
+        "-o",
+        output,
+      ],
+      { encoding: "utf8", timeout: 120_000 },
+    );
+    expect(extract.status, extract.stderr).toBe(0);
+    summaries = Object.values(
+      JSON.parse(fs.readFileSync(output, "utf8")) as Record<
+        string,
+        BehavioralSummary
+      >,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function operationsByName(): Record<string, string> {

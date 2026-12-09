@@ -2,12 +2,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { formatProjectsBelow, projectsBelow } from "./projectsBelow.js";
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function projectTree(layout: Record<string, string>): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-projects-"));
+  tempDirs.push(root);
   for (const [file, contents] of Object.entries(layout)) {
     const full = path.join(root, file);
     fs.mkdirSync(path.dirname(full), { recursive: true });

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { readHttpMetadata, safeParseSummaries } from "@suss/behavioral-ir";
 
@@ -1518,8 +1518,17 @@ describe("where an operation is declared", () => {
     "",
   ].join("\n");
 
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   function written(text: string, name: string): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-openapi-lines-"));
+    tempDirs.push(dir);
     fs.mkdirSync(path.join(dir, "api"));
     const file = path.join(dir, "api", name);
     fs.writeFileSync(file, text);

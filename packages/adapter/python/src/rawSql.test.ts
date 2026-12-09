@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 import { packRecognizers } from "@suss/extractor";
@@ -86,9 +86,18 @@ interface Read {
   readonly filePath: string;
 }
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** The calls in the first function of `handler.py`, with the whole project's facts behind them. */
 async function readProject(sources: Record<string, string>): Promise<Read> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rawsql-"));
+  tempDirs.push(dir);
   for (const [name, text] of Object.entries(sources)) {
     fs.writeFileSync(path.join(dir, name), text);
   }

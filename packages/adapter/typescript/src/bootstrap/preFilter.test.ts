@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createFixtureProject, createTestProject } from "@suss/test-project";
 
@@ -224,6 +224,10 @@ describe("computePackApplicability with a generated module", () => {
       "export const x = 1;",
     );
     project = createFixtureProject(root, "src/*.ts");
+  });
+
+  afterAll(() => {
+    fs.rmSync(root, { recursive: true, force: true });
   });
 
   const prismaPack = (): PatternPack =>

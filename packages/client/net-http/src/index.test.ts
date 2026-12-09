@@ -10,12 +10,11 @@ import { NET_HTTP, NET_HTTP_CONNECTION, netHttpClient } from "./index.js";
 
 import type { BehavioralSummary, Predicate } from "@suss/behavioral-ir";
 
-let projectDir: string | null = null;
+const tempDirs: string[] = [];
 
 afterEach(() => {
-  if (projectDir !== null) {
-    fs.rmSync(projectDir, { recursive: true, force: true });
-    projectDir = null;
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -24,7 +23,8 @@ afterEach(() => {
  * value facts a name resolves through are the ones a project has.
  */
 async function summariesOf(source: string): Promise<BehavioralSummary[]> {
-  projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-net-http-"));
+  const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-net-http-"));
+  tempDirs.push(projectDir);
   const file = path.join(projectDir, "order_client.rb");
   fs.writeFileSync(file, source);
   const { summaries } = await extractRubyProject({

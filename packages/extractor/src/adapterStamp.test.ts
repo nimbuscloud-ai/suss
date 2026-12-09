@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   computeContentHash,
@@ -14,8 +14,22 @@ import {
 } from "./adapterStamp.js";
 import { createPackTallies } from "./extractionReport.js";
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 function tempModuleUrl(): { dir: string; moduleUrl: string } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-adapter-stamp-"));
+  const dir = makeTempDir("suss-adapter-stamp-");
   return {
     dir,
     moduleUrl: pathToFileURL(path.join(dir, "index.js")).toString(),
@@ -115,10 +129,7 @@ describe("createAdapterStamp's declineWhenRunFromSource", () => {
 
 describe("computeContentHash", () => {
   it("changes when a file changes", () => {
-    const file = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-content-")),
-      "pack.js",
-    );
+    const file = path.join(makeTempDir("suss-content-"), "pack.js");
     fs.writeFileSync(file, "one");
     const before = computeContentHash([file]);
     fs.writeFileSync(file, "two");
@@ -126,10 +137,7 @@ describe("computeContentHash", () => {
   });
 
   it("answers the same for the same files", () => {
-    const file = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-content-")),
-      "pack.js",
-    );
+    const file = path.join(makeTempDir("suss-content-"), "pack.js");
     fs.writeFileSync(file, "same");
     expect(computeContentHash([file])).toBe(computeContentHash([file]));
   });
@@ -147,10 +155,7 @@ describe("computeContentHash", () => {
 
 describe("projectFileStamp", () => {
   it("changes when a project file is edited", () => {
-    const file = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-project-")),
-      "template.yaml",
-    );
+    const file = path.join(makeTempDir("suss-project-"), "template.yaml");
     fs.writeFileSync(file, "Resources: {}");
     const before = projectFileStamp([file]);
     fs.writeFileSync(file, "Resources: { Worker: {} }");
@@ -158,7 +163,7 @@ describe("projectFileStamp", () => {
   });
 
   it("changes when the same content moves to another path", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-project-"));
+    const dir = makeTempDir("suss-project-");
     fs.writeFileSync(path.join(dir, "template.yaml"), "Resources: {}");
     fs.writeFileSync(path.join(dir, "template.yml"), "Resources: {}");
     expect(projectFileStamp([path.join(dir, "template.yaml")])).not.toBe(
@@ -167,7 +172,7 @@ describe("projectFileStamp", () => {
   });
 
   it("does not care what order the files arrive in", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-project-"));
+    const dir = makeTempDir("suss-project-");
     fs.writeFileSync(path.join(dir, "one.yaml"), "one");
     fs.writeFileSync(path.join(dir, "two.yaml"), "two");
     const files = [path.join(dir, "one.yaml"), path.join(dir, "two.yaml")];
@@ -177,10 +182,7 @@ describe("projectFileStamp", () => {
   });
 
   it("tells a file that is gone from one that is there", () => {
-    const file = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-project-")),
-      "template.yaml",
-    );
+    const file = path.join(makeTempDir("suss-project-"), "template.yaml");
     const absent = projectFileStamp([file]);
     fs.writeFileSync(file, "Resources: {}");
     expect(projectFileStamp([file])).not.toBe(absent);
@@ -192,7 +194,7 @@ describe("projectFileStamp", () => {
 
   it("gives two checkouts of the same files one stamp, with paths as the cache writes them", () => {
     const stamps = ["a", "b"].map(() => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-project-"));
+      const dir = makeTempDir("suss-project-");
       fs.writeFileSync(path.join(dir, "template.yaml"), "Resources: {}");
       return projectFileStamp([path.join(dir, "template.yaml")], (text) =>
         text.replace(dir, "<checkout>"),
@@ -254,10 +256,7 @@ describe("runDigest", () => {
   });
 
   it("changes when a discovery input file changes", () => {
-    const file = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-run-digest-")),
-      "template.yaml",
-    );
+    const file = path.join(makeTempDir("suss-run-digest-"), "template.yaml");
     fs.writeFileSync(file, "Resources: {}");
     const pack = { name: "lambda", discoveryInputs: () => [file] };
     const before = runDigest("adapter@1.0.0+source", [pack], ["a.ts"], RUN);
@@ -284,10 +283,7 @@ describe("runDigest", () => {
   });
 
   it("folds in the files the adapter reads beside the packs' own", () => {
-    const file = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-run-digest-")),
-      "package.json",
-    );
+    const file = path.join(makeTempDir("suss-run-digest-"), "package.json");
     fs.writeFileSync(file, '{ "version": "1.0.0" }');
     const digest = () =>
       runDigest("adapter@1.0.0+source", [{ name: "pg" }], ["a.ts"], {
@@ -300,10 +296,7 @@ describe("runDigest", () => {
   });
 
   it("keeps the other packs' inputs when one pack's hook throws, and puts the throw on its tally", () => {
-    const file = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-run-digest-")),
-      "template.yaml",
-    );
+    const file = path.join(makeTempDir("suss-run-digest-"), "template.yaml");
     fs.writeFileSync(file, "Resources: {}");
     const reads = { name: "reads", discoveryInputs: () => [file] };
     const breaks = {

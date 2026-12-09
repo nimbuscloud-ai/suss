@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { fastapiTestRoutes } from "./__fixtures__/fastapiPattern.js";
 import { extractPythonProject, findPythonFiles } from "./index.js";
@@ -23,8 +23,17 @@ const fastapiLike: PythonPack = {
   ],
 };
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 async function summariesOf(files: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rival-"));
+  tempDirs.push(dir);
   for (const [name, source] of Object.entries(files)) {
     const full = path.join(dir, name);
     fs.mkdirSync(path.dirname(full), { recursive: true });

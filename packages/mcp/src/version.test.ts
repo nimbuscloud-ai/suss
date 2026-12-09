@@ -21,16 +21,18 @@ describe("versionFrom", () => {
 
   it("says it does not know, rather than refusing to start", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-version-"));
-    const missing = new URL(`file://${path.join(dir, "package.json")}`);
+    try {
+      const missing = new URL(`file://${path.join(dir, "package.json")}`);
 
-    expect(versionFrom(missing)).toBe(UNKNOWN_VERSION);
+      expect(versionFrom(missing)).toBe(UNKNOWN_VERSION);
 
-    fs.writeFileSync(path.join(dir, "package.json"), "{ not json");
-    expect(versionFrom(missing)).toBe(UNKNOWN_VERSION);
+      fs.writeFileSync(path.join(dir, "package.json"), "{ not json");
+      expect(versionFrom(missing)).toBe(UNKNOWN_VERSION);
 
-    fs.writeFileSync(path.join(dir, "package.json"), "{}");
-    expect(versionFrom(missing)).toBe(UNKNOWN_VERSION);
-
-    fs.rmSync(dir, { recursive: true, force: true });
+      fs.writeFileSync(path.join(dir, "package.json"), "{}");
+      expect(versionFrom(missing)).toBe(UNKNOWN_VERSION);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

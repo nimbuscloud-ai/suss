@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { preloadRubyGrammar } from "@suss/adapter-ruby";
 
@@ -12,9 +12,23 @@ beforeAll(async () => {
   await preloadRubyGrammar();
 });
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 /** A Rails root with these files under `config/`, and what its configuration covers. */
 function besideOf(files: Record<string, string[]>): [string, string][] {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rails-config-"));
+  const root = makeTempDir("rails-config-");
   for (const [file, lines] of Object.entries(files)) {
     const at = path.join(root, "config", file);
     fs.mkdirSync(path.dirname(at), { recursive: true });
@@ -91,11 +105,6 @@ describe("what a Rails app's configuration hands to code suss does not read", ()
   });
 
   it("covers nothing for an app with no config directory", () => {
-    expect(
-      configuredBeside(
-        fs.mkdtempSync(path.join(os.tmpdir(), "rails-")),
-        (f) => f,
-      ),
-    ).toEqual([]);
+    expect(configuredBeside(makeTempDir("rails-"), (f) => f)).toEqual([]);
   });
 });

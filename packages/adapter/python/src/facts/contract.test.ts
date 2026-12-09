@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 import { type CaseFiles, checkFactContract } from "@suss/resolution";
@@ -129,12 +129,21 @@ const KNOWN_GAPS: Record<string, string> = {
     "the parameters are keyed on __init__ rather than on the class",
 };
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe("the Python adapter satisfies the fact contract", () => {
   it("keys every fact the way the rules expect", async () => {
     const failures = await checkFactContract(
       SOURCES,
       async (files) => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), "contract-"));
+        tempDirs.push(dir);
         for (const [name, source] of Object.entries(files)) {
           fs.writeFileSync(path.join(dir, name), source);
         }

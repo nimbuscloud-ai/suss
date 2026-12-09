@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { readHttpMetadata } from "@suss/behavioral-ir";
 import { readSummaryFile } from "@suss/behavioral-ir/files";
@@ -20,8 +20,17 @@ import type { BehavioralSummary, Predicate } from "@suss/behavioral-ir";
 
 const FIXTURES_ROOT = path.resolve(__dirname, "../../../fixtures");
 
+const tempDirs: string[] = [];
+
+afterAll(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function createTempTsConfig(fixtureDir: string): string {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-test-"));
+  tempDirs.push(tmpDir);
   const tsconfig = {
     compilerOptions: {
       target: "ESNext",
@@ -730,6 +739,7 @@ describe("extract: errors", () => {
 
   it("throws on unknown framework", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-test-"));
+    tempDirs.push(tmpDir);
     const tsconfigPath = path.join(tmpDir, "tsconfig.json");
     fs.writeFileSync(tsconfigPath, JSON.stringify({ compilerOptions: {} }));
 
@@ -739,12 +749,11 @@ describe("extract: errors", () => {
         frameworks: ["nonexistent-framework"],
       }),
     ).rejects.toThrow("Unknown pack");
-
-    fs.rmSync(tmpDir, { recursive: true });
   });
 
   it("throws on empty frameworks list", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-test-"));
+    tempDirs.push(tmpDir);
     const tsconfigPath = path.join(tmpDir, "tsconfig.json");
     fs.writeFileSync(tsconfigPath, JSON.stringify({ compilerOptions: {} }));
 
@@ -754,8 +763,6 @@ describe("extract: errors", () => {
         frameworks: [],
       }),
     ).rejects.toThrow("at least one pack");
-
-    fs.rmSync(tmpDir, { recursive: true });
   });
 });
 

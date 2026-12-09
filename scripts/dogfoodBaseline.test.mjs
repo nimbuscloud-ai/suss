@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 
 import {
   assembleBaseline,
@@ -36,9 +36,18 @@ const PACKAGES = {
 
 const SHARED = { pairs: 1649, findingErrors: 0 };
 
+const tempDirs = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A repo root with the scripts directory a run writes its counts to. */
 function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dogfoodBaseline-"));
+  tempDirs.push(root);
   fs.mkdirSync(path.join(root, "scripts"));
   return root;
 }

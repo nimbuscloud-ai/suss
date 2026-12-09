@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 import { askResolution } from "@suss/resolution";
@@ -13,9 +13,18 @@ import { parsePython } from "../parser.js";
 import { bindModule } from "../scope.js";
 import { emitValueFacts } from "./values.js";
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 /** A project on disk, since which library a constructor comes from is what settles a match. */
 async function factsFor(files: Record<string, string>): Promise<Database> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "associations-"));
+  tempDirs.push(dir);
   for (const [name, source] of Object.entries(files)) {
     const full = path.join(dir, name);
     fs.mkdirSync(path.dirname(full), { recursive: true });

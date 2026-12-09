@@ -22,6 +22,20 @@ const repoRoot = path.resolve(
 );
 const fixtureRoot = path.join(repoRoot, "fixtures", "ruby-rails");
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 beforeAll(async () => {
   await preloadRubyGrammar();
 });
@@ -356,16 +370,12 @@ describe("railsFramework", () => {
   describe("the routes grammar, exercised through small snippets", () => {
     let dir: string;
 
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     function routeFor(
       source: string,
       qualifiedName: string,
       actionName: string,
     ) {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-routes-"));
+      dir = makeTempDir("suss-rails-routes-");
       const file = path.join(dir, "routes.rb");
       fs.writeFileSync(file, source);
       const pack = railsFramework({ root: dir, routesFile: file });
@@ -377,7 +387,7 @@ describe("railsFramework", () => {
       qualifiedName: string,
       actionName: string,
     ) {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-routes-"));
+      dir = makeTempDir("suss-rails-routes-");
       const file = path.join(dir, "routes.rb");
       fs.writeFileSync(file, source);
       const pack = railsFramework({ root: dir, routesFile: file });
@@ -1146,12 +1156,8 @@ describe("railsFramework", () => {
   describe("the routing calls a larger app spreads its routes across", () => {
     let dir: string;
 
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     function packFor(source: string, drawn: Record<string, string> = {}) {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-routes-"));
+      dir = makeTempDir("suss-rails-routes-");
       const file = path.join(dir, "routes.rb");
       fs.writeFileSync(file, source);
       for (const [name, body] of Object.entries(drawn)) {
@@ -1326,14 +1332,8 @@ describe("railsFramework", () => {
   });
 
   describe("a path written as something other than one literal", () => {
-    let dir: string;
-
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     function routeFor(source: string, controller = "ReportsController") {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-routes-"));
+      const dir = makeTempDir("suss-rails-routes-");
       const file = path.join(dir, "routes.rb");
       fs.writeFileSync(file, source);
       const pack = railsFramework({ root: dir, routesFile: file });
@@ -1402,14 +1402,8 @@ describe("railsFramework", () => {
   });
 
   describe("a path the deployment sets", () => {
-    let dir: string;
-
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     function drawnFrom(body: string): ControllerActions {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-routes-"));
+      const dir = makeTempDir("suss-rails-routes-");
       const file = path.join(dir, "routes.rb");
       fs.writeFileSync(
         file,
@@ -1480,10 +1474,6 @@ describe("railsFramework", () => {
   describe("engines the project keeps in its own tree", () => {
     let dir: string;
 
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     const ENGINE_CLASS =
       "module Billing\n  class Engine < ::Rails::Engine\n    isolate_namespace Billing\n  end\nend\n";
     const ENGINE_ROUTES =
@@ -1504,7 +1494,7 @@ describe("railsFramework", () => {
       },
       options: { routesFiles?: string[]; engineRoots?: string[] } = {},
     ) {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-engines-"));
+      dir = makeTempDir("suss-rails-engines-");
       write("config/routes.rb", routes);
       for (const [relative, source] of Object.entries(files)) {
         write(relative, source);
@@ -1785,7 +1775,7 @@ describe("railsFramework", () => {
     });
 
     it("reads nothing from an extra routes file that does not exist", () => {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-engines-"));
+      dir = makeTempDir("suss-rails-engines-");
       const table = readRoutes({
         routesFile: {
           file: write("config/routes.rb", app('  get "ping" => "status#show"')),
@@ -1807,10 +1797,6 @@ describe("railsFramework", () => {
   describe("acronyms the project registers with the inflector", () => {
     let dir: string;
 
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     function write(relative: string, source: string): string {
       const file = path.join(dir, relative);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1819,7 +1805,7 @@ describe("railsFramework", () => {
     }
 
     function projectWith(inflections: string | null) {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-acronyms-"));
+      dir = makeTempDir("suss-rails-acronyms-");
       write(
         "config/routes.rb",
         'Rails.application.routes.draw do\n  namespace :activitypub do\n    post "/inbox", to: "inboxes#create"\n  end\nend\n',
@@ -1875,12 +1861,8 @@ describe("railsFramework", () => {
   describe("a root that is the Rails application's own directory", () => {
     let dir: string;
 
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     function project(relatives: readonly string[]): void {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-root-"));
+      dir = makeTempDir("suss-rails-root-");
       for (const relative of relatives) {
         const file = path.join(dir, relative);
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1928,14 +1910,8 @@ describe("railsFramework", () => {
   });
 
   describe("the YAML files Rails renders through ERB as it boots", () => {
-    let dir: string;
-
-    afterEach(() => {
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-
     it("lists each YAML file directly under config, and no locale file", () => {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-templates-"));
+      const dir = makeTempDir("suss-rails-templates-");
       for (const relative of [
         "config/database.yml",
         "config/cable.yml",
@@ -1954,7 +1930,7 @@ describe("railsFramework", () => {
     });
 
     it("lists nothing for a project with no config directory", () => {
-      dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-rails-templates-"));
+      const dir = makeTempDir("suss-rails-templates-");
       const pack = railsFramework({ configDirectory: dir });
       expect(pack.bootTemplates?.()).toEqual([]);
     });

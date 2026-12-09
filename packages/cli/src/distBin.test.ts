@@ -43,24 +43,26 @@ describe("the built binary", () => {
   // the adapter and ts-morph, which is where the bundling bug lived.
   it("extracts a fixture end to end", () => {
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-dist-bin-"));
-    const outFile = path.join(outDir, "summaries.json");
+    try {
+      const outFile = path.join(outDir, "summaries.json");
 
-    const result = runBin([
-      "extract",
-      "--dir",
-      path.join(FIXTURES_ROOT, "express"),
-      "-f",
-      "express",
-      "-o",
-      outFile,
-    ]);
+      const result = runBin([
+        "extract",
+        "--dir",
+        path.join(FIXTURES_ROOT, "express"),
+        "-f",
+        "express",
+        "-o",
+        outFile,
+      ]);
 
-    // Progress goes to stderr, so only the exit code says whether it ran.
-    expect(result.status, result.stderr).toBe(0);
+      // Progress goes to stderr, so only the exit code says whether it ran.
+      expect(result.status, result.stderr).toBe(0);
 
-    const summaries = JSON.parse(fs.readFileSync(outFile, "utf8"));
-    expect(Array.isArray(summaries.summaries ?? summaries)).toBe(true);
-
-    fs.rmSync(outDir, { recursive: true, force: true });
+      const summaries = JSON.parse(fs.readFileSync(outFile, "utf8"));
+      expect(Array.isArray(summaries.summaries ?? summaries)).toBe(true);
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
   }, 120_000);
 });

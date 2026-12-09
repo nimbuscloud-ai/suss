@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { restBinding } from "@suss/behavioral-ir";
 
@@ -137,9 +137,20 @@ function report(
   });
 }
 
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs
+      .splice(0)
+      .map((dir) => fs.rm(dir, { recursive: true, force: true })),
+  );
+});
+
 /** A throwaway project, with or without `@scope/lib` installed in it. */
 async function tempProject(withDependency: boolean): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "suss-diag-"));
+  tempDirs.push(dir);
   await fs.writeFile(
     path.join(dir, "tsconfig.json"),
     JSON.stringify({
