@@ -1098,9 +1098,10 @@ function partsTakenBy(variables: readonly RbNode[]): TakenVariable[] {
 const DEFINE_METHOD_CALL = "define_method";
 
 /**
- * Records a `define_method` call in a class body. The method's name is
- * whatever the argument evaluates to. The value evaluator works that out
- * later from these same facts, so this does not read the argument.
+ * Records a `define_method` call in a class body or inside a class method.
+ * The method's name is whatever the argument evaluates to. The value
+ * evaluator works that out later from these same facts, so this does not
+ * read the argument.
  */
 function emitDynamicDefinition(
   emitter: Emitter,
@@ -1109,19 +1110,29 @@ function emitDynamicDefinition(
 ): void {
   if (
     emitter.selfKey === null ||
-    // A call inside a method runs when the method runs, not when the class loads.
-    emitter.enclosing !== null ||
     type !== "call" ||
-    field(call, "receiver") !== null ||
     field(call, "method")?.text !== DEFINE_METHOD_CALL
   ) {
+    return;
+  }
+  const receiver = field(call, "receiver");
+  if (receiver !== null && receiver.type !== "self") {
+    return;
+  }
+  const ownerKey =
+    emitter.enclosing === null
+      ? emitter.selfKey
+      : emitter.selfRuns === "classMethods"
+        ? nodeId(emitter.filePath, emitter.enclosing)
+        : null;
+  if (ownerKey === null) {
     return;
   }
   const args = field(call, "arguments");
   const first = args === null ? undefined : children(args)[0];
   // With no argument, the call's own key is used as the name, which settles on nothing.
   const nameKey = nodeId(emitter.filePath, first ?? call);
-  add(emitter, "definesMethodFrom", emitter.selfKey, nameKey);
+  add(emitter, "definesMethodFrom", ownerKey, nameKey);
 }
 
 /**

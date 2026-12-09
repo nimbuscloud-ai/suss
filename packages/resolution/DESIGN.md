@@ -578,12 +578,15 @@ shared rule reads them:
 ```
 rbConstantName(c, q)        the constant defined at c is called q in
                             full, with every namespace around it (Ruby)
-definesMethodFrom(c, x)     c's body calls define_method, and x is the
-                            argument that gives the method its name. The
-                            adapter settles x, once for each element of
-                            each loop around it that elementOf or
-                            elementPartOf states, and states
-                            declaresName (Ruby)
+definesMethodFrom(c, x)     c (a class body or a class method) calls
+                            define_method, and x is the argument that
+                            gives the method its name. The adapter
+                            settles x, once for each element of each
+                            loop around it that elementOf or
+                            elementPartOf states (and for a class
+                            method, once per class-body call with its
+                            arguments bound), and states declaresName
+                            (Ruby)
 ```
 
 `declaresName` is the only fact an adapter records after asking these

@@ -10,7 +10,7 @@
 
 import { force, literalOf, sequence, text } from "@suss/values";
 
-import { evaluatedValue } from "./evaluator.js";
+import { evaluatedValue, type ParameterBindings } from "./evaluator.js";
 
 import type { Database } from "@suss/datalog";
 import type { Value } from "@suss/values";
@@ -56,8 +56,9 @@ export interface LoopElement {
 export function loopElementsOf(
   node: RbNode,
   db?: Database,
+  bindings?: ParameterBindings,
 ): LoopElement[] | null {
-  const value = evaluatedValue(node, db);
+  const value = evaluatedValue(node, db, bindings);
   if (value.kind === "sequence") {
     return value.items.map((item) => elementOfList(force(item.value)));
   }
