@@ -10,6 +10,7 @@
  * to tell the two apart.
  */
 
+import { bodyPathOf } from "../body/bodyPath.js";
 import { withoutNull } from "../body/unionVariants.js";
 import {
   bodyAccessorsFor,
@@ -278,34 +279,6 @@ function isFalsyShape(shape: TypeShape): boolean {
   return shape.type === "literal" && !shape.value;
 }
 
-/** The property a derivation reads, or null when it reads none. */
-function propertyRead(
-  ref: Extract<ValueRef, { type: "derived" }>,
-): string | null {
-  if (ref.derivation.type === "propertyAccess") {
-    return ref.derivation.property;
-  }
-  if (ref.derivation.type === "destructured") {
-    return ref.derivation.field;
-  }
-  return null;
-}
-
-/** Each step of a reference from its root outward: `response`, `json`, `exists`. */
-function readsOf(ref: ValueRef): string[] {
-  if (ref.type === "derived") {
-    const step = propertyRead(ref);
-    return step === null ? [] : [...readsOf(ref.from), step];
-  }
-  if (ref.type === "dependency") {
-    return [...ref.name.split("."), ...ref.accessChain];
-  }
-  if (ref.type === "input") {
-    return [ref.inputRef, ...ref.path];
-  }
-  return [];
-}
-
 /** The value a condition requires to be falsy, `data.exists` in `!data.exists`. */
 function testedFalsy(condition: Predicate): ValueRef | null {
   if (condition.type === "truthinessCheck") {
@@ -332,13 +305,8 @@ export function falsyBodyField(
   accessors: ReadonlySet<string>,
 ): string | null {
   const tested = testedFalsy(condition);
-  if (tested === null) {
-    return null;
-  }
-  const reads = readsOf(tested);
-  const at = reads.findIndex((name) => accessors.has(name));
-  const rest = at === -1 ? [] : reads.slice(at + 1);
-  return rest.length === 1 ? (rest[0] as string) : null;
+  const path = tested === null ? null : bodyPathOf(tested, accessors);
+  return path?.length === 1 ? (path[0] as string) : null;
 }
 
 /**
