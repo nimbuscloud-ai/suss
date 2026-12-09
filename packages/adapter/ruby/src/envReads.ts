@@ -26,7 +26,11 @@ import {
   readCallArgs,
   stringLiteralValue,
 } from "./ast.js";
-import { fallbackOperandOf, isDefaultedAt } from "./defaulted.js";
+import {
+  fallbackOperandOf,
+  isDefaultedAt,
+  presenceMethodsIn,
+} from "./defaulted.js";
 import {
   CONSTRUCTOR,
   INITIALIZE_METHOD,
@@ -731,13 +735,19 @@ function copingWith(
   source: RubyFactSource,
 ): { defaulted: boolean; fallback: string | null } {
   const blankToNil = blankToNilIn(source.db);
+  const presence = presenceMethodsIn(source.db);
   const fallback = fallbackKeyOf(node, site, blankToNil);
   if (site === null) {
-    return { defaulted: isDefaultedAt(node, undefined, blankToNil), fallback };
+    return {
+      defaulted: isDefaultedAt(node, undefined, blankToNil, presence),
+      fallback,
+    };
   }
+
   return {
     defaulted:
-      site.passesFallback || isDefaultedAt(node, { site, source }, blankToNil),
+      site.passesFallback ||
+      isDefaultedAt(node, { site, source }, blankToNil, presence),
     fallback,
   };
 }
