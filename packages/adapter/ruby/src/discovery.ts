@@ -148,6 +148,7 @@ import type {
   ControllerActions,
   ControllerRoute,
   GraphqlObjectFields,
+  RbFormatSwitch,
   RubyDiscoveryPattern,
   RubyPack,
 } from "./pack.js";
@@ -230,6 +231,8 @@ export interface BodyReadOptions {
   readonly rescuesIn?: Database | undefined;
   /** Reads the classes a body raises and rescues. Without one, every class but Ruby's own is unread. */
   readonly exceptions?: RunExceptions | undefined;
+  /** The pack's format switch, for an action or a filter, whose effects then get the guards its responses get. */
+  readonly formatSwitch?: RbFormatSwitch | undefined;
 }
 
 /** The facts a body reader finds the run's claimed blocks through. */
@@ -809,7 +812,10 @@ async function controllerActionUnits(
       });
   for (const filter of filters) {
     const displayPath = options.displayPathOf?.(filter.file) ?? filter.file;
-    const body = bodyOfMethod(filter.method, filter.file, options);
+    const body = bodyOfMethod(filter.method, filter.file, {
+      ...options,
+      formatSwitch: pattern.formatSwitch,
+    });
     const handler = filter.filter.onThrow === true;
     const raw = filterUnit(filter, pattern, displayPath, body, {
       facts: options.facts,
@@ -1101,7 +1107,10 @@ function buildControllerActionUnit(
   raises: RaisesRead,
 ): RawCodeStructure {
   const range = rangeOf(method);
-  const body = bodyOfMethod(method, file.absolute, bodyRead);
+  const body = bodyOfMethod(method, file.absolute, {
+    ...bodyRead,
+    formatSwitch: pattern.formatSwitch,
+  });
   const perResponse = responseBranches(
     method,
     pattern,
@@ -1387,7 +1396,10 @@ export function bodyOfMethod(
 ): BodyReport {
   const storage = bodyRead.storage;
   const facts = bodyRead.facts;
-  const read = methodBody(method, claimsFactsOf(bodyRead));
+  const read = methodBody(method, {
+    facts: claimsFactsOf(bodyRead),
+    formatSwitch: bodyRead.formatSwitch,
+  });
   // Every call with no arguments goes on the list, and the reach walk
   // removes the ones that turn out to be property reads.
   const effects =

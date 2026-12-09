@@ -313,7 +313,13 @@ describe("extraction over fixtures/ruby-rails", () => {
     ]);
     expect(own(show).map((transition) => transition.conditions)).toEqual([
       [expect.objectContaining({ sourceText: "format.html" })],
-      [expect.objectContaining({ sourceText: "format.json" })],
+      [
+        expect.objectContaining({
+          type: "negation",
+          operand: expect.objectContaining({ sourceText: "format.html" }),
+        }),
+        expect.objectContaining({ sourceText: "format.json" }),
+      ],
     ]);
   });
 

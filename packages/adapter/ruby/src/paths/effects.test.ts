@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { parseRuby } from "../parser.js";
-import { EVERY_ARGLESS_CALL, invocationEffects } from "./effects.js";
+import {
+  EVERY_ARGLESS_CALL,
+  invocationEffects,
+  invocationSitesIn,
+  methodBody,
+} from "./effects.js";
 
 import type { RbNode } from "../parser.js";
 
@@ -516,5 +521,29 @@ describe("ruby invocation effects", () => {
       new Set(["params"]),
     );
     expect(shape(effects).map((row) => row[0])).toEqual(["visible_items"]);
+  });
+
+  it("guards each call in a format arm by that arm and the false earlier arms", async () => {
+    const tree = await parseRuby(
+      [
+        "def show",
+        "  respond_to do |format|",
+        "    format.html { prepare_page }",
+        "    format.json { serialize_record }",
+        "    format.any { report_unsupported }",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+    const read = methodBody(tree.rootNode.namedChildren[0] as RbNode, {
+      formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
+    });
+    const sites =
+      read === null ? [] : invocationSitesIn(read, new Set(["respond_to"]));
+    expect(shape(sites.map((site) => site.effect))).toEqual([
+      ["prepare_page", ["format.html"]],
+      ["serialize_record", ["!format.html", "format.json"]],
+      ["report_unsupported", ["!format.html", "!format.json"]],
+    ]);
   });
 });

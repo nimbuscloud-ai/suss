@@ -18,6 +18,7 @@ import { createFileCache, discoverUnits } from "./discovery.js";
 import { parseRuby } from "./parser.js";
 import { RunFacts } from "./project.js";
 
+import type { RawBranch } from "@suss/extractor";
 import type { ControllerActions, ControllerRoute, RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 
@@ -1608,5 +1609,92 @@ describe("discoverUnits: controller actions", () => {
         "end\n",
     );
     expect(units.map((u) => u.identity.name)).toEqual(["index"]);
+  });
+
+  it("keeps the calls in one respond_to arm off the other arms, in an action and in a filter", async () => {
+    const pack = railsTestPack({
+      routesFor: () => [],
+      filters: [
+        {
+          name: "before_action",
+          methodFrom: "argument",
+          actionKeywords: { include: "only", exclude: "except" },
+        },
+      ],
+      responseStatusCalls: [
+        { name: "render", statusKeyword: "status" },
+        { name: "head", statusArgument: 0, statusKeyword: "status" },
+        {
+          name: "redirect_to",
+          statusKeyword: "status",
+          defaultStatusCode: 302,
+        },
+      ],
+      statusCodeNames: {
+        ok: 200,
+        unauthorized: 401,
+        not_acceptable: 406,
+      },
+      formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
+    });
+    const units = await discoverActions(
+      [
+        "class OrdersController < ApplicationController",
+        "  before_action :require_sign_in",
+        "",
+        "  def show",
+        "    respond_to do |format|",
+        "      format.html { track_page_view }",
+        "      format.json { render json: @order, status: :ok }",
+        "    end",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def require_sign_in",
+        "    unless signed_in?",
+        "      respond_to do |format|",
+        "        format.html do",
+        "          clear_session",
+        "          redirect_to sign_in_path",
+        "        end",
+        "        format.json { head :unauthorized }",
+        "        format.any { head :not_acceptable }",
+        "      end",
+        "    end",
+        "  end",
+        "end",
+      ].join("\n"),
+      pack,
+    );
+
+    const calleesOf = (branch: RawBranch | undefined) =>
+      (branch?.effects ?? []).flatMap((e) =>
+        e.type === "invocation" ? [e.callee] : [],
+      );
+    const show = units.find((u) => u.identity.name === "show");
+    const jsonBranch = show?.branches.find(
+      (b) => b.statusCodeReading?.reading.kind === "written",
+    );
+    const htmlBranch = show?.branches.find(
+      (b) => b.statusCodeReading?.reading.kind === "absent",
+    );
+    expect(calleesOf(jsonBranch)).not.toContain("track_page_view");
+    expect(calleesOf(htmlBranch)).toContain("track_page_view");
+
+    const filter = units.find((u) => u.identity.name === "require_sign_in");
+    expect(
+      (filter?.branches ?? []).map((b) =>
+        b.statusCodeReading?.reading.kind === "written"
+          ? b.statusCodeReading.reading.value
+          : "handOn",
+      ),
+    ).toEqual([302, 401, 406, "handOn"]);
+    const unauthorized = filter?.branches.find(
+      (b) =>
+        b.statusCodeReading?.reading.kind === "written" &&
+        b.statusCodeReading.reading.value === 401,
+    );
+    expect(calleesOf(unauthorized)).not.toContain("clear_session");
   });
 });
