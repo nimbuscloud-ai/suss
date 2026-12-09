@@ -12,7 +12,7 @@
  * - A statement widens every container it may change or hand on.
  */
 
-import { children, field } from "../ast.js";
+import { children, field, isAsync } from "../ast.js";
 import { containerUses } from "./containerUses.js";
 import { isMethod, peelValue, pythonLowering } from "./lowering.js";
 import {
@@ -169,10 +169,6 @@ function callsExactly(node: PyNode, call: PyNode, target: PyNode): boolean {
     return false;
   }
   return !isAsync(target) || isAwaited(node);
-}
-
-function isAsync(fn: PyNode): boolean {
-  return fn.children[0]?.type === "async";
 }
 
 function isAwaited(node: PyNode): boolean {

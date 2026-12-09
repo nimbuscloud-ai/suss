@@ -76,6 +76,7 @@ import {
 } from "./diagnostics.js";
 import { discoverUnits } from "./discovery.js";
 import { bindEnvFacts, envFactsIn, settleNamedParameters } from "./envReads.js";
+import { bindExceptions, statusCallsOf } from "./exceptionClasses.js";
 import { exitSites, type FileExits, markExitCodeFunctions } from "./exits.js";
 import { emitValueFacts, nodeId } from "./facts/values.js";
 import { emitModuleImportFacts } from "./facts.js";
@@ -84,7 +85,6 @@ import { bindJobQueues, jobConsumerUnits } from "./jobQueues.js";
 import { moduleExportUnits, settlePythonModules } from "./moduleSurface.js";
 import { parsePython } from "./parser.js";
 import { moduleLoadInvocationEffects } from "./paths/effects.js";
-import { statusCallsOfRun } from "./paths/raisedResponses.js";
 import { bindRequestObjects } from "./provenance.js";
 import { ReplayFailed, reachedFunctions } from "./reach/closure.js";
 import {
@@ -350,6 +350,7 @@ export function factsForFile(options: FileFactsOptions): Database {
     argumentsLeftAloneBy(options.packs),
   );
   bindEnvFacts(db, [envFactsIn(options.file, options.root, options.module)]);
+  bindExceptions(db, options.packs);
   bindRequestObjects(
     db,
     options.packs.flatMap((pack) => pack.requestObjects ?? []),
@@ -613,6 +614,7 @@ async function runPython(
       argumentsLeftAloneBy(options.packs),
     );
     bindEnvFacts(db, envFacts);
+    bindExceptions(db, options.packs);
     bindJobQueues(db, options.packs, roots);
     bindRequestObjects(
       db,
@@ -908,9 +910,7 @@ async function runPython(
       storageFor,
       facts: db,
       definitions,
-      statusCalls: statusCallsOfRun(
-        options.packs.flatMap((pack) => pack.discovery),
-      ),
+      statusCalls: statusCallsOf(db),
       ...(reuse === null
         ? {}
         : { replay: new WalkReplay(reuse, definitions, filesByPath) }),

@@ -13,7 +13,9 @@
  * looked up through `Api`.
  */
 
-import { field, runStatements } from "./ast.js";
+import { EnclosingNodes } from "@suss/extractor";
+
+import { field, NESTING_TYPES, runStatements } from "./ast.js";
 
 import type { RbNode } from "./parser.js";
 
@@ -168,6 +170,21 @@ function ownIdentity(
     return null;
   }
   return { qualifiedName, bodyNesting: [qualifiedName, ...outerNesting] };
+}
+
+const definitionsAround = new EnclosingNodes<RbNode>(NESTING_TYPES);
+
+/** `Module.nesting` at a node, innermost first, read from the classes and modules written around it. */
+export function nestingAt(node: RbNode): readonly string[] {
+  const around = definitionsAround.of(node);
+  if (around === null) {
+    return [];
+  }
+  const outer = nestingAt(around);
+  const name = field(around, "name");
+  return name === null
+    ? outer
+    : (ownIdentity(name, outer)?.bodyNesting ?? outer);
 }
 
 function definedName(

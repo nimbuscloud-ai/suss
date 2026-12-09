@@ -82,6 +82,7 @@ export type {
   PyErrorHandlerCall,
   PyJobQueue,
   PyKnownMiddleware,
+  PyLibraryException,
   PyMiddlewareCall,
   PyMountCall,
   PyNotFound,

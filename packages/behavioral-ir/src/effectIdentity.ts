@@ -6,11 +6,11 @@
  * is the only place that multiplicity is kept, and a reader that needs
  * it reads the field rather than counting entries.
  *
- * Three fields stay out of the key. `groupId` and `location` say which
- * call site produced an effect rather than what the effect is, and
+ * Four fields stay out of the key. `groupId`, `location` and `caughtBy`
+ * say which site produced an effect rather than what the effect is, and
  * `count` is the result of the fold. The folded effect keeps the first
- * site's `location`. Only the top level is filtered, because an argument
- * object is free to have a field of its own called `count`.
+ * site's `location`, and the handlers around every site. Only the top
+ * level is filtered, since an argument may have a field called `count`.
  */
 
 import type { Effect } from "./index.js";
@@ -19,6 +19,7 @@ const NOT_IN_KEY: ReadonlySet<string> = new Set([
   "groupId",
   "count",
   "location",
+  "caughtBy",
 ]);
 
 /**
@@ -82,8 +83,28 @@ export function foldRepeatedEffects(
     }
 
     const first = kept[at] as Effect;
-    kept[at] = { ...first, count: (first.count ?? 1) + 1 };
+    kept[at] = withHandlersOf(
+      { ...first, count: (first.count ?? 1) + 1 },
+      effect,
+    );
   }
 
   return kept;
+}
+
+/** The folded call with what is around another of its sites. A site without a handler leaves it without one. */
+function withHandlersOf(folded: Effect, other: Effect): Effect {
+  if (folded.type !== "invocation" || folded.caughtBy === undefined) {
+    return folded;
+  }
+  const around = other.type === "invocation" ? other.caughtBy : undefined;
+  if (around === undefined) {
+    const { caughtBy: _, ...rest } = folded;
+    return rest;
+  }
+  const known = new Set(folded.caughtBy.map(stableJson));
+  const added = around.filter((one) => !known.has(stableJson(one)));
+  return added.length === 0
+    ? folded
+    : { ...folded, caughtBy: [...folded.caughtBy, ...added] };
 }

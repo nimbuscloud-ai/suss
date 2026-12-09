@@ -54,6 +54,7 @@ import {
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelSyntax } from "../walk/unwrap.js";
 import { nodeOfValue, type WalkArguments, walkArguments } from "./callOps.js";
+import { type HandlersIn, handlersIn } from "./caughtBy.js";
 import { ReadSites, readOpsAt } from "./factSource.js";
 import {
   constructionCallee,
@@ -513,7 +514,8 @@ function invocationsUnder(
   // A call finishes after everything written inside it, so ordering by
   // end puts a call in argument position before the call it feeds.
   calls.sort((a, b) => a.getEnd() - b.getEnd());
-  return calls.map((call) => invocationAt(call, root));
+  const handlers = handlersIn(root);
+  return calls.map((call) => invocationAt(call, root, handlers));
 }
 
 /**
@@ -536,8 +538,10 @@ export function invokedCallee(call: CallExpression | NewExpression): string {
 function invocationAt(
   call: CallExpression | NewExpression,
   func: Node,
+  handlers: HandlersIn,
 ): InvocationEffectLocation {
   const preconditions = collectPreconditions(call, func);
+  const caughtBy = handlers.around(call);
   return {
     effect: {
       type: "invocation",
@@ -545,6 +549,7 @@ function invocationAt(
       args: extractArgs(call),
       async: isAwaited(call),
       ...(preconditions.length > 0 ? { preconditions } : {}),
+      ...(caughtBy.length > 0 ? { caughtBy } : {}),
       location: lineRangeOf(call),
     },
     node: call,

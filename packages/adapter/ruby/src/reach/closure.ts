@@ -51,8 +51,7 @@ import {
   spanOf,
 } from "../ast.js";
 import { claimedNodesOf, claimingMethodOf } from "../claims.js";
-import { bodyOfMethod, claimsFactsOf } from "../discovery.js";
-import { ExceptionReader } from "../exceptionClasses.js";
+import { bodyOfMethod, claimsFactsOf, rescueFactsOf } from "../discovery.js";
 import { exitingBranches } from "../exits.js";
 import { INVOKE_METHOD, SENDING_METHODS } from "../facts/languageWords.js";
 import { nodeId } from "../facts/values.js";
@@ -383,10 +382,6 @@ export async function reachedFunctions(
   const summaries: BehavioralSummary[] = [];
   const summariesByKey = new Map<string, BehavioralSummary[]>();
   const library = options.libraryExceptions;
-  const exceptions =
-    library === undefined
-      ? null
-      : new ExceptionReader(options.context.lookup, library);
   for (const [keyAtom] of db.facts("reachable")) {
     const key = String(keyAtom);
     const target = functionByKey.get(key);
@@ -405,17 +400,17 @@ export async function reachedFunctions(
       summaries.push(summary);
       continue;
     }
-    const raises =
-      exceptions === null || library === undefined
-        ? []
-        : await helperRaiseEndings(
-            target.node,
-            nestingOf(target.enclosingQualifiedName),
-            exceptions,
-            library,
-            options.claimsIn,
-          );
     const build = (): BehavioralSummary => {
+      const raises =
+        library === undefined
+          ? []
+          : helperRaiseEndings(
+              target.node,
+              options.exceptions,
+              library,
+              options.claimsIn,
+              rescueFactsOf(options),
+            );
       const raw = libraryUnit(target, options, undefined, raises);
       dropPropertyReads(raw, propertyReadsByKey.get(key));
       const summary = assembleSummary(raw, { gapHandling });
@@ -442,9 +437,6 @@ export async function reachedFunctions(
         : ledger.charging(chargeOf(charges, key), () => {
             forgetEvaluations(options.context.facts);
             ledger.readFile(target.file);
-            for (const file of filesOfRaisedClasses(raises, options.context)) {
-              ledger.readFile(file);
-            }
             return build();
           });
     if (ledger !== undefined) {
@@ -1345,40 +1337,6 @@ export function libraryUnit(
     dependencyCalls: [],
     declaredContract: null,
   };
-}
-
-/**
- * The files that define the classes these raises raise and inherit
- * from. Their ancestry goes on the summary, so a cached summary is good
- * only while those files are unchanged.
- */
-function filesOfRaisedClasses(
-  raises: readonly EndingCall[],
-  context: ReachContext,
-): string[] {
-  const names = raises.flatMap(({ terminal }) =>
-    terminal.exceptionType === null
-      ? []
-      : [
-          terminal.exceptionType,
-          ...(terminal.exceptionAncestry?.ancestors ?? []),
-        ],
-  );
-  const files = names.flatMap((name) =>
-    (context.lookup.localDefinition?.(name) ?? []).map((block) => block.file),
-  );
-  return [...new Set(files)];
-}
-
-/**
- * The namespaces a method in this class looks a constant up in, nearest
- * first: one in `A::B` tries `A::B::X`, then `A::X`, then `X`.
- */
-function nestingOf(qualifiedName: string | null): string[] {
-  const segments = qualifiedName === null ? [] : qualifiedName.split("::");
-  return segments.map((_, at) =>
-    segments.slice(0, segments.length - at).join("::"),
-  );
 }
 
 /** A method's parameters as a summary lists them, with the defaults given for them. */

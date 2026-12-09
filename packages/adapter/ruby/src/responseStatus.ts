@@ -52,7 +52,7 @@ import {
 } from "./paths/settledConditions.js";
 import { guardInputs } from "./provenance.js";
 import { raisedTerminal } from "./raisedStatuses.js";
-import { escapingRaises } from "./raises.js";
+import { raisesIn } from "./raises.js";
 import { bodyReadingOfCall } from "./responseBody.js";
 import { evaluatedValue } from "./values/evaluator.js";
 
@@ -71,6 +71,7 @@ import type {
   SettledCondition,
 } from "@suss/extractor";
 import type { Range } from "./ast.js";
+import type { UnderHandlers } from "./caughtBy.js";
 import type { ControllerActions, RbStatusCall } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { RaisesRead } from "./raisedStatuses.js";
@@ -736,6 +737,7 @@ export function returnPathBranches(
     paths: readonly ConditionInfo<RbNode>[][],
     terminal: RawTerminal,
     at: RbNode | null,
+    under: UnderHandlers = {},
   ): void => {
     const placement = at === null ? undefined : enumerated.placement.get(at);
     for (const path of paths) {
@@ -750,6 +752,7 @@ export function returnPathBranches(
             effects: [],
             location: terminal.location,
             ...loopAroundOf({ loopAround: placement?.loopAround }),
+            ...under,
             isDefault: conditions.length === 0,
           },
           { effects },
@@ -770,6 +773,7 @@ export function returnPathBranches(
       enumerated.byTerminal.get(ending.call) ?? [],
       ending.terminal,
       ending.call,
+      ending.under,
     );
   }
   for (const rescue of clauseEnds.length === 0 ? [] : rescues) {
@@ -804,6 +808,8 @@ function rescuesOf(body: RbNode): RbNode[] {
 export interface EndingCall {
   call: RbNode;
   terminal: RawTerminal;
+  /** Set for a raise: the handlers written around it. */
+  under?: UnderHandlers;
 }
 
 /**
@@ -866,8 +872,7 @@ export function responseBranches(
   const claimed = claimedIn(method, options.facts);
   const responses = collectResponseCalls(body, responders, []);
   const returns = collectReturns(body, []);
-  const raises =
-    options.raises === undefined ? [] : escapingRaises(method, claimed);
+  const raises = options.raises === undefined ? [] : raisesIn(method, claimed);
   const handOffs = sometimesRespondingCalls(method, responders, options);
   const enumerated = enumerateWithCalls({
     body,
@@ -963,6 +968,7 @@ export function responseBranches(
             effects: [],
             location: terminal.location,
             ...loopAroundOf({ loopAround }),
+            ...read?.under?.get(call),
             isDefault: false,
           },
           placed,

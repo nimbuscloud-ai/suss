@@ -35,6 +35,7 @@ import { flaskRestxTestRoutes } from "./__fixtures__/flaskRestxPattern.js";
 import { storageChains } from "./__fixtures__/storageChains.js";
 import { extractPythonProject, findPythonFiles } from "./project.js";
 
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { CacheDiagnostic } from "@suss/extractor";
 import type { PythonPack } from "./pack.js";
 
@@ -923,6 +924,92 @@ describe("a test run replayed from the cache", () => {
     const fresh = await run(null);
 
     expect(fresh.summaries).not.toEqual(before.summaries);
+    expect(replayed.summaries).toEqual(fresh.summaries);
+  });
+});
+
+describe("a cached run over a route whose except lists a name from another file", () => {
+  const raisingPack: PythonPack = {
+    name: "fastapi-test",
+    protocol: "http",
+    discovery: [
+      {
+        type: "decoratedFunctionRoute",
+        importModule: ["fastapi"],
+        routes: fastapiTestRoutes(),
+        pathParamSyntax: "braces",
+        defaultStatusCode: 200,
+        responseStatusCalls: [
+          { callee: "fastapi.HTTPException", statusArgument: 0 },
+        ],
+        libraryExceptions: { "fastapi.HTTPException": {} },
+      } as PythonPack["discovery"][number],
+    ],
+  };
+
+  const route = (fallback: string) =>
+    `from fastapi import APIRouter\nfrom app.errors import Caught\nfrom app.helpers import find\n\nrouter = APIRouter()\n\n\n@router.get("/items")\ndef view(x):\n    try:\n        return find(x)\n    except Caught:\n        return ${fallback}\n`;
+
+  function caughtProject(): void {
+    write("app/__init__.py", "");
+    write(
+      "app/errors.py",
+      "from fastapi import HTTPException\n\nCaught = HTTPException\n",
+    );
+    write(
+      "app/helpers.py",
+      "from fastapi import HTTPException\n\n\ndef find(x):\n    if x:\n        raise HTTPException(404)\n    return x\n",
+    );
+    write("app/routes.py", route("None"));
+  }
+
+  const run = (cacheDir?: null) =>
+    extractPythonProject({
+      files: findPythonFiles(tmpDir),
+      roots: [tmpDir],
+      packs: [raisingPack],
+      projectRoot: tmpDir,
+      ...(cacheDir === null ? { cacheDir } : {}),
+    });
+
+  const statuses = (summaries: readonly BehavioralSummary[]) =>
+    summaries
+      .filter((one) => one.identity.name === "view")
+      .flatMap((one) => one.transitions)
+      .map(({ output }) =>
+        output.type === "response" && output.statusCode?.type === "literal"
+          ? output.statusCode.value
+          : output.type,
+      );
+
+  it("gives a cold run's summaries on a warm run", async () => {
+    caughtProject();
+    const cold = await run();
+    const warm = await run();
+
+    expect(warm.summaries).toEqual(cold.summaries);
+  });
+
+  it("gives what a run without the cache gives after the route's file changes", async () => {
+    caughtProject();
+    await run();
+    write("app/routes.py", route("[]"));
+    const replayed = await run();
+    const fresh = await run(null);
+
+    expect(replayed.summaries).toEqual(fresh.summaries);
+  });
+
+  it("gives what a run without the cache gives after the listed name is bound to another class", async () => {
+    caughtProject();
+    const before = await run(null);
+    await run();
+    write("app/errors.py", "Caught = KeyError\n");
+    const replayed = await run();
+    const fresh = await run(null);
+
+    expect(statuses(before.summaries)).not.toContain(404);
+    expect(statuses(fresh.summaries)).toContain(404);
     expect(replayed.summaries).toEqual(fresh.summaries);
   });
 });

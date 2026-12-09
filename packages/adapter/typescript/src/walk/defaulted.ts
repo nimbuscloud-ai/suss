@@ -41,7 +41,79 @@ import type { FunctionRoot } from "../conditions.js";
  */
 type Subject =
   | { kind: "read"; read: Node; text: string }
-  | { kind: "local"; local: Local };
+  | { kind: "local"; local: Local }
+  // Whatever expression a caller picks out.
+  | { kind: "matching"; matches: (expression: Node) => boolean };
+
+/**
+ * Whether an expression the caller picks out has a value once `test` has
+ * come out as `outcome`, read the way a presence test of a read is.
+ */
+export function isPresentAfter(
+  test: Node,
+  outcome: boolean,
+  matches: (expression: Node) => boolean,
+): boolean {
+  return isPresentWhen(test, outcome, { kind: "matching", matches });
+}
+
+/**
+ * Whether `test` comes out as `outcome` whenever the expression has a
+ * value. A presence test of it does, and so do `x !== null` and
+ * `x && x !== null`, but `x && ready` also asks something else.
+ */
+export function decidesPresence(
+  test: Node,
+  outcome: boolean,
+  matches: (expression: Node) => boolean,
+): boolean {
+  const expression = peelSyntax(test);
+  const negated = negatedOperand(expression);
+  if (negated !== null) {
+    return decidesPresence(negated, !outcome, matches);
+  }
+  if (!Node.isBinaryExpression(expression)) {
+    return isPresentAfter(expression, outcome, matches);
+  }
+  const operator = expression.getOperatorToken().getText();
+  if (!LOGICAL.has(operator)) {
+    return (
+      isPresentAfter(expression, outcome, matches) ||
+      differsFromNull(expression, outcome, matches)
+    );
+  }
+  const operands = [expression.getLeft(), expression.getRight()];
+  const decides = (operand: Node) => decidesPresence(operand, outcome, matches);
+  // `a && b` comes out true only when both do, and `a || b` false only when both do.
+  return (operator === "&&") === outcome
+    ? operands.every(decides)
+    : operands.some(decides);
+}
+
+const LOGICAL = new Set(["&&", "||"]);
+
+/** What `x !== null` and `x === null` come out as when `x` has a value. */
+const WHEN_NOT_NULL: Readonly<Record<string, boolean>> = {
+  "!==": true,
+  "===": false,
+};
+
+/** `x !== null` is true whenever `x` has a value, though a false one leaves `undefined` open. */
+function differsFromNull(
+  comparison: BinaryExpression,
+  outcome: boolean,
+  matches: (expression: Node) => boolean,
+): boolean {
+  const whenNotNull = WHEN_NOT_NULL[comparison.getOperatorToken().getText()];
+  const left = peelSyntax(comparison.getLeft());
+  const right = peelSyntax(comparison.getRight());
+  const tested = Node.isNullLiteral(left) ? right : left;
+  return (
+    whenNotNull === outcome &&
+    (Node.isNullLiteral(left) || Node.isNullLiteral(right)) &&
+    matches(tested)
+  );
+}
 
 /** A local the read initializes, and the function it is visible in. */
 interface Local {
@@ -83,6 +155,9 @@ export function isDefaultedAt(node: Node): boolean {
 function isSubject(subject: Subject, expression: Node): boolean {
   if (subject.kind === "local") {
     return Node.isIdentifier(expression) && refersTo(expression, subject.local);
+  }
+  if (subject.kind === "matching") {
+    return subject.matches(expression);
   }
   return expression.getText() === subject.text;
 }

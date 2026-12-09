@@ -67,7 +67,7 @@ interface Run {
   cacheLine: string;
 }
 
-function extract(label: string, extra: string[] = []): Run {
+function extract(label: string, extra: string[] = [], framework = "node"): Run {
   const out = path.join(tmpDir, "out", `${label}.json`);
   const result = spawnSync(
     process.execPath,
@@ -77,7 +77,7 @@ function extract(label: string, extra: string[] = []): Run {
       "-p",
       path.join(tmpDir, "tsconfig.json"),
       "-f",
-      "node",
+      framework,
       "--timing",
       ...extra,
       "-o",
@@ -312,6 +312,106 @@ describe("a partial run of the extraction cache", () => {
       expect(removed.written).toBe(removedFresh.written);
     },
   );
+});
+
+/** A NestJS route whose `catch` throws again what an `AppError` test matches, with `AppError` behind a re-export. */
+function caughtProject(appError: string, fallback = "none"): void {
+  write("package.json", [JSON.stringify({ name: "items-api" })]);
+  write("tsconfig.json", [
+    JSON.stringify({
+      compilerOptions: {
+        experimentalDecorators: true,
+        module: "esnext",
+        moduleResolution: "bundler",
+      },
+      include: ["src"],
+    }),
+  ]);
+  write("node_modules/@nestjs/common/index.d.ts", [
+    "export declare const Controller: (...args: unknown[]) => ClassDecorator;",
+    "export declare const Get: (...args: unknown[]) => MethodDecorator;",
+    "export declare class HttpException extends Error {}",
+    "export declare class NotFoundException extends HttpException {}",
+  ]);
+  write("src/errors/appError.ts", [appError]);
+  write("src/errors/index.ts", ['export { AppError } from "./appError";']);
+  write("src/items.controller.ts", [
+    'import { Controller, Get, NotFoundException } from "@nestjs/common";',
+    'import { AppError } from "./errors";',
+    "",
+    '@Controller("items")',
+    "export class ItemsController {",
+    "  @Get()",
+    "  view(id: string) {",
+    "    try {",
+    '      if (id === "gone") {',
+    "        throw new NotFoundException();",
+    "      }",
+    "      return id;",
+    "    } catch (error) {",
+    "      if (error instanceof AppError) {",
+    "        throw error;",
+    "      }",
+    `      return "${fallback}";`,
+    "    }",
+    "  }",
+    "}",
+  ]);
+  write("src/totals.ts", [
+    "export function formatTotal(cents: number): string {",
+    "  return (cents / 100).toFixed(2);",
+    "}",
+  ]);
+}
+
+function statusesOf(run: Run): unknown[] {
+  const summaries: Array<{
+    kind: string;
+    transitions: Array<{ output: { statusCode?: { value?: unknown } } }>;
+  }> = JSON.parse(run.written);
+  return summaries
+    .filter((summary) => summary.kind === "handler")
+    .flatMap((summary) =>
+      summary.transitions.map((one) => one.output.statusCode?.value),
+    );
+}
+
+describe("a cached run over a NestJS route whose catch tests a class", () => {
+  const REEXPORTED =
+    'export { HttpException as AppError } from "@nestjs/common";';
+  const OWN = "export class AppError extends Error {}";
+
+  it("writes the cold run's output on a warm run", () => {
+    caughtProject(REEXPORTED);
+    const cold = extract("cold", [], "nestjs-rest");
+    const warm = extract("warm", [], "nestjs-rest");
+
+    expect(warm.cacheLine).toContain("cache: hit");
+    expect(statusesOf(cold)).toContain(404);
+    expect(warm.written).toBe(cold.written);
+  });
+
+  it("writes what a run without the cache writes after the route's own file changes", () => {
+    caughtProject(REEXPORTED);
+    extract("cold", [], "nestjs-rest");
+    caughtProject(REEXPORTED, "nothing");
+    const partial = extract("partial", [], "nestjs-rest");
+    const fresh = extract("fresh", ["--no-cache"], "nestjs-rest");
+
+    expect(partial.cacheLine).toContain("cache: partial");
+    expect(partial.written).toBe(fresh.written);
+  });
+
+  it("writes what a run without the cache writes after the tested class changes in another file", () => {
+    caughtProject(REEXPORTED);
+    extract("cold", [], "nestjs-rest");
+    write("src/errors/appError.ts", [OWN]);
+    const partial = extract("partial", [], "nestjs-rest");
+    const fresh = extract("fresh", ["--no-cache"], "nestjs-rest");
+
+    expect(statusesOf(fresh)).not.toContain(404);
+    expect(partial.written).toBe(fresh.written);
+  });
 });
 
 function names(run: Run): string[] {

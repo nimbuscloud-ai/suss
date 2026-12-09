@@ -33,6 +33,8 @@ import {
 import { lineRangeOf, startLineOf } from "./lines.js";
 import { computePathConditions } from "./paths/pathConditions.js";
 import { recordProvenance } from "./provenance.js";
+import { type HandlersIn, handlersIn } from "./resolve/caughtBy.js";
+import { raisedClassOf } from "./resolve/exceptionClasses.js";
 import {
   extractInvocationEffects,
   invokedCallee,
@@ -93,6 +95,31 @@ import type { ResolveCallee } from "./terminals/helperResolution.js";
 /** Only an invocation records what had to be true before it ran. */
 const preconditionsOf = (effect: RawEffect): RawCondition[] | undefined =>
   effect.type === "invocation" ? effect.preconditions : undefined;
+
+/**
+ * The class a throw with a status throws, and the handlers around it. A
+ * throw without a status keeps its branch whatever catches it, because the
+ * branch is the only place its condition is recorded.
+ */
+function underHandlers(
+  node: Node,
+  terminal: RawTerminal,
+  handlers: HandlersIn,
+): Pick<RawBranch, "raised" | "caughtBy"> {
+  if (
+    terminal.kind !== "throw" ||
+    terminal.statusCode === null ||
+    !Node.isThrowStatement(node)
+  ) {
+    return {};
+  }
+  const raised = raisedClassOf(node.getExpression());
+  const caughtBy = handlers.around(node);
+  return {
+    ...(raised === null ? {} : { raised }),
+    ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
+  };
+}
 
 /** Where the call behind a plain invocation is written, for the shared branch test. */
 function invocationSite(call: InvocationEffectLocation): EffectSite {
@@ -399,6 +426,7 @@ export function extractRawBranches(
   }
 
   const settled = new Map<Node, SettledCondition | null>();
+  const handlers = handlersIn(func);
   const branchesAt = (
     node: Node,
     terminal: RawTerminal,
@@ -408,6 +436,7 @@ export function extractRawBranches(
     // branch, since a terminal that cannot fire is not behavior.
     const conditionLists = byTerminal.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
+    const raise = underHandlers(node, terminal, handlers);
     return conditionLists.map((infos): RawBranch => {
       // When two terminals share a node, `whenAlso` is the only thing
       // that tells them apart. The path conditions cannot, because
@@ -433,6 +462,7 @@ export function extractRawBranches(
         location: terminal.location,
         ...(loopAround === undefined ? {} : { loopAround }),
         isDefault: isDefaultConditionList(infos),
+        ...raise,
       };
     });
   };

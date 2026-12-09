@@ -94,7 +94,7 @@ function parameterPath(expr: Node): Reference | null {
 }
 
 /** Whether a name was declared as a parameter of the code around it. */
-function isParameter(identifier: Node): boolean {
+export function isParameter(identifier: Node): boolean {
   const declarations = identifier.getSymbol()?.getDeclarations() ?? [];
   return declarations.some((declaration) =>
     Node.isParameterDeclaration(declaration),

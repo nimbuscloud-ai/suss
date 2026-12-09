@@ -15,11 +15,13 @@ import {
 } from "@suss/extractor";
 
 import { children, NodeSet } from "../ast.js";
+import { handlersIn } from "../caughtBy.js";
 import { guardInputs } from "../provenance.js";
 import { lowerPythonBody } from "./lowering.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
 import { settledConditionOf } from "./settledConditions.js";
 
+import type { RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   ConditionInfo,
@@ -32,6 +34,7 @@ import type {
   SettledCondition,
   TerminalPlacement,
 } from "@suss/extractor";
+import type { HandlersIn } from "../caughtBy.js";
 import type { PyNode } from "../parser.js";
 import type { RaisedResponse } from "./raisedResponses.js";
 
@@ -40,7 +43,12 @@ export type InvocationEffect = Extract<RawEffect, { type: "invocation" }>;
 /** One place a body ends: a return, a raise, or a call that hands the request on to what the function wraps. */
 export type BodyTerminal =
   | { type: "return"; statement: PyNode }
-  | { type: "raise"; statement: PyNode; terminal: RawTerminal }
+  | {
+      type: "raise";
+      statement: PyNode;
+      terminal: RawTerminal;
+      raised?: RaisedClass | undefined;
+    }
   | { type: "continuation"; statement: PyNode };
 
 /** Everything about a branch except the conditions and the effects on the path that reaches it. */
@@ -85,6 +93,7 @@ export function bodyTerminals(
         type: "raise",
         statement: response.statement,
         terminal: response.terminal,
+        raised: response.raised,
       }),
     ),
     ...continuations.map(
@@ -132,6 +141,25 @@ function conditionInputs(
   return operands.length === 0
     ? undefined
     : guardInputs(operands, { facts: options.facts, unit });
+}
+
+/**
+ * The class a branch raises and the handlers it is written under. A raise
+ * suss has no status for keeps its branch, whatever catches it, because
+ * the branch is the only record of the condition it runs under.
+ */
+function underHandlers(
+  found: BodyTerminal,
+  handlers: HandlersIn | null,
+): Pick<RawBranch, "raised" | "caughtBy"> {
+  if (found.type !== "raise" || found.raised === undefined) {
+    return {};
+  }
+  const caughtBy = handlers?.around(found.statement) ?? [];
+  return {
+    raised: found.raised,
+    ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
+  };
 }
 
 /** One branch per path to each terminal, and one per path off the end when the caller says what that does. */
@@ -204,11 +232,15 @@ export function enumerateBodyBranches(
     }
   };
 
+  const handlers =
+    options.body === null || options.raised.length === 0
+      ? null
+      : handlersIn(options.body, options.facts);
   for (const found of options.terminals) {
     const paths = enumerated.byTerminal.get(found.statement);
     if (paths !== undefined) {
       push(
-        options.branchOf(found),
+        { ...options.branchOf(found), ...underHandlers(found, handlers) },
         paths,
         enumerated.placement.get(found.statement),
       );

@@ -15,6 +15,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
 import { referencedSymbol } from "../facts/extract.js";
+import { catchesAround } from "../resolve/handlers.js";
 import { hasBody } from "../resolve/unfollowedCall.js";
 import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
@@ -538,20 +539,7 @@ export function statementOf(node: Node): Statement<Node> {
  * after the `try` still run.
  */
 function caughtInSameFunction(node: Node): boolean {
-  let child = node;
-  let parent = node.getParent();
-  while (parent !== undefined && !isRoot(parent)) {
-    if (
-      Node.isTryStatement(parent) &&
-      parent.getCatchClause() !== undefined &&
-      parent.getTryBlock() === child
-    ) {
-      return true;
-    }
-    child = parent;
-    parent = parent.getParent();
-  }
-  return false;
+  return catchesAround(node, isRoot).length > 0;
 }
 
 /** The statements of an `if` arm or a loop body, braced or not. */

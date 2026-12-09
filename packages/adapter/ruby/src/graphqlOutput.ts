@@ -50,6 +50,7 @@ import type { RawBranch, RawTerminal } from "@suss/extractor";
 import type { Ancestry, ReachedBody } from "./ancestry.js";
 import type { BlockConfigures, CallArgs, Range } from "./ast.js";
 import type { BodyReport } from "./discovery.js";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { GraphqlObjectFields, RbGraphqlTypeWrapper } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { TypeReadContext } from "./typeShape.js";
@@ -501,6 +502,7 @@ export interface ResolverRead {
   body: BodyReport;
   declared: DeclaredOutput | null;
   facts: Database | undefined;
+  exceptions: RunExceptions | undefined;
   errorClassNames: readonly string[];
 }
 
@@ -525,7 +527,7 @@ export function resolverBranches(read: ResolverRead): RawBranch[] {
     [],
     facts,
     undefined,
-    raiseEndings(method, facts),
+    raiseEndings(method, facts, read.exceptions),
     (statement, location) =>
       endingAt(valuesReturnedAt(method, statement)[0], location),
   ) ?? [

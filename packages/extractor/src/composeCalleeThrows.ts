@@ -5,10 +5,11 @@
  * A route that calls a helper which raises `HTTPException(404)` sends a
  * 404 although nothing the route writes says so. The adapter records the
  * raise on the helper's summary, as a response or as a throw. The rules
- * below follow the calls from one helper to the next, and the route gets
- * a transition at its call for each raise they reach. A throw with no
- * status the framework sends counts only where an error handler surely
- * catches it. This package's DESIGN.md has the rest.
+ * follow the calls from one helper to the next, as far as no handler
+ * around a call catches what it raises, and the route gets a transition
+ * at its call for each raise that reaches it. A throw with no status the
+ * framework sends counts only where an error handler surely catches it.
+ * This package's DESIGN.md has the rest.
  */
 
 import { createHash } from "node:crypto";
@@ -18,37 +19,37 @@ import {
   CallTargets,
   exchangesHttpResponses,
   readWrapperMetadata,
+  withWrapperMetadata,
 } from "@suss/behavioral-ir";
-import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
 
+import { catchMatch } from "./caughtOnTheWay.js";
 import {
-  catchMatch,
   uncaughtResponse,
   withContractStatusGaps,
   withDistinctIds,
 } from "./composeWrappers.js";
+import {
+  type HelperRaise,
+  type Invocation,
+  raisedByHelper,
+  raiseGetsOut,
+} from "./helperRaises.js";
 
 import type {
   BehavioralSummary,
-  Effect,
   Predicate,
   Transition,
   WrapperReference,
 } from "@suss/behavioral-ir";
 import type { ComposeOptions } from "./composeWrappers.js";
 
-type Invocation = Extract<Effect, { type: "invocation" }>;
 type Output = Transition["output"];
 
-/** A helper raises what it ends with, and what any helper it calls raises. */
-const RAISES_RULES = [
-  rule("raises", [v("f"), v("e")], [lit("endsWith", v("f"), v("e"))]),
-  rule(
-    "raises",
-    [v("f"), v("e")],
-    [lit("calls", v("f"), v("g")), lit("raises", v("g"), v("e"))],
-  ),
-];
+/** A way a call ends its unit's request, and whether it surely can. */
+interface AtCall {
+  output: Output;
+  sure: boolean;
+}
 
 /**
  * Every summary, with each unit that serves a request given a
@@ -71,84 +72,6 @@ export function composeCalleeThrows(
   );
 }
 
-/**
- * Each helper, with the outcomes it or a helper it calls can end the
- * request with. Two raises that end it the same way are one outcome, so
- * the rules derive a row per helper and outcome rather than per raise.
- */
-function raisedByHelper(
-  summaries: readonly BehavioralSummary[],
-  targets: CallTargets,
-): Map<BehavioralSummary, Output[]> {
-  const helpers = summaries.filter((summary) => summary.kind === "library");
-  const numberOf = new Map(helpers.map((helper, at) => [helper, at]));
-  const db = new Database();
-  const outcomes: Output[] = [];
-  const outcomeAt = new Map<string, number>();
-  helpers.forEach((helper, at) => {
-    for (const transition of helper.transitions) {
-      const outcome = outcomeOf(transition.output);
-      if (outcome === null) {
-        continue;
-      }
-      const key = JSON.stringify(outcome);
-      let index = outcomeAt.get(key);
-      if (index === undefined) {
-        index = outcomes.length;
-        outcomeAt.set(key, index);
-        outcomes.push(outcome);
-      }
-      db.add("endsWith", [at, index]);
-    }
-    for (const effect of invocationsOf(helper)) {
-      const callee = targets.reachedBy(effect, helper);
-      const calleeAt = callee === null ? undefined : numberOf.get(callee);
-      if (calleeAt !== undefined) {
-        db.add("calls", [at, calleeAt]);
-      }
-    }
-  });
-  if (outcomes.length === 0) {
-    return new Map();
-  }
-
-  evaluate(db, RAISES_RULES);
-  const found = new Map<BehavioralSummary, number[]>();
-  for (const [at, index] of db.facts("raises")) {
-    const helper = helpers[Number(at)];
-    if (helper !== undefined) {
-      found.set(helper, [...(found.get(helper) ?? []), Number(index)]);
-    }
-  }
-  return new Map(
-    [...found].map(([helper, indexes]) => [
-      helper,
-      indexes.sort((a, b) => a - b).flatMap((index) => outcomes[index] ?? []),
-    ]),
-  );
-}
-
-/**
- * How a helper's transition can end a request, as the route that calls
- * it sees it: a response a helper raised, a throw the framework has a
- * status for, or a throw whose class the run read, which a handler
- * listing classes can be sure it catches. A throw's message stays on
- * the helper. Null for any other transition.
- */
-function outcomeOf(output: Output): Output | null {
-  if (output.type === "response") {
-    return output;
-  }
-  if (
-    output.type !== "throw" ||
-    (output.statusWhenUncaught === undefined &&
-      output.exceptionAncestors === undefined)
-  ) {
-    return null;
-  }
-  return { ...output, message: null };
-}
-
 /** A route, or code the framework runs around one. */
 function servesRequests(summary: BehavioralSummary): boolean {
   if (summary.kind === "middleware") {
@@ -164,14 +87,14 @@ function servesRequests(summary: BehavioralSummary): boolean {
 
 function withCalleeThrows(
   unit: BehavioralSummary,
-  raised: ReadonlyMap<BehavioralSummary, Output[]>,
+  raised: ReadonlyMap<BehavioralSummary, HelperRaise[]>,
   targets: CallTargets,
   keepGaps: boolean,
 ): BehavioralSummary {
   const handlers = (readWrapperMetadata(unit)?.applied ?? []).filter(
     (reference) => reference.onThrow === true,
   );
-  const added: Transition[] = [];
+  const added = new Map<string, Transition>();
   const seen = new Set<string>();
   for (const transition of unit.transitions) {
     transition.effects.forEach((effect, index) => {
@@ -179,29 +102,39 @@ function withCalleeThrows(
         return;
       }
       const site = `${effect.callee}@${effect.location?.start ?? ""}`;
+      // A call folded with others is under their handlers as well on the paths that make them.
+      const under = `${site} ${JSON.stringify(effect.caughtBy)}`;
       const callee = targets.reachedBy(effect, unit);
       const reached = callee === null ? undefined : raised.get(callee);
-      if (reached === undefined || seen.has(site)) {
+      if (reached === undefined || seen.has(under)) {
         return;
       }
-      seen.add(site);
+      seen.add(under);
       const conditions = [...(effect.preconditions ?? []), raisedAt(effect)];
-      for (const output of outputsAtCall(reached, unit, handlers)) {
-        added.push({
-          id: transitionIdAtCall(unit, output, conditions),
+      const past = raisesPast(effect, reached);
+      for (const { output, sure } of outputsAtCall(past, unit, handlers)) {
+        const id = transitionIdAtCall(unit, output, conditions);
+        const key = `${site} ${id}`;
+        const before = added.get(key);
+        if (before !== undefined && (!sure || isSure(before))) {
+          continue;
+        }
+        added.set(key, {
+          id,
           conditions,
           output,
           effects: transition.effects.slice(0, index + 1),
           location: effect.location ?? transition.location,
           isDefault: false,
+          ...(sure ? {} : { metadata: MAY_BE_CAUGHT }),
         });
       }
     });
   }
-  if (added.length === 0) {
+  if (added.size === 0) {
     return unit;
   }
-  const transitions = withDistinctIds([...unit.transitions, ...added]);
+  const transitions = withDistinctIds([...unit.transitions, ...added.values()]);
   // A status the contract declares that only a helper sends is produced.
   return keepGaps
     ? {
@@ -212,29 +145,51 @@ function withCalleeThrows(
     : { ...unit, transitions };
 }
 
+/** The mark on an outcome that a handler around the call may catch. */
+const MAY_BE_CAUGHT = withWrapperMetadata(undefined, { catchUncertain: true });
+
+function isSure(transition: Transition): boolean {
+  return readWrapperMetadata(transition)?.catchUncertain !== true;
+}
+
+/** What a helper raises that gets past the handlers around the call, less surely where one may catch it. */
+function raisesPast(
+  effect: Invocation,
+  raises: readonly HelperRaise[],
+): HelperRaise[] {
+  return raises.flatMap((raise) => {
+    const answer = raiseGetsOut(effect.caughtBy, raise);
+    return answer === "no"
+      ? []
+      : [{ ...raise, sure: raise.sure && answer === "yes" }];
+  });
+}
+
 /**
  * What each outcome is at the call, each different one once, by status
  * and then by spelling, so the order does not depend on which summary
  * the run read first.
  */
 function outputsAtCall(
-  outcomes: readonly Output[],
+  raises: readonly HelperRaise[],
   unit: BehavioralSummary,
   handlers: readonly WrapperReference[],
-): Output[] {
-  const byKey = new Map<string, Output>();
-  for (const outcome of outcomes) {
-    const output = outputAtCall(outcome, unit, handlers);
+): AtCall[] {
+  const byKey = new Map<string, AtCall>();
+  for (const raise of raises) {
+    const output = outputAtCall(raise.output, unit, handlers);
     if (output !== null) {
-      byKey.set(JSON.stringify(output), output);
+      const key = JSON.stringify(output);
+      const sure = raise.sure || byKey.get(key)?.sure === true;
+      byKey.set(key, { output, sure });
     }
   }
   return [...byKey]
     .sort(
       ([keyA, a], [keyB, b]) =>
-        statusOf(a) - statusOf(b) || keyA.localeCompare(keyB),
+        statusOf(a.output) - statusOf(b.output) || keyA.localeCompare(keyB),
     )
-    .map(([, output]) => output);
+    .map(([, atCall]) => atCall);
 }
 
 /** The status an outcome sends, now or when nothing catches it, with one that has none last. */
@@ -299,12 +254,4 @@ function raisedAt(effect: Invocation): Predicate {
     sourceText: `${effect.callee} throws`,
     reason: "complexExpression",
   };
-}
-
-function invocationsOf(summary: BehavioralSummary): Invocation[] {
-  return summary.transitions.flatMap((transition) =>
-    transition.effects.filter(
-      (effect): effect is Invocation => effect.type === "invocation",
-    ),
-  );
 }

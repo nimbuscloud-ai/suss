@@ -30,6 +30,7 @@ import { railsTestPack } from "./__fixtures__/railsControllerPattern.js";
 import { rspecTestPack } from "./__fixtures__/rspecPattern.js";
 import { extractRubyProject, findRubyFiles } from "./project.js";
 
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { CacheDiagnostic } from "@suss/extractor";
 import type { RubyPack } from "./pack.js";
 
@@ -793,5 +794,82 @@ describe("extractRubyProject's on-disk cache", () => {
     });
 
     expect(fs.existsSync(path.join(tmpDir, ".suss", "cache"))).toBe(false);
+  });
+});
+
+describe("a cached run over an action whose rescue lists the parent of what it raises", () => {
+  const packs = (): RubyPack[] => [
+    railsTestPack({
+      root: path.join(tmpDir, "app", "controllers"),
+      routesFor: (controller, action) => [
+        { method: "GET", path: `/${controller}/${action}` },
+      ],
+      responseStatusCalls: [
+        { name: "head", statusArgument: 0, statusKeyword: "status" },
+      ],
+      statusCodeNames: { ok: 200, conflict: 409, gone: 410 },
+    }),
+  ];
+
+  const controller = (fallback: string) =>
+    `class GrovesController < ApplicationController\n  def show\n    raise Lost if params[:id] == "lost"\n    head :ok\n  rescue Missing\n    head :${fallback}\n  end\nend\n`;
+
+  function caughtProject(): void {
+    write(
+      "app/controllers/application_controller.rb",
+      "class ApplicationController\nend\n",
+    );
+    write("app/errors/missing.rb", "class Missing < StandardError; end\n");
+    write("app/errors/lost.rb", "class Lost < Missing; end\n");
+    write("app/controllers/groves_controller.rb", controller("conflict"));
+  }
+
+  const run = (cacheDir?: null) =>
+    extractRubyProject({
+      files: findRubyFiles(tmpDir),
+      packs: packs(),
+      projectRoot: tmpDir,
+      ...(cacheDir === null ? { cacheDir } : {}),
+    });
+
+  const outcomes = (summaries: readonly BehavioralSummary[]) =>
+    summaries
+      .filter((one) => one.identity.name === "show")
+      .flatMap((one) => one.transitions)
+      .map(({ output }) =>
+        output.type === "response" && output.statusCode?.type === "literal"
+          ? output.statusCode.value
+          : output.type,
+      );
+
+  it("gives a cold run's summaries on a warm run", async () => {
+    caughtProject();
+    const cold = await run();
+    const warm = await run();
+
+    expect(warm.summaries).toEqual(cold.summaries);
+  });
+
+  it("gives what a run without the cache gives after the action's file changes", async () => {
+    caughtProject();
+    await run();
+    write("app/controllers/groves_controller.rb", controller("gone"));
+    const replayed = await run();
+    const fresh = await run(null);
+
+    expect(replayed.summaries).toEqual(fresh.summaries);
+  });
+
+  it("gives what a run without the cache gives after the raised class's parent changes in another file", async () => {
+    caughtProject();
+    const before = await run(null);
+    await run();
+    write("app/errors/lost.rb", "class Lost < StandardError; end\n");
+    const replayed = await run();
+    const fresh = await run(null);
+
+    expect(outcomes(before.summaries)).not.toContain("throw");
+    expect(outcomes(fresh.summaries)).toContain("throw");
+    expect(replayed.summaries).toEqual(fresh.summaries);
   });
 });

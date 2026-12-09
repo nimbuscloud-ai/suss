@@ -155,6 +155,12 @@ export interface RubyPack {
    * `presence`. A read followed by one of these and `||` has a fallback.
    */
   blankToNil?: string[];
+  /**
+   * Methods the library adds to every object, nil included, that tell
+   * whether the receiver is present, and what each returns for a present
+   * one, such as ActiveSupport's `present?` and `blank?`.
+   */
+  presenceMethods?: Record<string, boolean>;
   /** How the library builds test records from named factories. */
   factories?: RbFactories[];
   /** How a class-based test runner declares tests, as Minitest does. */
