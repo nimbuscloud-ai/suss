@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { restBinding } from "@suss/behavioral-ir";
 import { runCli } from "@suss/cli";
@@ -59,13 +59,27 @@ function summary(
   };
 }
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 /**
  * Two routes and their callers: one caller suss read in part, so its
  * unhandled status is low confidence, a status suss could not read, and
  * one unhandled status at high confidence.
  */
 function summariesFolder(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-counts-"));
+  const dir = makeTempDir("suss-counts-");
   const parcels = summary(
     "handler",
     "src/parcels.ts",
@@ -140,7 +154,7 @@ async function quietly(args: string[]): Promise<number> {
 describe("the finding counts", () => {
   it("are the same in check --json, check's text, map --json and suss_check", async () => {
     const dir = summariesFolder();
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), "suss-counts-out-"));
+    const work = makeTempDir("suss-counts-out-");
     const jsonFile = path.join(work, "check.json");
     const textFile = path.join(work, "check.txt");
     const mapFile = path.join(work, "map.json");
@@ -198,7 +212,7 @@ describe("the groups suss_check returns", () => {
 
   /** Routes behind one middleware that sends 403, each with a caller that handles no failure. */
   function routesBehindOneFilter(): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-groups-"));
+    const dir = makeTempDir("suss-groups-");
     const names = ["parcels", "depots"];
     const from = { file: "src/auth.ts", name: "requireLogin" };
     const routes = names.map((name) =>

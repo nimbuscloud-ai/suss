@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   restBinding,
@@ -1804,8 +1804,17 @@ describe("a Lambda the template declares no trigger for", () => {
     metadata: {},
   });
 
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   const inspectAll = (summaries: BehavioralSummary[]): string => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-trigger-"));
+    tempDirs.push(dir);
     const file = path.join(dir, "code.json");
     fs.writeFileSync(file, JSON.stringify(summaries));
     return captureStdout(() => inspect({ file })).output;
@@ -1886,10 +1895,14 @@ describe("a config read in a body", () => {
 
   it("says which variable the body reads", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-config-"));
-    const file = path.join(dir, "code.json");
-    fs.writeFileSync(file, JSON.stringify([readsBucket]));
-    const { output } = captureStdout(() => inspect({ file }));
+    try {
+      const file = path.join(dir, "code.json");
+      fs.writeFileSync(file, JSON.stringify([readsBucket]));
+      const { output } = captureStdout(() => inspect({ file }));
 
-    expect(output).toContain("+ reads runtime-config BUCKET");
+      expect(output).toContain("+ reads runtime-config BUCKET");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -12,15 +12,25 @@ import {
   projectFilesOf,
 } from "./language.js";
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 describe("detectLanguages", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-language-"));
-  });
-
-  afterEach(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
+    dir = makeTempDir("suss-language-");
   });
 
   function write(relative: string, contents = ""): void {
@@ -36,7 +46,7 @@ describe("detectLanguages", () => {
       "setup.py",
       "Pipfile",
     ]) {
-      const project = fs.mkdtempSync(path.join(os.tmpdir(), "suss-py-"));
+      const project = makeTempDir("suss-py-");
       fs.writeFileSync(path.join(project, marker), "");
       expect(detectLanguages(project), marker).toEqual(["python"]);
     }
@@ -81,20 +91,20 @@ describe("detectLanguages", () => {
 
 describe("languageOfProject", () => {
   it("reads a directory of Python as Python", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-py-"));
+    const dir = makeTempDir("suss-py-");
     fs.writeFileSync(path.join(dir, "requirements.txt"), "fastapi\n");
     expect(languageOfProject(dir)).toEqual({ language: "python" });
   });
 
   it("keeps reading a mixed project as TypeScript, the way every run before did", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-mixed-"));
+    const dir = makeTempDir("suss-mixed-");
     fs.writeFileSync(path.join(dir, "package.json"), "{}");
     fs.writeFileSync(path.join(dir, "script.py"), "x = 1\n");
     expect(languageOfProject(dir)).toEqual({ language: "typescript" });
   });
 
   it("says it cannot tell, and how to say so, for an empty directory", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-empty-"));
+    const dir = makeTempDir("suss-empty-");
     const answer = languageOfProject(dir);
     expect("cannotTell" in answer && answer.cannotTell).toContain("--lang");
   });

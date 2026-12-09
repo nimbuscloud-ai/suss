@@ -3,9 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { restBinding } from "@suss/behavioral-ir";
+import { forgetBaseReads } from "@suss/cli";
 
 import { Project } from "./project.js";
 import {
@@ -25,12 +26,31 @@ function textOf(result: { content: Array<{ type: string }> }): string {
     .join("");
 }
 
+const tempDirs: string[] = [];
+const openProjects: Project[] = [];
+
+afterEach(() => {
+  for (const project of openProjects.splice(0)) {
+    project.close();
+  }
+  forgetBaseReads();
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 /**
  * A Rails app whose database nothing in it settles, so the activerecord
  * pack reads nothing and the extract leaves a note saying so.
  */
 function railsAppWithoutItsDatabase(prefix: string): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const root = makeTempDir(prefix);
   const files: Record<string, string> = {
     "Gemfile.lock":
       "GEM\n  remote: https://rubygems.org/\n  specs:\n    rails (7.1.0)\n\nDEPENDENCIES\n  rails\n",
@@ -119,9 +139,10 @@ function routeServedBy(service: string): BehavioralSummary {
 }
 
 async function projectWith(count: number): Promise<Project> {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tools-"));
+  const root = makeTempDir("suss-tools-");
   manyRoutes(root, count);
   const project = new Project({ root, watch: false });
+  openProjects.push(project);
   await project.start();
   return project;
 }
@@ -168,7 +189,7 @@ describe("the tools, on a project bigger than one answer", () => {
   }, 60_000);
 
   it("lists a boundary two summaries files both provide", async () => {
-    const summaryDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tools-"));
+    const summaryDir = makeTempDir("suss-tools-");
     for (const service of ["accounts", "billing"]) {
       fs.writeFileSync(
         path.join(summaryDir, `${service}.json`),
@@ -352,20 +373,19 @@ describe("the tools, on a project bigger than one answer", () => {
   it("repeats the pack health block the extracts printed on stderr", async () => {
     const root = railsAppWithoutItsDatabase("suss-tools-health-");
     const project = new Project({ root, watch: false });
+    openProjects.push(project);
     await project.start();
 
     const text = textOf(statusTool(project));
     expect(text).toMatch(
       /no-config\s+activerecord\s+doesn't read anything until storageSystem is set/,
     );
-
-    project.close();
-    fs.rmSync(root, { recursive: true, force: true });
   }, 60_000);
 
   it("says in suss_ask's needs which pack read nothing for want of an option", async () => {
     const root = railsAppWithoutItsDatabase("suss-tools-ask-config-");
     const project = new Project({ root, watch: false });
+    openProjects.push(project);
     await project.start();
 
     const result = await askTool(project, {
@@ -382,9 +402,6 @@ describe("the tools, on a project bigger than one answer", () => {
         "The activerecord pack didn't read anything, because storageSystem is not set",
       ),
     ]);
-
-    project.close();
-    fs.rmSync(root, { recursive: true, force: true });
   }, 60_000);
 
   it("says only that a build is in flight when the first one has not finished", () => {
@@ -436,22 +453,21 @@ describe("the tools, on a project bigger than one answer", () => {
   });
 
   it("says a project with nothing set up will answer nothing", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tools-bare-"));
+    const root = makeTempDir("suss-tools-bare-");
     const project = new Project({ root, watch: false });
+    openProjects.push(project);
     await project.start();
 
     const text = textOf(statusTool(project));
     expect(text).toContain("that matches a pack");
     expect(text).toContain("suss init");
-
-    project.close();
-    fs.rmSync(root, { recursive: true, force: true });
   });
 
   it("says in the check result whether the project has source no pack matched or none suss reads", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tools-empty-"));
+    const root = makeTempDir("suss-tools-empty-");
     fs.writeFileSync(path.join(root, "orders.sql"), "select 1\n");
     const project = new Project({ root, watch: false });
+    openProjects.push(project);
     await project.start();
 
     const uncovered = (await checkTool(project, {})).structuredContent as {
@@ -464,13 +480,10 @@ describe("the tools, on a project bigger than one answer", () => {
       run: Array<{ kind: string }>;
     };
     expect(unmatched.run.map((one) => one.kind)).toEqual(["noPackMatched"]);
-
-    project.close();
-    fs.rmSync(root, { recursive: true, force: true });
   });
 
   it("says it picked the packs itself when the project has no suss.json", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tools-detect-"));
+    const root = makeTempDir("suss-tools-detect-");
     fs.writeFileSync(
       path.join(root, "package.json"),
       JSON.stringify({ name: "detected", private: true }),
@@ -481,6 +494,7 @@ describe("the tools, on a project bigger than one answer", () => {
       'export const ping = () => fetch("/ping");\n',
     );
     const project = new Project({ root, watch: false });
+    openProjects.push(project);
     const report = await project.start();
 
     expect(report.configured).toBe(false);
@@ -488,9 +502,6 @@ describe("the tools, on a project bigger than one answer", () => {
     const text = textOf(statusTool(project));
     expect(text).toContain("what `suss init` would pick");
     expect(text).toContain("ran: suss extract");
-
-    project.close();
-    fs.rmSync(root, { recursive: true, force: true });
   }, 60_000);
 });
 
@@ -518,9 +529,7 @@ describe("suss_check with a base", () => {
 
   /** The orders fixture committed, then given a 409 its client does not handle. */
   function editedRepository(): string {
-    const root = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-tools-base-")),
-    );
+    const root = fs.realpathSync(makeTempDir("suss-tools-base-"));
     fs.cpSync(FIXTURE, root, {
       recursive: true,
       filter: (source) => !source.split(path.sep).includes(".suss"),
@@ -551,6 +560,7 @@ describe("suss_check with a base", () => {
   it("returns the findings the change introduced, with the base it compared with", async () => {
     const root = editedRepository();
     const project = new Project({ root, watch: false });
+    openProjects.push(project);
     await project.start();
 
     const result = await checkTool(project, { base: "HEAD" });
@@ -573,9 +583,6 @@ describe("suss_check with a base", () => {
     );
     expect(payload.resolved).toEqual([]);
     expect(payload.leftOut).toMatchObject({ added: 0, resolved: 0 });
-
-    project.close();
-    fs.rmSync(root, { recursive: true, force: true });
   }, 120_000);
 
   it("refuses a boundary and a base together", async () => {

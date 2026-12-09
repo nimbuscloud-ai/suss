@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createServer } from "./index.js";
 
@@ -154,24 +154,40 @@ function writeBigIntentFolder(dir: string): void {
  * returns once the project is built, not the startup order itself, so
  * this waits rather than each test racing the build.
  */
-async function connect(root: string): Promise<{ client: Client }> {
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function connect(
+  root: string,
+): Promise<{ client: Client; close: () => void }> {
   const { server, project } = createServer({ root, watch: false });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0" });
   await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
   await project.settled();
-  return { client };
+  return { client, close: () => project.close() };
 }
 
 let root: string;
 let client: Client;
+let closeShared: () => void;
 
 describe("the suss MCP server", () => {
   beforeAll(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-mcp-test-"));
     writeProject(root);
-    ({ client } = await connect(root));
+    ({ client, close: closeShared } = await connect(root));
   }, 60_000);
+
+  afterAll(() => {
+    closeShared?.();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
 
   it("reports the version it was published at", async () => {
     // npm_package_version is set when npm runs a script and not when a
@@ -412,73 +428,81 @@ describe("the suss MCP server", () => {
 
   it("says a project with no suss.json will answer nothing, rather than failing to start", async () => {
     const bare = fs.mkdtempSync(path.join(os.tmpdir(), "suss-mcp-bare-"));
+    tempDirs.push(bare);
     const { project: bareProject } = createServer({
       root: bare,
       watch: false,
     });
-    await bareProject.settled();
-    expect(bareProject.lastBuild().configured).toBe(false);
-    bareProject.close();
-    fs.rmSync(bare, { recursive: true, force: true });
+    try {
+      await bareProject.settled();
+      expect(bareProject.lastBuild().configured).toBe(false);
+    } finally {
+      bareProject.close();
+    }
   });
 
   it("listens on the plugin's socket when asked, before its first build", async () => {
     const liveRoot = fs.realpathSync(
       fs.mkdtempSync(path.join(os.tmpdir(), "suss-mcp-live-")),
     );
+    tempDirs.push(liveRoot);
     writeProject(liveRoot);
     const { project, live } = createServer({
       root: liveRoot,
       watch: false,
       live: true,
     });
+    let socket: Awaited<typeof live> | undefined;
+    try {
+      socket = await live;
+      await project.settled();
 
-    const socket = await live;
-    await project.settled();
-
-    expect(socket?.owner).toBe(true);
-    expect(project.lastBuild().configured).toBe(true);
-    socket?.close();
-    project.close();
-    fs.rmSync(liveRoot, { recursive: true, force: true });
+      expect(socket?.owner).toBe(true);
+      expect(project.lastBuild().configured).toBe(true);
+    } finally {
+      socket?.close();
+      project.close();
+    }
   }, 60_000);
 
   it("answers a tool call made right after createServer returns, before the first build finishes", async () => {
     const freshRoot = fs.mkdtempSync(path.join(os.tmpdir(), "suss-mcp-fresh-"));
+    tempDirs.push(freshRoot);
     writeProject(freshRoot);
     const { server, project } = createServer({ root: freshRoot, watch: false });
+    try {
+      // createServer does not wait on the first build, so this is still
+      // running by the time it returns.
+      expect(project.building()).toBe(true);
 
-    // createServer does not wait on the first build, so this is still
-    // running by the time it returns.
-    expect(project.building()).toBe(true);
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      const freshClient = new Client({ name: "test", version: "0" });
+      await Promise.all([
+        server.connect(serverSide),
+        freshClient.connect(clientSide),
+      ]);
 
-    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    const freshClient = new Client({ name: "test", version: "0" });
-    await Promise.all([
-      server.connect(serverSide),
-      freshClient.connect(clientSide),
-    ]);
-
-    const result = await freshClient.callTool({
-      name: "suss_ask",
-      arguments: { question: "what does src/client.ts reach" },
-    });
-    const answer = result.structuredContent as {
-      found: boolean;
-      shape: string;
-    };
-    expect(answer.found).toBe(true);
-    expect(answer.shape).toBe("reaches");
-    expect(project.building()).toBe(false);
-
-    project.close();
-    fs.rmSync(freshRoot, { recursive: true, force: true });
+      const result = await freshClient.callTool({
+        name: "suss_ask",
+        arguments: { question: "what does src/client.ts reach" },
+      });
+      const answer = result.structuredContent as {
+        found: boolean;
+        shape: string;
+      };
+      expect(answer.found).toBe(true);
+      expect(answer.shape).toBe("reaches");
+      expect(project.building()).toBe(false);
+    } finally {
+      project.close();
+    }
   }, 60_000);
 });
 
 describe("the stub draft tool on a Python project", () => {
   it("returns one draft per imported module, each under its own path", async () => {
     const pyRoot = fs.mkdtempSync(path.join(os.tmpdir(), "suss-mcp-python-"));
+    tempDirs.push(pyRoot);
     fs.writeFileSync(
       path.join(pyRoot, "app.py"),
       [
@@ -490,25 +514,26 @@ describe("the stub draft tool on a Python project", () => {
       root: pyRoot,
       watch: false,
     });
-    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    const pyClient = new Client({ name: "test", version: "0" });
-    await Promise.all([
-      server.connect(serverSide),
-      pyClient.connect(clientSide),
-    ]);
+    try {
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      const pyClient = new Client({ name: "test", version: "0" });
+      await Promise.all([
+        server.connect(serverSide),
+        pyClient.connect(clientSide),
+      ]);
 
-    const result = await pyClient.callTool({
-      name: "suss_stub_draft",
-      arguments: { package: "acme" },
-    });
-    expect(result.isError).toBeUndefined();
-    const text = JSON.stringify(result.content);
-    expect(text).toContain("Save each of these");
-    expect(text).toContain("acme.routing.namespace");
-    expect(text).toContain("acme.routing.resource");
-    expect(text).toContain("re-exports");
-
-    project.close();
-    fs.rmSync(pyRoot, { recursive: true, force: true });
+      const result = await pyClient.callTool({
+        name: "suss_stub_draft",
+        arguments: { package: "acme" },
+      });
+      expect(result.isError).toBeUndefined();
+      const text = JSON.stringify(result.content);
+      expect(text).toContain("Save each of these");
+      expect(text).toContain("acme.routing.namespace");
+      expect(text).toContain("acme.routing.resource");
+      expect(text).toContain("re-exports");
+    } finally {
+      project.close();
+    }
   }, 60_000);
 });

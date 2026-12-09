@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { safeParseSummaries } from "@suss/behavioral-ir";
 import { createCodeHasher } from "@suss/extractor";
@@ -42,8 +42,22 @@ const repoRoot = path.resolve(
 const pythonFixture = path.join(repoRoot, "fixtures", "python-webapp");
 const rubyFixture = path.join(repoRoot, "fixtures", "ruby-graphql");
 
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
 function writeConfig(contents: string): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-pack-config-"));
+  const dir = makeTempDir("suss-pack-config-");
   const file = path.join(dir, "pack.json");
   fs.writeFileSync(file, contents);
   return file;
@@ -341,7 +355,7 @@ describe("packs for the other two languages", () => {
   });
 
   it("reads a bare pack's default paths against the directory the run reads", async () => {
-    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "suss-run-"));
+    const projectRoot = makeTempDir("suss-run-");
     const pack = await resolveRubyPack("rails", undefined, projectRoot);
     const pattern = pack.discovery[0];
     expect(pattern?.type).toBe("controllerActions");
@@ -354,7 +368,7 @@ describe("packs for the other two languages", () => {
   });
 
   it("reads a configured pack's paths against its config file, not the run directory", async () => {
-    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "suss-run-"));
+    const projectRoot = makeTempDir("suss-run-");
     const file = writeConfig(JSON.stringify({ routesFile: "routes.rb" }));
     const pack = await resolveRubyPack(`rails=${file}`, undefined, projectRoot);
     const pattern = pack.discovery[0];
@@ -366,7 +380,7 @@ describe("packs for the other two languages", () => {
   });
 
   it("does not hand the run directory to a pack that never declared it", async () => {
-    const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "suss-run-"));
+    const projectRoot = makeTempDir("suss-run-");
     await expect(
       resolvePythonPack("fastapi", undefined, projectRoot),
     ).resolves.toBeDefined();
@@ -563,7 +577,7 @@ describe("languageOfRun", () => {
   });
 
   it("says so when it cannot tell", () => {
-    const empty = fs.mkdtempSync(path.join(os.tmpdir(), "suss-nolang-"));
+    const empty = makeTempDir("suss-nolang-");
     expect(() =>
       languageOfRun({ dir: empty, frameworks: ["express"] }),
     ).toThrow(/could not tell what language/);
@@ -574,10 +588,7 @@ describe("extract over a Python project", () => {
   it("reads every route the fixture declares, through the CLI", async () => {
     // The wrapper module the routes import is a fact about a dependency,
     // so the project states it in a stub rather than in pack config.
-    const project = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-python-")),
-      "project",
-    );
+    const project = path.join(makeTempDir("suss-python-"), "project");
     fs.cpSync(pythonFixture, project, { recursive: true });
     fs.mkdirSync(path.join(project, "suss", "stubs"), { recursive: true });
     fs.writeFileSync(
@@ -618,7 +629,7 @@ describe("extract over a Python project", () => {
 
 describe("extract over a project with a repository checked out inside it", () => {
   function projectWithVendoredRepository(): { root: string; vendored: string } {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-vendored-"));
+    const root = makeTempDir("suss-vendored-");
     fs.cpSync(path.join(pythonFixture, "myapp"), path.join(root, "myapp"), {
       recursive: true,
     });
@@ -669,7 +680,7 @@ describe("extract over a project with a repository checked out inside it", () =>
   });
 
   it("marks a route in a package's top test folder as test code", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-package-tests-"));
+    const root = makeTempDir("suss-package-tests-");
     const route = (name: string): string =>
       [
         "from fastapi import FastAPI",
@@ -708,10 +719,7 @@ describe("extract over a project with a repository checked out inside it", () =>
 
 describe("extract over a Ruby project", () => {
   it("reads every field the fixture declares, through the CLI", async () => {
-    const out = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-ruby-")),
-      "summaries.json",
-    );
+    const out = path.join(makeTempDir("suss-ruby-"), "summaries.json");
     const config = writeConfig(
       JSON.stringify({ root: path.join(rubyFixture, "app", "graphql") }),
     );
@@ -749,7 +757,7 @@ describe("extract over a TypeScript project with a tsconfig, given --files", () 
   const fixtureDir = path.join(repoRoot, "fixtures", "ts-rest");
 
   function tsconfigCovering(includeDir: string): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tsfiles-"));
+    const dir = makeTempDir("suss-tsfiles-");
     fs.writeFileSync(
       path.join(dir, "tsconfig.json"),
       JSON.stringify({
@@ -782,9 +790,7 @@ describe("extract over a TypeScript project with a tsconfig, given --files", () 
   });
 
   it("still reads the named file when the tsconfig's include does not cover it", async () => {
-    const emptyDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "suss-tsfiles-empty-"),
-    );
+    const emptyDir = makeTempDir("suss-tsfiles-empty-");
     fs.writeFileSync(path.join(emptyDir, "thing.ts"), "export const x = 1;\n");
 
     const summaries = await extract({
@@ -801,7 +807,7 @@ describe("extract over a TypeScript project with a tsconfig, given --files", () 
   });
 
   it("gives the named files the same summaries a full walk gives them, for a pack with no template and one with no discovery", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-tsfiles-reach-"));
+    const dir = makeTempDir("suss-tsfiles-reach-");
     fs.mkdirSync(path.join(dir, "src"));
     fs.writeFileSync(
       path.join(dir, "src", "dao.ts"),
@@ -870,7 +876,7 @@ describe("extract --dir under a tsconfig that covers the whole repository", () =
   }
 
   function twoPackagesUnderOneTsconfig(): string {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-walk-under-"));
+    const root = makeTempDir("suss-walk-under-");
     fs.writeFileSync(
       path.join(root, "tsconfig.json"),
       JSON.stringify({
@@ -943,7 +949,7 @@ describe("extract --dir under a tsconfig that covers the whole repository", () =
 
 describe("the note a run writes beside its summaries", () => {
   function projectMissingItsSubmodule(): string {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-missing-sub-"));
+    const root = makeTempDir("suss-missing-sub-");
     fs.cpSync(path.join(pythonFixture, "myapp"), path.join(root, "myapp"), {
       recursive: true,
     });
@@ -985,7 +991,7 @@ describe("the note a run writes beside its summaries", () => {
 
 describe("a pack config naming a directory", () => {
   it("reads a relative directory from the config file, not from wherever the command runs", async () => {
-    const project = fs.mkdtempSync(path.join(os.tmpdir(), "suss-relative-"));
+    const project = makeTempDir("suss-relative-");
     fs.cpSync(path.join(rubyFixture, "app"), path.join(project, "app"), {
       recursive: true,
     });
@@ -1029,7 +1035,7 @@ describe("formatEmptyLanguageRun", () => {
 
 describe("extract, on a project with no boundaries", () => {
   it("returns nothing and fails the run by default", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-empty-"));
+    const dir = makeTempDir("suss-empty-");
     fs.writeFileSync(path.join(dir, "thing.ts"), "export const x = 1;\n");
     const out = path.join(dir, "summaries.json");
     const previous = process.exitCode;
@@ -1046,7 +1052,7 @@ describe("extract, on a project with no boundaries", () => {
   });
 
   it("stays green when --allow-empty opts out", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-empty-"));
+    const dir = makeTempDir("suss-empty-");
     fs.writeFileSync(path.join(dir, "thing.ts"), "export const x = 1;\n");
     const out = path.join(dir, "summaries.json");
     const previous = process.exitCode;
@@ -1449,10 +1455,7 @@ describe("what a run writes", () => {
   it("reads back as summaries, so check and inspect take it", async () => {
     // 0.24.0 wrote `scheduled-callback` units the schema did not allow,
     // and check refused the whole file a suss run had produced.
-    const project = path.join(
-      fs.mkdtempSync(path.join(os.tmpdir(), "suss-readback-")),
-      "project",
-    );
+    const project = path.join(makeTempDir("suss-readback-"), "project");
     fs.cpSync(path.join(repoRoot, "fixtures", "react"), project, {
       recursive: true,
     });

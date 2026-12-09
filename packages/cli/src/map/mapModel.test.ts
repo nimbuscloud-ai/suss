@@ -112,19 +112,21 @@ function boundaries(model: MapModel, at: ReturnType<typeof entry>) {
 
 /** What `suss ask` lists for a unit, as relations and boundary. */
 function askReaches(summaries: BehavioralSummary[], id: string): string[] {
-  const out = path.join(
-    fs.mkdtempSync(path.join(os.tmpdir(), "suss-map-ask-")),
-    "answer.json",
-  );
-  const { answer } = answerQuestion({
-    question: `what does ${id} reach`,
-    loaded: loadedSummaries(summaries),
-    json: true,
-    output: out,
-  });
-  return (answer?.items as Array<{ boundary: string; relations: string[] }>)
-    .map((item) => `${item.relations.join(",")} ${item.boundary}`)
-    .sort();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-map-ask-"));
+  try {
+    const out = path.join(dir, "answer.json");
+    const { answer } = answerQuestion({
+      question: `what does ${id} reach`,
+      loaded: loadedSummaries(summaries),
+      json: true,
+      output: out,
+    });
+    return (answer?.items as Array<{ boundary: string; relations: string[] }>)
+      .map((item) => `${item.relations.join(",")} ${item.boundary}`)
+      .sort();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 describe("the map model", () => {

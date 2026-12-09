@@ -22,26 +22,30 @@ let summaries: BehavioralSummary[];
 
 beforeAll(() => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-orval-"));
-  const output = path.join(dir, "summaries.json");
-  const extract = spawnSync(
-    process.execPath,
-    [
-      BIN,
-      "extract",
-      "--dir",
-      FIXTURE,
-      "-f",
-      "axios",
-      "-f",
-      "fetch",
-      "--no-cache",
-      "-o",
-      output,
-    ],
-    { encoding: "utf8", timeout: 120_000 },
-  );
-  expect(extract.status, extract.stderr).toBe(0);
-  summaries = readSummaryFile(output);
+  try {
+    const output = path.join(dir, "summaries.json");
+    const extract = spawnSync(
+      process.execPath,
+      [
+        BIN,
+        "extract",
+        "--dir",
+        FIXTURE,
+        "-f",
+        "axios",
+        "-f",
+        "fetch",
+        "--no-cache",
+        "-o",
+        output,
+      ],
+      { encoding: "utf8", timeout: 120_000 },
+    );
+    expect(extract.status, extract.stderr).toBe(0);
+    summaries = readSummaryFile(output);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function requestsByName(): Record<string, string> {

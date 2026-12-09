@@ -219,6 +219,7 @@ describe("reading a suss.json written from the root", () => {
 describe("reading a project with no suss.json", () => {
   it("gives a pack the config init works out for it, in the spec", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-bare-config-"));
+    copies.push(root);
     const write = (file: string, text: string) => {
       fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), text);
