@@ -203,6 +203,15 @@ const DEFAULT_PHRASES: Record<string, StepPhrase> = {
       ],
     };
   },
+  "declared class finder": ({ tuple, premises, describe }) => {
+    const method = String(premises[1].tuple[2]);
+    return {
+      reason: `${describe(tuple[0])} calls ${method} on ${describe(tuple[1])}, which gives back one of it`,
+      assumptions: [
+        `a class body declaration states that ${method} gives back one of the class it is called on`,
+      ],
+    };
+  },
   "declared argument finder": ({ tuple, premises, describe }) => {
     const method = String(premises[1].tuple[2]);
     const position = String(premises[2].tuple[1]);

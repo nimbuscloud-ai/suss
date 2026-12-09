@@ -2799,12 +2799,22 @@ function emitClassFacts(emitter: Emitter, cls: RbNode): string {
 export function emitDefinedMethod(
   db: Database,
   classKey: string,
-  method: { readonly name: string; readonly defines: "singleton" | "instance" },
+  method: {
+    readonly name: string;
+    readonly defines: "singleton" | "instance";
+    readonly givesBackOne?: boolean;
+  },
   bodyKey: string,
 ): void {
   const stated =
     method.defines === "singleton" ? classSpelling(method.name) : method.name;
   db.add("holdsProperty", [classKey, stated, bodyKey]);
+  if (method.givesBackOne) {
+    // A scope runs on the class (`Order.recent`) and on a relation another
+    // finder or scope returned (`Order.where(...).recent`), so state both.
+    db.add("classGivesBackOne", [classKey, method.name]);
+    db.add("classGivesBackOne", [classKey, classSpelling(method.name)]);
+  }
 }
 
 /**

@@ -42,6 +42,7 @@ describe("the ActiveRecord pack", () => {
     const [pattern] = activeRecordStorage({ storageSystem: "postgresql" });
     expect(pattern?.givesBack).toContain("find");
     expect(pattern?.givesBack).toContain("where");
+    expect(pattern?.givesBack).toContain("not");
   });
 
   it("leaves a method that gives back something else off that list", () => {
@@ -99,6 +100,7 @@ describe("the ActiveRecord pack", () => {
       declares: "method",
       name: { at: 0 },
       body: { at: 1 },
+      givesBackOne: true,
     });
   });
 
