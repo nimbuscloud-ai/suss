@@ -73,7 +73,7 @@ export function withResponseReads(
     const expectedInput = readShapeOf(
       placed
         .filter((one) => readsOn(one.site, branch, decides))
-        .map((one) => one.place),
+        .map((one) => ({ path: one.place })),
     );
     return expectedInput === null ? branch : { ...branch, expectedInput };
   });

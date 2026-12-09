@@ -134,7 +134,9 @@ function withoutTheCall(
 
 /**
  * The fields two readers of one response read between them, as the
- * records of field names a branch's `expectedInput` lists.
+ * records of field names a branch's `expectedInput` lists. A record
+ * stays null-safe only when both read it that way, since one plain read
+ * throws on a null value.
  */
 export function mergeReadShapes(
   a: TypeShape | null,
@@ -152,7 +154,10 @@ export function mergeReadShapes(
     properties[name] =
       known === undefined ? shape : (mergeReadShapes(known, shape) ?? shape);
   }
-  return { ...a, properties };
+  const { nullSafe: _ignored, ...rest } = a;
+  return a.nullSafe === true && b.nullSafe === true
+    ? { ...rest, properties, nullSafe: true }
+    : { ...rest, properties };
 }
 
 /**

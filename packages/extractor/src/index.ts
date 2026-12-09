@@ -197,6 +197,7 @@ export {
   placesInResponse,
   type ReadHop,
   type ReadStop,
+  type ResponseRead,
   type ResponseReading,
   readShapeOf,
 } from "./responseReads.js";
