@@ -114,6 +114,7 @@ export {
   type LoadedSummaries,
   loadedSummaries,
 } from "./loadedSummaries.js";
+export { type NotReadLine, notReadLines } from "./notRead.js";
 export {
   type ContractEntry,
   type ExtractEntry,
@@ -127,7 +128,6 @@ export {
   type DeclaredReads,
   declaredReads,
   type ProjectReadReport,
-  packHealthOf,
   type ReadEntry,
   readProjectInto,
   whereReadsCameFrom,
@@ -141,7 +141,8 @@ export {
   stubDraftResult,
 } from "./stubDraftCommand.js";
 export { loadStubs, type StubFile, stubOverlayOf } from "./stubs.js";
-export { packsNeedingConfigIn } from "./summaryFolder.js";
+export { unreadRecordIn } from "./summaryFolder.js";
+export { PROJECT_NOTE } from "./unreadNotes.js";
 
 export type { Answer, AnswerJson, QuestionShape } from "./ask.js";
 export type {

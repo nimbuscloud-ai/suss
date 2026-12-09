@@ -409,9 +409,9 @@ export function packPathCheck(
 }
 
 /** One per tsconfig and message, since every tsconfig extending a broken one reports it again. */
-export function distinctTsconfigProblems(
-  problems: ReadonlyArray<TsconfigProblem>,
-): TsconfigProblem[] {
+export function distinctTsconfigProblems<T extends TsconfigProblem>(
+  problems: ReadonlyArray<T>,
+): T[] {
   const seen = new Set<string>();
   return problems.filter((problem) => {
     const key = `${problem.file}\n${problem.message}`;

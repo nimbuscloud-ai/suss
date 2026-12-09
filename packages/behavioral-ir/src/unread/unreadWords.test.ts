@@ -27,7 +27,7 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         command: "suss extract --lang python --dir services/api -f fastapi",
         reason: "ran out of its 4096 MB heap",
       },
-      line: "services/api: what `suss extract --lang python --dir services/api -f fastapi` would have read, because it ran out of its 4096 MB heap. Run that command on its own to see the whole error, and fix what it says.",
+      line: "services/api: what `suss extract --lang python --dir services/api -f fastapi` would have read, because it ran out of its 4096 MB heap. Run that command by itself to see the whole error, and fix what it says.",
       clause:
         "suss didn't read what `suss extract --lang python --dir services/api -f fastapi` would have read in services/api, because it ran out of its 4096 MB heap",
     },
@@ -586,7 +586,7 @@ describe("the text of the run findings that come from parts", () => {
       description:
         "`suss extract --lang ruby` ran out of its 4096 MB heap, so the summaries it would have written are missing from this check.",
       remedy:
-        "Run that command on its own to see the whole error, and fix what it says. Then run the check again.",
+        "Run that command by itself to see the whole error, and fix what it says. Then run the check again.",
     });
     expect(
       UNREAD_FINDING_WORDS.readFailed({

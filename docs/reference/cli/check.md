@@ -79,7 +79,7 @@ suss check [--at <target>] [--since <earlier-directory>] [--intent <intent-dir>]
 
 ### Folder and file forms
 
-`--dir` reads every `.json` file in a folder, except a `.incomplete.json` note, and pairs the summaries by boundary key. A provider and its consumer meet whichever file each arrived in.
+`--dir` reads every `.json` file in a folder and pairs the summaries by boundary key. A provider and its consumer meet whichever file each arrived in. A `.incomplete.json` note is read for what it says the extract didn't read, which the report lists under [Not read](#not-read).
 
 Two positional files skip the pairing. `check` compares every provider in the first file against every consumer in the second. A two-file run doesn't report an unpaired count, because every summary in it gets compared.
 
@@ -177,6 +177,23 @@ Without the collapse, a first run over a repository of any size prints thousands
 A finding that points at one transition prints a `.sussignore` rule for it, ready to paste under `rules:`. See [Accept a finding](/guides/accept-a-finding), and [the findings catalog](/reference/findings) for every kind.
 
 With `--intent`, an `Intent:` section follows the findings with what was checked and what is still an uncurated draft.
+
+### Not read
+
+When the extracts couldn't read part of the project, the report lists each part, one line each, after the findings:
+
+```
+Not read (3):
+  apps/web: 4 Vue single-file components, because suss doesn't read that format.
+  tools/admin/apps/console: a project the axios pack would read, because init doesn't look that deep. Run `suss init tools/admin/apps/console`.
+  apps/api: the code that uses koa, because suss has no pack for koa.
+```
+
+The lines come from the notes the extracts wrote beside their summaries. A bare `check` reads the whole project, so it also lists what no single read can see, such as a project deeper than `suss init` looks. `check --dir` over a folder from `extract --out-dir` lists the same. Over a folder of `extract -o` files, it lists what each of those runs wrote. [Incomplete reads](/reference/cli/extract#incomplete-reads) lists every kind of part.
+
+Four kinds of part also make a run finding, a warning of the same name: `readFailed`, `packNeedsConfig`, `packPathMissing` and `tsconfigPartlyRead`. The rest don't change the exit code.
+
+The MCP server's `suss_status` lists the same lines.
 
 ### Low-confidence findings
 
@@ -289,7 +306,7 @@ Without a `suss.json`, a pack whose config `suss init` can work out by itself ge
 
 A read that runs past `--read-timeout` is stopped, and one that grows past its `--read-memory` heap dies. Either one, or one that exits with an error, is left out while the others carry on.
 
-The check compares what the finished reads wrote. The report gets a `readFailed` run finding for each read that didn't finish. That finding is a warning, and it fails the run only under `--fail-on warning`.
+The check compares what the finished reads wrote. The report gets a `readFailed` run finding for each read that didn't finish, and a line for it under [Not read](#not-read). That finding is a warning, and it fails the run only under `--fail-on warning`.
 
 The same note is left in an `--out-dir` folder, beside the file the read would have written. A later `check --dir` over that folder reports it too.
 
@@ -462,12 +479,16 @@ Without either, the base's cache is inside the temporary copy and is removed wit
 
 | Form | Writes |
 |---|---|
-| `--dir --json` | `{ findings, counts, run, pairs, unmatched, unchecked, skipped, runtimeNamedCrossings, summariesWithGaps, collisions }`, with `intent` added when `--intent` was passed |
+| `--dir --json` | `{ findings, counts, run, unread, pairs, unmatched, unchecked, skipped, runtimeNamedCrossings, summariesWithGaps, collisions }`, with `intent` added when `--intent` was passed |
 | Two positional files | The bare `findings` array. When one of the two files was empty and the run failed for it, `{ findings, run }`. The `nothingPaired` finding goes in `run`. |
 | `--at --json` | `{ at, matched, target, touches, findings, pairs, unmatched, gaps }`. A target that didn't match anything writes `{ at, matched: false, message }`. |
 | `--since --json` | The `--dir` object with `findings` narrowed to the new ones, and `since`, `resolved` and `changedBoundaries` added |
 | `--changed-files --json`, `--base --json` | The `--since` object with `changedFiles`, `addedElsewhere`, `resolvedElsewhere`, and `touchedByChange` on each finding |
 | A bare `check` that didn't find anything to read | `{ findings: [], run }`, with one `noPackMatched` or `notCovered` entry in `run` |
+
+### `unread`
+
+`unread` has one entry for each part of the project the extracts didn't read, as `{ part, line }`. `part` is the part as the note gives it, with its `kind`, where the code is, and the `sides` of a boundary that code could be. [Incomplete reads](/reference/cli/extract#incomplete-reads) has the fields. `line` is the line the report prints under "Not read".
 
 ### `counts`
 

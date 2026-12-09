@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { isSameOrUnder } from "./projectPath.js";
 import { isTestFile } from "./testFiles.js";
 
 const MANIFESTS = new Set([
@@ -49,11 +50,6 @@ function marksOf(dir: string): DirectoryMarks {
   }
 }
 
-function isSameOrUnder(dir: string, file: string): boolean {
-  const relative = path.relative(dir, file);
-  return !relative.startsWith("..") && !path.isAbsolute(relative);
-}
-
 /**
  * Whether each file is test code in a run over `root`. A relative path
  * is read from the root. Each directory is read once, so a caller makes
@@ -79,7 +75,7 @@ export function testFilesUnder(root: string): (file: string) => boolean {
     if (testCodeFrom(top, file)) {
       return true;
     }
-    const inRun = isSameOrUnder(top, file);
+    const inRun = isSameOrUnder(file, top);
     for (let dir = path.dirname(file); dir !== top; dir = path.dirname(dir)) {
       const at = marksAt(dir);
       if (at.manifest && testCodeFrom(dir, file)) {

@@ -98,7 +98,7 @@ Four packs can't find anything until the project says one thing about itself:
 | `graphql-ruby` | `root` | The directory its classes are looked up under. |
 | `activerecord`, `sqlalchemy`, `sqlmodel` | `storageSystem` | Which database is behind the connection. |
 
-When you name the pack with a bare `-f` and don't give it a config file, suss leaves the pack out of the run and prints this line. When the other packs in the run didn't produce any summaries either, the run exits non-zero. Otherwise it succeeds with the pack's boundaries missing, which is why the line prints either way. The MCP server's `suss_status` repeats the line.
+When you name the pack with a bare `-f` and don't give it a config file, suss leaves the pack out of the run and prints this line. When the other packs in the run didn't produce any summaries either, the run exits non-zero. Otherwise it succeeds with the pack's boundaries missing, which is why the line prints either way. `suss check` and the MCP server's `suss_status` list it under "Not read".
 
 `suss init` writes `storageSystem` for you whenever the project declares its database, in `database.yml`, a driver dependency or a `DATABASE_URL`. So when you see this line for one of the database packs, `init` didn't find any of them.
 

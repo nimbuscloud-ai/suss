@@ -1,0 +1,345 @@
+/**
+ * The note each read writes beside its summaries, `<name>.incomplete.json`,
+ * and the parts of the run it lists, built from what the read returns.
+ *
+ * Reads run in parallel processes, so each one writes its own note. A
+ * read of the whole project adds `project.incomplete.json` for what no
+ * single read can see. A part states facts, and behavioral-ir words it.
+ *
+ * A part's `files` are spelled the way the read's summaries spell
+ * `location.file`, so a check can match a part to a claim. Its
+ * `directory`, and a manifest's path, are relative to the folder the
+ * read was pointed at, and a read of the whole project moves them under
+ * that folder's place in it.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+import {
+  distinctUnreadSides,
+  SUMMARY_SCHEMA_VERSION,
+  unreadPartsOfNote,
+} from "@suss/behavioral-ir";
+import { isSameOrUnder, pathInProject } from "@suss/behavioral-ir/files";
+
+import type { UnreadPart, UnreadSide } from "@suss/behavioral-ir";
+import type {
+  PackConfigNeed,
+  PackPathMissing,
+  RunUnread,
+  TsconfigProblem,
+} from "@suss/extractor";
+import type { PackSide } from "@suss/ir-core";
+import type { ContractSource } from "./contract.js";
+import type { FormatCount } from "./unreadFormats.js";
+
+/** The note a read of the whole project writes for what no single read can see. */
+export const PROJECT_NOTE = "project.incomplete.json";
+
+/** Where a read is, and the sides of boundaries the code it reads could be. */
+export interface ReadPlace {
+  /** As the read's summaries spell `location.workspace`, "" for a Python or Ruby read. */
+  workspace?: string;
+  directory: string;
+  language?: string;
+  sides: readonly UnreadSide[];
+}
+
+/** The calls a format no adapter reads, such as Vue, could make. */
+const CLIENT_SIDES: readonly UnreadSide[] = [
+  { semantics: "rest", role: "consumer" },
+  { semantics: "graphql-operation", role: "consumer" },
+];
+
+/**
+ * The boundaries each contract reader declares, so a file whose reader
+ * found nothing covers the claims that need such a declaration. A
+ * document that describes a service serves none of its routes, and a
+ * story renders a component suss reads from the code.
+ */
+const CONTRACT_READER_SIDES: Readonly<
+  Record<ContractSource, readonly PackSide[]>
+> = {
+  openapi: [],
+  storybook: [],
+  cloudformation: deploymentSides(),
+  serverless: deploymentSides(),
+  terraform: deploymentSides(),
+  wrangler: [
+    { semantics: "runtime-config", role: "provider" },
+    { semantics: "storage", role: "provider" },
+    { semantics: "message-bus", role: "provider" },
+  ],
+  appsync: [{ semantics: "graphql-resolver", role: "provider" }],
+  graphql: [{ semantics: "graphql-resolver", role: "provider" }],
+  "graphql-documents": [{ semantics: "graphql-operation", role: "consumer" }],
+  prisma: [{ semantics: "storage", role: "provider" }],
+};
+
+function deploymentSides(): PackSide[] {
+  return [
+    { semantics: "runtime-config", role: "provider" },
+    { semantics: "message-bus", role: "provider" },
+    { semantics: "storage", role: "provider" },
+    { semantics: "unit-invocation", role: "provider" },
+  ];
+}
+
+/**
+ * TypeScript's codes for an option name it doesn't know. It reads every
+ * other option in the file, so the read is whole apart from that one.
+ */
+const UNKNOWN_OPTION_CODES: ReadonlySet<number> = new Set([5023, 5025]);
+
+/** What one read returned that says what it couldn't read. */
+export interface ReadReturned {
+  packsNeedingConfig: readonly PackConfigNeed[];
+  packPathsMissing: readonly PackPathMissing[];
+  tsconfigProblems: readonly TsconfigProblem[];
+  unread: RunUnread;
+  /** Python manifests read in part, relative to the read's folder. */
+  unreadManifests: ReadonlyArray<{ where: string; reason: string }>;
+  /** Absolute. */
+  missingSubmodules: readonly string[];
+  /** Relative to the read's folder. */
+  formats: readonly FormatCount[];
+  packSides: (pack: string) => readonly UnreadSide[];
+}
+
+/** The folder a read was pointed at, and the root its summaries measure paths from. Both absolute. */
+export interface ReadRoots {
+  read: string;
+  run: string;
+}
+
+export function unreadPartsOfRun(
+  returned: ReadReturned,
+  place: ReadPlace,
+  roots: ReadRoots,
+): UnreadPart[] {
+  const at = placeFields(place);
+  const inSummaries = (file: string): string => pathInProject(file, roots.run);
+  const { unread, packSides } = returned;
+  const unfollowed = unread.filesWithUnreadableExports;
+  return [
+    ...returned.packsNeedingConfig.map(
+      (need): UnreadPart => ({
+        kind: "packNeedsConfig",
+        ...at,
+        sides: [...packSides(need.pack)],
+        ...need,
+      }),
+    ),
+    ...returned.packPathsMissing.map(
+      (missing): UnreadPart => ({
+        kind: "packPathMissing",
+        ...at,
+        sides: [...packSides(missing.pack)],
+        ...missing,
+      }),
+    ),
+    ...returned.tsconfigProblems.map(
+      (problem): UnreadPart => ({
+        kind: "tsconfigPartlyRead",
+        ...at,
+        sides: UNKNOWN_OPTION_CODES.has(problem.code ?? 0)
+          ? []
+          : [...place.sides],
+        ...problem,
+      }),
+    ),
+    ...(unfollowed.length === 0
+      ? []
+      : [
+          {
+            kind: "exportsUnread" as const,
+            ...at,
+            files: unfollowed.map(inSummaries),
+            sides: [...place.sides],
+          },
+        ]),
+    ...unread.failures.map(
+      (failure): UnreadPart => ({
+        kind: "packThrew",
+        ...at,
+        files: [inSummaries(failure.file)],
+        sides: [...packSides(failure.pack)],
+        pack: failure.pack,
+        hook: failure.hook,
+        ...(failure.line === undefined ? {} : { line: failure.line }),
+        message: failure.message,
+      }),
+    ),
+    ...unread.helpersUnmatched.map(
+      (one): UnreadPart => ({
+        kind: "helperUnmatched",
+        ...at,
+        sides: packSides(one.pack).filter((side) => side.role === "provider"),
+        pack: one.pack,
+        helper: one.helper,
+      }),
+    ),
+    // Every read in the repository lists each submodule, so the part
+    // leaves out the read's service and the reads' parts merge.
+    ...returned.missingSubmodules.map(
+      (submodule): UnreadPart => ({
+        kind: "submoduleNotCheckedOut",
+        directory: pathInProject(submodule, roots.read),
+        sides: readLooksIn(submodule, roots.read) ? [...place.sides] : [],
+      }),
+    ),
+    ...returned.unreadManifests.map(
+      (manifest): UnreadPart => ({
+        kind: "manifestReadInPart",
+        ...at,
+        sides: [],
+        manifest: manifest.where,
+        reason: manifest.reason,
+      }),
+    ),
+    ...returned.formats.map((one) => formatNotReadPart(one, place.workspace)),
+  ];
+}
+
+export function formatNotReadPart(
+  one: FormatCount,
+  workspace: string | undefined,
+): UnreadPart {
+  return {
+    kind: "formatNotRead",
+    ...(workspace === undefined ? {} : { workspace }),
+    directory: one.directory,
+    sides: [...CLIENT_SIDES],
+    format: one.format,
+    count: one.count,
+  };
+}
+
+export function contractReaderSides(
+  from: ContractSource,
+): readonly UnreadSide[] {
+  return CONTRACT_READER_SIDES[from] ?? [];
+}
+
+/** A read looks in its own folder, and never in one whose name starts with a dot, such as `.github/actions`. */
+function readLooksIn(directory: string, readRoot: string): boolean {
+  return (
+    isSameOrUnder(directory, readRoot) &&
+    !path
+      .relative(readRoot, directory)
+      .split(path.sep)
+      .some((segment) => segment.startsWith("."))
+  );
+}
+
+function placeFields(
+  place: ReadPlace,
+): Pick<UnreadPart, "workspace" | "directory" | "language"> {
+  return {
+    ...withWorkspace(place.workspace),
+    directory: place.directory,
+    ...(place.language === undefined ? {} : { language: place.language }),
+  };
+}
+
+function withWorkspace(name: string | undefined): { workspace?: string } {
+  return name === undefined ? {} : { workspace: name };
+}
+
+/** The sides a read covers: what its adapter reads itself, and what each of its packs reads. */
+export function sidesOfRead(
+  adapterSides: readonly UnreadSide[],
+  packs: readonly string[],
+  packSides: (pack: string) => readonly UnreadSide[],
+): UnreadSide[] {
+  return distinctUnreadSides([...adapterSides, ...packs.flatMap(packSides)]);
+}
+
+/** The read that wrote a note: the command a user would type, and its folder in the project. */
+export interface NoteRead {
+  command?: string;
+  directory: string;
+}
+
+/**
+ * Writes the note, or removes one an earlier read left when this read
+ * read everything, so a stale note cannot fail a job that has since
+ * been fixed.
+ */
+export function writeUnreadNote(
+  file: string,
+  read: NoteRead | null,
+  parts: readonly UnreadPart[],
+): void {
+  if (parts.length === 0) {
+    fs.rmSync(file, { force: true });
+    return;
+  }
+
+  const note = {
+    schemaVersion: SUMMARY_SCHEMA_VERSION,
+    ...(read === null ? {} : { read }),
+    unread: parts,
+  };
+  fs.writeFileSync(file, `${JSON.stringify(note, null, 2)}\n`);
+}
+
+/**
+ * Moves the folders a read's note gives under the read's folder in the
+ * project, and records the command that ran it. Files stay as the read's
+ * summaries spell them.
+ */
+export function placeNoteUnder(file: string, read: Required<NoteRead>): void {
+  if (!fs.existsSync(file)) {
+    return;
+  }
+
+  const parts = unreadPartsOfNote(JSON.parse(fs.readFileSync(file, "utf8")));
+  writeUnreadNote(
+    file,
+    read,
+    parts.map((part) => placedUnder(part, read.directory)),
+  );
+}
+
+function placedUnder(part: UnreadPart, directory: string): UnreadPart {
+  const moved = {
+    ...part,
+    directory: path.posix.join(directory, part.directory),
+  };
+  return moved.kind === "manifestReadInPart"
+    ? { ...moved, manifest: path.posix.join(directory, moved.manifest) }
+    : moved;
+}
+
+/** The part a read that failed leaves, covering what its packs would have read. */
+export function readFailedPart(
+  failure: { command: string; reason: string; remedy?: string },
+  place: ReadPlace,
+): UnreadPart {
+  return {
+    kind: "readFailed",
+    ...placeFields(place),
+    sides: [...place.sides],
+    command: failure.command,
+    reason: failure.reason,
+    ...(failure.remedy === undefined ? {} : { remedy: failure.remedy }),
+  };
+}
+
+/** The part a contract read leaves when its reader found nothing in the file, which is relative to the project. */
+export function contractUnreadPart(
+  from: ContractSource,
+  file: string,
+  reason: string,
+): UnreadPart {
+  return {
+    kind: "contractUnread",
+    directory: path.posix.dirname(file),
+    sides: [...contractReaderSides(from)],
+    reader: from,
+    file,
+    reason,
+  };
+}

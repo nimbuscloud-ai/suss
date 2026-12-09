@@ -248,6 +248,27 @@ describe("LiveSocket", () => {
     expect(project.keptAdapters()).toBe(0);
   }, 60_000);
 
+  it("copies the project's note of what no read saw to the second server, which lists it", async () => {
+    const root = projectWithOneRoute("/orders");
+    fs.writeFileSync(
+      path.join(root, "package.json"),
+      JSON.stringify({ dependencies: { express: "*", koa: "*" } }),
+    );
+    const at = socketPath();
+    await open(root, at);
+    const { project } = await open(root, at);
+
+    const report = await project.start();
+
+    expect(fs.readdirSync(project.summaryDir).sort()).toEqual([
+      "0-extract.json",
+      "project.incomplete.json",
+    ]);
+    expect(report.unread).toEqual([
+      "the project root: the code that uses koa, because suss has no pack for koa.",
+    ]);
+  }, 60_000);
+
   it("takes a socket file whose server has gone", async () => {
     const root = projectWithOneRoute("/orders");
     const at = socketPath();
