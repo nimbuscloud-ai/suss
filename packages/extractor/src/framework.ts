@@ -1719,6 +1719,19 @@ export function pooledWords(
   };
 }
 
+/** The packs' request recognizers that can say a call leaves its arguments alone, which a value engine asks. */
+export function argumentsLeftAloneBy(
+  packs: readonly {
+    readonly requestRecognizers?: readonly RequestRecognizer[];
+  }[],
+): RequestRecognizer[] {
+  return packs.flatMap((pack) =>
+    (pack.requestRecognizers ?? []).filter(
+      (hook) => hook.leavesArgumentsAlone !== undefined,
+    ),
+  );
+}
+
 /** What a library reads out of a class body: calls written there outside every method, and fields assigned from a call. */
 export interface ClassBodyDeclaration {
   /**
@@ -2298,6 +2311,12 @@ export interface RequestClaim {
    * left out of the path. The deployment may send the call elsewhere.
    */
   readonly urlPartUnread?: true;
+  /**
+   * True when something written after the method that suss couldn't
+   * read may replace it, as `...options` may in `{ method: "DELETE",
+   * ...options }`. The method is still the likeliest one.
+   */
+  readonly methodMayBeReplaced?: true;
   /** The construction of the call's class this request was read under, when the URL differs between them. */
   readonly site?: string;
   /**
@@ -2432,6 +2451,13 @@ export type RequestRecognizer<TCtx = unknown> = ((
    * both, and `CallOps.propertyWrites` gives them back.
    */
   readonly baseReset?: readonly string[];
+  /**
+   * Whether the call is one of this chain's whose declaration leaves its
+   * arguments alone. It matches the call the way the recognizer does and
+   * reads none of its arguments, so the value engine can ask it while it
+   * reads another call. Left out when no declaration in the chain says so.
+   */
+  readonly leavesArgumentsAlone?: (call: unknown, ctx: TCtx) => boolean;
 };
 
 /**

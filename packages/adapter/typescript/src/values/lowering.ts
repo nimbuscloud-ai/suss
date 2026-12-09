@@ -14,11 +14,13 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
+import { referencedSymbol } from "../facts/extract.js";
 import { hasBody } from "../resolve/unfollowedCall.js";
 import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelSyntax, peelValue } from "../walk/unwrap.js";
-import { declaredValueOf } from "./declaredType.js";
+import { leavesArgumentsAlone } from "./argumentsLeftAlone.js";
+import { declaredValueOf, fieldsSpreadMaySet } from "./declaredType.js";
 import { javascriptTruthiness } from "./truthiness.js";
 
 import type {
@@ -153,6 +155,9 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
       }
       return mutated.has(name);
     },
+    leavesArgumentsAlone: (node) =>
+      leavesArgumentsAlone(peelValue(node), resolution),
+    fieldsSpreadMaySet,
     freeNamesOf,
     holeNameOf: placeholderName,
     declaredValueOf: (node) => declaredValueOf(peelValue(node)),
@@ -168,7 +173,8 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
  */
 function startsAtDefaultedParameter(value: Node): boolean {
   const root = memberChainOf(value)?.root;
-  const [declared] = root?.getSymbol()?.getDeclarations() ?? [];
+  const [declared] =
+    root === undefined ? [] : (referencedSymbol(root)?.getDeclarations() ?? []);
   return (
     Node.isBindingElement(declared) &&
     declared.getInitializer() !== undefined &&
@@ -184,7 +190,7 @@ function startsAtDefaultedParameter(value: Node): boolean {
  */
 function parameterReadBefore(name: Node): ParameterDeclaration | null {
   const [declared] = Node.isIdentifier(name)
-    ? (name.getSymbol()?.getDeclarations() ?? [])
+    ? (referencedSymbol(name)?.getDeclarations() ?? [])
     : [];
   if (
     !Node.isParameterDeclaration(declared) ||
@@ -387,14 +393,25 @@ function fieldOf(property: Node): Field<Node>[] {
     const nameNode = property.getNameNode();
     return [{ kind: "field", name: nameNode.getText(), value: nameNode }];
   }
-  if (!Node.isPropertyAssignment(property)) {
+  // A method or an accessor is a field too, with a value the engine
+  // can't read.
+  const member =
+    Node.isPropertyAssignment(property) ||
+    Node.isMethodDeclaration(property) ||
+    Node.isGetAccessorDeclaration(property) ||
+    Node.isSetAccessorDeclaration(property)
+      ? property
+      : null;
+  if (member === null) {
     return [];
   }
-  const value = property.getInitializer();
+  const value = Node.isPropertyAssignment(member)
+    ? member.getInitializer()
+    : member;
   if (value === undefined) {
     return [];
   }
-  const nameNode = property.getNameNode();
+  const nameNode = member.getNameNode();
   if (Node.isComputedPropertyName(nameNode)) {
     return [{ kind: "computed", name: nameNode.getExpression(), value }];
   }

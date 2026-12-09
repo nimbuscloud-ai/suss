@@ -14,6 +14,7 @@
  */
 
 import {
+  type CallExpression,
   type Callee,
   type Element,
   expressionBodyOf,
@@ -29,6 +30,7 @@ import {
   statementsOf,
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
+import { type RecordContent, spreadOnto, withField } from "./operations.js";
 import {
   concat,
   constant,
@@ -36,7 +38,13 @@ import {
   force,
   hole,
   type Item,
+  keepingMark,
+  mayHaveUnread,
+  namesOpenTo,
+  openOnlyTo,
+  overUnread,
   overUnreadFrom,
+  takenOverUnread,
   text,
   unbounded,
   type Value,
@@ -982,12 +990,12 @@ export class Evaluator<N extends object> {
   }
 
   /**
-   * Where two values meet. A plain run joins them. A sound run that meets
-   * two objects nothing else refers to makes the first one both. Two
-   * objects something else refers to become a copy of both, and both
-   * are widened, since a later write through that other name would not
-   * reach the copy. `bindingsLive` is false where the function's own
-   * names end, at its return.
+   * Where two values meet. Two objects nothing else refers to, such as
+   * the arms of `c ? { a: 1 } : {}`, make the first one both. A plain run
+   * joins anything else as it is. A sound run makes two objects something
+   * else refers to a copy of both, and widens both, since a later write
+   * through that other name would not reach the copy. `bindingsLive` is
+   * false where the function's own names end, at its return.
    */
   private joinedValues(
     left: Value,
@@ -997,21 +1005,23 @@ export class Evaluator<N extends object> {
   ): Value {
     const a = force(left);
     const b = force(right);
-    if (!this.sound || sameValue(a, b)) {
+    if (sameValue(a, b) || (a.kind !== "ref" && b.kind !== "ref")) {
       return join(a, b);
     }
-    if (a.kind !== "ref" && b.kind !== "ref") {
-      return join(a, b);
-    }
-    const joined = join(this.contentOf(a, state), this.contentOf(b, state));
     if (
       a.kind === "ref" &&
       b.kind === "ref" &&
       !this.referredElsewhere(a.id, state, bindingsLive) &&
       !this.referredElsewhere(b.id, state, bindingsLive)
     ) {
-      state.heap.set(a.id, joined);
+      state.heap.set(
+        a.id,
+        join(this.contentOf(a, state), this.contentOf(b, state)),
+      );
       return a;
+    }
+    if (!this.sound) {
+      return join(a, b);
     }
     this.escape(a, state);
     this.escape(b, state);
@@ -1074,12 +1084,14 @@ export class Evaluator<N extends object> {
       return;
     }
     if (shape.kind === "element") {
-      const index = force(this.expression(shape.index, state, depth));
-      const name =
-        index.kind === "constant" && index.options.length === 1
-          ? String(index.options[0])
-          : null;
-      this.writeField(shape.object, name, written, state, depth);
+      const index = this.expression(shape.index, state, depth);
+      this.writeField(
+        shape.object,
+        literalOfValue(index),
+        written,
+        state,
+        depth,
+      );
       return;
     }
     this.escape(written, state);
@@ -1109,13 +1121,12 @@ export class Evaluator<N extends object> {
     }
     const content = this.allocationIn(state, target.id) ?? hole("value");
     if (content.kind === "record") {
-      const fields = new Map(content.fields);
-      if (name === null) {
-        state.heap.set(target.id, { ...content, fields, open: true });
-        return;
-      }
-      fields.set(name, { value: written, presence: "one" });
-      state.heap.set(target.id, { ...content, fields });
+      state.heap.set(
+        target.id,
+        name === null
+          ? spreadOnto(content, hole("value"))
+          : withField(content, name, { value: written, presence: "one" }),
+      );
       return;
     }
     if (content.kind === "sequence") {
@@ -1199,14 +1210,7 @@ export class Evaluator<N extends object> {
       return this.allocate(this.recordOf(shape.fields, state, depth), state);
     }
     if (shape.kind === "call") {
-      return this.call(
-        node,
-        shape.callee,
-        shape.args,
-        shape.constructs,
-        state,
-        depth,
-      );
+      return this.call(node, shape, state, depth);
     }
     if (shape.kind === "operator") {
       return this.operator(
@@ -1268,7 +1272,8 @@ export class Evaluator<N extends object> {
     if (forced.kind !== "ref") {
       return forced;
     }
-    return this.allocationIn(state, forced.id) ?? hole("value");
+    const content = this.allocationIn(state, forced.id);
+    return content === undefined ? hole("value") : keepingMark(forced, content);
   }
 
   private arrayOf(
@@ -1300,44 +1305,52 @@ export class Evaluator<N extends object> {
       : unbounded(widened);
   }
 
+  /** A key suss couldn't work out is read as a spread it couldn't read, since either may set any field. */
   private recordOf(
     fields: readonly Field<N>[],
     state: State,
     depth: number,
   ): Value {
-    const known = new Map<string, Item>();
+    let known = new Map<string, Item>();
     let open = false;
+    let openTo: ReadonlySet<string> | undefined;
+    const sofar = (): RecordContent =>
+      openOnlyTo(
+        { kind: "record", fields: known, open },
+        openTo,
+      ) as RecordContent;
+    const take = (written: RecordContent): void => {
+      known = new Map(written.fields);
+      open = written.open;
+      openTo = namesOpenTo(written);
+    };
     for (const field of fields) {
       if (field.kind === "spread") {
         const spread = this.contentOf(
           this.expression(field.node, state, depth),
           state,
         );
-        if (spread.kind !== "record") {
-          open = true;
-          continue;
-        }
-        for (const [name, item] of spread.fields) {
-          known.set(name, item);
-        }
-        open = open || spread.open;
+        take(
+          spreadOnto(
+            sofar(),
+            spread,
+            () => this.lowering.fieldsSpreadMaySet?.(field.node) ?? null,
+          ),
+        );
         continue;
       }
       const value = this.expression(field.value, state, depth);
-      if (field.kind === "field") {
-        known.set(field.name, { value, presence: "one" });
-        continue;
-      }
-      const name = literalOfValue(
-        force(this.expression(field.name, state, depth)),
-      );
+      const name =
+        field.kind === "field"
+          ? field.name
+          : literalOfValue(force(this.expression(field.name, state, depth)));
       if (name === null) {
-        open = true;
+        take(spreadOnto(sofar(), hole("value")));
         continue;
       }
       known.set(name, { value, presence: "one" });
     }
-    return { kind: "record", fields: known, open };
+    return sofar();
   }
 
   private member(
@@ -1386,10 +1399,15 @@ export class Evaluator<N extends object> {
     node: N,
   ): Value {
     const item = content.fields.get(name);
+    // A record that is a default taken over an unread value may have
+    // other fields than these, or none of them.
+    const unread = takenOverUnread(content);
     if (item !== undefined) {
-      return item.value;
+      return unread ? overUnread(item.value) : item.value;
     }
-    return content.open ? this.unwritten(node) : constant(undefined);
+    return unread || mayHaveUnread(content, name)
+      ? this.unwritten(node)
+      : constant(undefined);
   }
 
   /**
@@ -1499,9 +1517,7 @@ export class Evaluator<N extends object> {
 
   private call(
     node: N,
-    callee: Callee<N>,
-    args: readonly Element<N>[],
-    constructs: boolean,
+    { callee, args, constructs, leavesOut }: CallExpression<N>,
     state: State,
     depth: number,
   ): Value {
@@ -1514,7 +1530,7 @@ export class Evaluator<N extends object> {
       callee,
       constructs,
       receiver,
-      argValues.positional,
+      { ...argValues, placed: argValues.placed && leavesOut !== true },
       state,
     );
     if (fromRow !== null) {
@@ -1592,21 +1608,26 @@ export class Evaluator<N extends object> {
     }
     if (this.sound) {
       const given = receiver === null ? [] : [receiver];
-      for (const value of [...allArguments(argValues), ...given]) {
+      for (const value of [...this.changeable(node, argValues), ...given]) {
         this.escape(value, state);
       }
       return this.unwritten(node);
     }
-    // The lowering may still resolve the call to a value, as it does for
-    // a declared wrapper that passes one argument through.
+    // The lowering may resolve the call to a value, as for a declared
+    // wrapper that passes one argument through. Like `Object.assign`, it
+    // can still change what it is given.
     const written = this.outerValue(node, UNDER_SITE, A_CALL);
-    if (written.kind !== "hole") {
-      return written;
-    }
-    for (const value of allArguments(argValues)) {
+    for (const value of this.changeable(node, argValues)) {
       this.escape(value, state);
     }
     return written;
+  }
+
+  /** The arguments a call the engine can't follow may change. */
+  private changeable(node: N, argValues: Arguments): readonly Value[] {
+    return this.lowering.leavesArgumentsAlone?.(node) === true
+      ? []
+      : allArguments(argValues);
   }
 
   private argumentsOf(
@@ -1644,7 +1665,7 @@ export class Evaluator<N extends object> {
     callee: Callee<N>,
     constructs: boolean,
     receiver: Value | null,
-    args: readonly Value[],
+    { positional: args, named, placed }: Arguments,
     state: State,
   ): Value | null {
     if (callee.name === null) {
@@ -1660,6 +1681,8 @@ export class Evaluator<N extends object> {
         const output = row.apply({
           receiver: content,
           args,
+          named,
+          complete: placed,
           contentOf: (value) => this.contentOf(value, state),
         });
         const forced = force(receiver);
@@ -1911,19 +1934,25 @@ export class Evaluator<N extends object> {
       const content = this.allocationIn(state, value.id);
       return content === undefined
         ? hole("value")
-        : this.materialize(content, state, new Set([...seen, value.id]));
+        : keepingMark(
+            value,
+            this.materialize(content, state, new Set([...seen, value.id])),
+          );
     }
     if (value.kind === "sequence") {
-      return {
+      return keepingMark(value, {
         kind: "sequence",
         items: value.items.map((item) => ({
           value: this.materialize(item.value, state, seen),
           presence: item.presence,
         })),
-      };
+      });
     }
     if (value.kind === "unbounded") {
-      return unbounded(this.materialize(value.element, state, seen));
+      return keepingMark(
+        value,
+        unbounded(this.materialize(value.element, state, seen)),
+      );
     }
     if (value.kind === "record") {
       const fields = new Map<string, Item>();
@@ -1933,7 +1962,7 @@ export class Evaluator<N extends object> {
           presence: item.presence,
         });
       }
-      return { kind: "record", fields, open: value.open };
+      return keepingMark(value, { kind: "record", fields, open: value.open });
     }
     return value;
   }
@@ -1979,19 +2008,19 @@ function forcedThrough(value: Value): Value {
         presence: item.presence,
       });
     }
-    return { kind: "record", fields, open: forced.open };
+    return keepingMark(forced, { kind: "record", fields, open: forced.open });
   }
   if (forced.kind === "sequence") {
-    return {
+    return keepingMark(forced, {
       kind: "sequence",
       items: forced.items.map((item) => ({
         value: forcedThrough(item.value),
         presence: item.presence,
       })),
-    };
+    });
   }
   if (forced.kind === "unbounded") {
-    return unbounded(forcedThrough(forced.element));
+    return keepingMark(forced, unbounded(forcedThrough(forced.element)));
   }
   return forced;
 }

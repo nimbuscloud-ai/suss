@@ -20,6 +20,9 @@ interface Lowering<N> {
   holeNameOf(node: N): string;
   declaredValueOf?(node: N): Value | null;
   followsWrites?(root: N, name: string): boolean;
+  escapingNames?(stmt: N): readonly string[];
+  leavesArgumentsAlone?(call: N): boolean;
+  fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
   readonly truthiness: Truthiness;
   readonly rows: readonly Row[];
 }
@@ -59,6 +62,12 @@ A call that comes back as a hole releases the arrays passed to it, and
 a narrow return type tells the engine nothing about what the call did
 to them.
 
+`leavesArgumentsAlone` keeps that from happening for a call that only
+reads what it is given. A request library's call is one, and the
+request pack says which calls they are, so a second request in the same
+function still reads the options the first was given. TypeScript also
+counts `Object.freeze`.
+
 ## Writing rows
 
 A row describes what one operator or library call does to abstract
@@ -88,6 +97,40 @@ calls `contentOf(arg)` to read the content behind the ref.
 every literal in a set. `startsWith` reads only as much of a
 concatenation's settled head as it needs, so it can still return an
 answer for a value whose tail is unresolved.
+
+Rows that change a record in place say which fields they write.
+`spreadInPlaceRows` is for Python's `dict.update` and Ruby's `merge!`,
+`settingWhenMissingRows` for `setdefault`, `storingKeyRows` for `store`,
+`removingKeyRows` for `pop` and `delete`, and `changedInPlaceRows` for a
+change suss doesn't follow field by field, such as `clear`, which
+unsettles every field. A key or an
+argument the row can't read unsettles every field, as a spread suss
+couldn't read does.
+
+## Reading one field of an object
+
+A request library sends its default method only when the options leave
+`method` out. A reader of the method has to tell three cases apart: the
+field is set, the field is left out, or the field may be something suss
+didn't read. `fieldReadingOf` in `fieldReading.ts` gives that answer as
+the `FieldReading` type from `@suss/ir-core`, and every adapter reads a
+request's method through it.
+
+A record suss read in full lists every field it has. A record that took
+in something suss couldn't read is open: a spread it couldn't follow, a
+key it couldn't read, or a write it couldn't place. An open record may
+have any field, so a field it doesn't list is unread rather than left
+out. When `fieldsSpreadMaySet` gives the fields a spread's declared type
+allows, the record is open only to those, and any other field is still
+left out.
+
+A field written before something unread that may replace it keeps its
+value, with a mark that `mayBeReplaced` reads. The method reader uses
+the value and lowers its confidence. The mark is kept apart from the
+value, as the mark for an unread default is, so comparing two values
+ignores it. A join keeps it when either side has it. A join of two
+records whose fields differ drops the list of fields the record is open
+to, which leaves it open to any field.
 
 ## Spelling a route path
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { assessConfidence } from "@suss/extractor";
 import {
   anyOf,
   constructedFrom,
@@ -197,7 +198,7 @@ describe("a function that calls a request function", () => {
     ).toEqual(["GET /orders", "POST /audit"]);
   });
 
-  it("says nothing about a method argument that nothing settles", async () => {
+  it("keeps a request whose method nothing settles, with no method", async () => {
     const units = await unitsIn(
       [
         "import httpclient",
@@ -208,7 +209,12 @@ describe("a function that calls a request function", () => {
       ].join("\n"),
     );
 
-    expect(units).toEqual([]);
+    expect(units[0]?.boundaryBinding?.semantics).toEqual({
+      name: "rest",
+      method: null,
+      path: "/orders",
+    });
+    expect(units[0]?.bindingFrom).toBeUndefined();
   });
 
   it("keeps a request whose method is the function's own parameter, with no method", async () => {
@@ -1410,7 +1416,7 @@ describe("a request a branch before the call picks", () => {
     ]);
   });
 
-  it("pairs no arms of two forks that call something, as their arms may not match", async () => {
+  it("pairs no arms of two forks that call something, as their arms may not match, and keeps the call with its method unread", async () => {
     expect(
       await requestsIn([
         "def load(item, flags):",
@@ -1418,7 +1424,7 @@ describe("a request a branch before the call picks", () => {
         '    path = "/a" if flags.get("x") else "/b"',
         "    return httpclient.send(method, path)",
       ]),
-    ).toEqual([]);
+    ).toEqual(["null (/a|/b)"]);
   });
 
   it("keeps one client when the branch changes neither the method nor the URL", async () => {
@@ -1429,5 +1435,193 @@ describe("a request a branch before the call picks", () => {
         "    return httpclient.post(url)",
       ]),
     ).toEqual(["POST /ping"]);
+  });
+});
+
+describe("a method suss can't read", () => {
+  /** Each unit's method and path, with `?` for a method suss couldn't read and `(low)` after a unit at low confidence. */
+  async function sentIn(lines: string[]): Promise<string[]> {
+    const units = await unitsIn(
+      ["import httpclient", "from app.config import load", "", ...lines].join(
+        "\n",
+      ),
+    );
+    return units.map((unit) => {
+      const semantics = unit.boundaryBinding?.semantics;
+      const low = assessConfidence(unit).level === "low" ? " (low)" : "";
+      return semantics?.name === "rest"
+        ? `${semantics.method ?? "?"} ${semantics.path}${low}`
+        : "";
+    });
+  }
+
+  it("is unread for a parameter's default, which a caller may replace", async () => {
+    expect(
+      await sentIn([
+        'def defaulted(method="PUT"):',
+        '    return httpclient.send(method, "/orders/defaulted")',
+      ]),
+    ).toEqual(["? /orders/defaulted"]);
+  });
+
+  it("is unread, and the call kept, when the method is one of several and no branch in the function picks it", async () => {
+    expect(
+      await sentIn([
+        'PICKED = "PUT" if load() else "POST"',
+        "def picked():",
+        '    return httpclient.send(PICKED, "/orders/picked")',
+      ]),
+    ).toEqual(["? /orders/picked"]);
+  });
+
+  /** What `send` reads for the method after `call` changes the dict it was written in. */
+  async function afterChange(call: string): Promise<string[]> {
+    return sentIn([
+      "def changed():",
+      '    options = {"method": "POST"}',
+      `    ${call}`,
+      '    return httpclient.send(options["method"], "/orders/changed")',
+    ]);
+  }
+
+  it.each(["options.update(load())", "options.update(**load())"])(
+    "keeps it at low confidence after %s, which may replace any key",
+    async (call) => {
+      expect(await afterChange(call)).toEqual(["POST /orders/changed (low)"]);
+    },
+  );
+
+  it.each(["options.popitem()", "options.clear()"])(
+    "is unread after %s, which may take any key away",
+    async (call) => {
+      expect(await afterChange(call)).toEqual(["? /orders/changed"]);
+    },
+  );
+
+  it.each([
+    'options.update({"timeout": 3})',
+    "options.update(timeout=3)",
+    'options.setdefault("timeout", 3)',
+    'options.setdefault("method", "GET")',
+    'options.pop("timeout", None)',
+  ])("keeps it after %s, which changes only other keys", async (call) => {
+    expect(await afterChange(call)).toEqual(["POST /orders/changed"]);
+  });
+
+  it.each([
+    'options.update({"method": "GET"})',
+    'options.update(method="GET")',
+    'options.update({"timeout": 3}, method="GET")',
+  ])("reads the method %s writes", async (call) => {
+    expect(await afterChange(call)).toEqual(["GET /orders/changed"]);
+  });
+
+  it("keeps a key written before a ** suss can't read at low confidence, and one after it outright", async () => {
+    expect(
+      await sentIn([
+        "def spread_after():",
+        '    options = {"method": "POST", **load()}',
+        '    return httpclient.send(options["method"], "/orders/after")',
+        "",
+        "def spread_before():",
+        '    options = {**load(), "method": "POST"}',
+        '    return httpclient.send(options["method"], "/orders/before")',
+      ]),
+    ).toEqual(["POST /orders/after (low)", "POST /orders/before"]);
+  });
+
+  it("is unread for a method a ** may pass", async () => {
+    expect(
+      await sentIn([
+        "def splat():",
+        '    return httpclient.send(url="/orders/splat", **load())',
+      ]),
+    ).toEqual(["? /orders/splat"]);
+  });
+
+  it("keeps a dict after a method that only reads it", async () => {
+    expect(
+      await sentIn([
+        "def asked():",
+        '    options = {"method": "POST"}',
+        '    options.get("timeout")',
+        '    return httpclient.send(options["method"], "/orders/asked")',
+      ]),
+    ).toEqual(["POST /orders/asked"]);
+  });
+
+  it.each(["len(options)", "bool(options)"])(
+    "keeps a dict that %s only looks at",
+    async (call) => {
+      expect(
+        await sentIn([
+          "def measured():",
+          '    options = {"method": "POST"}',
+          `    ${call}`,
+          '    return httpclient.send(options["method"], "/orders/measured")',
+        ]),
+      ).toEqual(["POST /orders/measured"]);
+    },
+  );
+
+  it("loses it after isinstance, which hands the dict to the class's __instancecheck__", async () => {
+    expect(
+      await sentIn([
+        "def checked():",
+        '    options = {"method": "POST"}',
+        "    isinstance(options, dict)",
+        '    return httpclient.send(options["method"], "/orders/checked")',
+      ]),
+    ).toEqual(["? /orders/checked"]);
+  });
+
+  it("keeps a dict an earlier request was given only when the pack says that request leaves its arguments alone", async () => {
+    const source = [
+      "import httpclient",
+      "",
+      "def twice():",
+      '    options = {"method": "POST"}',
+      '    httpclient.send("GET", "/orders/first", options)',
+      '    httpclient.send(options["method"], "/orders/second")',
+      '    return httpclient.send(options["method"], "/orders/third")',
+      "",
+      "def forked(flag):",
+      '    options = {"method": "POST"}',
+      '    httpclient.send("GET", "/orders/first", options)',
+      '    path = "/orders/a" if flag else "/orders/b"',
+      '    return httpclient.send(options["method"], path)',
+    ].join("\n");
+    const chain = (marked: boolean) =>
+      httpRequests({
+        client: imported({ from: ["httpclient"], named: ["*"] }),
+      }).methods({
+        send: {
+          sends: { from: { at: 0 } },
+          url: { at: 1 },
+          ...(marked ? { leavesArgumentsAlone: true } : {}),
+        },
+      });
+    const sent = (units: RawCodeStructure[]) =>
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      });
+    expect(sent(await unitsIn(source, chain(true)))).toEqual([
+      "GET /orders/first",
+      "POST /orders/second",
+      "POST /orders/third",
+      "GET /orders/first",
+      "POST /orders/a",
+      "POST /orders/b",
+    ]);
+    expect(sent(await unitsIn(source, chain(false)))).toEqual([
+      "GET /orders/first",
+      "? /orders/second",
+      "? /orders/third",
+      "GET /orders/first",
+      "? (/orders/a|/orders/b)",
+    ]);
   });
 });

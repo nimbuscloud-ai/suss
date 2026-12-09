@@ -67,6 +67,7 @@ interface ScopedView {
   findings: Finding[];
   pairs: ComparedPair[];
   unmatched: CheckAllResult["unmatched"];
+  uncheckedRoutes: CheckAllResult["unchecked"]["routes"];
   gaps: UnitGaps[];
 }
 
@@ -138,6 +139,9 @@ function scopeTo(
       consumers: listed(result.unmatched.consumers),
       unpairable: listed(result.unmatched.unpairable),
     },
+    uncheckedRoutes: result.unchecked.routes.filter((route) =>
+      target.kind === "boundary" ? keyed(route.call) : ids.has(route.consumer),
+    ),
     gaps: gapsOn(target.summaries),
   };
 }
@@ -216,6 +220,7 @@ function asJson(target: ResolvedTarget, view: ScopedView): unknown {
     findings: view.findings,
     pairs: view.pairs,
     unmatched: view.unmatched,
+    unchecked: { routes: view.uncheckedRoutes },
     gaps: view.gaps,
   };
 }
@@ -319,6 +324,9 @@ function renderUnpaired(view: ScopedView): string[] {
     lines.push(
       `  ${entry.id}: ${entry.detail ?? WHY_UNPAIRED[entry.reason] ?? "it doesn't pair with anything"}`,
     );
+  }
+  for (const route of view.uncheckedRoutes) {
+    lines.push(`  ${route.consumer} (${route.call}): ${route.reason}`);
   }
   if (lines.length === 0) {
     return [];

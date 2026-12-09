@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Evaluator } from "./engine.js";
+import { ABSENT_FIELD, readField, UNREAD_FIELD } from "./fieldReading.js";
 import { parameter } from "./language.js";
 import {
   array,
@@ -13,6 +14,7 @@ import {
   declare,
   element,
   expr,
+  fieldsInOrder,
   fn,
   lit,
   loop,
@@ -380,6 +382,247 @@ describe("Evaluator", () => {
     });
   });
 
+  describe("an object something unread may write over", () => {
+    const REPLACEABLE_POST = {
+      kind: "read",
+      texts: ["POST"],
+      orAbsent: false,
+      mayBeReplaced: true,
+    };
+
+    it("keeps a field written before a spread it cannot read, as one the spread may replace", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: fieldsInOrder(["method", lit("POST")], {
+            spread: call(null, "load"),
+          }),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(REPLACEABLE_POST);
+    });
+
+    it("keeps a field outright when the spread's declared type rules it out", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: fieldsInOrder(["method", lit("POST")], {
+            spread: { ...call(null, "load"), spreadFields: ["headers"] },
+          }),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual({
+        kind: "read",
+        texts: ["POST"],
+        orAbsent: false,
+      });
+    });
+
+    it("reads a field that type rules out as left out, and one it allows as unread", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: fieldsInOrder(["url", lit("/orders")], {
+            spread: { ...call(null, "load"), spreadFields: ["headers"] },
+          }),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(ABSENT_FIELD);
+      expect(readField(evaluate(target), "headers")).toEqual(UNREAD_FIELD);
+    });
+
+    it("keeps the fields that type allows a later spread to set", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: fieldsInOrder(
+            { spread: { ...call(null, "load"), spreadFields: ["headers"] } },
+            { spread: { ...call(null, "more"), spreadFields: ["method"] } },
+          ),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(UNREAD_FIELD);
+      expect(readField(evaluate(target), "body")).toEqual(ABSENT_FIELD);
+    });
+
+    it("keeps a field written after that spread", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: fieldsInOrder({ spread: call(null, "load") }, [
+            "method",
+            lit("POST"),
+          ]),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual({
+        kind: "read",
+        texts: ["POST"],
+        orAbsent: false,
+      });
+    });
+
+    it("marks the fields before a spread of an open record", () => {
+      const target = name("options");
+      module([
+        declare({ extra: record([{ spread: name("unknown") }]) }),
+        declare({
+          options: fieldsInOrder(["method", lit("POST")], {
+            spread: name("extra"),
+          }),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(REPLACEABLE_POST);
+    });
+
+    it("joins a field with a spread that has it on only some runs", () => {
+      const target = name("options");
+      module([
+        declare({
+          extra: cond(name("flag"), record({ method: lit("PUT") }), record({})),
+        }),
+        declare({
+          options: fieldsInOrder(["method", lit("GET")], {
+            spread: name("extra"),
+          }),
+        }),
+        expr(target),
+      ]);
+      const joined = { kind: "read", texts: ["GET", "PUT"], orAbsent: false };
+      expect(readField(evaluate(target), "method")).toEqual(joined);
+      const sound = new Evaluator(testLowering, { sound: true });
+      expect(readField(force(sound.evaluate(target)), "method")).toEqual(
+        joined,
+      );
+    });
+
+    it.each([
+      {
+        arms: "both set the method",
+        other: record({ method: lit("PUT") }),
+        method: { kind: "read", texts: ["POST", "PUT"], orAbsent: false },
+      },
+      {
+        arms: "one leaves the method out",
+        other: record({}),
+        method: { kind: "read", texts: ["POST"], orAbsent: true },
+      },
+    ])(
+      "joins either of two objects nothing else refers to field by field, when $arms",
+      ({ other, method }) => {
+        const target = name("options");
+        module([
+          declare({
+            options: cond(name("flag"), record({ method: lit("POST") }), other),
+          }),
+          expr(target),
+        ]);
+        expect(readField(evaluate(target), "method")).toEqual(method);
+      },
+    );
+
+    it("reads a field neither of two objects sets as left out", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: cond(
+            name("flag"),
+            record({ cache: lit("no-store") }),
+            record({}),
+          ),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(ABSENT_FIELD);
+      expect(readField(evaluate(target), "cache")).toEqual({
+        kind: "read",
+        texts: ["no-store"],
+        orAbsent: true,
+      });
+    });
+
+    it("leaves either of two objects unread in a plain run when a name still refers to one", () => {
+      // A write through `shared` would change one arm and not the copy.
+      const target = name("options");
+      module([
+        declare({ shared: record({ cache: lit("no-store") }) }),
+        declare({ options: cond(name("flag"), name("shared"), record({})) }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(UNREAD_FIELD);
+    });
+
+    it("marks the fields before a key it cannot work out", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: computedRecord([
+            [lit("method"), lit("POST")],
+            [call(null, "key"), lit("x")],
+          ]),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(REPLACEABLE_POST);
+    });
+
+    it("marks the fields of an object written under a key it cannot work out", () => {
+      const target = name("options");
+      module([
+        declare({ options: record({ method: lit("POST") }) }),
+        assign(element(name("options"), call(null, "key")), lit("DELETE")),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(REPLACEABLE_POST);
+    });
+
+    it("writes the field a string key gives", () => {
+      const target = name("options");
+      module([
+        declare({ options: record({ method: lit("GET") }) }),
+        assign(element(name("options"), lit("method")), lit("DELETE")),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual({
+        kind: "read",
+        texts: ["DELETE"],
+        orAbsent: false,
+      });
+    });
+
+    it("keeps the mark on an object taken over an unread value, through the heap", () => {
+      const target = name("options");
+      const field = member(name("options"), "method");
+      module([
+        declare({ options: op("||", name("init"), record({})) }),
+        expr(target),
+        expr(field),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(UNREAD_FIELD);
+      expect(force(evaluate(field)).kind).toBe("hole");
+    });
+
+    it("marks what a spread of that object writes over", () => {
+      const target = name("options");
+      module([
+        declare({
+          options: fieldsInOrder(["method", lit("POST")], {
+            spread: op("||", name("init"), record({ cache: lit("no-store") })),
+          }),
+        }),
+        expr(target),
+      ]);
+      expect(readField(evaluate(target), "method")).toEqual(REPLACEABLE_POST);
+      expect(readField(evaluate(target), "cache")).toEqual(UNREAD_FIELD);
+    });
+  });
+
   describe("escape", () => {
     it("forgets an array handed to a call it cannot see into", () => {
       const target = call(name("parts"), "join", [lit("/")]);
@@ -401,6 +644,73 @@ describe("Evaluator", () => {
       module([
         declare({ parts: array(lit("a")) }),
         expr(call(null, "later", [callback])),
+        expr(target),
+      ]);
+      expect(piecesOf(evaluate(target))).toEqual([
+        { kind: "hole", name: "value", range: "any" },
+      ]);
+    });
+
+    it("keeps an object handed to a call that leaves its arguments alone", () => {
+      const target = member(name("options"), "method");
+      module([
+        declare({ options: record({ method: lit("POST") }) }),
+        expr(
+          call(null, "send", [lit("/a"), name("options")], {
+            leavesArgumentsAlone: true,
+          }),
+        ),
+        expr(target),
+      ]);
+      expect(literalOf(evaluate(target))).toBe("POST");
+    });
+
+    it.each([
+      [true, { kind: "read", texts: ["POST"], orAbsent: false }],
+      [false, UNREAD_FIELD],
+    ])(
+      "keeps it in a sound run too, when the call leaves it alone (%s)",
+      (alone, method) => {
+        const target = name("options");
+        module([
+          declare({ options: record({ method: lit("POST") }) }),
+          expr(
+            call(null, "send", [lit("/a"), name("options")], {
+              leavesArgumentsAlone: alone,
+            }),
+          ),
+          expr(target),
+        ]);
+        const sound = new Evaluator(testLowering, { sound: true });
+        expect(readField(force(sound.evaluate(target)), "method")).toEqual(
+          method,
+        );
+      },
+    );
+
+    it("forgets it after another call in between that may change it", () => {
+      const target = member(name("options"), "method");
+      module([
+        declare({ options: record({ method: lit("POST") }) }),
+        expr(
+          call(null, "send", [lit("/a"), name("options")], {
+            leavesArgumentsAlone: true,
+          }),
+        ),
+        expr(call(null, "log", [name("options")])),
+        expr(target),
+      ]);
+      expect(literalOf(evaluate(target))).toBeNull();
+    });
+
+    it("forgets what a callback handed to such a call closes over", () => {
+      const target = call(name("parts"), "join", [lit("/")]);
+      const callback = fn([], [expr(call(name("parts"), "push", [lit("b")]))], {
+        freeNames: ["parts"],
+      });
+      module([
+        declare({ parts: array(lit("a")) }),
+        expr(call(null, "send", [callback], { leavesArgumentsAlone: true })),
         expr(target),
       ]);
       expect(piecesOf(evaluate(target))).toEqual([
@@ -715,9 +1025,24 @@ describe("Evaluator", () => {
       expect(literalOf(evaluate(target))).toBe("/p");
     });
 
-    it("keeps an array handed to a call it can follow", () => {
+    it("forgets an array handed to a call whose value it knows, which may still change it", () => {
       const parts = name("parts");
       const wrapped = call(null, "wrap", [parts]);
+      wrapped.writtenTo = lit("/p");
+      const target = call(name("parts"), "join", [lit("/")]);
+      module([
+        declare({ parts: array(lit("a")) }),
+        expr(wrapped),
+        expr(target),
+      ]);
+      expect(literalOf(evaluate(target))).toBeNull();
+    });
+
+    it("keeps the array when that call leaves its arguments alone", () => {
+      const parts = name("parts");
+      const wrapped = call(null, "wrap", [parts], {
+        leavesArgumentsAlone: true,
+      });
       wrapped.writtenTo = lit("/p");
       const target = call(name("parts"), "join", [lit("/")]);
       module([

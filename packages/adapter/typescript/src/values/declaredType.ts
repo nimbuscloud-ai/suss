@@ -12,12 +12,19 @@
  * `undefined`, since the value there can be something outside the set.
  */
 
+import { Node, SyntaxKind } from "ts-morph";
+
 import { constant, SET_CAP, string, textPiece, type Value } from "@suss/values";
 
-import type { Node, Type } from "ts-morph";
+import { referencedSymbol } from "../facts/extract.js";
+
+import type { Type } from "ts-morph";
 
 /** The literals a node's type allows, as a value, or null. */
 export function declaredValueOf(node: Node): Value | null {
+  if (mayBeLeftOut(node)) {
+    return null;
+  }
   const type = node.getType();
   // A numeric enum member, `HttpStatus.NO_CONTENT`, has one number as
   // its type. A union of numbers is left out, since nothing read
@@ -33,6 +40,160 @@ export function declaredValueOf(node: Node): Value | null {
     return null;
   }
   return string([textPiece(literals)]);
+}
+
+/**
+ * Whether the read's declaration lets it be `undefined` or `null`, as
+ * `method?: "DELETE"` does. Without strict null checks the checker drops
+ * those from the type, which then looks like it allows the literals only.
+ */
+function mayBeLeftOut(node: Node): boolean {
+  const name = Node.isPropertyAccessExpression(node)
+    ? node.getNameNode()
+    : node;
+  const symbol = referencedSymbol(name);
+  if (symbol === undefined) {
+    return false;
+  }
+  return (
+    symbol.isOptional() ||
+    symbol.getDeclarations().some((declaration) => {
+      if (
+        !Node.isParameterDeclaration(declaration) &&
+        !Node.isPropertySignature(declaration) &&
+        !Node.isPropertyDeclaration(declaration)
+      ) {
+        return false;
+      }
+      return (
+        declaration.hasQuestionToken() ||
+        allowsNothing(declaration.getTypeNode())
+      );
+    })
+  );
+}
+
+/** Whether a written type is a union with `undefined` or `null` in it. */
+function allowsNothing(typeNode: Node | undefined): boolean {
+  return (
+    Node.isUnionTypeNode(typeNode) &&
+    typeNode
+      .getTypeNodes()
+      .some(
+        (member) =>
+          member.getKind() === SyntaxKind.UndefinedKeyword ||
+          (Node.isLiteralTypeNode(member) &&
+            member.getLiteral().getKind() === SyntaxKind.NullKeyword),
+      )
+  );
+}
+
+/**
+ * The fields a spread of `node` may set, from its declared type, or null
+ * when the type lets the value have any field. That covers `any`, a type
+ * parameter, a type with an index signature, and a type with no
+ * properties, such as `{}` or a mapped type over a type parameter.
+ */
+export function fieldsSpreadMaySet(node: Node): ReadonlySet<string> | null {
+  const names = fieldsOfType(spreadSource(node).getType());
+  return names === null ? null : new Set(names);
+}
+
+/**
+ * What a spread of `node` copies fields from. A spread of `a && b` copies
+ * them from `b` or from nothing, since spreading a falsy value adds no
+ * field in JavaScript.
+ */
+function spreadSource(node: Node): Node {
+  if (Node.isParenthesizedExpression(node)) {
+    return spreadSource(node.getExpression());
+  }
+  if (
+    Node.isBinaryExpression(node) &&
+    node.getOperatorToken().getKind() === SyntaxKind.AmpersandAmpersandToken
+  ) {
+    return spreadSource(node.getRight());
+  }
+  return node;
+}
+
+function fieldsOfType(type: Type): string[] | null {
+  if (type.isUndefined() || type.isNull() || type.isVoid()) {
+    return [];
+  }
+  const members = unionOrIntersectionMembers(type);
+  if (members !== null) {
+    const names: string[] = [];
+    for (const member of members) {
+      const fields = fieldsOfType(member);
+      if (fields === null) {
+        return null;
+      }
+      names.push(...fields);
+    }
+    return names;
+  }
+  if (
+    !type.isObject() ||
+    type.getStringIndexType() !== undefined ||
+    type.getNumberIndexType() !== undefined
+  ) {
+    return null;
+  }
+  const properties = type.getProperties();
+  return properties.length === 0
+    ? null
+    : properties.map((property) => property.getName());
+}
+
+/**
+ * Whether the declared type of `node` says it has no field `name`: a
+ * string, a number, a URL. A type that may be anything, such as `any`,
+ * `{}` or one with an index signature, may have it.
+ */
+export function declaredTypeLacks(node: Node, name: string): boolean {
+  return !typeMayHave(node.getType(), name);
+}
+
+function typeMayHave(type: Type, name: string): boolean {
+  const members = unionOrIntersectionMembers(type);
+  if (members !== null) {
+    return members.some((member) => typeMayHave(member, name));
+  }
+  if (isPrimitive(type)) {
+    return false;
+  }
+  if (
+    !type.isObject() ||
+    type.getStringIndexType() !== undefined ||
+    type.getProperties().length === 0
+  ) {
+    return true;
+  }
+  return type.getProperty(name) !== undefined;
+}
+
+function isPrimitive(type: Type): boolean {
+  return (
+    type.isString() ||
+    type.isStringLiteral() ||
+    type.isNumber() ||
+    type.isNumberLiteral() ||
+    type.isBoolean() ||
+    type.isBooleanLiteral() ||
+    type.isUndefined() ||
+    type.isNull()
+  );
+}
+
+function unionOrIntersectionMembers(type: Type): Type[] | null {
+  if (type.isUnion()) {
+    return type.getUnionTypes();
+  }
+  if (type.isIntersection()) {
+    return type.getIntersectionTypes();
+  }
+  return null;
 }
 
 function stringLiteralsOf(type: Type): string[] | null {

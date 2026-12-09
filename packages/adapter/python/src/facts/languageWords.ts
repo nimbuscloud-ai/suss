@@ -12,6 +12,17 @@ export const CONVERTING_BUILTINS: ReadonlySet<string> = new Set([
   "float",
 ]);
 
+/**
+ * The builtins that only look at what they are given. On a list, a dict
+ * or a tuple, which are all the evaluator follows, each runs only
+ * Python's own code. `isinstance` is left out, since it hands its first
+ * argument to the class's `__instancecheck__`.
+ */
+export const BUILTINS_LEAVING_ARGUMENTS_ALONE: ReadonlySet<string> = new Set([
+  "len",
+  "bool",
+]);
+
 /** The builtin that reads an attribute by a name it is given. */
 export const ATTRIBUTE_GETTER = "getattr";
 

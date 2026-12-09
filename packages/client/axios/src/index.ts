@@ -32,7 +32,7 @@ import type {
 } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "2";
+const PACK_VERSION = "3";
 
 /**
  * A project function that builds an axios instance the way
@@ -99,12 +99,26 @@ const CHAIN_RESPONSE: ClientResponse = {
   plainObject: true,
 };
 
-/** A verb that takes its config after the URL, and one that takes it after the body. */
+/**
+ * A verb that takes its config after the URL, and one that takes it
+ * after the body. A verb merges its config into a new object before it
+ * sends, so the caller's config keeps what it had.
+ */
 function verb(sends: string, config: number): RequestMethod {
-  return { sends, url: { at: 0 }, options: { at: config } };
+  return {
+    sends,
+    url: { at: 0 },
+    options: { at: config },
+    leavesArgumentsAlone: true,
+  };
 }
 
-/** A request written as one config object, `axios({ url, method })` or `.request(config)`. The method defaults to GET, as in axios. */
+/**
+ * A request written as one config object, `axios({ url, method })` or
+ * `.request(config)`. The method defaults to GET, as in axios. Given a
+ * URL first, as `axios(url, config)`, axios sets `url` on the caller's
+ * config, so this one doesn't leave its arguments alone.
+ */
 const CONFIG_CALL: RequestMethod = {
   sends: { from: { at: 0, property: ["method"] }, default: "GET" },
   url: { at: 0, property: ["url"] },

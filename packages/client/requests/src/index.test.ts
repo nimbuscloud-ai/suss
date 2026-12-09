@@ -515,6 +515,32 @@ describe("a function that makes more than one request", () => {
   });
 });
 
+describe("a dict an earlier request was given", () => {
+  it("loses what it contains, since requests may write to what a call passes", async () => {
+    // requests adds the environment's proxies to the `proxies` dict a call
+    // passes, so the pack marks no call as leaving its arguments alone.
+    const units = await unitsIn(
+      [
+        "import requests",
+        "",
+        "def twice():",
+        "    options = {'method': 'POST'}",
+        "    requests.post('https://api.example.com/orders/first', json=options)",
+        "    return requests.request(options['method'], 'https://api.example.com/orders/second')",
+      ].join("\n"),
+    );
+
+    expect(
+      units.map((unit) => {
+        const semantics = unit.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? `${semantics.method ?? "?"} ${semantics.path}`
+          : "";
+      }),
+    ).toEqual(["POST /orders/first", "? /orders/second"]);
+  });
+});
+
 describe("the declaration's example", () => {
   it("makes the function it is written in a client", async () => {
     const units = await unitsIn(

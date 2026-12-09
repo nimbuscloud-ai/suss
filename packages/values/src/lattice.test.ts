@@ -6,7 +6,11 @@ import {
   hole,
   holePiece,
   type Item,
+  mayBeReplaced,
+  namesOpenTo,
+  openOnlyTo,
   record,
+  replaceable,
   sequence,
   string,
   text,
@@ -156,6 +160,28 @@ describe("join", () => {
     expect(join(text("a"), hole("x"))).toEqual(hole("x"));
     expect(join(text("a"), constant(1))).toEqual(hole("value"));
     expect(joinAll([])).toEqual(hole("value"));
+  });
+
+  it("keeps the mark of a value something later may replace, unless the join gives a hole", () => {
+    expect(mayBeReplaced(join(text("GET"), replaceable(text("GET"))))).toBe(
+      true,
+    );
+    expect(mayBeReplaced(join(replaceable(text("GET")), text("POST")))).toBe(
+      true,
+    );
+    expect(mayBeReplaced(join(replaceable(text("GET")), constant(1)))).toBe(
+      false,
+    );
+  });
+
+  it("forgets which names the unread parts of two unlike records were limited to", () => {
+    const limited = openOnlyTo(
+      record([["method", text("GET")]], true),
+      new Set(["headers"]),
+    );
+    expect(
+      namesOpenTo(join(limited, record([["method", text("POST")]], true))),
+    ).toBeUndefined();
   });
 });
 

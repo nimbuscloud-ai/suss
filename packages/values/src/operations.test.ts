@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { type Row, readingMethods } from "./language.js";
 import { join } from "./lattice.js";
 import {
   appended,
   caseRows,
+  changedInPlaceRows,
   environmentRead,
   environmentRows,
   equals,
@@ -20,9 +22,15 @@ import {
   operand,
   percentFormatted,
   plus,
+  type RecordContent,
   readableFallback,
   recased,
+  removingKeyRows,
+  settingWhenMissingRows,
+  spreadInPlaceRows,
+  spreadOnto,
   startsWith,
+  storingKeyRows,
   stripped,
   takesLeftWhenFalse,
   isPresent as takesLeftWhenPresent,
@@ -37,6 +45,11 @@ import {
   hole,
   holePiece,
   literalOf,
+  mayBeReplaced,
+  mayHaveUnread,
+  namesOpenTo,
+  openOnlyTo,
+  overUnread,
   record,
   sequence,
   settledConstantOf,
@@ -47,8 +60,6 @@ import {
   unbounded,
   type Value,
 } from "./value.js";
-
-import type { Row } from "./language.js";
 
 describe("appended and extended", () => {
   it("adds to a known sequence", () => {
@@ -490,5 +501,212 @@ describe("row helpers", () => {
     expect(literalOf(stripped(text("  /x "), "start"))).toBe("/x ");
     expect(literalOf(stripped(text("  /x "), "end"))).toBe("  /x");
     expect(stripped(hole("p"))).toEqual(hole("value"));
+  });
+});
+
+describe("rows that change a record in place", () => {
+  const options = record([["method", text("POST")]]) as RecordContent;
+
+  /** The record with `method` on every run and `timeout` on some. */
+  const partly: RecordContent = {
+    kind: "record",
+    fields: new Map([
+      ["method", { value: text("POST"), presence: "one" }],
+      ["timeout", { value: constant(3), presence: "optional" }],
+    ]),
+    open: false,
+  };
+
+  /** The record `row` leaves behind when called on `options`, or on `receiver` when given. */
+  function written(
+    [row]: Row[],
+    args: Value[],
+    extra: {
+      named?: Map<string, Value>;
+      complete?: boolean;
+      receiver?: Value;
+    } = {},
+  ): RecordContent {
+    if (row?.kind !== "method") {
+      throw new Error("expected a method row");
+    }
+    const output = row.apply({
+      receiver: options,
+      args,
+      ...extra,
+      contentOf: (value) => value,
+    });
+    return output.receiver as RecordContent;
+  }
+
+  function methodOf(content: RecordContent): Value | undefined {
+    return content.fields.get("method")?.value;
+  }
+
+  it("writes only the keys a read spread has", () => {
+    const after = spreadOnto(options, record([["timeout", constant(3)]]));
+    expect(methodOf(after)).toEqual(text("POST"));
+    expect(takenOverUnread(methodOf(after) ?? hole("value"))).toBe(false);
+    expect(after.open).toBe(false);
+  });
+
+  it("keeps every field before an unread spread, as one it may replace", () => {
+    const after = spreadOnto(options, hole("value"));
+    expect(methodOf(after)).toEqual(text("POST"));
+    expect(mayBeReplaced(methodOf(after) ?? hole("value"))).toBe(true);
+    expect(after.open).toBe(true);
+  });
+
+  it("keeps a field outright when the unread spread can't set it", () => {
+    const after = spreadOnto(options, hole("value"), () => new Set(["body"]));
+    expect(mayBeReplaced(methodOf(after) ?? hole("value"))).toBe(false);
+    expect(mayHaveUnread(after, "method")).toBe(false);
+    expect(mayHaveUnread(after, "body")).toBe(true);
+  });
+
+  it("spreads each argument and then the keywords", () => {
+    const spreading = spreadInPlaceRows(["update"]);
+    expect(
+      methodOf(written(spreading, [record([["timeout", constant(3)]])])),
+    ).toEqual(text("POST"));
+    expect(
+      methodOf(
+        written(spreading, [record([["method", text("PUT")]])], {
+          named: new Map([["method", text("GET")]]),
+        }),
+      ),
+    ).toEqual(text("GET"));
+  });
+
+  it("reads a call that may pass more than it shows as one more unread spread", () => {
+    const after = written(spreadInPlaceRows(["update"]), [], {
+      complete: false,
+    });
+    expect(mayBeReplaced(methodOf(after) ?? hole("value"))).toBe(true);
+  });
+
+  it("sets a key only when the record lacks it", () => {
+    const setting = settingWhenMissingRows(["setdefault"]);
+    expect(methodOf(written(setting, [text("method"), text("GET")]))).toEqual(
+      text("POST"),
+    );
+    expect(
+      written(setting, [text("timeout"), constant(3)]).fields.get("timeout")
+        ?.value,
+    ).toEqual(constant(3));
+  });
+
+  it("takes out only the key it names, and unsettles every field when the key isn't read", () => {
+    const removing = removingKeyRows(["pop"]);
+    expect(methodOf(written(removing, [text("timeout")]))).toEqual(
+      text("POST"),
+    );
+    expect(methodOf(written(removing, [text("method")]))).toBeUndefined();
+    expect(
+      takenOverUnread(
+        methodOf(written(removing, [hole("key")])) ?? hole("value"),
+      ),
+    ).toBe(true);
+  });
+
+  it("sets the one key a store names", () => {
+    const storing = storingKeyRows(["store"]);
+    expect(methodOf(written(storing, [text("method"), text("GET")]))).toEqual(
+      text("GET"),
+    );
+    expect(methodOf(written(storing, [text("timeout"), constant(3)]))).toEqual(
+      text("POST"),
+    );
+    expect(
+      mayBeReplaced(
+        methodOf(written(storing, [hole("key"), constant(3)])) ?? hole("value"),
+      ),
+    ).toBe(true);
+  });
+
+  it("unsettles every field after a change it doesn't follow", () => {
+    const after = written(changedInPlaceRows(["clear"]), []);
+    expect(takenOverUnread(methodOf(after) ?? hole("value"))).toBe(true);
+    expect(after.open).toBe(true);
+  });
+
+  it("reads a spread of a record taken over an unread value as one that may set anything", () => {
+    const after = spreadOnto(
+      options,
+      overUnread(record([["method", text("PUT")]])),
+    );
+    expect(methodOf(after)).toEqual(text("PUT"));
+    expect(takenOverUnread(methodOf(after) ?? hole("value"))).toBe(true);
+    expect(after.open).toBe(true);
+  });
+
+  it("adds the names a typed spread may set to those an open record is limited to", () => {
+    const body = () => new Set(["body"]);
+    const limited = openOnlyTo(
+      record([["method", text("POST")]], true),
+      new Set(["headers"]),
+    ) as RecordContent;
+    expect(namesOpenTo(spreadOnto(limited, hole("value"), body))).toEqual(
+      new Set(["headers", "body"]),
+    );
+    const open = record([["method", text("POST")]], true) as RecordContent;
+    expect(namesOpenTo(spreadOnto(open, hole("value"), body))).toBeUndefined();
+  });
+
+  it("keeps a field every run has when a key it can't read is set only when missing", () => {
+    const after = written(settingWhenMissingRows(["setdefault"]), [hole("k")], {
+      receiver: partly,
+    });
+    expect(methodOf(after)).toEqual(text("POST"));
+    expect(takenOverUnread(methodOf(after) ?? hole("value"))).toBe(false);
+    expect(
+      takenOverUnread(after.fields.get("timeout")?.value ?? hole("value")),
+    ).toBe(true);
+    expect(after.open).toBe(true);
+  });
+
+  it("sets a key some runs lack to either value, and a missing value to None", () => {
+    const setting = settingWhenMissingRows(["setdefault"]);
+    expect(
+      written(setting, [text("timeout"), constant(5)], {
+        receiver: partly,
+      }).fields.get("timeout"),
+    ).toEqual({ value: join(constant(3), constant(5)), presence: "one" });
+    expect(
+      written(setting, [text("timeout")]).fields.get("timeout")?.value,
+    ).toEqual(constant(null));
+  });
+
+  it("counts a method as a read only when no row for it writes", () => {
+    const readingUpdate: Row = {
+      kind: "method",
+      method: "update",
+      on: "string",
+      apply: () => ({ result: hole("value") }),
+    };
+    const reading = readingMethods([
+      ...caseRows("lower", "upper"),
+      readingUpdate,
+      ...spreadInPlaceRows(["update"]),
+    ]);
+    expect(reading.has("lower")).toBe(true);
+    expect(reading.has("update")).toBe(false);
+  });
+
+  it("stores None for a key given no value, and leaves anything but a record unread", () => {
+    expect(
+      methodOf(written(storingKeyRows(["store"]), [text("method")])),
+    ).toEqual(constant(null));
+    const [row] = storingKeyRows(["store"]);
+    if (row?.kind !== "method") {
+      throw new Error("expected a method row");
+    }
+    expect(
+      row.apply({
+        receiver: hole("options"),
+        args: [text("method"), text("GET")],
+        contentOf: (value) => value,
+      }).receiver,
+    ).toEqual(hole("value"));
   });
 });

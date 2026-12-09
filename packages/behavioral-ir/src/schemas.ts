@@ -687,7 +687,8 @@ export const EffectSchema = z.discriminatedUnion("type", [
         }),
         z.object({
           class: z.literal("service-call"),
-          method: z.string(),
+          /** Absent when suss couldn't read the method the call sends. */
+          method: z.string().optional(),
           payload: z.unknown().optional(),
           responseShape: TypeShapeSchema.optional(),
         }),

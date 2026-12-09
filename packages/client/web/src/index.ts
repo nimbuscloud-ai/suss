@@ -22,7 +22,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "2";
+const PACK_VERSION = "3";
 
 /** What a caller reads off a fetch `Response`, and what fetch does with a redirect by default. */
 const RESPONSE = {
@@ -44,10 +44,13 @@ const RESPONSE = {
   redirectDelivery: "followed",
 } satisfies Pick<PatternPack, "responseSemantics" | "redirectDelivery">;
 
+// The fetch standard's Request constructor reads each member of `init`
+// and writes none back, and `fetch` passes `init` to that constructor.
 const FETCH_CALL: RequestMethod = {
   sends: { from: { at: 1, property: ["method"] }, default: "GET" },
   url: { at: 0 },
   options: { at: 1 },
+  leavesArgumentsAlone: true,
 };
 
 /**

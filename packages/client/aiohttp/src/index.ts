@@ -21,7 +21,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { OneArgument, RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "3";
+const PACK_VERSION = "4";
 
 const URL_FIRST: OneArgument = { at: 0, keyword: "url" };
 
@@ -35,13 +35,20 @@ const VERBS: Record<string, string> = {
 };
 
 // `head` defaults `allow_redirects` to False, and every other call,
-// `request("HEAD", url)` included, defaults it to True.
+// `request("HEAD", url)` included, defaults it to True. A session copies
+// the headers and cookies a call passes into objects of its own.
 const METHODS: Record<string, RequestMethod> = {
-  ...verbs(VERBS, URL_FIRST),
-  head: { sends: "HEAD", url: URL_FIRST, redirects: "response" },
+  ...verbs(VERBS, URL_FIRST, { leavesArgumentsAlone: true }),
+  head: {
+    sends: "HEAD",
+    url: URL_FIRST,
+    redirects: "response",
+    leavesArgumentsAlone: true,
+  },
   request: {
     sends: { from: { at: 0, keyword: "method" } },
     url: { at: 1, keyword: "url" },
+    leavesArgumentsAlone: true,
   },
 };
 

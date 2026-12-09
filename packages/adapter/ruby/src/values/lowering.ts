@@ -14,6 +14,7 @@
  */
 
 import { readSpellingsOf } from "@suss/recognize";
+import { readingMethods } from "@suss/values";
 
 import {
   allChildren,
@@ -57,6 +58,8 @@ export interface EvaluationContext {
   writtenTo(node: RbNode, site?: string): RbNode | null;
   /** The method definition a call's callee resolves to, or null. */
   callable(call: RbNode): RbNode | null;
+  /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
+  leavesArgumentsAlone?(call: RbNode): boolean;
 }
 
 export interface LoweringOptions {
@@ -106,30 +109,14 @@ const LITERAL_TYPES: Record<string, (node: RbNode) => Expression<RbNode>> = {
   bare_symbol: (node) => ({ kind: "literal", value: node.text }),
 };
 
-/** The method rows that write to their receiver instead of reading it. */
-const WRITING_ROWS = new Set(["push", "append", "concat", "<<"]);
-
 /** The calls a block literal makes a callable value with. */
 const LAMBDA_CALLS = new Set(["lambda", "proc"]);
 
-/**
- * A method the rows model as a read leaves its receiver as it was. Any
- * other method call on a name may write to it, so a nested call widens
- * the name.
- */
-function readingMethodsOf(rows: readonly Row[]): Set<string> {
-  return new Set(
-    rows.flatMap((row) =>
-      row.kind === "method" && !WRITING_ROWS.has(row.method)
-        ? [row.method]
-        : [],
-    ),
-  );
-}
-
 export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
   const { context, rows } = options;
-  const readingMethods = readingMethodsOf(rows);
+  // Any method call on a name but a read the rows model may write to
+  // it, so a nested call widens the name.
+  const reading = readingMethods(rows);
   const mutatedByRoot = new Map<number, Set<string>>();
   const callable = (node: RbNode): RbNode | null => {
     if (!isInlinableCall(node)) {
@@ -156,11 +143,13 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     mutatedInNestedFunction: (root, name) => {
       let mutated = mutatedByRoot.get(root.id);
       if (mutated === undefined) {
-        mutated = namesMutatedInNestedFunctions(root, readingMethods);
+        mutated = namesMutatedInNestedFunctions(root, reading);
         mutatedByRoot.set(root.id, mutated);
       }
       return mutated.has(name);
     },
+    leavesArgumentsAlone: (call) =>
+      context?.leavesArgumentsAlone?.(peelValue(call)) === true,
     freeNamesOf,
     holeNameOf: placeholderName,
     truthiness: rubyTruthiness,
@@ -379,6 +368,9 @@ function callExpression(node: RbNode): Expression<RbNode> {
     },
     args: argumentsOf(node),
     constructs: method.text === "new",
+    ...(block !== null || leavesArgumentsOut(node)
+      ? { leavesOut: true as const }
+      : {}),
   };
 }
 
@@ -457,10 +449,28 @@ function argumentsOf(call: RbNode): Element<RbNode>[] {
       return [elementOf(argument)];
     }
     return fromPair(argument, [], (key, value) => {
-      const name = hashKeySymbolName(key) ?? symbolValue(key);
+      const name = pairName(key);
       return name === null ? [] : [{ kind: "named", name, node: value }];
     });
   });
+}
+
+/** Whether `argumentsOf` leaves out a `**opts`, or a pair whose key isn't a name. */
+function leavesArgumentsOut(call: RbNode): boolean {
+  const argumentList = field(call, "arguments");
+  return (
+    argumentList !== null &&
+    named(argumentList).some(
+      (argument) =>
+        argument.type === "hash_splat_argument" ||
+        (argument.type === "pair" &&
+          fromPair(argument, true, (key) => pairName(key) === null)),
+    )
+  );
+}
+
+function pairName(key: RbNode): string | null {
+  return hashKeySymbolName(key) ?? symbolValue(key);
 }
 
 /** A call the engine can run the callee's body for: no `**opts`, and no block to yield to. */

@@ -1238,8 +1238,20 @@ export interface HttpRequestEnding {
  */
 export type RequestMethod = SentAsNamed | SentFromArgument | SentAsObject;
 
+/** What a request declaration can say, whichever way the call states its method. */
+export interface RequestDeclaration {
+  /**
+   * The call only reads the objects it is given, as `fetch` reads its
+   * options. The value engine then keeps what each argument contains
+   * after the call, so a later request that passes the same object reads
+   * the same method. Left out, the engine takes the call as one that may
+   * change any object it is given.
+   */
+  readonly leavesArgumentsAlone?: true;
+}
+
 /** `requests.get(url)` sends GET whatever the call passes. */
-export interface SentAsNamed {
+export interface SentAsNamed extends RequestDeclaration {
   readonly sends: string;
   readonly url: UrlArgument;
   /** What this method does with a redirect, when it differs from the client's. */
@@ -1258,7 +1270,7 @@ export interface SentAsNamed {
  * upper-cased, and `default` is what a call sends when it states none
  * or states one suss cannot settle.
  */
-export interface SentFromArgument {
+export interface SentFromArgument extends RequestDeclaration {
   readonly sends: { readonly from: OneArgument; readonly default?: string };
   readonly url: UrlArgument;
   readonly redirects?: RedirectDelivery;
@@ -1291,7 +1303,7 @@ export interface HostFirst {
  * by its class and the URL as its own argument. `classes` lists each
  * class by the name the source writes it with.
  */
-export interface SentAsObject {
+export interface SentAsObject extends RequestDeclaration {
   readonly sends: {
     readonly object: number;
     readonly classes: Readonly<Record<string, string>>;

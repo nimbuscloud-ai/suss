@@ -25,11 +25,13 @@ import {
 } from "@suss/resolution";
 import {
   concat,
+  fieldReadingOf,
   hostOf,
   literalOf as literalOfValue,
   requestUrlOf,
   scalarOf,
   text,
+  UNREAD_FIELD,
 } from "@suss/values";
 
 import {
@@ -232,6 +234,10 @@ export function rubyFactSource(
     urlOf: (key, site, at) => {
       const value = evaluatedAt({ key, at }, site);
       return value === null ? null : requestUrlOf(value);
+    },
+    fieldReadingOf: (key, name, at) => {
+      const value = evaluatedAt({ key, at }, undefined);
+      return value === null ? UNREAD_FIELD : fieldReadingOf(value, name);
     },
     hostOf: (host, port, site) => {
       const hostValue = evaluatedAt(host, site);

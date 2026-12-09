@@ -80,6 +80,7 @@ import {
   type RootRecord,
   type RunUnread,
   requestBindingFrom,
+  requestFieldsOf,
   runDigest,
   runPackHook,
   runRootOf,
@@ -94,13 +95,16 @@ import {
 } from "@suss/extractor";
 import { joinedPath } from "@suss/recognize";
 import {
+  ABSENT_FIELD,
+  type FieldReading,
   force,
   hostOf,
-  literalOf,
   pathIsOnlyHoles,
   pathOf,
+  readField,
   statedRequestPath,
   takenOverUnread,
+  textsWithFallback,
   type Value,
 } from "@suss/values";
 
@@ -1207,7 +1211,7 @@ function stampClientBinding(
   binding: BoundaryBinding,
 ): void {
   raw.boundaryBinding = binding;
-  if (binding.semantics.name !== "rest" || binding.semantics.method === null) {
+  if (binding.semantics.name !== "rest") {
     return;
   }
   const defaultBranch = raw.branches.find((b) => b.isDefault);
@@ -1215,6 +1219,7 @@ function stampClientBinding(
     return;
   }
   const call = callSite.callExpression;
+  const { method } = binding.semantics;
   defaultBranch.extraEffects = [
     ...(defaultBranch.extraEffects ?? []),
     {
@@ -1223,7 +1228,7 @@ function stampClientBinding(
       callee: call.getExpression().getText(),
       interaction: {
         class: "service-call",
-        method: binding.semantics.method,
+        ...(method === null ? {} : { method }),
       },
       location: lineRangeOf(call),
     },
@@ -1782,15 +1787,7 @@ function extractFromSourceFile(
         }
       } else if (unit.callSite?.request !== undefined) {
         const { request } = unit.callSite;
-        if (request.redirectDelivery !== undefined) {
-          raw.redirectDelivery = request.redirectDelivery;
-        }
-        if (request.failureDelivery !== undefined) {
-          raw.failureDelivery = request.failureDelivery;
-        }
-        if (request.urlPartUnread === true) {
-          raw.urlPartUnread = true;
-        }
+        Object.assign(raw, requestFieldsOf(request));
         if (
           unit.func !== null &&
           resolution !== undefined &&
@@ -2420,10 +2417,23 @@ function sinkReading(
     ? null
     : {
         path,
-        method,
+        ...methodFields(method),
         ...(host === undefined ? {} : { host }),
         ...(takenOverUnread(url) ? { tookDefault: true } : {}),
       };
+}
+
+/** A method the sink sends, and whether something the caller writes after it may replace it. */
+interface MethodRead {
+  readonly method: string;
+  readonly mayBeReplaced: boolean;
+}
+
+function methodFields({
+  method,
+  mayBeReplaced,
+}: MethodRead): Pick<SinkReading, "method" | "methodMayBeReplaced"> {
+  return { method, ...(mayBeReplaced ? { methodMayBeReplaced: true } : {}) };
 }
 
 function sinkArgumentValue(
@@ -2449,6 +2459,21 @@ function fieldValue(
   return field === undefined ? undefined : force(field.value);
 }
 
+/** The one method a field comes to, with `fallback` for a field left out. */
+function onlyMethod(
+  reading: FieldReading,
+  fallback: string | undefined,
+): MethodRead | undefined {
+  const [only, ...others] = new Set(textsWithFallback(reading, fallback));
+  if (only === undefined || others.length > 0) {
+    return undefined;
+  }
+  return {
+    method: only,
+    mayBeReplaced: reading.kind === "read" && reading.mayBeReplaced === true,
+  };
+}
+
 function sinkUrl(
   sink: WrapperSink,
   bindings: ReadonlyMap<string, Value>,
@@ -2469,33 +2494,24 @@ function sinkMethod(
   sink: WrapperSink,
   bindings: ReadonlyMap<string, Value>,
   resolution: ResolutionStore,
-): string | undefined {
+): MethodRead | undefined {
   const m = sink.extraction.method;
   if (m.type === "literal") {
-    return m.value;
+    return { method: m.value, mayBeReplaced: false };
   }
   if (m.type === "fromClientMethod") {
-    return sink.statedMethod ?? undefined;
+    return sink.statedMethod === null
+      ? undefined
+      : { method: sink.statedMethod, mayBeReplaced: false };
   }
   if (m.type !== "fromArgumentProperty") {
     return undefined;
   }
   const record = sinkArgumentValue(sink, m.position, bindings, resolution);
   // `fetch(url)` with no options sends with the library's default.
-  if (record === undefined) {
-    return m.default;
-  }
-  if (record.kind !== "record") {
-    return undefined;
-  }
-  const value = fieldValue(record, m.property);
-  if (value === undefined) {
-    // A settled config object that never mentions a method is what the
-    // library's own default is about; an open one is still waiting on
-    // a caller.
-    return record.open ? undefined : m.default;
-  }
-  return literalOf(value) ?? undefined;
+  const reading =
+    record === undefined ? ABSENT_FIELD : readField(record, m.property);
+  return onlyMethod(reading, m.default);
 }
 
 /** The method the call's options object sets under these bindings. The library's default does not count. */
@@ -2503,14 +2519,15 @@ function passedMethod(
   sink: WrapperSink,
   bindings: ReadonlyMap<string, Value>,
   resolution: ResolutionStore,
-): string | undefined {
+): MethodRead | undefined {
   const m = sink.extraction.method;
   if (m.type !== "fromArgumentProperty") {
     return undefined;
   }
   const record = sinkArgumentValue(sink, m.position, bindings, resolution);
-  const value = fieldValue(record, m.property);
-  return value === undefined ? undefined : (literalOf(value) ?? undefined);
+  return record === undefined
+    ? undefined
+    : onlyMethod(readField(record, m.property), undefined);
 }
 
 /**
@@ -2537,7 +2554,11 @@ function callerReadingOf(
     }
     const url = sinkUrl(sink, bindings, resolution);
     const host = url === undefined ? undefined : hostOf(url);
-    return { path: null, method, ...(host === undefined ? {} : { host }) };
+    return {
+      path: null,
+      ...methodFields(method),
+      ...(host === undefined ? {} : { host }),
+    };
   };
 }
 
@@ -2643,6 +2664,9 @@ function buildCallerSummary(
     (wrapper.sink.baseUnread && reading.host === undefined)
   ) {
     raw.urlPartUnread = true;
+  }
+  if (reading.methodMayBeReplaced === true) {
+    raw.methodMayBeReplaced = true;
   }
   Object.assign(raw, clientResponseFieldsThroughWrapper(wrapper.summary));
 

@@ -7,7 +7,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import { operationKey, servesRequest, withinScope } from "../boundaryKey.js";
+import {
+  agreementLabel,
+  operationKey,
+  semanticsAgree,
+  servesRequest,
+  unreadAgreementBinding,
+  withinScope,
+} from "../boundaryKey.js";
 import { referenceName } from "../boundaryName.js";
 import { namesBoundaryExactly } from "../boundarySpelling.js";
 import {
@@ -191,6 +198,42 @@ describe("servesRequest through the registry", () => {
       recognition: "test",
     };
     expect(servesRequest(binding, "GET", "/orders/7")).toBeNull();
+  });
+});
+
+describe("a call whose method suss couldn't read", () => {
+  const call = (
+    method: string | null,
+    path: string | null,
+  ): BoundaryBinding => ({
+    transport: "http",
+    semantics: { name: "rest", method, path },
+    recognition: "test",
+  });
+
+  it("agrees with a route under any method once it has a path", () => {
+    const open = unreadAgreementBinding(call(null, "/orders"));
+    expect(open?.semantics).toEqual({
+      name: "rest",
+      method: "*",
+      path: "/orders",
+    });
+    expect(
+      semanticsAgree(
+        (open as BoundaryBinding).semantics,
+        call("DELETE", "/orders").semantics,
+      ),
+    ).toBe(true);
+  });
+
+  it("is left alone when the method was read or there is no path", () => {
+    expect(unreadAgreementBinding(call("GET", "/orders"))).toBeNull();
+    expect(unreadAgreementBinding(call(null, null))).toBeNull();
+  });
+
+  it("names each route by its method", () => {
+    expect(agreementLabel(call("delete", "/orders"))).toBe("DELETE");
+    expect(agreementLabel(call(null, "/orders"))).toBeNull();
   });
 });
 

@@ -156,6 +156,104 @@ export function defaultTakenOver(value: Value): string | undefined {
   return TAKEN_OVER_UNREAD.get(force(value));
 }
 
+/**
+ * Values written into an object before something suss couldn't read
+ * that may write over them, such as `"GET"` in `{ method: "GET",
+ * ...options }`. The value is still the likeliest one, so only a reader
+ * that reports how sure it is, as a request's method does, asks.
+ */
+const MAY_BE_REPLACED = new WeakSet<Value>();
+
+/**
+ * For an open record, the only names the part suss couldn't read may
+ * have, when a declared type says which, as the type of `options` does
+ * for `{ url, ...options }`.
+ */
+const OPEN_ONLY_TO = new WeakMap<Value, ReadonlySet<string>>();
+
+/** A copy of `value` marked as one something written later may replace. A default taken over an unread value stays as it is. */
+export function replaceable(value: Value): Value {
+  const forced = force(value);
+  if (takenOverUnread(forced) || MAY_BE_REPLACED.has(forced)) {
+    return forced;
+  }
+  const copy = { ...forced };
+  MAY_BE_REPLACED.add(copy);
+  copyOpenOnlyTo(forced, copy);
+  return copy;
+}
+
+export function mayBeReplaced(value: Value): boolean {
+  return MAY_BE_REPLACED.has(force(value));
+}
+
+/** A copy of an open record whose unread part may have only `names`, or the record as it is when `names` is undefined. */
+export function openOnlyTo(
+  record: Value,
+  names: ReadonlySet<string> | undefined,
+): Value {
+  if (names === undefined) {
+    return record;
+  }
+  const copy = { ...force(record) };
+  OPEN_ONLY_TO.set(copy, names);
+  if (MAY_BE_REPLACED.has(force(record))) {
+    MAY_BE_REPLACED.add(copy);
+  }
+  return copy;
+}
+
+/** The only names an open record's unread part may have, or undefined when it may have any. */
+export function namesOpenTo(record: Value): ReadonlySet<string> | undefined {
+  return OPEN_ONLY_TO.get(force(record));
+}
+
+/** Whether the part of a record suss couldn't read may have the field `name`. */
+export function mayHaveUnread(
+  record: Extract<Value, { kind: "record" }>,
+  name: string,
+): boolean {
+  return record.open && (namesOpenTo(record)?.has(name) ?? true);
+}
+
+function copyOpenOnlyTo(from: Value, to: Value): void {
+  const names = OPEN_ONLY_TO.get(from);
+  if (names !== undefined) {
+    OPEN_ONLY_TO.set(to, names);
+  }
+}
+
+/**
+ * `to`, marked the way `from` is marked, for a value rebuilt from
+ * another: a record read out of the heap, or one with its deferrals
+ * computed.
+ */
+export function keepingMark(from: Value, to: Value): Value {
+  if (takenOverUnread(from)) {
+    return overUnread(to, defaultTakenOver(from));
+  }
+  const kept = openOnlyTo(to, namesOpenTo(from));
+  return mayBeReplaced(from) ? replaceable(kept) : kept;
+}
+
+/**
+ * The fields, each marked as a default taken over an unread value, for
+ * an object that something suss did not read may have changed in a way
+ * that leaves none of them settled, as Python's `dict.clear` does.
+ */
+export function overwritable(
+  fields: ReadonlyMap<string, Item>,
+): Map<string, Item> {
+  const marked = new Map<string, Item>();
+  for (const [name, item] of fields) {
+    marked.set(name, {
+      value: overUnread(item.value),
+      presence: item.presence,
+    });
+  }
+  return marked;
+}
+
 function uniqueSorted(options: readonly string[]): readonly string[] {
   return [...new Set(options)].sort();
 }

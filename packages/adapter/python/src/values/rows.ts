@@ -9,6 +9,7 @@ import { readSpellingsOf } from "@suss/recognize";
 import {
   appended,
   caseRows,
+  changedInPlaceRows,
   concat,
   constant,
   environmentRows,
@@ -28,6 +29,9 @@ import {
   plus,
   type Row,
   readableFallback,
+  removingKeyRows,
+  settingWhenMissingRows,
+  spreadInPlaceRows,
   stripped,
   takesLeftWhenFalse,
   text,
@@ -153,6 +157,7 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
     kind: "method",
     method: "append",
     on: on as "sequence" | "unbounded",
+    writes: true,
     apply: ({ receiver, args }) => ({
       result: constant(null),
       receiver: appended(operand(receiver), args),
@@ -162,12 +167,21 @@ const sequenceRows: Row[] = ["sequence", "unbounded"].flatMap((on): Row[] => [
     kind: "method",
     method: "extend",
     on: on as "sequence" | "unbounded",
+    writes: true,
     apply: ({ receiver, args, contentOf }) => ({
       result: constant(null),
       receiver: extended(operand(receiver), contentOf(operand(args[0]))),
     }),
   },
 ]);
+
+/** The methods of Python's dict that change it, from the Mapping Types section of the standard library docs. */
+const dictRows: Row[] = [
+  ...spreadInPlaceRows(["update"]),
+  ...settingWhenMissingRows(["setdefault"]),
+  ...removingKeyRows(["pop"]),
+  ...changedInPlaceRows(["popitem", "clear"]),
+];
 
 const calleeRows: Row[] = [
   {
@@ -218,6 +232,7 @@ export const pythonRows: readonly Row[] = [
   ...operatorRows,
   ...stringRows,
   ...sequenceRows,
+  ...dictRows,
   ...calleeRows,
 ];
 

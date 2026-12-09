@@ -14,10 +14,11 @@ import {
 import type { RequestRecognizer } from "@suss/extractor";
 import type { RequestMethod } from "@suss/recognize";
 
-/** `fetch(url, init)`, which sends the `method` that `init` states, or GET. */
+/** `fetch(url, init)`, which sends the `method` that `init` states, or GET, and only reads `init`. */
 export const FETCH_CALL: RequestMethod = {
   sends: { from: { at: 1, property: ["method"] }, default: "GET" },
   url: { at: 0 },
+  leavesArgumentsAlone: true,
 };
 
 /** The request hooks for `fetch`, called by its own name or read off the runtime's global object, sending what `call` says. */

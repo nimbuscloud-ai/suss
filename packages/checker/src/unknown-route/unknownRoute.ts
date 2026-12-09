@@ -4,7 +4,7 @@
  * Pairing leaves such a call among the unpaired consumers, beside every
  * call to another company's API and every call suss could not read in
  * full. This pass reports one only when suss settled which service the
- * call goes to, read its method and its whole path, read that service's
+ * call goes to, read its whole path, read that service's
  * whole route table along with what else serves requests there, and
  * found nothing that can take the call. A call whose service it could
  * not settle goes under `unchecked.routes` with the reason. The README
@@ -30,8 +30,10 @@ import {
   normalizePath,
   opensWithBase,
   originHost,
+  UNREAD_METHOD_LABEL,
 } from "@suss/ir-core";
 
+import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
 import { servesCall } from "./servedBeside.js";
 
@@ -42,6 +44,7 @@ import type {
   ServedBesideEntry,
 } from "@suss/behavioral-ir";
 import type { Deployment } from "@suss/ir-core";
+import type { SeveralMethods } from "../pairing/pairing.js";
 
 /** A call suss read in full whose service it could not settle, so nothing judged it. */
 export interface UncheckedRoute {
@@ -53,7 +56,8 @@ export interface UncheckedRoute {
 }
 
 interface RestCall {
-  method: string;
+  /** Null when suss couldn't read the method, which pairing only leaves unpaired when no route meets the path. */
+  method: string | null;
   path: string;
   host?: string;
 }
@@ -111,7 +115,7 @@ export function checkUnknownRoutes(
       unchecked.push({
         consumer: summaryIdentifier(consumer),
         name: consumer.identity.name,
-        call: `${call.method} ${call.path}`,
+        call: callLabel(call),
         reason: target.reason,
       });
       continue;
@@ -142,11 +146,12 @@ function bindingIsItsOwn(consumer: BehavioralSummary): boolean {
 }
 
 /**
- * The call's method and path when suss read both in full: a method other
- * than "any", and a path whose every segment is text or a whole-segment
- * parameter, with no base URL left open, no set of texts, and no part
- * from a value suss could not read. Null for anything else, since
- * a path with a piece suss could not read may be one the service serves.
+ * The call's method and path when suss read the path in full: a path
+ * whose every segment is text or a whole-segment parameter, with no base
+ * URL left open, no set of texts, and no part from a value suss could
+ * not read. Null for anything else, since a path with a piece suss
+ * could not read may be one the service serves. A method suss couldn't
+ * read stays null, and a call to every method, `*`, is left out.
  */
 function fullyReadCall(
   grounded: BoundaryBinding,
@@ -157,7 +162,7 @@ function fullyReadCall(
     return null;
   }
   const { method, path, host } = semantics;
-  if (method === null || method === "*" || path === null) {
+  if (method === "*" || path === null) {
     return null;
   }
   if (!path.startsWith("/") || /[()|*]/.test(path)) {
@@ -170,6 +175,37 @@ function fullyReadCall(
     return null;
   }
   return host === undefined ? { method, path } : { method, path, host };
+}
+
+/**
+ * The calls whose method suss couldn't read at a path whose routes serve
+ * several methods. Any of those routes may be the one a call reaches,
+ * so nothing judged them.
+ */
+export function severalMethodsUnchecked(
+  production: readonly BehavioralSummary[],
+  calls: readonly SeveralMethods[],
+): UncheckedRoute[] {
+  const deployment = deploymentOf([...production]);
+  return calls.flatMap(({ consumer, methods }) => {
+    const binding = consumer.identity.boundaryBinding;
+    const grounded =
+      binding === null ? null : groundBinding(binding, deployment(consumer));
+    if (
+      grounded?.semantics.name !== "rest" ||
+      grounded.semantics.path === null
+    ) {
+      return [];
+    }
+    return [
+      {
+        consumer: summaryIdentifier(consumer),
+        name: consumer.identity.name,
+        call: `${UNREAD_METHOD_LABEL} ${grounded.semantics.path}`,
+        reason: `${methodUnreadAt(consumer)}, and the routes at its path serve ${methods.join(" and ")}`,
+      },
+    ];
+  });
 }
 
 function segmentFullyRead(segment: string): boolean {
@@ -325,8 +361,13 @@ function missingRouteFinding(
   });
   // A route that meets the call under its method may serve it: the call
   // has a hole where the route writes a segment, and pairing does not
-  // guess that the two are equal.
-  if (meeting.some((route) => methodsAgree(routeMethod(route), call.method))) {
+  // guess that the two are equal. A method suss couldn't read may be any.
+  const { method } = call;
+  if (
+    meeting.some(
+      (route) => method === null || methodsAgree(routeMethod(route), method),
+    )
+  ) {
     return [];
   }
   const otherMethods = [
@@ -366,11 +407,19 @@ function missingRouteSentence(
     service.name === ""
       ? "the service it calls"
       : `${service.name}, the service it calls,`;
+  if (call.method === null) {
+    return `${name} calls ${call.path} with a method suss could not read, and ${calledService} does not serve that path under any method. Every call gets a 404.`;
+  }
   const calls = `${name} calls ${call.method} ${call.path}, and ${calledService}`;
   if (otherMethods.length > 0) {
     return `${calls} serves that path only for ${otherMethods.join(" and ")}. Every ${call.method} to it fails.`;
   }
   return `${calls} does not serve that path. Every call gets a 404.`;
+}
+
+/** The call as `GET /orders/{id}`, or `(method unread) /orders/{id}` when suss couldn't read the method. */
+function callLabel(call: RestCall): string {
+  return `${call.method ?? UNREAD_METHOD_LABEL} ${call.path}`;
 }
 
 /**

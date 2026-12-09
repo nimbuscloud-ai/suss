@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compile } from "./compile.js";
-import { joinedPath } from "./compileRequests.js";
+import { joinedPath, leftAloneBy } from "./compileRequests.js";
 import { httpRequests, verbs } from "./httpRequests.js";
 import { anyOf, constructedFrom, imported, modulesOf, spelled } from "./ops.js";
 import { declarationsIn, pack, requestRecognizersOf } from "./pack.js";
@@ -10,6 +10,7 @@ import type {
   AsCallFollowing,
   CallFork,
   CallForks,
+  FieldReading,
   RequestClaim,
   Splats,
   UrlTarget,
@@ -62,6 +63,7 @@ function valueOps(stated: Stated): ValueOps {
       const inside = stated.properties?.[name];
       return inside === undefined ? null : valueOps(inside);
     },
+    fieldReading: (name: string | null) => statedFieldReading(stated, name),
     isString: (site?: string) =>
       typeof stated.string === "object"
         ? site !== undefined && stated.string[site] === true
@@ -79,6 +81,25 @@ function valueOps(stated: Stated): ValueOps {
     ...made,
   };
   return ops as unknown as ValueOps;
+}
+
+/**
+ * What a stated value says for a field, or for itself as text. A field
+ * the value doesn't state is left out only of an object suss read in full.
+ */
+function statedFieldReading(stated: Stated, name: string | null): FieldReading {
+  if (name === null) {
+    return typeof stated.evaluated === "string"
+      ? { kind: "read", texts: [stated.evaluated], orAbsent: false }
+      : { kind: "unread" };
+  }
+  const inside = stated.properties?.[name];
+  if (inside !== undefined) {
+    return statedFieldReading(inside, null);
+  }
+  return stated.object === true
+    ? { kind: "read", texts: [], orAbsent: true }
+    : { kind: "unread" };
 }
 
 /** A call as a test writes it, and the questions it was asked. */
@@ -368,7 +389,7 @@ describe("a request chain", () => {
     expect(withSplats({ positionalFrom: 2, keywords: false })).toEqual([]);
   });
 
-  it("makes no request when the method an argument states does not settle", () => {
+  it("keeps a request with no method when the method an argument states does not settle", () => {
     expect(
       claimsOf(REQUESTS, {
         method: "request",
@@ -376,7 +397,23 @@ describe("a request chain", () => {
         args: [{}, at("/orders")],
         inFunction: true,
       }),
-    ).toEqual([]);
+    ).toEqual([{ method: null, path: "/orders", host: undefined }]);
+  });
+
+  it("keeps a request with no method when the call the method is stated in can't be reached", () => {
+    const onReceiver = httpRequests({ client: CLIENT }).methods({
+      request: {
+        sends: { from: { of: [{ to: "receiver" }], at: 0 } },
+        url: { at: 1 },
+      },
+    });
+    expect(
+      claimsOf(onReceiver, {
+        method: "request",
+        from: ["httplib"],
+        args: [{ evaluated: "PUT" }, at("/orders")],
+      }),
+    ).toEqual([{ method: null, path: "/orders", host: undefined }]);
   });
 
   it("makes no request when the call states no method and the library has none to fall back on", () => {
@@ -624,6 +661,20 @@ describe("a client called as a function", () => {
     ).toEqual([{ method: "POST", path: "/orders", host: undefined }]);
   });
 
+  it("leaves the method unread for a URL a call made only when that value may have a method", () => {
+    const made = { madeBy: callOps({ method: "build" }) };
+    const call = { callee: "fetch", from: ["httplib"] };
+    expect(
+      claimsOf(FETCH, { ...call, args: [{ ...at("/orders"), ...made }] }),
+    ).toEqual([{ method: null, path: "/orders", host: undefined }]);
+    expect(
+      claimsOf(FETCH, {
+        ...call,
+        args: [{ ...at("/orders"), ...made, object: true }],
+      }),
+    ).toEqual([{ method: "GET", path: "/orders", host: undefined }]);
+  });
+
   it("reads a name written as a call the client made as the client", () => {
     expect(
       claimsOf(FETCH, {
@@ -803,6 +854,20 @@ describe("a base URL the client was built with", () => {
     expect(joined("appended", "/orders", "/")).toEqual([
       { method: "GET", path: "/orders", host: "api.example.com" },
     ]);
+  });
+
+  it("reads a client built with no base argument as one with no base", () => {
+    const chain = httpRequests({ client: imported({ from: ["httplib"] }) })
+      .methods(verbs({ get: "GET" }, { at: 0 }))
+      .baseUrl({ at: 0, joins: "appended" });
+    expect(
+      claimsOf(chain, {
+        method: "get",
+        from: ["httplib"],
+        args: [at("/orders")],
+        receiver: callOps({ method: "new", args: [] }),
+      }),
+    ).toEqual([{ method: "GET", path: "/orders", host: undefined }]);
   });
 
   it("keeps the trailing slash a path that ends at a parent segment resolves to", () => {
@@ -1220,24 +1285,34 @@ function builtWith(config: Readonly<Record<string, Stated>>): Stated {
 }
 
 describe("a request chain over options objects", () => {
-  it("sends the default when the method the call states does not settle", () => {
+  it("keeps the request with no method when the method the call states does not settle", () => {
     expect(
       claimsOf(CONFIGURED, {
         method: "request",
         from: ["confhttp"],
         args: [{ properties: { url: at("/orders"), method: {} } }],
       }),
+    ).toEqual([{ method: null, path: "/orders", host: undefined }]);
+  });
+
+  it("sends the default when the object suss read in full states no method", () => {
+    expect(
+      claimsOf(CONFIGURED, {
+        method: "request",
+        from: ["confhttp"],
+        args: [{ properties: { url: at("/orders") }, object: true }],
+      }),
     ).toEqual([{ method: "GET", path: "/orders", host: undefined }]);
   });
 
-  it("keeps a call whose object suss cannot read the URL off as a request with no path", () => {
+  it("keeps a call whose object suss cannot read as a request with no path and no method", () => {
     expect(
       claimsOf(CONFIGURED, {
         callee: "api",
         from: ["confhttp"],
         args: [{}],
       }),
-    ).toEqual([{ method: "GET", path: null, host: undefined }]);
+    ).toEqual([{ method: null, path: null, host: undefined }]);
     expect(
       claimsOf(CONFIGURED, { callee: "api", from: ["confhttp"], args: [] }),
     ).toEqual([]);
@@ -1716,7 +1791,7 @@ describe("a request a branch before the call picks", () => {
     ]);
   });
 
-  it("keeps the plain request when an arm's method is only the library's default", () => {
+  it("keeps the plain request when no arm's method can be read", () => {
     const FETCH_CALL = {
       sends: { from: { at: 1, property: ["method"] }, default: "GET" },
       url: { at: 0 },
@@ -1724,19 +1799,25 @@ describe("a request a branch before the call picks", () => {
     const FETCH = httpRequests({ client: imported({ from: ["httplib"] }) })
       .methods({ fetch: FETCH_CALL })
       .calls(FETCH_CALL);
-
-    expect(
+    const sentWith = (options: Stated) =>
       claimsOf(FETCH, {
         callee: "fetch",
         from: ["httplib"],
-        args: [at(undefined), {}],
+        args: [at(undefined), options],
         forks: openForks(forkOf("id")),
         argsUnder: (arms) =>
           arms.has("id")
-            ? [at(arms.get("id") === 0 ? "/x/{id}" : "/x"), {}]
+            ? [at(arms.get("id") === 0 ? "/x/{id}" : "/x"), options]
             : undefined,
-      }),
-    ).toEqual([{ method: "GET", path: null, host: undefined }]);
+      });
+
+    expect(sentWith({})).toEqual([
+      { method: null, path: null, host: undefined },
+    ]);
+    expect(sentWith({ object: true })?.map((claim) => claim.path)).toEqual([
+      "/x/{id}",
+      "/x",
+    ]);
   });
 
   it("keeps the plain request when a reading stopped early or the class is built more than one way", () => {
@@ -1759,5 +1840,52 @@ describe("a request a branch before the call picks", () => {
         argsUnder: byId,
       }),
     ).toEqual([{ method: "GET", path: null, host: undefined }]);
+  });
+});
+
+describe("a call a pack says leaves its arguments alone", () => {
+  const LEAVING = httpRequests({ client: CLIENT })
+    .methods({
+      ...verbs({ get: "GET" }, URL_FIRST, { leavesArgumentsAlone: true }),
+      request: {
+        sends: { from: { at: 0, keyword: "method" } },
+        url: { at: 1, keyword: "url" },
+      },
+    })
+    .example('httplib.get("/orders")');
+
+  function hookOf(chain: HttpRequests) {
+    const [hook] =
+      pack("httplib", [chain], {
+        languages: ["python"],
+        recognizedAs: "httplib",
+      }).requestRecognizers ?? [];
+    if (hook === undefined) {
+      throw new Error("the pack compiled no request hook");
+    }
+    return hook;
+  }
+
+  const opsFor = (method: string) => () =>
+    callOps({ method, from: ["httplib"], args: [at("/orders")] });
+
+  it("is a call to an entry the pack marks, or any call when the method isn't known", () => {
+    const hook = hookOf(LEAVING);
+    expect(leftAloneBy([hook], null, "get", opsFor("get"))).toBe(true);
+    expect(leftAloneBy([hook], null, "request", opsFor("request"))).toBe(false);
+    expect(leftAloneBy([hook], null, null, opsFor("get"))).toBe(true);
+  });
+
+  it("asks no hook whose pack marks nothing or whose table lacks the method, and builds the ops only for one it asks", () => {
+    let built = 0;
+    const opsOf = () => {
+      built++;
+      return null;
+    };
+    expect(leftAloneBy([hookOf(REQUESTS)], null, "get", opsOf)).toBe(false);
+    expect(leftAloneBy([hookOf(LEAVING)], null, "post", opsOf)).toBe(false);
+    expect(built).toBe(0);
+    expect(leftAloneBy([hookOf(LEAVING)], null, "get", opsOf)).toBe(false);
+    expect(built).toBe(1);
   });
 });
