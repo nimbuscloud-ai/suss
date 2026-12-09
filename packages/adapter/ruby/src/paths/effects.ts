@@ -215,6 +215,11 @@ export interface ReadableBody {
   readonly runsNow?: (node: RbNode) => boolean;
 }
 
+/** What a reader knows about the run when it asks for a method's body. */
+export interface MethodBodyOptions {
+  readonly facts?: Database | undefined;
+}
+
 /**
  * A method's own body to read, or null when the method has none. Given
  * the run's facts, the blocks a pack claims are left out of it, and a
@@ -222,7 +227,7 @@ export interface ReadableBody {
  */
 export function methodBody(
   definitionNode: RbNode,
-  facts?: Database,
+  { facts }: MethodBodyOptions = {},
 ): ReadableBody | null {
   const ownBody = claimedBodyOf(definitionNode, facts);
   if (ownBody !== null) {
@@ -411,7 +416,7 @@ export function invocationSites(
   keepsArglessCall: (call: RbNode) => boolean = NO_ARGLESS_CALLS,
   facts?: Database | undefined,
 ): InvocationSite[] {
-  const read = methodBody(definitionNode, facts);
+  const read = methodBody(definitionNode, { facts });
   if (read === null) {
     return [];
   }
@@ -504,7 +509,7 @@ export function pathsToCall(
   call: RbNode,
   facts: Database | undefined,
 ): readonly ConditionInfo<RbNode>[][] | undefined {
-  const read = methodBody(definitionNode, facts);
+  const read = methodBody(definitionNode, { facts });
   return read === null ? undefined : sitesIn(read, [call]).pathsTo(call);
 }
 

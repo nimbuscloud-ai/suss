@@ -1019,7 +1019,7 @@ function sometimesRespondingCalls(
   responders: Responders,
   options: BranchOptions,
 ): HandOffCall<RbNode>[] {
-  const body = methodBody(method, options.facts);
+  const body = methodBody(method, { facts: options.facts });
   const calls =
     body === null
       ? new Map<RbNode, readonly RawBranch[]>()

@@ -1387,7 +1387,7 @@ export function bodyOfMethod(
 ): BodyReport {
   const storage = bodyRead.storage;
   const facts = bodyRead.facts;
-  const read = methodBody(method, claimsFactsOf(bodyRead));
+  const read = methodBody(method, { facts: claimsFactsOf(bodyRead) });
   // Every call with no arguments goes on the list, and the reach walk
   // removes the ones that turn out to be property reads.
   const effects =
