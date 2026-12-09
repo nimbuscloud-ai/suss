@@ -11,7 +11,12 @@ import {
 } from "../__fixtures__/pairs.js";
 import { checkConsumerContract } from "./consumerContract.js";
 
-import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  Predicate,
+  TypeShape,
+  ValueRef,
+} from "@suss/behavioral-ir";
 
 const record = (props: Record<string, TypeShape>): TypeShape => ({
   type: "record",
@@ -371,6 +376,69 @@ describe("checkConsumerContract", () => {
           'only some variants of the union have "url", and suss couldn\'t tell whether this branch narrows to them',
         ],
       });
+    });
+
+    it("keeps a field some variant has at low confidence when the branch narrows to one without it", () => {
+      // The read may come before the guard, as in
+      // `const url = body.url; if (body.kind === "note") return url;`.
+      const p = providerWithUnion(thingUnion);
+      const kindIsNote: Predicate = {
+        type: "comparison",
+        left: fieldRef("kind"),
+        op: "eq",
+        right: { type: "literal", value: "note" },
+      };
+      const findings = checkConsumerContract(
+        p,
+        branch([statusEq(200), kindIsNote], { url: unknown }),
+      );
+      expect(
+        findings.map((f) => [f.confidence?.level ?? "high", f.description]),
+      ).toEqual([
+        [
+          "low",
+          'Consumer reads "url" on status 200, which only some variants of the declared contract promise',
+        ],
+      ]);
+    });
+
+    it("ignores the else arm's null check of a field only some variants have", () => {
+      const p = providerWithUnion({
+        type: "union",
+        variants: [
+          record({
+            parent: {
+              type: "union",
+              variants: [record({ name: text }), { type: "null" }],
+            },
+          }),
+          record({ id: text }),
+        ],
+      });
+      const elseOf = (strictly?: "null"): BehavioralSummary =>
+        consumer("TreePage", [
+          {
+            ...transition("ct-else", {
+              conditions: [
+                statusEq(200),
+                {
+                  type: "negation",
+                  operand: {
+                    type: "nullCheck",
+                    subject: fieldRef("parent"),
+                    negated: true,
+                    ...(strictly === undefined ? {} : { strictly }),
+                  },
+                },
+              ],
+              output: { type: "return", value: null },
+            }),
+            expectedInput: record({ body: record({ parent: unknown }) }),
+          },
+        ]);
+
+      expect(checkConsumerContract(p, elseOf())).toEqual([]);
+      expect(checkConsumerContract(p, elseOf("null"))).toEqual([]);
     });
 
     it("reports a field no variant has at high confidence and names it", () => {

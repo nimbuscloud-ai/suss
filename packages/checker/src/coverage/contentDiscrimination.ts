@@ -10,6 +10,8 @@
  * to tell the two apart.
  */
 
+import { type DispatchTable, dispatchByType } from "@suss/ir-core";
+
 import { bodyPathOf } from "../body/bodyPath.js";
 import { withoutNull } from "../body/unionVariants.js";
 import {
@@ -132,25 +134,31 @@ function fieldsInRef(ref: ValueRef, out: Set<string>): void {
   }
 }
 
-function fieldsInPredicate(pred: Predicate, out: Set<string>): void {
-  if (pred.type === "comparison") {
-    fieldsInRef(pred.left, out);
-    fieldsInRef(pred.right, out);
-    return;
-  }
-  if (pred.type === "truthinessCheck") {
-    fieldsInRef(pred.subject, out);
-    return;
-  }
-  if (pred.type === "negation") {
-    fieldsInPredicate(pred.operand, out);
-    return;
-  }
-  if (pred.type === "compound") {
-    for (const operand of pred.operands) {
+/** Adds the property names a guard tests to a set; `"error" in body` tests `error`. */
+const FIELDS_TESTED: DispatchTable<Predicate, (out: Set<string>) => void> = {
+  comparison: (p) => (out) => {
+    fieldsInRef(p.left, out);
+    fieldsInRef(p.right, out);
+  },
+  truthinessCheck: (p) => (out) => fieldsInRef(p.subject, out),
+  nullCheck: (p) => (out) => fieldsInRef(p.subject, out),
+  typeCheck: (p) => (out) => fieldsInRef(p.subject, out),
+  propertyExists: (p) => (out) => {
+    fieldsInRef(p.subject, out);
+    out.add(p.property);
+  },
+  negation: (p) => (out) => fieldsInPredicate(p.operand, out),
+  compound: (p) => (out) => {
+    for (const operand of p.operands) {
       fieldsInPredicate(operand, out);
     }
-  }
+  },
+  call: () => () => undefined,
+  opaque: () => () => undefined,
+};
+
+function fieldsInPredicate(pred: Predicate, out: Set<string>): void {
+  dispatchByType(FIELDS_TESTED, pred)(out);
 }
 
 /**

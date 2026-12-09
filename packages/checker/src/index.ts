@@ -23,6 +23,7 @@ import { checkContractConsistency } from "./contract/contractConsistency.js";
 import { checkContractImplementation } from "./contract/contractImplementation.js";
 import { isContractDocument } from "./contract/declaredContract.js";
 import { checkGraphqlContractAgreement } from "./contract/graphqlContractAgreement.js";
+import { checkNullableReads } from "./coverage/nullableReads.js";
 import { checkProviderCoverage } from "./coverage/providerCoverage.js";
 import { checkResponseMisread } from "./coverage/responseMisread.js";
 import { dedupeFindings, findingPerConsumerPath } from "./dedupe.js";
@@ -148,6 +149,7 @@ export {
   readGraphqlDeclaredContract,
 } from "./contract/graphqlContract.js";
 export { checkGraphqlContractAgreement } from "./contract/graphqlContractAgreement.js";
+export { checkNullableReads } from "./coverage/nullableReads.js";
 export { checkProviderCoverage } from "./coverage/providerCoverage.js";
 export { checkResponseMisread } from "./coverage/responseMisread.js";
 export { dedupeFindings, mergedSideOf } from "./dedupe.js";
@@ -371,6 +373,7 @@ function checkSpelledOutPair(
   return findingPerConsumerPath([
     ...checkProviderCoverage(provider, consumer),
     ...checkResponseMisread(provider, consumer),
+    ...checkNullableReads(provider, consumer),
     ...checkConsumerSatisfaction(provider, consumer, wrappers),
     ...checkContractConsistency(provider, consumer),
     ...checkConsumerContract(provider, consumer),

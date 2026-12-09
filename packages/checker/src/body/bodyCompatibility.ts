@@ -66,6 +66,27 @@ function combineUnionPathStatuses(
   return "unknown";
 }
 
+/**
+ * How `body` covers `path` on a branch whose guards narrow it to
+ * `narrowed`. The guards don't say whether a read came before them, so
+ * narrowing only clears a field some variants lack. A field no variant
+ * has stays missing, and one the narrowed variants lack is still only
+ * missing from some.
+ */
+export function coverageOnBranch(
+  body: TypeShape,
+  narrowed: TypeShape,
+  path: readonly string[],
+): PathCoverage {
+  const whole = readPathStatus(body, path);
+  if (whole !== "partial") {
+    return whole;
+  }
+
+  const within = readPathStatus(narrowed, path);
+  return within === "match" || within === "unknown" ? within : "partial";
+}
+
 /** Whether `provider` covers the field at `path` across every non-null variant. */
 export function readPathStatus(
   provider: TypeShape,
@@ -110,12 +131,14 @@ export function readPathStatus(
 
 /**
  * Compare every field path `consumer` reads against `provider`, splitting
- * missing fields into those no variant has and those only some variants have.
+ * missing fields into those no variant has and those only some variants
+ * have. `narrowed` is the provider shape the branch's guards leave, which
+ * can clear a field only some variants have.
  */
 export function analyzeConsumerFields(
   provider: TypeShape,
   consumer: TypeShape,
-  at = "",
+  narrowed: TypeShape = provider,
 ): ConsumerFieldCoverage {
   if (consumer.type === "unknown") {
     return { result: "match", missingEverywhere: [], missingInSome: [] };
@@ -142,10 +165,9 @@ export function analyzeConsumerFields(
 
     for (const key of Object.keys(node.properties)) {
       const nextPath = [...prefix, key];
-      const dotted =
-        at === "" ? nextPath.join(".") : `${at}.${nextPath.join(".")}`;
+      const dotted = nextPath.join(".");
       const child = node.properties[key] as TypeShape;
-      const status = readPathStatus(provider, nextPath);
+      const status = coverageOnBranch(provider, narrowed, nextPath);
 
       if (status === "nomatch") {
         missingEverywhere.push(dotted);
@@ -174,46 +196,23 @@ export function analyzeConsumerFields(
   };
 
   walk(consumer, []);
-
-  const result: MatchResult =
-    missingEverywhere.length > 0 || missingInSome.length > 0
-      ? "nomatch"
-      : sawUnknown
-        ? "unknown"
-        : "match";
-  return { result, missingEverywhere, missingInSome };
+  return {
+    result: fieldsResult(missingEverywhere, missingInSome, sawUnknown),
+    missingEverywhere,
+    missingInSome,
+  };
 }
 
-/**
- * Whether `provider` has every field that `consumer` reads.
- *
- * `bodyShapesMatch` compares types, and this compares field presence.
- * Consumer leaves are usually `{ type: "unknown" }`, since the IR
- * records which fields a consumer read and not what types it expected,
- * so an unknown leaf counts as present.
- *
- * Returns "match" when every field the consumer reads exists in every
- * non-null variant of the provider, "nomatch" when any variant lacks
- * one, and "unknown" when a variant is opaque (a ref or an unknown) or
- * has a spread that could supply the field.
- */
-export function providerCoversConsumerFields(
-  provider: TypeShape,
-  consumer: TypeShape,
-  missing: string[] = [],
-  at = "",
+function fieldsResult(
+  missingEverywhere: readonly string[],
+  missingInSome: readonly string[],
+  sawUnknown: boolean,
 ): MatchResult {
-  const coverage = analyzeConsumerFields(provider, consumer, at);
-  for (const path of [
-    ...coverage.missingEverywhere,
-    ...coverage.missingInSome,
-  ]) {
-    if (!missing.includes(path)) {
-      missing.push(path);
-    }
+  if (missingEverywhere.length > 0 || missingInSome.length > 0) {
+    return "nomatch";
   }
 
-  return coverage.result;
+  return sawUnknown ? "unknown" : "match";
 }
 
 /**
@@ -378,9 +377,10 @@ export function checkBodyCompatibility(
           bodyAccessors,
         );
 
-        const result = providerCoversConsumerFields(
-          narrowedBody,
+        const { result } = analyzeConsumerFields(
+          providerBody,
           consumerBodyShape,
+          narrowedBody,
         );
 
         // checkResponseMisread reports a read of a field the body lacks, so

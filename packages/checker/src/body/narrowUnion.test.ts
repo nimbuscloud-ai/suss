@@ -1,19 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  analyzeConditionReads,
-  bodyPathOf,
   containerAllowsStatedNull,
   narrowShape,
-  transitionsForDefaultCheck,
+  readsInConditions,
 } from "./narrowUnion.js";
 
-import type {
-  Predicate,
-  Transition,
-  TypeShape,
-  ValueRef,
-} from "@suss/behavioral-ir";
+import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
 
 const text: TypeShape = { type: "text" };
 const num: TypeShape = { type: "number" };
@@ -63,60 +56,44 @@ const note = record({ kind: lit("note"), name: text });
 const link = record({ kind: lit("link"), url: text });
 const noteOrLink = union(note, link);
 
-describe("bodyPathOf", () => {
-  it("extracts paths through dependency, derived propertyAccess, destructured, awaited and input refs", () => {
-    expect(bodyPathOf(bodyRoot, ACCESSORS)).toEqual([]);
-    expect(bodyPathOf(bodyField("kind"), ACCESSORS)).toEqual(["kind"]);
-    expect(bodyPathOf(bodyField("item", "url"), ACCESSORS)).toEqual([
-      "item",
-      "url",
-    ]);
-    expect(
-      bodyPathOf(
-        {
-          type: "derived",
-          from: {
-            type: "derived",
-            from: bodyRoot,
-            derivation: { type: "awaited" },
-          },
-          derivation: { type: "destructured", field: "name" },
-        },
-        ACCESSORS,
-      ),
-    ).toEqual(["name"]);
-    expect(
-      bodyPathOf(
-        { type: "input", inputRef: "res", path: ["body", "courier", "name"] },
-        ACCESSORS,
-      ),
-    ).toEqual(["courier", "name"]);
-  });
-
-  it("returns null for non-body refs, literals, and method calls", () => {
-    expect(bodyPathOf({ type: "literal", value: "x" }, ACCESSORS)).toBeNull();
-    expect(
-      bodyPathOf(
-        { type: "dependency", name: "session", accessChain: ["user"] },
-        ACCESSORS,
-      ),
-    ).toBeNull();
-    expect(
-      bodyPathOf(
-        {
-          type: "derived",
-          from: bodyRoot,
-          derivation: { type: "methodCall", method: "toString", args: [] },
-        },
-        ACCESSORS,
-      ),
-    ).toBeNull();
-  });
-});
-
 describe("narrowShape", () => {
   it("returns the shape unchanged when there are no conditions", () => {
     expect(narrowShape(noteOrLink, [], ACCESSORS)).toBe(noteOrLink);
+  });
+
+  it("drops only the variants a strict null check excludes", () => {
+    const parent = record({ name: text });
+    const child = record({ parent: union(parent, NULL) });
+    const root = record({ id: text });
+    const tree = union(child, root);
+    const check = (
+      negated: boolean,
+      strictly?: "null" | "undefined",
+    ): Predicate => ({
+      type: "nullCheck",
+      subject: bodyField("parent"),
+      negated,
+      ...(strictly === undefined ? {} : { strictly }),
+    });
+
+    // `parent !== null` is true on a variant with no parent, since the read gives undefined.
+    expect(narrowShape(tree, [check(true, "null")], ACCESSORS)).toEqual(
+      union(record({ parent }), root),
+    );
+    // `parent !== undefined` drops the variant with no parent and keeps a null parent.
+    expect(narrowShape(tree, [check(true, "undefined")], ACCESSORS)).toEqual(
+      child,
+    );
+    expect(narrowShape(tree, [check(true)], ACCESSORS)).toEqual(
+      record({ parent }),
+    );
+    // `parent === null` runs only on a null parent; `=== undefined` only on no parent.
+    expect(narrowShape(tree, [check(false, "null")], ACCESSORS)).toEqual(
+      record({ parent: NULL }),
+    );
+    expect(narrowShape(tree, [check(false, "undefined")], ACCESSORS)).toEqual(
+      root,
+    );
   });
 
   it("narrows a discriminated union on equality and negated equality", () => {
@@ -609,8 +586,8 @@ describe("containerAllowsStatedNull", () => {
   });
 });
 
-describe("analyzeConditionReads", () => {
-  it("distinguishes short-circuit guarded reads from unguarded reads", () => {
+describe("readsInConditions", () => {
+  it("splits reads behind a null check in the condition from unguarded reads", () => {
     const guardedAnd: Predicate = {
       type: "compound",
       op: "and",
@@ -623,16 +600,16 @@ describe("analyzeConditionReads", () => {
         },
       ],
     };
-    const guarded = analyzeConditionReads([guardedAnd], ACCESSORS);
-    expect(guarded.shortCircuitGuarded.has("\0exists")).toBe(true);
+    const guarded = readsInConditions([guardedAnd], ACCESSORS);
+    expect(guarded.behindNullCheck.has("\0exists")).toBe(true);
     expect(guarded.unguarded).toEqual([]);
 
-    // The negated `else` of `if (data && data.exists)` is still short-circuit guarded.
-    const negatedGuarded = analyzeConditionReads(
+    // The negated `else` of `if (data && data.exists)` reads it behind the check too.
+    const negatedGuarded = readsInConditions(
       [{ type: "negation", operand: guardedAnd }],
       ACCESSORS,
     );
-    expect(negatedGuarded.shortCircuitGuarded.has("\0exists")).toBe(true);
+    expect(negatedGuarded.behindNullCheck.has("\0exists")).toBe(true);
     expect(negatedGuarded.unguarded).toEqual([]);
 
     // `if (!data || !data.exists)` guards `data.exists` via `or` short-circuiting.
@@ -653,10 +630,10 @@ describe("analyzeConditionReads", () => {
         },
       ],
     };
-    expect(analyzeConditionReads([guardedOr], ACCESSORS).unguarded).toEqual([]);
+    expect(readsInConditions([guardedOr], ACCESSORS).unguarded).toEqual([]);
 
     // Unguarded `if (data.exists)` reports `["exists"]` as unguarded.
-    const unguarded = analyzeConditionReads(
+    const unguarded = readsInConditions(
       [
         {
           type: "truthinessCheck",
@@ -667,10 +644,10 @@ describe("analyzeConditionReads", () => {
       ACCESSORS,
     );
     expect(unguarded.unguarded).toEqual([["exists"]]);
-    expect(unguarded.shortCircuitGuarded.size).toBe(0);
+    expect(unguarded.behindNullCheck.size).toBe(0);
 
     // Separate conditions in sequence: earlier condition guards later condition.
-    const sequential = analyzeConditionReads(
+    const sequential = readsInConditions(
       [
         { type: "nullCheck", subject: bodyRoot, negated: true },
         {
@@ -683,65 +660,47 @@ describe("analyzeConditionReads", () => {
       ACCESSORS,
     );
     expect(sequential.unguarded).toEqual([]);
-    expect(sequential.shortCircuitGuarded.has("\0url")).toBe(true);
-  });
-});
-
-describe("transitionsForDefaultCheck", () => {
-  const mk = (
-    id: string,
-    conditions: Predicate[],
-    isDefault = false,
-  ): Transition => ({
-    id,
-    conditions,
-    output: { type: "return", value: null },
-    effects: [],
-    location: { start: 1, end: 5 },
-    isDefault,
+    expect(sequential.behindNullCheck.has("\0url")).toBe(true);
   });
 
-  it("replaces a synthetic default with the two written complementary arms", () => {
-    const cond: Predicate = {
-      type: "comparison",
-      left: bodyField("kind"),
-      op: "eq",
-      right: { type: "literal", value: "link" },
-    };
-    const tIf = mk("if", [cond]);
-    const tElse = mk("else", [{ type: "negation", operand: cond }]);
-    const tStatus = mk("status", [
-      {
-        type: "comparison",
-        left: {
-          type: "derived",
-          from: { type: "dependency", name: "fetch", accessChain: [] },
-          derivation: { type: "propertyAccess", property: "status" },
+  it("counts `!== null` as a null check and `!== undefined` as none", () => {
+    const thenName = (check: Predicate): Predicate => ({
+      type: "compound",
+      op: "and",
+      operands: [
+        check,
+        {
+          type: "truthinessCheck",
+          subject: bodyField("parent", "name"),
+          negated: false,
         },
-        op: "eq",
-        right: { type: "literal", value: 404 },
-      },
-    ]);
-    const tDefault = mk("default", [], true);
-
-    const result = transitionsForDefaultCheck(
-      [tStatus, tIf, tElse, tDefault],
-      (p) =>
-        p.type === "comparison" &&
-        p.right.type === "literal" &&
-        p.right.value === 404,
+      ],
+    });
+    const notNull = readsInConditions(
+      [
+        thenName({
+          type: "nullCheck",
+          subject: bodyField("parent"),
+          negated: true,
+          strictly: "null",
+        }),
+      ],
+      ACCESSORS,
     );
-    expect(result.map((t) => [t.id, t.isDefault])).toEqual([
-      ["status", false],
-      ["if", true],
-      ["else", true],
-    ]);
-  });
+    expect(notNull.behindNullCheck.has("parent\0name")).toBe(true);
 
-  it("leaves transitions alone when there is no complementary non-status pair", () => {
-    const tDefault = mk("default", [], true);
-    expect(transitionsForDefaultCheck([tDefault], () => false)).toEqual([
-      tDefault,
-    ]);
+    const notUndefined = readsInConditions(
+      [
+        thenName({
+          type: "nullCheck",
+          subject: bodyField("parent"),
+          negated: true,
+          strictly: "undefined",
+        }),
+      ],
+      ACCESSORS,
+    );
+    expect(notUndefined.behindNullCheck.size).toBe(0);
+    expect(notUndefined.unguarded).toContainEqual(["parent", "name"]);
   });
 });

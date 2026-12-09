@@ -9,10 +9,7 @@ import {
   analyzeConsumerFields,
   readPathStatus,
 } from "../body/bodyCompatibility.js";
-import {
-  narrowShape,
-  transitionsForDefaultCheck,
-} from "../body/narrowUnion.js";
+import { narrowShape } from "../body/narrowUnion.js";
 import { markedLow } from "../confidence.js";
 import {
   bodyAccessorsFor,
@@ -29,10 +26,7 @@ import {
   makeBoundary,
   makeSide,
 } from "../coverage/responseMatch.js";
-import {
-  branchRunsOnStatus,
-  isStatusPredicate,
-} from "../coverage/statusRanges.js";
+import { branchRunsOnStatus } from "../coverage/statusRanges.js";
 
 import type {
   BehavioralSummary,
@@ -92,11 +86,8 @@ export function checkConsumerContract(
   const successAccessors = successAccessorsFor(consumer);
   const bodyAccessors = new Set(bodyAccessorsFor(consumer));
   const tested = bodyFieldsConsumerTests(consumer);
-  const transitions = transitionsForDefaultCheck(consumer.transitions, (pred) =>
-    isStatusPredicate(pred, statusAccessors, successAccessors),
-  );
 
-  for (const ct of transitions) {
+  for (const ct of consumer.transitions) {
     const expectedInput = ct.expectedInput;
     if (expectedInput === undefined || expectedInput === null) {
       continue;
@@ -130,7 +121,7 @@ export function checkConsumerContract(
         tested,
       );
       const { result, missingEverywhere, missingInSome } =
-        analyzeConsumerFields(narrowed, checkedShape);
+        analyzeConsumerFields(body, checkedShape, narrowed);
 
       if (missingEverywhere.length > 0) {
         findings.push({
@@ -160,11 +151,7 @@ export function checkConsumerContract(
         );
       }
 
-      if (
-        missingEverywhere.length === 0 &&
-        missingInSome.length === 0 &&
-        result === "unknown"
-      ) {
+      if (result === "unknown") {
         findings.push({
           kind: "lowConfidence",
           boundary,
