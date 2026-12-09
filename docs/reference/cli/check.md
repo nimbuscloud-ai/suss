@@ -524,9 +524,9 @@ An environment read is listed when it's in a file the runtime loads and its hand
 
 Only a read that would otherwise have been a finding is listed. The text report prints one line for each runtime that has any.
 
-A contract document is listed when the code doesn't serve or call it, such as an OpenAPI document for another team's service. Its operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings#contractunpaired) note about it.
+A contract document is listed when the code doesn't serve or call it, such as an OpenAPI document for another team's service. Its operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about it.
 
-A REST call is listed when suss couldn't tie it to a service. Without a service, suss doesn't judge whether the route it calls exists. [`restMethodOnUnknownPath`](/reference/findings#restmethodonunknownpath) says when a call is judged.
+A REST call is listed when suss couldn't tie it to a service. Without a service, suss doesn't judge whether the route it calls exists. [`restMethodOnUnknownPath`](/reference/findings/rest#restmethodonunknownpath) says when a call is judged.
 
 ### `--at` fields
 

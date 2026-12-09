@@ -389,7 +389,7 @@ A required header is often checked in middleware instead of in the handler. suss
 
 ## Severity
 
-The [findings catalog](/reference/findings#intent-findings) lists the intent finding kinds, with what makes each one legitimate and what makes it a bug. The severity follows what is being compared:
+The [findings catalog](/reference/findings/intent) lists the intent finding kinds, with what makes each one legitimate and what makes it a bug. The severity follows what is being compared:
 
 | Severity | When | What it covers |
 |---|---|---|

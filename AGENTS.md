@@ -150,7 +150,7 @@ anything at the boundary it asked about.
 ## Findings
 
 Every finding kind has an entry in
-[docs/reference/findings.md](https://github.com/nimbuscloud-ai/suss/blob/main/docs/reference/findings.md).
+[docs/reference/findings/index.md](https://github.com/nimbuscloud-ai/suss/blob/main/docs/reference/findings/index.md).
 The entry lists what emits it, shows an example of the output, and
 explains when the finding is legitimate and when it points at a bug.
 

@@ -171,7 +171,7 @@ A React boundary uses `"in-process"`. React isn't a protocol, because it has no 
 
 `servedBeside` is for a REST framework pack. It says what else in the framework serves a request that doesn't match any of the routes, and where the pack reads each one.
 
-`suss check` reports a call to a missing route ([`restMethodOnUnknownPath`](/reference/findings#restmethodonunknownpath)) only in a service whose packs all state it. A pack that leaves it out keeps its routes out of that check, since an unmatched path could then mean suss didn't read what serves it.
+`suss check` reports a call to a missing route ([`restMethodOnUnknownPath`](/reference/findings/rest#restmethodonunknownpath)) only in a service whose packs all state it. A pack that leaves it out keeps its routes out of that check, since an unmatched path could then mean suss didn't read what serves it.
 
 ```typescript
 servedBeside: {
