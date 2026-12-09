@@ -73,6 +73,37 @@ export const sidebar: SidebarItem[] = [
       { text: "Pack catalog", link: "/packs/catalog" },
       { text: "How packs work", link: "/packs/what-a-pack-is" },
       { text: "Write a pack", link: "/packs/write-a-pack" },
+      {
+        text: "Build a pack",
+        collapsed: false,
+        items: [
+          { text: "Tutorial", link: "/packs/recognize/" },
+          { text: "Storage and SQL", link: "/packs/recognize/storage-and-sql" },
+          { text: "HTTP requests", link: "/packs/recognize/http-requests" },
+          { text: "Messages", link: "/packs/recognize/messages" },
+          {
+            text: "Function invocations",
+            link: "/packs/recognize/unit-invokes",
+          },
+          {
+            text: "Callbacks and rendered props",
+            link: "/packs/recognize/callbacks-and-props",
+          },
+          {
+            text: "Environment, schema and streams",
+            link: "/packs/recognize/environment-and-streams",
+          },
+          {
+            text: "Command objects and query chains",
+            link: "/packs/recognize/command-and-query-chains",
+          },
+          {
+            text: "Route tables and test cases",
+            link: "/packs/recognize/route-tables-and-tests",
+          },
+          { text: "Test your pack", link: "/packs/recognize/testing" },
+        ],
+      },
       { text: "Pack patterns", link: "/packs/patterns" },
       { text: "Contract sources", link: "/packs/contract-sources" },
     ],

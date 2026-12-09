@@ -178,4 +178,9 @@ npx @suss/cli check
     <strong>Where suss stops</strong>
     <span>What it doesn't read yet.</span>
   </a>
+  <a class="suss-card" href="/packs/recognize/">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+    <strong>Build a pack</strong>
+    <span>Teach suss a library with <code>@suss/recognize</code>.</span>
+  </a>
 </div>
