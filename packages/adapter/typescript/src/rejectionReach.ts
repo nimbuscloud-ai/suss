@@ -140,7 +140,7 @@ function wrappingOf(
   rule: AsyncRejections,
   resolution: ResolutionStore | undefined,
 ): Wrapping {
-  const call = callPassedThrough(unit, func);
+  const call = callPassedThrough(unit, func, resolution);
   if (call === "direct" || call === "unknown") {
     return call;
   }
@@ -169,10 +169,11 @@ function wrappingOf(
 function callPassedThrough(
   unit: DiscoveredUnit,
   func: FunctionRoot,
+  resolution: ResolutionStore | undefined,
 ): CallExpression | "direct" | "unknown" {
   const registered = registeredArgumentOf(unit);
   if (registered === undefined) {
-    return "unknown";
+    return wrapperFactoryAround(func, resolution) ?? "unknown";
   }
   if (Node.isCallExpression(registered)) {
     return registered;
@@ -200,6 +201,28 @@ function registeredArgumentOf(unit: DiscoveredUnit): Node | undefined {
     return undefined;
   }
   return peeled(unit.registeredBy.call.getArguments().at(-1));
+}
+
+/**
+ * The call around a unit whose registration suss read out of a helper:
+ * one to a project function that gives back a function, which is what
+ * the helper registers in its place. A call to the helper itself gives
+ * back nothing.
+ */
+function wrapperFactoryAround(
+  func: FunctionRoot,
+  resolution: ResolutionStore | undefined,
+): CallExpression | undefined {
+  const around = callAround(func);
+  const called =
+    around === undefined
+      ? null
+      : (resolution?.resolveCalledFunction(around.getExpression()) ?? null);
+  return called !== null &&
+    isFunctionRoot(called) &&
+    returnedFunctions(called).length > 0
+    ? around
+    : undefined;
 }
 
 /** `wrap(async (req, res) => ...)`: the call a function is written as an argument of. */

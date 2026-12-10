@@ -1520,6 +1520,28 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     ]);
   });
 
+  it("reads the wrapper around an async route a helper registers on the app it is passed", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const send = (fn: any) => async (req: any, res: any) => {
+        try { await fn(req, res); } catch (e) { res.status(400).json({}); }
+      };
+      function routes(app: any) {
+        app.get("/items/:id", send(${ASYNC_ROUTE}));
+      }
+      const app = express();
+      routes(app);
+    `,
+      "^5.1.0",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410 low",
+    ]);
+  });
+
   it("composes an error an async route passes to next on Express 4", async () => {
     const routes = await routesOf(
       `

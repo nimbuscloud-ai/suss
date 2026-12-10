@@ -396,7 +396,7 @@ The Express pack declares `express-async-errors` as a patch and the default expo
 const catchAsync = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 ```
 
-On Express 4, a throw in an async route registered directly stays a throw with low confidence, and no error handler gets it. Where no package.json lists Express, the route gets the handler's outcomes with low confidence. So does a route in a wrapper suss can't see passing the rejection on, on either version, since the wrapper may catch the rejection itself. Each low outcome says why. A `catch` that passes the error to `next(err)` reaches the handlers on either version.
+On Express 4, a throw in an async route registered directly stays a throw with low confidence, and no error handler gets it. Where no package.json lists Express, the route gets the handler's outcomes with low confidence. So does a route in a wrapper suss can't see passing the rejection on, on either version, since the wrapper may catch it. Each low outcome says why. A `catch` that passes the error to `next(err)` reaches the handlers on either version.
 
 ### `parameterSuppliers`
 
