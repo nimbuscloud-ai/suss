@@ -7,6 +7,7 @@
 
 import {
   handlersAround,
+  handlersCatching,
   leavesOnEveryPath,
   raisesAgainOf,
   raisesOnceKept,
@@ -21,7 +22,11 @@ import {
   positionalArguments,
 } from "./ast.js";
 import { decidesPresence } from "./defaulted.js";
-import { classesListed, statusCallsOf } from "./exceptionClasses.js";
+import {
+  classesListed,
+  classRaisedAt,
+  statusCallsOf,
+} from "./exceptionClasses.js";
 import {
   bodyOf,
   errorOf,
@@ -30,25 +35,36 @@ import {
   rebinds,
 } from "./handlers.js";
 import { caseArmOf } from "./paths/caseArms.js";
-import { lowerPythonBody } from "./paths/lowering.js";
+import { type Catchers, lowerPythonBody } from "./paths/lowering.js";
 import { raisedResponses } from "./paths/raisedResponses.js";
 import { callsOneOf, gathersExceptions, suppressorsOf } from "./suppressors.js";
 import { moduleOf, writtenNodesOf } from "./values/evaluator.js";
 
-import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
+import type { CatchClause, CaughtBy, RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CaughtTest, RaiseAfter } from "@suss/extractor";
+import type {
+  CaughtIn,
+  CaughtTest,
+  ExceptionRead,
+  RaiseAfter,
+} from "@suss/extractor";
 import type { PyNode } from "./parser.js";
 
 /** The handlers written in one body. */
 export interface HandlersIn {
   /** The ones around a node, innermost first. */
   around: (node: PyNode) => CaughtBy[];
+  /** The tries around a raise whose `except` clauses may catch what it raises, innermost first. */
+  catchersOf: (raise: PyNode, exception: ExceptionRead) => CaughtIn[];
   /** The classes they list, for the body to ask the rules about along with its other values. */
   classNodes: readonly PyNode[];
 }
 
-const NO_HANDLERS: HandlersIn = { around: () => [], classNodes: [] };
+const NO_HANDLERS: HandlersIn = {
+  around: () => [],
+  catchersOf: () => [],
+  classNodes: [],
+};
 
 /** The words a body with a handler has in it, so one without them is not walked. */
 const HANDLER_WORDS = /\b(?:except|finally|suppress|return_exceptions)\b/;
@@ -64,8 +80,76 @@ export function handlersIn(
   const reading: Reading = { facts, read: new NodeMap(), body };
   return {
     around: (node) => handlersAt(node, body, reading),
+    catchersOf: (raise, exception) =>
+      catchersAt(raise, exception, body, reading),
     classNodes: classNodesIn(body),
   };
+}
+
+/**
+ * Which `except` clauses may catch each raise in a body, for the lowering.
+ * A raise the caller already read the class of is matched by that class,
+ * and any other by the class it is written with.
+ */
+export function catchersIn(
+  handlers: HandlersIn,
+  facts: Database | undefined,
+  raised: readonly { statement: PyNode; raised?: RaisedClass }[] = [],
+  handsOn: NodeSet = new NodeSet(),
+): Catchers {
+  const known = new NodeMap<RaisedClass>();
+  for (const one of raised) {
+    if (one.raised !== undefined) {
+      known.set(one.statement, one.raised);
+    }
+  }
+  // A continuation such as `call_next` hands the request on and raises nothing an except takes.
+  return (raise) =>
+    handsOn.has(raise)
+      ? []
+      : handlers.catchersOf(
+          raise,
+          known.get(raise) ?? classWrittenIn(raise, facts) ?? UNREAD_CLASS,
+        );
+}
+
+const UNREAD_CLASS: ExceptionRead = { exceptionType: null };
+
+/** The class a `raise` raises. A bare `raise` raises again what was caught, which this leaves unread. */
+function classWrittenIn(
+  raise: PyNode,
+  facts: Database | undefined,
+): RaisedClass | null {
+  const written = raise.type === "raise_statement" ? raise.namedChild(0) : null;
+  return written === null ? null : classRaisedAt(written, facts);
+}
+
+function catchersAt(
+  raise: PyNode,
+  exception: ExceptionRead,
+  body: PyNode,
+  reading: Reading,
+): CaughtIn[] {
+  return clausesAround(raise, body, reading.facts).flatMap(
+    ({ at, clauses }) => {
+      // The excepts come in the order the try lists them, and only for a raise in its body.
+      const excepts = clauses.filter(
+        (clause) => clause.type !== "finally_clause",
+      );
+      if (
+        at.type !== "try_statement" ||
+        excepts.length === 0 ||
+        runsLater(raise, at)
+      ) {
+        return [];
+      }
+      const { handlers, surely } = handlersCatching(
+        excepts.map((clause) => clauseOf(clause, reading)),
+        exception,
+      );
+      return handlers.length === 0 ? [] : [{ site: at.id, handlers, surely }];
+    },
+  );
 }
 
 interface Reading {
@@ -427,6 +511,32 @@ function raiseAfter(
         holdsCaught(expression, clause, reading.facts),
       ),
   };
+}
+
+/**
+ * The id of the `try` whose `except` caught what this raise raises, when it
+ * surely raises that: a bare `raise`, or `raise e` for the name the clause
+ * gave it.
+ */
+export function rethrownTry(
+  raise: PyNode,
+  facts: Database | undefined,
+): number | undefined {
+  if (raise.type !== "raise_statement") {
+    return undefined;
+  }
+  const bare = children(raise)[0] === undefined;
+  for (let at = raise.parent; at !== null; at = at.parent) {
+    if (OWN_BODY_TYPES.has(at.type)) {
+      return undefined;
+    }
+    const clause =
+      at.type === "except_clause" || at.type === "except_group_clause";
+    if (clause && (bare || heldIn(raise, at, facts) === "surely")) {
+      return at.parent?.id;
+    }
+  }
+  return undefined;
 }
 
 /** `raise e`, `raise e.with_traceback(t)`, or a new error of its class: `raise type(e)("why")`. */

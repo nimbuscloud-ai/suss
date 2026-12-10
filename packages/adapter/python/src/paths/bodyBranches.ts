@@ -9,13 +9,14 @@
  */
 
 import {
+  carryRethrows,
   effectsFiringOn,
   enumerateWithCalls,
   withSettledCondition,
 } from "@suss/extractor";
 
 import { children, NodeSet } from "../ast.js";
-import { handlersIn } from "../caughtBy.js";
+import { catchersIn, handlersIn, rethrownTry } from "../caughtBy.js";
 import { guardInputs } from "../provenance.js";
 import { lowerPythonBody } from "./lowering.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
@@ -25,7 +26,9 @@ import { type StatusWrite, statusSetLastOn } from "./statusWrites.js";
 import type { RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  BranchOnPath,
   ConditionInfo,
+  HandOff,
   KeepsArms,
   PlacedEffect,
   RawBranch,
@@ -154,12 +157,7 @@ function conditionInputs(
     : guardInputs(operands, { facts: options.facts, unit });
 }
 
-/**
- * The class a branch raises and the handlers it is written under. A raise
- * suss has no status for keeps its branch, whatever catches it, because
- * the branch is the only record of the condition it runs under, so its
- * class is recorded only where it leaves the function.
- */
+/** The class a branch raises and the handlers it is written under. */
 function underHandlers(
   found: BodyTerminal,
   handlers: HandlersIn | null,
@@ -168,9 +166,6 @@ function underHandlers(
     return {};
   }
   const caughtBy = handlers?.around(found.statement) ?? [];
-  if (found.terminal.producesResponse !== true) {
-    return caughtBy.length === 0 ? { raised: found.raised } : {};
-  }
   return {
     raised: found.raised,
     ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
@@ -212,23 +207,35 @@ export function enumerateBodyBranches(
   // A raise statement ends the unit by itself. A declared status call or a
   // continuation ends it through a call, which the lowering would otherwise
   // treat as an ordinary step in the body.
+  const continuations = options.terminals
+    .filter((found) => found.type === "continuation")
+    .map((found) => found.statement);
   const leavesByCall = new NodeSet([
     ...options.raised
       .filter((response) => response.thrownByCall)
       .map((response) => response.statement),
-    ...options.terminals
-      .filter((found) => found.type === "continuation")
-      .map((found) => found.statement),
+    ...continuations,
   ]);
   const calls = options.pathsToCalls ?? [];
   const writes = options.statusWrites ?? [];
+  const handlers =
+    options.body === null ? null : handlersIn(options.body, options.facts);
+  const catchers =
+    handlers === null
+      ? undefined
+      : catchersIn(
+          handlers,
+          options.facts,
+          options.raised,
+          new NodeSet(continuations),
+        );
   const enumerated = enumerateWithCalls({
     body: options.body,
     own: statements,
     calls: calls.map(({ call }) => call),
     marks: writes.map((write) => write.node),
     lower: (terminals) =>
-      lowerPythonBody(options.body, terminals, leavesByCall),
+      lowerPythonBody(options.body, terminals, leavesByCall, catchers),
     keepsArms: options.keepsArms,
   });
   const writesAt = new Map<number, StatusWrite[]>();
@@ -262,10 +269,12 @@ export function enumerateBodyBranches(
         : settledConditionOf(expression, options.facts),
     );
   };
-  const branches: RawBranch[] = [];
+  const branches: BranchOnPath<PyNode | null>[] = [];
   const push = (
     branch: TerminalBranch,
+    terminal: PyNode | null,
     paths: readonly ConditionInfo<PyNode>[][],
+    handOffs: readonly (readonly HandOff<PyNode>[])[],
     placement: TerminalPlacement | undefined,
     sent: StatusSent = NOTHING_SENT,
   ): void => {
@@ -278,23 +287,29 @@ export function enumerateBodyBranches(
         ...(loopAround === undefined ? {} : { loopAround }),
       };
       branches.push({
-        ...ending,
-        effects: effectsFiringOn<RawEffect>(options.effects, ending),
-        isDefault: path.length === 0,
+        branch: {
+          ...ending,
+          effects: effectsFiringOn<RawEffect>(options.effects, ending),
+          isDefault: path.length === 0,
+        },
+        terminal,
+        handOffs: handOffs[at] ?? [],
       });
     }
   };
+  const pathsTo = (key: PyNode) => ({
+    paths: enumerated.byTerminal.get(key),
+    handOffs: enumerated.handOffs.get(key) ?? [],
+  });
 
-  const handlers =
-    options.body === null || options.raised.length === 0
-      ? null
-      : handlersIn(options.body, options.facts);
   for (const found of options.terminals) {
-    const paths = enumerated.byTerminal.get(found.statement);
+    const { paths, handOffs } = pathsTo(found.statement);
     if (paths !== undefined) {
       push(
         { ...options.branchOf(found), ...underHandlers(found, handlers) },
+        found.statement,
         paths,
+        handOffs,
         enumerated.placement.get(found.statement),
         {
           on: sendsStatusOf(found),
@@ -304,18 +319,25 @@ export function enumerateBodyBranches(
     }
   }
   if (options.fallthrough !== undefined) {
-    push(options.fallthrough, enumerated.fallthrough, undefined, {
-      on: sendsStatusOf(null),
-      passed: enumerated.fallthroughMarks,
-    });
+    push(
+      options.fallthrough,
+      null,
+      enumerated.fallthrough,
+      enumerated.fallthroughHandOffs,
+      undefined,
+      { on: sendsStatusOf(null), passed: enumerated.fallthroughMarks },
+    );
   }
   calls.forEach(({ ending }, index) => {
     const key = enumerated.keys[index];
-    const paths =
-      key === undefined ? undefined : enumerated.byTerminal.get(key);
+    const { paths, handOffs } =
+      key === undefined ? { paths: undefined, handOffs: [] } : pathsTo(key);
+    // A call's ending can be filed under a raise's statement, and is not that raise.
     if (key !== undefined && paths !== undefined) {
-      push(ending, paths, enumerated.placement.get(key));
+      push(ending, null, paths, handOffs, enumerated.placement.get(key));
     }
   });
-  return branches;
+  return carryRethrows(branches, (terminal) =>
+    terminal === null ? undefined : rethrownTry(terminal, options.facts),
+  );
 }

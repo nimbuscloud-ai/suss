@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assessConfidence } from "@suss/extractor";
+import { assessConfidence, raiseLeaves } from "@suss/extractor";
 import {
   anyOf,
   constructedFrom,
@@ -648,6 +648,63 @@ describe("a function that calls a request function", () => {
       "return negative response.status_code >= 400",
     ]);
     expect(units[0]?.branches[0]?.terminal.exceptionType).toBe("RuntimeError");
+  });
+
+  it("ends a raise the try around it catches on the handler's return, under the raise's test", async () => {
+    const units = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def load():",
+        "    try:",
+        '        response = httpclient.get("/orders")',
+        "        if response.status_code >= 400:",
+        '            raise ValueError("request failed")',
+        "        return response.json()",
+        "    except ValueError:",
+        "        return None",
+      ].join("\n"),
+    );
+
+    // The raise keeps its branch here, and assembly drops it since nothing gets past the except.
+    expect(outline(units[0])).toEqual([
+      "throw positive response.status_code >= 400",
+      "return negative response.status_code >= 400",
+      "return positive catch",
+      "return positive response.status_code >= 400",
+    ]);
+    const raised = units[0]?.branches[0];
+    expect(raised === undefined ? null : raiseLeaves(raised)).toBe("no");
+  });
+
+  it("gives a raise of what was caught the class of the raise that reached the handler", async () => {
+    const units = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "class NotFound(Exception):",
+        "    pass",
+        "",
+        "def load():",
+        "    try:",
+        '        response = httpclient.get("/orders")',
+        "        if response.status_code == 404:",
+        "            raise NotFound()",
+        "        return response.json()",
+        "    except NotFound as error:",
+        "        print(error)",
+        "        raise error",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "return negative response.status_code == 404",
+      "throw positive catch",
+      "throw positive response.status_code == 404",
+    ]);
+    const carried = units[0]?.branches[2];
+    expect(carried?.terminal.exceptionType).toBe("NotFound");
+    expect(carried?.location.start).toBe(14);
   });
 
   it("reads the status test in a helper the caller hands the response to", async () => {

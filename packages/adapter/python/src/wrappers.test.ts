@@ -1059,6 +1059,42 @@ describe("flask-restx wrappers", () => {
   });
 });
 
+describe("a FastAPI middleware", () => {
+  it("hands the request on without walking the continuation into the except around it", async () => {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        "from fastapi import FastAPI",
+        "",
+        "app = FastAPI()",
+        "",
+        "",
+        '@app.middleware("http")',
+        "async def sessions(request, call_next):",
+        "    try:",
+        "        return await call_next(request)",
+        "    except Exception as e:",
+        "        raise e",
+        "",
+        "",
+        "@app.get('/orchards')",
+        "def orchards():",
+        "    return {}",
+        "",
+      ].join("\n"),
+    });
+
+    const middleware = summaries.find(
+      (one) => one.identity.name === "sessions",
+    );
+    expect(
+      middleware?.transitions.map(
+        (one) => `${one.output.type} @${one.location.start}`,
+      ),
+    ).toEqual(["delegate @9", "throw @11"]);
+  });
+});
+
 describe("a FastAPI error handler", () => {
   it("sends nothing of its own where it returns None", async () => {
     const summaries = await extractWritten({

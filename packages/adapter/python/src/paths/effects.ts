@@ -20,7 +20,7 @@ import {
   runsAtModuleLoad,
   runsInline,
 } from "../ast.js";
-import { handlersIn } from "../caughtBy.js";
+import { catchersIn, type HandlersIn, handlersIn } from "../caughtBy.js";
 import { claimedLambdas } from "../lambdaClaims.js";
 import { guardInputs } from "../provenance.js";
 import { askWrittenValues, evaluatedValue } from "../values/evaluator.js";
@@ -352,10 +352,13 @@ function gatingInputs(
 function sitesIn(
   body: PyNode,
   nodes: readonly PyNode[],
+  facts: Database | undefined,
+  handlers: HandlersIn = handlersIn(body, facts),
 ): StatementSites<PyNode, PyNode> {
+  const catchers = catchersIn(handlers, facts);
   return statementSites(nodes, {
     body,
-    lower: (terminals) => lowerPythonBody(body, terminals),
+    lower: (terminals) => lowerPythonBody(body, terminals, undefined, catchers),
     firstLine: (node) => rangeOf(node).start,
   });
 }
@@ -367,11 +370,12 @@ function sitesIn(
 export function effectSitesIn(
   body: PyNode | null,
   nodes: readonly PyNode[],
+  facts: Database | undefined,
 ): (node: PyNode) => EffectSite {
   if (body === null || nodes.length === 0) {
     return (node) => ({ line: rangeOf(node).start });
   }
-  return sitesIn(body, nodes).plainSiteOf;
+  return sitesIn(body, nodes, facts).plainSiteOf;
 }
 
 function invocationEffectsIn(
@@ -384,13 +388,13 @@ function invocationEffectsIn(
     return [];
   }
 
-  const sites = sitesIn(body, calls);
+  const handlers = handlersIn(body, facts);
+  const sites = sitesIn(body, calls, facts, handlers);
   const gatingOf = calls.map((call) => sites.pathsTo(call));
 
   // The rules run over the whole project's facts, so this body settles
   // every value it is about to read in one question rather than one per
   // argument and one per condition.
-  const handlers = handlersIn(body, facts);
   askWrittenValues(
     [
       ...calls.flatMap((call, index) =>
