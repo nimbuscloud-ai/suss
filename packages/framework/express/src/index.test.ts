@@ -1155,10 +1155,11 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     res.json({ id: req.params.id });
   }`;
 
-  /** Extracts app.ts, with a package.json declaring `express` at `range` when one is given. */
+  /** Extracts app.ts and any other `files`, with a package.json declaring `express` at `range` when one is given. */
   async function routesOf(
     app: string,
     range?: string,
+    files: Record<string, string> = {},
   ): Promise<BehavioralSummary[]> {
     const project = createTestProject();
     if (range !== undefined) {
@@ -1170,6 +1171,9 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
         );
     }
     project.createSourceFile("app.ts", app);
+    for (const [name, text] of Object.entries(files)) {
+      project.createSourceFile(name, text);
+    }
     const adapter = createTypeScriptAdapter({
       project,
       frameworks: [expressFramework()],
@@ -1540,6 +1544,50 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
       "response 200",
       "response 410 low",
     ]);
+  });
+
+  it("reads a wrapper from another file around an async route a class method registers on the app it is passed", async () => {
+    const routes = await routesOf(
+      `
+      import express, { type Application } from "express";
+      import { send } from "./response";
+      ${GONE}
+      class Server {
+        start() {
+          const app = express();
+          this.routes(app);
+          app.listen(3000);
+        }
+        private routes(app: Application): void {
+          app.get("/items/:id", send(${ASYNC_ROUTE}));
+        }
+      }
+      new Server().start();
+    `,
+      "^5.1.0",
+      {
+        "response.ts": `
+          import type { Request, Response } from "express";
+          export function send<T>(fn: (req: Request, res: Response) => Promise<T>) {
+            return async (req: Request, res: Response): Promise<void> => {
+              try {
+                res.json(await fn(req, res));
+              } catch (e) {
+                res.status(400).json({});
+              }
+            };
+          }
+        `,
+      },
+    );
+    const route = routeAt(routes, "/items/:id");
+    expect(outcomes(route)).toEqual(["response 200", "response 410 low"]);
+    expect(readWrapperMetadata(route as BehavioralSummary)?.rejections).toEqual(
+      {
+        reachHandlers: "maybe",
+        reason: expect.stringContaining("passed through send"),
+      },
+    );
   });
 
   it("composes an error an async route passes to next on Express 4", async () => {
