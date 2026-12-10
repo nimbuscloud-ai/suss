@@ -192,6 +192,47 @@ describe("enumerateWithCalls", () => {
     ]);
     expect(enumerated.byTerminal.get(returned)).toHaveLength(2);
   });
+
+  it("keys each mark on the statement the lowering took around it, and says which marks each path passed", () => {
+    // `if (a) { <write>; <write> }` then `return`.
+    const written = node(10, 5, body);
+    const returned = node(20, 7, body);
+    const writeStatement: StructuredStatement<string> = {
+      kind: "opaque",
+      exitKind: null,
+    };
+    const returnStatement: StructuredStatement<string> = {
+      kind: "exit",
+      exit: "return",
+      exitKind: "return",
+    };
+    const enumerated = enumerateWithCalls({
+      body,
+      own: [returned],
+      calls: [],
+      marks: [node(1, 5, written), node(2, 5, written), node(9, 2)],
+      lower: (asked) => ({
+        statements: [
+          {
+            kind: "if",
+            condition: { sourceText: "a", expression: "a" },
+            thenBody: [writeStatement],
+            elseBody: null,
+            exitKind: null,
+          },
+          returnStatement,
+        ],
+        terminalsByStmt: new Map<StructuredStatement<string>, Node[]>([
+          [writeStatement, asked.filter((one) => one.id === written.id)],
+          [returnStatement, asked.filter((one) => one.id === returned.id)],
+        ]),
+      }),
+    });
+
+    expect(enumerated.markKeys).toEqual([written, written, undefined]);
+    expect(enumerated.byTerminal.get(written)).toBeUndefined();
+    expect(enumerated.marks.get(returned)).toEqual([[written], []]);
+  });
 });
 
 describe("keyedOnLowering", () => {

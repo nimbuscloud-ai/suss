@@ -63,10 +63,7 @@ export function keyedOnLowering<N extends Identified, Cond>(
   own: readonly N[],
   enclosing: readonly (readonly N[])[],
 ): { lowered: Lowered<N, Cond>; keys: readonly (N | undefined)[] } {
-  const attached = new IdSet<N>([...lowered.terminalsByStmt.values()].flat());
-  const keys = enclosing.map((chain) =>
-    chain.find((node) => attached.has(node)),
-  );
+  const keys = keysOnLowering(lowered, enclosing);
   const kept = new IdSet<N>([
     ...own,
     ...keys.flatMap((key) => (key === undefined ? [] : [key])),
@@ -79,6 +76,38 @@ export function keyedOnLowering<N extends Identified, Cond>(
     }
   }
   return { lowered: { statements: lowered.statements, terminalsByStmt }, keys };
+}
+
+/** For each chain, the innermost node in it that the lowering took as a terminal. */
+function keysOnLowering<N extends Identified, Cond>(
+  lowered: Lowered<N, Cond>,
+  enclosing: readonly (readonly N[])[],
+): (N | undefined)[] {
+  const attached = new IdSet<N>([...lowered.terminalsByStmt.values()].flat());
+  return enclosing.map((chain) => chain.find((node) => attached.has(node)));
+}
+
+/** The statements the lowering filed these keys under, each with its own keys. */
+function marksOnLowering<N extends Identified, Cond>(
+  lowered: Lowered<N, Cond>,
+  keys: readonly (N | undefined)[],
+): Map<StructuredStatement<Cond>, readonly N[]> {
+  const wanted = new IdSet<N>(
+    keys.flatMap((key) => (key === undefined ? [] : [key])),
+  );
+  const marksByStmt = new Map<StructuredStatement<Cond>, readonly N[]>();
+  for (const [statement, found] of lowered.terminalsByStmt) {
+    const seen = new IdSet<N>([]);
+    const marks = found.filter((node) => {
+      const first = wanted.has(node) && !seen.has(node);
+      seen.add(node);
+      return first;
+    });
+    if (marks.length > 0) {
+      marksByStmt.set(statement, marks);
+    }
+  }
+  return marksByStmt;
 }
 
 /** What `enumerateWithCalls` reads a body with. */
@@ -98,6 +127,12 @@ export interface CallsInBody<
   asked?: readonly N[];
   /** The calls to find the paths to as well. */
   calls: readonly N[];
+  /**
+   * Nodes a path remembers passing, without ending there: a status set
+   * on the response before it is sent. The result says which ones each
+   * path to a terminal passed.
+   */
+  marks?: readonly N[];
   /** The body lowered with these nodes as its terminals. */
   lower: (terminals: readonly N[]) => L & Lowered<N, Cond>;
   keepsArms?: KeepsArms<Cond> | undefined;
@@ -107,7 +142,9 @@ export interface CallsInBody<
  * The paths to the caller's own terminals and to each call, in one walk
  * of the body. `keys[i]` is the node the paths to `calls[i]` are filed
  * under, and is undefined for a call the lowering took nothing around.
- * `lowered` is what `lower` gave, for anything else the lowering says.
+ * `markKeys[i]` is the node `marks[i]` is recorded as in `marks`, and two
+ * marks in one statement share one. `lowered` is what `lower` gave, for
+ * anything else the lowering says.
  */
 export function enumerateWithCalls<
   N extends Identified & { readonly parent: N | null },
@@ -117,25 +154,34 @@ export function enumerateWithCalls<
   read: CallsInBody<N, Cond, L>,
 ): ReturnType<typeof enumerateOrDegrade<Cond, N>> & {
   keys: readonly (N | undefined)[];
+  markKeys: readonly (N | undefined)[];
   lowered: L;
 } {
   const enclosing = read.calls.map((call) => nodesAround(call, read.body));
+  const aroundMarks = (read.marks ?? []).map((mark) =>
+    nodesAround(mark, read.body),
+  );
   const lowered = read.lower([
     ...(read.asked ?? read.own),
     ...enclosing.flat(),
+    ...aroundMarks.flat(),
   ]);
   const keyed = keyedOnLowering(lowered, read.own, enclosing);
+  const markKeys = keysOnLowering(lowered, aroundMarks);
   const enumerated = enumerateOrDegrade(
     {
       ...keyed.lowered,
       ...(read.keepsArms === undefined ? {} : { keepsArms: read.keepsArms }),
+      ...(markKeys.length === 0
+        ? {}
+        : { marksByStmt: marksOnLowering(lowered, markKeys) }),
     },
     [
       ...read.own,
       ...keyed.keys.flatMap((key) => (key === undefined ? [] : [key])),
     ],
   );
-  return { ...enumerated, keys: keyed.keys, lowered };
+  return { ...enumerated, keys: keyed.keys, markKeys, lowered };
 }
 
 /** What an adapter says about its own language for `statementSites`. */

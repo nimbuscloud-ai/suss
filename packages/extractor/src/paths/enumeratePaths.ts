@@ -52,6 +52,11 @@ interface PathCond<Cond> {
   readonly oppositeExit: ExitKind;
   /** For a switch group's test, which switch and which group, so the arms can fold back together. */
   readonly arm?: SwitchArm<Cond>;
+  /**
+   * Set on a step that records a mark the path passed instead of a
+   * condition: the caller's handle for it, from `marksByStmt`.
+   */
+  readonly mark?: unknown;
 }
 
 interface SwitchArm<Cond> {
@@ -151,7 +156,7 @@ function classify<Cond>(
     b: StructuredStatement<Cond>,
   ) => boolean,
 ): ConditionInfo<Cond>[] {
-  return path.map((cond) => {
+  return path.filter(isCondition).map((cond) => {
     if (cond.branchStmt === null) {
       return cond.info;
     }
@@ -167,6 +172,44 @@ function classify<Cond>(
       cond.oppositeExit === "throw" ? "earlyThrow" : "earlyReturn";
     return { ...cond.info, source };
   });
+}
+
+const isCondition = <Cond>(step: PathCond<Cond>): boolean =>
+  step.mark === undefined;
+
+/** The marks a path passed, in the order it passed them. */
+function marksOn<Cond, Terminal>(path: PathCond<Cond>[]): Terminal[] {
+  return path.flatMap((step) =>
+    step.mark === undefined ? [] : [step.mark as Terminal],
+  );
+}
+
+/**
+ * The step that records a mark. A mark has no test, so two paths that
+ * passed it share the one step, and paths that differ only in a branch
+ * they took before it still merge.
+ */
+function markStep<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  mark: Terminal,
+): PathCond<Cond> {
+  const known = ctx.markSteps.get(mark);
+  if (known !== undefined) {
+    return known;
+  }
+  const step: PathCond<Cond> = {
+    info: {
+      sourceText: "",
+      polarity: "positive",
+      source: "explicit",
+      expression: null,
+    },
+    branchStmt: null,
+    oppositeExit: null,
+    mark,
+  };
+  ctx.markSteps.set(mark, step);
+  return step;
 }
 
 // ---------------------------------------------------------------------------
@@ -247,6 +290,8 @@ function exitKindOfList<Cond>(stmts: StatementBlock<Cond>): ExitKind {
 
 interface EngineState<Cond, Terminal> {
   byTerminal: Map<Terminal, ConditionInfo<Cond>[][]>;
+  /** The marks on each path in `byTerminal`, at the same index. */
+  marks: Map<Terminal, Terminal[][]>;
   fallthrough: ConditionInfo<Cond>[][];
   pathCount: number;
   /**
@@ -264,6 +309,11 @@ interface Ctx<Cond, Terminal> {
     readonly Terminal[]
   >;
   readonly keepsArms: KeepsArms<Cond>;
+  readonly marksByStmt: ReadonlyMap<
+    StructuredStatement<Cond>,
+    readonly Terminal[]
+  >;
+  readonly markSteps: Map<Terminal, PathCond<Cond>>;
   readonly state: EngineState<Cond, Terminal>;
   readonly isAncestorOrSelf: (
     a: StructuredStatement<Cond>,
@@ -302,6 +352,9 @@ function recordTerminal<Cond, Terminal>(
   const existing = ctx.state.byTerminal.get(terminal) ?? [];
   existing.push(info);
   ctx.state.byTerminal.set(terminal, existing);
+  const marks = ctx.state.marks.get(terminal) ?? [];
+  marks.push(marksOn(path));
+  ctx.state.marks.set(terminal, marks);
 }
 
 /** Whether this statement's subtree contains any of the caller's terminals. */
@@ -603,6 +656,13 @@ function stepStatement<Cond, Terminal>(
   for (const body of stmt.callbacks ?? []) {
     paths = paths.flatMap((each) => stepCallback(ctx, body, each));
     limitOpenPaths(paths);
+  }
+  // A terminal in the same statement counts as written after its marks.
+  const marks = (ctx.marksByStmt.get(stmt) ?? []).map((mark) =>
+    markStep(ctx, mark),
+  );
+  if (marks.length > 0) {
+    paths = paths.map((each) => [...each, ...marks]);
   }
 
   const ownTerminals = ctx.terminalsByStmt.get(stmt) ?? [];
@@ -940,6 +1000,15 @@ export interface StructuredPathConditionsInput<Cond, Terminal> {
    * when neither arm returns. Every other test is merged away as usual.
    */
   keepsArms?: KeepsArms<Cond>;
+  /**
+   * Statements that change what a later terminal does without ending
+   * the path, each mapped to the caller's handles for them: a status
+   * set on the response before it is sent. A path remembers each mark
+   * it passed, in order, and the result says which. Two paths that
+   * passed different marks stay apart, so a mark in one arm of an `if`
+   * gives a terminal after it one path through each arm.
+   */
+  marksByStmt?: ReadonlyMap<StructuredStatement<Cond>, readonly Terminal[]>;
 }
 
 /** Whether the arms of the test written as this condition go on as separate paths. */
@@ -950,8 +1019,12 @@ const KEEPS_NO_ARMS = (): boolean => false;
 export interface StructuredPathConditionsResult<Cond, Terminal> {
   /** The paths to each terminal, keyed by the caller's own terminal handle. */
   byTerminal: Map<Terminal, ConditionInfo<Cond>[][]>;
+  /** The marks each path in `byTerminal` passed, in order, at the same index. */
+  marks: Map<Terminal, Terminal[][]>;
   /** Condition lists for paths that fall through the end of the body. */
   fallthrough: ConditionInfo<Cond>[][];
+  /** The marks each path in `fallthrough` passed, at the same index. */
+  fallthroughMarks: Terminal[][];
   /** Where each terminal is written, for the terminals inside a loop or a cleanup body. */
   placement: Map<Terminal, TerminalPlacement>;
 }
@@ -1103,6 +1176,7 @@ export function enumerateStructuredPaths<Cond, Terminal>(
 
   const state: EngineState<Cond, Terminal> = {
     byTerminal: new Map(),
+    marks: new Map(),
     fallthrough: [],
     pathCount: 0,
     callbackExits: [],
@@ -1110,19 +1184,25 @@ export function enumerateStructuredPaths<Cond, Terminal>(
   const ctx: Ctx<Cond, Terminal> = {
     terminalsByStmt: input.terminalsByStmt,
     keepsArms: input.keepsArms ?? KEEPS_NO_ARMS,
+    marksByStmt: input.marksByStmt ?? new Map(),
+    markSteps: new Map(),
     state,
     isAncestorOrSelf,
   };
 
   const continuations = withRejoined(enumerate(ctx, input.statements, []));
+  const fallthroughMarks: Terminal[][] = [];
   for (const path of continuations) {
     chargeBudget(state);
     state.fallthrough.push(classify(path, null, isAncestorOrSelf));
+    fallthroughMarks.push(marksOn(path));
   }
 
   return {
     byTerminal: state.byTerminal,
+    marks: state.marks,
     fallthrough: state.fallthrough,
+    fallthroughMarks,
     placement: placeTerminals(input, parentOf),
   };
 }
@@ -1153,13 +1233,19 @@ export function enumerateOrDegrade<Cond, Terminal>(
       source: "explicit",
       expression: null,
     };
+    // A degraded path records no marks, since which ones it passed is
+    // what the engine could not work out.
     const byTerminal = new Map<Terminal, ConditionInfo<Cond>[][]>();
+    const marks = new Map<Terminal, Terminal[][]>();
     for (const terminal of terminals) {
       byTerminal.set(terminal, [[marker]]);
+      marks.set(terminal, [[]]);
     }
     return {
       byTerminal,
+      marks,
       fallthrough: [[marker]],
+      fallthroughMarks: [[]],
       placement: placeTerminals(input),
       degraded: reason,
     };

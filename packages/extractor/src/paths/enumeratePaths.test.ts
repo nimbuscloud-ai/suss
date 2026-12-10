@@ -1313,3 +1313,77 @@ describe("placeTerminals", () => {
     expect(degraded.placement.get("T")).toEqual({ loopAround: at(1, 3) });
   });
 });
+
+describe("enumerateStructuredPaths, marks a path passes", () => {
+  it("keeps the arm that passed a mark apart from the arm that didn't, and says which marks each path passed", () => {
+    const write = opq();
+    const t0 = ret();
+    const statements = [mkIf(cond("x"), [write], null), t0];
+
+    const result = enumerateStructuredPaths({
+      statements,
+      terminalsByStmt: new Map<S, string[]>([[t0, ["T0"]]]),
+      marksByStmt: new Map<S, string[]>([[write, ["M"]]]),
+    });
+
+    const paths = result.byTerminal.get("T0") ?? [];
+    const marks = result.marks.get("T0") ?? [];
+    expect(
+      paths.map((path, at) => `${sig(path)} | ${(marks[at] ?? []).join(",")}`),
+    ).toEqual(["positive:explicit:x | M", "negative:explicit:x | "]);
+  });
+
+  it("merges paths that passed the same marks", () => {
+    const write = opq();
+    const t0 = ret();
+    const statements = [write, mkIf(cond("x"), [opq()], null), t0];
+
+    const result = enumerateStructuredPaths({
+      statements,
+      terminalsByStmt: new Map<S, string[]>([[t0, ["T0"]]]),
+      marksByStmt: new Map<S, string[]>([[write, ["M"]]]),
+    });
+
+    expect(pathSigs(result.byTerminal.get("T0"))).toEqual(["<unconditional>"]);
+    expect(result.marks.get("T0")).toEqual([["M"]]);
+  });
+
+  it("records the marks on a path off the end, in the order it passed them", () => {
+    const first = opq();
+    const second = opq();
+
+    const result = enumerateStructuredPaths({
+      statements: [first, second],
+      terminalsByStmt: new Map<S, string[]>(),
+      marksByStmt: new Map<S, string[]>([
+        [first, ["M1"]],
+        [second, ["M2"]],
+      ]),
+    });
+
+    expect(result.fallthrough.map(sig)).toEqual(["<unconditional>"]);
+    expect(result.fallthroughMarks).toEqual([["M1", "M2"]]);
+  });
+
+  it("gives every path no marks when the body degrades", () => {
+    const write = opq();
+    const t0 = ret();
+    const declined = mkSwitch([
+      group("a", false, [opq(), brk()]),
+      group(null, false, [opq()]),
+    ]);
+
+    const degraded = enumerateOrDegrade(
+      {
+        statements: [declined, write, t0],
+        terminalsByStmt: new Map<S, string[]>([[t0, ["T0"]]]),
+        marksByStmt: new Map<S, string[]>([[write, ["M"]]]),
+      },
+      ["T0"],
+    );
+
+    expect(degraded.degraded).not.toBeNull();
+    expect(degraded.marks.get("T0")).toEqual([[]]);
+    expect(degraded.fallthroughMarks).toEqual([[]]);
+  });
+});
