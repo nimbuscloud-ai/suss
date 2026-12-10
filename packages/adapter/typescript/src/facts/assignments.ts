@@ -141,6 +141,29 @@ function startsUnstated(declaration: VariableDeclaration): boolean {
   return Node.isForOfStatement(loop) || Node.isForInStatement(loop);
 }
 
+/**
+ * The value each write gives a binding: the initializer, or null for a
+ * start no write states, then each assignment, null for one whose value
+ * is written nowhere. A `let` with no initializer is undefined until a
+ * write runs, and that isn't counted as a write.
+ */
+export function valuesOfEachWrite(
+  declaration: VariableDeclaration,
+): (Expression | null)[] {
+  return [...startingWrite(declaration), ...valuesAssignedTo(declaration)];
+}
+
+function startingWrite(
+  declaration: VariableDeclaration,
+): (Expression | null)[] {
+  if (startsUnstated(declaration)) {
+    return [null];
+  }
+
+  const initializer = declaration.getInitializer();
+  return initializer === undefined ? [] : [initializer];
+}
+
 /** Every value the variable behind a symbol takes, or undefined when no variable declares the symbol. */
 export function writesToVariable(symbol: TsSymbol): BindingWrites | undefined {
   const declaration = symbol.getDeclarations().find(Node.isVariableDeclaration);
