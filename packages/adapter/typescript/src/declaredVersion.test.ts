@@ -7,6 +7,7 @@ import {
   majorOf,
   yamlCatalogEntry,
 } from "./declaredVersion.js";
+import { createDependencySink, withDependencySink } from "./depTracking.js";
 
 function readerOver(files: Record<string, string>) {
   const host = createTestProject().getFileSystem();
@@ -60,6 +61,30 @@ describe("yamlCatalogEntry", () => {
     expect(yamlCatalogEntry(yaml, "server", "express")).toBe("^5.1.0");
     expect(yamlCatalogEntry(yaml, "client", "express")).toBeUndefined();
   });
+
+  it("reads a flow mapping, an anchor and a value folded over two lines", () => {
+    const written = [
+      "catalog: { express: ^4.21.0, zod: 3.10 }",
+      "catalogs:",
+      "  base: &base",
+      "    express: >-",
+      "      ^5.1.0",
+      "  server: *base",
+      "  worker:",
+      "    <<: *base",
+      "    zod: ^3.23.0",
+    ].join("\n");
+    expect(yamlCatalogEntry(written, "default", "express")).toBe("^4.21.0");
+    expect(yamlCatalogEntry(written, "default", "zod")).toBe("3.10");
+    expect(yamlCatalogEntry(written, "server", "express")).toBe("^5.1.0");
+    expect(yamlCatalogEntry(written, "worker", "express")).toBe("^5.1.0");
+  });
+
+  it("reads nothing from a file that doesn't parse", () => {
+    expect(
+      yamlCatalogEntry("catalog: [express", "default", "express"),
+    ).toBeUndefined();
+  });
 });
 
 describe("createVersionReader", () => {
@@ -89,7 +114,7 @@ describe("createVersionReader", () => {
     });
   });
 
-  it("looks a named catalog range up in a Bun workspace's package.json", () => {
+  it("looks a named catalog range up in a Bun workspace's package.json, and records that file", () => {
     const versionOf = readerOver({
       "/repo/package.json": manifest({
         workspaces: {
@@ -101,7 +126,15 @@ describe("createVersionReader", () => {
         dependencies: { express: "catalog:server" },
       }),
     });
-    expect(versionOf("/repo/api", "express")?.major).toBe(5);
+    const sink = createDependencySink();
+    const declared = withDependencySink(sink, () =>
+      versionOf("/repo/api", "express"),
+    );
+    expect(declared?.major).toBe(5);
+    expect([...sink.files]).toEqual([
+      "/repo/api/package.json",
+      "/repo/package.json",
+    ]);
   });
 
   it("gives null where nothing up from the directory lists the package", () => {

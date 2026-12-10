@@ -14,6 +14,8 @@
 
 import path from "node:path";
 
+import { parse } from "yaml";
+
 import { recordFileDependency } from "./depTracking.js";
 
 import type { FileSystemHost } from "ts-morph";
@@ -143,7 +145,11 @@ function catalogRange(files: Files, lookup: CatalogLookup): string | null {
       }
     }
 
-    const manifest = readJson(files, path.join(up, "package.json"));
+    const manifestPath = path.join(up, "package.json");
+    const manifest = readJson(files, manifestPath);
+    if (manifest !== undefined && !read.includes(manifestPath)) {
+      read.push(manifestPath);
+    }
     const range = bunCatalogEntry(manifest, name, pkg);
     if (range !== undefined) {
       return range;
@@ -179,9 +185,6 @@ function bunCatalogEntry(
   return undefined;
 }
 
-const KEY_LINE =
-  /^(\s*)(?:"([^"]+)"|'([^']+)'|([^\s"'#][^:#]*?))\s*:\s*(?:"([^"]*)"|'([^']*)'|([^#]*?))\s*(?:#.*)?$/;
-
 /**
  * `pkg` under the default catalog, `catalog:` at the top level or
  * `catalogs.default`, or under a named one in `catalogs`.
@@ -191,39 +194,30 @@ export function yamlCatalogEntry(
   name: string,
   pkg: string,
 ): string | undefined {
-  let top: string | null = null;
-  let catalogIndent: number | null = null;
-  let current: string | null = null;
-  for (const line of text.split("\n")) {
-    const parts = KEY_LINE.exec(line);
-    if (parts === null || line.trim().startsWith("#")) {
-      continue;
-    }
-    const indent = parts[1]?.length ?? 0;
-    const key = parts[2] ?? parts[3] ?? parts[4] ?? "";
-    const value = parts[5] ?? parts[6] ?? parts[7] ?? "";
-    if (indent === 0) {
-      top = key;
-      catalogIndent = null;
-      current = null;
-      continue;
-    }
-    if (top === "catalog" && name === "default" && key === pkg) {
-      return value;
-    }
-    if (top !== "catalogs") {
-      continue;
-    }
-    catalogIndent ??= indent;
-    if (indent === catalogIndent) {
-      current = key;
-      continue;
-    }
-    if (current === name && key === pkg) {
-      return value;
+  const workspace = parseYaml(text);
+  const places =
+    name === "default"
+      ? [
+          ["catalog", pkg],
+          ["catalogs", "default", pkg],
+        ]
+      : [["catalogs", name, pkg]];
+  for (const place of places) {
+    const range = stringAt(workspace, place);
+    if (range !== undefined) {
+      return range;
     }
   }
   return undefined;
+}
+
+function parseYaml(text: string): unknown {
+  try {
+    // The failsafe schema keeps every scalar a string, so `4.10` stays a version and not the number 4.1.
+    return parse(text, { schema: "failsafe", merge: true }) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 const VERSION_TOKEN =
