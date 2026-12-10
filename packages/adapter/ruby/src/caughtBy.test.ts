@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Database } from "@suss/datalog";
 import { raiseLeaves } from "@suss/extractor";
 
-import { handlersIn, underHandlers } from "./caughtBy.js";
+import { classesRaisedAgain, handlersIn, underHandlers } from "./caughtBy.js";
 import { emitPresenceMethodFacts } from "./defaulted.js";
 import { RUBY_EXCEPTIONS, RunExceptions } from "./exceptionClasses.js";
 import {
@@ -12,6 +12,7 @@ import {
 } from "./facts/constants.js";
 import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
+import { raisesIn } from "./raises.js";
 import { returnTerminal } from "./responseStatus.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
@@ -245,3 +246,79 @@ describe("a Ruby rescue that keeps what it caught, and one that splats a list", 
     },
   );
 });
+
+describe("the classes a Ruby raise of what a rescue caught raises", () => {
+  const LISTED = "LISTED = [KeyError, ArgumentError].freeze";
+  const clause = (listed: string, handled: string) =>
+    `begin\n  read\nrescue ${listed}\n  ${handled}\nend`;
+
+  it.each([
+    [
+      ["IOError", "KeyError", "ArgumentError"],
+      clause("IOError, *LISTED => e", "raise e unless quiet?"),
+    ],
+    [["IOError"], clause("IOError => e", "log(e)\n  raise()")],
+    [["IOError"], clause("IOError => e", "raise $!")],
+    [
+      ["IOError", "KeyError"],
+      clause("IOError, KeyError => e", 'raise e.class, "why"'),
+    ],
+    [["IOError"], clause("IOError => e", 'raise e.class.new("why")')],
+    [["StandardError"], clause("=> e", "raise e")],
+    [
+      ["KeyError"],
+      `error = nil\n${clause("KeyError => e", "error = e")}\nraise error if error`,
+    ],
+  ])("reads %j from %j", async (classes, body) => {
+    expect(await raisedAgainWithFacts(body, LISTED)).toEqual({
+      classes,
+      someUnread: false,
+    });
+  });
+
+  it("adds a class the run couldn't read when the list has one", async () => {
+    expect(
+      await raisedAgainWithFacts(clause("IOError, *built => e", "raise e")),
+    ).toEqual({ classes: ["IOError"], someUnread: true });
+  });
+
+  it("reads nothing for a raise of something else, or of a name the clause writes again", async () => {
+    expect(
+      await raisedAgainWithFacts(clause("IOError => e", "raise Gone")),
+    ).toBeNull();
+    expect(
+      await raisedAgainWithFacts(
+        clause("IOError => e", "e = Wrapped.new(e)\n  raise e"),
+      ),
+    ).toBeNull();
+    expect(await raisedAgainWithFacts("raise()")).toBeNull();
+  });
+});
+
+/** What the first raise in the method raises again, read with the run's facts. */
+async function raisedAgainWithFacts(
+  body: string,
+  prelude = "",
+): Promise<{ classes: string[]; someUnread: boolean } | null> {
+  const root = (await parseRuby(`${prelude}\ndef show\n${body}\nend\n`))
+    .rootNode as unknown as RbNode;
+  const db = new Database();
+  emitValueFacts(db, "f.rb", root);
+  emitConstantBindings(db, [collectFileConstants("f.rb", root)]);
+  bindEvaluator(db, {
+    files: [{ file: "f.rb", root }],
+    definitions: methodDefinitionsIn("f.rb", root),
+  });
+  const method = root.descendantsOfType("method")[0] as RbNode;
+  const raise = raisesIn(method)[0];
+  if (raise === undefined) {
+    throw new Error("the method has no raise");
+  }
+  const read = classesRaisedAgain(raise, method, RUBY_EXCEPTIONS, db);
+  return read === null
+    ? null
+    : {
+        classes: read.classes.map((one) => one.name),
+        someUnread: read.someUnread,
+      };
+}

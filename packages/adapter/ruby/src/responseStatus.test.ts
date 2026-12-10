@@ -30,6 +30,7 @@ import type {
 import type { ExceptionClass } from "./exceptionClasses.js";
 import type { ControllerActions } from "./pack.js";
 import type { RbNode } from "./parser.js";
+import type { RaiseRead } from "./raisedStatuses.js";
 import type { EvaluatedFile } from "./values/evaluator.js";
 
 const tempDirs: string[] = [];
@@ -858,21 +859,22 @@ describe("responseBranches, reading a raise", () => {
     const method = await actionMethod(
       "    raise Denied if locked?\n    head :created",
     );
-    const classes = new NodeMap<ExceptionClass | null>();
+    const raised = new NodeMap<RaiseRead[]>();
     for (const call of raisesIn(method)) {
-      classes.set(call, {
+      const exception: ExceptionClass = {
         name: "Denied",
         ancestors: ["StandardError", "Exception"],
         incomplete: false,
         inheritableByUnread: false,
-      });
+      };
+      raised.set(call, [{ call, exception, under: {} }]);
     }
     const branches = responseBranches(
       method,
       controllerActionsPattern(RAILS_LIKE),
       [],
       undefined,
-      { raises: { classes, handlers: [] } },
+      { raises: { raised, handlers: [] } },
     );
     expect(
       branches?.map((branch) => [

@@ -334,9 +334,9 @@ end
         withActiveRecord(rails, { storageSystem: "postgresql" }),
     });
     const outcomes = outcomesOfShow(summaries, "AssetsController");
-    // `download_payload!` catches `ConnectionFailed` and re-raises it under
-    // `unless suppress_errors`, so the composed 500 is marked uncertain.
-    expect(outcomes).toContainEqual([500, "server_error", true]);
+    // `raise e` in `download_payload!` raises one of the two classes the
+    // clause lists, and the handler lists both, so it surely catches.
+    expect(outcomes).toContainEqual([500, "server_error", false]);
     expect(outcomes).toContainEqual([404, "load_asset", false]);
     expect(outcomes).toContainEqual([200, null, false]);
     const refresh = summaries.find(
@@ -344,5 +344,60 @@ end
         summary.identity.exportPath?.join(".") === "AssetsController.refresh!",
     );
     expect(refresh?.gaps).toEqual([]);
+  });
+
+  it("composes the handler for each class a helper raises again from a rescue around a library call", async () => {
+    const files: Record<string, string> = {
+      "config/routes.rb": `
+Rails.application.routes.draw do
+  resources :files, only: [:show]
+end
+`,
+      "app/lib/upstream.rb": `
+module Upstream
+  class BadResponse < StandardError; end
+
+  CONNECTION_ERRORS = [Net::OpenTimeout, SocketError].freeze
+end
+`,
+      "app/controllers/application_controller.rb": `
+class ApplicationController < ActionController::Base
+end
+`,
+      "app/controllers/files_controller.rb": `
+class FilesController < ApplicationController
+  rescue_from Upstream::BadResponse, with: :not_found
+  rescue_from Net::OpenTimeout, SocketError, with: :unavailable
+
+  def show
+    fetch_file!
+    head :ok
+  end
+
+  private
+
+  def fetch_file!
+    Net::HTTP.get(URI(params[:url]))
+  rescue Upstream::BadResponse, *Upstream::CONNECTION_ERRORS => e
+    raise e unless quiet?
+  end
+
+  def not_found
+    head :not_found
+  end
+
+  def unavailable
+    head :service_unavailable
+  end
+end
+`,
+    };
+    const outcomes = outcomesOfShow(
+      await extractRailsProject(files),
+      "FilesController",
+    );
+    expect(outcomes).toContainEqual([404, "not_found", false]);
+    expect(outcomes).toContainEqual([503, "unavailable", false]);
+    expect(outcomes).toContainEqual([200, null, false]);
   });
 });

@@ -277,20 +277,11 @@ end
     ],
     [
       "failure = nil\nbegin\nfind_lost\nrescue Lost => e\nfailure = e\nend\nreturn head(:accepted) if params[:quiet]\nraise failure unless failure.nil?\nhead :ok",
-      [
-        "202",
-        "202",
-        "200",
-        "200",
-        "throw",
-        "throw",
-        "throw maybe",
-        "410 maybe",
-      ],
+      ["202", "202", "200", "200", "throw", "throw", "throw maybe", "410"],
     ],
     [
       "failure = nil\nbegin\nfind_lost\nrescue Lost => e\nfailure = e if params[:strict]\nend\nraise failure if failure\nhead :ok",
-      ["200", "200", "throw", "throw", "throw maybe", "410 maybe"],
+      ["200", "200", "throw", "throw", "throw maybe", "410"],
     ],
     [
       "begin\nfind_lost\nrescue Lost => e\nkept = e\nraise kept\nend\nhead :ok",
@@ -301,7 +292,10 @@ end
       ["200", "throw", "410 maybe"],
     ],
     ["(find_lost rescue nil)\nhead :ok", ["200"]],
-    ["Finder.new(params[:id]).kept_in_loop\nhead :ok", ["200", "throw", "410"]],
+    [
+      "Finder.new(params[:id]).kept_in_loop\nhead :ok",
+      ["200", "throw", "throw", "410"],
+    ],
     [
       "Finder.new(params[:id]).raised_and_kept\nhead :ok",
       ["200", "throw", "410"],

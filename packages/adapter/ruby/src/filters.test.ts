@@ -790,7 +790,7 @@ end
       controllerActionsPattern(RAILS_LIKE),
       "app/controllers/orders.rb",
       { bodyContent: "statements" },
-      { raises: { classes: new NodeMap(), handlers: [] } },
+      { raises: { raised: new NodeMap(), handlers: [] } },
     );
 
     expect(unit.branches.map((branch) => branch.terminal.kind)).toEqual([
