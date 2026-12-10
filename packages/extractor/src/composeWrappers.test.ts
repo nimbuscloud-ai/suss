@@ -13,7 +13,9 @@ import type {
   BehavioralSummary,
   Gap,
   Predicate,
+  RaisedClass,
   Transition,
+  WrapperMetadata,
   WrapperReference,
 } from "@suss/behavioral-ir";
 
@@ -1332,5 +1334,153 @@ describe("composeWrappers and a raise the framework sends with its own status", 
       [200, null, false],
       [403, "envelope", false],
     ]);
+  });
+});
+
+describe("composeWrappers and what the framework does with a throw nothing catches", () => {
+  const FALLBACK = {
+    thrownStatusFields: { hono: ["status"] },
+    thrownStatusFallbacks: { hono: 500 },
+  };
+  const ON_ERROR: WrapperReference = {
+    file: "src/app.ts",
+    name: "onError",
+    onThrow: true,
+  };
+  const HANDLER = unit("onError", "src/app.ts", [responds("e", 418)]);
+  const READ: RaisedClass = { exceptionType: "Error", exceptionAncestors: [] };
+  const DROPPED = "the framework drops a rejected promise";
+
+  function thrown(
+    raised?: RaisedClass,
+    metadata?: WrapperMetadata,
+  ): Transition {
+    return {
+      ...throws("boom", [guard("boom")]),
+      ...(raised === undefined ? {} : { raised }),
+      ...(metadata === undefined
+        ? {}
+        : { metadata: withWrapperMetadata(undefined, metadata) }),
+    };
+  }
+
+  function route(
+    transition: Transition,
+    wrappers: WrapperMetadata = {},
+  ): BehavioralSummary {
+    const summary = unit("show", "src/routes.ts", [transition], {
+      path: "/items",
+    });
+    return {
+      ...summary,
+      metadata: withWrapperMetadata(summary.metadata, wrappers),
+    };
+  }
+
+  /** Each outcome but a throw a handler caught, as its type, its literal status and "low" where its confidence is low. */
+  const outcomes = (summary: BehavioralSummary | undefined): string[] =>
+    (summary?.transitions ?? [])
+      .filter((t) => readWrapperMetadata(t)?.caught !== true)
+      .map((t) =>
+        [
+          t.output.type,
+          t.output.type === "response" &&
+          t.output.statusCode?.type === "literal"
+            ? ` ${t.output.statusCode.value}`
+            : "",
+          t.confidence?.level === "low" ? " low" : "",
+        ].join(""),
+      );
+
+  it("sends the fallback status for a throw whose class suss read in full", () => {
+    const [composed] = composeWrappers([route(thrown(READ))], FALLBACK);
+
+    expect(outcomes(composed)).toEqual(["response 500"]);
+  });
+
+  it.each<[string, RaisedClass | undefined]>([
+    ["suss read no class", undefined],
+    [
+      "the class has an ancestor suss didn't read",
+      { exceptionType: "AppError", ancestryIncomplete: true },
+    ],
+    [
+      "the value may set a status field to a value suss didn't read",
+      { ...READ, statusUnread: ["status"] },
+    ],
+    [
+      "the value may set any field to a value suss didn't read",
+      { ...READ, statusUnread: ["*"] },
+    ],
+  ])("sends the fallback status at low confidence where %s", (_, raised) => {
+    const [composed] = composeWrappers([route(thrown(raised))], FALLBACK);
+
+    expect(outcomes(composed)).toEqual(["response 500 low"]);
+  });
+
+  it("keeps the fallback sure where the field suss didn't read is one the framework never sends", () => {
+    const [composed] = composeWrappers(
+      [route(thrown({ ...READ, statusUnread: ["code"] }))],
+      FALLBACK,
+    );
+
+    expect(outcomes(composed)).toEqual(["response 500"]);
+  });
+
+  it("keeps a rejection the framework never hands on a throw at low confidence, out of the handler's reach", () => {
+    const [composed] = composeWrappers(
+      [
+        route(thrown(READ), {
+          applied: [ON_ERROR],
+          rejections: { reachHandlers: "no", reason: DROPPED },
+        }),
+        HANDLER,
+      ],
+      FALLBACK,
+    );
+
+    expect(outcomes(composed)).toEqual(["throw low"]);
+    expect(composed?.transitions[0]?.confidence?.reason).toBe(DROPPED);
+  });
+
+  it("gives the handler a rejection that may not reach it, at low confidence", () => {
+    const [composed] = composeWrappers(
+      [
+        route(thrown(READ), {
+          applied: [ON_ERROR],
+          rejections: { reachHandlers: "maybe", reason: DROPPED },
+        }),
+        HANDLER,
+      ],
+      FALLBACK,
+    );
+
+    expect(outcomes(composed)).toEqual(["response 418 low"]);
+  });
+
+  it("gives the handler a throw passed to next whatever the framework does with a rejection", () => {
+    const [composed] = composeWrappers(
+      [
+        route(thrown(READ, { handedOn: true }), {
+          applied: [ON_ERROR],
+          rejections: { reachHandlers: "no", reason: DROPPED },
+        }),
+        HANDLER,
+      ],
+      FALLBACK,
+    );
+
+    expect(outcomes(composed)).toEqual(["response 418"]);
+  });
+
+  it("gives what a handler only some mounts register sends low confidence, and keeps the throw", () => {
+    const [composed] = composeWrappers([
+      route(thrown(READ), {
+        applied: [{ ...ON_ERROR, mayNotRun: "one mount registers it" }],
+      }),
+      HANDLER,
+    ]);
+
+    expect(outcomes(composed)).toEqual(["throw", "response 418 low"]);
   });
 });
