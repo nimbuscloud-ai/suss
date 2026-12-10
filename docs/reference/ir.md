@@ -716,7 +716,7 @@ A second site in the unit that writes the same thing gets `console.warn:3f2a1bc#
 
 #### Adding an interaction class
 
-Adding a class is an additive IR change. By convention each class goes on a binding of the matching semantics, such as `storage-access` on `storage` and `config-read` on `runtime-config`. The IR doesn't enforce that, but every shipped recognizer follows it. See [Pack patterns](/packs/patterns#recognizers) for the recognizers that emit them.
+Adding a class is an additive IR change. By convention each class goes on a binding of the matching semantics, such as `storage-access` on `storage` and `config-read` on `runtime-config`. The IR doesn't enforce that, but every shipped recognizer follows it. See [Pack patterns](/packs/patterns/calls-and-hooks#recognizers) for the recognizers that emit them.
 
 ### `Input`
 
