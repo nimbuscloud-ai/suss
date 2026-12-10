@@ -91,7 +91,7 @@ A framework pack has three required fields, and you fill each one in from what t
 | What does producing a response look like? | returning `json(body)` or `error(status, message)`, both imported from the library | `terminals`, as `functionCall` matches |
 | How do inputs arrive? | one object the handler destructures, `({ params })` | `inputMapping`, as `objectParam` with `params` mapped to the path parameters |
 
-[Pack patterns](/packs/patterns) has every variant of each field. `json(user)` and `error(404, "no such user")` are calls to imported functions, and neither is a method on a parameter. Both are `functionCall` matches.
+[Pack patterns](/packs/patterns/) has every variant of each field. `json(user)` and `error(404, "no such user")` are calls to imported functions, and neither is a method on a parameter. Both are `functionCall` matches.
 
 Set `requiresImport` on each. `json` and `error` are ordinary names, and without the gate the pack would read a project's own `json` helper as itty-router's, get the argument order wrong, and report high confidence while doing it.
 

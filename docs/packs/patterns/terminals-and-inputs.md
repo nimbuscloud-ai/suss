@@ -1,0 +1,396 @@
+---
+title: Terminals and inputs
+description: Every TerminalMatch, TerminalExtraction and InputMappingPattern variant for reading handler outputs and parameters.
+---
+
+# Terminals and inputs
+
+Patterns for recognizing what ends a path through a unit, extracting status codes and bodies, and mapping parameters to roles.
+
+## `TerminalMatch` variants
+
+Each entry in `terminals` is a `TerminalPattern`. Its `match` is one of the variants below.
+
+```typescript
+interface TerminalPattern {
+  kind: "response" | "throw" | "return" | "render" | "delegate" | "exit";
+  match: TerminalMatch;
+  extraction: TerminalExtraction;
+  inEveryUnit?: boolean;
+  producesResponse?: boolean;
+  thrownStatusFields?: string[];
+}
+```
+
+| Field | What it does | Default |
+|---|---|---|
+| `kind` | What the terminal produces. An `exit` ends the process, and the status it extracts is the exit code. | required |
+| `match` | Which code counts, as one of the variants below. | required |
+| `extraction` | Where the status code and body come from. See [`TerminalExtraction`](#terminalextraction). | required |
+| `inEveryUnit` | Reads the terminal in every unit, whichever pack found it. See [Process exit](#process-exit). | unset |
+| `producesResponse` | On a throw terminal, says the framework turns the thrown status into the wire response. See [`throwExpression`](#throwexpression). | unset |
+| `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
+
+### `returnShape`
+
+```typescript
+{ type: "returnShape"; requiredProperties?: string[] }
+```
+
+`returnShape` matches a return of an object literal.
+
+| Field | What it does | Default |
+|---|---|---|
+| `requiredProperties` | Properties the object has to have. They keep the terminal from matching arbitrary literals. | unset |
+
+```ts
+return { status: 404, body: { error: "not found" } };
+```
+
+ts-rest and React Router use it. When the extraction doesn't pick a property, the body is the whole returned object.
+
+### `returnStatement`
+
+```typescript
+{ type: "returnStatement"; excludeCallReturns?: boolean }
+```
+
+`returnStatement` fires on any return, whatever the value, and records it as `Output.return`.
+
+| Field | What it does | Default |
+|---|---|---|
+| `excludeCallReturns` | Skips a bare `return;` and a `return <call>` or `return new <Ctor>(...)`. | `false` |
+
+```ts
+return reply.send(user);   // skipped with excludeCallReturns, read by parameterMethodCall
+return user;               // still matches
+```
+
+Every client pack uses it as its primary terminal, and so do the packs whose units return arbitrary values (package-exports, the NestJS packs, Apollo, React, Next.js server actions, Cloudflare Workers).
+
+Fastify sets `excludeCallReturns: true`. Without it, `return reply.send(...)` would fire twice, once here and once as a `parameterMethodCall` on the inner call. `await`, `as`, parentheses and non-null wrappers are stripped before the check. Bare value returns (`return user`, `return { id }`, `return await db.find(id)`) still match.
+
+### `parameterMethodCall`
+
+```typescript
+{
+  type: "parameterMethodCall";
+  parameterPosition: number;
+  methodChain: string[];
+  passThroughMethods?: string[];
+}
+```
+
+`parameterMethodCall` matches a method call on a particular parameter.
+
+| Field | What it does | Default |
+|---|---|---|
+| `parameterPosition` | Which parameter is the response object, 1 for Express's `res`. | required |
+| `methodChain` | The methods called in order. An empty chain matches any call. | required |
+| `passThroughMethods` | Methods that return the response itself and don't change anything the terminal reads. They may appear anywhere in the chain. | unset |
+
+```ts
+res.status(201).json(order);   // position 1, chain ["status", "json"]
+c.json(order, 201);            // position 0, chain ["json"]
+```
+
+With `set` in `passThroughMethods`, `res.set(h).status(201).json(b)` still matches `["status", "json"]`. Express, Fastify, Hono and Next.js use it. Express is the one that needs the pass-through list.
+
+### `throwExpression`
+
+```typescript
+{ type: "throwExpression"; constructorPattern?: string }
+```
+
+`throwExpression` fires on a `throw`. Almost every framework pack declares one.
+
+| Field | What it does | Default |
+|---|---|---|
+| `constructorPattern` | Text the thrown expression has to match. | unset, which matches any throw |
+
+```ts
+throw new HTTPException(404, { message: "no such order" });
+```
+
+Set `producesResponse: true` on the terminal when the framework turns the thrown status into the wire response, which HTTP packs do. A pack reading a non-HTTP code space off a throw leaves it off and the throw stays a throw.
+
+Set `thrownStatusFields` when the framework reads the status off the thrown value instead. Express sends `err.status`, or else `err.statusCode`, and its pack declares `["status", "statusCode"]`:
+
+```ts
+class NotFound extends Error { status = 404; }
+throw new NotFound();                                    // 404
+throw Object.assign(new Error("gone"), { status: 410 }); // 410
+```
+
+The throw stays a throw, and the app's own error handlers see it first. When no handler responds, the route sends the status.
+
+### `functionCall`
+
+```typescript
+{ type: "functionCall"; functionName: string; requiresImport?: string[] }
+```
+
+`functionCall` matches a call to a named function.
+
+| Field | What it does | Default |
+|---|---|---|
+| `functionName` | The callee as the code writes it: a name, such as `json`, or a name and one member, such as `NextResponse.json`. | required |
+| `requiresImport` | Matches only when the name was imported from one of these modules, by prefix. For a name and a member, the name before the dot is the one checked. | unset |
+
+```ts
+return json(user);
+return redirect("/orders");
+return NextResponse.json(order, { status: 201 });
+```
+
+React Router, Next.js, Cloudflare Workers and Node use it. A call matches only when its callee is written the way `functionName` is. `res.json(...)` doesn't match `functionName: "json"`, and `process.exit(1)` matches `functionName: "process.exit"`. A returned `new Response(...)` matches `functionName: "Response"` too.
+
+Set `requiresImport` whenever the function belongs to a library. Matching on a bare name otherwise picks up a project's own helper of the same name, and reading a library's argument order into one of those gives a wrong answer at high confidence.
+
+For a project's own response helper, declare the envelope with a `returnShape` terminal instead. The adapter follows a returned call into the project and reads the helper's parameters, which covers the helper whatever it is called and whatever order its arguments come in.
+
+#### Process exit
+
+A runtime's own way of ending the process is a `functionCall` terminal too, with `kind: "exit"` and `inEveryUnit: true`. The Node pack declares `process.exit` that way:
+
+```ts
+{
+  kind: "exit",
+  inEveryUnit: true,
+  match: { type: "functionCall", functionName: "process.exit" },
+  extraction: { statusCode: { from: "argument", position: 0 }, defaultStatusCode: 0 },
+}
+```
+
+`inEveryUnit` has the adapter read the terminal in every unit, whichever pack found it, the way a recognizer fires in every unit. The pack that declares it doesn't discover any units itself.
+
+An `exit` terminal ends the path it's on. The statements after `process.exit(1)` aren't on that path, and the status it extracts is the exit code. The pack's `exitCodeWrites` says where a program assigns the code instead, `process.exitCode`, and the adapter follows that value back to the functions whose return ends up there.
+
+#### `argumentParsers`
+
+A command-line parser is declared under `argumentParsers` on the pack, and is read in every unit too:
+
+```ts
+{ module: "node:util", name: "parseArgs", argument: 0, argsKey: "args", optionsKey: "options" }
+```
+
+| Field | What it does |
+|---|---|
+| `module`, `name` | The module that exports the parser, and the name it exports it under. |
+| `argument` | Which argument is the settings object. |
+| `argsKey` | The settings key the command-line arguments are passed under. |
+| `optionsKey` | The settings key whose object has one key per flag. |
+
+At a call to it, the adapter takes the settings object at `argument`. When the value under `argsKey` is one of the unit's parameters, it records an input read of `--<key>` off that parameter for every key of the object under `optionsKey`. An intent document then lists the command's flags under `receives` as `"args.--dir"`.
+
+### `jsxReturn`
+
+```typescript
+{ type: "jsxReturn" }
+```
+
+`jsxReturn` fires on a return whose value is a JSX element or fragment. The root element or component name is recorded on the terminal.
+
+```tsx
+return <OrderList orders={orders} />;
+```
+
+The React and React Router packs use it to classify component output as a `render`.
+
+### `functionFallthrough`
+
+```typescript
+{ type: "functionFallthrough" }
+```
+
+When the last statement of a body is neither a return nor a throw, the body ends in an implicit fall-through, and `functionFallthrough` fires there.
+
+```ts
+useEffect(() => {
+  document.title = title;
+});   // fires at the end of the callback
+```
+
+Without it, a handler that only runs side effects comes out without any transitions. A pack for callback bodies should include it. An HTTP pack that always expects an explicit return should leave it out. The NestJS packs, Apollo, AWS Lambda and Cloudflare Workers include it.
+
+### `parameterCall`
+
+```typescript
+{ type: "parameterCall"; parameterPosition: number; ofEnclosingFunction?: boolean }
+```
+
+`parameterCall` matches a call to the parameter at that position, such as `next()` inside middleware.
+
+| Field | What it does | Default |
+|---|---|---|
+| `parameterPosition` | Which parameter is called. | required |
+| `ofEnclosingFunction` | The parameter belongs to the function the unit is written inside, the way a wrapper factory's closure calls the handler the factory was given. | unset |
+
+```ts
+app.use((req, res, next) => {
+  next();   // the wrapper hands control on, so this path ends in a delegate output
+});
+```
+
+Packs don't declare this. The adapter builds it from `wraps.continuationParam`. A wrapper path that hands control on ends in a `delegate` output, and a path that responds first doesn't.
+
+## `TerminalExtraction`
+
+```typescript
+{
+  statusCode?:
+    | { from: "property"; name: string }
+    | { from: "argument"; position: number; minArgs?: number }
+    | { from: "argumentProperty"; position: number; name: string }
+    | { from: "constructor"; codes: Record<string, number> }
+    | { from: "argumentConstructor"; position: number; codes: Record<string, number> };
+  body?:
+    | { from: "property"; name: string; unwrapJsonStringify?: boolean }
+    | { from: "argument"; position: number; minArgs?: number };
+  defaultStatusCode?: number;
+}
+```
+
+Both fields are optional. Not every terminal has a body, and not every one has a status code.
+
+| Source | What it reads | Example |
+|---|---|---|
+| `statusCode` from `"property"` | a property of the returned object | `{ status: 200 }` with `name: "status"` |
+| `statusCode` from `"argument"` | an argument | `res.status(200)` with `position: 0` |
+| `statusCode` from `"argumentProperty"` | a property of an argument | `NextResponse.json(body, { status: 404 })` |
+| `statusCode` from `"constructor"` | the thrown class's name, looked up in `codes` | `throw new NotFound()` with `{ NotFound: 404 }` |
+| `statusCode` from `"argumentConstructor"` | the class of an argument, for a wrapped error | `throw wrap(new HttpError.NotFound("..."))` |
+| `body` from `"property"` | a property of the returned object | `{ body: data }` with `name: "body"` |
+| `body` from `"argument"` | an argument | `res.json(data)` with `position: 0` |
+| `defaultStatusCode` | the framework's own default, when extraction doesn't find a number | Express's `res.json()` sends 200 |
+
+`minArgs` handles an overloaded signature where the same position means different things depending on arity. Express's `res.redirect(url)` has the URL at position 0 and `res.redirect(301, url)` has the status there. `minArgs: 2` extracts from position 0 only when the call has at least two arguments.
+
+`from: "constructor"` maps constructor names to status codes, for error libraries that encode the code in the exception type. Resolution tries the full text first and then the last dot-segment. `throw new HttpError.NotFound()` looks up `codes["HttpError.NotFound"]`, then `codes["NotFound"]`.
+
+That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` and `createError.NotFound`. `argumentConstructor` is the same thing one level in, reading the class off the argument at `position`. Both sources apply only to a `throwExpression` match, and return null anywhere else.
+
+`unwrapJsonStringify` unwraps a `JSON.stringify(x)` initializer back to the type of `x`. That covers the Lambda-proxy convention, where `body` contains the serialized payload instead of the payload itself. It's off by default.
+
+`defaultStatusCode` covers a call that doesn't take a status. Hono's `c.json(body)` sends 200 and `c.redirect(url)` sends 302. Both terminals declare it. On a `kind: "response"` `returnStatement` terminal it's how Fastify maps `return user` to a 200.
+
+## `InputMappingPattern` variants
+
+### `positionalParams`
+
+```typescript
+{ type: "positionalParams"; params: Array<{ position: number; role: string }> }
+```
+
+`positionalParams` assigns fixed roles by position.
+
+| Field | What it does | Default |
+|---|---|---|
+| `params` | Each position, and the role the parameter there takes. | required |
+
+```ts
+{ type: "positionalParams", params: [{ position: 0, role: "request" }, { position: 1, role: "response" }, { position: 2, role: "next" }] }
+```
+
+Express declares `(req, res, next)` as above, and Hono declares one parameter with the role `context`. A position the function doesn't declare is skipped.
+
+### `objectParam`
+
+```typescript
+{
+  type: "objectParam";
+  paramPosition?: number;              // defaults to the first parameter
+  knownProperties: Record<string, string>;
+  wholeParamRole?: string;             // defaults to "request"
+}
+```
+
+`objectParam` handles one object parameter whose properties are the inputs. React Router passes `{ params, request }` and ts-rest passes `{ params, body, query }`.
+
+| Field | What it does | Default |
+|---|---|---|
+| `paramPosition` | Which parameter is the object. | the first parameter |
+| `knownProperties` | Each property, and the role an input bound from it takes, such as `{ params: "pathParams" }`. A name not listed keeps the name it was bound under. | required |
+| `wholeParamRole` | The role of the single input a handler gets when it takes the object whole. | `"request"` |
+
+A handler that destructures gets one input per name it binds, with the role `knownProperties` gives the property the name takes. A handler that takes the object whole gets a single input with the role from `wholeParamRole`, because the source doesn't say which properties it reads.
+
+```ts
+export async function loader({ params }: LoaderFunctionArgs) { ... }
+// one input: name "params", role "pathParams"
+
+export async function loader({ params: p }: LoaderFunctionArgs) { ... }
+// one input: name "p", role "pathParams"
+
+export async function loader({ params: { id } }: LoaderFunctionArgs) { ... }
+// one input: name "id", role "pathParams", field "id"
+
+export async function loader(args: LoaderFunctionArgs) { ... }
+// one input: name "args", role "request"
+```
+
+### `componentProps`
+
+```typescript
+{ type: "componentProps"; paramPosition: number; wholeParamRole?: string }
+```
+
+`componentProps` reads component props. The prop names are whatever the component author wrote. A pack can't list them in advance.
+
+| Field | What it does | Default |
+|---|---|---|
+| `paramPosition` | Which parameter is the props object. | required |
+| `wholeParamRole` | The role of the single input when the parameter isn't destructured. | `"props"` |
+
+A destructured parameter gives one input per bound name, with the prop the name takes as its role. An undestructured one gives a single input with the role from `wholeParamRole`, which defaults to `"props"`.
+
+```tsx
+function OrderRow({ order, onCancel }: OrderRowProps) { ... }
+// two inputs, with the roles "order" and "onCancel"
+
+function OrderRow(props: OrderRowProps) { ... }
+// one input: name "props", role "props"
+```
+
+Each input records the prop's type text, and the comparison of a component's props reads it. The React pack uses it.
+
+### `decoratedParams`
+
+```typescript
+{ type: "decoratedParams"; decoratorRoleMap: Record<string, string>; defaultRole?: string }
+```
+
+`decoratedParams` takes roles from parameter decorators.
+
+| Field | What it does | Default |
+|---|---|---|
+| `decoratorRoleMap` | Each decorator's name, and the role it gives the parameter. | required |
+| `defaultRole` | The role of a parameter whose decorators aren't in the map. | unset (the parameter is skipped) |
+
+```ts
+user(@Args("id") id: string, @Parent() parent: User) { ... }
+// two inputs, with the roles "args" and "parent"
+```
+
+The adapter looks each of a parameter's decorators up in the map and takes the first that is there. Skipping an undecorated parameter keeps an injected service out of the inputs.
+
+The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context: "context", Info: "info" }`. Decorators are matched by name alone. Two frameworks declaring `@Args` both map.
+
+### `allPositional`
+
+```typescript
+{ type: "allPositional"; defaultRole?: string }
+```
+
+`allPositional` gives one input per declared parameter, in source order, with the parameter's own name as its role.
+
+| Field | What it does | Default |
+|---|---|---|
+| `defaultRole` | A role every input takes instead of its name. | unset |
+
+```ts
+export function cancelOrder(ctx, { userId }) { ... }
+// two inputs, with the roles "ctx" and "userId"
+```
+
+It's used where a framework doesn't declare a set of roles and the name a caller sees is the role: the reachable-closure pass, the package-exports pack, and Next.js server actions. Destructured parameters are captured the way `objectParam` captures them. `(ctx, { userId })` gives two inputs.

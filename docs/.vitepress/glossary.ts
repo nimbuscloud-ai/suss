@@ -31,11 +31,12 @@ export const glossary: Record<string, string> = {
   // Boundary-semantics concepts: /theory/boundary-semantics
   BoundarySemantics: "/theory/boundary-semantics",
 
-  // Pack pattern types: /packs/patterns
-  PatternPack: "/packs/patterns#the-patternpack-interface",
-  DiscoveryMatch: "/packs/patterns#discoverymatch-variants",
-  BindingExtraction: "/packs/patterns#bindingextraction",
-  TerminalMatch: "/packs/patterns#terminalmatch-variants",
-  TerminalExtraction: "/packs/patterns#terminalextraction",
-  InputMappingPattern: "/packs/patterns#inputmappingpattern-variants",
+  // Pack pattern types: /packs/patterns/
+  PatternPack: "/packs/patterns/#the-patternpack-interface",
+  DiscoveryMatch: "/packs/patterns/discovery#discoverymatch-variants",
+  BindingExtraction: "/packs/patterns/discovery#bindingextraction",
+  TerminalMatch: "/packs/patterns/terminals-and-inputs#terminalmatch-variants",
+  TerminalExtraction: "/packs/patterns/terminals-and-inputs#terminalextraction",
+  InputMappingPattern:
+    "/packs/patterns/terminals-and-inputs#inputmappingpattern-variants",
 };
