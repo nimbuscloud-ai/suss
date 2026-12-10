@@ -136,6 +136,9 @@ function underHandlers(
             ...(terminal.statusFields === undefined
               ? {}
               : { statusFields: terminal.statusFields }),
+            ...(terminal.statusUnread === undefined
+              ? {}
+              : { statusUnread: terminal.statusUnread }),
           },
         };
   if (

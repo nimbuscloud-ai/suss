@@ -7,7 +7,7 @@ import { type Expression, Node } from "ts-morph";
 import { statusFromThrownFields } from "@suss/extractor";
 
 import { endLineOf, startLineOf } from "../lines.js";
-import { statusFieldsOf } from "../resolve/thrownStatuses.js";
+import { statusFieldsRead } from "../resolve/thrownStatuses.js";
 import {
   type ExtractionContext,
   extractBody,
@@ -45,7 +45,8 @@ export function tryMatchThrowExpression(
   const statusCode = extractStatusCode(ctx);
   const body = extractBody(ctx);
   const message = extractThrowMessage(callArgs);
-  const statusFields = statusFieldsOf(thrownExpr, resolution);
+  const read = statusFieldsRead(thrownExpr, resolution);
+  const statusFields = read.fields;
   const uncaught =
     pattern.producesResponse === true
       ? undefined
@@ -60,6 +61,7 @@ export function tryMatchThrowExpression(
     ...(pattern.producesResponse === true ? { producesResponse: true } : {}),
     ...(uncaught === undefined ? {} : { statusWhenUncaught: uncaught }),
     ...(statusFields === undefined ? {} : { statusFields }),
+    ...(read.unread.length === 0 ? {} : { statusUnread: read.unread }),
     component: null,
     delegateTarget: null,
     emitEvent: null,

@@ -225,6 +225,8 @@ export interface DiscoveredUnit {
    * written, which for a shorthand property or a spread is elsewhere.
    */
   registeredBy?: { call: CallExpression; as: "lastArgument" | "property" };
+  /** For a wrapper, the argument of its registration call the function was passed in. */
+  registeredArgument?: Node;
   /** The thing that gets deployed and runs this unit, when known. */
   deployableUnit?: DeployableUnit;
   /** The parameters the platform fills, which the claim states `handedIn` on. */

@@ -18,6 +18,7 @@ export interface ExceptionRead {
   exceptionAncestors?: readonly string[] | undefined;
   ancestryIncomplete?: boolean | undefined;
   statusFields?: Readonly<Record<string, number>> | undefined;
+  statusUnread?: readonly string[] | undefined;
 }
 
 /** How an exception reaches the code that called: thrown while the call runs, or rejecting the promise it returned. */
@@ -60,6 +61,24 @@ export function getsOut(
   return (caughtBy ?? [[]])
     .map((around) => getsPastAll(around, exception, arrival))
     .reduce(likelier, "no");
+}
+
+/**
+ * Whether a `catch` around that catches the exception first passes it to
+ * a function the caller passed in, `next(err)`, so it leaves by that call
+ * rather than as a throw.
+ */
+export function handedOnBy(
+  caughtBy: readonly (readonly CaughtBy[])[] | undefined,
+  exception: ExceptionRead,
+): boolean {
+  return (caughtBy ?? []).some((around) =>
+    around.some(
+      (one) =>
+        one.clauses.find((clause) => catchMatch(clause, exception) !== "no")
+          ?.handsOn === true,
+    ),
+  );
 }
 
 /** The exception has to get past the innermost `try`, and then past each one outside it. */

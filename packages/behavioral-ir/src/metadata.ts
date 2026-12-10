@@ -250,6 +250,12 @@ const WrapperReferenceSchema = z.object({
    * same terms as the paths of the routes it covers.
    */
   scope: z.string().optional(),
+  /**
+   * Why the wrapper may not run for this unit, when it may not: a router
+   * mounted in two places where only one of them registers it. The
+   * outcomes it adds are low confidence with this reason.
+   */
+  mayNotRun: z.string().optional(),
 });
 
 const WrapperMetadataSchema = z.object({
@@ -276,9 +282,27 @@ const WrapperMetadataSchema = z.object({
    * in its `try` raise, each at its call.
    */
   caught: z.boolean().optional(),
+  /**
+   * Set on a summary whose throws leave it as a rejected promise, where
+   * the framework may not hand a rejection to the error handlers, as
+   * Express 4 does not for an async route. With "no" its throws stay
+   * throws, and with "maybe" they compose as they would otherwise. What
+   * comes of them is low confidence with the reason either way.
+   */
+  rejections: z
+    .object({ reachHandlers: z.enum(["no", "maybe"]), reason: z.string() })
+    .optional(),
+  /**
+   * Set on a throw that a `catch` passes to the framework's continuation,
+   * `next(err)`, rather than throwing. It reaches the error handlers
+   * whatever the framework does with a rejection.
+   */
+  handedOn: z.literal(true).optional(),
 });
 
 export type WrapperMetadata = z.infer<typeof WrapperMetadataSchema>;
+
+export type RejectionReach = NonNullable<WrapperMetadata["rejections"]>;
 
 /** One wrapper as the unit it runs around refers to it. */
 export type WrapperReference = z.infer<typeof WrapperReferenceSchema>;

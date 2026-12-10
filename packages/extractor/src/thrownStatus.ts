@@ -2,14 +2,81 @@
  * The status a framework's own error handler sends for a throw no handler
  * of the app catches, read off the fields the thrown value sets. Express
  * sends `err.status`, else `err.statusCode`, when either is from 400 to
- * 599. NestJS reads neither, so a helper both kinds of route call gets
- * the status from the route's framework, never from the helper.
+ * 599, and 500 otherwise. NestJS reads neither, so a helper both kinds of
+ * route call gets the status from the route's framework, never from the
+ * helper.
  */
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  ConfidenceInfo,
+  RaisedClass,
+  Transition,
+} from "@suss/behavioral-ir";
 import type { ComposeOptions } from "./composeWrappers.js";
 
 type Fields = Readonly<Record<string, number>>;
+
+type ThrowOutput = Extract<Transition["output"], { type: "throw" }>;
+
+/** The status sent for a throw nothing catches, and why it may be another, where it may. */
+export interface UncaughtStatus {
+  status: number;
+  doubt?: ConfidenceInfo;
+}
+
+/**
+ * The status the route's framework sends for a throw no handler catches:
+ * the one the adapter read beside the throw, else the one the fields the
+ * thrown value sets give, else the framework's fallback. The fallback is
+ * low confidence where suss didn't read all of what the value sets.
+ */
+export function uncaughtStatusOn(
+  route: BehavioralSummary,
+  output: Pick<ThrowOutput, "statusWhenUncaught">,
+  raised: RaisedClass | undefined,
+  options: ComposeOptions,
+): UncaughtStatus | undefined {
+  if (output.statusWhenUncaught !== undefined) {
+    return { status: output.statusWhenUncaught };
+  }
+  const fromFields = statusSentOn(route, raised?.statusFields, options);
+  if (fromFields !== undefined) {
+    return { status: fromFields };
+  }
+  const recognition = route.identity.boundaryBinding?.recognition;
+  if (recognition === undefined) {
+    return undefined;
+  }
+  const fallback = options.thrownStatusFallbacks?.[recognition];
+  if (fallback === undefined) {
+    return undefined;
+  }
+  return valueRead(raised, options.thrownStatusFields?.[recognition] ?? [])
+    ? { status: fallback }
+    : {
+        status: fallback,
+        doubt: {
+          source: "inferred_static",
+          level: "low",
+          reason: `${recognition} sends ${fallback} for an error that sets no status, and suss didn't read all of what is thrown here`,
+        },
+      };
+}
+
+/** Whether suss read every value the raised value can set the tried fields to. */
+function valueRead(
+  raised: RaisedClass | undefined,
+  tried: readonly string[],
+): boolean {
+  const unread = new Set(raised?.statusUnread ?? []);
+  return (
+    raised !== undefined &&
+    raised.ancestryIncomplete !== true &&
+    !unread.has("*") &&
+    !tried.some((field) => unread.has(field))
+  );
+}
 
 /** The first of the fields tried that the thrown value sets to an error status. */
 export function statusFromThrownFields(
@@ -40,7 +107,10 @@ export function anyFrameworkSendsFor(
   set: Fields | undefined,
   options: ComposeOptions,
 ): boolean {
-  return Object.values(options.thrownStatusFields ?? {}).some(
-    (tried) => statusFromThrownFields(tried, set) !== undefined,
+  return (
+    Object.keys(options.thrownStatusFallbacks ?? {}).length > 0 ||
+    Object.values(options.thrownStatusFields ?? {}).some(
+      (tried) => statusFromThrownFields(tried, set) !== undefined,
+    )
   );
 }

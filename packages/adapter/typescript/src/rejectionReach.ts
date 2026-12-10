@@ -1,0 +1,327 @@
+/**
+ * rejectionReach.ts, whether the framework hands an async unit's
+ * rejected promise to the error handlers.
+ *
+ * A throw in an async function leaves it as a rejected promise. Express
+ * 5 passes that to the error handlers as it does a throw. Express 4
+ * drops it, so the request hangs and Node reports an unhandled
+ * rejection. Projects on Express 4 often patch that: a side-effect
+ * import of express-async-errors patches the router, and a wrapper such
+ * as express-async-handler's, or one the project writes, catches the
+ * rejection and passes it to `next`. The pack says which version starts
+ * passing rejections on, which modules patch it and which library
+ * wrappers do it. A wrapper the project writes is read.
+ */
+
+import path from "node:path";
+
+import {
+  type CallExpression,
+  type FileSystemHost,
+  Node,
+  type SourceFile,
+  SyntaxKind,
+} from "ts-morph";
+
+import {
+  createVersionReader,
+  type DeclaredVersion,
+} from "./declaredVersion.js";
+import { recordFileDependency } from "./depTracking.js";
+import { functionNameOrAnon } from "./discovery/graphqlShared.js";
+import { importDeclarationsOf } from "./discovery/importScan.js";
+import { stringValueOf } from "./discovery/resolveValue.js";
+import { findEnclosingFunction, isFunctionRoot } from "./discovery/shared.js";
+import { parameterPositionOf } from "./terminals/shared.js";
+import { climbSyntax, peelSyntax } from "./walk/unwrap.js";
+
+import type { RejectionReach } from "@suss/behavioral-ir";
+import type { AsyncRejections, PatternPack } from "@suss/extractor";
+import type { FunctionRoot } from "./conditions.js";
+import type { DiscoveredUnit } from "./discovery/shared.js";
+import type { ResolutionStore } from "./facts/store.js";
+
+export interface RejectionReader {
+  /** Undefined where the framework surely hands the unit's rejections on, or the unit is not async. */
+  reachOf(unit: DiscoveredUnit, pack: PatternPack): RejectionReach | undefined;
+}
+
+export function createRejectionReader(
+  host: FileSystemHost,
+  sourceFiles: readonly SourceFile[],
+  resolution: ResolutionStore | undefined,
+): RejectionReader {
+  const versionOf = createVersionReader(host);
+  const patches = new Map<string, string | null>();
+  const patchedIn = (modules: readonly string[]): string | null => {
+    const key = modules.join("\u0000");
+    const found =
+      patches.get(key) ?? fileImportingAny(sourceFiles, modules, resolution);
+    patches.set(key, found);
+    return found;
+  };
+  return {
+    reachOf(unit, pack) {
+      const rule = pack.asyncRejections;
+      const func = unit.func;
+      if (rule === undefined || func === null || !isAsync(func)) {
+        return undefined;
+      }
+      const patch = patchedIn(rule.patchedBy ?? []);
+      if (patch !== null) {
+        recordFileDependency(patch);
+        return undefined;
+      }
+      const fromDir = path.dirname(func.getSourceFile().getFilePath());
+      const declared = versionOf(fromDir, rule.package);
+      const major = declared?.major ?? null;
+      if (major !== null && major >= rule.handledFrom) {
+        return undefined;
+      }
+      const wrapping = wrappingOf(unit, func, rule, resolution);
+      if (wrapping === "handsOn") {
+        return undefined;
+      }
+      if (declared === null || major === null) {
+        return { reachHandlers: "maybe", reason: unknownVersion(rule) };
+      }
+      return droppedRejection(declared, rule, wrapping);
+    },
+  };
+}
+
+function unknownVersion(rule: AsyncRejections): string {
+  return `suss couldn't read which version of ${rule.package} the project declares, and only ${rule.handledFrom} and later pass a rejected promise to the error handlers`;
+}
+
+/** How the function was registered, where that decides whether its rejection is passed on. */
+type Wrapping = "handsOn" | "direct" | { unread: string };
+
+function droppedRejection(
+  declared: DeclaredVersion,
+  rule: AsyncRejections,
+  wrapping: Exclude<Wrapping, "handsOn">,
+): RejectionReach {
+  const dropped = `the project declares ${rule.package} ${declared.range}, which doesn't pass a rejected promise to the error handlers`;
+  return wrapping === "direct"
+    ? {
+        reachHandlers: "no",
+        reason: `${dropped}, so a throw in this async function reaches none of them`,
+      }
+    : { reachHandlers: "maybe", reason: `${dropped} ${wrapping.unread}` };
+}
+
+/**
+ * Whether the function was passed through something that catches its
+ * rejection and hands it on before it was registered, or registered as
+ * written.
+ */
+function wrappingOf(
+  unit: DiscoveredUnit,
+  func: FunctionRoot,
+  rule: AsyncRejections,
+  resolution: ResolutionStore | undefined,
+): Wrapping {
+  const call = callPassedThrough(unit, func);
+  if (call === "direct") {
+    return "direct";
+  }
+  if (call === "unknown") {
+    return {
+      unread:
+        "unless something catches it, and suss couldn't tell what this async function is passed through before it is registered",
+    };
+  }
+
+  const callee = call.getExpression();
+  if (handedOnByLibrary(callee, rule, resolution)) {
+    return "handsOn";
+  }
+  const wrapper = resolution?.resolveCalledFunction(callee) ?? null;
+  if (
+    wrapper !== null &&
+    isFunctionRoot(wrapper) &&
+    returnedFunctions(wrapper).some((returned) =>
+      handsRejectionOn(returned, rule.continuationParam),
+    )
+  ) {
+    return "handsOn";
+  }
+  return {
+    unread: `unless something catches it, and suss couldn't tell whether ${callee.getText()} does`,
+  };
+}
+
+/**
+ * The call the function was passed to before it was registered, or
+ * "direct" when it was registered as written, or "unknown".
+ */
+function callPassedThrough(
+  unit: DiscoveredUnit,
+  func: FunctionRoot,
+): CallExpression | "direct" | "unknown" {
+  const registered = registeredArgumentOf(unit);
+  if (registered === undefined) {
+    return "unknown";
+  }
+  if (Node.isCallExpression(registered)) {
+    return registered;
+  }
+  if (registered === func) {
+    return "direct";
+  }
+  const around = callAround(func);
+  if (around !== undefined) {
+    return around;
+  }
+  const written = Node.isPropertyAccessExpression(registered)
+    ? registered.getName()
+    : registered.getText();
+  return written === functionNameOrAnon(func) ? "direct" : "unknown";
+}
+
+function registeredArgumentOf(unit: DiscoveredUnit): Node | undefined {
+  const peeled = (node: Node | undefined) =>
+    node === undefined ? undefined : peelSyntax(node);
+  if (unit.registeredArgument !== undefined) {
+    return peeled(unit.registeredArgument);
+  }
+  if (unit.registeredBy?.as !== "lastArgument") {
+    return undefined;
+  }
+  return peeled(unit.registeredBy.call.getArguments().at(-1));
+}
+
+/** `wrap(async (req, res) => ...)`: the call a function is written as an argument of. */
+function callAround(func: FunctionRoot): CallExpression | undefined {
+  const child = climbSyntax(func);
+  const parent = child.getParent();
+  return parent !== undefined &&
+    Node.isCallExpression(parent) &&
+    parent.getArguments().includes(child)
+    ? parent
+    : undefined;
+}
+
+function handedOnByLibrary(
+  callee: Node,
+  rule: AsyncRejections,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  return (rule.handedOnBy ?? []).some(
+    ({ module, name }) =>
+      resolution?.importedAsOf(callee, [module]).includes(name) === true,
+  );
+}
+
+/** The functions a wrapper factory gives back. */
+function returnedFunctions(factory: FunctionRoot): FunctionRoot[] {
+  if (Node.isArrowFunction(factory)) {
+    const body = peelSyntax(factory.getBody());
+    if (isFunctionRoot(body)) {
+      return [body];
+    }
+  }
+  return factory
+    .getDescendantsOfKind(SyntaxKind.ReturnStatement)
+    .filter((statement) => findEnclosingFunction(statement) === factory)
+    .flatMap((statement) => {
+      const value = statement.getExpression();
+      const returned = value === undefined ? undefined : peelSyntax(value);
+      return returned !== undefined && isFunctionRoot(returned)
+        ? [returned]
+        : [];
+    });
+}
+
+/**
+ * Whether the function passes a rejection to its continuation:
+ * `.catch(next)`, `.then(ok, next)`, either with a callback that calls
+ * `next(err)`, or a `catch` block that calls `next(err)`.
+ */
+function handsRejectionOn(fn: FunctionRoot, position: number): boolean {
+  const isNext = (node: Node | undefined): boolean =>
+    node !== undefined && parameterPositionOf(node, fn) === position;
+  const callsNext = (scope: Node): boolean =>
+    scope
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .some(
+        (call) =>
+          isNext(call.getExpression()) && call.getArguments().length > 0,
+      );
+  for (const call of fn.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    const handler = rejectionCallbackOf(call);
+    if (handler !== undefined && (isNext(handler) || callsNext(handler))) {
+      return true;
+    }
+  }
+  return fn
+    .getDescendantsOfKind(SyntaxKind.CatchClause)
+    .some((clause) => callsNext(clause.getBlock()));
+}
+
+/** The callback `.catch(cb)` or `.then(ok, cb)` runs with a rejection. */
+function rejectionCallbackOf(call: Node): Node | undefined {
+  if (!Node.isCallExpression(call)) {
+    return undefined;
+  }
+  const callee = call.getExpression();
+  if (!Node.isPropertyAccessExpression(callee)) {
+    return undefined;
+  }
+  const position = REJECTION_CALLBACK_AT.get(callee.getName());
+  return position === undefined ? undefined : call.getArguments()[position];
+}
+
+/** By promise method, the argument that runs on a rejection. */
+const REJECTION_CALLBACK_AT: ReadonlyMap<string, number> = new Map([
+  ["catch", 0],
+  ["then", 1],
+]);
+
+function isAsync(func: FunctionRoot): boolean {
+  return Node.isAsyncable(func) && func.isAsync();
+}
+
+/** A project file that imports one of the modules, for its side effects or otherwise. */
+function fileImportingAny(
+  sourceFiles: readonly SourceFile[],
+  modules: readonly string[],
+  resolution: ResolutionStore | undefined,
+): string | null {
+  if (modules.length === 0) {
+    return null;
+  }
+  const scan = resolution === undefined ? {} : { resolution };
+  const found = sourceFiles.find(
+    (sourceFile) =>
+      importDeclarationsOf(sourceFile, modules, scan).length > 0 ||
+      requiresAny(sourceFile, modules, resolution),
+  );
+  return found?.getFilePath() ?? null;
+}
+
+/** `require("express-async-errors")` as a statement of its own. */
+function requiresAny(
+  sourceFile: SourceFile,
+  modules: readonly string[],
+  resolution: ResolutionStore | undefined,
+): boolean {
+  return sourceFile.getStatements().some((statement) => {
+    const call = Node.isExpressionStatement(statement)
+      ? statement.getExpression()
+      : undefined;
+    if (call === undefined || !Node.isCallExpression(call)) {
+      return false;
+    }
+    const [specifier] = call.getArguments();
+    if (
+      call.getExpression().getText() !== "require" ||
+      specifier === undefined
+    ) {
+      return false;
+    }
+    const required = stringValueOf(specifier, resolution);
+    return required !== null && modules.includes(required);
+  });
+}

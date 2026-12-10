@@ -1147,6 +1147,22 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
    * middleware by arity alone, both being `app.use(fn)`.
    */
   arity?: number;
+  /**
+   * The call takes an optional path and then any number of functions,
+   * as Express's `use(path?, ...handlers)` does. Every function among
+   * the arguments is registered, in order, and a path written first
+   * narrows them the way `scopePosition` does. A router among them is a
+   * mount, which `DiscoveryPattern.mount` reads.
+   */
+  variadic?: true;
+  /**
+   * The framework runs what this method registers in the order it was
+   * registered beside the routes, as Express does. A wrapper that runs
+   * on the ordinary path runs for a route registered after it, and an
+   * error handler for a route registered before it, on the route's own
+   * routable or, past the call that mounts it, on a parent.
+   */
+  inStackOrder?: true;
 }
 
 /**
@@ -1486,6 +1502,12 @@ export interface TerminalPattern {
    * `statusCode`.
    */
   thrownStatusFields?: string[];
+  /**
+   * On a throw terminal: the status the framework's own error handler
+   * sends when the thrown value sets none of `thrownStatusFields`, as
+   * Express sends 500.
+   */
+  thrownStatusFallback?: number;
 }
 
 // =============================================================================
@@ -1698,6 +1720,29 @@ export interface TransparentWrapper {
   name: string;
   /** Which argument the wrapped function is passed as. */
   argument: number;
+}
+
+/**
+ * Express 4 drops a promise a handler returns, so a throw in an async
+ * route never reaches an error handler, and Express 5 passes the
+ * rejection on as it does a throw. Projects on Express 4 often patch
+ * that, with a side-effect import or a wrapper around each handler.
+ */
+export interface AsyncRejections {
+  /** The package whose declared version decides it, e.g. "express". */
+  package: string;
+  /** The first major version that hands a rejection to the error handlers. */
+  handledFrom: number;
+  /** Modules whose side-effect import patches the framework to hand rejections on, e.g. "express-async-errors". */
+  patchedBy?: string[];
+  /** Library wrappers that hand a rejection from the function they wrap to the error handlers. */
+  handedOnBy?: { module: string; name: string }[];
+  /**
+   * The parameter of a handler the framework passes its continuation
+   * in. A wrapper the project writes hands rejections on when it calls
+   * that parameter with what the wrapped function rejects with.
+   */
+  continuationParam: number;
 }
 
 /**
@@ -2183,6 +2228,12 @@ export interface PatternPack {
    * argument. See `TransparentWrapper`.
    */
   transparentWrappers?: TransparentWrapper[];
+  /**
+   * Where the framework hands a handler's rejected promise to the error
+   * handlers only from some version on. A throw in an async route leaves
+   * it as a rejection, so on an older version it reaches no handler.
+   */
+  asyncRejections?: AsyncRejections;
   /**
    * Parameter decorators whose call is the value a container passes
    * in. A constructor parameter written `@InjectRepository(User) repo`

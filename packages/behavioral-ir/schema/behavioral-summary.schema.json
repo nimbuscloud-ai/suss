@@ -1215,6 +1215,10 @@
                                           }
                                         }
                                       ]
+                                    },
+                                    "handsOn": {
+                                      "type": "boolean",
+                                      "const": true
                                     }
                                   },
                                   "additionalProperties": false
@@ -2147,6 +2151,12 @@
                     "type": "integer",
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
+                  }
+                },
+                "statusUnread": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
                   }
                 }
               },

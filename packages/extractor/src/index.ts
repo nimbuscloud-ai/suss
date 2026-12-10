@@ -29,7 +29,12 @@ import {
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
 
-import { type Answer, getsOut } from "./caughtOnTheWay.js";
+import {
+  type Answer,
+  type ExceptionRead,
+  getsOut,
+  handedOnBy,
+} from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
 import { unreachableOf } from "./settledConditions.js";
@@ -56,6 +61,7 @@ import type {
   ProvenanceEntry,
   ProvenanceSlot,
   RaisedClass,
+  RejectionReach,
   RenderNode,
   RequestSpellingMetadata,
   TestMetadata,
@@ -219,6 +225,7 @@ export type {
   ArgumentParser,
   ArgumentPlace,
   AssociationMeaning,
+  AsyncRejections,
   BeforeCase,
   BindingExtraction,
   CallbackArgumentMatch,
@@ -441,6 +448,8 @@ export interface RawTerminal {
   statusWhenUncaught?: number;
   /** On a throw, the statuses the thrown value sets, by field, as far as the adapter read them. */
   statusFields?: Record<string, number>;
+  /** On a throw, the fields the thrown value may set to a value the adapter didn't read, with "*" for any field. */
+  statusUnread?: string[];
   message: string | null;
   /** Set on a throw whose pack declared the thrown status is the wire response. */
   producesResponse?: boolean;
@@ -687,6 +696,8 @@ export interface RawCodeStructure {
   mount?: { siblings: number; prefix: string };
   /** The wrappers registered around this unit: middleware, error handlers. */
   wrappers?: WrapperReference[];
+  /** Whether the framework hands this unit's rejections to the error handlers, set where it may not. */
+  rejections?: RejectionReach;
   /** Where a REST pack's handlers read each part of the request, from the pack. */
   requestSpelling?: RequestSpellingMetadata;
   /** What a test pack found about a `test` unit: whether it is skipped, and what it replaces with a mock. */
@@ -1029,9 +1040,13 @@ export function assembleSummary(
       transition.raisedAtCalls = true;
     }
 
-    if (leaves === "maybe") {
+    const handedOn =
+      raw.rejections !== undefined &&
+      handedOnBy(branch.caughtBy, exceptionOfBranch(branch));
+    if (leaves === "maybe" || handedOn) {
       transition.metadata = withWrapperMetadata(undefined, {
-        catchUncertain: true,
+        ...(leaves === "maybe" ? { catchUncertain: true } : {}),
+        ...(handedOn ? { handedOn: true } : {}),
       });
     }
     return [transition];
@@ -1092,13 +1107,20 @@ export function raiseLeaves(
   if (branch.caughtBy === undefined) {
     return "yes";
   }
+  return getsOut(branch.caughtBy, exceptionOfBranch(branch), "thrown");
+}
+
+function exceptionOfBranch(
+  branch: Pick<RawBranch, "terminal" | "raised">,
+): ExceptionRead {
   const ancestry = branch.terminal.exceptionAncestry;
-  const exception = branch.raised ?? {
-    exceptionType: branch.terminal.exceptionType,
-    exceptionAncestors: ancestry?.ancestors,
-    ancestryIncomplete: ancestry?.incomplete,
-  };
-  return getsOut(branch.caughtBy, exception, "thrown");
+  return (
+    branch.raised ?? {
+      exceptionType: branch.terminal.exceptionType,
+      exceptionAncestors: ancestry?.ancestors,
+      ancestryIncomplete: ancestry?.incomplete,
+    }
+  );
 }
 
 /** Each semantics family gets its own key space under `metadata`, so HTTP and
@@ -1122,8 +1144,15 @@ function buildMetadata(raw: RawCodeStructure): Record<string, unknown> | null {
   if (raw.mount !== undefined) {
     metadata = withMountMetadata(metadata, raw.mount);
   }
-  if (raw.wrappers !== undefined && raw.wrappers.length > 0) {
-    metadata = withWrapperMetadata(metadata, { applied: raw.wrappers });
+  const applied =
+    raw.wrappers !== undefined && raw.wrappers.length > 0
+      ? { applied: raw.wrappers }
+      : {};
+  if (raw.wrappers?.length || raw.rejections !== undefined) {
+    metadata = withWrapperMetadata(metadata, {
+      ...applied,
+      ...(raw.rejections === undefined ? {} : { rejections: raw.rejections }),
+    });
   }
   if (raw.requestSpelling !== undefined) {
     metadata = withRequestSpellingMetadata(metadata, raw.requestSpelling);

@@ -221,6 +221,7 @@ export {
   type MountMetadata,
   type ProcessMetadata,
   type ReactMetadata,
+  type RejectionReach,
   type RequestSectionSpelling,
   type RequestSpellingMetadata,
   RequestSpellingMetadataSchema,

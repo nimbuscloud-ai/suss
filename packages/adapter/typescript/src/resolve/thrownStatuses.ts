@@ -37,16 +37,55 @@ import { thrownValueOf } from "./thrownValue.js";
 
 import type { ResolutionStore } from "../facts/store.js";
 
-type Fields = Record<string, number>;
+/** By field, the status set, or null where the field may be set to a value the run didn't read. */
+type Fields = Record<string, number | null>;
+
+/** The key standing for every field, where any of them may be set to something unread. */
+const ANY_FIELD = "*";
+
+/** What the run read of the statuses a thrown value sets. */
+export interface StatusFieldsRead {
+  /** The statuses set, by field, or undefined when the run read none. */
+  fields: Record<string, number> | undefined;
+  /** The fields that may be set to a value the run didn't read, with "*" for any field. */
+  unread: string[];
+}
 
 /** The statuses a thrown value sets, by field, or undefined when the run didn't read any. */
 export function statusFieldsOf(
   thrown: Node,
   resolution: ResolutionStore | undefined,
-): Fields | undefined {
+): Record<string, number> | undefined {
+  return statusFieldsRead(thrown, resolution).fields;
+}
+
+export function statusFieldsRead(
+  thrown: Node,
+  resolution: ResolutionStore | undefined,
+): StatusFieldsRead {
+  const fields = readFields(thrown, resolution);
+  const settled: Record<string, number> = {};
+  const unread: string[] = [];
+  for (const [field, status] of Object.entries(fields)) {
+    if (status === null) {
+      unread.push(field);
+      continue;
+    }
+    settled[field] = status;
+  }
+  return {
+    fields: Object.keys(settled).length === 0 ? undefined : settled,
+    unread: unread.sort(),
+  };
+}
+
+function readFields(
+  thrown: Node,
+  resolution: ResolutionStore | undefined,
+): Fields {
   const value = thrownValueOf(thrown);
   if (value === null) {
-    return undefined;
+    return { [ANY_FIELD]: null };
   }
   const { made } = value;
   const fields: Fields = Node.isObjectLiteralExpression(made)
@@ -64,13 +103,13 @@ export function statusFieldsOf(
   if (!value.fieldsKept) {
     applyRecordFields(fields, thrown, resolution);
   }
-  return Object.keys(fields).length === 0 ? undefined : fields;
+  return fields;
 }
 
 /**
  * Applies the settled fields of an object expression to `fields`. An
  * open record or a value that doesn't evaluate to a record may set any
- * earlier field, so prior entries are cleared first.
+ * earlier field to something unread.
  */
 function applyRecordFields(
   fields: Fields,
@@ -83,10 +122,11 @@ function applyRecordFields(
     return;
   }
 
+  // An open record may have unread values in some fields, or in any field.
   if (evaluated.open) {
-    for (const name of Object.keys(fields)) {
+    for (const name of [...Object.keys(fields), ANY_FIELD]) {
       if (mayHaveUnread(evaluated, name)) {
-        delete fields[name];
+        fields[name] = null;
       }
     }
   }
@@ -96,19 +136,22 @@ function applyRecordFields(
     if (item.presence === "one" && !mayBeReplaced(value)) {
       setField(fields, name, value);
     } else {
-      delete fields[name];
+      fields[name] = null;
     }
   }
 }
 
-/** `new X(...)`, for a class the project declares. */
+/** `new X(...)`, for a class the project declares. A built-in error sets nothing, and any other class from outside may set anything. */
 function builtFields(
   made: NewExpression,
   resolution: ResolutionStore | undefined,
 ): Fields {
   const named = classNamed(made.getExpression());
-  if (named === null || named.outside || named.declaration === null) {
+  if (named !== null && isBuiltinError(named)) {
     return {};
+  }
+  if (named === null || named.outside || named.declaration === null) {
+    return { [ANY_FIELD]: null };
   }
   const args = (made.getArguments() ?? []).map((one) =>
     Node.isSpreadElement(one) ? undefined : evaluatedValue(one, resolution),
@@ -172,13 +215,17 @@ interface Built {
 /** What the class's base sets, given what its `super(...)` passes, or every argument when it declares no constructor. */
 function baseFields(declaration: ClassDeclaration, built: Built): Fields {
   const written = declaration.getExtends()?.getExpression();
-  const base = written === undefined ? null : classNamed(written);
-  if (
-    base === null ||
-    base.outside ||
-    base.declaration === null ||
-    built.seen.has(base.declaration)
-  ) {
+  if (written === undefined) {
+    return {};
+  }
+  const base = classNamed(written);
+  if (base !== null && isBuiltinError(base)) {
+    return {};
+  }
+  if (base === null || base.outside || base.declaration === null) {
+    return { [ANY_FIELD]: null };
+  }
+  if (built.seen.has(base.declaration)) {
     return {};
   }
   const { init, resolution, seen } = built;
@@ -267,12 +314,16 @@ function writesToThis(
     if (statement !== undefined && topLevel.has(statement)) {
       setField(fields, field, read(write.getRight()));
     } else {
-      delete fields[field];
+      fields[field] = null;
     }
   }
 }
 
-/** Sets a field to the status a value comes to, or leaves it out when the value is anything else. */
+/**
+ * Sets a field to the status a value comes to. A constant of any other
+ * kind leaves the field out, and a value the run didn't settle marks it
+ * as unread.
+ */
 function setField(
   fields: Fields,
   field: string,
@@ -288,11 +339,20 @@ function setField(
     fields[field] = settled;
     return;
   }
+  if (settled === undefined) {
+    fields[field] = null;
+    return;
+  }
   delete fields[field];
 }
 
 function clear(fields: Fields): void {
   for (const field of Object.keys(fields)) {
-    delete fields[field];
+    fields[field] = null;
   }
+  fields[ANY_FIELD] = null;
+}
+
+function isBuiltinError(named: { name: string; outside: boolean }): boolean {
+  return named.outside && named.name.startsWith("globalThis.");
 }

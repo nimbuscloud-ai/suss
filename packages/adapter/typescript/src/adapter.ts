@@ -220,6 +220,10 @@ import { sourcesOfValues } from "./provenance.js";
 import { reportReadFailure } from "./readFailure.js";
 import { createReferenceIndex } from "./referencedFiles.js";
 import {
+  createRejectionReader,
+  type RejectionReader,
+} from "./rejectionReach.js";
+import {
   closureUnitRecords,
   type RecordedScan,
   type ScanRecord,
@@ -1638,6 +1642,7 @@ function extractFromSourceFile(
   mountPrefixes?: MountPrefixIndex,
   wrappers?: WrapperIndex,
   projectHelpers?: ProjectHelperIndex,
+  rejectionReader?: RejectionReader,
 ): BehavioralSummary[] {
   const summaries: BehavioralSummary[] = [];
   const recognizers = bodyRecognizersOf(frameworks, tallies, projectHelpers);
@@ -1743,6 +1748,10 @@ function extractFromSourceFile(
         raw.declaredStatuses = unit.declaredStatuses;
       }
       stampWrappers(raw, unit, wrappers);
+      const rejections = rejectionReader?.reachOf(unit, pack);
+      if (rejections !== undefined) {
+        raw.rejections = rejections;
+      }
       settleUncaughtThrows(raw, unit);
 
       const matchedPattern =
@@ -1995,9 +2004,7 @@ function stampWrappers(
   // The app's own wrappers come first and run outermost; the ones the
   // route lists run inside them, in the order they are written.
   const applied = [
-    ...(wrappers === undefined || unit.registrationSubjectId === undefined
-      ? []
-      : wrappers.wrappersFor(unit.registrationSubjectId)),
+    ...(wrappers?.wrappersFor(unit) ?? []),
     ...(unit.routeWrappers ?? []),
   ];
   if (applied.length === 0) {
@@ -2027,6 +2034,22 @@ function thrownStatusFieldsByPack(
   );
 }
 
+/** For each framework that sends a status for any throw its fields give none for, that status, by the pack's name. */
+function thrownStatusFallbackByPack(
+  frameworks: readonly PatternPack[],
+): Record<string, number> {
+  return Object.fromEntries(
+    frameworks.flatMap((pack) => {
+      const fallback = pack.terminals.find(
+        (terminal) =>
+          terminal.kind === "throw" &&
+          terminal.thrownStatusFallback !== undefined,
+      )?.thrownStatusFallback;
+      return fallback === undefined ? [] : [[pack.name, fallback]];
+    }),
+  );
+}
+
 /**
  * Turns each throw the framework sends a status for into that response,
  * on a route with no error handler registered. Where one is, the throw
@@ -2039,6 +2062,7 @@ function settleUncaughtThrows(
 ): void {
   if (
     unit.kind === "middleware" ||
+    raw.rejections !== undefined ||
     (raw.wrappers ?? []).some((wrapper) => wrapper.onThrow === true)
   ) {
     return;
@@ -3061,6 +3085,7 @@ export function createTypeScriptAdapter(
   const composeOptions = {
     ...config.extractorOptions,
     thrownStatusFields: thrownStatusFieldsByPack(config.frameworks),
+    thrownStatusFallbacks: thrownStatusFallbackByPack(config.frameworks),
   };
   const withWrappersComposed = (
     summaries: readonly BehavioralSummary[],
@@ -3582,6 +3607,11 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const wrappers = timer.time("wrapperIndex", () =>
     buildWrapperIndex(packsByFile, resolution, mountPrefixes),
   );
+  const rejectionReader = createRejectionReader(
+    project.getFileSystem(),
+    sourceFiles,
+    resolution,
+  );
 
   // A helper the project wrote in front of a library is read once
   // here, so the pack's own matchers run at the call site instead.
@@ -3686,6 +3716,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             mountPrefixes,
             wrappers,
             projectHelpers,
+            rejectionReader,
           );
         });
         for (const summary of walked) {

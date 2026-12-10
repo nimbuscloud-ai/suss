@@ -30,11 +30,13 @@ import {
   unlikelier,
 } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
-import { statusSentOn } from "./thrownStatus.js";
+import { type UncaughtStatus, uncaughtStatusOn } from "./thrownStatus.js";
 
 import type {
   BehavioralSummary,
+  ConfidenceInfo,
   Gap,
+  RejectionReach,
   Transition,
   WrapperIndex,
   WrapperReference,
@@ -52,6 +54,8 @@ export interface ComposeOptions {
    * as the status, in the order it tries them.
    */
   thrownStatusFields?: Readonly<Record<string, readonly string[]>>;
+  /** For each framework, the status its own error handler sends for a thrown value that sets none of those fields. */
+  thrownStatusFallbacks?: Readonly<Record<string, number>>;
 }
 
 /** A wrapper's reference on the wrapped unit, beside the summary it points at. */
@@ -101,20 +105,20 @@ function composeOne(
     const found = wrapperFor(chain, reference);
     return found === undefined ? [] : [{ reference, summary: found }];
   });
+  const settling: Settling = {
+    wrappers,
+    sentUncaught: (transition) =>
+      uncaughtStatusOf(transition, summary, options),
+    rejections: recorded?.rejections,
+  };
   if (wrappers.length === 0) {
-    return narrowed;
+    return settledWithoutWrappers(narrowed, settling, keepGaps);
   }
 
-  const sentUncaught = (transition: Transition): number | undefined =>
-    uncaughtStatusOf(transition, summary, options);
-  const responses = settledUncaught(
-    respondedInstead(wrappers),
-    wrappers,
-    sentUncaught,
-  );
-  const unitOwn = settledUncaught(summary.transitions, wrappers, sentUncaught);
+  const responses = settledUncaught(respondedInstead(wrappers), settling);
+  const unitOwn = settledUncaught(summary.transitions, settling);
   const own = [...responses, ...unitOwn];
-  const handled = handledThrows(wrappers, thrownBy(own));
+  const handled = handledThrows(wrappers, thrownBy(own, settling.rejections));
   const transitions = beside(summary, unitOwn, responses, handled);
   if (!keepGaps) {
     return transitions === summary.transitions
@@ -162,10 +166,9 @@ function beside(
  */
 function settledUncaught(
   transitions: Transition[],
-  wrappers: readonly ResolvedWrapper[],
-  sentUncaught: (transition: Transition) => number | undefined,
+  settling: Settling,
 ): Transition[] {
-  const handlers = wrappers.filter(
+  const handlers = settling.wrappers.filter(
     (wrapper) => wrapper.reference.onThrow === true,
   );
   let changed = false;
@@ -180,6 +183,16 @@ function settledUncaught(
       return [transition];
     }
 
+    // A rejection the framework never hands on stays a throw.
+    const rejections = rejectionsOf(transition, settling.rejections);
+    const doubt =
+      rejections === undefined ? undefined : lowConfidence(rejections.reason);
+    if (rejections?.reachHandlers === "no") {
+      const kept = withDoubt(transition, doubt);
+      changed ||= kept !== transition;
+      return [kept];
+    }
+
     // Composition passes on what it raises at the calls before it.
     if (transition.raisedAtCalls === true) {
       changed = true;
@@ -189,22 +202,56 @@ function settledUncaught(
     const caught = caughtOnRoute(handlers, exceptionOf(transition));
     if (caught === "sure") {
       changed = true;
-      return [markedCaught(transition)];
+      return [withDoubt(markedCaught(transition), doubt)];
     }
 
-    const status = sentUncaught(transition);
-    if (status === undefined) {
+    const uncaught = settling.sentUncaught(transition);
+    if (uncaught === undefined) {
       return [transition];
     }
 
     changed = true;
-    const response: Transition = {
-      ...transition,
-      output: uncaughtResponse(status),
-    };
+    const response = withDoubt(
+      withDoubt(
+        { ...transition, output: uncaughtResponse(uncaught.status) },
+        uncaught.doubt,
+      ),
+      doubt,
+    );
     return caught === "uncertain" ? [transition, response] : [response];
   });
   return changed ? settled : transitions;
+}
+
+/** What settling a unit's throws needs: its wrappers, the status the framework sends for one nothing catches, and what the unit says of rejections. */
+interface Settling {
+  wrappers: readonly ResolvedWrapper[];
+  sentUncaught: (transition: Transition) => UncaughtStatus | undefined;
+  rejections: RejectionReach | undefined;
+}
+
+/**
+ * A unit no wrapper of the run runs around, with each throw the
+ * framework sends a status for turned into that response, and each
+ * rejection it never hands on marked as such.
+ */
+function settledWithoutWrappers(
+  summary: BehavioralSummary,
+  settling: Settling,
+  keepGaps: boolean,
+): BehavioralSummary {
+  const transitions = settledUncaught(summary.transitions, settling);
+  if (transitions === summary.transitions) {
+    return summary;
+  }
+  const distinct = withDistinctIds(transitions);
+  return keepGaps
+    ? {
+        ...summary,
+        transitions: distinct,
+        gaps: withContractStatusGaps(summary, distinct, []),
+      }
+    : { ...summary, transitions: distinct };
 }
 
 /**
@@ -250,15 +297,12 @@ function uncaughtStatusOf(
   transition: Transition,
   route: BehavioralSummary,
   options: ComposeOptions,
-): number | undefined {
+): UncaughtStatus | undefined {
   const { output } = transition;
   if (output.type !== "throw") {
     return undefined;
   }
-  return (
-    output.statusWhenUncaught ??
-    statusSentOn(route, transition.raised?.statusFields, options)
-  );
+  return uncaughtStatusOn(route, output, transition.raised, options);
 }
 
 /** The response the framework sends for a throw nothing catches. */
@@ -300,6 +344,16 @@ function caughtOnRoute(
  * handler, or throws, does not respond.
  */
 export function handlerCatches(
+  handler: ResolvedWrapper,
+  exception: ExceptionRead,
+): Answer {
+  const answer = catchesByClass(handler, exception);
+  return answer === "yes" && handler.reference.mayNotRun !== undefined
+    ? "maybe"
+    : answer;
+}
+
+function catchesByClass(
   handler: ResolvedWrapper,
   exception: ExceptionRead,
 ): Answer {
@@ -378,24 +432,49 @@ function respondedInstead(wrappers: readonly ResolvedWrapper[]): Transition[] {
           wrapper.summary.transitions.filter(
             (t) => t.output.type !== "delegate",
           ),
-          wrapper.reference,
+          wrapper,
         ),
   );
 }
 
-/** A throw that ends a path, and whether it surely leaves the unit: a handler around a call may have caught it. */
+/**
+ * A throw that ends a path, and whether it surely leaves the unit: a
+ * handler around a call may have caught it. `doubt` is set where the
+ * framework may not hand it to the error handlers at all.
+ */
 interface Throw {
   exception: ExceptionRead;
   sure: boolean;
+  doubt?: ConfidenceInfo;
 }
 
-/** The throws an error handler sees. One composition already passed on at the calls before it is left out. */
-function thrownBy(transitions: readonly Transition[]): Throw[] {
-  return transitions.flatMap((t) =>
-    t.output.type === "throw" && t.raisedAtCalls !== true
-      ? [{ exception: exceptionOf(t), sure: !mayBeCaught(t) }]
-      : [],
-  );
+/**
+ * The throws an error handler sees. One composition already passed on at
+ * the calls before it is left out, and so is a rejection the framework
+ * never hands on.
+ */
+function thrownBy(
+  transitions: readonly Transition[],
+  unit: RejectionReach | undefined,
+): Throw[] {
+  return transitions.flatMap((t): Throw[] => {
+    if (t.output.type !== "throw" || t.raisedAtCalls === true) {
+      return [];
+    }
+    const rejections = rejectionsOf(t, unit);
+    if (rejections?.reachHandlers === "no") {
+      return [];
+    }
+    return [
+      {
+        exception: exceptionOf(t),
+        sure: !mayBeCaught(t),
+        ...(rejections === undefined
+          ? {}
+          : { doubt: lowConfidence(rejections.reason) }),
+      },
+    ];
+  });
 }
 
 function mayBeCaught(transition: Transition): boolean {
@@ -408,7 +487,7 @@ function everyHandlerOutcome(
 ): Transition[] {
   return wrappers.flatMap((wrapper) =>
     wrapper.reference.onThrow === true
-      ? attribute(wrapper.summary.transitions, wrapper.reference)
+      ? attribute(wrapper.summary.transitions, wrapper)
       : [],
   );
 }
@@ -450,10 +529,13 @@ function outcomesThrough(
       }
 
       const sure = how === "sure" && runs === "yes";
-      const settled = attributed(
-        withErrorStatus(path, one.exception),
-        wrapper.reference,
-        !sure,
+      const settled = withDoubt(
+        attributed(
+          withErrorStatus(path, one.exception),
+          wrapper.reference,
+          !sure,
+        ),
+        one.doubt,
       );
       const key = `${at} ${JSON.stringify(settled.output)}`;
       const before = kept.get(key);
@@ -762,28 +844,67 @@ function coversUnit(
 /** Marks each outcome with the wrapper that produced it. */
 function attribute(
   transitions: readonly Transition[],
-  reference: WrapperReference,
+  wrapper: ResolvedWrapper,
   catchUncertain = false,
 ): Transition[] {
+  const rejections = readWrapperMetadata(wrapper.summary)?.rejections;
   return transitions.map((transition) =>
-    attributed(transition, reference, catchUncertain),
+    attributed(transition, wrapper.reference, catchUncertain, rejections),
   );
 }
 
+/**
+ * A wrapper's outcome on the unit it runs around. A throw keeps what its
+ * own summary says of rejections, and an outcome of a wrapper that may
+ * not run for the unit is low confidence.
+ */
 function attributed(
   transition: Transition,
   reference: WrapperReference,
   catchUncertain: boolean,
+  rejections?: RejectionReach,
 ): Transition {
-  return {
+  const marked: Transition = {
     ...transition,
     metadata: withWrapperMetadata(transition.metadata, {
       from: reference,
       ...(catchUncertain || mayBeCaught(transition)
         ? { catchUncertain: true }
         : {}),
+      ...(rejections !== undefined && transition.output.type === "throw"
+        ? { rejections }
+        : {}),
     }),
   };
+  return reference.mayNotRun === undefined
+    ? marked
+    : withDoubt(marked, lowConfidence(reference.mayNotRun));
+}
+
+/** The transition at low confidence for this reason, unless it is low for another already. */
+export function withDoubt(
+  transition: Transition,
+  doubt: ConfidenceInfo | undefined,
+): Transition {
+  if (doubt === undefined || transition.confidence?.level === "low") {
+    return transition;
+  }
+  return { ...transition, confidence: doubt };
+}
+
+export function lowConfidence(reason: string): ConfidenceInfo {
+  return { source: "inferred_static", level: "low", reason };
+}
+
+/** What the unit, or the wrapper a throw came from, says of rejections. A throw passed to `next` is no rejection. */
+function rejectionsOf(
+  transition: Transition,
+  unit: RejectionReach | undefined,
+): RejectionReach | undefined {
+  const recorded = readWrapperMetadata(transition);
+  return recorded?.handedOn === true
+    ? undefined
+    : (recorded?.rejections ?? unit);
 }
 
 /**

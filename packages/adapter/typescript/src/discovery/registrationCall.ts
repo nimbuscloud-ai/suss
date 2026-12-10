@@ -87,6 +87,21 @@ export interface MountPrefixIndex {
   servedBeside?: ReadonlyMap<string, readonly MountBeside[]>;
   /** By pack that states what it serves beside its routes, the creation site of every app and router it builds. */
   servers?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Every call that mounts the router with this node id, whether or not its path reads. */
+  mountsOf?(childId: string): readonly MountCall[];
+  /** Where among a call's arguments the routers it mounts are. */
+  routersMountedBy?(call: Node): ReadonlySet<number>;
+}
+
+/** A call that mounts a router, whether or not the path it mounts it under reads. */
+export interface MountCall {
+  parentRouterId: string;
+  childRouterId: string;
+  /** Null when the call writes no path, or one that does not read as a string. */
+  prefix: string | null;
+  call: CallExpression;
+  /** Where the router is among the call's arguments. */
+  position: number;
 }
 
 /** One mount call this file states, before it's folded into the index. */
@@ -879,6 +894,43 @@ export function discoverMountEdges(
   packMethods: ReadonlySet<string> = new Set(),
   beside?: BesideMounts,
 ): MountEdgeCandidate[] {
+  return prefixedEdgesOf(
+    discoverMountCalls(
+      sourceFile,
+      match,
+      mount,
+      knownSubjectIds,
+      resolution,
+      packMethods,
+      beside,
+    ),
+  );
+}
+
+/** The mount calls whose path reads, as edges of the prefix table. */
+export function prefixedEdgesOf(
+  calls: readonly MountCall[],
+): MountEdgeCandidate[] {
+  return calls.flatMap(({ parentRouterId, childRouterId, prefix }) =>
+    prefix === null ? [] : [{ parentRouterId, childRouterId, prefix }],
+  );
+}
+
+/**
+ * Every mount call `discoverMountEdges` reads, and also the ones whose
+ * path is missing or does not read. Those place no route under a
+ * prefix, but the parent's middleware and error handlers still run
+ * around the router's routes.
+ */
+export function discoverMountCalls(
+  sourceFile: SourceFile,
+  match: Extract<DiscoveryPattern["match"], { type: "registrationCall" }>,
+  mount: NonNullable<DiscoveryPattern["mount"]>,
+  knownSubjectIds: ReadonlySet<string>,
+  resolution?: ResolutionStore,
+  packMethods: ReadonlySet<string> = new Set(),
+  beside?: BesideMounts,
+): MountCall[] {
   const ownMethods = new Set([
     ...packMethods,
     ...registrationMethodsOf(match),
@@ -897,7 +949,7 @@ export function discoverMountEdges(
     return [];
   }
 
-  const edges: MountEdgeCandidate[] = [];
+  const edges: MountCall[] = [];
 
   sourceFile.forEachDescendant((node) => {
     if (!Node.isCallExpression(node)) {
@@ -934,18 +986,16 @@ export function discoverMountEdges(
         mountsRouterAfter(args, mount, knownSubjectIds, resolution),
       );
     }
-    if (prefix === null) {
-      return;
-    }
 
-    const targetNodes = mountTargetsAmong(
+    // With no path read, a router may be in the path's own place.
+    const targets = mountTargetsAmong(
       args,
-      mount.targetPosition,
+      prefix === null ? mount.prefixPosition : mount.targetPosition,
       knownSubjectIds,
       resolution,
     );
     if (
-      targetNodes.length > 0 &&
+      targets.length > 0 &&
       appStaysInItsFunction(
         callee.getExpression(),
         subjectNode,
@@ -955,22 +1005,24 @@ export function discoverMountEdges(
     ) {
       return;
     }
-    if (beside !== undefined) {
+    if (beside !== undefined && prefix !== null) {
       noteMountedBeside(
         node,
         args,
         mount.targetPosition,
-        targetNodes,
+        targets.map((target) => target.node),
         prefix,
         beside,
         resolution,
       );
     }
-    for (const targetNode of targetNodes) {
+    for (const target of targets) {
       edges.push({
         parentRouterId: nodeId(subjectNode),
-        childRouterId: nodeId(targetNode),
+        childRouterId: nodeId(target.node),
         prefix,
+        call: node,
+        position: target.position,
       });
     }
   });
@@ -1052,8 +1104,8 @@ function mountTargetsAmong(
   targetPosition: number,
   knownSubjectIds: ReadonlySet<string>,
   resolution: ResolutionStore | undefined,
-): Node[] {
-  const targets: Node[] = [];
+): { node: Node; position: number }[] {
+  const targets: { node: Node; position: number }[] = [];
   for (let position = targetPosition; position < args.length; position++) {
     const arg = args[position];
     if (arg === undefined) {
@@ -1061,7 +1113,7 @@ function mountTargetsAmong(
     }
     const resolved = writtenNodeOf(arg, resolution);
     if (resolved !== null && knownSubjectIds.has(nodeId(resolved))) {
-      targets.push(resolved);
+      targets.push({ node: resolved, position });
     }
   }
   return targets;
