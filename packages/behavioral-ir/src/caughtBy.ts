@@ -10,6 +10,36 @@
 
 import { z } from "zod";
 
+/**
+ * Which classes the run didn't read may be under a class: one from any
+ * library for one of the language's own classes, and one from the same
+ * library for a library's class. A library is the root of a qualified
+ * name, so classes that share a root count as one library.
+ */
+export const UnreadSubclassesSchema = z.discriminatedUnion("from", [
+  z.object({ from: z.literal("anyLibrary") }),
+  z.object({ from: z.literal("library"), library: z.string() }),
+]);
+
+/**
+ * What composition reads to tell whether a class the run didn't read may
+ * be under another. Composition takes these off every summary.
+ */
+export const ClassLibrariesSchema = z.object({
+  /** Unset for a project class, which no unread class is under. */
+  subclassesFrom: UnreadSubclassesSchema.optional(),
+  /** The libraries of the unread classes among its ancestors, or its own when the run didn't read it. Unset when the run can't tell. */
+  unreadFrom: z.array(z.string()).optional(),
+});
+
+/** What the run read of the classes one class inherits from. */
+const ListedAncestrySchema = z.object({
+  ancestors: z.array(z.string()),
+  /** True when an ancestor is a class the run did not read. */
+  incomplete: z.boolean().optional(),
+  ...ClassLibrariesSchema.shape,
+});
+
 /** Which exceptions a handler catches, as far as the run read its classes. */
 export const CaughtClassesSchema = z.object({
   /** The classes it lists, in the order they are tried. Absent means it catches anything. */
@@ -18,6 +48,24 @@ export const CaughtClassesSchema = z.object({
   mayCatchUnreadClasses: z.boolean().optional(),
   /** True when the run could not read some of the classes it lists. */
   mayCatchAny: z.boolean().optional(),
+  /**
+   * What each class in `catches` inherits from, so composition can tell
+   * whether it is under the class of an error raised again, which may be
+   * of any class under its own. A class missing here may be under any.
+   */
+  catchesAncestry: z.record(z.string(), ListedAncestrySchema).optional(),
+});
+
+/**
+ * Set on what a raise raises when it may be of a class under its own, as
+ * when the code raises again what a handler caught. `"read"` says only a
+ * class the run read can be under it, as for an app's class, which a
+ * gem's class can't inherit from. `"any"` says a class the run didn't
+ * read can be too, as for Ruby's `StandardError`. Unset, the raise is of
+ * exactly its class, as `raise NotFound` is.
+ */
+export const SubclassSchema = z.object({
+  mayBeSubclass: z.enum(["read", "any"]).optional(),
 });
 
 /** One test a handler makes on the class of what it caught, and the side of it a path is on. */
@@ -59,6 +107,8 @@ export const RaisedClassSchema = z.object({
   exceptionAncestors: z.array(z.string()).optional(),
   /** True when an ancestor is a class the run did not read. */
   ancestryIncomplete: z.boolean().optional(),
+  ...SubclassSchema.shape,
+  ...ClassLibrariesSchema.shape,
   /** The statuses the raised value sets, by field, `{ status: 404 }`, as far as the run read them. */
   statusFields: z.record(z.string(), z.number().int()).optional(),
   /** The fields the raised value may set to a value the run didn't read, with "*" for any field. */
@@ -82,6 +132,8 @@ export const HandedErrorSchema = z.object({
   fallbackStatus: z.number().int().optional(),
 });
 
+export type UnreadSubclasses = z.infer<typeof UnreadSubclassesSchema>;
+export type ClassLibraries = z.infer<typeof ClassLibrariesSchema>;
 export type CaughtClasses = z.infer<typeof CaughtClassesSchema>;
 export type ClassTest = z.infer<typeof ClassTestSchema>;
 export type RaisedAgain = z.infer<typeof RaisedAgainSchema>;

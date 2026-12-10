@@ -44,6 +44,7 @@ const UNNAMED_CLASS = {
   exceptionType: undefined,
   exceptionAncestors: undefined,
   ancestryIncomplete: undefined,
+  mayBeSubclass: undefined,
 };
 
 function caughtThrow(transition: Transition): boolean {

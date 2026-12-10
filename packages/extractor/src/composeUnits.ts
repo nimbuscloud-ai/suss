@@ -1,10 +1,15 @@
+import { withWrapperMetadata } from "@suss/behavioral-ir";
+
 import { composeCalleeThrows } from "./composeCalleeThrows.js";
 import { composeWrappers } from "./composeWrappers.js";
 
 import type {
   BehavioralSummary,
   Effect,
+  Output,
   Transition,
+  WrapperMetadata,
+  WrapperReference,
 } from "@suss/behavioral-ir";
 import type { ComposeOptions } from "./composeWrappers.js";
 
@@ -26,20 +31,33 @@ export function composeUnits(
 /** The summary without the fields only composition reads, or the same one when it has none of them. */
 function withoutWorkingFields(summary: BehavioralSummary): BehavioralSummary {
   const transitions = mapChanged(summary.transitions, settledTransition);
-  if (summary.rejects === undefined && transitions === summary.transitions) {
+  const metadata = withoutCatchesAncestry(summary);
+  if (
+    summary.rejects === undefined &&
+    transitions === summary.transitions &&
+    metadata === summary.metadata
+  ) {
     return summary;
   }
   const { rejects: _, ...rest } = summary;
-  return { ...rest, transitions };
+  return {
+    ...rest,
+    transitions,
+    ...(metadata === undefined ? {} : { metadata }),
+  };
 }
 
 function settledTransition(transition: Transition): Transition {
   const effects = mapChanged(transition.effects, settledEffect);
+  const metadata = withoutCatchesAncestry(transition);
+  const output = withoutClassLibraries(transition.output);
   if (
     transition.raised === undefined &&
     transition.handedError === undefined &&
     transition.raisedAtCalls === undefined &&
-    effects === transition.effects
+    effects === transition.effects &&
+    metadata === transition.metadata &&
+    output === transition.output
   ) {
     return transition;
   }
@@ -49,7 +67,56 @@ function settledTransition(transition: Transition): Transition {
     raisedAtCalls: _raisedAtCalls,
     ...rest
   } = transition;
-  return { ...rest, effects };
+  return {
+    ...rest,
+    output,
+    effects,
+    ...(metadata === undefined ? {} : { metadata }),
+  };
+}
+
+/** A throw without the libraries composition matched its class with, or the same output when it has none. */
+function withoutClassLibraries(output: Output): Output {
+  if (
+    output.type !== "throw" ||
+    (output.subclassesFrom === undefined && output.unreadFrom === undefined)
+  ) {
+    return output;
+  }
+  const { subclassesFrom: _, unreadFrom: __, ...rest } = output;
+  return rest;
+}
+
+/**
+ * The metadata with the ancestry of each class an error handler lists
+ * taken off its references, or the same metadata when none has it. Only
+ * composition reads it, to tell whether a handler lists a subclass.
+ */
+function withoutCatchesAncestry(
+  carrier: BehavioralSummary | Transition,
+): Record<string, unknown> | undefined {
+  const wrappers = carrier.metadata?.wrappers;
+  if (typeof wrappers !== "object" || wrappers === null) {
+    return carrier.metadata;
+  }
+  const { applied, from } = wrappers as WrapperMetadata;
+  if (!(applied ?? []).some(listsAncestry) && !listsAncestry(from)) {
+    return carrier.metadata;
+  }
+  return withWrapperMetadata(carrier.metadata, {
+    ...(wrappers as WrapperMetadata),
+    ...(applied === undefined ? {} : { applied: applied.map(withoutAncestry) }),
+    ...(from === undefined ? {} : { from: withoutAncestry(from) }),
+  });
+}
+
+function listsAncestry(reference: WrapperReference | undefined): boolean {
+  return reference?.catchesAncestry !== undefined;
+}
+
+function withoutAncestry(reference: WrapperReference): WrapperReference {
+  const { catchesAncestry: _, ...rest } = reference;
+  return rest;
 }
 
 function settledEffect(effect: Effect): Effect {

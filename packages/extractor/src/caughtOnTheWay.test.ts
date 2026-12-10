@@ -68,6 +68,178 @@ describe("catchMatch", () => {
   });
 });
 
+describe("catchMatch for an error raised again, which may be of a class under its own", () => {
+  const raisedAgain = (mayBeSubclass: "read" | "any"): ExceptionRead => ({
+    exceptionType: "NotFound",
+    exceptionAncestors: ["Exception"],
+    mayBeSubclass,
+  });
+  const cases: Array<[string, CatchClause, ExceptionRead, Answer]> = [
+    [
+      "a handler that lists the class surely catches it",
+      { catches: ["NotFound"] },
+      raisedAgain("read"),
+      "yes",
+    ],
+    [
+      "a handler that lists a class under it may catch it",
+      {
+        catches: ["Missing"],
+        catchesAncestry: { Missing: { ancestors: ["NotFound", "Exception"] } },
+      },
+      raisedAgain("read"),
+      "maybe",
+    ],
+    [
+      "a handler that lists a class beside it does not",
+      {
+        catches: ["KeyError"],
+        catchesAncestry: { KeyError: { ancestors: ["Exception"] } },
+      },
+      raisedAgain("any"),
+      "no",
+    ],
+    [
+      "a handler for a class with unread parents may catch it when an unread class may be under it",
+      {
+        catches: ["Gem::Denied"],
+        catchesAncestry: {
+          "Gem::Denied": { ancestors: ["Exception"], incomplete: true },
+        },
+      },
+      raisedAgain("any"),
+      "maybe",
+    ],
+    [
+      "a handler for a class with unread parents does not when no unread class can be under it",
+      {
+        catches: ["Gem::Denied"],
+        catchesAncestry: {
+          "Gem::Denied": { ancestors: ["Exception"], incomplete: true },
+        },
+      },
+      raisedAgain("read"),
+      "no",
+    ],
+    [
+      "a handler whose classes have no ancestry read may catch it",
+      { catches: ["Missing"] },
+      raisedAgain("read"),
+      "maybe",
+    ],
+    [
+      "a handler for a class under one built exactly does not catch it",
+      {
+        catches: ["Missing"],
+        catchesAncestry: { Missing: { ancestors: ["NotFound", "Exception"] } },
+      },
+      { exceptionType: "NotFound", exceptionAncestors: ["Exception"] },
+      "no",
+    ],
+  ];
+
+  it.each(cases)("%s", (_name, listed, exception, answer) => {
+    expect(catchMatch(listed, exception)).toBe(answer);
+  });
+});
+
+describe("catchMatch by the library an unread class comes from", () => {
+  const fromGem: ExceptionRead = {
+    exceptionType: "Gatekeeper::Denied",
+    exceptionAncestors: ["Exception"],
+    ancestryIncomplete: true,
+    unreadFrom: ["Gatekeeper"],
+  };
+  const listing = (
+    name: string,
+    entry: NonNullable<CatchClause["catchesAncestry"]>[string],
+  ): CatchClause => ({
+    catches: [name],
+    mayCatchUnreadClasses: true,
+    catchesAncestry: { [name]: entry },
+  });
+  const ofLibrary = (library: string) => ({
+    ancestors: ["Exception"],
+    subclassesFrom: { from: "library" as const, library },
+  });
+  const raisedAgain = (
+    subclassesFrom: ExceptionRead["subclassesFrom"],
+  ): ExceptionRead => ({
+    exceptionType: "ActiveRecord::RecordNotFound",
+    exceptionAncestors: ["StandardError", "Exception"],
+    mayBeSubclass: "any",
+    subclassesFrom,
+  });
+  const unreadOf = (unreadFrom?: string[]) => ({
+    ancestors: ["Exception"],
+    incomplete: true,
+    ...(unreadFrom === undefined ? {} : { unreadFrom }),
+  });
+  const cases: Array<[string, CatchClause, ExceptionRead, Answer]> = [
+    [
+      "a handler for one of the language's own classes may catch a raise of a gem's unread class",
+      listing("StandardError", {
+        ancestors: ["Exception"],
+        subclassesFrom: { from: "anyLibrary" },
+      }),
+      fromGem,
+      "maybe",
+    ],
+    [
+      "a handler for another library's class does not",
+      listing("ActiveRecord::RecordNotFound", ofLibrary("ActiveRecord")),
+      fromGem,
+      "no",
+    ],
+    [
+      "a handler for a class of the same library may",
+      listing("Gatekeeper::Error", ofLibrary("Gatekeeper")),
+      fromGem,
+      "maybe",
+    ],
+    [
+      "a handler for a project class does not",
+      listing("Halted", { ancestors: ["Exception"] }),
+      fromGem,
+      "no",
+    ],
+    [
+      "a handler may catch it when the run can't tell the library",
+      listing("ActiveRecord::RecordNotFound", ofLibrary("ActiveRecord")),
+      { ...fromGem, unreadFrom: undefined },
+      "maybe",
+    ],
+    [
+      "a library's class raised again may have a handler for an unread class of its library under it",
+      listing("ActiveRecord::SoleRecordExceeded", unreadOf(["ActiveRecord"])),
+      raisedAgain({ from: "library", library: "ActiveRecord" }),
+      "maybe",
+    ],
+    [
+      "but not one for an unread class of another library",
+      listing("Gatekeeper::Denied", unreadOf(["Gatekeeper"])),
+      raisedAgain({ from: "library", library: "ActiveRecord" }),
+      "no",
+    ],
+    [
+      "one of the language's own classes raised again may have any unread class under it",
+      listing("Gatekeeper::Denied", unreadOf(["Gatekeeper"])),
+      raisedAgain({ from: "anyLibrary" }),
+      "maybe",
+    ],
+    [
+      "a class raised again may have an unread class under it when the run can't tell the libraries",
+      listing("Gatekeeper::Denied", unreadOf()),
+      raisedAgain({ from: "library", library: "ActiveRecord" }),
+      "maybe",
+    ],
+  ];
+
+  it.each(cases)("%s", (_name, listed, exception, answer) => {
+    expect(catchMatch(listed, exception)).toBe(answer);
+  });
+});
+
 const tryOf = (...clauses: CatchClause[]): CaughtBy => ({ clauses });
 
 describe("getsOut", () => {

@@ -5,12 +5,14 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
+import { withWrapperMetadata } from "@suss/behavioral-ir";
 import railsFramework from "@suss/packs/rails";
 
+import { changeNoClientSees } from "./caughtThrowChange.js";
 import { relativizeSummaryPaths } from "./extract.js";
 import { behaviorDiff } from "./inspect.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, Transition } from "@suss/behavioral-ir";
 
 const ROUTES = `
 Rails.application.routes.draw do
@@ -151,5 +153,24 @@ describe("a change no client of the boundary sees", () => {
     expect(
       behaviorDiff(before, after).blocks.map((block) => block.boundary),
     ).toEqual(["GET /accounts/{id}"]);
+  });
+
+  it("leaves out whether a caught throw may be of a class under its own", () => {
+    const thrown = (subclass: boolean): Transition => ({
+      id: "find_account:raise",
+      conditions: [],
+      output: {
+        type: "throw",
+        exceptionType: "StandardError",
+        message: null,
+        exceptionAncestors: ["Exception"],
+        ...(subclass ? { mayBeSubclass: "any" as const } : {}),
+      },
+      effects: [],
+      location: { start: 1, end: 1 },
+      isDefault: false,
+      metadata: withWrapperMetadata(undefined, { caught: true }),
+    });
+    expect(changeNoClientSees(thrown(false), thrown(true))).toBe(true);
   });
 });

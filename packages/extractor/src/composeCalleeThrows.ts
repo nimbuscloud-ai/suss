@@ -27,6 +27,7 @@ import {
 
 import {
   catchMatch,
+  classLibrariesOf,
   type ExceptionRead,
   handedOnBy,
 } from "./caughtOnTheWay.js";
@@ -450,13 +451,20 @@ function classOf(raise: HelperRaise): RaisedClass | undefined {
   if (exception === null || exception.exceptionType === null) {
     return undefined;
   }
-  const { exceptionAncestors, ancestryIncomplete, statusFields } = exception;
+  const {
+    exceptionAncestors,
+    ancestryIncomplete,
+    mayBeSubclass,
+    statusFields,
+  } = exception;
   return {
     exceptionType: exception.exceptionType,
     ...(exceptionAncestors === undefined
       ? {}
       : { exceptionAncestors: [...exceptionAncestors] }),
     ...(ancestryIncomplete === true ? { ancestryIncomplete: true } : {}),
+    ...(mayBeSubclass === undefined ? {} : { mayBeSubclass }),
+    ...classLibrariesOf(exception),
     ...(statusFields === undefined
       ? {}
       : { statusFields: { ...statusFields } }),

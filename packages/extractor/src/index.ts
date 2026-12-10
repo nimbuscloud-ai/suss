@@ -46,6 +46,7 @@ import type {
   BindingFrom,
   BoundaryBinding,
   CaughtBy,
+  ClassLibraries,
   CodeUnitKind,
   ConfidenceInfo,
   DeployableUnit,
@@ -81,6 +82,11 @@ export {
   locatedBeforeGroupId,
   numberRepeatedCallSites,
 } from "./callSiteGroup.js";
+export {
+  catchMatch,
+  classLibrariesOf,
+  type ExceptionRead,
+} from "./caughtOnTheWay.js";
 export { claimBinding } from "./claimBinding.js";
 export { clientResponseOf } from "./clientResponse.js";
 export { composeCalleeThrows } from "./composeCalleeThrows.js";
@@ -447,6 +453,10 @@ export interface RawTerminal {
   exceptionType: string | null;
   /** On a throw, what the exception inherits from, where the adapter read it. */
   exceptionAncestry?: { ancestors: string[]; incomplete: boolean };
+  /** On a throw of what a handler caught, which classes under `exceptionType` its class may be. */
+  mayBeSubclass?: RaisedClass["mayBeSubclass"];
+  /** On a throw, the libraries the unread subclasses and parents of its class come from. */
+  libraries?: ClassLibraries;
   /** On a throw, the status the framework sends when no handler catches it. */
   statusWhenUncaught?: number;
   /** On a throw, the statuses the thrown value sets, by field, as far as the adapter read them. */
@@ -1134,6 +1144,8 @@ function exceptionOfBranch(
       exceptionType: branch.terminal.exceptionType,
       exceptionAncestors: ancestry?.ancestors,
       ancestryIncomplete: ancestry?.incomplete,
+      mayBeSubclass: branch.terminal.mayBeSubclass,
+      ...branch.terminal.libraries,
     }
   );
 }
@@ -1539,6 +1551,10 @@ const terminalConverters: Record<
             exceptionAncestors: ancestry.ancestors,
             ...(ancestry.incomplete ? { ancestryIncomplete: true } : {}),
           }),
+      ...(t.mayBeSubclass === undefined
+        ? {}
+        : { mayBeSubclass: t.mayBeSubclass }),
+      ...t.libraries,
       ...(t.statusWhenUncaught === undefined
         ? {}
         : { statusWhenUncaught: t.statusWhenUncaught }),

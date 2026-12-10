@@ -202,9 +202,16 @@ function matchesAList(test: ClassTest): boolean {
 function anyOf(tests: readonly CaughtClasses[]): CaughtClasses {
   const any = (field: "mayCatchUnreadClasses" | "mayCatchAny") =>
     tests.some((test) => test[field] === true) ? { [field]: true } : {};
+  const ancestry = Object.assign(
+    {},
+    ...tests.map((test) => test.catchesAncestry ?? {}),
+  );
   return {
     catches: tests.flatMap((test) => test.catches ?? []),
     ...any("mayCatchUnreadClasses"),
     ...any("mayCatchAny"),
+    ...(Object.keys(ancestry).length === 0
+      ? {}
+      : { catchesAncestry: ancestry }),
   };
 }

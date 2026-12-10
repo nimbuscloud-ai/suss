@@ -403,10 +403,12 @@ export type {
   CatchClause,
   CaughtBy,
   CaughtClasses,
+  ClassLibraries,
   ClassTest,
   HandedError,
   RaisedAgain,
   RaisedClass,
+  UnreadSubclasses,
 } from "./caughtBy.js";
 
 // ---------------------------------------------------------------------------
