@@ -206,6 +206,31 @@ A return's body is the value it returns, read by the sound value evaluator, so a
 
 When the adapter cannot resolve a status to a number, it reports the status as the text it was written as. The transition then records that a status was set without claiming which one. A `raise` of anything the pack does not list still becomes a transition, with the exception type on it and no status, because only the framework decides what response that exception turns into.
 
+### A status set on the response before it's returned
+
+A route can set the status on a response object and return later:
+
+```python
+@app.post("/items", status_code=201)
+def create(response: Response):
+    if exists():
+        response.status_code = 200
+    return {"ok": True}
+
+def get(self, item_id):
+    resp = make_response(jsonify(item))
+    resp.status_code = 404
+    return resp
+```
+
+A pack lists the attributes that set the status in `statusWrites`, and the classes the library hands a route as a parameter to set one on in `injectedTypes`, FastAPI's `Response`. Each assignment of one of those attributes on a plain name is a mark for the path engine, so `create` above comes out as a 200 when `exists()` is true and a 201 otherwise. A return sends the last status its path set on one object:
+
+- A return of a name a library response was built into, `return resp`, uses the status set on that name.
+- A return of a library response built in place, or of a value with a status of its own such as Flask's tuple, keeps its own status.
+- Any other return, and the end of the body, uses the status set on an injected parameter, ahead of the decorator's.
+
+The status goes through the same evaluator as a status argument. Flask's `make_response(body, 201)` is one of the pack's `responseConstructors`, so it gives its status the way `JSONResponse(status_code=201)` does.
+
 ### A condition on a list or a dict
 
 ```python

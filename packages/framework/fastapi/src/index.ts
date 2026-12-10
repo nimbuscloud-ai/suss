@@ -632,6 +632,17 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
             bodyArgument: 0,
           },
         ],
+        // `response.status_code = 202` on the `Response` FastAPI hands a
+        // route is the status of whatever the route returns, ahead of the
+        // decorator's.
+        statusWrites: {
+          attributes: ["status_code"],
+          injectedTypes: [
+            "fastapi.Response",
+            "fastapi.responses.Response",
+            "starlette.responses.Response",
+          ],
+        },
         wrappers: fastapiWrappers(modules),
       },
     ],

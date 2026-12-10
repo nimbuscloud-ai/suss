@@ -2472,3 +2472,133 @@ describe("a route the readers cannot turn into a unit (an empty path, which the 
     ).rejects.toThrow("empty string");
   });
 });
+
+describe("a status set on a response object before the route returns", () => {
+  const fastapiWithStatusWrites: PythonPack = {
+    ...fastapiLike,
+    discovery: [
+      {
+        ...fastapiLike.discovery[0],
+        injectedParameterTypes: ["fastapi.Response"],
+        responseConstructors: [
+          {
+            callee: "fastapi.responses.JSONResponse",
+            statusKeyword: "status_code",
+          },
+        ],
+        statusWrites: {
+          attributes: ["status_code"],
+          injectedTypes: ["fastapi.Response"],
+        },
+      } as PythonPack["discovery"][number],
+    ],
+  };
+
+  const flaskWithMakeResponse: PythonPack = {
+    ...flaskRestxLike,
+    discovery: [
+      {
+        ...flaskRestxLike.discovery[0],
+        statusFromReturnedTuple: true,
+        responseConstructors: [
+          { callee: "flask.make_response", statusArgument: 1 },
+        ],
+        statusWrites: { attributes: ["status_code", "status"] },
+      } as PythonPack["discovery"][number],
+    ],
+  };
+
+  /** One FastAPI route handed a `Response`, with this body. */
+  function injectedRoute(body: string[]): string {
+    return [
+      "from fastapi import FastAPI, Response",
+      "from fastapi.responses import JSONResponse",
+      "",
+      "app = FastAPI()",
+      "",
+      "",
+      '@app.post("/items", status_code=201)',
+      "def create(response: Response, other: dict):",
+      ...body.map((line) => `    ${line}`),
+      "",
+    ].join("\n");
+  }
+
+  async function createOutcomes(body: string[]) {
+    const units = await unitsOf(injectedRoute(body), [fastapiWithStatusWrites]);
+    return outcomesOf(units.find((u) => u.identity.name === "create"));
+  }
+
+  it("sends the status set on the injected Response ahead of the decorator's, on the paths that set it", async () => {
+    expect(
+      await createOutcomes([
+        "if other:",
+        "    response.status_code = 200",
+        'return {"ok": True}',
+      ]),
+    ).toEqual([
+      ["200", ["truthinessCheck"]],
+      ["201", ["!truthinessCheck"]],
+    ]);
+  });
+
+  it("leaves a response the route builds, and a status set on some other object, alone", async () => {
+    expect(
+      await createOutcomes([
+        "response.status_code = 404",
+        'return JSONResponse({"ok": True}, status_code=202)',
+      ]),
+    ).toEqual([["202", []]]);
+    expect(
+      await createOutcomes(["other.status_code = 404", 'return {"ok": True}']),
+    ).toEqual([["201", []]]);
+  });
+
+  it("sends the status set before the body runs off the end, and reports one it can't settle as unread", async () => {
+    expect(await createOutcomes(["response.status_code = 204"])).toEqual([
+      ["204", []],
+    ]);
+    expect(
+      await createOutcomes([
+        "response.status_code = chosen()",
+        'return {"ok": True}',
+      ]),
+    ).toEqual([["null", []]]);
+  });
+
+  it("sends the status make_response is given, or the one set on what it built", async () => {
+    const source = [
+      "from flask import make_response",
+      "from myapp.wrappers.restx import Namespace",
+      "",
+      'ns = Namespace("t", path="/t")',
+      "",
+      "",
+      '@ns.route("/thing")',
+      "class Thing(Resource):",
+      "    def get(self, item):",
+      "        resp = make_response(item)",
+      "        if item:",
+      "            resp.status = 404",
+      "        return resp",
+      "",
+      "    def post(self, item):",
+      "        return make_response(item, 201)",
+      "",
+      "    def put(self, item):",
+      "        resp = make_response(item)",
+      "        resp.status_code = 202",
+      "        return item, 200",
+      "",
+    ].join("\n");
+    const units = await unitsOf(source, [flaskWithMakeResponse]);
+    const outcomes = (name: string) =>
+      outcomesOf(units.find((u) => u.identity.name === name));
+    expect(outcomes("Thing.get")).toEqual([
+      ["404", ["truthinessCheck"]],
+      ["200", ["!truthinessCheck"]],
+    ]);
+    expect(outcomes("Thing.post")).toEqual([["201", []]]);
+    expect(outcomes("Thing.put")).toEqual([["200", []]]);
+  });
+});

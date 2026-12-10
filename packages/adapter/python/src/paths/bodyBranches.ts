@@ -20,6 +20,7 @@ import { guardInputs } from "../provenance.js";
 import { lowerPythonBody } from "./lowering.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
 import { settledConditionOf } from "./settledConditions.js";
+import { type StatusWrite, statusSetLastOn } from "./statusWrites.js";
 
 import type { RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -119,6 +120,14 @@ export interface EnumerateBodyOptions {
   keepsArms?: KeepsArms<PyNode>;
   /** Calls to read the paths to, each as a branch that ends in `ending`, the way a hand-off to a helper is read. */
   pathsToCalls?: readonly { call: PyNode; ending: TerminalBranch }[];
+  /** The statuses the body sets on response objects before it returns. */
+  statusWrites?: readonly StatusWrite[];
+  /**
+   * The objects whose status a terminal sends when one was set on its
+   * path, or the path off the end when `terminal` is null. Empty for a
+   * terminal that always sends its own.
+   */
+  sendsStatusOf?: (terminal: BodyTerminal | null) => readonly string[];
 }
 
 /**
@@ -168,6 +177,33 @@ function underHandlers(
   };
 }
 
+/** Which objects' status a terminal sends, and the marks each path to it passed. */
+interface StatusSent {
+  on: readonly string[];
+  passed: readonly (readonly PyNode[])[];
+}
+
+const NOTHING_SENT: StatusSent = { on: [], passed: [] };
+
+/** The branch with the status the path at `at` set last, when it set one on what the terminal sends. */
+function withStatusSet(
+  branch: TerminalBranch,
+  sent: StatusSent,
+  at: number,
+  writesAt: ReadonlyMap<number, readonly StatusWrite[]>,
+): TerminalBranch {
+  const reading =
+    sent.on.length === 0
+      ? null
+      : statusSetLastOn(sent.passed[at] ?? [], writesAt, sent.on);
+  return reading === null
+    ? branch
+    : {
+        ...branch,
+        statusCodeReading: { ...branch.statusCodeReading, reading },
+      };
+}
+
 /** One branch per path to each terminal, and one per path off the end when the caller says what that does. */
 export function enumerateBodyBranches(
   options: EnumerateBodyOptions,
@@ -185,14 +221,24 @@ export function enumerateBodyBranches(
       .map((found) => found.statement),
   ]);
   const calls = options.pathsToCalls ?? [];
+  const writes = options.statusWrites ?? [];
   const enumerated = enumerateWithCalls({
     body: options.body,
     own: statements,
     calls: calls.map(({ call }) => call),
+    marks: writes.map((write) => write.node),
     lower: (terminals) =>
       lowerPythonBody(options.body, terminals, leavesByCall),
     keepsArms: options.keepsArms,
   });
+  const writesAt = new Map<number, StatusWrite[]>();
+  writes.forEach((write, index) => {
+    const key = enumerated.markKeys[index];
+    if (key !== undefined) {
+      writesAt.set(key.id, [...(writesAt.get(key.id) ?? []), write]);
+    }
+  });
+  const sendsStatusOf = options.sendsStatusOf ?? (() => []);
 
   const inputs = conditionInputs(
     [...enumerated.byTerminal.values(), enumerated.fallthrough],
@@ -221,12 +267,13 @@ export function enumerateBodyBranches(
     branch: TerminalBranch,
     paths: readonly ConditionInfo<PyNode>[][],
     placement: TerminalPlacement | undefined,
+    sent: StatusSent = NOTHING_SENT,
   ): void => {
     const loopAround = placement?.loopAround;
-    for (const path of paths) {
+    for (const [at, path] of paths.entries()) {
       const conditions: RawCondition[] = path.map(conditionOf);
       const ending = {
-        ...branch,
+        ...withStatusSet(branch, sent, at, writesAt),
         conditions,
         ...(loopAround === undefined ? {} : { loopAround }),
       };
@@ -249,11 +296,18 @@ export function enumerateBodyBranches(
         { ...options.branchOf(found), ...underHandlers(found, handlers) },
         paths,
         enumerated.placement.get(found.statement),
+        {
+          on: sendsStatusOf(found),
+          passed: enumerated.marks.get(found.statement) ?? [],
+        },
       );
     }
   }
   if (options.fallthrough !== undefined) {
-    push(options.fallthrough, enumerated.fallthrough, undefined);
+    push(options.fallthrough, enumerated.fallthrough, undefined, {
+      on: sendsStatusOf(null),
+      passed: enumerated.fallthroughMarks,
+    });
   }
   calls.forEach(({ ending }, index) => {
     const key = enumerated.keys[index];

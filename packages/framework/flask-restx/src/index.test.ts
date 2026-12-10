@@ -48,6 +48,11 @@ describe("flaskRestxFramework", () => {
             status: 404,
           },
         }),
+        responseConstructors: [
+          { callee: "flask.make_response", statusArgument: 1 },
+          { callee: "flask.helpers.make_response", statusArgument: 1 },
+        ],
+        statusWrites: { attributes: ["status_code", "status"] },
         wrappers: flaskRestxWrappers(["flask_restx"]),
       },
     ]);
@@ -347,5 +352,66 @@ describe("what a flask-restx app serves beside its resources", () => {
         (entry) => entry.startsWith("unread") || entry.startsWith("middleware"),
       ),
     ).toEqual(["unread * any", "middleware * any"]);
+  });
+});
+
+describe("a response make_response builds", () => {
+  it("sends the status make_response is given, or the one set on it before it's returned", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flask-restx-status-"));
+    tempDirs.push(dir);
+    fs.writeFileSync(
+      path.join(dir, "app.py"),
+      [
+        "from flask import Flask, jsonify, make_response",
+        "from flask_restx import Api, Namespace, Resource",
+        "",
+        "app = Flask(__name__)",
+        "api = Api(app)",
+        'ns = Namespace("items", path="/items")',
+        "api.add_namespace(ns)",
+        "",
+        '@ns.route("/<string:item_id>")',
+        "class Item(Resource):",
+        "    def get(self, item_id):",
+        '        resp = make_response(jsonify({"id": item_id}))',
+        '        if item_id == "x":',
+        "            resp.status_code = 404",
+        "        return resp",
+        "",
+        "    def post(self, item_id):",
+        '        return make_response(jsonify({"id": item_id}), 201)',
+        "",
+        "    def put(self, item_id):",
+        '        resp = make_response(jsonify({"id": item_id}))',
+        "        resp.status = 202",
+        "        return resp",
+        "",
+      ].join("\n"),
+    );
+    const { summaries } = await extractPythonProject({
+      files: findPythonFiles(dir),
+      roots: [dir],
+      packs: [flaskRestxFramework()],
+      workspaceRoot: dir,
+    });
+    const statuses = Object.fromEntries(
+      summaries.flatMap((summary) => {
+        const semantics = summary.identity.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? [
+              [
+                semantics.method,
+                summary.transitions.flatMap((t) =>
+                  t.output.type === "response" &&
+                  t.output.statusCode?.type === "literal"
+                    ? [t.output.statusCode.value]
+                    : [],
+                ),
+              ],
+            ]
+          : [];
+      }),
+    );
+    expect(statuses).toEqual({ GET: [404, 200], POST: [201], PUT: [202] });
   });
 });

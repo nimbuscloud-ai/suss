@@ -104,6 +104,14 @@ describe("fastapiFramework", () => {
             bodyArgument: 0,
           },
         ],
+        statusWrites: {
+          attributes: ["status_code"],
+          injectedTypes: [
+            "fastapi.Response",
+            "fastapi.responses.Response",
+            "starlette.responses.Response",
+          ],
+        },
         wrappers: fastapiWrappers(["fastapi"]),
       },
     ]);
@@ -357,5 +365,61 @@ describe("what FastAPI serves beside its routes", () => {
       "unread * any",
       "middleware * any",
     ]);
+  });
+});
+
+describe("a status set on the Response FastAPI hands a route", () => {
+  it("sends it ahead of the decorator's, on the paths that set it, and not with a response the route builds", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fastapi-status-set-"));
+    tempDirs.push(dir);
+    fs.writeFileSync(
+      path.join(dir, "main.py"),
+      [
+        "from fastapi import FastAPI, Response, status",
+        "from fastapi.responses import JSONResponse",
+        "",
+        "app = FastAPI()",
+        "",
+        '@app.post("/accepted", status_code=201)',
+        "def accepted(response: Response):",
+        "    response.status_code = 202",
+        '    return {"ok": True}',
+        "",
+        '@app.get("/maybe/{item_id}")',
+        "def maybe(item_id: str, response: Response):",
+        '    if item_id == "x":',
+        "        response.status_code = status.HTTP_404_NOT_FOUND",
+        '        return {"missing": True}',
+        '    return {"ok": True}',
+        "",
+        '@app.get("/built")',
+        "def built(response: Response):",
+        "    response.status_code = 404",
+        '    return JSONResponse({"ok": True}, status_code=200)',
+        "",
+      ].join("\n"),
+    );
+    const { summaries } = await extractPythonProject({
+      files: findPythonFiles(dir),
+      roots: [dir],
+      packs: [fastapiFramework()],
+      workspaceRoot: dir,
+    });
+    const statuses = Object.fromEntries(
+      summaries.map((summary) => [
+        summary.identity.name,
+        summary.transitions.flatMap((t) =>
+          t.output.type === "response" &&
+          t.output.statusCode?.type === "literal"
+            ? [t.output.statusCode.value]
+            : [],
+        ),
+      ]),
+    );
+    expect(statuses).toEqual({
+      accepted: [202],
+      maybe: [422, 404, 200],
+      built: [200],
+    });
   });
 });
