@@ -1104,6 +1104,16 @@ describe("composeWrappers and the status an error handler reads off the error", 
     ).toBe(true);
   });
 
+  it("leaves a throw with raisedAtCalls alone on a unit with no wrappers", () => {
+    const rethrown: Transition = {
+      ...raising("again"),
+      raisedAtCalls: true,
+    };
+    const job = unit("handle", "src/jobs.ts", [rethrown, responds("ok", 200)]);
+
+    expect(composeWrappers([job])[0]).toBe(job);
+  });
+
   it("picks the handler for the nearest class in ancestry, putting uncertain matches first", () => {
     const sub: Transition = {
       ...throws("sub", [guard("sub")]),

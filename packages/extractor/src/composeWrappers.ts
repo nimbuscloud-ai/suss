@@ -67,7 +67,9 @@ export interface ResolvedWrapper {
 /**
  * Every summary, with the ones that record wrappers replaced by their
  * composition. A summary with no wrappers, and one whose wrappers this
- * run has no summaries for, comes back untouched.
+ * run has no summaries for, changes only where the framework itself
+ * deals with a throw: the status it sends, or a rejection it never hands
+ * on.
  */
 export function composeWrappers(
   summaries: readonly BehavioralSummary[],
@@ -193,8 +195,12 @@ function settledUncaught(
       return [kept];
     }
 
-    // Composition passes on what it raises at the calls before it.
+    // Composition passes on what it raises at the calls before it. With
+    // no wrapper around the unit, no handler caught it either.
     if (transition.raisedAtCalls === true) {
+      if (settling.wrappers.length === 0) {
+        return [transition];
+      }
       changed = true;
       return [markedCaught(transition)];
     }
