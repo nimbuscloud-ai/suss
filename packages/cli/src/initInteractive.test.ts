@@ -627,11 +627,40 @@ describe("suss init, guided", () => {
 
   it("leaves the project file alone when nobody asked for it", async () => {
     project(".", "api", ["hono"]);
-    answers.push(false, false, false, false);
+    answers.push(false, false, false, false, false);
 
     await initInteractive({ dir });
 
     expect(fs.existsSync(path.join(dir, "suss.json"))).toBe(false);
+    expect(fs.existsSync(path.join(dir, "AGENTS.md"))).toBe(false);
+  });
+
+  it("asks before writing the suss section in the guided form", async () => {
+    project(".", "api", ["hono"]);
+    // install: no, sussignore: no, ci: no, project file: no, agent instructions: yes
+    answers.push(false, false, false, false, true);
+
+    await initInteractive({ dir });
+
+    expect(fs.existsSync(path.join(dir, "AGENTS.md"))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain(
+      "- `.`: hono, fetch, node",
+    );
+    expect(output()).toContain("Wrote AGENTS.md with the suss section.");
+  });
+
+  it("skips the agent instructions question when files are already up to date", async () => {
+    project(".", "api", ["hono"]);
+    await printedBy(() => initInteractive({ dir, write: true }));
+    const before = fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8");
+    shown.length = 0;
+    // install: no, sussignore: no, ci: no (suss.json and AGENTS.md are both already present and current)
+    answers.push(false, false, false);
+
+    await initInteractive({ dir });
+
+    expect(output()).not.toContain("Wrote AGENTS.md");
+    expect(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe(before);
   });
 
   it("writes a workflow that runs both halves and then compares them", async () => {
@@ -898,6 +927,113 @@ describe("suss init, guided", () => {
         expect.arrayContaining(["hono"]),
         expect.arrayContaining(["apollo-client"]),
       ]);
+    });
+
+    it("writes AGENTS.md when no instruction file exists and keeps it byte-identical on rerun", async () => {
+      project(".", "api", ["hono"]);
+
+      const first = await printedBy(() =>
+        initInteractive({ dir, write: true }),
+      );
+      const agentsFile = path.join(dir, "AGENTS.md");
+      expect(first).toContain("Wrote AGENTS.md with the suss section.");
+      const contents = fs.readFileSync(agentsFile, "utf8");
+      expect(contents).toContain("<!-- suss:start -->");
+      expect(contents).toContain("## suss");
+      expect(contents).toContain("- `.`: hono, fetch, node");
+      expect(contents).toContain('npx @suss/cli ask "what calls');
+      expect(contents).toContain("<!-- suss:end -->");
+
+      const second = await printedBy(() =>
+        initInteractive({ dir, write: true }),
+      );
+      expect(second).toContain("Kept AGENTS.md");
+      expect(fs.readFileSync(agentsFile, "utf8")).toBe(contents);
+    });
+
+    it("refreshes the suss section even when suss.json is already there and left alone", async () => {
+      project(".", "api", ["hono"]);
+      write("suss.json", '{ "version": 1, "read": [] }\n');
+      write(
+        "AGENTS.md",
+        "# Team notes\n\n<!-- suss:start -->\noutdated\n<!-- suss:end -->\n\n## Footer\n",
+      );
+
+      const text = await printedBy(() => initInteractive({ dir, write: true }));
+
+      expect(text).toContain("suss.json is already here");
+      expect(text).toContain("Updated AGENTS.md with the suss section.");
+      expect(fs.readFileSync(path.join(dir, "suss.json"), "utf8")).toBe(
+        '{ "version": 1, "read": [] }\n',
+      );
+      const agents = fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8");
+      expect(agents.startsWith("# Team notes\n\n<!-- suss:start -->")).toBe(
+        true,
+      );
+      expect(agents.endsWith("<!-- suss:end -->\n\n## Footer\n")).toBe(true);
+      expect(agents).not.toContain("outdated");
+      expect(agents).toContain("- `.`: hono, fetch, node");
+    });
+
+    it("writes a Cursor rule with front matter, leaves a pointer CLAUDE.md alone, and maps TypeScript, Python, Ruby and unread source", async () => {
+      fs.mkdirSync(path.join(dir, ".cursor"), { recursive: true });
+      write("AGENTS.md", "# Repo guide\n");
+      write("CLAUDE.md", "@AGENTS.md\n");
+      project("web", "web", ["react"]);
+      write(
+        "api/pyproject.toml",
+        '[project]\nname = "api"\ndependencies = ["fastapi"]\n',
+      );
+      write("api/main.py", "from fastapi import FastAPI\n");
+      write("billing/Gemfile", 'source "https://rubygems.org"\ngem "rails"\n');
+      write(
+        "billing/Gemfile.lock",
+        "GEM\n  specs:\n    rails (7.1.0)\n\nDEPENDENCIES\n  rails\n",
+      );
+      write(
+        "billing/app/controllers/orders_controller.rb",
+        "class OrdersController < ActionController::Base\nend\n",
+      );
+      write(
+        "legacy/admin/ui/panel/src/Panel.vue",
+        "<template><div /></template>\n",
+      );
+
+      const text = await printedBy(() => initInteractive({ dir, write: true }));
+
+      expect(text).toContain("Updated AGENTS.md with the suss section.");
+      expect(text).toContain(
+        "Wrote .cursor/rules/suss.mdc with the suss section.",
+      );
+      expect(text).not.toContain("CLAUDE.md");
+      expect(fs.readFileSync(path.join(dir, "CLAUDE.md"), "utf8")).toBe(
+        "@AGENTS.md\n",
+      );
+
+      const rule = fs.readFileSync(
+        path.join(dir, ".cursor", "rules", "suss.mdc"),
+        "utf8",
+      );
+      expect(rule.startsWith("---\nalwaysApply: true\n---\n\n")).toBe(true);
+      expect(rule).toContain("- `web`: react, fetch, node");
+      expect(rule).toContain("- `api`: fastapi");
+      expect(rule).toContain("- `billing`: activejob, rails");
+      expect(rule).toContain("### Not read by suss");
+      expect(rule).toContain(
+        "Vue single-file components, a format suss doesn't read",
+      );
+
+      // None of the agent-section status lines match initPlan's config or command patterns.
+      const statusLines = text
+        .split("\n")
+        .filter((line) => line.includes("suss section"));
+      for (const line of statusLines) {
+        expect(line).not.toMatch(/^\s*Write (?:this|that) to [^\s,:]+[,:]/);
+        expect(line).not.toMatch(/^ {3}suss\s+(?:extract|contract|check)\b/);
+        expect(line).not.toMatch(
+          /reads nothing until|Write that to|leaves? .* out/,
+        );
+      }
     });
   });
 

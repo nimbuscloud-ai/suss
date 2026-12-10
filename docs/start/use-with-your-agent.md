@@ -120,7 +120,9 @@ The step that connects suss to the agent depends on the agent:
 
 When the repository uses GitHub Actions, the prompt also adds the workflow from [Run suss in CI](/guides/ci-integration), which posts what each pull request changes about each boundary as a comment.
 
-`suss init` asks before it writes `suss.json`, and an agent has no way to answer. The prompt runs `suss init --write` instead. That prints what `init` found and writes `suss.json` without asking. If your repository already has a `suss.json`, `init` leaves it alone, and the agent tells you it kept your file.
+`suss init` asks before it writes `suss.json` or updates agent instruction files, and an agent has no way to answer. The prompt runs `suss init --write` instead.
+
+That prints what `init` found, writes `suss.json`, and writes the suss section into the repository's instruction files without asking. If your repository already has a `suss.json`, `init` keeps your file, refreshes the instruction files, and the agent tells you it kept `suss.json`.
 
 When the run doesn't pair any boundaries, the agent stops and tells you suss didn't compare anything. A report without findings looks the same when both sides agreed and when suss didn't compare anything, and [Troubleshooting](/guides/fix-an-empty-run) goes through the causes.
 
@@ -267,10 +269,12 @@ The server runs one extract when it starts, then watches the tree. When a source
 
 ## Agent instructions
 
-You have to tell the agent to use it. The prompt adds this section to the instructions the agent reads (`AGENTS.md`, a Cursor rule or the equivalent), and when you set suss up by hand you add it yourself:
+You have to tell the agent to use suss. `suss init --write` writes this section into the instruction files coding agents read (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/suss.mdc`, `.github/copilot-instructions.md`, `GEMINI.md`, `.windsurfrules`, or `.agents/plugins/suss/rules/AGENTS.md`), creating `AGENTS.md` when none exist:
 
 ```md
-<!--@include: ./agentSetupPrompt.txt#instructions-->
+<!--@include: ../../packages/cli/src/agentInstructions.md-->
 ```
+
+Inside `<!-- suss:start -->` and `<!-- suss:end -->` markers, `init` follows those lines with a map of what suss reads and doesn't read in this repository, plus shell `npx @suss/cli ask` commands for background agents without an MCP server. Rerunning `suss init --write` refreshes only the marked block and leaves everything outside it untouched.
 
 The [MCP package README](https://github.com/nimbuscloud-ai/suss/tree/main/packages/mcp) covers how to mount the server on a different transport.
