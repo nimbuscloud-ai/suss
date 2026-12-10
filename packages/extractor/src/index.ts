@@ -549,6 +549,8 @@ export interface RawBranch {
   handedError?: HandedError;
   /** On a throw of what a catch caught, set when every call in the `try` leads to code the run reads. */
   raisedAtCalls?: true;
+  /** On a throw, set when the `catch` that catches it passes it to a function the caller passed in, `next(err)`, and throws nothing. */
+  handedOn?: true;
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1040,9 +1042,7 @@ export function assembleSummary(
       transition.raisedAtCalls = true;
     }
 
-    const handedOn =
-      raw.rejections !== undefined &&
-      handedOnBy(branch.caughtBy, exceptionOfBranch(branch));
+    const handedOn = raw.rejections !== undefined && branch.handedOn === true;
     if (leaves === "maybe" || handedOn) {
       transition.metadata = withWrapperMetadata(undefined, {
         ...(leaves === "maybe" ? { catchUncertain: true } : {}),
@@ -1108,6 +1108,14 @@ export function raiseLeaves(
     return "yes";
   }
   return getsOut(branch.caughtBy, exceptionOfBranch(branch), "thrown");
+}
+
+/** Whether the `catch` among these handlers that catches the branch's throw passes it to a function the caller passed in. */
+export function throwHandedOn(
+  branch: Pick<RawBranch, "terminal" | "raised">,
+  caughtBy: readonly (readonly CaughtBy[])[],
+): boolean {
+  return handedOnBy(caughtBy, exceptionOfBranch(branch));
 }
 
 function exceptionOfBranch(

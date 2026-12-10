@@ -1503,4 +1503,32 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
       "response 410",
     ]);
   });
+
+  it("composes an error an async route throws inside a try whose catch passes it to next on Express 4", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const app = express();
+      app.get("/items/:id", async (req: any, res: any, next: any) => {
+        try {
+          if (req.params.id === "old") { throw new Gone(); }
+          if (req.params.id === "") { throw new Error("no id"); }
+          res.json({ id: req.params.id });
+        } catch (err) {
+          next(err);
+        }
+      });
+      app.use(${HANDLER});
+    `,
+      "^4.18.2",
+    );
+    // The 500 is low because suss keeps no class for a throw with no
+    // status that a catch around it catches.
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+      "response 500 low",
+    ]);
+  });
 });
