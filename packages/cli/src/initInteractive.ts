@@ -19,6 +19,10 @@ import path from "node:path";
 import * as p from "@clack/prompts";
 
 import {
+  agentInstructionFilesToUpdate,
+  writeAgentInstructions,
+} from "./agentInstructions.js";
+import {
   declaredPacks,
   readCommands,
   recognizedWithoutPackSentence,
@@ -70,7 +74,7 @@ export async function initInteractive(
   if (options.write === true) {
     process.stdout.write(formatInitTargets(root, targets, unread));
     process.stdout.write(
-      writtenWithoutAsking(root, targets, options.overwrite === true),
+      writtenWithoutAsking(root, targets, unread, options.overwrite === true),
     );
     return 0;
   }
@@ -124,6 +128,14 @@ export async function initInteractive(
   await offerSuppressions(root);
   await offerCi(root, chosen);
   await offerProjectFile(root, chosen);
+  await offerAgentInstructions(
+    root,
+    [
+      ...chosen,
+      ...targets.filter((target) => declaredPacks(target.report).length === 0),
+    ],
+    unread,
+  );
 
   p.outro("Done. Re-run `suss check --dir summaries/` whenever code changes.");
   return 0;
@@ -176,11 +188,13 @@ function reportUnnamedLanguages(targets: InitTarget[]): void {
 
 /**
  * `init --write`: writes the setup for every project with packs, the
- * selection the guided form starts with, and returns what to print.
+ * selection the guided form starts with, and refreshes the suss section
+ * in the repository's coding-agent instruction files.
  */
 function writtenWithoutAsking(
   root: string,
   targets: InitTarget[],
+  unread: readonly UnreadSource[],
   overwrite: boolean,
 ): string {
   const withPacks = targets.filter(
@@ -190,11 +204,18 @@ function writtenWithoutAsking(
     return "\nThere is no pack for anything in this directory. init didn't write anything.\n";
   }
 
+  const lines: string[] = [];
   if (!overwrite && fs.existsSync(path.join(root, PROJECT_FILE))) {
-    return `\n${PROJECT_FILE} is already here, so init left it alone. Pass --overwrite as well to replace it with what init found.\n`;
+    lines.push(
+      `${PROJECT_FILE} is already here, so init left it alone. Pass --overwrite as well to replace it with what init found.`,
+    );
+  } else {
+    lines.push(...writeProjectSetup(root, withPacks).map((line) => line.text));
   }
 
-  const lines = writeProjectSetup(root, withPacks).map((line) => line.text);
+  lines.push(
+    ...writeAgentInstructions(root, targets, unread).map((line) => line.text),
+  );
   return `\n${lines.join("\n")}\n`;
 }
 
@@ -456,6 +477,39 @@ const LOG_BY_TONE: Record<SetupLine["tone"], (text: string) => void> = {
   done: (text) => p.log.success(text),
   note: (text) => p.log.warn(text),
 };
+
+async function offerAgentInstructions(
+  root: string,
+  targets: readonly InitTarget[],
+  unread: readonly UnreadSource[],
+): Promise<void> {
+  const files = agentInstructionFilesToUpdate(root, targets, unread);
+  if (files.length === 0) {
+    return;
+  }
+
+  const answer = await p.confirm({
+    message: `Write the suss section to ${joinFileList(files)}?`,
+    initialValue: true,
+  });
+  if (p.isCancel(answer) || !answer) {
+    return;
+  }
+
+  for (const result of writeAgentInstructions(root, targets, unread)) {
+    if (result.status !== "unchanged") {
+      p.log.success(result.text);
+    }
+  }
+}
+
+function joinFileList(files: readonly string[]): string {
+  if (files.length <= 1) {
+    return files[0] ?? "";
+  }
+
+  return `${files.slice(0, -1).join(", ")} and ${files.at(-1)}`;
+}
 
 async function offerSuppressions(root: string): Promise<void> {
   const file = path.join(root, ".sussignore.json");
