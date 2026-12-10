@@ -277,9 +277,11 @@ export type {
   NamingCall,
   PackDeclarations,
   PackWords,
+  ParameterAddress,
   ParameterSupplier,
   Patchers,
   PatternPack,
+  PlatformPatterns,
   RedirectDelivery,
   RedirectOption,
   RegisteredFunctionMatch,
@@ -683,6 +685,8 @@ export interface RawCodeStructure {
   urlPartUnread?: boolean;
   /** True when something written after the client's method that suss couldn't read may replace it. */
   methodMayBeReplaced?: boolean;
+  /** Why suss read the response object as one platform's without knowing the project runs on it. */
+  platformUnsettled?: string;
   /** True when the client returns the response its request produced, so its caller handles the status. */
   handsResponseToCaller?: boolean;
   /** Statuses the handler's own code lists as possible responses, such as FastAPI's `responses=`. */
@@ -1413,6 +1417,14 @@ export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
       level: "low",
       reason:
         "something suss couldn't read is written after the method this call sends and may replace it",
+    };
+  }
+
+  if (raw.platformUnsettled !== undefined) {
+    return {
+      source: "inferred_static",
+      level: "low",
+      reason: raw.platformUnsettled,
     };
   }
 

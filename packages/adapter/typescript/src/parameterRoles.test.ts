@@ -1,0 +1,209 @@
+/**
+ * Patterns that find the response object by the role a decorated
+ * parameter has, and the framework's own response that a handler taking
+ * that object gives up, read with a pack written out here so the
+ * adapter's reading is tested apart from any one framework.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { createTestProject } from "@suss/test-project";
+
+import { createTypeScriptAdapter } from "./adapter.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { PatternPack } from "@suss/extractor";
+
+const created: string[] = [];
+
+afterEach(() => {
+  for (const root of created.splice(0)) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function projectListing(dependency: string): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-roles-"));
+  created.push(root);
+  fs.writeFileSync(
+    path.join(root, "package.json"),
+    JSON.stringify({ dependencies: { [dependency]: "1" } }),
+  );
+  return root;
+}
+
+const RES = { parameterRole: "response" } as const;
+
+const pack: PatternPack = {
+  name: "decorated",
+  protocol: "http",
+  languages: ["typescript"],
+  discovery: [
+    {
+      kind: "handler",
+      match: {
+        type: "decoratedRoute",
+        importModule: "@nestjs/common",
+        classDecorators: ["Controller"],
+        methodDecoratorRouteMap: { Get: "GET" },
+      },
+    },
+  ],
+  terminals: [
+    {
+      kind: "response",
+      match: { type: "returnStatement" },
+      extraction: { defaultStatusCode: 200, sendsWrittenStatus: true },
+      whenFrameworkResponds: true,
+    },
+  ],
+  platforms: [
+    {
+      dependency: "platform-json",
+      terminals: [
+        {
+          kind: "response",
+          match: {
+            type: "parameterMethodCall",
+            ...RES,
+            methodChain: ["status", "json"],
+          },
+          extraction: {
+            statusCode: { from: "argument", position: 0 },
+            body: { from: "argument", position: 0 },
+          },
+        },
+      ],
+      statusWrites: [
+        {
+          type: "parameterMethodCall",
+          ...RES,
+          method: "status",
+          statusArgument: 0,
+        },
+      ],
+    },
+    {
+      dependency: "platform-code",
+      terminals: [
+        {
+          kind: "response",
+          match: {
+            type: "parameterMethodCall",
+            ...RES,
+            methodChain: ["code", "send"],
+          },
+          extraction: {
+            statusCode: { from: "argument", position: 0 },
+            body: { from: "argument", position: 0 },
+          },
+        },
+      ],
+    },
+  ],
+  inputMapping: {
+    type: "decoratedParams",
+    decoratorRoleMap: { Body: "requestBody", Res: "response", Next: "next" },
+    takesResponse: { roles: ["response", "next"], unlessOption: "passthrough" },
+  },
+};
+
+async function handlersOf(
+  methods: string,
+  projectRoot?: string,
+): Promise<Map<string, BehavioralSummary>> {
+  const project = createTestProject();
+  project.createSourceFile(
+    "/node_modules/@nestjs/common/index.d.ts",
+    `export declare function Controller(prefix?: string): ClassDecorator;
+     export declare function Get(path?: string): MethodDecorator;
+     export declare function Body(): ParameterDecorator;
+     export declare function Res(options?: { passthrough?: boolean }): ParameterDecorator;
+     export declare function Next(): ParameterDecorator;`,
+  );
+  project.createSourceFile(
+    "/app/things.controller.ts",
+    `import { Body, Controller, Get, Next, Res } from "@nestjs/common";
+
+     @Controller("things")
+     export class ThingsController {
+       ${methods}
+     }`,
+  );
+  const summaries = await createTypeScriptAdapter({
+    project,
+    frameworks: [pack],
+    ...(projectRoot === undefined ? {} : { projectRoot }),
+  }).extractAll();
+  return new Map(summaries.map((one) => [one.identity.name, one]));
+}
+
+function statusesOf(summary: BehavioralSummary | undefined): unknown[] {
+  return (summary?.transitions ?? []).flatMap((t) =>
+    t.output.type === "response" && t.output.statusCode?.type === "literal"
+      ? [t.output.statusCode.value]
+      : [],
+  );
+}
+
+describe("a pattern that finds the response object by role", () => {
+  it("reads the parameter with the role wherever the handler puts it", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Body() body: any, @Res() res: any) { res.status(202).json(body); }`,
+      projectListing("platform-json"),
+    );
+    expect(statusesOf(handlers.get("ThingsController.a"))).toEqual([202]);
+  });
+
+  it("reads with the platform the project's package.json lists", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Res() reply: any) { reply.code(409).send({}); }`,
+      projectListing("platform-code"),
+    );
+    const handler = handlers.get("ThingsController.a");
+    expect(statusesOf(handler)).toEqual([409]);
+    expect(handler?.confidence.level).toBe("high");
+  });
+
+  it("reads a unit that takes the response at low confidence when no package.json lists a platform", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Res() res: any) { res.status(202).json({}); }
+       @Get("b") b() { return {}; }`,
+    );
+    const taking = handlers.get("ThingsController.a");
+    expect(statusesOf(taking)).toEqual([202]);
+    expect(taking?.confidence).toMatchObject({
+      level: "low",
+      reason: expect.stringContaining("platform-json or platform-code"),
+    });
+    expect(handlers.get("ThingsController.b")?.confidence.level).toBe("high");
+  });
+});
+
+describe("a handler that takes the response from the framework", () => {
+  it("sends nothing the framework would have sent for its return", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Res() res: any) { return {}; }
+       @Get("b") b(@Next() next: any) { return {}; }
+       @Get("c") c(@Body() body: any) { return body; }`,
+      projectListing("platform-json"),
+    );
+    expect(statusesOf(handlers.get("ThingsController.a"))).toEqual([]);
+    expect(statusesOf(handlers.get("ThingsController.b"))).toEqual([]);
+    expect(statusesOf(handlers.get("ThingsController.c"))).toEqual([200]);
+  });
+
+  it("leaves the response to the framework when its decorator passes the option back", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Res({ passthrough: true }) res: any) { res.status(203); return {}; }
+       @Get("b") b(@Res({ passthrough: false }) res: any) { return {}; }`,
+      projectListing("platform-json"),
+    );
+    expect(statusesOf(handlers.get("ThingsController.a"))).toEqual([203]);
+    expect(statusesOf(handlers.get("ThingsController.b"))).toEqual([]);
+  });
+});
