@@ -17,9 +17,12 @@ suss init
 ```
 
 It reads `package.json`, finds the frameworks and the spec files, and
-offers to write `suss.json` with the commands this project needs. Say
-yes, or run `suss init --write` to write it without being asked, which
-is what an agent does. Later runs read that file.
+offers to write `suss.json` with the commands this project needs and a
+suss section in the repository's coding-agent instruction files. Say
+yes, or run `suss init --write` to write them without being asked, which
+is what an agent does. Later runs read `suss.json`, and rerunning
+`suss init --write` refreshes the marked suss block even when `suss.json`
+is already there.
 
 A bare `suss check` reads the specs `init` finds even when there's no
 `suss.json`. The file matters in the `extract` and `contract` loop

@@ -56,7 +56,7 @@ suss init [<directory>] [--plain | --json | --write [--overwrite]]
 | `<directory>` | Where to look. | the current directory |
 | `--plain` | Print the commands instead of asking. Piped output and CI print either way. | off |
 | `--json` | Print everything `init` found as JSON, without writing anything: each project with its packs, why each was picked, the config each takes and where its values came from, the commands, and everything it couldn't read. | off |
-| `--write` | Print the commands, then write `suss.json` and each pack's config file without asking. A coding agent doesn't have a terminal to answer the questions in. It uses `--write` to finish setting a project up. When a `suss.json` is already there, `init` leaves it alone and prints a line pointing you at `--overwrite`. | off |
+| `--write` | Print the commands, then write `suss.json`, each pack's config file, and the suss section in coding-agent instruction files without asking. A coding agent doesn't have a terminal to answer the questions in. When a `suss.json` is already there, `init` leaves `suss.json` alone, points you at `--overwrite`, and still refreshes the agent instruction block. | off |
 | `--overwrite` | With `--write`, replace a `suss.json` that is already there with what `init` found. | off |
 | `--cache-dir <path>` | Where any extraction `init` runs keeps its cache. See [Cache and files](/reference/cli/#where-suss-writes). | `.suss/cache` under the project, or `SUSS_CACHE_DIR` |
 
@@ -167,10 +167,28 @@ A folder that another project's read covers isn't listed.
 
 | Run | What it writes |
 |---|---|
-| `suss init` in a terminal | It asks four things: whether to install the packs, whether to write what it found to `suss.json`, whether to run the first extract and check, and whether to write a `.sussignore` and a CI workflow. It doesn't write anything to disk unless you accept it. |
-| `suss init --write` | It doesn't ask anything. It prints the same commands `--plain` prints, then writes `suss.json` for every project it found packs for, the same selection the interactive form starts with. It leaves the install, the `.sussignore` and the CI workflow to the interactive form. |
+| `suss init` in a terminal | It asks whether to install the packs, run the first extract and check, write `.sussignore` and a CI workflow, write `suss.json`, and write the suss section into agent instruction files. It doesn't write anything to disk unless you accept it. |
+| `suss init --write` | It doesn't ask anything. It prints the same commands `--plain` prints, then writes `suss.json` for every project it found packs for and writes or refreshes the suss section in the repository's coding-agent instruction files. It leaves the install, `.sussignore` and the CI workflow to the interactive form. |
 
 `suss.json` is what [`extract`](/reference/cli/extract) reads when it isn't given `-f`, and what [`inspect`](/reference/cli/inspect), [`check`](/reference/cli/check) and the MCP server read when they aren't given any arguments. Without the file, those commands pick the same packs `init` would have picked, and print their choice on stderr.
+
+### Agent instruction files
+
+`suss init --write` writes a marked block (`<!-- suss:start -->` to `<!-- suss:end -->`) into the project instruction files coding agents read. The interactive form asks before writing them.
+
+| File | When `init` writes it |
+|---|---|
+| `AGENTS.md` | When it exists, or as the default when none of the files below exist. |
+| `CLAUDE.md` | When it exists and isn't a symlink or pointer to `AGENTS.md`. |
+| `.cursor/rules/suss.mdc` | When `.cursor/` exists (with `alwaysApply: true` front matter). |
+| `.github/copilot-instructions.md` | When it exists. |
+| `GEMINI.md` | When it exists and isn't a symlink or pointer to `AGENTS.md`. |
+| `.windsurfrules` | When it exists. |
+| `.agents/plugins/suss/rules/AGENTS.md` | When `.agents/plugins/suss/` exists. |
+
+The block starts with the suss usage instructions, followed by a map of the folders, packs and contracts suss reads here, any folder or library suss doesn't read with a short reason, and three `npx @suss/cli ask` commands that work without an MCP server. Counts of routes or tables are left out because `init` doesn't extract and numbers go stale.
+
+Rerunning `suss init --write` refreshes only the text between the markers and doesn't change any byte outside them, even when `suss.json` is already there and left alone.
 
 ### Pack config files
 
