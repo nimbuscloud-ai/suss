@@ -409,6 +409,7 @@ function constructedBaseOf(
   if (way === null) {
     return null;
   }
+
   if (way.through !== null) {
     return { cls: way.through };
   }

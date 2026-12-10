@@ -441,6 +441,12 @@ export function onlyValueOf(
     : initializer;
 }
 
+/** What the variable behind a symbol is set to, as `onlyValueOf` reads its declaration. */
+export function onlyValueOfVariable(symbol: TsSymbol): Expression | undefined {
+  const declaration = symbol.getDeclarations().find(Node.isVariableDeclaration);
+  return declaration === undefined ? undefined : onlyValueOf(declaration);
+}
+
 /**
  * Which of the values a caller can pass are gone once a function has
  * written its parameter. `missing` is null and undefined.

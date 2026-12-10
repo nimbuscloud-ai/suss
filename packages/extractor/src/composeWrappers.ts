@@ -657,6 +657,7 @@ function nearestClassFirst(
     if (listed === undefined) {
       return Number.POSITIVE_INFINITY;
     }
+
     if (catchMatch(handler.reference, exception) === "maybe") {
       return -1;
     }

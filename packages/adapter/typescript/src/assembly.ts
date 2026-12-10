@@ -142,6 +142,7 @@ function underHandlers(
       ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
     };
   }
+
   if (caughtBy.length > 0) {
     return {};
   }

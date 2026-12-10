@@ -1000,6 +1000,7 @@ function registerHandedOver({
   ) {
     return;
   }
+
   for (const call of module.calls("file")) {
     for (const handed of handedOverAt(call, form, file, index.options.facts)) {
       const target =
@@ -1125,6 +1126,7 @@ function argumentAtPick(call: PyNode, pick: EntryPick): PyNode | null {
   if ("at" in pick) {
     return argumentFor(call, { index: pick.at });
   }
+
   if ("keyword" in pick) {
     return argumentFor(call, { name: pick.keyword });
   }

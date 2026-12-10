@@ -1015,15 +1015,19 @@ export function assembleSummary(
     if (unreachable !== null) {
       transition.unreachable = unreachable;
     }
+
     if (branch.raised !== undefined) {
       transition.raised = branch.raised;
     }
+
     if (branch.handedError !== undefined) {
       transition.handedError = branch.handedError;
     }
+
     if (branch.raisedAtCalls === true) {
       transition.raisedAtCalls = true;
     }
+
     if (leaves === "maybe") {
       transition.metadata = withWrapperMetadata(undefined, {
         catchUncertain: true,
