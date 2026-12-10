@@ -29,6 +29,12 @@ export interface FoundTerminal {
    * share a node, so the path engine gives them the same conditions.
    */
   whenAlso?: RawCondition;
+  /**
+   * The terminal writes no status of its own and sends the last one set
+   * on its path, from the pack's `statusWrites`. Its `statusCode` is the
+   * pack's default, which applies on a path that set none.
+   */
+  sendsWrittenStatus?: true;
 }
 
 /**

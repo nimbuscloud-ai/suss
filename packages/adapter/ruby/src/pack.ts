@@ -562,6 +562,12 @@ export interface ControllerActions {
   defaultStatusCode: number;
   /** The receiverless calls an action uses to send a status. Without them, every action reports the default. */
   responseStatusCalls?: RbStatusCall[];
+  /**
+   * How an action sets the status before it responds. A response call
+   * that writes no status of its own, and the implicit render, send the
+   * last one set on the path.
+   */
+  statusWrites?: RbStatusWrite[];
   /** The number for each status name the library accepts in place of a number. For Rails this is Rack's symbol table. */
   statusCodeNames?: Record<string, number>;
   /** The call whose block responds differently for each format the request asks for, Rails' `respond_to`. */
@@ -663,6 +669,17 @@ export interface RbStatusCall {
    * with no arguments counts, since `as_json(only: ...)` drops keys.
    */
   bodySerializers?: string[];
+}
+
+/**
+ * An assignment that sets the status of the response before the action
+ * sends it, `response.status = 404` or `self.status = :created` in Rails.
+ */
+export interface RbStatusWrite {
+  /** What the assignment is written on: `self`, or a call with no receiver such as `response`. */
+  receiver: string;
+  /** The setter's name without its `=`, `status` for Rails. */
+  attribute: string;
 }
 
 /** One of a library's exception classes. */

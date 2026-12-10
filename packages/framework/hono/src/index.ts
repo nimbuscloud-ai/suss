@@ -161,7 +161,8 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
 
     terminals: [
       {
-        // c.json(body, status?)
+        // c.json(body, status?): without a status, the one `c.status()`
+        // set, or 200
         kind: "response",
         match: {
           type: "parameterMethodCall",
@@ -172,6 +173,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           statusCode: { from: "argument", position: 1 },
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
@@ -186,6 +188,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           statusCode: { from: "argument", position: 1 },
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
@@ -200,6 +203,7 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           statusCode: { from: "argument", position: 1 },
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
@@ -237,6 +241,17 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
           },
         },
         producesResponse: true,
+      },
+    ],
+
+    // `c.status(201)` on a line of its own. A redirect and `c.notFound()`
+    // send their own status over it.
+    statusWrites: [
+      {
+        type: "parameterMethodCall",
+        parameterPosition: 0,
+        method: "status",
+        statusArgument: 0,
       },
     ],
 

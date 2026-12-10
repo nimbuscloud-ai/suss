@@ -72,7 +72,7 @@ import type {
 } from "@suss/extractor";
 import type { Range } from "./ast.js";
 import type { UnderHandlers } from "./caughtBy.js";
-import type { ControllerActions, RbStatusCall } from "./pack.js";
+import type { ControllerActions, RbStatusCall, RbStatusWrite } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { RaisesRead } from "./raisedStatuses.js";
 
@@ -280,6 +280,84 @@ function collectReturns(node: RbNode, found: RbNode[]): RbNode[] {
     collectReturns(child, found);
   }
   return found;
+}
+
+/** One assignment that sets the status before the action responds. */
+interface StatusWrite {
+  node: RbNode;
+  reading: Reading<number>;
+}
+
+/** Every assignment in a body to one of the pack's status setters, in source order. */
+function statusWritesIn(
+  node: RbNode,
+  declared: readonly RbStatusWrite[],
+  locals: ReadonlySet<string>,
+  read: { names: Record<string, number>; facts: Database | undefined },
+  found: StatusWrite[] = [],
+): StatusWrite[] {
+  for (const child of children(node)) {
+    if (OWN_BODY_TYPES.has(child.type)) {
+      continue;
+    }
+    const value =
+      child.type === "assignment" &&
+      setsStatus(field(child, "left"), declared, locals)
+        ? field(child, "right")
+        : null;
+    if (value !== null) {
+      const status = statusNumberOf(value, read.names, read.facts);
+      found.push({
+        node: child,
+        reading:
+          status === null
+            ? unreadableReading(
+                "This action sets a status that does not come to a number here, so this outcome has no status here",
+                rangeOf(value),
+              )
+            : writtenReading(status, rangeOf(value)),
+      });
+    }
+    statusWritesIn(child, declared, locals, read, found);
+  }
+  return found;
+}
+
+/** Whether the left side of an assignment is one of the pack's status setters, on `self` or on a method rather than a local. */
+function setsStatus(
+  left: RbNode | null,
+  declared: readonly RbStatusWrite[],
+  locals: ReadonlySet<string>,
+): boolean {
+  const receiver = left?.type === "call" ? field(left, "receiver") : null;
+  const attribute = left === null ? null : field(left, "method");
+  if (receiver === null || attribute === null) {
+    return false;
+  }
+  const onSelfOrMethod =
+    receiver.type === "self" || isBareMethodCall(receiver, locals);
+  return (
+    onSelfOrMethod &&
+    declared.some(
+      (write) =>
+        write.receiver === receiver.text && write.attribute === attribute.text,
+    )
+  );
+}
+
+/** The status the last write a path passed sets, or the response's own reading when it states one or the path set none. */
+function withStatusSet(
+  reading: Reading<number>,
+  passed: readonly RbNode[] | undefined,
+  writesAt: ReadonlyMap<number, Reading<number>>,
+): Reading<number> {
+  if (reading.kind !== "absent") {
+    return reading;
+  }
+  const last = [...(passed ?? [])]
+    .reverse()
+    .find((mark) => writesAt.has(mark.id));
+  return last === undefined ? reading : (writesAt.get(last.id) ?? reading);
 }
 
 /** What one response call claims about the status it sends. */
@@ -879,11 +957,19 @@ export function responseBranches(
     pattern,
     options,
   );
+  const statusNames = pattern.statusCodeNames ?? {};
+  const writes = statusWritesIn(
+    body,
+    pattern.statusWrites ?? [],
+    responders.locals,
+    { names: statusNames, facts: options.facts },
+  );
   const enumerated = enumerateWithCalls({
     body,
     own: [...responses, ...returns, ...raises],
     asked: [...returns, ...raises],
     calls: handOffs.map(({ call }) => call),
+    marks: writes.map((write) => write.node),
     lower: (asked) =>
       lowerRubyBody(body, asked, {
         responseCalls: responses,
@@ -893,6 +979,14 @@ export function responseBranches(
       }),
   });
   const homes = enumerated.lowered.terminalHome;
+  // Two writes in one statement share a key, and the later one counts.
+  const writesAt = new Map<number, Reading<number>>();
+  writes.forEach((write, index) => {
+    const key = enumerated.markKeys[index];
+    if (key !== undefined) {
+      writesAt.set(key.id, write.reading);
+    }
+  });
 
   // A `return` responds with whatever Rails renders implicitly, so it is
   // an outcome of its own. One whose value is a response call is that
@@ -904,7 +998,6 @@ export function responseBranches(
   });
   const terminals = [...responses, ...bareReturns];
 
-  const statusNames = pattern.statusCodeNames ?? {};
   const reading: ConditionReading = {
     inputs: conditionInputs(
       method,
@@ -932,10 +1025,13 @@ export function responseBranches(
         ? bodyReadingOfCall(terminal, responder.declaration, options.facts)
         : undefined;
     const loopAround = enumerated.placement.get(terminal)?.loopAround;
-    for (const path of enumerated.byTerminal.get(terminal) ?? []) {
+    const passed = enumerated.marks.get(terminal) ?? [];
+    for (const [at, path] of (
+      enumerated.byTerminal.get(terminal) ?? []
+    ).entries()) {
       outcomes.push({
         conditions: conditionsOf(path),
-        reading,
+        reading: withStatusSet(reading, passed[at], writesAt),
         ...(body === undefined ? {} : { body }),
         location: rangeOf(terminal),
         loopAround,
@@ -945,10 +1041,14 @@ export function responseBranches(
       });
     }
   }
-  for (const path of enumerated.fallthrough) {
+  for (const [at, path] of enumerated.fallthrough.entries()) {
     outcomes.push({
       conditions: conditionsOf(path),
-      reading: absentReading,
+      reading: withStatusSet(
+        absentReading,
+        enumerated.fallthroughMarks[at],
+        writesAt,
+      ),
       location: rangeOf(method),
       fellThrough: true,
     });

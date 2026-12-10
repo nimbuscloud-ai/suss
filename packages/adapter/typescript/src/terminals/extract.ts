@@ -122,6 +122,17 @@ export function extractStatusCode(
 }
 
 /**
+ * Whether the terminal sends a status set earlier on its path in place
+ * of its default: its pattern says it does, and it writes none itself.
+ */
+export function sendsWrittenStatus(ctx: ExtractionContext): boolean {
+  return (
+    ctx.extraction.sendsWrittenStatus === true &&
+    extractStatusCodeFromRule(ctx) === null
+  );
+}
+
+/**
  * The status a pack declares for a terminal that spells none of its
  * own, as Express does for `res.json()` and Nest does for a handler
  * that returns nothing. A pack whose terminal is `kind: "return"`
@@ -166,9 +177,9 @@ function matchConstructorCode(
  * text, so a reader can see where the value comes from. In an error
  * handler, a field of the error is whatever the thrown error set.
  */
-function statusOf(
+export function statusWrittenAs(
   value: Expression,
-  ctx: ExtractionContext,
+  ctx: Pick<ExtractionContext, "resolution" | "errorParameter">,
 ): RawTerminal["statusCode"] {
   const fromError =
     ctx.errorParameter === undefined
@@ -205,7 +216,7 @@ function statusFromProperty(
     const passed = ctx.substitutions?.get(prop.getName());
     return passed === undefined
       ? { type: "dynamic", sourceText: prop.getName() }
-      : statusOf(passed, ctx);
+      : statusWrittenAs(passed, ctx);
   }
   if (!Node.isPropertyAssignment(prop)) {
     return null;
@@ -214,7 +225,7 @@ function statusFromProperty(
   if (value === undefined) {
     return null;
   }
-  return statusOf(substituted(value, ctx), ctx);
+  return statusWrittenAs(substituted(value, ctx), ctx);
 }
 
 function extractStatusCodeFromRule(
@@ -295,7 +306,7 @@ function extractStatusCodeFromRule(
             // parameters, so the caller's argument is the status.
             const resolved = ctx.substitutions?.get(prop.getName());
             if (resolved !== undefined) {
-              return statusOf(resolved, ctx);
+              return statusWrittenAs(resolved, ctx);
             }
             return { type: "dynamic", sourceText: prop.getName() };
           }
@@ -312,7 +323,7 @@ function extractStatusCodeFromRule(
         return null;
       }
 
-      return statusOf(substituted(raw, ctx), ctx);
+      return statusWrittenAs(substituted(raw, ctx), ctx);
     }
 
     return null;
@@ -336,7 +347,7 @@ function extractStatusCodeFromRule(
       return null;
     }
 
-    return statusOf(substituted(rawArg, ctx), ctx);
+    return statusWrittenAs(substituted(rawArg, ctx), ctx);
   }
 
   if (ctx.throwCallArgs !== undefined) {
@@ -349,7 +360,7 @@ function extractStatusCodeFromRule(
       return null;
     }
 
-    return statusOf(substituted(rawArg, ctx), ctx);
+    return statusWrittenAs(substituted(rawArg, ctx), ctx);
   }
 
   return null;

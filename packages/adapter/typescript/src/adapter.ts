@@ -86,6 +86,7 @@ import {
   runRootOf,
   runUnreadOf,
   type SettledModule,
+  type StatusWritePattern,
   type SubUnitOpsCarrier,
   stampClaimMetadata,
   stampModuleImports,
@@ -959,6 +960,26 @@ function readingHandedError(
   );
 }
 
+/**
+ * The pack's status writes as they read in this unit, shifted past a
+ * value the framework puts first, as its terminals are. A unit read
+ * with terminals of its own follows another convention, so it gets none.
+ */
+function statusWritesFor(
+  unit: DiscoveredUnit,
+  pack: PatternPack,
+): StatusWritePattern[] {
+  const at = frameworkValueAt(unit);
+  if (unit.terminals !== undefined || pack.statusWrites === undefined) {
+    return [];
+  }
+  return pack.statusWrites.map((write) =>
+    at !== undefined && write.parameterPosition >= at
+      ? { ...write, parameterPosition: write.parameterPosition + 1 }
+      : write,
+  );
+}
+
 /** The same shift, for the role the pack gives each parameter. */
 function rolesPastFrameworkValue(
   mapping: InputMappingPattern,
@@ -1138,6 +1159,7 @@ function readCodeStructure(
     false,
     keepsArmsIn,
     handOff,
+    statusWritesFor(unit, pack),
   );
   let branches = extracted.branches;
   const unmatchedReturns = countUnmatchedReturns(

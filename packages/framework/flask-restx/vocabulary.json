@@ -17,6 +17,7 @@
   "headers": "flask: request.headers, the request's headers",
   "args": "flask: request.args, the parsed query string",
   "json": "flask: request.json, the parsed JSON body",
+  "status_code": "werkzeug: Response.status_code, the status of a response object as a number",
   "pathParams": "suss: the parameter role for a path parameter",
   "Flask": "flask: the app constructor, whose before_request hooks and error handlers reach every route",
   "Api": "flask-restx: the constructor the namespaces are mounted on; its error handlers reach every route",

@@ -74,8 +74,11 @@ const SPELLS_A_NAME: Record<string, (parent: RbNode, node: RbNode) => boolean> =
     ...Object.fromEntries(PARAMETER_LIST_TYPES.map((type) => [type, always])),
   };
 
+/** `response.status = 404` and `params[:page] = 1` call a setter and bind no local. */
+const SETTER_TARGET_TYPES = new Set(["call", "element_reference"]);
+
 function addNamesUnder(node: RbNode | null, names: Set<string>): void {
-  if (node === null) {
+  if (node === null || SETTER_TARGET_TYPES.has(node.type)) {
     return;
   }
   if (node.type === "identifier") {

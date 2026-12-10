@@ -520,6 +520,30 @@ export function returnedResponseStatusArgument(
       );
 }
 
+/** Whether a `return` sends one of the library's own response objects, built in place or before it. */
+export function returnsLibraryResponse(
+  statement: PyNode,
+  options: RaisedResponseOptions,
+): boolean {
+  return returnedResponseCall(statement, options) !== null;
+}
+
+/**
+ * The variable a `return` gives back when a library response was built
+ * into it earlier, `resp` in `resp = make_response(body)` and `return resp`.
+ */
+export function returnedResponseName(
+  statement: PyNode,
+  options: RaisedResponseOptions,
+): string | null {
+  const returned = statement.namedChild(0);
+  return returned?.type === "identifier" &&
+    options.calls.length > 0 &&
+    prebuiltCallOf(returned, options) !== null
+    ? returned.text
+    : null;
+}
+
 /** The status a `return` states by returning one of the library's own response objects. */
 export function returnedResponseStatus(
   statement: PyNode,

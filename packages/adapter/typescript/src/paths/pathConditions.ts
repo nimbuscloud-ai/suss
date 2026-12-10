@@ -57,6 +57,8 @@ import {
   type KeepsArms,
   PathBudgetExceeded,
   placeTerminals,
+  type StructuredPathConditionsInput,
+  type StructuredPathConditionsResult,
   type StructuredStatement,
   type TerminalPlacement,
   UnmodeledFlow,
@@ -88,6 +90,8 @@ export type TerminalPaths = ConditionInfo[][];
 export interface PathConditionsResult {
   /** Per-terminal paths, keyed by terminal node. */
   byTerminal: Map<Node, TerminalPaths>;
+  /** The marks each path in `byTerminal` passed, in order, at the same index. */
+  marks: Map<Node, Node[][]>;
   /**
    * Condition lists for paths that fall through the end of the body,
    * the synthetic `functionFallthrough` terminal's branches.
@@ -95,7 +99,15 @@ export interface PathConditionsResult {
   fallthrough: TerminalPaths;
   /** The loop around each terminal written in one, keyed by terminal node. */
   placement: Map<Node, TerminalPlacement>;
+  /**
+   * The marks written under a test inside their own statement, as in
+   * `missing && res.status(404)`, which run on some of the paths through
+   * that statement and not others.
+   */
+  conditionalMarks: ReadonlySet<Node>;
 }
+
+const NO_MARKS: ReadonlySet<Node> = new Set();
 
 // ---------------------------------------------------------------------------
 // Bail scan: constructs the enumeration doesn't model at the statement-flow level
@@ -164,7 +176,8 @@ function loweredExpressionBody(
  * Compute per-path conditions for every terminal in `terminalNodes`.
  * Total: shapes the enumeration declines (and budget blowouts) come
  * back as the degraded result, enclosure conditions plus an opaque
- * "unmodeled control flow" conjunct, never as an absence.
+ * "unmodeled control flow" conjunct, never as an absence. `marks` are
+ * nodes each path remembers passing, and the result says which ones.
  */
 export function computePathConditions(
   func: FunctionRoot,
@@ -172,11 +185,18 @@ export function computePathConditions(
   barriers: DescentBarriers = NO_BARRIERS,
   endings: ReadonlySet<Node> = NO_ENDINGS,
   keepsArms?: KeepsArms<ConditionNode>,
+  marks: readonly Node[] = [],
 ): PathConditionsResult {
   const body = func.getBody();
   if (body === undefined) {
     // Ambient declaration, nothing to enumerate, nothing terminates.
-    return { byTerminal: new Map(), fallthrough: [], placement: new Map() };
+    return {
+      byTerminal: new Map(),
+      marks: new Map(),
+      fallthrough: [],
+      placement: new Map(),
+      conditionalMarks: NO_MARKS,
+    };
   }
   if (containsUnmodeledFlow(body, func, barriers)) {
     return degradedResult(func, terminalNodes, "labeled statement");
@@ -184,15 +204,29 @@ export function computePathConditions(
 
   let lowered: LoweredFunctionBody | undefined;
   try {
+    const placed = [...terminalNodes, ...marks];
     lowered = Node.isBlock(body)
-      ? lowerFunctionBody(body, terminalNodes, func, barriers, endings)
-      : loweredExpressionBody(body, terminalNodes, func, barriers);
+      ? lowerFunctionBody(body, placed, func, barriers, endings)
+      : loweredExpressionBody(body, placed, func, barriers);
+    const split = withMarksApart(lowered, marks);
     const result = enumerateStructuredPaths({
       statements: lowered.statements,
-      terminalsByStmt: lowered.terminalsByStmt,
+      terminalsByStmt: split.terminalsByStmt,
+      marksByStmt: split.marksByStmt,
       ...(keepsArms === undefined ? {} : { keepsArms }),
     });
-    return composeExpressionLevel(func, result, lowered.terminalHomeRaw);
+    return {
+      ...composeExpressionLevel(func, result, lowered.terminalHomeRaw),
+      conditionalMarks: new Set(
+        marks.filter(
+          (mark) =>
+            collectAncestorConditionInfosBelow(
+              mark,
+              lowered?.terminalHomeRaw.get(mark) ?? func,
+            ).length > 0,
+        ),
+      ),
+    };
   } catch (error) {
     const placement =
       lowered === undefined ? new Map() : placeTerminals(lowered);
@@ -211,6 +245,41 @@ export function computePathConditions(
   }
 }
 
+/** The lowering's terminals with the marks taken out into a map of their own. */
+function withMarksApart(
+  lowered: LoweredFunctionBody,
+  marks: readonly Node[],
+): Required<
+  Pick<
+    StructuredPathConditionsInput<ConditionNode, Node>,
+    "terminalsByStmt" | "marksByStmt"
+  >
+> {
+  if (marks.length === 0) {
+    return { terminalsByStmt: lowered.terminalsByStmt, marksByStmt: new Map() };
+  }
+  const isMark = new Set(marks);
+  const terminalsByStmt = new Map<
+    StructuredStatement<ConditionNode>,
+    readonly Node[]
+  >();
+  const marksByStmt = new Map<
+    StructuredStatement<ConditionNode>,
+    readonly Node[]
+  >();
+  for (const [statement, found] of lowered.terminalsByStmt) {
+    const own = found.filter((node) => !isMark.has(node));
+    const passed = found.filter((node) => isMark.has(node));
+    if (own.length > 0) {
+      terminalsByStmt.set(statement, own);
+    }
+    if (passed.length > 0) {
+      marksByStmt.set(statement, passed);
+    }
+  }
+  return { terminalsByStmt, marksByStmt };
+}
+
 /**
  * Append the expression-level walk (ternaries, &&/||, case clauses
  * inside nested callbacks) after the generic engine's statement-level
@@ -220,9 +289,9 @@ export function computePathConditions(
  */
 function composeExpressionLevel(
   func: FunctionRoot,
-  result: PathConditionsResult,
+  result: StructuredPathConditionsResult<ConditionNode, Node>,
   terminalHomeRaw: ReadonlyMap<Node, Node>,
-): PathConditionsResult {
+): Omit<PathConditionsResult, "conditionalMarks"> {
   const byTerminal = new Map<Node, TerminalPaths>();
   for (const [terminal, paths] of result.byTerminal) {
     const home = terminalHomeRaw.get(terminal) ?? func;
@@ -234,6 +303,7 @@ function composeExpressionLevel(
   }
   return {
     byTerminal,
+    marks: result.marks,
     fallthrough: result.fallthrough,
     placement: result.placement,
   };
@@ -274,5 +344,11 @@ function degradedResult(
       [...collectAncestorConditionInfosBelow(terminal, func), marker],
     ]);
   }
-  return { byTerminal, fallthrough: [[marker]], placement };
+  return {
+    byTerminal,
+    marks: new Map(),
+    fallthrough: [[marker]],
+    placement,
+    conditionalMarks: NO_MARKS,
+  };
 }
