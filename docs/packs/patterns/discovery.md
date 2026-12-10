@@ -127,7 +127,9 @@ app.use(handleErrors);       // catches what /api/items throws
 app.use(notFound);           // runs for no route above
 ```
 
-suss reads the order only between two calls in the same function, or between two arguments of one call. When the wrapper and the route are registered in different functions or files, the wrapper applies to the route. A router mounted at two places is one unit, so a wrapper only some of its mounts run gets low confidence on what it sends.
+When the wrapper and the route are registered in different functions, suss follows the calls that lead to each until two of them are in one function, and compares those. A route registered inside `registerRoutes(app)` comes where that call is. When no two calls meet, the wrapper still applies, and what it sends gets low confidence.
+
+A router mounted at two places is one unit, so a wrapper only some of its mounts run gets low confidence on what it sends too.
 
 #### `registrationLoop`
 

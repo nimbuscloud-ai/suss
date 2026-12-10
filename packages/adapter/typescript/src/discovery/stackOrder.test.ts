@@ -1,4 +1,4 @@
-import { type CallExpression, SyntaxKind } from "ts-morph";
+import { type CallExpression, type Node, SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
@@ -61,5 +61,52 @@ describe("orderOf", () => {
     expect(
       orderOf({ call: inside, position: 1 }, { call: outside, position: 0 }),
     ).toBe("unknown");
+  });
+});
+
+describe("orderOf, through the calls that lead to each registration", () => {
+  function fixture(code: string) {
+    const project = createTestProject();
+    const file = project.createSourceFile("/app/app.ts", code);
+    const calls = file.getDescendantsOfKind(SyntaxKind.CallExpression);
+    const named = (text: string): CallExpression[] =>
+      calls.filter((call) => call.getText().startsWith(text));
+    const at = (call: CallExpression | undefined) => {
+      if (call === undefined) {
+        throw new Error("fixture is missing a call");
+      }
+      return { call, position: 0 };
+    };
+    return { named, at };
+  }
+
+  it("orders two registrations at the calls of theirs written in one function", () => {
+    const { named, at } = fixture(`
+      declare const app: any;
+      function routes() { app.get("/items", () => {}); }
+      routes();
+      app.use(() => {});
+    `);
+    const route = at(named("app.get")[0]);
+    const use = at(named("app.use")[0]);
+    const leadingTo = (call: Node) =>
+      call === route.call ? [route.call, ...named("routes()")] : [call];
+    expect(orderOf(use, route, leadingTo)).toBe("after");
+    expect(orderOf(route, use, leadingTo)).toBe("before");
+  });
+
+  it("gives no order where a helper is called once before the other registration and once after", () => {
+    const { named, at } = fixture(`
+      declare const app: any;
+      function routes() { app.get("/items", () => {}); }
+      routes();
+      app.use(() => {});
+      routes();
+    `);
+    const route = at(named("app.get")[0]);
+    const use = at(named("app.use")[0]);
+    const leadingTo = (call: Node) =>
+      call === route.call ? [route.call, ...named("routes()")] : [call];
+    expect(orderOf(use, route, leadingTo)).toBe("unknown");
   });
 });

@@ -1239,8 +1239,15 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     ]);
   });
 
-  it("attaches a handler registered in another function as it did before order was read", async () => {
-    const routes = await routesOf(`
+  const ROUTE_CALL = `app.get("/items/:id", ${THROWING_ROUTE});`;
+
+  it.each([
+    ["before", `handleErrors();\n${ROUTE_CALL}`, "response 410"],
+    ["after", `${ROUTE_CALL}\nhandleErrors();`, "response 418"],
+  ])(
+    "reads a handler a function called %s the route registers in that order",
+    async (_when, calls, expected) => {
+      const routes = await routesOf(`
       import express from "express";
       ${GONE}
       const app = express();
@@ -1249,13 +1256,95 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
           res.status(418).json({ error: "teapot" });
         });
       }
-      handleErrors();
-      app.get("/items/:id", ${THROWING_ROUTE});
+      ${calls}
     `);
+      expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+        "response 200",
+        expected,
+      ]);
+    },
+  );
+
+  it("orders a route a helper registers by where the helper is called", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      import { registerRoutes } from "./routes";
+      const app = express();
+      registerRoutes(app);
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(418).json({ error: "teapot" });
+      });
+      app.use((req: any, res: any) => {
+        res.status(404).send("index.html");
+      });
+    `,
+      undefined,
+      {
+        "routes.ts": `
+        import type { Application } from "express";
+        ${GONE}
+        export function registerRoutes(app: Application) {
+          app.get("/items/:id", ${THROWING_ROUTE});
+        }
+      `,
+      },
+    );
     expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
       "response 200",
       "response 418",
     ]);
+  });
+
+  it("orders routes and middleware two methods register by where one method calls the other", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      class Server {
+        app = express();
+        configure() {
+          this.routes();
+          this.app.use((req: any, res: any) => {
+            res.status(404).send("index.html");
+          });
+        }
+        routes() {
+          this.app.get("/items/:id", ${THROWING_ROUTE});
+        }
+      }
+    `);
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("keeps a handler at low confidence where the order it and the route are registered in wasn't read", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const app = express();
+      export function handleErrors() {
+        app.use((err: any, req: any, res: any, next: any) => {
+          res.status(418).json({ error: "teapot" });
+        });
+      }
+      export function routes() {
+        app.get("/items/:id", ${THROWING_ROUTE});
+      }
+    `);
+    // Express's own handler sends 410 where the app's handler came first.
+    const route = routeAt(routes, "/items/:id");
+    expect(outcomes(route)).toEqual([
+      "response 200",
+      "response 410",
+      "response 418 low",
+      "throw",
+    ]);
+    expect(
+      route?.transitions.find((t) => t.confidence?.level === "low")?.confidence
+        ?.reason,
+    ).toContain("wasn't read");
   });
 
   it("reaches a handler listed after the router in the same use call", async () => {

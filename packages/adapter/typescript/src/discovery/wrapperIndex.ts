@@ -32,7 +32,7 @@ import {
   propertyValueOf,
   stringValueOf,
 } from "./resolveValue.js";
-import { orderOf, type StackPlace } from "./stackOrder.js";
+import { type CallsLeadingTo, orderOf, type StackPlace } from "./stackOrder.js";
 import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
 
 import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
@@ -220,9 +220,15 @@ export function buildWrapperIndex(
     return NO_WRAPPERS;
   }
 
+  const leadingTo: CallsLeadingTo = (call) => resolution.callsLeadingTo(call);
   return {
     wrappersFor: (unit) =>
-      wrappersAround(unit, bySubject, mountPrefixes?.mountCalls ?? NO_MOUNTS),
+      wrappersAround(
+        unit,
+        bySubject,
+        mountPrefixes?.mountCalls ?? NO_MOUNTS,
+        leadingTo,
+      ),
     unfollowedFor: (subjectId) => unfollowedBySubject.get(subjectId) ?? [],
     unitsIn: (file, pack) => unitsByFile.get(unitKey(file, pack)) ?? [],
   };
@@ -244,18 +250,27 @@ type MountCallsByRouter = ReadonlyMap<string, readonly MountCall[]>;
 
 const NO_MOUNTS: MountCallsByRouter = new Map();
 
+/** A wrapper that runs at one step, and whether its order there was read. */
+interface RunningWrapper {
+  wrapper: WrapperCandidate;
+  reference: WrapperReference;
+  orderNotRead: boolean;
+}
+
 /**
  * The wrappers around a unit, outermost first. On the routable the unit
  * was registered on, a wrapper the framework runs in registration order
  * runs when the route comes after middleware, or before an error
  * handler. Above that, the same rule is applied against each call that
  * mounts the router below. A router mounted in several places gets the
- * wrappers of every mount, and one only some of them run is marked.
+ * wrappers of every mount, and one only some of them run is marked, as
+ * is one whose order against the route or a mount wasn't read.
  */
 function wrappersAround(
   unit: RegisteredUnit,
   bySubject: ReadonlyMap<string, readonly WrapperCandidate[]>,
   mountCalls: MountCallsByRouter,
+  leadingTo: CallsLeadingTo,
 ): WrapperReference[] {
   const subjectId = unit.registrationSubjectId;
   if (subjectId === undefined) {
@@ -266,30 +281,43 @@ function wrappersAround(
     mountCalls,
   );
   const perChain = chains.map((chain) =>
-    chain.flatMap((step) => runningAt(step, bySubject)),
+    chain.flatMap((step) => runningAt(step, bySubject, leadingTo)),
   );
   const seenIn = new Map<WrapperCandidate, number>();
-  const ordered: { wrapper: WrapperCandidate; reference: WrapperReference }[] =
-    [];
+  const unread = new Set<WrapperCandidate>();
+  const ordered: RunningWrapper[] = [];
   for (const running of perChain) {
-    for (const { wrapper, reference } of running) {
-      const count = seenIn.get(wrapper) ?? 0;
-      seenIn.set(wrapper, count + 1);
+    for (const one of running) {
+      const count = seenIn.get(one.wrapper) ?? 0;
+      seenIn.set(one.wrapper, count + 1);
+      if (one.orderNotRead) {
+        unread.add(one.wrapper);
+      }
       if (count === 0) {
-        ordered.push({ wrapper, reference });
+        ordered.push(one);
       }
     }
   }
-  return ordered.map(({ wrapper, reference }) =>
-    seenIn.get(wrapper) === perChain.length
-      ? reference
-      : { ...reference, mayNotRun: notEveryMount(reference) },
-  );
+  return ordered.map(({ wrapper, reference }) => {
+    if (seenIn.get(wrapper) !== perChain.length) {
+      return { ...reference, mayNotRun: notEveryMount(reference) };
+    }
+    return unread.has(wrapper)
+      ? { ...reference, mayNotRun: orderNotRead(reference) }
+      : reference;
+  });
 }
 
 function notEveryMount(reference: WrapperReference): string {
-  const what = reference.onThrow === true ? "error handler" : "middleware";
-  return `the route's router is mounted in more than one place, and only some of them run this ${what}`;
+  return `the route's router is mounted in more than one place, and only some of them run this ${wrapperKind(reference)}`;
+}
+
+function orderNotRead(reference: WrapperReference): string {
+  return `the order the route and this ${wrapperKind(reference)} are registered in wasn't read`;
+}
+
+function wrapperKind(reference: WrapperReference): string {
+  return reference.onThrow === true ? "error handler" : "middleware";
 }
 
 /** Where the route was registered, so a wrapper beside it can be put before or after it. */
@@ -342,35 +370,52 @@ function mountChains(
 function runningAt(
   step: StackStep,
   bySubject: ReadonlyMap<string, readonly WrapperCandidate[]>,
-): { wrapper: WrapperCandidate; reference: WrapperReference }[] {
+  leadingTo: CallsLeadingTo,
+): RunningWrapper[] {
   return (bySubject.get(step.subjectId) ?? []).flatMap((wrapper) => {
     if (step.mounting && !wrapper.inStackOrder) {
       return [];
     }
-    if (!runsAround(wrapper, step.anchor)) {
+    const runs = runsAround(wrapper, step.anchor, leadingTo);
+    if (runs === "skipped") {
       return [];
     }
     if (step.mounting) {
       recordFileDependency(wrapper.registeredIn);
     }
-    return [{ wrapper, reference: referenceThrough(wrapper, step) }];
+    return [
+      {
+        wrapper,
+        reference: referenceThrough(wrapper, step),
+        orderNotRead: runs === "orderNotRead",
+      },
+    ];
   });
 }
 
+/**
+ * Whether the wrapper runs for a request reaching the anchor. One whose
+ * order against the anchor wasn't read is kept, since dropping it would
+ * lose what it adds where it does run.
+ */
 function runsAround(
   wrapper: WrapperCandidate,
   anchor: StackPlace | undefined,
-): boolean {
-  if (!wrapper.inStackOrder || anchor === undefined) {
-    return true;
+  leadingTo: CallsLeadingTo,
+): "runs" | "skipped" | "orderNotRead" {
+  if (!wrapper.inStackOrder) {
+    return "runs";
   }
-  const order = orderOf(wrapper.place, anchor);
+  const order =
+    anchor === undefined
+      ? "unknown"
+      : orderOf(wrapper.place, anchor, leadingTo);
   if (order === "unknown") {
-    return true;
+    return "orderNotRead";
   }
-  return wrapper.reference.onThrow === true
-    ? order === "after"
-    : order === "before";
+  const runs =
+    wrapper.reference.onThrow === true ? order === "after" : order === "before";
+  return runs ? "runs" : "skipped";
 }
 
 /**
