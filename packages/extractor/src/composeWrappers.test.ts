@@ -1453,6 +1453,15 @@ describe("composeWrappers and what the framework does with a throw nothing catch
     expect(outcomes(composed)).toEqual(["response 500 low"]);
   });
 
+  it("leaves a throw raised at the calls before it alone on a route with no wrappers", () => {
+    const [composed] = composeWrappers(
+      [route({ ...thrown(READ), raisedAtCalls: true })],
+      FALLBACK,
+    );
+
+    expect(outcomes(composed)).toEqual(["throw"]);
+  });
+
   it("keeps the fallback sure where the field suss didn't read is one the framework never sends", () => {
     const [composed] = composeWrappers(
       [route(thrown({ ...READ, statusUnread: ["code"] }))],
