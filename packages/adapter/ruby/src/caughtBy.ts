@@ -5,6 +5,7 @@
  */
 
 import {
+  handlersCatching,
   leavesOnEveryPath,
   raisesAgainOf,
   raisesOnceKept,
@@ -26,8 +27,8 @@ import { classesOf, RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { handlersOver, rescuesAround } from "./handlers.js";
 import { isBareMethodCall, localsVisibleIn } from "./paths/bareCalls.js";
 import { caseArmOf } from "./paths/caseArms.js";
-import { lowerRubyBody } from "./paths/lowering.js";
-import { constructedClass } from "./raises.js";
+import { type Catchers, lowerRubyBody } from "./paths/lowering.js";
+import { constructedClass, raisedClassRef } from "./raises.js";
 import { constantRefCandidates, nestingAt } from "./scope.js";
 import { writtenNodeOf, writtenNodesOf } from "./values/evaluator.js";
 
@@ -39,7 +40,12 @@ import type {
   RaisedClass,
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CaughtTest, RaiseAfter, RawBranch } from "@suss/extractor";
+import type {
+  CaughtTest,
+  ExceptionRead,
+  RaiseAfter,
+  RawBranch,
+} from "@suss/extractor";
 import type {
   ExceptionClass,
   RaisedException,
@@ -67,11 +73,56 @@ export function handlersIn(
   exceptions: RunExceptions = RUBY_EXCEPTIONS,
   facts?: Database,
 ): HandlersIn {
+  const reading = readingOf(method, exceptions, facts);
+  return reading === null
+    ? NO_HANDLERS
+    : (node) => handlersAt(node, method, reading);
+}
+
+/**
+ * Which `rescue` clauses may catch each raise in a method, for the
+ * lowering, by the class the raise is written with.
+ */
+export function catchersIn(
+  method: RbNode,
+  exceptions: RunExceptions = RUBY_EXCEPTIONS,
+  facts?: Database,
+): Catchers | undefined {
+  const reading = readingOf(method, exceptions, facts);
+  if (reading === null) {
+    return undefined;
+  }
+  return (raise) => {
+    const ref = raisedClassRef(raise, reading.nesting, facts);
+    const exception =
+      ref === null ? UNREAD_CLASS : raisedClassOf(exceptions.read(ref));
+    return rescuesAround(raise, (one) => one.id === method.id).flatMap(
+      ({ at, clauses }) => {
+        if (clauses.length === 0 || runsLater(raise, at)) {
+          return [];
+        }
+        const { handlers, surely } = handlersCatching(
+          clauses.map((clause) => clauseOf(clause, reading)),
+          exception,
+        );
+        return handlers.length === 0 ? [] : [{ site: at.id, handlers, surely }];
+      },
+    );
+  };
+}
+
+const UNREAD_CLASS: ExceptionRead = { exceptionType: null };
+
+function readingOf(
+  method: RbNode,
+  exceptions: RunExceptions,
+  facts: Database | undefined,
+): Reading | null {
   const body = statementsOf(method);
   if (body === null || !HANDLER_WORDS.test(body.text)) {
-    return NO_HANDLERS;
+    return null;
   }
-  const reading: Reading = {
+  return {
     exceptions,
     nesting: nestingAt(method),
     locals: localsVisibleIn(method),
@@ -79,7 +130,6 @@ export function handlersIn(
     body,
     facts,
   };
-  return (node) => handlersAt(node, method, reading);
 }
 
 /** Each call, its effect saying which handlers the call is under. */
@@ -496,7 +546,11 @@ function raisedAgainIn(
 type Held = "surely" | "sometimes" | "never";
 
 /** Reads a raise's argument through the facts, which give `rescue => e` the clause as the value of `e`. */
-function heldIn(raise: RbNode, clause: RbNode, reading: Reading): Held {
+function heldIn(
+  raise: RbNode,
+  clause: RbNode,
+  reading: Pick<Reading, "facts">,
+): Held {
   const first = firstArgument(raise);
   const written =
     first === undefined ? [] : writtenNodesOf(first, reading.facts);
@@ -622,6 +676,48 @@ function mentions(node: RbNode | null, name: string): boolean {
     (node.type === "identifier" && node.text === name) ||
     children(node).some((child) => mentions(child, name))
   );
+}
+
+/**
+ * The id of the body whose `rescue` caught what this raise raises, when it
+ * surely raises that: a bare `raise`, or `raise e` for the name the clause
+ * gave it.
+ */
+export function rethrownBegin(
+  raise: RbNode,
+  facts: Database | undefined,
+): number | undefined {
+  if (!isRaiseCall(raise)) {
+    return undefined;
+  }
+  const current = raisesCurrent(raise);
+  let child = raise;
+  for (let parent = raise.parent; parent !== null; parent = parent.parent) {
+    const clause = rescueOver(child, parent);
+    const rethrown =
+      clause !== null &&
+      (current || heldIn(raise, clause, { facts }) === "surely");
+    if (rethrown) {
+      return parent.id;
+    }
+
+    if (OWN_BODY_TYPES.has(parent.type)) {
+      return undefined;
+    }
+    child = parent;
+  }
+  return undefined;
+}
+
+/** The clause a node is the handler of, as a child of the body or modifier the clause belongs to. */
+function rescueOver(child: RbNode, parent: RbNode): RbNode | null {
+  if (child.type === "rescue") {
+    return child;
+  }
+  return parent.type === "rescue_modifier" &&
+    field(parent, "handler")?.id === child.id
+    ? parent
+    : null;
 }
 
 /** `raise` or `raise $!`, which raise whatever is being rescued there. */

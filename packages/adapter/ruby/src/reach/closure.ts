@@ -1375,7 +1375,13 @@ export function libraryUnit(
     parameters.map((parameter) => parameter.name),
   );
   const effects = body.effects ?? [];
-  const branches = exitingBranches(node, effects, options.facts, raises) ?? [
+  const branches = exitingBranches(
+    node,
+    effects,
+    options.facts,
+    raises,
+    options.exceptions,
+  ) ?? [
     {
       conditions: [],
       terminal: {

@@ -33,6 +33,7 @@ import type {
   RawEffect,
   RawTerminal,
 } from "@suss/extractor";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
 import type { EndingCall } from "./responseStatus.js";
 
@@ -130,6 +131,7 @@ export function exitingBranches(
   effects: readonly PlacedEffect<RawEffect>[],
   facts?: Database,
   raises: readonly EndingCall[] = [],
+  exceptions?: RunExceptions,
 ): RawBranch[] | null {
   const body = statementsOf(method);
   const sites = body === null ? [] : exitSites(body);
@@ -140,7 +142,17 @@ export function exitingBranches(
     call: site.call,
     terminal: exitTerminal(site, facts),
   }));
-  return returnPathBranches(method, effects, exits, facts, undefined, raises);
+  return returnPathBranches(
+    method,
+    effects,
+    exits,
+    facts,
+    undefined,
+    raises,
+    undefined,
+    [],
+    exceptions,
+  );
 }
 
 /** The places each file ends the process, for the run to ask about once. */

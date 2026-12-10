@@ -636,14 +636,68 @@ describe("a method that calls a request method", () => {
       ].join("\n"),
     );
 
-    // The raise in the begin block is caught there, so it ends no path.
+    // The raise in the begin block is caught there, so its path goes on through the rescue to the return.
     expect(outline(units[0])).toEqual([
       "throw positive response.status == 404",
       "return negative response.status == 404 & positive catch",
+      "return negative response.status == 404",
     ]);
     expect(units[0]?.branches[0]?.terminal).toMatchObject({
       exceptionType: "NotFound",
       message: "no orders",
+    });
+  });
+
+  it("ends a raise the rescue catches on the rescue's value, under the raise's test", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load",
+        "    begin",
+        '      response = HttpClient.get("/orders")',
+        '      raise ArgumentError, "bad status" unless response.status == 200',
+        "      response.body",
+        "    rescue ArgumentError",
+        "      nil",
+        "    end",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "return ",
+      "return positive response.status == 200",
+      "return positive catch",
+      "return negative response.status == 200",
+    ]);
+  });
+
+  it("gives a raise of what the rescue caught the class of the raise that reached the rescue", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load",
+        '    response = HttpClient.get("/orders")',
+        '    raise NotFound, "no orders" if response.status == 404',
+        "    response.body",
+        "  rescue NotFound => e",
+        "    log(e)",
+        "    raise e",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "throw positive catch",
+      "throw positive response.status == 404",
+      "return negative response.status == 404",
+    ]);
+    expect(units[0]?.branches[1]?.terminal).toMatchObject({
+      exceptionType: "NotFound",
+      message: "no orders",
+      location: { start: 8, end: 8 },
     });
   });
 

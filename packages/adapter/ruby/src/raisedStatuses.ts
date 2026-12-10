@@ -50,6 +50,7 @@ import type {
   RbStoragePattern,
 } from "./pack.js";
 import type { RbNode } from "./parser.js";
+import type { Catchers } from "./paths/lowering.js";
 import type { EndingCall } from "./responseStatus.js";
 
 /**
@@ -75,6 +76,8 @@ export interface RaisesRead {
   /** Each raise read once for every class it may raise. */
   raised: NodeMap<readonly RaiseRead[]>;
   handlers: CoveringHandlers;
+  /** Which `rescue` clauses in the body may catch each raise. */
+  catchers?: Catchers | undefined;
 }
 
 /** Whether one of the handlers covering the code catches the exception, or may. */

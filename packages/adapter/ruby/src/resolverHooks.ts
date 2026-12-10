@@ -185,6 +185,8 @@ export function hookUnit(
       undefined,
       raiseEndings(hook.method, facts, input.exceptions),
       (statement, location) => hookEnding(hook, statement, location, input),
+      [],
+      input.exceptions,
     ) ?? [emptyBodyBranch(hook, range, input.hooks)]
   ).map(
     (branch): RawBranch =>
