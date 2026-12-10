@@ -626,11 +626,11 @@ export function extractRawBranches(
   const placed = [...distinctBranches, ...reaching];
 
   // A call the terminal reader itself matched, `res.json(body)`, is the
-  // terminal and would otherwise count twice, and so is a status set
-  // ahead of it, which the terminal sends.
+  // terminal and would otherwise count twice. So is a status write that
+  // passes nothing but the status, which the terminal sends.
   const terminalNodes = new Set([
     ...terminals.map(({ node }) => node),
-    ...statusSetAt.keys(),
+    ...writes.filter((site) => !site.passesMore).map(({ node }) => node),
   ]);
 
   if (invocations.length > 0) {

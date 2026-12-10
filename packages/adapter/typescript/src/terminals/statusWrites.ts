@@ -42,6 +42,8 @@ export interface WrittenStatus {
 export interface StatusWriteSite {
   node: Node;
   statuses: WrittenStatus[];
+  /** The write passes more than the status, so the call stays an effect for the rest. */
+  passesMore: boolean;
 }
 
 /** What the statuses are read with: in an error handler, the name of the error it was handed. */
@@ -77,7 +79,11 @@ export function findStatusWrites(
     for (const pattern of patterns) {
       const value = valueWritten(node, pattern, func);
       if (value !== null) {
-        found.push({ node, statuses: statusesOf(value, func, reading) });
+        found.push({
+          node,
+          statuses: statusesOf(value, func, reading),
+          passesMore: passesMoreThanStatus(node),
+        });
         break;
       }
     }
@@ -98,6 +104,22 @@ function valueWritten(
       parameterPropertyWrite: (write) => valueAssigned(node, write, func),
     },
     pattern,
+  );
+}
+
+/**
+ * Whether a write passes something besides the status: the headers in
+ * `res.writeHead(200, headers)`, or in `res.set(headers).status(200)`.
+ */
+function passesMoreThanStatus(node: Node): boolean {
+  if (!Node.isCallExpression(node)) {
+    return false;
+  }
+  const callee = node.getExpression();
+  return (
+    node.getArguments().length > 1 ||
+    (Node.isPropertyAccessExpression(callee) &&
+      Node.isCallExpression(callee.getExpression()))
   );
 }
 

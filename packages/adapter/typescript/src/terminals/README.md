@@ -77,6 +77,8 @@ Assembly hands each write to the path engine as a mark. A path remembers the mar
 
 A terminal whose pattern sets `sendsWrittenStatus`, and that has no status of its own on that call, sends the status of the last mark on its path, or its default when the path passed none. `res.status(201).json(...)`, `res.redirect(...)` and `res.sendStatus(204)` keep their own.
 
+A write that passes only the status is dropped from the effects, since the response now has its status. A write that passes more, such as the headers in `res.writeHead(200, headers)` or in `res.set(headers).status(200)`, stays an effect for the rest.
+
 A write inside a loop body doesn't reach a response after the loop, and a unit whose paths degrade drops its marks, so both send the default as before. A write that runs on only some paths through its own statement, such as `ok || res.status(500)`, gives the response a `dynamic` status with the write's source text.
 
 ## A return through a project helper

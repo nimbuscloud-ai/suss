@@ -88,8 +88,7 @@ const routePack: PatternPack = {
   },
 };
 
-/** Each transition's status, with the source text of one suss couldn't settle. */
-async function statusesOf(handlerBody: string): Promise<unknown[]> {
+async function summariesOf(handlerBody: string): Promise<BehavioralSummary[]> {
   const project = createTestProject();
   project.createSourceFile(
     "src/routes.ts",
@@ -102,11 +101,16 @@ async function statusesOf(handlerBody: string): Promise<unknown[]> {
       "});",
     ].join("\n"),
   );
-  const summaries = await createTypeScriptAdapter({
+  return createTypeScriptAdapter({
     project,
     frameworks: [routePack],
   }).extractAll();
-  return summaries.flatMap((summary: BehavioralSummary) =>
+}
+
+/** Each transition's status, with the source text of one suss couldn't settle. */
+async function statusesOf(handlerBody: string): Promise<unknown[]> {
+  const summaries = await summariesOf(handlerBody);
+  return summaries.flatMap((summary) =>
     summary.transitions.map((transition) => {
       const status =
         transition.output.type === "response"
@@ -175,6 +179,38 @@ describe("a status set before the response", () => {
         res.json({ conflict: true });
       `),
     ).toEqual([409]);
+  });
+
+  it("keeps a write that passes more than the status as an effect, and drops one that passes only the status", async () => {
+    const calledBy = async (handlerBody: string) => {
+      const summaries = await summariesOf(handlerBody);
+      return summaries.flatMap((summary) =>
+        summary.transitions.flatMap((transition) =>
+          transition.effects.flatMap((effect) =>
+            effect.type === "invocation" ? [effect.callee] : [],
+          ),
+        ),
+      );
+    };
+    const withHeaders = `
+      res.writeHead(409, { "content-type": "text/plain" });
+      res.json({ conflict: true });
+    `;
+    expect(await statusesOf(withHeaders)).toEqual([409]);
+    expect(await calledBy(withHeaders)).toEqual(["res.writeHead"]);
+    expect(
+      await calledBy(`
+        res.set("x-reason", "taken").status(409);
+        res.json({ conflict: true });
+      `),
+    ).toContain("res.set");
+    expect(
+      await calledBy(`
+        res.writeHead(409);
+        res.status(410);
+        res.json({ gone: true });
+      `),
+    ).toEqual([]);
   });
 
   it("leaves a response with a status of its own alone", async () => {
