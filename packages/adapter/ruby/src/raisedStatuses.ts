@@ -13,13 +13,20 @@
  * catches it, or the library's status where no handler on the route does.
  */
 
-import { raiseLeaves } from "@suss/extractor";
+import { catchMatch, raiseLeaves } from "@suss/extractor";
 
 import { rangeOf } from "./ast.js";
-import { classesRaisedAgain, handlersIn, underHandlers } from "./caughtBy.js";
+import {
+  caughtClassesOf,
+  classesRaisedAgain,
+  handlersIn,
+  librariesOf,
+  raisedClassOf,
+  subclassesUnder,
+  underHandlers,
+} from "./caughtBy.js";
 import { claimedIn } from "./claims.js";
 import {
-  classesOf,
   listedException,
   RUBY_EXCEPTIONS,
   unreadException,
@@ -32,7 +39,11 @@ import type { Database } from "@suss/datalog";
 import type { RawBranch, RawTerminal } from "@suss/extractor";
 import type { NodeMap, Range } from "./ast.js";
 import type { UnderHandlers } from "./caughtBy.js";
-import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
+import type {
+  ExceptionClass,
+  RaisedException,
+  RunExceptions,
+} from "./exceptionClasses.js";
 import type {
   ControllerActions,
   LibraryException,
@@ -69,20 +80,14 @@ export interface RaisesRead {
 /** Whether one of the handlers covering the code catches the exception, or may. */
 export function rescuedBy(
   handlers: CoveringHandlers,
-  exception: ExceptionClass,
+  exception: RaisedException,
 ): boolean {
   if (handlers === "eachRoute") {
     return true;
   }
-  const classes = new Set(classesOf(exception));
+  const raised = raisedClassOf(exception);
   return handlers.some(
-    (caught) =>
-      caught.someUnread ||
-      caught.classes.some(
-        (one) =>
-          classes.has(one.name) ||
-          (exception.incomplete && one.inheritableByUnread),
-      ),
+    (caught) => catchMatch(caughtClassesOf(caught), raised) !== "no",
   );
 }
 
@@ -95,7 +100,7 @@ export function rescuedBy(
  */
 export function raisedTerminal(
   pattern: Pick<ControllerActions, "libraryExceptions">,
-  exception: ExceptionClass | null,
+  exception: RaisedException | null,
   handlers: CoveringHandlers,
   location: Range,
 ): RawTerminal {
@@ -119,6 +124,10 @@ export function raisedTerminal(
             ancestors: exception.ancestors,
             incomplete: exception.incomplete,
           },
+          ...(exception.orSubclass === true
+            ? { mayBeSubclass: subclassesUnder(exception) }
+            : {}),
+          libraries: librariesOf(exception),
         }
       : {}),
     ...(status === undefined && libraryStatus !== undefined
@@ -237,7 +246,7 @@ export function endingsAtRaises(
   method: RbNode,
   exceptions: RunExceptions | undefined,
   facts: Database | undefined,
-  terminalOf: (call: RbNode, exception: ExceptionClass | null) => RawTerminal,
+  terminalOf: (call: RbNode, exception: RaisedException | null) => RawTerminal,
   rescueFacts: Database | undefined = facts,
 ): EndingCall[] {
   return raisesRead(method, exceptions, facts, rescueFacts)
@@ -254,7 +263,7 @@ export function endingsAtRaises(
 /** A raise, one class it may raise, and what a branch that ends at it says about the handlers around it. */
 export interface RaiseRead {
   call: RbNode;
-  exception: ExceptionClass | null;
+  exception: RaisedException | null;
   under: UnderHandlers;
 }
 
@@ -290,9 +299,14 @@ export function raisesRead(
   });
 }
 
-/** Each class once, and a null for a class the run couldn't read. */
-function classesOrUnread(read: HandlerClasses): Array<ExceptionClass | null> {
-  const byName = new Map(read.classes.map((one) => [one.name, one]));
+/** Each class once, as one the error may be under, and a null for a class the run couldn't read. */
+function classesOrUnread(read: HandlerClasses): Array<RaisedException | null> {
+  const byName = new Map(
+    read.classes.map((one) => [
+      one.name,
+      { ...one, orSubclass: true as const },
+    ]),
+  );
   return [
     ...byName.values(),
     ...(read.someUnread || byName.size === 0 ? [null] : []),

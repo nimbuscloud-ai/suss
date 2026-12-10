@@ -195,7 +195,23 @@ describe("what a handler in Ruby stops", () => {
       .descendantsOfType("identifier")
       .find((node) => node?.text === "read") as RbNode;
     expect(handlersIn(method, exceptions)(read)).toEqual([
-      { clauses: [{ catches: ["Shop::Missing"] }] },
+      {
+        clauses: [
+          {
+            catches: ["Shop::Missing"],
+            catchesAncestry: {
+              "Shop::Missing": {
+                ancestors: [
+                  "KeyError",
+                  "IndexError",
+                  "StandardError",
+                  "Exception",
+                ],
+              },
+            },
+          },
+        ],
+      },
     ]);
     expect(
       await leaves(

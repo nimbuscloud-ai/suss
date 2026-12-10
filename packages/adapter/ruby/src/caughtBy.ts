@@ -35,11 +35,16 @@ import type {
   CatchClause,
   CaughtBy,
   CaughtClasses,
+  ClassLibraries,
   RaisedClass,
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { CaughtTest, RaiseAfter, RawBranch } from "@suss/extractor";
-import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
+import type {
+  ExceptionClass,
+  RaisedException,
+  RunExceptions,
+} from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
 import type { PatternTest } from "./paths/caseArms.js";
 import type { InvocationSite } from "./paths/effects.js";
@@ -137,10 +142,34 @@ function runsLater(node: RbNode, handled: RbNode): boolean {
 export function caughtClassesOf(caught: HandlerClasses): CaughtClasses {
   return {
     catches: caught.classes.map((one) => one.name),
-    ...(caught.classes.some((one) => one.inheritableByUnread)
+    ...(caught.classes.some((one) => one.subclassesFrom !== null)
       ? { mayCatchUnreadClasses: true }
       : {}),
     ...(caught.someUnread ? { mayCatchAny: true } : {}),
+    ...(caught.classes.length === 0
+      ? {}
+      : {
+          catchesAncestry: Object.fromEntries(
+            caught.classes.map((one) => [
+              one.name,
+              {
+                ancestors: one.ancestors,
+                ...(one.incomplete ? { incomplete: true } : {}),
+                ...librariesOf(one),
+              },
+            ]),
+          ),
+        }),
+  };
+}
+
+/** The libraries a class's unread subclasses and unread parents come from, as composition matches them. */
+export function librariesOf(exception: ExceptionClass): ClassLibraries {
+  return {
+    ...(exception.subclassesFrom === null
+      ? {}
+      : { subclassesFrom: exception.subclassesFrom }),
+    ...(exception.incomplete ? { unreadFrom: exception.unreadFrom } : {}),
   };
 }
 
@@ -150,7 +179,7 @@ export type UnderHandlers = Pick<RawBranch, "raised" | "caughtBy">;
 /** What a branch for a raise says when it is written at each of these places, under the handlers around each. */
 export function underHandlers(
   places: CaughtBy[][],
-  exception: ExceptionClass | null,
+  exception: RaisedException | null,
 ): UnderHandlers {
   if (places.every((around) => around.length === 0)) {
     return {};
@@ -162,22 +191,34 @@ export function underHandlers(
 }
 
 /** The class of what a raise raises, as a summary records it. */
-function raisedClassOf(exception: ExceptionClass): RaisedClass {
+export function raisedClassOf(exception: RaisedException): RaisedClass {
   const [name, ...ancestors] = classesOf(exception);
   return {
     exceptionType: name ?? exception.name,
     exceptionAncestors: ancestors,
     ...(exception.incomplete ? { ancestryIncomplete: true } : {}),
+    ...(exception.orSubclass === true
+      ? { mayBeSubclass: subclassesUnder(exception) }
+      : {}),
+    ...librariesOf(exception),
   };
+}
+
+/**
+ * Which classes may be under the one a raise raises. A gem's class may
+ * inherit from any class but the project's own.
+ */
+export function subclassesUnder(
+  exception: ExceptionClass,
+): NonNullable<RaisedClass["mayBeSubclass"]> {
+  return exception.subclassesFrom === null ? "read" : "any";
 }
 
 /**
  * The classes a raise raises when it raises again what a `rescue` caught:
  * `raise e` after `rescue A, *ERRORS => e`, `raise $!` in the clause, or
  * a new error of the same class, `raise e.class, "why"`. The error may be
- * of a class under one of these, and composition counts a throw only
- * where a handler surely catches its class, which then catches that one
- * too. Null for a raise of anything else.
+ * of any class under one of these. Null for a raise of anything else.
  */
 export function classesRaisedAgain(
   raise: RbNode,

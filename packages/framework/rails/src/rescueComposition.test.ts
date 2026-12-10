@@ -401,3 +401,101 @@ end
     expect(outcomes).toContainEqual([200, null, false]);
   });
 });
+
+describe("a rescue_from for a class under the one an action raises again", () => {
+  const routes = `
+Rails.application.routes.draw do
+  resources :checks, only: [:show]
+end
+`;
+
+  /** The outcomes of `show` when it rescues `rescued` and raises it again unless it renders. */
+  async function raisingAgain(rescued: string): Promise<unknown[]> {
+    const files: Record<string, string> = {
+      "config/routes.rb": routes,
+      "app/errors/gone.rb": "class Gone < StandardError; end\n",
+      "app/errors/halted.rb": "class Halted < Exception; end\n",
+      "app/errors/stale_record.rb":
+        "class StaleRecord < ActiveRecord::RecordNotFound; end\n",
+      "app/controllers/application_controller.rb": `
+class ApplicationController < ActionController::Base
+  rescue_from ArgumentError do
+    head :bad_request
+  end
+
+  rescue_from Gone do
+    head :not_found
+  end
+
+  rescue_from ActionController::ParameterMissing do
+    head :unprocessable_entity
+  end
+
+  rescue_from Halted do
+    head :conflict
+  end
+
+  rescue_from StaleRecord do
+    head :gone
+  end
+
+  rescue_from Gatekeeper::Denied do
+    head :forbidden
+  end
+
+  rescue_from ActiveRecord::SoleRecordExceeded do
+    head :service_unavailable
+  end
+end
+`,
+      "app/controllers/checks_controller.rb": `
+class ChecksController < ApplicationController
+  def show
+    run_check!
+    render json: { result: "done" }
+  rescue ${rescued} => e
+    if e.message == "wrong user"
+      render json: { result: "wrong user" }, status: :bad_request
+    else
+      raise e
+    end
+  end
+end
+`,
+    };
+    return outcomesOfShow(await extractRailsProject(files), "ChecksController");
+  }
+
+  it("may send what each handler for a class under StandardError sends, and leaves out one for a class beside it", async () => {
+    const outcomes = await raisingAgain("StandardError");
+    expect(outcomes).toContainEqual([200, null, false]);
+    expect(outcomes).toContainEqual([400, null, false]);
+    expect(outcomes).toContainEqual([400, "rescue_from#0", true]);
+    expect(outcomes).toContainEqual([404, "rescue_from#1", true]);
+    expect(outcomes).toContainEqual([422, "rescue_from#2", true]);
+    expect(outcomes).toContainEqual([410, "rescue_from#4", true]);
+    expect(outcomes).toContainEqual([403, "rescue_from#5", true]);
+    expect(outcomes).toContainEqual([503, "rescue_from#6", true]);
+    expect(outcomes).not.toContainEqual(
+      expect.arrayContaining(["rescue_from#3"]),
+    );
+  });
+
+  it("may send what a handler for an unread class of the same library sends when it raises again a class a pack lists", async () => {
+    const outcomes = await raisingAgain("ActiveRecord::RecordNotFound");
+    expect(outcomes).toContainEqual([503, "rescue_from#6", true]);
+    expect(outcomes).toContainEqual([410, "rescue_from#4", true]);
+    expect(outcomes).toContainEqual([404, null, false]);
+    const handlers = outcomes.map((one) => (one as unknown[])[1]);
+    expect(handlers).not.toContain("rescue_from#5");
+    expect(handlers).not.toContain("rescue_from#1");
+  });
+
+  it("leaves out every handler for a gem's class when it raises again a project class", async () => {
+    const outcomes = await raisingAgain("Gone");
+    expect(outcomes).toContainEqual([404, "rescue_from#1", false]);
+    const handlers = outcomes.map((one) => (one as unknown[])[1]);
+    expect(handlers).not.toContain("rescue_from#5");
+    expect(handlers).not.toContain("rescue_from#6");
+  });
+});

@@ -57,15 +57,17 @@ describe("what an exception class inherits from", () => {
       name: "KeyError",
       ancestors: ["IndexError", "StandardError", "Exception"],
       incomplete: false,
-      inheritableByUnread: true,
+      subclassesFrom: { from: "anyLibrary" },
+      unreadFrom: [],
     });
   });
 
-  it("takes a library's class and its ancestry from the pack", async () => {
+  it("takes a library's class and its ancestry from the pack, and lets only that library's classes inherit from it", async () => {
     expect(await read(["Store::RecordNotFound"])).toMatchObject({
       ancestors: ["Store::StoreError", "StandardError", "Exception"],
       incomplete: false,
-      inheritableByUnread: false,
+      subclassesFrom: { from: "library", library: "Store" },
+      unreadFrom: [],
     });
   });
 
@@ -76,7 +78,8 @@ describe("what an exception class inherits from", () => {
       name: "PlanExceeded",
       ancestors: ["QuotaError", "RuntimeError", "StandardError", "Exception"],
       incomplete: false,
-      inheritableByUnread: false,
+      subclassesFrom: null,
+      unreadFrom: [],
     });
   });
 
@@ -101,7 +104,8 @@ describe("what an exception class inherits from", () => {
       name: "UpstreamFailed",
       ancestors: ["HttpClient::Error", "Exception"],
       incomplete: true,
-      inheritableByUnread: false,
+      subclassesFrom: null,
+      unreadFrom: ["HttpClient"],
     });
   });
 
@@ -110,7 +114,17 @@ describe("what an exception class inherits from", () => {
       name: "AccessDenied",
       ancestors: ["Exception"],
       incomplete: true,
-      inheritableByUnread: true,
+      subclassesFrom: { from: "library", library: "AccessDenied" },
+      unreadFrom: ["AccessDenied"],
+    });
+  });
+
+  it("takes the top constant of an unread class's name as the library it comes from", async () => {
+    expect(
+      await read(["Api::Gatekeeper::Denied", "Gatekeeper::Denied"]),
+    ).toMatchObject({
+      subclassesFrom: { from: "library", library: "Gatekeeper" },
+      unreadFrom: ["Gatekeeper"],
     });
   });
 

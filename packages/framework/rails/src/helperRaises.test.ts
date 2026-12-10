@@ -296,9 +296,11 @@ end
       "Finder.new(params[:id]).kept_in_loop\nhead :ok",
       ["200", "throw", "throw", "410"],
     ],
+    // `raise Lost` passes out through the clause that keeps it, and
+    // `raise failure` raises what the clause caught, which may be under Lost.
     [
       "Finder.new(params[:id]).raised_and_kept\nhead :ok",
-      ["200", "throw", "410"],
+      ["200", "throw", "throw", "410"],
     ],
     ["Finder.new(params[:id]).listed\nhead :ok", ["200"]],
     ["Finder.new(params[:id]).others\nhead :ok", ["200", "throw", "410"]],

@@ -865,7 +865,8 @@ describe("responseBranches, reading a raise", () => {
         name: "Denied",
         ancestors: ["StandardError", "Exception"],
         incomplete: false,
-        inheritableByUnread: false,
+        subclassesFrom: null,
+        unreadFrom: [],
       };
       raised.set(call, [{ call, exception, under: {} }]);
     }
