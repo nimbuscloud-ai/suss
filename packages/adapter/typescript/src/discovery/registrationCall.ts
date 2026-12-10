@@ -87,10 +87,10 @@ export interface MountPrefixIndex {
   servedBeside?: ReadonlyMap<string, readonly MountBeside[]>;
   /** By pack that states what it serves beside its routes, the creation site of every app and router it builds. */
   servers?: ReadonlyMap<string, ReadonlySet<string>>;
-  /** Every call that mounts the router with this node id, whether or not its path reads. */
-  mountsOf?(childId: string): readonly MountCall[];
-  /** Where among a call's arguments the routers it mounts are. */
-  routersMountedBy?(call: Node): ReadonlySet<number>;
+  /** By router node id, every call that mounts it, whether or not its path reads. */
+  mountCalls?: ReadonlyMap<string, readonly MountCall[]>;
+  /** By mount call, where among its arguments the routers it mounts are. */
+  mountedRouters?: ReadonlyMap<Node, ReadonlySet<number>>;
 }
 
 /** A call that mounts a router, whether or not the path it mounts it under reads. */

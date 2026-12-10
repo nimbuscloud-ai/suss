@@ -222,7 +222,7 @@ export function buildWrapperIndex(
 
   return {
     wrappersFor: (unit) =>
-      wrappersAround(unit, bySubject, mountPrefixes?.mountsOf),
+      wrappersAround(unit, bySubject, mountPrefixes?.mountCalls ?? NO_MOUNTS),
     unfollowedFor: (subjectId) => unfollowedBySubject.get(subjectId) ?? [],
     unitsIn: (file, pack) => unitsByFile.get(unitKey(file, pack)) ?? [],
   };
@@ -240,6 +240,10 @@ interface StackStep {
 /** More ways down to a router than this are not followed. */
 const MAX_MOUNT_CHAINS = 32;
 
+type MountCallsByRouter = ReadonlyMap<string, readonly MountCall[]>;
+
+const NO_MOUNTS: MountCallsByRouter = new Map();
+
 /**
  * The wrappers around a unit, outermost first. On the routable the unit
  * was registered on, a wrapper the framework runs in registration order
@@ -251,7 +255,7 @@ const MAX_MOUNT_CHAINS = 32;
 function wrappersAround(
   unit: RegisteredUnit,
   bySubject: ReadonlyMap<string, readonly WrapperCandidate[]>,
-  mountsOf: ((childId: string) => readonly MountCall[]) | undefined,
+  mountCalls: MountCallsByRouter,
 ): WrapperReference[] {
   const subjectId = unit.registrationSubjectId;
   if (subjectId === undefined) {
@@ -259,7 +263,7 @@ function wrappersAround(
   }
   const chains = mountChains(
     { subjectId, anchor: routePlaceOf(unit), mounting: false },
-    mountsOf,
+    mountCalls,
   );
   const perChain = chains.map((chain) =>
     chain.flatMap((step) => runningAt(step, bySubject)),
@@ -302,12 +306,12 @@ function routePlaceOf(unit: RegisteredUnit): StackPlace | undefined {
  */
 function mountChains(
   start: StackStep,
-  mountsOf: ((childId: string) => readonly MountCall[]) | undefined,
+  mountCalls: MountCallsByRouter,
 ): StackStep[][] {
   const chains: StackStep[][] = [];
   const climb = (below: StackStep[], seen: ReadonlySet<string>): void => {
     const top = below[0] as StackStep;
-    const mounts = (mountsOf?.(top.subjectId) ?? []).filter(
+    const mounts = (mountCalls.get(top.subjectId) ?? []).filter(
       (mount) => !seen.has(mount.parentRouterId),
     );
     if (mounts.length === 0 || chains.length >= MAX_MOUNT_CHAINS) {
@@ -506,7 +510,7 @@ export function discoverWrapperRegistrations(
     const registered = registeredArguments(
       args,
       wraps,
-      mountPrefixes?.routersMountedBy?.(node) ?? NO_POSITIONS,
+      mountPrefixes?.mountedRouters?.get(node) ?? NO_POSITIONS,
       resolution,
     );
     if (registered === null) {

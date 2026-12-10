@@ -74,8 +74,6 @@ const NO_MOUNTS: MountPrefixIndex = {
   prefixForId: () => "",
 };
 
-const NO_POSITIONS: ReadonlySet<number> = new Set();
-
 type RegistrationMatch = Extract<
   DiscoveryPattern["match"],
   { type: "registrationCall" }
@@ -236,18 +234,15 @@ export function buildMountPrefixIndex(
   );
   const globalPrefixes = agreedGlobalPrefixes(globalPrefixWork, resolution);
   const versionings = agreedVersionings(versioningWork, resolution);
-  const mountsOf = (childId: string): readonly MountCall[] =>
-    callsByChild.get(childId) ?? [];
-  const positionsByCall = new Map<Node, Set<number>>();
+  const mountedRouters = new Map<Node, Set<number>>();
   for (const calls of callsByChild.values()) {
     for (const { call, position } of calls) {
-      const positions = positionsByCall.get(call) ?? new Set<number>();
+      const positions = mountedRouters.get(call) ?? new Set<number>();
       positions.add(position);
-      positionsByCall.set(call, positions);
+      mountedRouters.set(call, positions);
     }
   }
-  const routersMountedBy = (call: Node): ReadonlySet<number> =>
-    positionsByCall.get(call) ?? NO_POSITIONS;
+  const mountCalls: ReadonlyMap<string, readonly MountCall[]> = callsByChild;
   if (
     edgesByChild.size === 0 &&
     globalPrefixes.size === 0 &&
@@ -257,7 +252,7 @@ export function buildMountPrefixIndex(
       servers.size === 0 &&
       callsByChild.size === 0
       ? NO_MOUNTS
-      : { ...NO_MOUNTS, servedBeside, servers, mountsOf, routersMountedBy };
+      : { ...NO_MOUNTS, servedBeside, servers, mountCalls, mountedRouters };
   }
 
   const edges: MountEdges = edgesByChild;
@@ -275,8 +270,8 @@ export function buildMountPrefixIndex(
     versionings,
     servedBeside,
     servers,
-    mountsOf,
-    routersMountedBy,
+    mountCalls,
+    mountedRouters,
   };
 
   function recordedPrefixFor(id: string): string {
