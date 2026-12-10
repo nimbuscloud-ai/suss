@@ -499,3 +499,37 @@ end
     expect(handlers).not.toContain("rescue_from#6");
   });
 });
+
+describe("a raise of ActiveRecord::Rollback", () => {
+  it("reaches a handler for ActiveRecordError and leaves out one for RecordInvalid beside it", async () => {
+    const files: Record<string, string> = {
+      "config/routes.rb": `
+Rails.application.routes.draw do
+  resources :ledgers, only: [:show]
+end
+`,
+      "app/controllers/ledgers_controller.rb": `
+class LedgersController < ActionController::Base
+  rescue_from ActiveRecord::RecordInvalid do
+    head :unprocessable_entity
+  end
+
+  rescue_from ActiveRecord::ActiveRecordError do
+    head :conflict
+  end
+
+  def show
+    raise ActiveRecord::Rollback if params[:dry_run]
+    render json: { result: "done" }
+  end
+end
+`,
+    };
+    const outcomes = outcomesOfShow(
+      await extractRailsProject(files),
+      "LedgersController",
+    );
+    expect(outcomes).toContainEqual([409, "rescue_from#1", false]);
+    expect(outcomes.map((one) => one[1])).not.toContain("rescue_from#0");
+  });
+});
