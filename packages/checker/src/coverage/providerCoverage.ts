@@ -17,6 +17,11 @@ import { predicatesMatch } from "../match.js";
 import { bodiesTellApart } from "./bodyDifferences.js";
 import { consumerDiscriminatesByContent } from "./contentDiscrimination.js";
 import {
+  responseReadOf,
+  responseRootsOf,
+  unsureOf,
+} from "./responseConditions.js";
+import {
   type DeclaredStatusRange,
   extractResponseStatus,
   extractResponseStatusRange,
@@ -225,6 +230,7 @@ function coverageFindings(
         mentionsStatus(p, statusAccessors, successAccessors),
       ),
   );
+  const roots = responseRootsOf(consumer, statusAccessors, successAccessors);
   for (const [status, providerTransitions] of looksAtResponse
     ? providerByStatus
     : []) {
@@ -242,30 +248,27 @@ function coverageFindings(
         ),
     );
 
-    const consumerNonStatusPredicates = consumerForStatus.flatMap((ct) =>
-      getNonStatusConditions(ct, statusAccessors, successAccessors),
-    );
+    // Only a condition that may read the response can tell the sub-cases apart.
+    const consumerNonStatusPredicates = consumerForStatus
+      .flatMap((ct) =>
+        getNonStatusConditions(ct, statusAccessors, successAccessors),
+      )
+      .filter((p) => responseReadOf(p, roots) !== "cannotRead");
 
-    // A consumer with no condition beyond the status treats every
-    // sub-case the same way. That matters only when the bodies give it
-    // something to tell them apart by, and suss read all of them.
-    if (consumerNonStatusPredicates.length === 0) {
-      if (!bodiesTellApart(providerTransitions)) {
-        continue;
-      }
-      for (const pt of providerTransitions) {
-        if (pt.isDefault || pt.conditions.length === 0) {
-          continue;
-        }
-        findings.push({
-          kind: "unhandledProviderCase",
-          boundary,
-          provider: makeSide(provider, pt.id),
-          consumer: makeSide(consumer),
-          description: `Provider returns status ${status} in ${providerTransitions.length} different situations, and the consumer treats them all the same`,
-          severity: "info",
-        });
-      }
+    if (
+      consumerNonStatusPredicates.every(
+        (p) => responseReadOf(p, roots) === "unsure",
+      )
+    ) {
+      const [first, ...rest] = consumerNonStatusPredicates;
+      findings.push(
+        ...allMarkedLow(
+          treatedTheSame(boundary, provider, consumer, status, providerTransitions),
+          first === undefined
+            ? null
+            : `The consumer's branches for status ${status} also test ${unsureOf([first, ...rest], roots)}, and suss couldn't tell whether that comes from the response`,
+        ),
+      );
       continue;
     }
 
@@ -315,6 +318,33 @@ function coverageFindings(
   }
 
   return findings;
+}
+
+/**
+ * A finding for each situation past the default, for a consumer with
+ * nothing to tell them apart by. It matters only when the bodies give it
+ * something to tell them apart by, and suss read all of them.
+ */
+function treatedTheSame(
+  boundary: Finding["boundary"],
+  provider: BehavioralSummary,
+  consumer: BehavioralSummary,
+  status: number,
+  providerTransitions: readonly Transition[],
+): Finding[] {
+  if (!bodiesTellApart(providerTransitions)) {
+    return [];
+  }
+  return providerTransitions
+    .filter((pt) => !pt.isDefault && pt.conditions.length > 0)
+    .map((pt) => ({
+      kind: "unhandledProviderCase",
+      boundary,
+      provider: makeSide(provider, pt.id),
+      consumer: makeSide(consumer),
+      description: `Provider returns status ${status} in ${providerTransitions.length} different situations, and the consumer treats them all the same`,
+      severity: "info",
+    }));
 }
 
 /**

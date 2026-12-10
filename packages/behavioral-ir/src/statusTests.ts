@@ -160,6 +160,11 @@ export function refEndsInMember(v: ValueRef, reads: StatusMembers): boolean {
   return !members.slice(0, -1).some((member) => reads.body.has(member));
 }
 
+/** Whether `v` reads through one of the members the body is read through, as `res.json` does. */
+export function readsThroughBody(v: ValueRef, reads: StatusMembers): boolean {
+  return membersRead(v).some((member) => reads.body.has(member));
+}
+
 /** The list a pack gave, or the default when it gave none. */
 function named(
   given: readonly string[] | undefined,
