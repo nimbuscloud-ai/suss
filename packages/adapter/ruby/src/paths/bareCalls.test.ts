@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { parseRuby } from "../parser.js";
-import { isBareMethodCall, localsVisibleIn } from "./bareCalls.js";
+import {
+  isBareMethodCall,
+  localNamesIn,
+  localsVisibleIn,
+} from "./bareCalls.js";
 
 import type { RbNode } from "../parser.js";
 
@@ -85,5 +89,21 @@ describe("localsVisibleIn", () => {
     expect(visible.has("kind")).toBe(true);
     expect(visible.has("names")).toBe(true);
     expect(visible.has("suppress_errors")).toBe(true);
+  });
+});
+
+describe("localNamesIn", () => {
+  it("binds no local for an assignment through a setter or an index", async () => {
+    const tree = await parseRuby(
+      [
+        "def update",
+        "  response.status = 404",
+        "  params[:page] = 1",
+        "  total, self.count = 1, 2",
+        "end",
+      ].join("\n"),
+    );
+    const method = tree.rootNode.namedChild(0) as RbNode;
+    expect([...localNamesIn(method)]).toEqual(["total"]);
   });
 });

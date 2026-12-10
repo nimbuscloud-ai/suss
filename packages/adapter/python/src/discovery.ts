@@ -62,11 +62,14 @@ import { effectSitesIn, invocationSites } from "./paths/effects.js";
 import {
   raisedResponses,
   returnedResponseBody,
+  returnedResponseName,
   returnedResponseStatus,
   returnedResponseStatusArgument,
+  returnsLibraryResponse,
   statusNumberOf,
 } from "./paths/raisedResponses.js";
 import { returnedBodyShape } from "./paths/returnedShape.js";
+import { type StatusWrite, statusWritesIn } from "./paths/statusWrites.js";
 import { askFileSources, slotProvenance } from "./provenance.js";
 import { isSentThroughModel } from "./returnedModel.js";
 import { stdlibEffects } from "./stdlib/dispatch.js";
@@ -860,7 +863,9 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
     constants: options.ctx.pattern.statusCodeConstants ?? {},
   });
   const terminals = bodyTerminals(body, raised);
-  if (terminals.length === 0) {
+  const sets = statusSetsIn(options.definitionNode, options.ctx);
+  // A body that sets a status and runs off the end sends that status.
+  if (terminals.length === 0 && sets.writes.length === 0) {
     return null;
   }
 
@@ -872,6 +877,8 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
     branchOf: (found) => terminalBranchOf(found, options.ctx),
     fallthrough: fallthroughBranch(options.definitionNode, options.ctx),
     facts: options.ctx.facts,
+    statusWrites: sets.writes,
+    sendsStatusOf: (found) => statusSentFrom(found, sets, options.ctx),
   });
   const [only] = branches;
   const alwaysRaises = only?.terminal.kind === "throw";
@@ -880,6 +887,73 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
     (only !== undefined && saysMoreThanDeclared(only, options.ctx))
     ? branches
     : null;
+}
+
+/** The statuses a route sets on response objects, and its parameters of a class the library hands it to set one on. */
+interface StatusSets {
+  writes: StatusWrite[];
+  injected: string[];
+}
+
+function statusSetsIn(
+  definitionNode: PyNode,
+  ctx: TerminalContext,
+): StatusSets {
+  const declared = ctx.pattern.statusWrites;
+  if (declared === undefined) {
+    return { writes: [], injected: [] };
+  }
+  const types = new Set(declared.injectedTypes ?? []);
+  const injected = children(field(definitionNode, "parameters")).flatMap(
+    (param) => {
+      const named = parameterNameAndType(param);
+      return named !== null && annotatedAs(named.typeNode, types, ctx.module)
+        ? [named.name]
+        : [];
+    },
+  );
+  const writes = statusWritesIn(
+    field(definitionNode, "body"),
+    declared.attributes,
+    {
+      module: ctx.module,
+      facts: ctx.facts,
+      constants: ctx.pattern.statusCodeConstants ?? {},
+    },
+  );
+  return { writes, injected };
+}
+
+/**
+ * The objects whose status a terminal sends when one was set on its
+ * path: the response a return gives back by name, or the parameter the
+ * library hands the route when the return, or the end of the body, gives
+ * back anything that is not a response with a status of its own.
+ */
+function statusSentFrom(
+  found: BodyTerminal | null,
+  sets: StatusSets,
+  ctx: TerminalContext,
+): readonly string[] {
+  if (found === null) {
+    return sets.injected;
+  }
+  if (found.type !== "return" || sets.writes.length === 0) {
+    return [];
+  }
+  const options = {
+    calls: ctx.pattern.responseConstructors ?? [],
+    module: ctx.module,
+    facts: ctx.facts,
+  };
+  const name = returnedResponseName(found.statement, options);
+  if (name !== null) {
+    return [name];
+  }
+  const ownStatus =
+    returnsLibraryResponse(found.statement, options) ||
+    statusOfReturnIn(found.statement, ctx.pattern, ctx).kind !== "none";
+  return ownStatus ? [] : sets.injected;
 }
 
 /**
@@ -2062,17 +2136,23 @@ function isInjectedType(
   typeNode: PyNode | null,
   reading: ParameterReading,
 ): boolean {
-  if (typeNode === null || reading.injectedTypes.size === 0) {
+  return annotatedAs(typeNode, reading.injectedTypes, reading.module);
+}
+
+/** Whether an annotation is one of these classes, by the dotted path the file imported it from. */
+function annotatedAs(
+  typeNode: PyNode | null,
+  types: ReadonlySet<string>,
+  module: ModuleBinding,
+): boolean {
+  if (typeNode === null || types.size === 0) {
     return false;
   }
   // The grammar wraps an annotation's expression in a `type` node.
   const written =
     typeNode.type === "type" ? (typeNode.namedChild(0) ?? null) : typeNode;
-  const origin = written === null ? null : originOf(written, reading.module);
-  return (
-    origin !== null &&
-    reading.injectedTypes.has(`${origin.module}.${origin.name}`)
-  );
+  const origin = written === null ? null : originOf(written, module);
+  return origin !== null && types.has(`${origin.module}.${origin.name}`);
 }
 
 /**

@@ -511,6 +511,14 @@ export function flaskRestxFramework(
           raisedClass: HTTP_EXCEPTION,
         })),
         libraryExceptions: LIBRARY_EXCEPTIONS,
+        // `make_response(body, 201)` builds a response with its status,
+        // and `resp.status_code = 404` on it before it's returned sets it
+        // again.
+        responseConstructors: [
+          "flask.make_response",
+          "flask.helpers.make_response",
+        ].map((callee) => ({ callee, statusArgument: 1 })),
+        statusWrites: { attributes: ["status_code", "status"] },
         wrappers: flaskRestxWrappers(modules),
       },
     ],

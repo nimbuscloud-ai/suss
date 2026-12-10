@@ -169,6 +169,21 @@ Each adapter tells the engine which tests to keep through `keepsArms`. It keeps 
 
 Those two arms go on as separate paths to every later terminal, and the end of the body adds the rejoined path as well. A `switch (res.status)` keeps its cases the same way, since each case's condition compares the status with its label. Every other test merges the usual way.
 
+#### Marks
+
+A handler can set the status before the statement that sends the response:
+
+```ts
+if (missing) {
+  res.status(404);
+}
+res.send(body);
+```
+
+The adapter passes each such write to the engine as a mark, through `marksByStmt`. A path remembers the marks it passed, in order, and the result lists them beside each path, in `marks` for a terminal and `fallthroughMarks` for a path off the end.
+
+Two paths that passed different marks don't merge, so `res.send` above gets one path with the mark and one without. Paths that passed the same marks merge as before. A mark isn't a condition, so it never shows up in a transition's conditions. Each adapter reads the last mark on a path to decide the status of the response that ends it. When the engine degrades a body, it doesn't record any marks.
+
 ### Unmodeled control flow
 
 The engine doesn't model these shapes:

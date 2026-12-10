@@ -195,6 +195,33 @@ describe("a route handler that returns through a helper", () => {
   });
 });
 
+describe("a pages API route that sets the status before res.json", () => {
+  it("sends the status set on a line of its own", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/pages/api/items.ts",
+      `
+        import type { NextApiRequest, NextApiResponse } from "next";
+
+        export default function handler(req: NextApiRequest, res: NextApiResponse) {
+          if (req.method !== "GET") {
+            res.status(405);
+            return res.json({ error: "method" });
+          }
+          res.statusCode = 202;
+          res.json({ ok: true });
+        }
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [nextjsFramework()],
+    }).extractAll();
+
+    expect(summaries.map(statusesOf)).toEqual([[202, 405]]);
+  });
+});
+
 describe("server actions", () => {
   async function extract(
     files: Record<string, string>,

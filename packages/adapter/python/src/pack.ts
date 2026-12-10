@@ -406,6 +406,12 @@ export interface RouteConventions {
    */
   responseConstructors?: PyStatusCall[];
   /**
+   * How a route sets the status of a response before the library sends
+   * it, `response.status_code = 202`. A return sends the last status set
+   * on its path.
+   */
+  statusWrites?: PyStatusWrites;
+  /**
    * The callables that say which part of the request a parameter is read
    * from, by the callee's name, written as the default or inside
    * `Annotated[...]`: FastAPI's `x_tenant_id: str = Header()` is a header.
@@ -553,6 +559,19 @@ export interface PyStatusCall {
   raises?: true;
   /** The class in `libraryExceptions` the call raises, or one below it that has the call's status. Left out when the callee is the class. */
   raisedClass?: string;
+}
+
+/**
+ * Where a route sets a status on a response object. A return of a
+ * response one of `responseConstructors` built sends the status set on
+ * that object. A return of anything else sends the status set on a
+ * parameter of one of `injectedTypes`.
+ */
+export interface PyStatusWrites {
+  /** The attributes that set the status, `status_code`. */
+  attributes: string[];
+  /** The classes the library hands a route as a parameter to set the status on, by dotted path, FastAPI's `fastapi.Response`. */
+  injectedTypes?: string[];
 }
 
 /** One of a library's exception classes. */

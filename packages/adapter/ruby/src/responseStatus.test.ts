@@ -135,6 +135,64 @@ async function onlyReading(
   return readings(branches)[0] as Reading<number>;
 }
 
+describe("responseBranches, a status set before the action responds", () => {
+  const SETTING: Partial<ControllerActions> = {
+    ...RAILS_LIKE,
+    statusWrites: [
+      { receiver: "response", attribute: "status" },
+      { receiver: "self", attribute: "status" },
+    ],
+  };
+
+  it("sends it from a render with no status and from the implicit render, on the paths that set it", async () => {
+    const branches = await branchesOf(
+      [
+        "    if item.nil?",
+        "      response.status = :not_found",
+        "      render json: {}",
+        "      return",
+        "    end",
+        "    self.status = 202",
+      ].join("\n"),
+      SETTING,
+    );
+    expect(readings(branches)).toMatchObject([
+      { kind: "written", value: 404 },
+      { kind: "written", value: 202 },
+    ]);
+  });
+
+  it("leaves a response with a status of its own alone, and reports a status it can't settle", async () => {
+    expect(
+      await onlyReading(
+        "    response.status = 404\n    head :no_content",
+        SETTING,
+      ),
+    ).toMatchObject({ kind: "written", value: 204 });
+    expect(
+      await onlyReading(
+        "    response.status = params[:code]\n    render json: {}",
+        SETTING,
+      ),
+    ).toMatchObject({ kind: "unreadable" });
+  });
+
+  it("leaves out a setter on a local, on another receiver, and one the pack doesn't list", async () => {
+    expect(
+      await onlyReading(
+        [
+          "    response = fetch_upstream",
+          "    response.status = 500",
+          "    other.status = 500",
+          "    self.code = 500",
+          "    render json: {}",
+        ].join("\n"),
+        SETTING,
+      ),
+    ).toEqual({ kind: "absent" });
+  });
+});
+
 describe("responseBranches, reading one response call", () => {
   it("reads a status written as one of the names the pack declares", async () => {
     expect(

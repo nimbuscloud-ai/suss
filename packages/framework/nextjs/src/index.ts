@@ -295,12 +295,29 @@ export function nextjsFramework(): PatternPack {
         extraction: {
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
         kind: "throw",
         match: { type: "throwExpression" },
         extraction: {},
+      },
+    ],
+
+    // A pages handler can set the status on a line of its own and send
+    // the response after it.
+    statusWrites: [
+      {
+        type: "parameterMethodCall",
+        parameterPosition: 1,
+        method: "status",
+        statusArgument: 0,
+      },
+      {
+        type: "parameterPropertyWrite",
+        parameterPosition: 1,
+        property: "statusCode",
       },
     ],
 

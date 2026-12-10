@@ -19,9 +19,12 @@ import { Node } from "ts-morph";
 import { settledConstantOf } from "@suss/values";
 
 import { writesToBinding } from "../facts/assignments.js";
+import { parseConditionExpression } from "../predicates.js";
 import { evaluatedValue } from "../values/evaluator.js";
 
+import type { RawCondition } from "@suss/extractor";
 import type { Expression, Node as TsNode } from "ts-morph";
+import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 
 /** One arm of a status written as a choice. */
@@ -62,6 +65,19 @@ export function statusChoicesOf(
     { status: whenTrue, condition, conditionText, whenTrue: true },
     { status: whenFalse, condition, conditionText, whenTrue: false },
   ];
+}
+
+/** The test that picks one arm, as a condition on the branch that sends its status. */
+export function conditionPicking(
+  choice: StatusChoice,
+  func: FunctionRoot,
+): RawCondition {
+  return {
+    sourceText: choice.conditionText,
+    structured: parseConditionExpression(choice.condition, func),
+    polarity: choice.whenTrue ? "positive" : "negative",
+    source: "explicit",
+  };
 }
 
 /**

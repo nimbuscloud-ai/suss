@@ -57,6 +57,10 @@ import {
 } from "./terminals/index.js";
 import { parameterNameAt } from "./terminals/shared.js";
 import {
+  findStatusWrites,
+  type WrittenStatus,
+} from "./terminals/statusWrites.js";
+import {
   type DescentBarriers,
   isDescentStop,
   NO_BARRIERS,
@@ -78,6 +82,7 @@ import type {
   RawEffect,
   RawTerminal,
   SettledCondition,
+  StatusWritePattern,
   TerminalPattern,
 } from "@suss/extractor";
 import type { FunctionRoot } from "./conditions.js";
@@ -149,20 +154,27 @@ function underHandlers(
   return rethrowsWhatCallsRaise(node, func) ? { raisedAtCalls: true } : thrown;
 }
 
-/** The name an error handler gives the error the framework hands it, from the terminals the adapter reads it with. */
-function handedErrorName(
-  func: FunctionRoot,
+/** Which parameter an error handler takes the error in, from the terminals the adapter reads it with. */
+function handedErrorPosition(
   patterns: readonly TerminalPattern[],
-): string | null {
+): number | undefined {
   for (const { match } of patterns) {
     if (
       match.type === "parameterMethodCall" &&
       match.errorParameterPosition !== undefined
     ) {
-      return parameterNameAt(func, match.errorParameterPosition);
+      return match.errorParameterPosition;
     }
   }
-  return null;
+  return undefined;
+}
+
+/** The name an error handler gives the error the framework hands it. */
+function handedErrorName(
+  func: FunctionRoot,
+  patterns: readonly TerminalPattern[],
+): string | null {
+  return parameterNameAt(func, handedErrorPosition(patterns));
 }
 
 /**
@@ -366,6 +378,7 @@ export function extractRawBranches(
   collectCallAccounting = false,
   keepsArmsIn?: KeepsArmsIn,
   handOff?: ResponseHandOffOptions,
+  statusWrites: readonly StatusWritePattern[] = [],
 ): RawBranchResult {
   const keepsArms = keepsArmsIn?.(func);
   const { terminals, invocations, recognized } = walkBodyOnce(
@@ -440,13 +453,42 @@ export function extractRawBranches(
             },
           ),
         ]);
-  const { byTerminal, placement } = computePathConditions(
-    func,
-    [...terminals.map(({ node }) => node), ...handOffs.map(({ call }) => call)],
+  // `res.status(404)` inside `res.status(404).json(body)` is part of the
+  // terminal, which reads its status already.
+  const matched = new Set(terminals.map(({ node }) => node));
+  const errorName = handedErrorName(func, terminalPatterns);
+  const errorPosition = handedErrorPosition(terminalPatterns);
+  const writes = findStatusWrites(func, statusWrites, {
     barriers,
-    endings,
-    keepsArms,
-  );
+    resolution,
+    errorParameter:
+      errorPosition === undefined ? null : { func, position: errorPosition },
+  }).filter((site) => !writesTerminal(site.node, matched));
+  const { byTerminal, placement, marks, conditionalMarks } =
+    computePathConditions(
+      func,
+      [
+        ...terminals.map(({ node }) => node),
+        ...handOffs.map(({ call }) => call),
+      ],
+      barriers,
+      endings,
+      keepsArms,
+      writes.map(({ node }) => node),
+    );
+  const statusSetAt = new Map(writes.map((site) => [site.node, site]));
+  // What the last status set on a path comes to, or nothing when the
+  // path set none and the terminal keeps its default.
+  const statusesAfter = (passed: readonly Node[]): WrittenStatus[] => {
+    const last = passed[passed.length - 1];
+    const site = last === undefined ? undefined : statusSetAt.get(last);
+    if (site === undefined) {
+      return [];
+    }
+    return conditionalMarks.has(site.node)
+      ? [{ statusCode: { type: "dynamic", sourceText: site.node.getText() } }]
+      : site.statuses;
+  };
 
   // Synthesise a fall-through terminal when (a) the pack opted in by
   // including `{ type: "functionFallthrough" }` in its terminals,
@@ -491,22 +533,27 @@ export function extractRawBranches(
 
   const settled = new Map<Node, SettledCondition | null>();
   const handlers = handlersIn(func);
-  const errorName = handedErrorName(func, terminalPatterns);
   const branchesAt = (
     node: Node,
     terminal: RawTerminal,
     whenAlso?: RawCondition,
+    sendsWrittenStatus = false,
   ): RawBranch[] => {
     // A terminal that no path from the entry reaches doesn't make a
     // branch, since a terminal that cannot fire is not behavior.
     const conditionLists = byTerminal.get(node) ?? [];
+    const marksOnPaths = marks.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
     const raise = underHandlers(node, terminal, handlers, func);
-    const fromError =
-      terminal.statusCode?.type === "dynamic"
-        ? terminal.statusCode.fromError
-        : undefined;
-    return conditionLists.map((infos): RawBranch => {
+    const branchOn = (
+      infos: ConditionInfo[],
+      sent: RawTerminal,
+      alsoWhen: readonly (RawCondition | undefined)[],
+    ): RawBranch => {
+      const fromError =
+        sent.statusCode?.type === "dynamic"
+          ? sent.statusCode.fromError
+          : undefined;
       const handed =
         errorName === null ? null : handedErrorOn(infos, errorName, fromError);
       // When two terminals share a node, `whenAlso` is the only thing
@@ -524,22 +571,41 @@ export function extractRawBranches(
                 : settledConditionOf(info.expression, resolution),
           ),
         ),
-        ...(whenAlso === undefined ? [] : [whenAlso]),
+        ...alsoWhen.flatMap((one) => (one === undefined ? [] : [one])),
       ];
       return {
         conditions,
-        terminal,
+        terminal: sent,
         effects: [] as RawEffect[],
-        location: terminal.location,
+        location: sent.location,
         ...(loopAround === undefined ? {} : { loopAround }),
         isDefault: isDefaultConditionList(infos),
         ...raise,
         ...(handed === null ? {} : { handedError: handed }),
       };
+    };
+    return conditionLists.flatMap((infos, at): RawBranch[] => {
+      const written = sendsWrittenStatus
+        ? statusesAfter(marksOnPaths[at] ?? [])
+        : [];
+      if (written.length === 0) {
+        return [branchOn(infos, terminal, [whenAlso])];
+      }
+      return written.map((status) =>
+        branchOn(infos, { ...terminal, statusCode: status.statusCode }, [
+          whenAlso,
+          status.whenAlso,
+        ]),
+      );
     });
   };
-  const rawBranches: RawBranch[] = terminals.flatMap(
-    ({ node, terminal, whenAlso }) => branchesAt(node, terminal, whenAlso),
+  const rawBranches: RawBranch[] = terminals.flatMap((found) =>
+    branchesAt(
+      found.node,
+      found.terminal,
+      found.whenAlso,
+      found.sendsWrittenStatus === true,
+    ),
   );
 
   // Two branches with the same conditions, terminal and location are
@@ -569,9 +635,12 @@ export function extractRawBranches(
   const placed = [...distinctBranches, ...reaching];
 
   // A call the terminal reader itself matched, `res.json(body)`, is the
-  // terminal and would otherwise count twice. A call whose result a
-  // terminal describes, `return toView(row)`, is a different node.
-  const terminalNodes = new Set(terminals.map(({ node }) => node));
+  // terminal and would otherwise count twice. So is a status write that
+  // passes nothing but the status, which the terminal sends.
+  const terminalNodes = new Set([
+    ...terminals.map(({ node }) => node),
+    ...writes.filter((site) => !site.passesMore).map(({ node }) => node),
+  ]);
 
   if (invocations.length > 0) {
     const sideEffects = invocations.filter(

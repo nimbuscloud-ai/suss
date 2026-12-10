@@ -462,3 +462,38 @@ describe("honoFramework, defaultHook", () => {
     ).toEqual([400, 200]);
   });
 });
+
+describe("honoFramework, c.status on a line of its own", () => {
+  it("sends the status c.status set from c.json, and leaves a redirect its own", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app.ts",
+      `
+        import { Hono } from "hono";
+        const app = new Hono();
+        app.post("/items", (c) => {
+          c.status(201);
+          return c.json({ created: true });
+        });
+        app.get("/moved", (c) => {
+          c.status(201);
+          return c.redirect("/elsewhere");
+        });
+      `,
+    );
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [honoFramework()],
+      cacheDir: null,
+    });
+    const summaries = await adapter.extractAll();
+    const statuses = summaries.map((s) =>
+      s.transitions.map((t) =>
+        t.output.type === "response" && t.output.statusCode?.type === "literal"
+          ? t.output.statusCode.value
+          : null,
+      ),
+    );
+    expect(statuses).toEqual([[201], [302]]);
+  });
+});
