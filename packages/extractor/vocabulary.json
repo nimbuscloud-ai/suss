@@ -151,6 +151,7 @@
   "param": "suss: what a name the source fills in at run time is written as",
   "parameter": "expression kind the extractor records",
   "parameterMethodCall": "suss: TerminalMatch variant tag",
+  "parameterPropertyWrite": "suss: StatusWritePattern variant tag, an assignment to a property of a handler parameter",
   "parent": "suss: sub-unit name part, the name of the unit the callback is written in",
   "passedTo": "suss: CallStep variant tag, the call a result is passed to as an argument",
   "path": "suss: RestSemantics field; also a base URL reading tag, a library that reads a URL starting with // as a path under the base",

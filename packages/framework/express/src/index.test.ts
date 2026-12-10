@@ -997,4 +997,143 @@ describe("expressFramework: the status of a thrown error", () => {
     `);
     expect(sent(route)).toEqual([200, 404]);
   });
+
+  it("gives an error handler that sets the status on a line of its own the status of each error", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      import { Missing, NotFound } from "./errors";
+      const app = express();
+      function find(id: string) {
+        if (id === "") { throw new NotFound(); }
+        return id;
+      }
+      app.get("/items/:id", (req: any, res: any) => {
+        if (req.params.id === "x") { throw new Missing(); }
+        res.json({ id: find(req.params.id) });
+      });
+      app.use(function renderError(err: any, req: any, res: any, next: any) {
+        const statusCode = err.status || 500;
+        res.status(statusCode);
+        res.type("text/plain");
+        return res.send(err.message);
+      });
+    `);
+    expect([...sent(route)].sort()).toEqual([200, 404, [500, "low"]].sort());
+  });
+});
+
+describe("expressFramework: a status set before the response is sent", () => {
+  /** Each route's statuses by path, with the text of a status suss couldn't settle. */
+  async function statusesByPath(
+    app: string,
+  ): Promise<Record<string, unknown[]>> {
+    const project = createTestProject();
+    project.createSourceFile("app.ts", app);
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [expressFramework()],
+    });
+    const summaries = await adapter.extractAll();
+    return Object.fromEntries(
+      summaries.flatMap((one) => {
+        const semantics = one.identity.boundaryBinding?.semantics;
+        if (semantics?.name !== "rest") {
+          return [];
+        }
+        const statuses = one.transitions.flatMap((t) => {
+          const status =
+            t.output.type === "response" ? t.output.statusCode : null;
+          if (status?.type === "literal") {
+            return [status.value];
+          }
+          return status !== null && "sourceText" in status
+            ? [status.sourceText]
+            : [];
+        });
+        return [[semantics.path, statuses]];
+      }),
+    );
+  }
+
+  it("sends the status written on a line before the response, in each arm that writes one", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      const app = express();
+      app.get("/split/:id", (req, res) => {
+        if (req.params.id === "x") {
+          res.status(404);
+          return res.send("missing");
+        }
+        res.send("ok");
+      });
+      app.get("/split-var/:id", (req, res) => {
+        const code = req.params.id === "x" ? 404 : 200;
+        res.status(code);
+        res.send("ok");
+      });
+      app.get("/arm/:id", (req, res) => {
+        if (req.params.id === "x") {
+          res.status(410);
+        }
+        res.json({ ok: true });
+      });
+    `);
+    expect(statuses).toEqual({
+      "/split/:id": [404, 200],
+      "/split-var/:id": [404, 200],
+      "/arm/:id": [410, 200],
+    });
+  });
+
+  it("reads res.statusCode and writeHead the same way as res.status", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      const app = express();
+      app.get("/property", (req, res) => {
+        res.statusCode = 404;
+        res.json({ missing: true });
+      });
+      app.get("/write-head", (req, res) => {
+        res.writeHead(404);
+        res.end();
+      });
+    `);
+    expect(statuses).toEqual({ "/property": [404], "/write-head": [404] });
+  });
+
+  it("leaves a status it can't settle unsettled, and lets a response with its own status keep it", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      declare function load(): number;
+      const app = express();
+      app.get("/unread", (req, res) => {
+        res.status(load());
+        res.json({ missing: true });
+      });
+      app.get("/chained", (req, res) => {
+        res.status(404);
+        res.status(201).json({ ok: true });
+      });
+      app.get("/redirect", (req, res) => {
+        res.status(404);
+        res.redirect("/elsewhere");
+      });
+      app.get("/send-status", (req, res) => {
+        res.status(404);
+        res.sendStatus(204);
+      });
+      app.get("/header-between", (req, res) => {
+        res.status(409);
+        res.set("x-reason", "taken");
+        res.json({ conflict: true });
+      });
+    `);
+    expect(statuses).toEqual({
+      "/unread": ["load()"],
+      "/chained": [201],
+      "/redirect": [302],
+      "/send-status": [204],
+      "/header-between": [409],
+    });
+  });
 });

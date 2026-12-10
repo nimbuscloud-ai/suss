@@ -296,6 +296,7 @@ export type {
   SharedInclude,
   SkipRules,
   StatedRequest,
+  StatusWritePattern,
   SubclassOfMatch,
   TerminalExtraction,
   TerminalMatch,

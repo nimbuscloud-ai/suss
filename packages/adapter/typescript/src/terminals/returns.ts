@@ -13,7 +13,6 @@ import {
 
 import { importedRootsOf, namedImportsOf } from "../discovery/importScan.js";
 import { endLineOf, startLineOf } from "../lines.js";
-import { parseConditionExpression } from "../predicates.js";
 import { extractShape } from "../shapes/shapes.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
@@ -22,6 +21,7 @@ import {
   type ExtractionContext,
   extractBody,
   extractStatusCode,
+  sendsWrittenStatus,
 } from "./extract.js";
 import { type ResolveCallee, resolveHelperReturn } from "./helperResolution.js";
 import {
@@ -29,7 +29,7 @@ import {
   returnPositionOf,
   unwrapValue,
 } from "./shared.js";
-import { statusChoicesOf } from "./statusBranches.js";
+import { conditionPicking, statusChoicesOf } from "./statusBranches.js";
 
 import type { RawTerminal, TerminalPattern } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
@@ -44,7 +44,7 @@ import type { FoundTerminal } from "./shared.js";
  * Returns `{ calls }` where `calls[0]` is innermost (closest to param) and
  * `calls[N-1]` is the outermost (the matched node), or null on mismatch.
  */
-function unwrapMethodChain(
+export function unwrapMethodChain(
   call: CallExpression,
   match: Extract<TerminalPattern["match"], { type: "parameterMethodCall" }>,
   func: FunctionRoot,
@@ -351,7 +351,11 @@ export function tryMatchParameterMethodCall(
     },
   };
 
-  const base = { node, ...(source !== null ? { source } : {}) };
+  const base = {
+    node,
+    ...(source !== null ? { source } : {}),
+    ...(sendsWrittenStatus(ctx) ? { sendsWrittenStatus: true as const } : {}),
+  };
   const argument = statusArgument(calls, pattern.extraction);
   const choices =
     argument === null ? null : statusChoicesOf(argument, resolution);
@@ -364,12 +368,7 @@ export function tryMatchParameterMethodCall(
       ...terminal,
       statusCode: { type: "literal" as const, value: choice.status },
     },
-    whenAlso: {
-      sourceText: choice.conditionText,
-      structured: parseConditionExpression(choice.condition, func),
-      polarity: choice.whenTrue ? ("positive" as const) : ("negative" as const),
-      source: "explicit" as const,
-    },
+    whenAlso: conditionPicking(choice, func),
   }));
 }
 
@@ -569,7 +568,14 @@ function buildReturnTerminal(
   };
   // The caller passes either the return statement or the body of a
   // concise arrow, which is the return the terminal came from.
-  return { node: locationNode, source: locationNode, terminal };
+  return {
+    node: locationNode,
+    source: locationNode,
+    terminal,
+    ...(pattern.extraction.sendsWrittenStatus === true
+      ? { sendsWrittenStatus: true as const }
+      : {}),
+  };
 }
 
 /**

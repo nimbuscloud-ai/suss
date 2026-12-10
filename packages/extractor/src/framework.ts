@@ -1423,7 +1423,38 @@ export interface TerminalExtraction {
     | { from: "argument"; position: number; minArgs?: number }; // res.json(data) → position: 0
   /** Fallback status code when none is extracted. e.g. Express res.json() defaults to 200. */
   defaultStatusCode?: number;
+  /**
+   * When the terminal writes no status of its own, it sends the last one
+   * the pack's `statusWrites` set on its path, and `defaultStatusCode`
+   * only when none did. Express's `res.json(body)` sets this, and
+   * `res.redirect(url)` leaves it out, since it writes 302 over whatever
+   * was set.
+   */
+  sendsWrittenStatus?: boolean;
 }
+
+/**
+ * A statement that sets the status of the response a handler sends
+ * later, without sending anything itself.
+ */
+export type StatusWritePattern =
+  | {
+      /** `res.status(404)` or `res.writeHead(404, headers)` on a line of its own. */
+      type: "parameterMethodCall";
+      /** Which parameter is the response object. */
+      parameterPosition: number;
+      method: string;
+      /** Which argument is the status. */
+      statusArgument: number;
+      /** Calls that return the response itself, as in `TerminalMatch`, so `res.set(h).status(404)` counts. */
+      passThroughMethods?: string[];
+    }
+  | {
+      /** `res.statusCode = 404`. */
+      type: "parameterPropertyWrite";
+      parameterPosition: number;
+      property: string;
+    };
 
 export interface TerminalPattern {
   /**
@@ -2013,6 +2044,13 @@ export interface PatternPack {
   languages: string[];
   discovery: DiscoveryPattern[];
   terminals: TerminalPattern[];
+  /**
+   * The statements that set the status of a response sent later, which
+   * a terminal with `sendsWrittenStatus` sends. A pack whose handlers
+   * return their response, and never set a status ahead of it, leaves
+   * this out.
+   */
+  statusWrites?: StatusWritePattern[];
   contractReading?: ContractPattern;
   inputMapping: InputMappingPattern;
   /**

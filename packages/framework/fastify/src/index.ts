@@ -75,7 +75,7 @@ export function fastifyFramework(
         },
       },
       {
-        // reply.send(body): implicit 200
+        // reply.send(body): the status set before it, or 200
         kind: "response",
         match: {
           type: "parameterMethodCall",
@@ -85,6 +85,7 @@ export function fastifyFramework(
         extraction: {
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
@@ -119,7 +120,30 @@ export function fastifyFramework(
         },
         extraction: {
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
+      },
+    ],
+
+    // `reply.code(201)` on a line of its own sets the status of what the
+    // handler sends or returns after it.
+    statusWrites: [
+      {
+        type: "parameterMethodCall",
+        parameterPosition: 1,
+        method: "code",
+        statusArgument: 0,
+      },
+      {
+        type: "parameterMethodCall",
+        parameterPosition: 1,
+        method: "status",
+        statusArgument: 0,
+      },
+      {
+        type: "parameterPropertyWrite",
+        parameterPosition: 1,
+        property: "statusCode",
       },
     ],
 

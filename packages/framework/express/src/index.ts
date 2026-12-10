@@ -151,12 +151,13 @@ export function expressFramework(
         },
       },
       {
-        // res.json(body): implicit 200
+        // res.json(body): the status set before it, or 200
         kind: "response",
         match: responseChain("json"),
         extraction: {
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
@@ -169,12 +170,13 @@ export function expressFramework(
         },
       },
       {
-        // res.send(body): implicit 200
+        // res.send(body): the status set before it, or 200
         kind: "response",
         match: responseChain("send"),
         extraction: {
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
@@ -187,12 +189,13 @@ export function expressFramework(
         },
       },
       {
-        // res.end(): implicit 200 with no body
+        // res.end(): the status set before it, or 200, with no body
         kind: "response",
         match: responseChain("end"),
         extraction: {
           body: { from: "argument", position: 0 },
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
       },
       {
@@ -221,6 +224,29 @@ export function expressFramework(
         match: { type: "throwExpression" },
         extraction: {},
         thrownStatusFields: ["status", "statusCode"],
+      },
+    ],
+
+    // A handler can set the status on a line of its own and send the
+    // response after it. `res.redirect(url)` writes 302 over it.
+    statusWrites: [
+      {
+        type: "parameterMethodCall",
+        parameterPosition: 1,
+        method: "status",
+        statusArgument: 0,
+        passThroughMethods: HEADER_SETTERS,
+      },
+      {
+        type: "parameterMethodCall",
+        parameterPosition: 1,
+        method: "writeHead",
+        statusArgument: 0,
+      },
+      {
+        type: "parameterPropertyWrite",
+        parameterPosition: 1,
+        property: "statusCode",
       },
     ],
 

@@ -3,7 +3,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { createFixtureProject } from "@suss/test-project";
+import { createFixtureProject, createTestProject } from "@suss/test-project";
 
 import { fastifyFramework } from "./index.js";
 
@@ -268,5 +268,43 @@ describe("fastifyFramework: integration", () => {
       return "theme" in body.properties && "locale" in body.properties;
     });
     expect(defaultsHandler).toBeDefined();
+  });
+});
+
+describe("fastifyFramework: a code set before the reply is sent", () => {
+  it("sends the code set on a line of its own from reply.send and from a returned value", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "app.ts",
+      `
+        import Fastify from "fastify";
+        const app = Fastify();
+        app.get("/send", async (request, reply) => {
+          reply.code(404);
+          return reply.send({ missing: true });
+        });
+        app.get("/returned", async (request, reply) => {
+          reply.status(201);
+          return { created: true };
+        });
+        app.get("/property", async (request, reply) => {
+          reply.statusCode = 202;
+          return reply.send({ accepted: true });
+        });
+      `,
+    );
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [fastifyFramework()],
+    });
+    const summaries = await adapter.extractAll();
+    const statuses = summaries.map((s) =>
+      s.transitions.map((t) =>
+        t.output.type === "response" && t.output.statusCode?.type === "literal"
+          ? t.output.statusCode.value
+          : null,
+      ),
+    );
+    expect(statuses).toEqual([[404], [201], [202]]);
   });
 });
