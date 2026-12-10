@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
+import { emitPresenceMethodFacts } from "./defaulted.js";
 import { emitBlankToNilFacts } from "./envReads.js";
 import { parseRuby } from "./parser.js";
 import { RunFacts } from "./project.js";
@@ -42,8 +43,12 @@ async function fileReads(source: string): Promise<Read[]> {
   return readsOf(await fileEffects(source));
 }
 
-async function methodReads(source: string, name: string): Promise<Read[]> {
-  return projectMethodReads({ "use.rb": source }, name);
+async function methodReads(
+  source: string,
+  name: string,
+  presence: Record<string, boolean> = {},
+): Promise<Read[]> {
+  return projectMethodReads({ "use.rb": source }, name, presence);
 }
 
 function findMethod(node: RbNode, name: string): RbNode {
@@ -75,14 +80,17 @@ function findMethodOrNull(node: RbNode, name: string): RbNode | null {
 
 /**
  * The facts a run with no pack states over these files, with the methods
- * a pack says turn a blank value into nil.
+ * a pack says turn a blank value into nil and the methods it says test
+ * for presence.
  */
 async function projectFacts(
   files: Record<string, string>,
   blankToNil: string[] = [],
+  presence: Record<string, boolean> = {},
 ) {
   const run = new RunFacts(new Database(), []);
   emitBlankToNilFacts(run.db, blankToNil);
+  emitPresenceMethodFacts(run.db, [presence]);
   const parsed: { file: string; root: RbNode }[] = [];
   for (const [file, source] of Object.entries(files)) {
     const tree = await parseRuby(source);
@@ -117,15 +125,17 @@ async function projectEffects(
 async function projectMethodReads(
   files: Record<string, string>,
   name: string,
+  presence: Record<string, boolean> = {},
 ): Promise<Read[]> {
-  return readsOf(await projectMethodEffects(files, name));
+  return readsOf(await projectMethodEffects(files, name, presence));
 }
 
 async function projectMethodEffects(
   files: Record<string, string>,
   name: string,
+  presence: Record<string, boolean> = {},
 ): Promise<EffectAt[]> {
-  const { db, parsed } = await projectFacts(files);
+  const { db, parsed } = await projectFacts(files, [], presence);
   const entry = parsed.find(({ file }) => file === "use.rb");
   if (entry === undefined) {
     throw new Error("no use.rb");
@@ -314,16 +324,22 @@ describe("ENV spellings", () => {
   });
 });
 
-/** The reads in a method `handler` with this body. */
-async function handlerReads(body: string[]): Promise<Read[]> {
+/** The reads in a method `handler` with this body, in a run whose packs declare these presence methods. */
+async function handlerReads(
+  body: string[],
+  presence: Record<string, boolean> = {},
+): Promise<Read[]> {
   const source = [
     "def handler",
     ...body.map((line) => `  ${line}`),
     "end",
     "",
   ].join("\n");
-  return methodReads(source, "handler");
+  return methodReads(source, "handler", presence);
 }
+
+/** The presence methods the Rails pack declares. */
+const RAILS_PRESENCE = { "present?": true, "blank?": false };
 
 describe("a read the program uses only behind a presence test", () => {
   it("marks a local used only inside the branch its test passes", async () => {
@@ -368,6 +384,43 @@ describe("a read the program uses only behind a presence test", () => {
     ).toEqual([
       { name: "CACHE_URL", defaulted: true },
       { name: "REGION", defaulted: true },
+    ]);
+  });
+
+  it("counts a presence method a pack declares as a test, as Rails' present? and blank?", async () => {
+    const body = [
+      'enable_feature if ENV["FEATURE_FLAG"].present?',
+      'return fallback if ENV["CACHE_URL"].blank?',
+      'use_cache(ENV["CACHE_URL"])',
+      'token = ENV["TOKEN"]',
+      "return unless token.present?",
+      "use(token)",
+      'config.force_ssl = ENV["FORCE_SSL"].present?',
+    ];
+    const names = ["FEATURE_FLAG", "CACHE_URL", "CACHE_URL", "TOKEN"];
+    expect(await handlerReads(body, RAILS_PRESENCE)).toEqual(
+      [...names, "FORCE_SSL"].map((name) => ({ name, defaulted: true })),
+    );
+    expect(await handlerReads(body)).toEqual(
+      [...names, "FORCE_SSL"].map((name) => ({ name, defaulted: false })),
+    );
+  });
+
+  it("leaves a read required when the presence test raises, or the method takes arguments", async () => {
+    expect(
+      await handlerReads(
+        [
+          'raise "set KEY" if ENV["KEY"].blank?',
+          'use(ENV["KEY"])',
+          'use(ENV["OTHER"]) if ENV["OTHER"].present?(:strict)',
+        ],
+        RAILS_PRESENCE,
+      ),
+    ).toEqual([
+      { name: "KEY", defaulted: false },
+      { name: "KEY", defaulted: false },
+      { name: "OTHER", defaulted: false },
+      { name: "OTHER", defaulted: false },
     ]);
   });
 

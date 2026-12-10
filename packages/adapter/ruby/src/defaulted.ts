@@ -73,13 +73,15 @@ export function emitPresenceMethodFacts(
   }
 }
 
+const NO_PRESENCE_METHODS: PresenceMethods = new Map();
+
 export function presenceMethodsIn(db: Database | undefined): PresenceMethods {
-  return new Map(
-    (db?.facts(PRESENCE_METHOD) ?? []).map((row) => [
-      String(row[0]),
-      row[1] === "present",
-    ]),
-  );
+  const rows = db?.facts(PRESENCE_METHOD) ?? [];
+  if (rows.length === 0) {
+    return NO_PRESENCE_METHODS;
+  }
+
+  return new Map(rows.map((row) => [String(row[0]), row[1] === "present"]));
 }
 
 /**
@@ -140,11 +142,9 @@ export function isDefaultedAt(
   variable?: VariableRead,
   /** Methods a pack says give back nil for a blank value, as ActiveSupport's `presence`. */
   blankToNil: ReadonlySet<string> = new Set(),
+  presence: PresenceMethods = NO_PRESENCE_METHODS,
 ): boolean {
-  const subject: ReadSubject =
-    variable === undefined
-      ? { kind: "spelling", text: read.text }
-      : { kind: "variable", read: variable };
+  const subject: ReadSubject = { ...subjectOfRead(read, variable), presence };
   if (
     hasFallbackOperand(pastNilPreservingCalls(read, blankToNil)) ||
     isPresentAt(read, subject)
@@ -160,8 +160,18 @@ export function isDefaultedAt(
   const local = localNamedBy(read);
   return (
     local !== null &&
-    usesOf(local).every((use) => isSafeUse(use, { kind: "local", local }))
+    usesOf(local).every((use) =>
+      isSafeUse(use, { kind: "local", local, presence }),
+    )
   );
+}
+
+function subjectOfRead(read: RbNode, variable?: VariableRead): ReadSubject {
+  if (variable === undefined) {
+    return { kind: "spelling", text: read.text };
+  }
+
+  return { kind: "variable", read: variable };
 }
 
 function isSubject(subject: ReadSubject, expression: RbNode): boolean {
@@ -327,9 +337,10 @@ const MEMBERSHIP_METHODS = new Set(["key?", "has_key?", "include?", "member?"]);
 
 /**
  * Whether the value is only tested here and never passed on: `if x`,
- * `!x`, `x.nil?`, `x == nil`, or a ternary's condition. An `&&` or `||`
- * operand counts when the whole expression is tested the same way or its
- * result is discarded. A branching test counts only when the path a
+ * `!x`, `x.nil?`, a pack's `x.present?`, `x == nil`, or a ternary's
+ * condition. An `&&` or `||` operand counts when the whole expression is
+ * tested the same way or its result is discarded. A branching test counts
+ * only when the path a
  * missing value takes does not raise, so `raise "..." unless x` leaves
  * the read required.
  */
@@ -338,7 +349,10 @@ function isPresenceTest(node: RbNode, subject: ReadSubject): boolean {
   const seen = { tested: false, throughLogical: false };
   let parent = child.parent;
   while (parent !== null) {
-    if (isNegation(parent) || isNilCheckOn(parent, child)) {
+    if (
+      isNegation(parent) ||
+      isPresenceCheckOn(parent, child, subject.presence)
+    ) {
       seen.tested = true;
     } else if (parent.type === "binary" && isLogical(parent)) {
       seen.throughLogical = true;
@@ -708,11 +722,20 @@ function isNegation(node: RbNode): boolean {
   return node.type === "unary" && (operator === "!" || operator === "not");
 }
 
-function isNilCheckOn(call: RbNode, receiver: RbNode): boolean {
+/** Whether a call asks only whether its receiver is present: `nil?`, or a presence method a pack declares. */
+function isPresenceCheckOn(
+  call: RbNode,
+  receiver: RbNode,
+  presence: PresenceMethods | undefined,
+): boolean {
+  if (call.type !== "call" || field(call, "receiver")?.id !== receiver.id) {
+    return false;
+  }
+
+  const method = field(call, "method")?.text ?? "";
   return (
-    call.type === "call" &&
-    field(call, "method")?.text === "nil?" &&
-    field(call, "receiver")?.id === receiver.id
+    method === "nil?" ||
+    (presence?.has(method) === true && field(call, "arguments") === null)
   );
 }
 
