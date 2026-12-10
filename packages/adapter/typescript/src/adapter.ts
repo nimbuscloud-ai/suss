@@ -217,10 +217,11 @@ import { moduleInitSummary, unreadModuleInitSummary } from "./moduleInit.js";
 import { moduleSurfacePack, settleTypeScriptModules } from "./moduleSurface.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
 import {
+  responseTakenBy,
   rolePositionsOf,
   statusWritesAtRoles,
-  takesResponse,
   terminalsAtRoles,
+  terminalsWithResponseTaken,
 } from "./parameterRoles.js";
 import { platformRead, settlePlatforms } from "./platforms.js";
 import { sourcesOfValues } from "./provenance.js";
@@ -1054,8 +1055,8 @@ function continuationTerminal(unit: DiscoveredUnit): TerminalPattern[] {
 /** What the unit's parameters decide about the patterns it is read with. */
 interface UnitParameters {
   roles: RolePositions;
-  /** The handler sends its own response, so the framework sends none for it. */
-  takesResponse: boolean;
+  /** The parameter the handler sends its own response through, when the framework sends none for it. */
+  responseTakenBy: string | null;
 }
 
 /**
@@ -1075,20 +1076,19 @@ function terminalsFor(
   // pack-level terminals per unit. The ones every unit is read with go
   // first, so the call they match is theirs.
   const own = withRouteDefaultStatus(
-    readingHandedError(
-      terminalsAtRoles(
-        unit.terminals ??
-          pastFrameworkValue(
-            [...pack.terminals, ...(platformRead(pack)?.terminals ?? [])],
-            frameworkValueAt(unit),
-          ),
-        parameters.roles,
-      ),
-      unit.pattern?.wraps?.throwParam,
-    ).filter(
-      (pattern) =>
-        pattern.inEveryUnit !== true &&
-        !(parameters.takesResponse && pattern.whenFrameworkResponds === true),
+    terminalsWithResponseTaken(
+      readingHandedError(
+        terminalsAtRoles(
+          unit.terminals ??
+            pastFrameworkValue(
+              [...pack.terminals, ...(platformRead(pack)?.terminals ?? [])],
+              frameworkValueAt(unit),
+            ),
+          parameters.roles,
+        ),
+        unit.pattern?.wraps?.throwParam,
+      ).filter((pattern) => pattern.inEveryUnit !== true),
+      parameters.responseTakenBy,
     ),
     unit.defaultStatusCode,
   );
@@ -1163,7 +1163,7 @@ function readCodeStructure(
   );
   const parameters: UnitParameters = {
     roles: rolePositionsOf(params),
-    takesResponse: takesResponse(func, mapping, params, resolution),
+    responseTakenBy: responseTakenBy(func, mapping, params, resolution),
   };
   const terminals = terminalsFor(unit, pack, everyUnit.terminals, parameters);
   const keepsArmsIn =

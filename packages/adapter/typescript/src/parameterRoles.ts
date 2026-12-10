@@ -82,39 +82,62 @@ export function statusWritesAtRoles(
 }
 
 /**
- * Whether the handler sends its own response, because it takes a
- * parameter the input mapping says takes the response over, and no such
- * parameter's decorator hands the response back to the framework.
+ * The parameter the handler sends its own response through: the first
+ * one the input mapping says takes the response over, when no such
+ * parameter's decorator hands the response back to the framework. Null
+ * when the framework sends the response.
  */
-export function takesResponse(
+export function responseTakenBy(
   func: FunctionRoot,
   mapping: InputMappingPattern,
   params: readonly RawParameter[],
   resolution: ResolutionStore | undefined,
-): boolean {
+): string | null {
   if (
     mapping.type !== "decoratedParams" ||
     mapping.takesResponse === undefined
   ) {
-    return false;
+    return null;
   }
   const { roles, unlessOption } = mapping.takesResponse;
   const taking = params.filter(
     (param) => param.role !== null && roles.includes(param.role),
   );
-  if (taking.length === 0) {
-    return false;
+  const first = taking[0];
+  if (first === undefined) {
+    return null;
   }
   if (unlessOption === undefined) {
-    return true;
+    return first.name;
   }
   const declared = func.getParameters();
-  return !taking.some((param) =>
+  const handedBack = taking.some((param) =>
     declared[param.position]
       ?.getDecorators()
       .some((decorator) =>
         setsOption(decorator.getArguments()[0], unlessOption, resolution),
       ),
+  );
+  return handedBack ? null : first.name;
+}
+
+/**
+ * The terminals of a handler that sends its own response. A pattern for
+ * what the framework sends doesn't apply there, but a path that ends at
+ * one still ends, and the response on it is sent by code suss didn't
+ * read, through the parameter named `taker`.
+ */
+export function terminalsWithResponseTaken(
+  terminals: readonly TerminalPattern[],
+  taker: string | null,
+): TerminalPattern[] {
+  if (taker === null) {
+    return [...terminals];
+  }
+  return terminals.map((pattern) =>
+    pattern.whenFrameworkResponds === true
+      ? { ...pattern, extraction: { unreadSend: { statusText: taker } } }
+      : pattern,
   );
 }
 

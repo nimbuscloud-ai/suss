@@ -184,8 +184,18 @@ describe("a pattern that finds the response object by role", () => {
   });
 });
 
+function unreadStatusesOf(summary: BehavioralSummary | undefined): unknown[] {
+  return (summary?.transitions ?? []).flatMap((t) =>
+    t.output.type === "response" &&
+    t.output.statusCode?.type === "unresolved" &&
+    t.output.body === null
+      ? [t.output.statusCode.sourceText]
+      : [],
+  );
+}
+
 describe("a handler that takes the response from the framework", () => {
-  it("sends nothing the framework would have sent for its return", async () => {
+  it("sends a response suss didn't read where the framework would have sent its return", async () => {
     const handlers = await handlersOf(
       `@Get("a") a(@Res() res: any) { return {}; }
        @Get("b") b(@Next() next: any) { return {}; }
@@ -193,8 +203,25 @@ describe("a handler that takes the response from the framework", () => {
       projectListing("platform-json"),
     );
     expect(statusesOf(handlers.get("ThingsController.a"))).toEqual([]);
-    expect(statusesOf(handlers.get("ThingsController.b"))).toEqual([]);
+    expect(unreadStatusesOf(handlers.get("ThingsController.a"))).toEqual([
+      "res",
+    ]);
+    expect(unreadStatusesOf(handlers.get("ThingsController.b"))).toEqual([
+      "next",
+    ]);
     expect(statusesOf(handlers.get("ThingsController.c"))).toEqual([200]);
+    expect(unreadStatusesOf(handlers.get("ThingsController.c"))).toEqual([]);
+  });
+
+  it("reads a returned send as that send alone", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Res() res: any) { return res.status(201).json({}); }`,
+      projectListing("platform-json"),
+    );
+    const handler = handlers.get("ThingsController.a");
+    expect(statusesOf(handler)).toEqual([201]);
+    expect(unreadStatusesOf(handler)).toEqual([]);
+    expect(handler?.confidence.level).toBe("high");
   });
 
   it("leaves the response to the framework when its decorator passes the option back", async () => {
@@ -205,5 +232,8 @@ describe("a handler that takes the response from the framework", () => {
     );
     expect(statusesOf(handlers.get("ThingsController.a"))).toEqual([203]);
     expect(statusesOf(handlers.get("ThingsController.b"))).toEqual([]);
+    expect(unreadStatusesOf(handlers.get("ThingsController.b"))).toEqual([
+      "res",
+    ]);
   });
 });

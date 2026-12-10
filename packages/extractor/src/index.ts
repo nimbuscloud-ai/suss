@@ -455,6 +455,8 @@ export interface RawTerminal {
   message: string | null;
   /** Set on a throw whose pack declared the thrown status is the wire response. */
   producesResponse?: boolean;
+  /** Set on a response that code suss didn't read sends, from the pattern's `unreadSend`. */
+  unreadSend?: true;
   component: string | null;
   /** Null when the pack read only the root element name, not the tree under it. */
   renderTree: RenderNode | null;
@@ -1425,6 +1427,14 @@ export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
       source: "inferred_static",
       level: "low",
       reason: raw.platformUnsettled,
+    };
+  }
+
+  if (raw.branches.some((branch) => branch.terminal.unreadSend === true)) {
+    return {
+      source: "inferred_static",
+      level: "low",
+      reason: "it sends its response through code suss didn't read",
     };
   }
 

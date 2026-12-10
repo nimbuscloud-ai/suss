@@ -15,7 +15,7 @@ import {
 } from "../walk/descent.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
 import { tryMatchParameterCall } from "./continuation.js";
-import { declaredStatusCode } from "./extract.js";
+import { declaredStatusCode, unreadSendMark } from "./extract.js";
 import { tryMatchJsxReturn } from "./jsx.js";
 import { tryMatchReturnedHelper } from "./returnedHelper.js";
 import {
@@ -308,6 +308,7 @@ export function makeFallthroughTerminal(
       emitEvent: null,
       renderTree: null,
       location: { start: line, end: line },
+      ...unreadSendMark(pattern.extraction),
     },
   };
 }

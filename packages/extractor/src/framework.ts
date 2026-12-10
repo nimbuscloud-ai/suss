@@ -1446,6 +1446,14 @@ export interface TerminalExtraction {
    * was set.
    */
   sendsWrittenStatus?: boolean;
+  /**
+   * The response is sent by code suss didn't read, such as a helper the
+   * handler handed its response object to. It comes out with `statusText`
+   * as an unresolved status and with no body. The adapter sets this on a
+   * `whenFrameworkResponds` terminal of a handler that takes the response
+   * object, and a pack leaves it out.
+   */
+  unreadSend?: { statusText: string };
 }
 
 /**
@@ -1535,7 +1543,9 @@ export interface TerminalPattern {
    * The framework sends this response for the handler, so the terminal
    * applies only to a handler that leaves the response to it. Nest sends
    * what a handler returns unless the handler takes the response object
-   * itself, which the input mapping's `takesResponse` says.
+   * itself, which the input mapping's `takesResponse` says. In a handler
+   * that takes it, a path that ends here still ends, and its response is
+   * one suss didn't read (`unreadSend`).
    */
   whenFrameworkResponds?: boolean;
 }

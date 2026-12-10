@@ -367,6 +367,20 @@ export interface RawBranchResult {
 }
 
 /**
+ * The kinds of terminal a path goes no further than. In a handler that
+ * sends its own response, a path that sent one is settled, so a return
+ * or the end of the body after it doesn't send a second one that suss
+ * didn't read.
+ */
+function pathEndingKinds(
+  patterns: readonly TerminalPattern[],
+): ReadonlySet<RawTerminal["kind"]> {
+  return patterns.some((pattern) => pattern.extraction.unreadSend !== undefined)
+    ? new Set(["exit", "response"])
+    : new Set(["exit"]);
+}
+
+/**
  * Every branch a function produces: one per path that reaches a
  * terminal, with the conditions on that path and the effects that fire
  * along it. A branch is `isDefault` when it has no conditions at all,
@@ -437,9 +451,10 @@ export function extractRawBranches(
   // One condition list per path from entry to terminal. Anything the
   // path engine cannot enumerate comes back as the enclosing conditions
   // plus an opaque conjunct, so there is no second code path here.
+  const endsPath = pathEndingKinds(terminalPatterns);
   const endings: ReadonlySet<Node> = new Set(
     terminals
-      .filter(({ terminal }) => terminal.kind === "exit")
+      .filter(({ terminal }) => endsPath.has(terminal.kind))
       .map(({ node }) => node),
   );
   const handOffs =
