@@ -619,7 +619,7 @@ function variadicArguments(
     .filter((position) => position >= start && !routers.has(position));
   return {
     positions,
-    scope: path === undefined ? undefined : joinMountedPath(path, "*"),
+    scope: path === undefined ? undefined : joinMountedPath(path, "/*"),
   };
 }
 

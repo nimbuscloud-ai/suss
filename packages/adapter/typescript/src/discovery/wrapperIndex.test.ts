@@ -1206,3 +1206,185 @@ describe("middleware listed on the route itself", () => {
     ]);
   });
 });
+
+/** Express's `use(path?, ...fns)`, run in registration order, on an app or a router. */
+function orderedPatterns(
+  importName: string,
+): NonNullable<PatternPack["discovery"]> {
+  const match = {
+    type: "registrationCall" as const,
+    importModule: "express",
+    importName,
+  };
+  const use = {
+    method: "use",
+    targetPosition: 0,
+    variadic: true as const,
+    inStackOrder: true as const,
+  };
+  return [
+    {
+      kind: "handler",
+      match: { ...match, registrationChain: [".get"] },
+      bindingExtraction: {
+        method: { type: "fromRegistration", position: "methodName" },
+        path: { type: "fromArgument", position: 0 },
+      },
+      mount: { method: "use", prefixPosition: 0, targetPosition: 1 },
+      requiresImport: ["express"],
+    },
+    {
+      kind: "middleware",
+      match: { ...match, registrationChain: [] },
+      wraps: { ...use, continuationParam: 2 },
+      requiresImport: ["express"],
+    },
+    {
+      kind: "middleware",
+      match: { ...match, registrationChain: [] },
+      wraps: { ...use, continuationParam: 3, throwParam: 0, arity: 4 },
+      requiresImport: ["express"],
+    },
+  ];
+}
+
+const orderedPack: PatternPack = {
+  ...expressLikePack,
+  discovery: [...orderedPatterns("express"), ...orderedPatterns("Router")],
+};
+
+describe("wrappers in registration order", () => {
+  const HANDLER =
+    "(err: any, req: any, res: any, next: any) => { res.status(500).json({}); }";
+  const MIDDLEWARE = "(req: any, res: any, next: any) => { next(); }";
+  const ROUTE = "(req: any, res: any) => { res.status(200).json({}); }";
+
+  /** The wrappers on the route at `path`, each as its kind, its line and what else it records. */
+  async function aroundRoute(
+    code: string,
+    path: string,
+  ): Promise<Array<Record<string, unknown>>> {
+    const project = createTestProject();
+    project.createSourceFile("/app.ts", code);
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [orderedPack],
+      cacheDir: null,
+    });
+    const summaries = await adapter.extractAll();
+    return (wrappersOf(summaries, path) ?? []).map(
+      ({ file: _file, name: _name, onThrow, line, ...rest }) => ({
+        kind: onThrow === true ? "handler" : "middleware",
+        line,
+        ...rest,
+      }),
+    );
+  }
+
+  it("runs middleware registered before the route and an error handler registered after it", async () => {
+    const wrappers = await aroundRoute(
+      `
+        import express from "express";
+        const app = express();
+        app.use(${MIDDLEWARE});
+        app.use(${HANDLER});
+        app.get("/items", ${ROUTE});
+        app.use(${MIDDLEWARE});
+        app.use(${HANDLER});
+      `,
+      "/items",
+    );
+    expect(wrappers).toEqual([
+      { kind: "middleware", line: 4 },
+      { kind: "handler", line: 8 },
+    ]);
+  });
+
+  it("applies an app's wrappers to a mounted router's route by where the mount is", async () => {
+    const wrappers = await aroundRoute(
+      `
+        import express, { Router } from "express";
+        const router = Router();
+        router.get("/items", ${ROUTE});
+        const app = express();
+        app.use(${MIDDLEWARE});
+        app.use("/api", router);
+        app.use(${MIDDLEWARE});
+        app.use(${HANDLER});
+      `,
+      "/api/items",
+    );
+    expect(wrappers).toEqual([
+      { kind: "middleware", line: 6 },
+      { kind: "handler", line: 9 },
+    ]);
+  });
+
+  it("reads a handler listed after the router in the mount call as covering the whole mount", async () => {
+    const wrappers = await aroundRoute(
+      `
+        import express, { Router } from "express";
+        const router = Router();
+        router.get("/items", ${ROUTE});
+        const app = express();
+        app.use("/api", router, ${HANDLER});
+      `,
+      "/api/items",
+    );
+    expect(wrappers).toEqual([{ kind: "handler", line: 6 }]);
+  });
+
+  it.each(["/admin", "/admin/items"])(
+    "runs every function after a path for a route at %s, under that path",
+    async (path) => {
+      const wrappers = await aroundRoute(
+        `
+        import express from "express";
+        const app = express();
+        app.use("/admin", ${MIDDLEWARE}, ${MIDDLEWARE});
+        app.get("${path}", ${ROUTE});
+      `,
+        path,
+      );
+      expect(wrappers).toEqual([
+        { kind: "middleware", line: 4, scope: "/admin/*" },
+        { kind: "middleware", line: 4, scope: "/admin/*" },
+      ]);
+    },
+  );
+
+  it("leaves a path-scoped function off a route outside the path", async () => {
+    const wrappers = await aroundRoute(
+      `
+        import express from "express";
+        const app = express();
+        app.use("/admin", ${MIDDLEWARE});
+        app.get("/administrators", ${ROUTE});
+      `,
+      "/administrators",
+    );
+    expect(wrappers).toEqual([]);
+  });
+
+  it("marks an error handler only one of a router's two mounts registers", async () => {
+    const wrappers = await aroundRoute(
+      `
+        import express, { Router } from "express";
+        const router = Router();
+        router.get("/items", ${ROUTE});
+        const app = express();
+        app.use(router);
+        app.use(${HANDLER});
+        app.use(router);
+      `,
+      "/items",
+    );
+    expect(wrappers).toEqual([
+      {
+        kind: "handler",
+        line: 7,
+        mayNotRun: expect.stringContaining("error handler"),
+      },
+    ]);
+  });
+});
