@@ -7,7 +7,6 @@
 import {
   type CallExpression,
   type Expression,
-  type Identifier,
   Node,
   type ObjectLiteralExpression,
 } from "ts-morph";
@@ -24,6 +23,7 @@ import { statusFromError } from "./errorStatus.js";
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { RawTerminal, TerminalExtraction } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
+import type { ErrorParameter } from "./errorStatus.js";
 
 /** Unwrap `expr as const` / `expr as Type` to the inner expression. */
 export function unwrapAs(node: Expression): Expression {
@@ -74,7 +74,7 @@ export interface ExtractionContext {
    */
   resolution?: ResolutionStore;
   /** In an error handler, the parameter the framework hands the error in. */
-  errorParameter?: Identifier;
+  errorParameter?: ErrorParameter;
 }
 
 /**

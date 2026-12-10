@@ -13,7 +13,7 @@
  * subclass, each with a status of its own.
  */
 
-import { type Identifier, Node } from "ts-morph";
+import { Node } from "ts-morph";
 
 import { settledConstantOf } from "@suss/values";
 
@@ -21,8 +21,10 @@ import { onlyValueOfVariable } from "../facts/assignments.js";
 import { symbolBehind } from "../resolve/functionBehind.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import { peelSyntax } from "../walk/unwrap.js";
+import { parameterPositionOf } from "./shared.js";
 
 import type { HandedError } from "@suss/behavioral-ir";
+import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 
 export type StatusFromError = Pick<
@@ -39,15 +41,21 @@ const MAX_HOPS = 4;
  */
 export function statusFromError(
   value: Node,
-  error: Identifier,
+  error: ErrorParameter,
   resolution: ResolutionStore | undefined,
 ): StatusFromError | null {
   return chainOf(value, error, resolution, 0);
 }
 
+/** The handler, and which of its parameters the framework hands the error in. */
+export interface ErrorParameter {
+  func: FunctionRoot;
+  position: number;
+}
+
 function chainOf(
   value: Node,
-  error: Identifier,
+  error: ErrorParameter,
   resolution: ResolutionStore | undefined,
   hops: number,
 ): StatusFromError | null {
@@ -91,15 +99,12 @@ function chainOf(
 }
 
 /** `err.status` or `err?.status`, read off the handler's own error parameter, so a nested callback's `err` doesn't count. */
-function fieldOfError(node: Node, error: Identifier): string | null {
+function fieldOfError(node: Node, error: ErrorParameter): string | null {
   if (!Node.isPropertyAccessExpression(node)) {
     return null;
   }
   const target = peelSyntax(node.getExpression());
-  const declared = error.getSymbol();
-  return Node.isIdentifier(target) &&
-    declared !== undefined &&
-    symbolBehind(target) === declared
+  return parameterPositionOf(target, error.func) === error.position
     ? node.getName()
     : null;
 }

@@ -1,4 +1,4 @@
-import { Node, SyntaxKind } from "ts-morph";
+import { SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
@@ -13,12 +13,11 @@ function statusFromErrorIn(code: string) {
     .getDescendantsOfKind(SyntaxKind.CallExpression)
     .find((one) => one.getExpression().getText().endsWith(".status"));
   const arg = call?.getArguments()[0];
-  const handler = file.getFunctionOrThrow("onError");
-  const error = handler.getParameters()[0]?.getNameNode();
-  if (arg === undefined || error === undefined || !Node.isIdentifier(error)) {
+  if (arg === undefined) {
     throw new Error("fixture must call res.status(...) in onError(err, ...)");
   }
-  return statusFromError(arg, error, undefined);
+  const handler = file.getFunctionOrThrow("onError");
+  return statusFromError(arg, { func: handler, position: 0 }, undefined);
 }
 
 describe("statusFromError", () => {
