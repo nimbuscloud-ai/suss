@@ -547,9 +547,56 @@ describe("nestjsRestFramework: a handler that takes the response object", () => 
     expect(statusesOf(summaries, "ExportsController.plain")).toEqual([200]);
   });
 
-  it("sends nothing for a handler that takes @Res() or @Next() and returns", () => {
+  function unreadStatusesOf(
+    from: BehavioralSummary[],
+    name: string,
+  ): unknown[] {
+    return summaryOf(from, name).transitions.flatMap((t) =>
+      t.output.type === "response" &&
+      t.output.statusCode?.type === "unresolved" &&
+      t.output.body === null
+        ? [t.output.statusCode.sourceText]
+        : [],
+    );
+  }
+
+  it("sends no 200 for a handler that takes @Res() or @Next() and returns, and leaves its response unread", () => {
     expect(statusesOf(summaries, "ExportsController.forgotten")).toEqual([]);
-    expect(statusesOf(summaries, "ExportsController.forward")).toEqual([]);
+    expect(unreadStatusesOf(summaries, "ExportsController.forgotten")).toEqual([
+      "res",
+    ]);
+    expect(unreadStatusesOf(summaries, "ExportsController.forward")).toEqual([
+      "next",
+    ]);
+    expect(
+      summaryOf(summaries, "ExportsController.forgotten").confidence,
+    ).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "it sends its response through code suss didn't read",
+    });
+  });
+
+  it("keeps the effects of a path that hands the response to code suss didn't read", () => {
+    const download = summaryOf(summaries, "ExportsController.download");
+    expect(unreadStatusesOf(summaries, "ExportsController.download")).toEqual([
+      "res",
+    ]);
+    const callees = download.transitions.flatMap((t) =>
+      t.effects.flatMap((e) => (e.type === "invocation" ? [e.callee] : [])),
+    );
+    expect(callees).toEqual(
+      expect.arrayContaining(["this.store.open", "this.stream"]),
+    );
+  });
+
+  it("adds no unread response to a path that already sent one", () => {
+    expect(statusesOf(summaries, "ExportsController.checked")).toEqual([
+      400, 201, 409,
+    ]);
+    expect(unreadStatusesOf(summaries, "ExportsController.checked")).toEqual(
+      [],
+    );
   });
 
   it("keeps the 200 for a handler that takes neither", () => {

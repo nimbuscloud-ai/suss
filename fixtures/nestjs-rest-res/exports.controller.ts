@@ -1,4 +1,4 @@
-import { Controller, Get, Next, Post, Res } from "@nestjs/common";
+import { Body, Controller, Get, Next, Post, Res } from "@nestjs/common";
 
 @Controller("exports")
 export class ExportsController {
@@ -38,5 +38,31 @@ export class ExportsController {
   @Get("returned")
   returned() {
     return { ok: true };
+  }
+
+  @Post("download")
+  async download(@Res() res: any) {
+    const file = await this.store.open();
+    await this.stream(file, res);
+  }
+
+  @Post("checked")
+  checked(@Body() body: any, @Res() res: any) {
+    if (!body.id) {
+      res.status(400).json({ error: "id" });
+      return;
+    }
+    if (body.ok) {
+      res.json({ ok: true });
+    } else {
+      res.status(409).json({ ok: false });
+    }
+  }
+
+  private store = { open: async () => "file" };
+
+  private async stream(file: string, res: any) {
+    res.write(file);
+    res.end();
   }
 }
