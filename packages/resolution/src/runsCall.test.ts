@@ -6,7 +6,12 @@ import { describe, expect, it } from "vitest";
 import { Database } from "@suss/datalog";
 
 import { RESOLUTION_QUESTIONS, RESOLUTION_RULES } from "./index.js";
-import { callsRun } from "./runsCall.js";
+import { askResolution } from "./program.js";
+import {
+  CALLS_LEADING_TO_QUESTION,
+  callsRun,
+  readCallsLeadingTo,
+} from "./runsCall.js";
 
 type Fact = [string, ...string[]];
 
@@ -99,6 +104,62 @@ describe("callsRun", () => {
 
   it("asks nothing when no function is given", () => {
     expect(callsRun(load(LOAD), []).size).toBe(0);
+  });
+});
+
+/**
+ * `function routes() { app.get(); }`, `function setup() { routes(); }`, and
+ * `setup(); app.use();` at the top of the file, where nothing encloses them.
+ */
+const SETUP: readonly Fact[] = [
+  ["makesCall", "routes", "f:20-30"],
+  ["makesCall", "setup", "f:50-58"],
+  ["call", "f:50-58", "f:50-56"],
+  ["binds", "f:50-56", "routes"],
+  ["call", "f:70-77", "f:70-75"],
+  ["binds", "f:70-75", "setup"],
+];
+
+describe("leadsToCall", () => {
+  function leadingTo(facts: readonly Fact[], call: string): string[] {
+    const db = load(facts);
+    askResolution(db, [call], CALLS_LEADING_TO_QUESTION);
+    return readCallsLeadingTo(db, call);
+  }
+
+  it("lists the call, then each call of the function it is in, out to where nothing calls", () => {
+    expect(leadingTo(SETUP, "f:20-30")).toEqual([
+      "f:20-30",
+      "f:50-58",
+      "f:70-77",
+    ]);
+  });
+
+  it("follows every caller of a function called from two places", () => {
+    const calls = leadingTo(
+      [...SETUP, ["call", "f:90-97", "f:90-95"], ["binds", "f:90-95", "setup"]],
+      "f:20-30",
+    );
+    expect(calls).toEqual(["f:20-30", "f:50-58", "f:70-77", "f:90-97"]);
+  });
+
+  it("gives the call alone where nothing calls the function it is in", () => {
+    expect(leadingTo(SETUP, "f:50-58")).toEqual(["f:50-58", "f:70-77"]);
+    expect(leadingTo([["makesCall", "lonely", "f:5-9"]], "f:5-9")).toEqual([
+      "f:5-9",
+    ]);
+  });
+
+  it("stops at a function that calls itself", () => {
+    const calls = leadingTo(
+      [
+        ["makesCall", "walk", "f:10-16"],
+        ["call", "f:10-16", "f:10-14"],
+        ["binds", "f:10-14", "walk"],
+      ],
+      "f:10-16",
+    );
+    expect(calls).toEqual(["f:10-16"]);
   });
 });
 

@@ -35,11 +35,35 @@ export const RUNS_CALL_RULES: readonly Rule[] = [
   ),
 ];
 
+/** What a caller asks through to list the calls that lead to a call. */
+export const CALLS_LEADING_TO_QUESTION = "wantedCallsLeadingTo";
+
 export const RUNS_CALL_QUESTIONS: readonly Rule[] = [
   rule(
     "wantedRunsCall",
     [v("f"), v("r")],
     [lit(CALLS_RUN_QUESTION, v("f")), lit("runsCall", v("f"), v("r"))],
+  ),
+  // The call itself, then every call of the function it is written in,
+  // and every call of that caller's function, out to where nothing calls.
+  rule(
+    "leadsToCall",
+    [v("r"), v("r")],
+    [lit(CALLS_LEADING_TO_QUESTION, v("r"))],
+  ),
+  rule(
+    "leadsToCall",
+    [v("r"), v("c")],
+    [
+      lit("leadsToCall", v("r"), v("via")),
+      lit("runsCall", v("f"), v("via")),
+      lit("callsFunction", v("c"), v("f")),
+    ],
+  ),
+  rule(
+    "wantedLeadsToCall",
+    [v("r"), v("c")],
+    [lit("leadsToCall", v("r"), v("c"))],
   ),
 ];
 
@@ -67,6 +91,18 @@ export function callsRun(
 export function readCallsRun(db: Database, fn: string): string[] {
   return inSourceOrder(
     db.lookup("wantedRunsCall", 0, fn).map((row) => String(row[1])),
+  );
+}
+
+/**
+ * The calls that lead to a call already asked about through
+ * `CALLS_LEADING_TO_QUESTION`, the call itself among them. A
+ * registration and a middleware written in different functions run in
+ * the order of the two calls of theirs written in one function.
+ */
+export function readCallsLeadingTo(db: Database, call: string): string[] {
+  return inSourceOrder(
+    db.lookup("wantedLeadsToCall", 0, call).map((row) => String(row[1])),
   );
 }
 
