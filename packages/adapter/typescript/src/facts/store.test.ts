@@ -1614,12 +1614,29 @@ describe("a binding written more than once", () => {
     expect(registered("first: any", written) !== null).toBe(resolves);
   });
 
-  it("resolves to nothing when a loop writes it", () => {
+  it("resolves to the one write that comes to a function when a loop writes an element nothing states", () => {
     const project = projectOf({
       "/mod.ts": `
         declare const steps: Array<() => string>;
         let handler = () => "first";
         for (const step of steps) { handler = step; }
+        export { handler };
+      `,
+    });
+    const store = new ResolutionStore();
+
+    expect(resolvedBody(store, bindingOf(project, "/mod.ts", "handler"))).toBe(
+      '() => "first"',
+    );
+  });
+
+  it("resolves to nothing when a loop writes a second function", () => {
+    const project = projectOf({
+      "/mod.ts": `
+        declare const steps: string[];
+        function later() { return "later"; }
+        let handler = () => "first";
+        for (const step of steps) { handler = later; }
         export { handler };
       `,
     });
@@ -2061,13 +2078,30 @@ describe("a binding declared without a value", () => {
     ).toContain('"later"');
   });
 
-  it("resolves to nothing when the write sits under a branch", () => {
+  it("resolves to the write under a branch, since the undefined it starts as isn't a write", () => {
     const project = projectOf({
       "/mod.ts": `
         declare const flag: boolean;
         function later() { return "later"; }
         let handler;
         if (flag) { handler = later; }
+        export { handler };
+      `,
+    });
+    const store = new ResolutionStore();
+
+    expect(
+      resolvedBody(store, bindingFor(project, "/mod.ts", "handler")),
+    ).toContain('"later"');
+  });
+
+  it("resolves to nothing when a write under a branch computes the value", () => {
+    const project = projectOf({
+      "/mod.ts": `
+        declare const flag: boolean;
+        function later() { return "later"; }
+        let handler: any = later;
+        if (flag) { handler += 1; }
         export { handler };
       `,
     });

@@ -360,8 +360,10 @@ through a property or a class field initializer is an unplaced
 `storesProperty`. A write under a key, a spread and a JSX prop or
 child are `holdsUnderKey`, another name taking it is `mayHold`,
 `yield` is `yieldsValue`, and a branch of `c ? a : b` or of `c && a`
-is `conditionalBranch`. No value step goes through those rows, so
-asking the question changes no other answer. A ternary that any
+is `conditionalBranch`. No value step goes through those rows, except a
+`mayHold` row once the name's own facts list every write, and those
+facts state the same row. So asking the question changes no other
+answer. A ternary that any
 question reaches states its two branches the same way, so a call
 through `c ? T[k] : undefined` can find the table it reads.
 
@@ -476,9 +478,17 @@ could not see, which is less code to keep correct.
 ## What a name that is written again states
 
 `writesToBinding` lists a variable's writes, and the rules settle on one
-only when the function runs them in order and the last one wins. A name
-a pattern binds doesn't get that list. The emitter leaves one that is
-written again out of the facts.
+only when the function runs them in order and the last one wins. When
+they don't settle, each write's value is a `mayHold` row, as in the Ruby
+and Python facts, and `writesAllStated` lets a rule step to every one of
+them. A write whose value the source computes, as `count += 1` does,
+gives `writesUnstated` in its place. So do a loop variable and a `catch`
+variable, which start as an element and as what was thrown. A `let` with
+no initializer is undefined until a write runs, and that start isn't
+counted as a write.
+
+A name a pattern binds doesn't get that list. The emitter leaves one
+that is written again out of the facts.
 
 A parameter's value comes from its callers. Most functions that write a
 parameter write `opts = opts || {}`, which fills in what a caller left

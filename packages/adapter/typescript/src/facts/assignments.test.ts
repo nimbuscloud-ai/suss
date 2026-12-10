@@ -331,6 +331,34 @@ describe("describeWrites", () => {
 
     expect(settledText(project, "count")).toBe(null);
   });
+
+  it("settles on nothing for a loop or `catch` variable written once more, which starts as a value no write states", () => {
+    const project = projectOf(`
+      declare const lines: string[];
+      declare function wrap(error: unknown): Error;
+      for (let line of lines) {
+        line = line.trim();
+      }
+      try { lines.pop(); } catch (error) {
+        error = wrap(error);
+        throw error;
+      }
+    `);
+    const declarations = project
+      .getSourceFileOrThrow("/mod.ts")
+      .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+      .filter((declaration) =>
+        ["line", "error"].includes(declaration.getName()),
+      );
+
+    expect(declarations).toHaveLength(2);
+    for (const declaration of declarations) {
+      expect(writesToBinding(declaration)).toEqual({
+        values: [],
+        inOrder: false,
+      });
+    }
+  });
 });
 
 describe("writesToBinding", () => {

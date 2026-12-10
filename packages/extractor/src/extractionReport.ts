@@ -138,8 +138,8 @@ export interface ExtractionReport {
    */
   emptyStage: EmptyStage | null;
   /**
-   * Reassigned names the run stated no value for, because control flow
-   * decides which write a reader sees. Across a large corpus, the count
+   * Reassigned names the run settled on no one value for, because control
+   * flow decides which write a reader sees. Across a large corpus, the count
    * shows how much a scoped reaching-definitions analysis would recover.
    */
   reassignedNamesUnstated: number;

@@ -160,16 +160,12 @@ endsHolding(x, y)           the name x is written more than once and
                             is left with y once the writes have run.
                             valueLeftByWrites picks y
 mayHold(x, y)               one write to x wrote y, and nothing says
-                            which write ran last. TypeScript states it
-                            only for a local a router reader asks about,
-                            and never states writesAllStated, so no
-                            rule steps through those rows
+                            which write ran last
 writesAllStated(x)          every write to x states a value, so the
                             mayHold rows for x are all of them
-                            (Python, Ruby)
 writesUnstated(x)           a write to x states no value at all. The
                             value readers in this package read it, and
-                            no rule does (Python, Ruby)
+                            no rule does
 fallbackBranch(x, b)        x is a fallback expression, a || b or
                             a ?? b, or a or b in Python and Ruby, and b
                             is one of its branches. Python also states
@@ -2331,7 +2327,8 @@ already knows source order.
 
 `writesAllStated` makes stepping to each write safe, and it comes from
 the same trade. Some writes leave the adapter with no value to record: a
-loop target, an `except ... as`, and a parameter, whose value comes from
+loop target, an `except ... as` or a `catch` variable, `count += 1`, and
+a parameter, whose value comes from
 the caller and may or may not have been replaced by a later write when a
 read runs. The recorded writes are then not the whole set, and stepping
 to them would say a name is one of two things when it could be a third.

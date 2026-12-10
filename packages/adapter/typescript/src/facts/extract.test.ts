@@ -509,6 +509,143 @@ describe("a property written through a name", () => {
   });
 });
 
+describe("a local written more than once", () => {
+  const HEADER = [
+    "declare function first(): number;",
+    "declare function second(): number;",
+    "declare const slow: boolean;",
+    "declare const lines: string[];",
+  ];
+
+  /** The rows that say what a name written again may be, as source text. */
+  function writesOf(source: string[]): Record<string, string[][]> {
+    const { db, table } = factsFor({
+      "/mod.ts": [...HEADER, ...source].join("\n"),
+    });
+    return {
+      endsHolding: rows(db, table, "endsHolding"),
+      mayHold: rows(db, table, "mayHold"),
+      writesAllStated: rows(db, table, "writesAllStated"),
+      writesUnstated: rows(db, table, "writesUnstated"),
+    };
+  }
+
+  it("states each write a branch decides between, and that every write has a value", () => {
+    expect(
+      writesOf([
+        "export function run() {",
+        "  let retries = first();",
+        "  if (slow) { retries = second(); }",
+        "  return retries;",
+        "}",
+      ]),
+    ).toEqual({
+      endsHolding: [],
+      mayHold: [
+        ["retries = first()", "first()"],
+        ["retries = first()", "second()"],
+      ],
+      writesAllStated: [["retries = first()"]],
+      writesUnstated: [],
+    });
+  });
+
+  it("states the writes to a `let` with no initializer, and leaves out the undefined it starts as", () => {
+    expect(
+      writesOf([
+        "export function run() {",
+        "  let retries;",
+        "  if (slow) { retries = first(); } else { retries = second(); }",
+        "  return retries;",
+        "}",
+      ]),
+    ).toMatchObject({
+      mayHold: [
+        ["retries", "first()"],
+        ["retries", "second()"],
+      ],
+      writesAllStated: [["retries"]],
+    });
+  });
+
+  it("says a write states no value when the source computes it, as `+=` does", () => {
+    expect(
+      writesOf([
+        "export function run() {",
+        "  let count = first();",
+        "  if (slow) { count += 1; }",
+        "  return count;",
+        "}",
+      ]),
+    ).toEqual({
+      endsHolding: [],
+      mayHold: [["count = first()", "first()"]],
+      writesAllStated: [],
+      writesUnstated: [["count = first()"]],
+    });
+  });
+
+  it("counts the element a loop variable starts as and the error a `catch` variable starts as as writes with no value", () => {
+    const written = writesOf([
+      "export function run() {",
+      "  for (let line of lines) {",
+      "    if (slow) { line = 'x'; }",
+      "    console.log(line);",
+      "  }",
+      "  try { first(); } catch (error) {",
+      "    error = second();",
+      "    console.log(error);",
+      "  }",
+      "}",
+    ]);
+    expect(written.writesUnstated).toEqual([["line"], ["error"]]);
+    expect(written.writesAllStated).toEqual([]);
+    expect(written.endsHolding).toEqual([]);
+  });
+
+  it("states only the last write when the writes run in order", () => {
+    expect(
+      writesOf([
+        "let retries = first();",
+        "retries = second();",
+        "export const used = retries;",
+      ]),
+    ).toEqual({
+      endsHolding: [["retries = first()", "second()"]],
+      mayHold: [],
+      writesAllStated: [],
+      writesUnstated: [],
+    });
+  });
+
+  it("leads a call through the local to each function a write gives it", () => {
+    const { db, table } = factsFor({
+      "/mod.ts": [
+        "function save() { return 'saved'; }",
+        "function skip() { return 'skipped'; }",
+        "export function run(slow: boolean) {",
+        "  let handler = save;",
+        "  if (slow) { handler = skip; }",
+        "  return handler();",
+        "}",
+        "",
+      ].join("\n"),
+    });
+
+    const callee = keyOfText(table, "handler");
+    askResolution(db, [callee]);
+    expect(
+      db
+        .lookup("wantedResolves", 0, callee)
+        .map((row) => table.byId.get(String(row[1]))?.getText())
+        .sort(),
+    ).toEqual([
+      "function save() { return 'saved'; }",
+      "function skip() { return 'skipped'; }",
+    ]);
+  });
+});
+
 describe("the class a class extends", () => {
   it("states the base as written and the name it is written as", () => {
     const { db, table } = factsFor({

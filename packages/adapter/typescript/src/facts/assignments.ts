@@ -126,6 +126,44 @@ export function writesToBinding(
   return answer;
 }
 
+/**
+ * Whether a binding starts with a value no write states: a loop variable
+ * starts as an element, and a `catch` variable as what was thrown. A
+ * later write can't be called the only value such a name takes.
+ */
+function startsUnstated(declaration: VariableDeclaration): boolean {
+  const parent = declaration.getParent();
+  if (Node.isCatchClause(parent)) {
+    return true;
+  }
+
+  const loop = parent.getParent();
+  return Node.isForOfStatement(loop) || Node.isForInStatement(loop);
+}
+
+/**
+ * The value each write gives a binding: the initializer, or null for a
+ * start no write states, then each assignment, null for one whose value
+ * is written nowhere. A `let` with no initializer is undefined until a
+ * write runs, and that isn't counted as a write.
+ */
+export function valuesOfEachWrite(
+  declaration: VariableDeclaration,
+): (Expression | null)[] {
+  return [...startingWrite(declaration), ...valuesAssignedTo(declaration)];
+}
+
+function startingWrite(
+  declaration: VariableDeclaration,
+): (Expression | null)[] {
+  if (startsUnstated(declaration)) {
+    return [null];
+  }
+
+  const initializer = declaration.getInitializer();
+  return initializer === undefined ? [] : [initializer];
+}
+
 /** Every value the variable behind a symbol takes, or undefined when no variable declares the symbol. */
 export function writesToVariable(symbol: TsSymbol): BindingWrites | undefined {
   const declaration = symbol.getDeclarations().find(Node.isVariableDeclaration);
@@ -143,6 +181,10 @@ function writesToBindingUncached(
       values: initializer === undefined ? [] : [initializer],
       inOrder: true,
     };
+  }
+
+  if (startsUnstated(declaration)) {
+    return { values: [], inOrder: false };
   }
 
   const first =

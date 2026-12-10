@@ -70,6 +70,7 @@ import {
   namedStoresOf,
   notePropertyWrite,
   storesToField,
+  valuesOfEachWrite,
   writesToBinding,
   writesToField,
 } from "./assignments.js";
@@ -1340,8 +1341,7 @@ function settledWrite<T extends Node>(
  * finished.
  *
  * Which write that is comes from `valueLeftByWrites`. When it settles
- * on none of them, nothing is written down and a reader asking about
- * the name gets nothing.
+ * on none of them, each write is recorded with `mayHold`.
  */
 function emitBindingValues(
   db: Database,
@@ -1373,19 +1373,46 @@ function emitBindingValues(
   const settled = settledWrite(values, inOrder);
   if (settled === null) {
     reassignedUnstated.add(declarationId);
+    emitCandidateWrites(db, table, declaration);
     return;
   }
 
   fact(db, "endsHolding", declarationId, emitValue(db, table, settled));
 }
 
+/**
+ * Each value a write gives a name whose writes don't settle on one, as
+ * `mayHold`, the way the Ruby and Python facts state them. A write whose
+ * value is written nowhere, such as `count += 1`, `[a, b] = pair` or a
+ * loop variable's element, adds `writesUnstated`, and `writesAllStated`
+ * says every write had a value.
+ */
+function emitCandidateWrites(
+  db: Database,
+  table: NodeTable,
+  declaration: VariableDeclaration,
+): void {
+  const declarationId = nodeId(declaration);
+  let unstated = false;
+  for (const value of valuesOfEachWrite(declaration)) {
+    if (value === null) {
+      unstated = true;
+      continue;
+    }
+
+    fact(db, "mayHold", declarationId, emitValue(db, table, value));
+  }
+
+  fact(db, unstated ? "writesUnstated" : "writesAllStated", declarationId);
+}
+
 const reassignedUnstated = new Set<string>();
 
 /**
- * How many reassigned names this run stated nothing for, because
- * control flow decides which write a reader sees. The number says
- * whether scoped reaching definitions is worth writing; the design's
- * order ends on measuring it.
+ * How many reassigned names this run settled on no one value for,
+ * because control flow decides which write a reader sees. The number
+ * says whether scoped reaching definitions is worth writing; the
+ * design's order ends on measuring it.
  */
 export function reassignedNamesUnstated(): number {
   return reassignedUnstated.size;
