@@ -250,6 +250,28 @@ function getsPast(
   return sees === "may" && past === "no" ? "maybe" : past;
 }
 
+/**
+ * Which of one try's handlers may catch an exception raised in its body,
+ * by their place among `clauses`, and whether one surely does. The first
+ * clause that surely catches it is the last that may run.
+ */
+export function handlersCatching(
+  clauses: readonly CaughtClasses[],
+  exception: ExceptionRead,
+): { handlers: number[]; surely: boolean } {
+  const handlers: number[] = [];
+  for (const [at, clause] of clauses.entries()) {
+    const caught = catchMatch(clause, exception);
+    if (caught !== "no") {
+      handlers.push(at);
+    }
+    if (caught === "yes") {
+      return { handlers, surely: true };
+    }
+  }
+  return { handlers, surely: false };
+}
+
 /** The first clause that catches the exception is the only one that runs. */
 function getsPastClauses(
   clauses: readonly CatchClause[],
