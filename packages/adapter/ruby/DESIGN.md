@@ -10,7 +10,9 @@ The pack lists the calls that send a response, in `responseStatusCalls` on the `
 
 The walk passes every response call to the shared path engine as a terminal, and the statement containing the call ends its path, because Rails raises on a second render. So a response call after one that already ran is not reported. A path that reaches the end of the body, or ends in a bare `return`, is the implicit render.
 
-An action can also set the status before it responds, with `response.status = 404` or `self.status = :created`. The pack lists these setters in `statusWrites`, each as the receiver and the attribute. The receiver is `self` or a call with no receiver, so a local variable named `response` doesn't count. Each assignment goes to the path engine as a mark. A `render` that writes no status, a bare `return` and the end of the body send the status of the last mark on their path, read the same way as a status argument. A response call with a status of its own, such as `head :no_content` or `redirect_to`, keeps it. A status set inside a helper the action calls isn't read yet.
+An action can also set the status before it responds, with `response.status = 404` or `self.status = :created`. The pack lists these setters in `statusWrites`, each as the receiver and the attribute. The receiver is `self` or a call with no receiver, so a local variable named `response` doesn't count.
+
+Each assignment goes to the path engine as a mark. A `render` that writes no status, a bare `return` and the end of the body send the status of the last mark on their path, read the same way as a status argument. A response call with a status of its own, such as `head :no_content` or `redirect_to`, keeps it. A status set inside a helper the action calls isn't read yet.
 
 Each branch records its own `statusCodeReading`, and the pattern's `defaultStatusCode` gives the library default. `assembleSummary` combines the two the same way it does for a status a Flask route returns in a tuple:
 

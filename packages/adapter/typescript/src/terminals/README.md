@@ -73,7 +73,9 @@ res.send("missing");
 
 A pack lists these spellings in `statusWrites`: a method on a parameter with the status at an argument, or an assignment to a property of a parameter. `statusWrites.ts:findStatusWrites` finds each one in the body that isn't part of a terminal's own chain, and reads its status the same way a terminal's is read. A status written as a choice gives one status per arm, and one the evaluator can't settle is `dynamic` with its source text.
 
-Assembly hands each write to the path engine as a mark. A path remembers the marks it passed, and two paths that passed different marks are kept apart, so a write in one arm of an `if` gives the response after it one transition per arm. A terminal whose pattern sets `sendsWrittenStatus`, and that has no status of its own on that call, sends the status of the last mark on its path, or its default when the path passed none. `res.status(201).json(...)`, `res.redirect(...)` and `res.sendStatus(204)` keep their own.
+Assembly hands each write to the path engine as a mark. A path remembers the marks it passed, and two paths that passed different marks are kept apart, so a write in one arm of an `if` gives the response after it one transition per arm.
+
+A terminal whose pattern sets `sendsWrittenStatus`, and that has no status of its own on that call, sends the status of the last mark on its path, or its default when the path passed none. `res.status(201).json(...)`, `res.redirect(...)` and `res.sendStatus(204)` keep their own.
 
 A write inside a loop body doesn't reach a response after the loop, and a unit whose paths degrade drops its marks, so both send the default as before. A write that runs on only some paths through its own statement, such as `ok || res.status(500)`, gives the response a `dynamic` status with the write's source text.
 
