@@ -45,7 +45,7 @@ export function statusFieldsOf(
   resolution: ResolutionStore | undefined,
 ): Fields | undefined {
   const value = thrownValueOf(thrown);
-  if (value === null || !value.fieldsKept) {
+  if (value === null) {
     return undefined;
   }
   const { made } = value;
@@ -58,6 +58,11 @@ export function statusFieldsOf(
 
   for (const source of value.assigned) {
     applyRecordFields(fields, source, resolution);
+  }
+
+  // `const error = new Error(); error.status = 410; throw error;`
+  if (!value.fieldsKept) {
+    applyRecordFields(fields, thrown, resolution);
   }
   return Object.keys(fields).length === 0 ? undefined : fields;
 }

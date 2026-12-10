@@ -43,12 +43,16 @@ throw new NotFound();
 throw Object.assign(new Error("gone"), { status: 410 });
 throw { status: 400, message: "bad" };
 
+const e = new Error("gone");
+e.status = 410;
+throw e;
+
 app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message });
 });
 ```
 
-The throw matcher reads each field the thrown value sets to a whole number from 100 to 599, through `resolve/thrownStatuses.ts`, and puts them on the terminal as `statusFields`. It reads an object literal, `Object.assign` onto a new error, a `const` set to either, and a project class: its base classes first with the arguments `super` passes, then its parameter properties, its field initializers and its writes to `this` in the constructor. A library class sets nothing the run reads. The pack's `thrownStatusFields` says which fields the framework sends for an error nothing handles, and the first of them from 400 to 599 becomes the throw's `statusWhenUncaught`. On a route with no error handler the adapter turns that throw into the response straight away, as Express does. A function the walk reaches from a route is read with no fields, since routes of different frameworks may call it. Its throw keeps the fields it sets, and composition sends the status on each route whose framework declares them.
+The throw matcher reads each field the thrown value sets to a whole number from 100 to 599, through `resolve/thrownStatuses.ts`, and puts them on the terminal as `statusFields`. It reads an object literal, `Object.assign` onto a new error, a `const` set to either, and a project class: its base classes first with the arguments `super` passes, then its parameter properties, its field initializers and its writes to `this` in the constructor. When the code writes a field on the `const` before throwing it, the value evaluator reads the value at the throw. It knows that `new Error()` and the language's other error classes make an object with no fields yet, so `e.status = 410` lands on it. A write under a condition leaves the field out. A library class sets nothing the run reads. The pack's `thrownStatusFields` says which fields the framework sends for an error nothing handles, and the first of them from 400 to 599 becomes the throw's `statusWhenUncaught`. On a route with no error handler the adapter turns that throw into the response straight away, as Express does. A function the walk reaches from a route is read with no fields, since routes of different frameworks may call it. Its throw keeps the fields it sets, and composition sends the status on each route whose framework declares them.
 
 In an error handler, the matcher reads `res.status(err.status || 500)` as a status taken off the error, with 500 for an error that has none. It matches `err` by the handler's error parameter itself, so a callback inside the handler with an `err` of its own isn't read as the handler's error. Assembly puts that on the path as `handedError`, beside the class tests the path is under, and composition sends the status each throw set. The extractor's DESIGN.md describes that step.
 

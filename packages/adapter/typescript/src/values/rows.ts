@@ -1,6 +1,7 @@
 /**
  * What JavaScript's operators and the string, array and path helpers a
- * route path is usually built from do to an abstract value. A callee row
+ * route path is usually built from do to an abstract value, and what
+ * constructing one of the language's error classes makes. A callee row
  * matches on the import origin, so a project function spelled `join`
  * does not match the `path` row.
  */
@@ -24,6 +25,7 @@ import {
   plus,
   type Row,
   readableFallback,
+  record,
   takesLeftWhenFalse,
   text,
   truthOf,
@@ -195,12 +197,35 @@ function textOf(name: string, value: Value): Value {
   }
 }
 
+/**
+ * The language's own error classes. `new Error(...)` makes an object
+ * whose fields the run doesn't know, and a status the code writes on it
+ * before throwing it, `error.status = 404`, is then read off it.
+ */
+const ERROR_CLASSES = [
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "EvalError",
+  "URIError",
+];
+
 const calleeRows: Row[] = [
   ...TEXT_FUNCTIONS.map(
     (name): Row => ({
       kind: "callee",
       origin: { module: "global", name },
       apply: ({ args }) => ({ result: textOf(name, operand(args[0])) }),
+    }),
+  ),
+  ...ERROR_CLASSES.map(
+    (name): Row => ({
+      kind: "callee",
+      origin: { module: "global", name },
+      constructs: true,
+      apply: () => ({ result: record([], true) }),
     }),
   ),
   ...PATH_MODULES.map(

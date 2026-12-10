@@ -1772,6 +1772,27 @@ describe("Evaluator", () => {
       expect(evaluate(called)).toEqual({ kind: "hole", name: "param" });
     });
 
+    it("keeps a field written on the object a constructing row makes", () => {
+      const target = name("failure");
+      module([
+        declare({
+          failure: call(null, "Failure", [], {
+            origin: { module: "lib", name: "Failure" },
+            constructs: true,
+          }),
+        }),
+        assign(member(name("failure"), "status"), lit(410)),
+        expr(target),
+      ]);
+      const made = evaluate(target);
+      expect(made.kind).toBe("record");
+      expect(
+        made.kind === "record"
+          ? force(made.fields.get("status")?.value ?? hole("status"))
+          : null,
+      ).toEqual(constant(410));
+    });
+
     it("refuses to inline a helper with a loop inside a block", () => {
       const helper = fn(["p"], [block([loop([expr(lit(0))])]), ret(name("p"))]);
       const target = call(null, "helper", [lit("/a")], { calls: helper });

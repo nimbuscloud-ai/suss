@@ -878,6 +878,25 @@ describe("expressFramework: the status of a thrown error", () => {
     expect(sent(route)).toEqual([200, 404]);
   });
 
+  it("reads a status the route writes on a local error before throwing it", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      const app = express();
+      app.get("/gone/:id", (req, res) => {
+        if (req.params.id === "old") {
+          const e = new Error("gone");
+          e.status = 410;
+          throw e;
+        }
+        res.json({ id: req.params.id });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(err.status || 500).json({ error: err.message });
+      });
+    `);
+    expect(sent(route)).toEqual([200, 410]);
+  });
+
   it("gives a helper's error to an error handler that lists and tests no class", async () => {
     const route = await routeOf(`
       import express from "express";
