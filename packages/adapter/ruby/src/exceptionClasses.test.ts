@@ -1,59 +1,44 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { RunExceptions } from "./exceptionClasses.js";
 
-import { createConstantFileCache } from "./constantPath.js";
-import { ExceptionReader } from "./exceptionClasses.js";
-import { parseRuby } from "./parser.js";
+import type { Ancestry } from "./ancestry.js";
 
-import type { AncestorLookup } from "./ancestry.js";
-import type { RbNode } from "./parser.js";
-
-let appRoot: string;
-
-beforeEach(() => {
-  appRoot = path.join(
-    fs.mkdtempSync(path.join(os.tmpdir(), "suss-ruby-exceptions-")),
-    "app",
-  );
-});
-
-afterEach(() => {
-  fs.rmSync(path.dirname(appRoot), { recursive: true, force: true });
-});
-
-function write(relative: string, source: string): void {
-  const file = path.join(appRoot, relative);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, source);
+/** The ancestry the run reads for a project class: its own body and each project class above it, then the first class it didn't define. */
+function projectClass(
+  names: readonly string[],
+  outside: string,
+): [string, Ancestry] {
+  return [
+    names[0] ?? "",
+    [
+      ...names.map((name) => ({ type: "bodies" as const, name, blocks: [] })),
+      { type: "unfollowed", name: outside },
+    ],
+  ];
 }
 
-function reader(): ExceptionReader {
-  const lookup: AncestorLookup = {
-    root: appRoot,
-    pathConvention: "railsUnderscore",
-    ancestryRootClassNames: ["ActionController::Base"],
-    constantFiles: createConstantFileCache(),
-    parsedFile: async (file) =>
-      (await parseRuby(fs.readFileSync(file, "utf8")))
-        .rootNode as unknown as RbNode,
-  };
-  return new ExceptionReader(lookup, {
+const exceptions = new RunExceptions(
+  new Map([
+    projectClass(["PlanExceeded", "QuotaError"], "RuntimeError"),
+    projectClass(["QuotaError"], "RuntimeError"),
+    projectClass(["UpstreamFailed"], "HttpClient::Error"),
+    projectClass(["Api::ArgumentError"], "StandardError"),
+  ]),
+  {
     "Store::RecordNotFound": {
       status: 404,
       ancestors: ["Store::StoreError", "StandardError", "Exception"],
     },
-  });
-}
+  },
+);
 
 const read = (candidates: string[]) =>
-  reader().read({ text: candidates.at(-1) ?? "", candidates });
+  exceptions.read({ text: candidates.at(-1) ?? "", candidates });
 
 describe("what an exception class inherits from", () => {
-  it("lists Ruby's own exception classes up to Exception", async () => {
-    expect(await read(["KeyError"])).toEqual({
+  it("lists Ruby's own exception classes up to Exception", () => {
+    expect(read(["KeyError"])).toEqual({
       name: "KeyError",
       ancestors: ["IndexError", "StandardError", "Exception"],
       incomplete: false,
@@ -62,8 +47,8 @@ describe("what an exception class inherits from", () => {
     });
   });
 
-  it("takes a library's class and its ancestry from the pack, and lets only that library's classes inherit from it", async () => {
-    expect(await read(["Store::RecordNotFound"])).toMatchObject({
+  it("takes a library's class and its ancestry from the pack, and lets only that library's classes inherit from it", () => {
+    expect(read(["Store::RecordNotFound"])).toMatchObject({
       ancestors: ["Store::StoreError", "StandardError", "Exception"],
       incomplete: false,
       subclassesFrom: { from: "library", library: "Store" },
@@ -71,10 +56,8 @@ describe("what an exception class inherits from", () => {
     });
   });
 
-  it("walks a project class to the Ruby class it inherits from", async () => {
-    write("errors/plan_exceeded.rb", "class PlanExceeded < QuotaError; end\n");
-    write("errors/quota_error.rb", "class QuotaError < RuntimeError; end\n");
-    expect(await read(["PlanExceeded"])).toEqual({
+  it("follows a project class to the Ruby class it inherits from", () => {
+    expect(read(["PlanExceeded"])).toEqual({
       name: "PlanExceeded",
       ancestors: ["QuotaError", "RuntimeError", "StandardError", "Exception"],
       incomplete: false,
@@ -83,24 +66,8 @@ describe("what an exception class inherits from", () => {
     });
   });
 
-  it("finds a class nested in its namespace's own file", async () => {
-    write(
-      "models/billing.rb",
-      "module Billing\n  class LimitReached < StandardError; end\nend\n",
-    );
-    expect(await read(["Billing::LimitReached"])).toMatchObject({
-      name: "Billing::LimitReached",
-      ancestors: ["StandardError", "Exception"],
-      incomplete: false,
-    });
-  });
-
-  it("marks a project class whose ancestry reaches a class the run did not read", async () => {
-    write(
-      "errors/upstream_failed.rb",
-      "class UpstreamFailed < HttpClient::Error; end\n",
-    );
-    expect(await read(["UpstreamFailed"])).toEqual({
+  it("marks a project class whose ancestry reaches a class the run did not read", () => {
+    expect(read(["UpstreamFailed"])).toEqual({
       name: "UpstreamFailed",
       ancestors: ["HttpClient::Error", "Exception"],
       incomplete: true,
@@ -109,8 +76,8 @@ describe("what an exception class inherits from", () => {
     });
   });
 
-  it("knows only that a class the run did not read is an Exception", async () => {
-    expect(await read(["Api::AccessDenied", "AccessDenied"])).toEqual({
+  it("knows only that a class the run did not read is an Exception", () => {
+    expect(read(["Api::AccessDenied", "AccessDenied"])).toEqual({
       name: "AccessDenied",
       ancestors: ["Exception"],
       incomplete: true,
@@ -119,21 +86,17 @@ describe("what an exception class inherits from", () => {
     });
   });
 
-  it("takes the top constant of an unread class's name as the library it comes from", async () => {
+  it("takes the top constant of an unread class's name as the library it comes from", () => {
     expect(
-      await read(["Api::Gatekeeper::Denied", "Gatekeeper::Denied"]),
+      read(["Api::Gatekeeper::Denied", "Gatekeeper::Denied"]),
     ).toMatchObject({
       subclassesFrom: { from: "library", library: "Gatekeeper" },
       unreadFrom: ["Gatekeeper"],
     });
   });
 
-  it("takes the project's class in the enclosing namespace over Ruby's own of the same name", async () => {
-    write(
-      "errors/api/argument_error.rb",
-      "module Api\n  class ArgumentError < StandardError; end\nend\n",
-    );
-    expect(await read(["Api::ArgumentError", "ArgumentError"])).toMatchObject({
+  it("takes the project's class in the enclosing namespace over Ruby's own of the same name", () => {
+    expect(read(["Api::ArgumentError", "ArgumentError"])).toMatchObject({
       name: "Api::ArgumentError",
       ancestors: ["StandardError", "Exception"],
     });

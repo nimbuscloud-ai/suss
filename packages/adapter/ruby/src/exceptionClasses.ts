@@ -12,10 +12,8 @@
  * says why.
  */
 
-import { ancestryOf, reachConstant } from "./ancestry.js";
-
 import type { UnreadSubclasses } from "@suss/behavioral-ir";
-import type { AncestorLookup, Ancestry } from "./ancestry.js";
+import type { Ancestry } from "./ancestry.js";
 import type { LibraryException } from "./pack.js";
 import type { ConstantRef } from "./scope.js";
 
@@ -93,44 +91,13 @@ export interface RaisedException extends ExceptionClass {
 }
 
 /**
- * Reads the class a constant refers to, once per reference, over one
- * controller's lookup. `library` is what the pack lists. The walk of a
- * project class stops at any of those, or at one of Ruby's own, and takes
- * the rest of the ancestry from the list.
- */
-export class ExceptionReader {
-  private readonly walking: AncestorLookup;
-  private readonly known = new Map<string, Promise<ExceptionClass>>();
-
-  constructor(
-    lookup: AncestorLookup,
-    private readonly library: Readonly<Record<string, LibraryException>>,
-  ) {
-    this.walking = {
-      ...lookup,
-      ancestryRootClassNames: [
-        ...Object.keys(library),
-        ...Object.keys(RUBY_EXCEPTION_PARENTS),
-        ROOT_EXCEPTION,
-      ],
-    };
-  }
-
-  read(ref: ConstantRef): Promise<ExceptionClass> {
-    const key = [ref.text, ...ref.candidates].join("\0");
-    let found = this.known.get(key);
-    if (found === undefined) {
-      found = readException(ref, this.walking, this.library);
-      this.known.set(key, found);
-    }
-    return found;
-  }
-}
-
-/**
  * Reads the class a constant refers to from the index of every class the
- * run defines, so a reader of a body does not wait on a file. Each read
- * looks the name up again, since a cache notes what each unit looked up.
+ * run defines, so a reader of a body does not wait on a file, and a class
+ * written in a file its name doesn't lead to keeps its ancestors. It tries
+ * each name the reference could mean, in the order Ruby looks a constant
+ * up, and settles on the first one a library lists, Ruby defines, or the
+ * project defines. Each read looks the name up again, since a cache notes
+ * what each unit looked up.
  */
 export class RunExceptions {
   constructor(
@@ -198,31 +165,6 @@ export function unreadException(name: string): ExceptionClass {
 /** Every class an exception is an instance of, its own first. */
 export function classesOf(exception: ExceptionClass): string[] {
   return [exception.name, ...exception.ancestors];
-}
-
-/**
- * Tries each name the reference could mean, in the order Ruby looks a
- * constant up, and settles on the first one a library lists, Ruby
- * defines, or the project defines.
- */
-async function readException(
-  ref: ConstantRef,
-  lookup: AncestorLookup,
-  library: Readonly<Record<string, LibraryException>>,
-): Promise<ExceptionClass> {
-  for (const candidate of ref.candidates) {
-    const known = listedException(candidate, library);
-    if (known !== null) {
-      return known;
-    }
-
-    const defined = await reachConstant([candidate], lookup);
-    if (defined !== null) {
-      const chain = await ancestryOf(defined.name, defined.blocks, lookup);
-      return classOfChain(defined.name, chain, library);
-    }
-  }
-  return unreadException(ref.candidates.at(-1) ?? ref.text);
 }
 
 /** A class the project defines, from everything it inherits from. The chain ends at a class Ruby or a pack lists, or at one the run did not read. */
