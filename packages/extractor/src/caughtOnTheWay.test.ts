@@ -240,6 +240,46 @@ describe("catchMatch by the library an unread class comes from", () => {
   });
 });
 
+describe("catchMatch for a raise that may be of one of several classes", () => {
+  const oneOfThree: ExceptionRead = {
+    exceptionType: "HTTPException",
+    exceptionAncestors: ["Exception"],
+    orClasses: [
+      {
+        exceptionType: "NotFound",
+        exceptionAncestors: ["HTTPException", "Exception"],
+      },
+      { exceptionType: "LookupError", exceptionAncestors: ["Exception"] },
+    ],
+  };
+  const cases: Array<[string, CatchClause, Answer]> = [
+    [
+      "a handler that catches every one surely catches it",
+      { catches: ["Exception"] },
+      "yes",
+    ],
+    [
+      "a handler that catches some of them may catch it",
+      { catches: ["NotFound"] },
+      "maybe",
+    ],
+    [
+      "a handler for a class outside the first one may catch it",
+      { catches: ["LookupError"] },
+      "maybe",
+    ],
+    [
+      "a handler that catches none of them does not",
+      { catches: ["KeyError"] },
+      "no",
+    ],
+  ];
+
+  it.each(cases)("%s", (_name, listed, answer) => {
+    expect(catchMatch(listed, oneOfThree)).toBe(answer);
+  });
+});
+
 const tryOf = (...clauses: CatchClause[]): CaughtBy => ({ clauses });
 
 describe("getsOut", () => {

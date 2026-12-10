@@ -10,6 +10,7 @@ import type {
   CaughtClasses,
   ClassLibraries,
   ClassTest,
+  ExceptionClass,
   RaisedAgain,
   UnreadSubclasses,
 } from "@suss/behavioral-ir";
@@ -22,6 +23,7 @@ export interface ExceptionRead {
   mayBeSubclass?: "read" | "any" | undefined;
   subclassesFrom?: UnreadSubclasses | undefined;
   unreadFrom?: readonly string[] | undefined;
+  orClasses?: readonly ExceptionClass[] | undefined;
   statusFields?: Readonly<Record<string, number>> | undefined;
   statusUnread?: readonly string[] | undefined;
 }
@@ -57,6 +59,15 @@ export function catchMatch(
   listed: CaughtClasses,
   exception: ExceptionRead,
 ): Answer {
+  return agreed(
+    [exception, ...(exception.orClasses ?? [])].map((one) =>
+      classCaught(listed, one),
+    ),
+  );
+}
+
+/** Whether a handler that lists these classes catches an exception of this one class. */
+function classCaught(listed: CaughtClasses, exception: ExceptionRead): Answer {
   if (listed.catches === undefined) {
     return listed.mayCatchAny === true ? "maybe" : "yes";
   }

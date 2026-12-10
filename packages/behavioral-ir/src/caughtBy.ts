@@ -98,17 +98,27 @@ export const CaughtBySchema = z.object({
   rejected: z.enum(["may", "no"]).optional(),
 });
 
-/**
- * The class of what a transition raises: for a response the raise sends,
- * and for a throw whose class the adapter read.
- */
-export const RaisedClassSchema = z.object({
+/** One class an exception may be of, as far as the run read it. */
+export const ExceptionClassSchema = z.object({
   exceptionType: z.string(),
   exceptionAncestors: z.array(z.string()).optional(),
   /** True when an ancestor is a class the run did not read. */
   ancestryIncomplete: z.boolean().optional(),
   ...SubclassSchema.shape,
   ...ClassLibrariesSchema.shape,
+});
+
+/**
+ * The class of what a transition raises: for a response the raise sends,
+ * and for a throw whose class the adapter read.
+ */
+export const RaisedClassSchema = ExceptionClassSchema.extend({
+  /**
+   * Other classes the raise may be of instead, as Werkzeug's `abort(code)`
+   * raises whichever class it has for the status. A handler surely
+   * catches the raise only when it catches every one of them.
+   */
+  orClasses: z.array(ExceptionClassSchema).optional(),
   /** The statuses the raised value sets, by field, `{ status: 404 }`, as far as the run read them. */
   statusFields: z.record(z.string(), z.number().int()).optional(),
   /** The fields the raised value may set to a value the run didn't read, with "*" for any field. */
@@ -139,5 +149,6 @@ export type ClassTest = z.infer<typeof ClassTestSchema>;
 export type RaisedAgain = z.infer<typeof RaisedAgainSchema>;
 export type CatchClause = z.infer<typeof CatchClauseSchema>;
 export type CaughtBy = z.infer<typeof CaughtBySchema>;
+export type ExceptionClass = z.infer<typeof ExceptionClassSchema>;
 export type RaisedClass = z.infer<typeof RaisedClassSchema>;
 export type HandedError = z.infer<typeof HandedErrorSchema>;

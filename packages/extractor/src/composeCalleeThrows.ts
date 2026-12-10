@@ -455,6 +455,7 @@ function classOf(raise: HelperRaise): RaisedClass | undefined {
     exceptionAncestors,
     ancestryIncomplete,
     mayBeSubclass,
+    orClasses,
     statusFields,
   } = exception;
   return {
@@ -465,6 +466,7 @@ function classOf(raise: HelperRaise): RaisedClass | undefined {
     ...(ancestryIncomplete === true ? { ancestryIncomplete: true } : {}),
     ...(mayBeSubclass === undefined ? {} : { mayBeSubclass }),
     ...classLibrariesOf(exception),
+    ...(orClasses === undefined ? {} : { orClasses: [...orClasses] }),
     ...(statusFields === undefined
       ? {}
       : { statusFields: { ...statusFields } }),

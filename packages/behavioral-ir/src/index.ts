@@ -405,6 +405,7 @@ export type {
   CaughtClasses,
   ClassLibraries,
   ClassTest,
+  ExceptionClass,
   HandedError,
   RaisedAgain,
   RaisedClass,
