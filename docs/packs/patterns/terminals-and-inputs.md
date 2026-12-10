@@ -33,7 +33,7 @@ interface TerminalPattern {
 | `producesResponse` | On a throw terminal, says the framework turns the thrown status into the wire response. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFallback` | On a throw terminal, the status the framework sends when the thrown value sets none of `thrownStatusFields`. | unset |
-| `whenFrameworkResponds` | The framework sends this response, so the terminal doesn't apply to a handler that sends its own. See [`decoratedParams`](#decoratedparams). | unset |
+| `whenFrameworkResponds` | The framework sends this response. In a handler that sends its own, a path that ends here gets a response suss didn't read. See [`decoratedParams`](#decoratedparams). | unset |
 
 ### `returnShape`
 
@@ -286,7 +286,6 @@ That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` a
 `defaultStatusCode` covers a call that doesn't take a status. Hono's `c.json(body)` sends 200 and `c.redirect(url)` sends 302. Both terminals declare it. On a `kind: "response"` `returnStatement` terminal it's how Fastify maps `return user` to a 200.
 
 `sendsWrittenStatus` is for a call that sends whatever status the handler set before it. Express's `res.json(body)` after `res.status(404);` sends 404, and sends its default of 200 on a path that set none. A call with a status of its own keeps it, such as `res.status(201).json(body)` or `res.redirect(url)`.
-
 ## `statusWrites`
 
 ```typescript
@@ -458,11 +457,14 @@ The adapter looks each of a parameter's decorators up in the map and takes the f
 
 The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context: "context", Info: "info" }`. Decorators are matched by name alone. Two frameworks declaring `@Args` both map.
 
-Nest sends what a handler returns unless the handler takes `@Res()` or `@Next()`. The REST pack says so with `takesResponse: { roles: ["response", "next"], unlessOption: "passthrough" }`. A handler with either parameter skips every terminal marked `whenFrameworkResponds`, so suss reads only what it sends through the response object.
+Nest sends what a handler returns unless the handler takes `@Res()` or `@Next()`. The REST pack says so with `takesResponse: { roles: ["response", "next"], unlessOption: "passthrough" }`. In a handler with either parameter, suss reads what the handler sends through the response object, and a terminal marked `whenFrameworkResponds` no longer sends the route's status.
+
+A path that ends at one of those terminals without a send suss read still ends there. The handler may have handed the response object to a helper or a stream, so the path gets a response with an unresolved status, named after the parameter, and no body. The path keeps its effects, and the handler is read at low confidence.
 
 ```ts
 create(@Res() res: Response) { res.status(202).json(job); }          // 202, from the call
 show(@Res({ passthrough: true }) res: Response) { return order; }    // the route's status, from the return
+async download(@Res() res: Response) { await this.files.send(res); } // status `res`, unresolved
 ```
 
 ### `allPositional`
