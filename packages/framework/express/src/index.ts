@@ -6,7 +6,14 @@ import {
   wrapperDiscovery,
 } from "@suss/extractor";
 
-import type { PatternPack, ServedBesideDeclaration } from "@suss/extractor";
+import type {
+  ParameterAddress,
+  PatternPack,
+  ServedBesideDeclaration,
+  StatusWritePattern,
+  TerminalMatch,
+  TerminalPattern,
+} from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
 // Express accepts every verb in the `methods` package. This list has the
@@ -44,13 +51,132 @@ const HEADER_SETTERS = [
   "attachment",
 ];
 
-function responseChain(...methodChain: string[]) {
+function responseChain(
+  response: ParameterAddress,
+  ...methodChain: string[]
+): TerminalMatch {
   return {
-    type: "parameterMethodCall" as const,
-    parameterPosition: 1,
+    type: "parameterMethodCall",
+    ...response,
     methodChain,
     passThroughMethods: HEADER_SETTERS,
   };
+}
+
+// An Express handler gets the response object second.
+const RES: ParameterAddress = { parameterPosition: 1 };
+
+/**
+ * What a handler sends through Express's response object. Nest on
+ * Express hands a handler the same object through `@Res()`, so its pack
+ * reads these at the parameter with that role.
+ */
+export function expressResponseTerminals(
+  response: ParameterAddress,
+): TerminalPattern[] {
+  return [
+    {
+      // res.status(N).json(body)
+      kind: "response",
+      match: responseChain(response, "status", "json"),
+      extraction: {
+        statusCode: { from: "argument", position: 0 },
+        body: { from: "argument", position: 0 },
+      },
+    },
+    {
+      // res.json(body): the status set before it, or 200
+      kind: "response",
+      match: responseChain(response, "json"),
+      extraction: {
+        body: { from: "argument", position: 0 },
+        defaultStatusCode: 200,
+        sendsWrittenStatus: true,
+      },
+    },
+    {
+      // res.status(N).send(body)
+      kind: "response",
+      match: responseChain(response, "status", "send"),
+      extraction: {
+        statusCode: { from: "argument", position: 0 },
+        body: { from: "argument", position: 0 },
+      },
+    },
+    {
+      // res.send(body): the status set before it, or 200
+      kind: "response",
+      match: responseChain(response, "send"),
+      extraction: {
+        body: { from: "argument", position: 0 },
+        defaultStatusCode: 200,
+        sendsWrittenStatus: true,
+      },
+    },
+    {
+      // res.status(N).end(): a status with no body, 204 most often
+      kind: "response",
+      match: responseChain(response, "status", "end"),
+      extraction: {
+        statusCode: { from: "argument", position: 0 },
+        body: { from: "argument", position: 0 },
+      },
+    },
+    {
+      // res.end(): the status set before it, or 200, with no body
+      kind: "response",
+      match: responseChain(response, "end"),
+      extraction: {
+        body: { from: "argument", position: 0 },
+        defaultStatusCode: 200,
+        sendsWrittenStatus: true,
+      },
+    },
+    {
+      // res.sendStatus(N): sends status code with status text as body
+      kind: "response",
+      match: responseChain(response, "sendStatus"),
+      extraction: {
+        statusCode: { from: "argument", position: 0 },
+      },
+    },
+    {
+      // res.redirect(url) or res.redirect(status, url)
+      // Arg 0 is a status code only in the 2-arg form; minArgs prevents
+      // extracting the URL string as a status code in the 1-arg form.
+      kind: "response",
+      match: responseChain(response, "redirect"),
+      extraction: {
+        statusCode: { from: "argument", position: 0, minArgs: 2 },
+        defaultStatusCode: 302,
+      },
+    },
+  ];
+}
+
+/**
+ * A handler can set the status on a line of its own and send the
+ * response after it. `res.redirect(url)` writes 302 over it.
+ */
+export function expressStatusWrites(
+  response: ParameterAddress,
+): StatusWritePattern[] {
+  return [
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "status",
+      statusArgument: 0,
+      passThroughMethods: HEADER_SETTERS,
+    },
+    {
+      type: "parameterMethodCall",
+      ...response,
+      method: "writeHead",
+      statusArgument: 0,
+    },
+    { type: "parameterPropertyWrite", ...response, property: "statusCode" },
+  ];
 }
 
 /**
@@ -167,82 +293,7 @@ export function expressFramework(
     }),
 
     terminals: [
-      {
-        // res.status(N).json(body)
-        kind: "response",
-        match: responseChain("status", "json"),
-        extraction: {
-          statusCode: { from: "argument", position: 0 },
-          body: { from: "argument", position: 0 },
-        },
-      },
-      {
-        // res.json(body): the status set before it, or 200
-        kind: "response",
-        match: responseChain("json"),
-        extraction: {
-          body: { from: "argument", position: 0 },
-          defaultStatusCode: 200,
-          sendsWrittenStatus: true,
-        },
-      },
-      {
-        // res.status(N).send(body)
-        kind: "response",
-        match: responseChain("status", "send"),
-        extraction: {
-          statusCode: { from: "argument", position: 0 },
-          body: { from: "argument", position: 0 },
-        },
-      },
-      {
-        // res.send(body): the status set before it, or 200
-        kind: "response",
-        match: responseChain("send"),
-        extraction: {
-          body: { from: "argument", position: 0 },
-          defaultStatusCode: 200,
-          sendsWrittenStatus: true,
-        },
-      },
-      {
-        // res.status(N).end(): a status with no body, 204 most often
-        kind: "response",
-        match: responseChain("status", "end"),
-        extraction: {
-          statusCode: { from: "argument", position: 0 },
-          body: { from: "argument", position: 0 },
-        },
-      },
-      {
-        // res.end(): the status set before it, or 200, with no body
-        kind: "response",
-        match: responseChain("end"),
-        extraction: {
-          body: { from: "argument", position: 0 },
-          defaultStatusCode: 200,
-          sendsWrittenStatus: true,
-        },
-      },
-      {
-        // res.sendStatus(N): sends status code with status text as body
-        kind: "response",
-        match: responseChain("sendStatus"),
-        extraction: {
-          statusCode: { from: "argument", position: 0 },
-        },
-      },
-      {
-        // res.redirect(url) or res.redirect(status, url)
-        // Arg 0 is a status code only in the 2-arg form; minArgs prevents
-        // extracting the URL string as a status code in the 1-arg form.
-        kind: "response",
-        match: responseChain("redirect"),
-        extraction: {
-          statusCode: { from: "argument", position: 0, minArgs: 2 },
-          defaultStatusCode: 302,
-        },
-      },
+      ...expressResponseTerminals(RES),
       {
         // Express's own error handler sends a thrown error's `status`, else
         // its `statusCode`, else 500, when the app's handlers pass it on.
@@ -254,28 +305,7 @@ export function expressFramework(
       },
     ],
 
-    // A handler can set the status on a line of its own and send the
-    // response after it. `res.redirect(url)` writes 302 over it.
-    statusWrites: [
-      {
-        type: "parameterMethodCall",
-        parameterPosition: 1,
-        method: "status",
-        statusArgument: 0,
-        passThroughMethods: HEADER_SETTERS,
-      },
-      {
-        type: "parameterMethodCall",
-        parameterPosition: 1,
-        method: "writeHead",
-        statusArgument: 0,
-      },
-      {
-        type: "parameterPropertyWrite",
-        parameterPosition: 1,
-        property: "statusCode",
-      },
-    ],
+    statusWrites: expressStatusWrites(RES),
 
     inputMapping: {
       type: "positionalParams",
