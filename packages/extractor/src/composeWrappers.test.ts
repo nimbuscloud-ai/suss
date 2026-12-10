@@ -912,6 +912,41 @@ describe("composeWrappers and the classes an error handler catches", () => {
       ]);
     });
 
+    it("leaves the throw on the filter itself, which passes it on to the route", () => {
+      const filter = unit("load_account", loadAccount.file, [
+        notFound,
+        continues("on"),
+      ]);
+
+      const [composed] = composeWrappers([filter]);
+
+      expect(composed?.transitions.map((t) => t.output.type)).toEqual([
+        "throw",
+        "delegate",
+      ]);
+    });
+
+    it("leaves the throw on a function a route calls, which has a binding of its own", () => {
+      const find: BehavioralSummary = {
+        ...unit("find", "app/services/accounts.rb", [notFound]),
+        identity: {
+          name: "find",
+          exportPath: ["find"],
+          boundaryBinding: {
+            transport: "in-process",
+            semantics: { name: "function-call" },
+            recognition: "reachable",
+          },
+        },
+      };
+
+      const [composed] = composeWrappers([find]);
+
+      expect(composed?.transitions.map((t) => t.output.type)).toEqual([
+        "throw",
+      ]);
+    });
+
     it("keeps the throw, and the handler's response, where a handler catches it", () => {
       const gone = handler("respond_limit", ["RecordNotFound"]);
       expect(outcomes([gone])).toEqual([

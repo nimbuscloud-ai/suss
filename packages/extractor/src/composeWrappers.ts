@@ -67,10 +67,11 @@ export interface ResolvedWrapper {
 
 /**
  * Every summary, with the ones that record wrappers replaced by their
- * composition. A summary with no wrappers, and one whose wrappers this
- * run has no summaries for, changes only where the framework itself
+ * composition. An HTTP handler with no wrappers, or one whose wrappers
+ * this run has no summaries for, changes only where the framework itself
  * deals with a throw: the status it sends, or a rejection it never hands
- * on.
+ * on. Another summary with no wrappers, such as a function a route
+ * calls, passes its throws on and comes back untouched.
  */
 export function composeWrappers(
   summaries: readonly BehavioralSummary[],
@@ -245,6 +246,10 @@ function settledWithoutWrappers(
   settling: Settling,
   keepGaps: boolean,
 ): BehavioralSummary {
+  const binding = summary.identity.boundaryBinding;
+  if (binding === null || !exchangesHttpResponses(binding)) {
+    return summary;
+  }
   const transitions = settledUncaught(summary.transitions, settling);
   if (transitions === summary.transitions) {
     return summary;
