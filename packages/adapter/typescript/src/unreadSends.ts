@@ -17,6 +17,7 @@ import { unmodeledFlowCondition } from "@suss/extractor";
 
 import { crossesNestedFunctionScope } from "./walk/descent.js";
 
+import type { HandOff } from "@suss/extractor";
 import type { Node } from "ts-morph";
 import type { ConditionInfo, FunctionRoot } from "./conditions.js";
 import type {
@@ -44,6 +45,8 @@ export function sendsOf(terminals: readonly FoundTerminal[]): Set<Node> {
  * The paths to each of `unread`, and off the end of the body, that sent
  * nothing suss read, each with the tests that kept every send it passed
  * from running. `pathsPassing` runs the path engine with `sends` as marks.
+ * Each way past the sends keeps the throws that handed its path to a
+ * handler.
  */
 export function pathsWithNothingSent(
   unread: readonly Node[],
@@ -55,20 +58,44 @@ export function pathsWithNothingSent(
   const unsent = (
     paths: TerminalPaths,
     passed: readonly (readonly Node[])[],
-  ): TerminalPaths =>
-    paths.flatMap((path, at) =>
+    thrown: readonly (readonly HandOff<Node>[])[],
+  ): UnsentPaths => {
+    const ways = paths.map((path, at) =>
       unsentWays(path, passed[at] ?? [], sends, result.conditionalMarks, func),
     );
+    return {
+      paths: ways.flat(),
+      handOffs: ways.flatMap((each, at) => each.map(() => thrown[at] ?? [])),
+    };
+  };
+  const toUnread = unread.map(
+    (node) =>
+      [
+        node,
+        unsent(
+          result.byTerminal.get(node) ?? [],
+          result.marks.get(node) ?? [],
+          result.handOffs?.get(node) ?? [],
+        ),
+      ] as const,
+  );
+  const offTheEnd = unsent(
+    result.fallthrough,
+    result.fallthroughMarks,
+    result.fallthroughHandOffs ?? [],
+  );
   return {
     ...result,
-    byTerminal: new Map(
-      unread.map((node) => [
-        node,
-        unsent(result.byTerminal.get(node) ?? [], result.marks.get(node) ?? []),
-      ]),
-    ),
-    fallthrough: unsent(result.fallthrough, result.fallthroughMarks),
+    byTerminal: new Map(toUnread.map(([node, kept]) => [node, kept.paths])),
+    handOffs: new Map(toUnread.map(([node, kept]) => [node, kept.handOffs])),
+    fallthrough: offTheEnd.paths,
+    fallthroughHandOffs: offTheEnd.handOffs,
   };
+}
+
+interface UnsentPaths {
+  paths: TerminalPaths;
+  handOffs: (readonly HandOff<Node>[])[];
 }
 
 function unsentWays(

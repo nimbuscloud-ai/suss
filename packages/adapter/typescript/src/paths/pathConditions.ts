@@ -54,6 +54,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import {
   enumerateStructuredPaths,
+  type HandOff,
   type KeepsArms,
   PathBudgetExceeded,
   placeTerminals,
@@ -100,6 +101,9 @@ export interface PathConditionsResult {
   fallthrough: TerminalPaths;
   /** The marks each path in `fallthrough` passed, in order, at the same index. */
   fallthroughMarks: Node[][];
+  /** The throws that handed each path to a handler, at the same place as the path. */
+  handOffs?: Map<Node, (readonly HandOff<Node>[])[]>;
+  fallthroughHandOffs?: (readonly HandOff<Node>[])[];
   /** The loop around each terminal written in one, keyed by terminal node. */
   placement: Map<Node, TerminalPlacement>;
   /**
@@ -311,6 +315,8 @@ function composeExpressionLevel(
     marks: result.marks,
     fallthrough: result.fallthrough,
     fallthroughMarks: result.fallthroughMarks,
+    handOffs: result.handOffs,
+    fallthroughHandOffs: result.fallthroughHandOffs,
     placement: result.placement,
   };
 }
