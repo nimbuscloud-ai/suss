@@ -27,6 +27,7 @@ async function runAdapter(
     declaresHttpStatus = true,
     declaresVersioningType = true,
     includeReachable = false,
+    projectRoot = undefined as string | undefined,
   } = {},
 ): Promise<BehavioralSummary[]> {
   const project = createDecoratorFixtureProject(dir, "*.ts");
@@ -92,6 +93,7 @@ async function runAdapter(
     project,
     frameworks: [nestjsRestFramework()],
     includeReachable,
+    ...(projectRoot === undefined ? {} : { projectRoot }),
   });
 
   return await adapter.extractAll();
@@ -494,5 +496,82 @@ describe("nestjsRestFramework: API versions", () => {
     expect(routeList(summaries)).toEqual([
       "InvoicesController.show: GET /invoices/:id",
     ]);
+  }, 60_000);
+});
+
+describe("nestjsRestFramework: a handler that takes the response object", () => {
+  const expressDir = path.resolve(
+    __dirname,
+    "../../../../fixtures/nestjs-rest-res",
+  );
+  const fastifyDir = path.resolve(
+    __dirname,
+    "../../../../fixtures/nestjs-rest-fastify",
+  );
+
+  let summaries: BehavioralSummary[];
+  beforeAll(async () => {
+    summaries = await runAdapter(expressDir, { projectRoot: expressDir });
+  }, 60_000);
+
+  function summaryOf(
+    from: BehavioralSummary[],
+    name: string,
+  ): BehavioralSummary {
+    const found = from.find((s) => s.identity.name === name);
+    if (found === undefined) {
+      throw new Error(`${name} missing`);
+    }
+    return found;
+  }
+
+  function statusesOf(from: BehavioralSummary[], name: string): unknown[] {
+    return summaryOf(from, name).transitions.flatMap((t) =>
+      t.output.type === "response" && t.output.statusCode?.type === "literal"
+        ? [t.output.statusCode.value]
+        : [],
+    );
+  }
+
+  it("reads the status a plain @Res() handler sends through Express", () => {
+    expect(statusesOf(summaries, "ExportsController.start")).toEqual([202]);
+    expect(statusesOf(summaries, "ExportsController.missing")).toEqual([404]);
+    expect(summaryOf(summaries, "ExportsController.start").confidence).toEqual({
+      source: "inferred_static",
+      level: "high",
+    });
+  });
+
+  it("sends what a passthrough handler returns, with any status it set", () => {
+    expect(statusesOf(summaries, "ExportsController.cached")).toEqual([203]);
+    expect(statusesOf(summaries, "ExportsController.plain")).toEqual([200]);
+  });
+
+  it("sends nothing for a handler that takes @Res() or @Next() and returns", () => {
+    expect(statusesOf(summaries, "ExportsController.forgotten")).toEqual([]);
+    expect(statusesOf(summaries, "ExportsController.forward")).toEqual([]);
+  });
+
+  it("keeps the 200 for a handler that takes neither", () => {
+    expect(statusesOf(summaries, "ExportsController.returned")).toEqual([200]);
+  });
+
+  it("reads @Res() as Fastify's reply when package.json lists Nest's Fastify platform", async () => {
+    const fastify = await runAdapter(fastifyDir, { projectRoot: fastifyDir });
+    expect(statusesOf(fastify, "ExportsController.start")).toEqual([202]);
+    expect(statusesOf(fastify, "ExportsController.missing")).toEqual([404]);
+  }, 60_000);
+
+  it("reads @Res() as Express's at low confidence when no package.json names a platform", async () => {
+    const unsettled = await runAdapter(expressDir);
+    const start = summaryOf(unsettled, "ExportsController.start");
+    expect(statusesOf(unsettled, "ExportsController.start")).toEqual([202]);
+    expect(start.confidence.level).toBe("low");
+    expect(start.confidence.reason).toContain(
+      "@nestjs/platform-express or @nestjs/platform-fastify",
+    );
+    expect(
+      summaryOf(unsettled, "ExportsController.returned").confidence.level,
+    ).toBe("high");
   }, 60_000);
 });

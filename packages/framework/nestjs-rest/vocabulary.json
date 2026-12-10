@@ -93,5 +93,6 @@
   "ip": "suss: input role",
   "host": "suss: input role",
   "file": "suss: input role",
-  "files": "suss: input role"
+  "files": "suss: input role",
+  "passthrough": "@nestjs/common: @Res() option that leaves sending the response to Nest"
 }
