@@ -59,6 +59,16 @@ export class ExportsController {
     }
   }
 
+  @Post("away")
+  away(@Res() res: any) {
+    res.redirect("/elsewhere");
+  }
+
+  @Post("moved")
+  moved(@Res() res: any) {
+    res.redirect(301, "/elsewhere");
+  }
+
   private store = { open: async () => "file" };
 
   private async stream(file: string, res: any) {

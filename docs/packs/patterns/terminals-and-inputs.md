@@ -286,6 +286,8 @@ That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` a
 `defaultStatusCode` covers a call that doesn't take a status. Hono's `c.json(body)` sends 200 and `c.redirect(url)` sends 302. Both terminals declare it. On a `kind: "response"` `returnStatement` terminal it's how Fastify maps `return user` to a 200.
 
 `sendsWrittenStatus` is for a call that sends whatever status the handler set before it. Express's `res.json(body)` after `res.status(404);` sends 404, and sends its default of 200 on a path that set none. A call with a status of its own keeps it, such as `res.status(201).json(body)` or `res.redirect(url)`.
+
+A route's own status, such as Nest's 201 for a POST, is set before the handler runs. It replaces the default only on a terminal with `sendsWrittenStatus`. In a Nest POST, `res.json(body)` sends 201 and `res.redirect(url)` still sends 302.
 ## `statusWrites`
 
 ```typescript

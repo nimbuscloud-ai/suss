@@ -1108,8 +1108,9 @@ function terminalsFor(
 
 /**
  * The response terminals with the route's own default status in place
- * of the pack's. A terminal with no default keeps none, since it reads
- * its status from the call or does not respond at all.
+ * of the pack's. The framework sets that status before the handler runs,
+ * so it replaces only the default of a terminal that sends the status
+ * already written. `res.redirect(url)` writes 302 over it.
  */
 function withRouteDefaultStatus(
   patterns: TerminalPattern[],
@@ -1122,7 +1123,8 @@ function withRouteDefaultStatus(
   for (const pattern of patterns) {
     if (
       pattern.kind !== "response" ||
-      pattern.extraction.defaultStatusCode === undefined
+      pattern.extraction.defaultStatusCode === undefined ||
+      pattern.extraction.sendsWrittenStatus !== true
     ) {
       replaced.push(pattern);
       continue;

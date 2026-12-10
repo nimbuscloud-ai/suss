@@ -599,6 +599,11 @@ describe("nestjsRestFramework: a handler that takes the response object", () => 
     );
   });
 
+  it("keeps a redirect's own status on a POST, whose route status is 201", () => {
+    expect(statusesOf(summaries, "ExportsController.away")).toEqual([302]);
+    expect(statusesOf(summaries, "ExportsController.moved")).toEqual([301]);
+  });
+
   it("keeps the 200 for a handler that takes neither", () => {
     expect(statusesOf(summaries, "ExportsController.returned")).toEqual([200]);
   });
