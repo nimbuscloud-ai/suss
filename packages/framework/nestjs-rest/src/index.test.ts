@@ -599,6 +599,80 @@ describe("nestjsRestFramework: a handler that takes the response object", () => 
     );
   });
 
+  it("reads a send in each arm of a returned choice as those sends alone", () => {
+    expect(statusesOf(summaries, "ShapesController.choice")).toEqual([
+      200, 200,
+    ]);
+    expect(statusesOf(summaries, "ShapesController.choiceStatus")).toEqual([
+      200, 404,
+    ]);
+    expect(unreadStatusesOf(summaries, "ShapesController.choice")).toEqual([]);
+    expect(
+      unreadStatusesOf(summaries, "ShapesController.choiceStatus"),
+    ).toEqual([]);
+    expect(summaryOf(summaries, "ShapesController.choice").confidence).toEqual({
+      source: "inferred_static",
+      level: "high",
+    });
+  });
+
+  function sentAndUnread(name: string): {
+    sent: BehavioralSummary["transitions"][number];
+    unread: BehavioralSummary["transitions"][number];
+  } {
+    const transitions = summaryOf(summaries, name).transitions;
+    const isUnread = (t: BehavioralSummary["transitions"][number]) =>
+      t.output.type === "response" &&
+      t.output.statusCode?.type === "unresolved";
+    const sent = transitions.find((t) => !isUnread(t));
+    const unread = transitions.find(isUnread);
+    if (sent === undefined || unread === undefined || transitions.length > 2) {
+      throw new Error(`${name} should have one send and one unread response`);
+    }
+    return { sent, unread };
+  }
+
+  it("leaves the response unread only where a send under a test didn't run", () => {
+    expect(statusesOf(summaries, "ShapesController.and")).toEqual([200]);
+    expect(unreadStatusesOf(summaries, "ShapesController.and")).toEqual([
+      "res",
+    ]);
+    const { sent, unread } = sentAndUnread("ShapesController.and");
+    expect(unread.conditions).toEqual([
+      { type: "negation", operand: sent.conditions[0] },
+    ]);
+  });
+
+  it("leaves the response unread on the arm that hands off to next(), and keeps that call", () => {
+    expect(statusesOf(summaries, "ShapesController.choiceNext")).toEqual([200]);
+    expect(unreadStatusesOf(summaries, "ShapesController.choiceNext")).toEqual([
+      "res",
+    ]);
+    const { sent, unread } = sentAndUnread("ShapesController.choiceNext");
+    expect(unread.conditions).toEqual([
+      { type: "negation", operand: sent.conditions[0] },
+    ]);
+    expect(
+      unread.effects.flatMap((e) =>
+        e.type === "invocation" ? [e.callee] : [],
+      ),
+    ).toEqual(["next"]);
+  });
+
+  it("reads a send in a callback as the handler's own, as the Express pack does", () => {
+    expect(statusesOf(summaries, "ShapesController.streamed")).toEqual([200]);
+    expect(statusesOf(summaries, "ShapesController.file")).toEqual([500, 200]);
+    expect(statusesOf(summaries, "ShapesController.then")).toEqual([200]);
+    for (const name of ["streamed", "file", "then"]) {
+      expect(unreadStatusesOf(summaries, `ShapesController.${name}`)).toEqual(
+        [],
+      );
+      expect(
+        summaryOf(summaries, `ShapesController.${name}`).confidence.level,
+      ).toBe("high");
+    }
+  });
+
   it("keeps a redirect's own status on a POST, whose route status is 201", () => {
     expect(statusesOf(summaries, "ExportsController.away")).toEqual([302]);
     expect(statusesOf(summaries, "ExportsController.moved")).toEqual([301]);
