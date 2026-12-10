@@ -30,6 +30,7 @@ import {
   classLibrariesOf,
   type ExceptionRead,
   handedOnBy,
+  withoutClassLibraries,
 } from "./caughtOnTheWay.js";
 import {
   handlerCatches,
@@ -297,8 +298,12 @@ function transitionIdAtCall(
       ? String(output.statusCode.value)
       : "none";
   const fields = raised?.statusFields;
+  // Hashed as the summary writes it, so a field composition takes off can't change the id.
+  const written = withoutClassLibraries(output);
   const hashed =
-    fields === undefined ? [conditions, output] : [conditions, output, fields];
+    fields === undefined
+      ? [conditions, written]
+      : [conditions, written, fields];
   const hash = createHash("sha1")
     .update(JSON.stringify(hashed))
     .digest("hex")

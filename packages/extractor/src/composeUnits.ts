@@ -1,12 +1,12 @@
 import { withWrapperMetadata } from "@suss/behavioral-ir";
 
+import { withoutClassLibraries } from "./caughtOnTheWay.js";
 import { composeCalleeThrows } from "./composeCalleeThrows.js";
 import { composeWrappers } from "./composeWrappers.js";
 
 import type {
   BehavioralSummary,
   Effect,
-  Output,
   Transition,
   WrapperMetadata,
   WrapperReference,
@@ -73,18 +73,6 @@ function settledTransition(transition: Transition): Transition {
     effects,
     ...(metadata === undefined ? {} : { metadata }),
   };
-}
-
-/** A throw without the libraries composition matched its class with, or the same output when it has none. */
-function withoutClassLibraries(output: Output): Output {
-  if (
-    output.type !== "throw" ||
-    (output.subclassesFrom === undefined && output.unreadFrom === undefined)
-  ) {
-    return output;
-  }
-  const { subclassesFrom: _, unreadFrom: __, ...rest } = output;
-  return rest;
 }
 
 /**

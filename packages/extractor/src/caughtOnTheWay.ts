@@ -11,6 +11,7 @@ import type {
   ClassLibraries,
   ClassTest,
   ExceptionClass,
+  Output,
   RaisedAgain,
   UnreadSubclasses,
 } from "@suss/behavioral-ir";
@@ -47,6 +48,18 @@ export function classLibrariesOf(read: ExceptionRead): ClassLibraries {
     ...(subclassesFrom === undefined ? {} : { subclassesFrom }),
     ...(unreadFrom === undefined ? {} : { unreadFrom: [...unreadFrom] }),
   };
+}
+
+/** A throw without the libraries composition matched its class with, or the same output when it has none. */
+export function withoutClassLibraries(output: Output): Output {
+  if (
+    output.type !== "throw" ||
+    (output.subclassesFrom === undefined && output.unreadFrom === undefined)
+  ) {
+    return output;
+  }
+  const { subclassesFrom: _, unreadFrom: __, ...rest } = output;
+  return rest;
 }
 
 /** How an exception reaches the code that called: thrown while the call runs, or rejecting the promise it returned. */
