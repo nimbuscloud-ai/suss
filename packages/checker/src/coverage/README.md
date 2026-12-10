@@ -27,6 +27,7 @@ They emit `unhandledProviderCase`, `misreadProviderResponse` and `lowConfidence`
 - `statusRanges.ts:consumerHandlesStatus` returns whether any consumer branch handles one status, either by the number or by a range.
 - `contentDiscrimination.ts:consumerDiscriminatesByContent` returns whether the consumer tells a status apart by a body field instead of by the status code.
 - `contentDiscrimination.ts:bodyFieldsConsumerTests` collects the body fields the consumer's guards test anywhere. The misread check treats those as discriminators and does not count them as reads.
+- `responseConditions.ts:responseReadOf` says whether a consumer's condition may read the response: it reads it, it can't, or suss can't tell.
 
 ## What counts as covering a status
 
@@ -43,6 +44,22 @@ Two kinds of consumer are left out before any of that is asked.
 
 - **A consumer that returns the response.** `setup() { return fetch(url) }` hands the response to its own caller, and that caller handles the status. The pair does not include the caller, so coverage reports nothing for it. `metadata.http.handsResponseToCaller` decides this when the adapter set it. Otherwise the return type decides: `Response`, or a generic such as `AxiosResponse<User>`, alone or inside a record or a union. A body type such as `UserResponse` does not count. The type is not there to read when the library is not installed, and hey-api calls its result type `RequestResult`, which is why the adapter's reading comes first.
 - **Sub-cases on a consumer that never looks at the response.** When the provider returns one status in several situations, the check asks whether the consumer tells them apart. A consumer with no read of the body and no guard on the status cannot, and has no reason to, so it is not asked. Its unhandled statuses are still reported.
+
+## Which conditions can tell sub-cases apart
+
+A consumer can tell one status's situations apart only by what came back, so only its conditions that may read the response count. `responseConditions.ts` follows each value a condition tests back to where it starts.
+
+| The value starts at | Answer |
+|---|---|
+| a call that crosses a boundary, such as `fetch` | reads the response |
+| a value one of the consumer's status or success tests reads, such as the `res` of `.then((res) => ...)` | reads the response |
+| anything read through one of the client's body accessors, such as `res.json`, which the adapter writes as a dependency of that name | reads the response |
+| an input no status test reads, such as a prop or an argument, state, or a literal | can't read it |
+| another call's result, such as `useRef(...)` or `parse(res)`, an unresolved value, or a condition with no value to follow | can't tell |
+
+One value that reads the response makes the whole condition read it. Otherwise one that suss can't tell about leaves the condition unsure. A call's result is unsure because the summary doesn't record what the call was given, so `parse(res)` and `useRef(null)` look the same.
+
+Conditions that can't read the response drop out. When none are left, the consumer treats every situation the same, and each one gets its finding. When only unsure ones are left, the findings come out marked low, with a reason that says which value suss couldn't place. When any condition reads the response, the provider's conditions are compared with the consumer's, as the gotcha on one-sided discrimination below describes.
 
 ## What counts as a misread
 
@@ -89,7 +106,7 @@ The range algebra complements a guard only on an arm the consumer wrote. `Status
 ## Gotchas
 
 - **Literal values only.** Status comparisons run on literal numeric values. Variables, function calls, and expressions emit `lowConfidence` instead of an error, because the checker can't prove a branch is unreachable without knowing the runtime value.
-- **Sub-case discrimination is one-sided.** Provider conditions describe server-side state, and consumer conditions describe response fields. The check does not compare the two for equivalence, since flagging content mismatches is the body checker's job. A sub-case finding fires when the provider has several branches for one status and the consumer has a single catch-all for that status, which means the consumer ignored the distinction.
+- **Sub-case discrimination is one-sided.** Provider conditions describe server-side state, and consumer conditions describe response fields. The check does not compare the two for equivalence, since flagging content mismatches is the body checker's job. A sub-case finding fires when the provider has several branches for one status and the consumer has a single catch-all for that status, or branches that split only on conditions that can't read the response, which means the consumer ignored the distinction.
 - **Default branches absorb 2xx without a finding.** The check treats a consumer with an `isDefault` transition as covering all 2xx statuses. Unusual cases, such as a provider returning 207 Multi-Status, also come out covered when the default is there.
 - **Predicate matching has three states.** `predicatesMatch` returns `match` / `nomatch` / `unknown`. An `unknown` result, from an opaque or unresolved predicate, turns into `lowConfidence` and does not commit in either direction.
 - **An uncertain catch makes an unhandled status low confidence.** An error handler's status that composition marked `catchUncertain` may never be sent, because the run could not tell whether that handler catches the throw. A consumer that leaves it unhandled still gets an `unhandledProviderCase`, marked low with that reason.
