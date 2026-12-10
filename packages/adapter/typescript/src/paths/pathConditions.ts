@@ -97,17 +97,19 @@ export interface PathConditionsResult {
    * the synthetic `functionFallthrough` terminal's branches.
    */
   fallthrough: TerminalPaths;
+  /** The marks each path in `fallthrough` passed, in order, at the same index. */
+  fallthroughMarks: Node[][];
   /** The loop around each terminal written in one, keyed by terminal node. */
   placement: Map<Node, TerminalPlacement>;
   /**
    * The marks written under a test inside their own statement, as in
    * `missing && res.status(404)`, which run on some of the paths through
-   * that statement and not others.
+   * that statement and not others, each with the tests it is under there.
    */
-  conditionalMarks: ReadonlySet<Node>;
+  conditionalMarks: ReadonlyMap<Node, readonly ConditionInfo[]>;
 }
 
-const NO_MARKS: ReadonlySet<Node> = new Set();
+const NO_MARKS: ReadonlyMap<Node, readonly ConditionInfo[]> = new Map();
 
 // ---------------------------------------------------------------------------
 // Bail scan: constructs the enumeration doesn't model at the statement-flow level
@@ -194,6 +196,7 @@ export function computePathConditions(
       byTerminal: new Map(),
       marks: new Map(),
       fallthrough: [],
+      fallthroughMarks: [],
       placement: new Map(),
       conditionalMarks: NO_MARKS,
     };
@@ -215,16 +218,17 @@ export function computePathConditions(
       marksByStmt: split.marksByStmt,
       ...(keepsArms === undefined ? {} : { keepsArms }),
     });
+    const homes = lowered.terminalHomeRaw;
     return {
-      ...composeExpressionLevel(func, result, lowered.terminalHomeRaw),
-      conditionalMarks: new Set(
-        marks.filter(
-          (mark) =>
-            collectAncestorConditionInfosBelow(
-              mark,
-              lowered?.terminalHomeRaw.get(mark) ?? func,
-            ).length > 0,
-        ),
+      ...composeExpressionLevel(func, result, homes),
+      conditionalMarks: new Map(
+        marks.flatMap((mark) => {
+          const tests = collectAncestorConditionInfosBelow(
+            mark,
+            homes.get(mark) ?? func,
+          );
+          return tests.length > 0 ? [[mark, tests] as const] : [];
+        }),
       ),
     };
   } catch (error) {
@@ -305,6 +309,7 @@ function composeExpressionLevel(
     byTerminal,
     marks: result.marks,
     fallthrough: result.fallthrough,
+    fallthroughMarks: result.fallthroughMarks,
     placement: result.placement,
   };
 }
@@ -348,6 +353,7 @@ function degradedResult(
     byTerminal,
     marks: new Map(),
     fallthrough: [[marker]],
+    fallthroughMarks: [[]],
     placement,
     conditionalMarks: NO_MARKS,
   };

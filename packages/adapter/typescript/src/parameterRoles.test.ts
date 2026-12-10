@@ -224,6 +224,24 @@ describe("a handler that takes the response from the framework", () => {
     expect(handler?.confidence.level).toBe("high");
   });
 
+  it("leaves the response unread on each way past a send that sent nothing", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Body() body: any, @Res() res: any) { body.a && (body.b ? res.status(202).json({}) : body.c()); return; }`,
+      projectListing("platform-json"),
+    );
+    const handler = handlers.get("ThingsController.a");
+    expect(statusesOf(handler)).toEqual([202]);
+    const unread = (handler?.transitions ?? []).filter(
+      (t) =>
+        t.output.type === "response" &&
+        t.output.statusCode?.type === "unresolved",
+    );
+    expect(unread.map((t) => t.conditions.map((c) => c.type))).toEqual([
+      ["negation"],
+      ["truthinessCheck", "negation"],
+    ]);
+  });
+
   it("leaves the response to the framework when its decorator passes the option back", async () => {
     const handlers = await handlersOf(
       `@Get("a") a(@Res({ passthrough: true }) res: any) { res.status(203); return {}; }
