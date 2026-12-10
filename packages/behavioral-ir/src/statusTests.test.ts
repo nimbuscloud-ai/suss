@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   predicateRefs,
+  readsThroughBody,
   refEndsInMember,
   replacePredicateRefs,
   statusMembersOf,
@@ -127,6 +128,27 @@ describe("refEndsInMember", () => {
     };
 
     expect(refEndsInMember(first, fetchReads)).toBe(true);
+  });
+});
+
+describe("readsThroughBody", () => {
+  const fetchReads = statusMembersOf({ bodyAccessors: ["json", "body"] });
+
+  it("reads `res.json` and a field past it as reads of the body", () => {
+    const parsed: ValueRef = {
+      type: "derived",
+      from: { type: "dependency", name: "res.json", accessChain: [] },
+      derivation: { type: "propertyAccess", property: "code" },
+    };
+
+    expect(readsThroughBody(parsed, fetchReads)).toBe(true);
+    expect(readsThroughBody(fetchStatus, fetchReads)).toBe(false);
+    expect(
+      readsThroughBody(
+        { type: "dependency", name: "useRef", accessChain: ["current"] },
+        fetchReads,
+      ),
+    ).toBe(false);
   });
 });
 

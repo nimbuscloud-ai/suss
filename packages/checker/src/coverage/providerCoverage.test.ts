@@ -798,6 +798,78 @@ describe("checkProviderCoverage — sub-case analysis", () => {
     });
   });
 
+  describe("a consumer whose branches for the status test something else", () => {
+    const fourOhFours = provider("getUser", [
+      transition("t-404-deleted", {
+        conditions: [userDeleted],
+        output: response(404, deletedBody),
+      }),
+      transition("t-404-missing", {
+        conditions: [userNull],
+        output: response(404, activeBody),
+      }),
+      transition("t-200", { output: response(200), isDefault: true }),
+    ]);
+    const splitOn = (guard: Predicate) =>
+      consumer("UserPage", [
+        transition("ct-404-a", {
+          conditions: [statusEq(404), guard],
+          output: { type: "return", value: null },
+        }),
+        transition("ct-404-b", {
+          conditions: [statusEq(404), { type: "negation", operand: guard }],
+          output: { type: "return", value: null },
+        }),
+        transition("ct-200", {
+          conditions: [statusEq(200)],
+          output: { type: "return", value: null },
+        }),
+      ]);
+    const situations = (guard: Predicate) =>
+      checkProviderCoverage(fourOhFours, splitOn(guard))
+        .filter((f) => f.kind === "unhandledProviderCase")
+        .map((f) => [f.provider.transitionId, f.confidence]);
+    const truthy = (subject: ValueRef): Predicate => ({
+      type: "truthinessCheck",
+      subject,
+      negated: false,
+    });
+
+    it("treats them the same when the other test is of a prop", () => {
+      expect(
+        situations(truthy({ type: "input", inputRef: "props", path: ["admin"] })),
+      ).toEqual([
+        ["t-404-deleted", undefined],
+        ["t-404-missing", undefined],
+      ]);
+    });
+
+    it("treats them the same at low confidence when the other test is of another call's result", () => {
+      const reason =
+        "The consumer's branches for status 404 also test the result of `useRef`, and suss couldn't tell whether that comes from the response";
+      const current: ValueRef = {
+        type: "derived",
+        from: { type: "dependency", name: "useRef", accessChain: [] },
+        derivation: { type: "propertyAccess", property: "current" },
+      };
+
+      expect(situations(truthy(current))).toEqual([
+        ["t-404-deleted", { level: "low", reasons: [reason] }],
+        ["t-404-missing", { level: "low", reasons: [reason] }],
+      ]);
+    });
+
+    it("leaves the consumer alone when the other test reads the body", () => {
+      const error: ValueRef = {
+        type: "derived",
+        from: { type: "dependency", name: "fetch", accessChain: ["body"] },
+        derivation: { type: "propertyAccess", property: "error" },
+      };
+
+      expect(situations(truthy(error))).toEqual([]);
+    });
+  });
+
   describe("a shared middleware that branches on state other code set", () => {
     const readOf = (input: string, ...path: string[]): ValueRef =>
       path.reduce<ValueRef>(

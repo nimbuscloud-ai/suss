@@ -307,6 +307,7 @@ export {
   DEFAULT_STATUS_ACCESSORS,
   DEFAULT_SUCCESS_ACCESSORS,
   predicateRefs,
+  readsThroughBody,
   refEndsInMember,
   replacePredicateRefs,
   type StatusMembers,

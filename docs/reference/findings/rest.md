@@ -48,6 +48,8 @@ It appears only when suss read every one of those bodies and they differ in a fi
 
 Bodies that match, or one suss couldn't read, don't give the client anything to tell apart, and there's no finding.
 
+A client whose branches for that status also test a prop, state or a literal still treats the situations the same, because none of those come from the response. When the extra test is of another call's result, such as `useRef(null).current`, suss can't tell whether that value came from the response, and the finding is marked [low confidence](/reference/findings/#confidence) with that reason.
+
 #### Partly read consumer
 
 The finding stays a warning, marked [low confidence](/reference/findings/#confidence), when part of what it rests on went unread:
