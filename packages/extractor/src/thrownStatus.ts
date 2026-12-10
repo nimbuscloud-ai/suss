@@ -17,7 +17,7 @@ import type { ComposeOptions } from "./composeWrappers.js";
 
 type Fields = Readonly<Record<string, number>>;
 
-type ThrowOutput = Extract<Transition["output"], { type: "throw" }>;
+export type ThrowOutput = Extract<Transition["output"], { type: "throw" }>;
 
 /** The status sent for a throw nothing catches, and why it may be another, where it may. */
 export interface UncaughtStatus {

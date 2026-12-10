@@ -31,7 +31,11 @@ import {
   unlikelier,
 } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
-import { type UncaughtStatus, uncaughtStatusOn } from "./thrownStatus.js";
+import {
+  type ThrowOutput,
+  type UncaughtStatus,
+  uncaughtStatusOn,
+} from "./thrownStatus.js";
 
 import type {
   BehavioralSummary,
@@ -109,8 +113,8 @@ function composeOne(
   });
   const settling: Settling = {
     wrappers,
-    sentUncaught: (transition) =>
-      uncaughtStatusOf(transition, summary, options),
+    sentUncaught: (thrown, raised) =>
+      uncaughtStatusOn(summary, thrown, raised, options),
     rejections: recorded?.rejections,
   };
   if (wrappers.length === 0) {
@@ -211,7 +215,10 @@ function settledUncaught(
       return [withDoubt(markedCaught(transition), doubt)];
     }
 
-    const uncaught = settling.sentUncaught(transition);
+    const uncaught = settling.sentUncaught(
+      transition.output,
+      transition.raised,
+    );
     if (uncaught === undefined) {
       return [transition];
     }
@@ -232,7 +239,10 @@ function settledUncaught(
 /** What settling a unit's throws needs: its wrappers, the status the framework sends for one nothing catches, and what the unit says of rejections. */
 interface Settling {
   wrappers: readonly ResolvedWrapper[];
-  sentUncaught: (transition: Transition) => UncaughtStatus | undefined;
+  sentUncaught: (
+    thrown: ThrowOutput,
+    raised: Transition["raised"],
+  ) => UncaughtStatus | undefined;
   rejections: RejectionReach | undefined;
 }
 
@@ -296,23 +306,6 @@ function raisedResponseSettled(
     },
   };
   return caught === "sure" ? [markedCaught(thrown)] : [transition, thrown];
-}
-
-/**
- * The status the framework sends for a throw nothing catches: the one the
- * adapter read beside the throw, else the one the route's framework sends
- * for the fields the thrown value sets.
- */
-function uncaughtStatusOf(
-  transition: Transition,
-  route: BehavioralSummary,
-  options: ComposeOptions,
-): UncaughtStatus | undefined {
-  const { output } = transition;
-  if (output.type !== "throw") {
-    return undefined;
-  }
-  return uncaughtStatusOn(route, output, transition.raised, options);
 }
 
 /** The response the framework sends for a throw nothing catches. */
