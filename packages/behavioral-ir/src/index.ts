@@ -270,6 +270,7 @@ export {
   type UnsettledKeys,
   type WrapperMetadata,
   type WrapperReference,
+  withAppliedWrappers,
   withCodeScopeWorkspace,
   withGraphqlMetadata,
   withHttpMetadata,

@@ -1473,6 +1473,28 @@ describe("composeWrappers and what the framework does with a throw nothing catch
     expect(outcomes(composed)).toEqual(["response 418"]);
   });
 
+  it("keeps what becomes of a rejection once a wrapper whose scope misses the route leaves its list", () => {
+    const rejections = { reachHandlers: "maybe" as const, reason: DROPPED };
+    const [composed] = composeWrappers(
+      [
+        route(thrown(READ), {
+          applied: [
+            ON_ERROR,
+            { file: "src/admin.ts", name: "requireAdmin", scope: "/admin/*" },
+          ],
+          rejections,
+        }),
+        HANDLER,
+      ],
+      FALLBACK,
+    );
+
+    expect(readWrapperMetadata(composed as BehavioralSummary)).toEqual({
+      applied: [ON_ERROR],
+      rejections,
+    });
+  });
+
   it("gives what a handler only some mounts register sends low confidence, and keeps the throw", () => {
     const [composed] = composeWrappers([
       route(thrown(READ), {

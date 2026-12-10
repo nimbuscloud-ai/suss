@@ -31,6 +31,7 @@ import {
   readTestMetadata,
   readWrapperMetadata,
   SUMMARY_SCHEMA_VERSION,
+  withAppliedWrappers,
   withRewrittenPaths,
   withServedBesideMetadata,
   withWrapperMetadata,
@@ -2258,14 +2259,12 @@ function relativizeWrapperPaths(
   summary: BehavioralSummary,
   projectRoot: string,
 ): void {
-  const wrappers = readWrapperMetadata(summary);
-  const applied = wrappers?.applied ?? [];
+  const applied = readWrapperMetadata(summary)?.applied ?? [];
   if (applied.length > 0) {
-    summary.metadata = withWrapperMetadata(summary.metadata, {
-      applied: applied.map((wrapper) =>
-        relativizeWrapper(wrapper, projectRoot),
-      ),
-    });
+    summary.metadata = withAppliedWrappers(
+      summary.metadata,
+      applied.map((wrapper) => relativizeWrapper(wrapper, projectRoot)),
+    );
   }
   for (const transition of summary.transitions) {
     const recorded = readWrapperMetadata(transition);

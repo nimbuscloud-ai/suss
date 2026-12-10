@@ -1303,6 +1303,31 @@ describe("relativizeSummaryPaths", () => {
     });
   });
 
+  it("keeps what becomes of the unit's rejections beside its wrappers", () => {
+    const rejections = {
+      reachHandlers: "maybe",
+      reason: "this async function is passed through send",
+    };
+    const summary = {
+      location: { file: "/repo/src/app.ts", range: { start: 1, end: 2 } },
+      transitions: [],
+      identity: { name: "get", exportPath: [], boundaryBinding: null },
+      metadata: {
+        wrappers: {
+          applied: [{ file: "/repo/src/bodyParser.ts", name: "bodyParser" }],
+          rejections,
+        },
+      },
+    } as unknown as BehavioralSummary;
+
+    relativizeSummaryPaths(summary, "/repo");
+
+    expect(summary.metadata?.wrappers).toEqual({
+      applied: [{ file: "src/bodyParser.ts", name: "bodyParser" }],
+      rejections,
+    });
+  });
+
   it("rewrites the file on an outcome a wrapper contributed", () => {
     const summary = {
       location: { file: "/repo/src/app.ts", range: { start: 1, end: 2 } },

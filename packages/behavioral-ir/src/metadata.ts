@@ -329,6 +329,21 @@ export function withWrapperMetadata(
 }
 
 /**
+ * The metadata with the list of wrappers around a unit replaced, and
+ * everything else the unit records about its wrappers, such as what
+ * becomes of its rejections, kept.
+ */
+export function withAppliedWrappers(
+  metadata: Record<string, unknown> | undefined,
+  applied: WrapperReference[],
+): Record<string, unknown> {
+  return withWrapperMetadata(metadata, {
+    ...readNamespace(WrapperMetadataSchema, metadata?.wrappers),
+    applied,
+  });
+}
+
+/**
  * The wrappers namespace on a summary or one of its transitions.
  * `applied` is set on the summary and `from` on the transition, and
  * both have a `metadata` bag of the same kind, so one reader covers

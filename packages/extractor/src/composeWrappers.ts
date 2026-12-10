@@ -16,6 +16,7 @@ import {
   exchangesHttpResponses,
   readHttpMetadata,
   readWrapperMetadata,
+  withAppliedWrappers,
   withinScope,
   withWrapperMetadata,
   wrapperFor,
@@ -98,9 +99,7 @@ function composeOne(
       ? summary
       : {
           ...summary,
-          metadata: withWrapperMetadata(summary.metadata, {
-            applied: covering,
-          }),
+          metadata: withAppliedWrappers(summary.metadata, covering),
         };
 
   const wrappers = covering.flatMap((reference): ResolvedWrapper[] => {
