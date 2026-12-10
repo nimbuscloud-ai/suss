@@ -104,7 +104,22 @@ export const sidebar: SidebarItem[] = [
           { text: "Test your pack", link: "/packs/recognize/testing" },
         ],
       },
-      { text: "Pack patterns", link: "/packs/patterns" },
+      {
+        text: "Pack patterns",
+        collapsed: true,
+        items: [
+          { text: "Overview", link: "/packs/patterns/" },
+          { text: "Discovery and bindings", link: "/packs/patterns/discovery" },
+          {
+            text: "Terminals and inputs",
+            link: "/packs/patterns/terminals-and-inputs",
+          },
+          {
+            text: "Calls, recognizers and gates",
+            link: "/packs/patterns/calls-and-hooks",
+          },
+        ],
+      },
       { text: "Contract sources", link: "/packs/contract-sources" },
     ],
   },

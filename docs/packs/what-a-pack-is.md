@@ -118,7 +118,7 @@ export function honoFramework(): PatternPack {
 | `terminals` | What producing an output looks like |
 | `inputMapping` | How the unit's arguments arrive |
 
-[Pack patterns](/packs/patterns) has every variant of each field.
+[Pack patterns](/packs/patterns/) has every variant of each field.
 
 ## Optional fields
 
@@ -167,7 +167,7 @@ Other packs declare their calls the same way:
 | A test runner pack | Its cases | A `testCases` match |
 | React Router | Its routes | A `routeTable` |
 
-[Build a pack](/packs/recognize/) walks through every `@suss/recognize` builder with worked examples, and [Pack patterns](/packs/patterns#declared-calls) lists the full reference.
+[Build a pack](/packs/recognize/) walks through every `@suss/recognize` builder with worked examples, and [Pack patterns](/packs/patterns/calls-and-hooks#declared-calls) lists the full reference.
 
 ## Pack declaration
 
@@ -290,4 +290,4 @@ A pack also covers only one library. The Hono pack doesn't mention Prisma, and t
 
 - [Pack catalog](/packs/catalog), every pack that ships and what each one reads
 - [Write a pack](/packs/write-a-pack), building one for a framework suss doesn't read yet
-- [Pack patterns](/packs/patterns), every pattern variant and the code it matches
+- [Pack patterns](/packs/patterns/), every pattern variant and the code it matches

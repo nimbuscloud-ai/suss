@@ -90,7 +90,7 @@ A `"use server"` directive turns a function into an endpoint that a
 client component calls as if it were local, while the runtime sends a
 POST. The pack makes each such function an `action` unit, so its
 summary shows what a button press runs on the server. It finds them
-with a [`marked`](../../../docs/packs/patterns.md#marked) discovery
+with a [`marked`](../../../docs/packs/patterns/discovery.md#marked) discovery
 pattern, which binds each action as a call of its module under the
 action's name.
 

@@ -487,5 +487,5 @@ Deferred:
 
 - Four decisions built the model on this page: the checker reads pack metadata rather than hardcoding frameworks, a summary states its `BOUNDARY_ROLE`, packs supply the accessor that reads a status off a response, and the three layers on this page were written down. The [status design record](https://github.com/nimbuscloud-ai/suss/blob/main/design/status.md) keeps the log as the work happens.
 - [Architecture](/theory/architecture), the current package dependency graph and protocol assumptions.
-- [Pack patterns](/packs/patterns), how packs describe recognition today, and the extension points for when semantics becomes a top-level axis.
+- [Pack patterns](/packs/patterns/), how packs describe recognition today, and the extension points for when semantics becomes a top-level axis.
 - [Contract sources](/packs/contract-sources), where boundary layering through the AWS API Gateway contract reader is a precursor to explicit boundary composition.

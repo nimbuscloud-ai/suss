@@ -19,6 +19,7 @@ docs/.vitepress/cache/
 docs/public/*.html
 docs/public/guides/
 docs/public/internal/
+docs/public/packs/
 docs/public/reference/
 docs/public/start/
 docs/public/theory/
