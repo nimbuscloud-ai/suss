@@ -30,7 +30,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "5";
+const VERSION = "6";
 
 /**
  * The CLI checks a `-f flask-restx=config.json` file against this schema.
@@ -161,6 +161,27 @@ export function flaskRestxWrappers(
       // `def handle(error)`.
       throwParam: 0,
       // `@app.errorhandler(NotFound)`, or a status in its place.
+      catchesArgument: 0,
+      registeringCalls: {
+        register_error_handler: {
+          function: [{ at: 1 }, { keyword: "f" }],
+          catches: [{ at: 0 }, { keyword: "code_or_exception" }],
+        },
+      },
+    },
+    {
+      type: "decoratedWrapper",
+      attribute: "app_errorhandler",
+      // A blueprint's `app_errorhandler` registers the handler on the app
+      // the blueprint is registered with.
+      registrars: [
+        {
+          made: constructedFrom({ from: ["flask"], named: ["Blueprint"] }),
+          covers: "everyRoute",
+          picksNearestClass: true,
+        },
+      ],
+      throwParam: 0,
       catchesArgument: 0,
     },
   ];
@@ -323,7 +344,7 @@ const ABORTS_WITH: Record<string, number> = {
 };
 
 const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
-  [HTTP_EXCEPTION]: {},
+  [HTTP_EXCEPTION]: { statusAttribute: "code" },
   ...Object.fromEntries(
     Object.entries(ABORTS_WITH).map(([name, status]) => [
       `werkzeug.exceptions.${name}`,

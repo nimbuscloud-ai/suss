@@ -18,7 +18,7 @@ describe("flaskRestxFramework", () => {
   it("accepts flask_restx's own module by default", () => {
     const pack = flaskRestxFramework();
     expect(pack.name).toBe("flask-restx");
-    expect(pack.version).toBe("5");
+    expect(pack.version).toBe("6");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -42,7 +42,7 @@ describe("flaskRestxFramework", () => {
           raisedClass: "werkzeug.exceptions.HTTPException",
         })),
         libraryExceptions: expect.objectContaining({
-          "werkzeug.exceptions.HTTPException": {},
+          "werkzeug.exceptions.HTTPException": { statusAttribute: "code" },
           "werkzeug.exceptions.NotFound": {
             extends: "werkzeug.exceptions.HTTPException",
             status: 404,

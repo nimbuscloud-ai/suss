@@ -129,10 +129,17 @@ export function fieldArguments(
   files: Files,
 ): Map<string, string> {
   const made = constructedClasses(sites, facts, files);
+  const reading: FieldReading = {
+    name,
+    baseOf: (cls) => {
+      const [base] = baseClasses(cls, facts, files);
+      return base === undefined ? null : { cls: base };
+    },
+  };
   const found = new Map<string, string>();
   for (const [site, cls] of made) {
     const call = nodeOfKey(site, files);
-    const source = fieldSource(cls, name, facts, files, new Set());
+    const source = fieldSource(cls, reading);
     const argument =
       call === null || source === null ? null : valueGiven(call, source);
     const file = argument === null ? null : fileContaining(argument, files);
@@ -143,17 +150,31 @@ export function fieldArguments(
   return found;
 }
 
-/** A constructor parameter by its position among the ones a caller fills, and its name. */
-interface Parameter {
-  index: number;
-  name: string;
+/**
+ * A constructor parameter by its position among the ones a caller fills,
+ * and its name. A library class's parameter may be known by only one of
+ * them.
+ */
+export interface Parameter {
+  index?: number;
+  name?: string;
+  /** The value the parameter takes when a caller leaves it out. */
+  default?: PyNode;
+}
+
+/** Where a construction's value for a field comes from: a parameter the caller fills, or a value some constructor on the way passes whatever the caller passed. */
+export type FieldSource = Parameter | { fixed: PyNode };
+
+/** What `fieldSource` reads off each class on the way. */
+export interface FieldReading {
+  /** The field, for a constructor that stores a parameter there as `self.<name> = <parameter>`. */
+  name: string | null;
+  /** The base a class's constructor hands on to: a project class to read, or the source a library class takes the field from. */
+  baseOf: (cls: PyNode) => { cls: PyNode } | { source: FieldSource } | null;
 }
 
 /** The value a construction puts in a field, from the argument it passes or from a subclass's own. */
-function valueGiven(
-  call: PyNode,
-  source: Parameter | { fixed: PyNode },
-): PyNode | null {
+function valueGiven(call: PyNode, source: FieldSource): PyNode | null {
   if ("fixed" in source) {
     return source.fixed;
   }
@@ -161,18 +182,16 @@ function valueGiven(
 }
 
 /**
- * Where the field `name` gets its value when `cls` is constructed: the
+ * Where the field gets its value when `cls` is constructed: the
  * constructor parameter its body, or a base constructor it hands the
  * parameter to, stores there, or the argument a `super().__init__(...)`
  * call passes for it whatever the caller passed.
  */
-function fieldSource(
+export function fieldSource(
   cls: PyNode,
-  name: string,
-  facts: Database,
-  files: Files,
-  seen: Set<number>,
-): Parameter | { fixed: PyNode } | null {
+  reading: FieldReading,
+  seen: Set<number> = new Set(),
+): FieldSource | null {
   if (seen.has(cls.id)) {
     return null;
   }
@@ -180,22 +199,21 @@ function fieldSource(
   const init = ownInit(cls);
   if (init === null) {
     // A class without its own constructor runs its base class's.
-    const [base] = baseClasses(cls, facts, files);
-    return base === undefined
-      ? null
-      : fieldSource(base, name, facts, files, seen);
+    const base = reading.baseOf(cls);
+    return base === null ? null : sourceOfBase(base, reading, seen);
   }
   const params = constructorParameters(init);
-  const stored = storedParameter(init, name, params);
+  const stored =
+    reading.name === null ? null : storedParameter(init, reading.name, params);
   if (stored !== null) {
     return stored;
   }
   const handedOn = superInitCall(init);
-  const [base] = baseClasses(cls, facts, files);
-  if (handedOn === null || base === undefined) {
+  const base = handedOn === null ? null : reading.baseOf(cls);
+  if (handedOn === null || base === null) {
     return null;
   }
-  const baseSource = fieldSource(base, name, facts, files, seen);
+  const baseSource = sourceOfBase(base, reading, seen);
   if (baseSource === null || "fixed" in baseSource) {
     return baseSource;
   }
@@ -210,8 +228,16 @@ function fieldSource(
   return passed === null ? null : { fixed: passed };
 }
 
+function sourceOfBase(
+  base: { cls: PyNode } | { source: FieldSource },
+  reading: FieldReading,
+  seen: Set<number>,
+): FieldSource | null {
+  return "source" in base ? base.source : fieldSource(base.cls, reading, seen);
+}
+
 /** The `__init__` a class body defines itself, or null. A decorated one is left out, since its decorator can change what it takes. */
-function ownInit(cls: PyNode): PyNode | null {
+export function ownInit(cls: PyNode): PyNode | null {
   return (
     children(field(cls, "body")).find(
       (statement) =>
@@ -238,11 +264,14 @@ function baseClasses(cls: PyNode, facts: Database, files: Files): PyNode[] {
 
 /** A constructor's parameters a caller fills by position, after `self`. */
 function constructorParameters(init: PyNode): Parameter[] {
-  const names = children(field(init, "parameters")).flatMap((param) => {
+  const written = children(field(init, "parameters")).flatMap((param) => {
     const name = parameterIdentifier(param);
-    return name === null ? [] : [name.text];
+    const value = field(param, "value");
+    return name === null
+      ? []
+      : [{ name: name.text, ...(value === null ? {} : { default: value }) }];
   });
-  return names.slice(1).map((name, index) => ({ index, name }));
+  return written.slice(1).map((param, index) => ({ index, ...param }));
 }
 
 /** The parameter `self.<name> = <parameter>` writes, in the constructor's own body. */
@@ -298,7 +327,7 @@ function ownNodes(body: PyNode | null): PyNode[] {
 }
 
 /** The `super().__init__(...)` call a constructor makes, or null. */
-function superInitCall(init: PyNode): PyNode | null {
+export function superInitCall(init: PyNode): PyNode | null {
   return ownNodes(field(init, "body")).find(isSuperInit) ?? null;
 }
 
@@ -315,15 +344,19 @@ function isSuperInit(node: PyNode): boolean {
 }
 
 /** The argument a call passes at a parameter, by keyword or by position. */
-function argumentFor(call: PyNode, param: Parameter): PyNode | null {
+export function argumentFor(call: PyNode, param: Parameter): PyNode | null {
   const args = children(field(call, "arguments"));
   const named = args.find(
     (arg) =>
       arg.type === "keyword_argument" &&
+      param.name !== undefined &&
       field(arg, "name")?.text === param.name,
   );
   if (named !== undefined) {
     return field(named, "value");
+  }
+  if (param.index === undefined) {
+    return null;
   }
   // A splat shifts every position after it by an amount the source does
   // not say, so only the arguments written before one are counted.

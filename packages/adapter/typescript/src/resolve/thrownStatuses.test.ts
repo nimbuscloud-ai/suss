@@ -6,9 +6,9 @@ import { createTestProject } from "@suss/test-project";
 import { statusFieldsOf } from "./thrownStatuses.js";
 import { thrownValueOf } from "./thrownValue.js";
 
-function thrownExpressionIn(code: string) {
+function thrownExpressionIn(code: string, path = "/app/errors.ts") {
   const project = createTestProject();
-  const file = project.createSourceFile("/app/errors.ts", code);
+  const file = project.createSourceFile(path, code);
   const statement = file.getDescendantsOfKind(SyntaxKind.ThrowStatement)[0];
   if (statement === undefined) {
     throw new Error("fixture must contain a throw statement");
@@ -165,6 +165,64 @@ describe("statusFieldsOf and thrownValueOf", () => {
       }
     `);
     expect(thrownValueOf(reassigned)).toBeNull();
+  });
+
+  it("reads a status the code writes on a local error before throwing it", () => {
+    const written = thrownExpressionIn(`
+      function f() {
+        const error = new Error("gone");
+        error.status = 410;
+        throw error;
+      }
+    `);
+    expect(statusFieldsOf(written, undefined)).toEqual({ status: 410 });
+
+    const underCondition = thrownExpressionIn(`
+      function f(flag: boolean) {
+        const error = new Error("gone");
+        if (flag) {
+          error.status = 409;
+        }
+        throw error;
+      }
+    `);
+    expect(statusFieldsOf(underCondition, undefined)).toBeUndefined();
+  });
+
+  it("reads a status a JavaScript class's constructor writes without declaring the field", () => {
+    const undeclared = thrownExpressionIn(
+      `
+      class NotFound extends Error {
+        constructor() {
+          super("missing");
+          this.status = 404;
+        }
+      }
+      function f() {
+        throw new NotFound();
+      }
+    `,
+      "/app/errors.js",
+    );
+    expect(statusFieldsOf(undeclared, undefined)).toEqual({ status: 404 });
+  });
+
+  it("reads a status a subclass's constructor writes on a field its base declares", () => {
+    const overridden = thrownExpressionIn(`
+      class HttpError extends Error {
+        status = 500;
+      }
+      class NotFound extends HttpError {
+        constructor() {
+          super();
+          this.status = 404;
+        }
+      }
+      function f() {
+        throw new NotFound();
+      }
+    `);
+    expect(statusFieldsOf(overridden, undefined)).toEqual({ status: 404 });
   });
 
   it("ignores spread constructor args, unknown bases, and library classes", () => {

@@ -4,6 +4,8 @@
 
 import { type Expression, Node } from "ts-morph";
 
+import { statusFromThrownFields } from "@suss/extractor";
+
 import { endLineOf, startLineOf } from "../lines.js";
 import { statusFieldsOf } from "../resolve/thrownStatuses.js";
 import {
@@ -72,12 +74,7 @@ export function tryMatchThrowExpression(
   return { node, terminal };
 }
 
-/**
- * The status the framework sends for a throw no handler catches: the one
- * the pack reads off the thrown class, or the first field it reads off
- * the thrown value that is an error status. Express sends `err.status`,
- * then `err.statusCode`, when either is from 400 to 599.
- */
+/** The status the framework sends for a throw no handler catches: the one the pack reads off the thrown class, else off its fields. */
 function statusWhenUncaught(
   statusCode: RawTerminal["statusCode"],
   pattern: TerminalPattern,
@@ -86,9 +83,7 @@ function statusWhenUncaught(
   if (statusCode?.type === "literal") {
     return statusCode.value;
   }
-  return (pattern.thrownStatusFields ?? [])
-    .map((field) => fields?.[field])
-    .find((status) => status !== undefined && status >= 400 && status <= 599);
+  return statusFromThrownFields(pattern.thrownStatusFields ?? [], fields);
 }
 
 /**

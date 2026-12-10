@@ -5,7 +5,8 @@ import { createTestProject } from "@suss/test-project";
 
 import { statusFromError } from "./errorStatus.js";
 
-function statusArgIn(code: string) {
+/** What the fixture's handler passes to `res.status(...)`, read against the handler's first parameter. */
+function statusFromErrorIn(code: string) {
   const project = createTestProject();
   const file = project.createSourceFile("/app/handler.ts", code);
   const call = file
@@ -13,85 +14,99 @@ function statusArgIn(code: string) {
     .find((one) => one.getExpression().getText().endsWith(".status"));
   const arg = call?.getArguments()[0];
   if (arg === undefined) {
-    throw new Error("fixture must call res.status(...)");
+    throw new Error("fixture must call res.status(...) in onError(err, ...)");
   }
-  return arg;
+  const handler = file.getFunctionOrThrow("onError");
+  return statusFromError(arg, { func: handler, position: 0 }, undefined);
 }
 
 describe("statusFromError", () => {
   it("reads a direct field and a fallback chain off the error parameter", () => {
-    const direct = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        res.status(err.status);
-      }
-    `);
-    expect(statusFromError(direct, "err", undefined)).toEqual({
-      statusFrom: ["status"],
-    });
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          res.status(err.status);
+        }
+      `),
+    ).toEqual({ statusFrom: ["status"] });
 
-    const chain = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        res.status(err?.status || err.statusCode ?? 500);
-      }
-    `);
-    expect(statusFromError(chain, "err", undefined)).toEqual({
-      statusFrom: ["status", "statusCode"],
-      fallbackStatus: 500,
-    });
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          res.status(err?.status || err.statusCode ?? 500);
+        }
+      `),
+    ).toEqual({ statusFrom: ["status", "statusCode"], fallbackStatus: 500 });
   });
 
   it("follows a single-write local variable to the error field chain", () => {
-    const viaConst = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        const fallback = 502;
-        const code = err.status || fallback;
-        res.status(code);
-      }
-    `);
-    expect(statusFromError(viaConst, "err", undefined)).toEqual({
-      statusFrom: ["status"],
-      fallbackStatus: 502,
-    });
-
-    const reassigned = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        let code = err.status;
-        if (req.headers) {
-          code = 500;
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          const fallback = 502;
+          const code = err.status || fallback;
+          res.status(code);
         }
-        res.status(code);
-      }
-    `);
-    expect(statusFromError(reassigned, "err", undefined)).toBeNull();
+      `),
+    ).toEqual({ statusFrom: ["status"], fallbackStatus: 502 });
+
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          let code = err.status;
+          if (req.headers) {
+            code = 500;
+          }
+          res.status(code);
+        }
+      `),
+    ).toBeNull();
   });
 
   it("returns null for non-error fields, non-integer fallbacks, and left-hand fallbacks", () => {
-    const otherName = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        res.status(req.status || 500);
-      }
-    `);
-    expect(statusFromError(otherName, "err", undefined)).toBeNull();
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          res.status(req.status || 500);
+        }
+      `),
+    ).toBeNull();
 
-    const nonNumberFallback = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        res.status(err.status || req.fallback);
-      }
-    `);
-    expect(statusFromError(nonNumberFallback, "err", undefined)).toBeNull();
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          res.status(err.status || req.fallback);
+        }
+      `),
+    ).toBeNull();
 
-    const fallbackOnLeft = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        res.status((err.status || 500) || err.statusCode);
-      }
-    `);
-    expect(statusFromError(fallbackOnLeft, "err", undefined)).toBeNull();
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          res.status((err.status || 500) || err.statusCode);
+        }
+      `),
+    ).toBeNull();
 
-    const nonOrBinary = statusArgIn(`
-      function onError(err: any, req: any, res: any, next: any) {
-        res.status(err.status + 1);
-      }
-    `);
-    expect(statusFromError(nonOrBinary, "err", undefined)).toBeNull();
+    expect(
+      statusFromErrorIn(`
+        function onError(err: any, req: any, res: any, next: any) {
+          res.status(err.status + 1);
+        }
+      `),
+    ).toBeNull();
+  });
+
+  it("does not read a nested callback's own err as the error the handler was handed", () => {
+    expect(
+      statusFromErrorIn(`
+        declare function load(done: (err: any) => void): void;
+        function onError(err: any, req: any, res: any, next: any) {
+          load((err) => {
+            res.status(err.status || 500);
+          });
+        }
+      `),
+    ).toBeNull();
   });
 });

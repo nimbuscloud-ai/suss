@@ -63,6 +63,7 @@ import {
   raisedResponses,
   returnedResponseBody,
   returnedResponseStatus,
+  returnedResponseStatusArgument,
   statusNumberOf,
 } from "./paths/raisedResponses.js";
 import { returnedBodyShape } from "./paths/returnedShape.js";
@@ -928,6 +929,27 @@ function statusOfReturnIn(
 interface ReturnedStatusOptions {
   module: ModuleBinding;
   facts: Database | undefined;
+}
+
+/** The expression a `return` states its status with: a returned response object's argument, or the tuple's second item where the library reads that. */
+export function returnedStatusExpression(
+  statement: PyNode,
+  pattern: PythonDiscoveryPattern,
+  options: ReturnedStatusOptions,
+): PyNode | null {
+  const constructed = returnedResponseStatusArgument(statement, {
+    calls: pattern.responseConstructors ?? [],
+    module: options.module,
+    facts: options.facts,
+  });
+  if (constructed !== null) {
+    return constructed;
+  }
+  const returned = statement.namedChild(0);
+  return pattern.statusFromReturnedTuple === true &&
+    returned?.type === "expression_list"
+    ? (returned.namedChild(1) ?? null)
+    : null;
 }
 
 /**

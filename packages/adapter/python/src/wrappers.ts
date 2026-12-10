@@ -32,12 +32,14 @@ import {
   spanOf,
   stripDecorators,
 } from "./ast.js";
+import { argumentFor } from "./constructions.js";
 import { pythonModuleOps } from "./declaredDiscovery.js";
 import { classifyDecorator, unwrapDecorator } from "./decorators.js";
 import {
   bodyContentOf,
   recognizedBodyEffects,
   returnBranch,
+  returnedStatusExpression,
   withBodyEffects,
 } from "./discovery.js";
 import { classesListed } from "./exceptionClasses.js";
@@ -55,14 +57,20 @@ import {
 } from "./paths/effects.js";
 import { raisedResponses, statusNumberOf } from "./paths/raisedResponses.js";
 import { functionNamed } from "./reach/resolveCallee.js";
+import { resolveName, scopeAt } from "./scope.js";
 import { moduleOf, nodeOfResolutionKey } from "./values/evaluator.js";
 
-import type { CaughtClasses, WrapperReference } from "@suss/behavioral-ir";
+import type {
+  CaughtClasses,
+  HandedError,
+  WrapperReference,
+} from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   CallOps,
   DecoratedMatch,
   Decorator,
+  EntryPick,
   ModuleOps,
   RawBranch,
   RawCodeStructure,
@@ -75,6 +83,7 @@ import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
 import type {
   PyDecoratedWrapperForm,
   PyDependencyForm,
+  PyRegisteringCall,
   PythonDiscoveryPattern,
   PythonPack,
   PyWrapperForm,
@@ -825,7 +834,10 @@ interface Registering {
 function registerFrom(registering: Registering): void {
   const table: Record<PyWrapperForm["type"], () => void> = {
     dependency: () => registerConstructorDependencies(registering),
-    decoratedWrapper: () => registerDecorated(registering),
+    decoratedWrapper: () => {
+      registerDecorated(registering);
+      registerHandedOver(registering);
+    },
   };
   table[registering.declared.form.type]();
 }
@@ -923,14 +935,7 @@ function registerDecorated({
   }
 }
 
-/**
- * The classes an exception handler's decorator lists. Undefined, for a
- * handler that catches anything, when the form lists none, the decorator
- * is not a call, or the argument is 500, which registers the handler for
- * any exception no other handler takes. Any other status registers it for
- * an HTTP error with that status, which a raise with no status of its
- * own never is.
- */
+/** The classes an exception handler's decorator lists, read as `caughtBy` reads them. */
 function caughtByDecorator(
   decorator: Decorator,
   declared: FormOf,
@@ -945,18 +950,187 @@ function caughtByDecorator(
   const listed = (call === null ? [] : callArguments(call)).find(
     (one) => one.kind === "positional" && one.position === form.catchesArgument,
   );
-  if (listed === undefined) {
+  return caughtBy(listed?.node ?? null, declared, facts);
+}
+
+/**
+ * The classes a registration lists for an exception handler. Undefined,
+ * for a handler that catches anything, when it lists nothing or lists
+ * 500, which registers the handler for any exception no other handler
+ * takes. Any other status registers it for an HTTP error with that
+ * status, which a raise with no status of its own never is.
+ */
+function caughtBy(
+  listed: PyNode | null,
+  declared: FormOf,
+  facts: Database | undefined,
+): CaughtClasses | undefined {
+  if (listed === null) {
     return undefined;
   }
-  const status = statusNumberOf(listed.node, {
-    module: moduleOf(listed.node),
+  const status = statusNumberOf(listed, {
+    module: moduleOf(listed),
     facts,
     constants: declared.pattern.statusCodeConstants ?? {},
   });
   if (status !== null) {
     return status === 500 ? undefined : { catches: [] };
   }
-  return classesListed([listed.node], facts);
+  return classesListed([listed], facts);
+}
+
+/**
+ * `app.add_exception_handler(NotFound, handler)` and
+ * `FastAPI(exception_handlers={NotFound: handler})`, written anywhere in
+ * the file, an app factory's body included. Each registers a project
+ * function the same way the form's decorator does, on a registrar whose
+ * construction the file writes itself.
+ */
+function registerHandedOver({
+  file,
+  module,
+  declared,
+  index,
+}: Registering): void {
+  const form = declared.form as PyDecoratedWrapperForm;
+  if (
+    (form.registeringCalls === undefined &&
+      form.registeringKeyword === undefined) ||
+    !mentionsARegistrar(module, form.registrars)
+  ) {
+    return;
+  }
+
+  for (const call of module.calls("file")) {
+    for (const handed of handedOverAt(call, form, file, index.options.facts)) {
+      const target =
+        handed.function.type === "identifier"
+          ? index.functionCalled(file.file, handed.function.text)
+          : null;
+      if (target === null) {
+        continue;
+      }
+      index.register(
+        coverageOf(handed.registrar, handed.construction, declared.pack),
+        target,
+        declared,
+        {
+          ...caughtBy(handed.catches, declared, index.options.facts),
+          ...(handed.registrar.picksNearestClass === true
+            ? { picksNearestClass: true }
+            : {}),
+        },
+      );
+    }
+  }
+}
+
+/** A function one call hands to a registrar, and what the call says it catches. */
+interface HandedOver {
+  registrar: PyWrapperRegistrar;
+  construction: CallOps;
+  function: PyNode;
+  catches: PyNode | null;
+}
+
+/** The functions a call registers through the form: one for a registering call, one per entry of the keyword's dictionary on a construction. */
+function handedOverAt(
+  call: CallOps,
+  form: PyDecoratedWrapperForm,
+  file: BoundPythonFile,
+  facts: Database | undefined,
+): HandedOver[] {
+  const node = nodeOfResolutionKey(call.site?.() ?? "", facts);
+  if (node === null) {
+    return [];
+  }
+  const method = call.method();
+  const registering =
+    method === null ? undefined : form.registeringCalls?.[method];
+  if (registering !== undefined) {
+    return handedByCall(call, node, registering, form, file);
+  }
+  const registrar = registrarOf(call, form.registrars);
+  return registrar === null ||
+    form.registeringKeyword === undefined ||
+    call.file?.() !== file.file
+    ? []
+    : handedByKeyword(node, form.registeringKeyword, registrar, call);
+}
+
+function handedByCall(
+  call: CallOps,
+  node: PyNode,
+  registering: PyRegisteringCall,
+  form: PyDecoratedWrapperForm,
+  file: BoundPythonFile,
+): HandedOver[] {
+  const construction = call.receiver();
+  const receiver = call.receiverValue?.() ?? null;
+  const registrar =
+    construction === null ? null : registrarOf(construction, form.registrars);
+  const handed = argumentPicked(node, registering.function);
+  if (
+    construction === null ||
+    receiver === null ||
+    registrar === null ||
+    handed === null ||
+    !builtIn(receiver, construction, file)
+  ) {
+    return [];
+  }
+  return [
+    {
+      registrar,
+      construction,
+      function: handed,
+      catches: argumentPicked(node, registering.catches ?? []),
+    },
+  ];
+}
+
+function handedByKeyword(
+  node: PyNode,
+  keyword: string,
+  registrar: PyWrapperRegistrar,
+  construction: CallOps,
+): HandedOver[] {
+  const listed = argumentFor(node, { name: keyword });
+  if (listed?.type !== "dictionary") {
+    return [];
+  }
+  return children(listed).flatMap((pair) => {
+    const key = pair.type === "pair" ? field(pair, "key") : null;
+    const value = pair.type === "pair" ? field(pair, "value") : null;
+    return key === null || value === null
+      ? []
+      : [{ registrar, construction, function: value, catches: key }];
+  });
+}
+
+/** The argument a call passes at the first of the picks it writes something at. */
+function argumentPicked(
+  call: PyNode,
+  picks: readonly EntryPick[],
+): PyNode | null {
+  for (const pick of picks) {
+    const found = argumentAtPick(call, pick);
+    if (found !== null) {
+      return found;
+    }
+  }
+  return null;
+}
+
+function argumentAtPick(call: PyNode, pick: EntryPick): PyNode | null {
+  if ("at" in pick) {
+    return argumentFor(call, { index: pick.at });
+  }
+
+  if ("keyword" in pick) {
+    return argumentFor(call, { name: pick.keyword });
+  }
+  return null;
 }
 
 /** The `decorated` member that finds the form's decorator on any of its registrars. */
@@ -1234,8 +1408,8 @@ function unitAround(
     },
     location: rangeOf(at),
   });
-  const respond = (statement: PyNode): TerminalBranch =>
-    returnBranch(statement, {
+  const respond = (statement: PyNode): TerminalBranch => {
+    const branch = returnBranch(statement, {
       pattern,
       responseShape: { reading: absentReading },
       declaredStatus: {
@@ -1247,6 +1421,13 @@ function unitAround(
       module: file.module,
       facts: options.facts,
     });
+    const handedError = handedErrorAt(statement, node, reading.form, {
+      pattern,
+      module: file.module,
+      facts: options.facts,
+    });
+    return handedError === undefined ? branch : { ...branch, handedError };
+  };
   const branchOf = (terminal: BodyTerminal): TerminalBranch => {
     if (terminal.type === "raise") {
       return {
@@ -1313,6 +1494,61 @@ function returnHandsOn(statement: PyNode, form: PyWrapperForm): boolean {
     return returnsNothing(statement);
   }
   return true;
+}
+
+/**
+ * On a path through an exception handler, the attribute of the exception
+ * it was handed that the path sends as the status, `exc.status_code` in
+ * `JSONResponse(status_code=exc.status_code)`, so each raise it catches
+ * is sent with its own status.
+ */
+function handedErrorAt(
+  statement: PyNode,
+  handler: PyNode,
+  form: PyWrapperForm | null,
+  reading: {
+    pattern: PythonDiscoveryPattern;
+    module: ModuleBinding;
+    facts: Database | undefined;
+  },
+): HandedError | undefined {
+  const position =
+    form?.type === "decoratedWrapper" ? form.throwParam : undefined;
+  const written =
+    position === undefined
+      ? null
+      : returnedStatusExpression(statement, reading.pattern, reading);
+  const object =
+    written?.type === "attribute" ? field(written, "object") : null;
+  const attribute =
+    written?.type === "attribute" ? field(written, "attribute") : null;
+  if (
+    position === undefined ||
+    object === null ||
+    attribute === null ||
+    !isParameterAt(object, handler, position, reading.module)
+  ) {
+    return undefined;
+  }
+  return { tests: [], statusFrom: [attribute.text] };
+}
+
+/** Whether a name in a function's own body is the parameter it takes at this position. */
+function isParameterAt(
+  name: PyNode,
+  func: PyNode,
+  position: number,
+  module: ModuleBinding,
+): boolean {
+  const scope = scopeAt(name, module);
+  const declared = children(field(func, "parameters"))[position];
+  return (
+    name.type === "identifier" &&
+    scope.node === func &&
+    resolveName(scope, name.text)?.kind === "parameter" &&
+    declared !== undefined &&
+    parameterNameAndType(declared)?.name === name.text
+  );
 }
 
 function returnsNothing(statement: PyNode): boolean {

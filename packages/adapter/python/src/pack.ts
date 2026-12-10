@@ -507,6 +507,24 @@ export interface PyDecoratedWrapperForm {
    * status, and 500 for any exception no other handler takes.
    */
   catchesArgument?: number;
+  /**
+   * The methods on a registrar that register a function of this form
+   * without the decorator, by method name, as in
+   * `app.add_exception_handler(NotFound, handler)`.
+   */
+  registeringCalls?: Record<string, PyRegisteringCall>;
+  /**
+   * The keyword on a registrar's construction whose dictionary maps what
+   * each function catches to the function, `exception_handlers` in
+   * `FastAPI(exception_handlers={NotFound: handler})`.
+   */
+  registeringKeyword?: string;
+}
+
+/** Where a registering call takes the function, and what it says the function catches, read the way `catchesArgument` is. */
+export interface PyRegisteringCall {
+  function: readonly EntryPick[];
+  catches?: readonly EntryPick[];
 }
 
 /**
@@ -545,6 +563,13 @@ export interface PyLibraryException {
   alsoAt?: string[];
   /** The status a call that ends the request raises this class for. */
   status?: number;
+  /**
+   * The attribute an instance keeps its status in, `status_code` on
+   * Starlette's `HTTPException`, so an exception handler that sends
+   * `exc.status_code` sends the status of what was raised. A class
+   * below it keeps the status there too.
+   */
+  statusAttribute?: string;
 }
 
 /**

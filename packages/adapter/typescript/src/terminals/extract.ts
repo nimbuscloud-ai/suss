@@ -23,6 +23,7 @@ import { statusFromError } from "./errorStatus.js";
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { RawTerminal, TerminalExtraction } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
+import type { ErrorParameter } from "./errorStatus.js";
 
 /** Unwrap `expr as const` / `expr as Type` to the inner expression. */
 export function unwrapAs(node: Expression): Expression {
@@ -72,8 +73,8 @@ export interface ExtractionContext {
    * dynamic (#123).
    */
   resolution?: ResolutionStore;
-  /** In an error handler, the name of the error the framework handed it. */
-  errorName?: string;
+  /** In an error handler, the parameter the framework hands the error in. */
+  errorParameter?: ErrorParameter;
 }
 
 /**
@@ -170,9 +171,9 @@ function statusOf(
   ctx: ExtractionContext,
 ): RawTerminal["statusCode"] {
   const fromError =
-    ctx.errorName === undefined
+    ctx.errorParameter === undefined
       ? null
-      : statusFromError(value, ctx.errorName, ctx.resolution);
+      : statusFromError(value, ctx.errorParameter, ctx.resolution);
   if (fromError !== null) {
     return {
       type: "dynamic",

@@ -45,7 +45,7 @@ export function statusFieldsOf(
   resolution: ResolutionStore | undefined,
 ): Fields | undefined {
   const value = thrownValueOf(thrown);
-  if (value === null || !value.fieldsKept) {
+  if (value === null) {
     return undefined;
   }
   const { made } = value;
@@ -55,8 +55,14 @@ export function statusFieldsOf(
   if (Node.isObjectLiteralExpression(made)) {
     applyRecordFields(fields, made, resolution);
   }
+
   for (const source of value.assigned) {
     applyRecordFields(fields, source, resolution);
+  }
+
+  // `const error = new Error(); error.status = 410; throw error;`
+  if (!value.fieldsKept) {
+    applyRecordFields(fields, thrown, resolution);
   }
   return Object.keys(fields).length === 0 ? undefined : fields;
 }
@@ -76,6 +82,7 @@ function applyRecordFields(
     clear(fields);
     return;
   }
+
   if (evaluated.open) {
     for (const name of Object.keys(fields)) {
       if (mayHaveUnread(evaluated, name)) {
@@ -83,6 +90,7 @@ function applyRecordFields(
       }
     }
   }
+
   for (const [name, item] of evaluated.fields) {
     const value = force(item.value);
     if (item.presence === "one" && !mayBeReplaced(value)) {
@@ -133,6 +141,7 @@ function classFields(
       setField(fields, name.getText(), bindings.get(name.getText()));
     }
   }
+
   for (const property of declaration.getInstanceProperties()) {
     if (!Node.isPropertyDeclaration(property)) {
       continue;
@@ -142,6 +151,7 @@ function classFields(
       setField(fields, property.getName(), evaluatedValue(written, resolution));
     }
   }
+
   if (init !== undefined) {
     writesToThis(init, fields, (written) =>
       evaluatedValueUnder(written, resolution, bindings),
@@ -231,6 +241,10 @@ function superCallIn(init: ConstructorDeclaration) {
  * The fields the constructor writes to `this`. A write at the top of its
  * body sets the field. One written anywhere else, under a condition or in
  * a callback, may or may not run, so the field is left out.
+ *
+ * This reads one construction, so it counts a subclass constructor's write
+ * to a field its base declares, and a field a JavaScript class never
+ * declares. `storesToField` leaves out the first and can't key the second.
  */
 function writesToThis(
   init: ConstructorDeclaration,

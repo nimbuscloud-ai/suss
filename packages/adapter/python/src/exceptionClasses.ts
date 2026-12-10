@@ -112,6 +112,8 @@ interface LibraryClass {
   readonly name: string;
   readonly ancestors: readonly string[];
   readonly status: number | undefined;
+  /** The attribute it keeps its status in, its own or the nearest class above it that says. */
+  readonly statusAttribute: string | undefined;
 }
 
 /** What the packs of a run say about the exceptions their libraries raise. */
@@ -144,7 +146,11 @@ export function bindExceptions(
   };
   const byPath = new Map<string, LibraryClass>();
   for (const [name, { alsoAt = [], status }] of Object.entries(listed)) {
-    const known = { name, ancestors: ancestorsOf(name), status };
+    const ancestors = ancestorsOf(name);
+    const statusAttribute = [name, ...ancestors]
+      .map((one) => listed[one]?.statusAttribute)
+      .find((attribute) => attribute !== undefined);
+    const known = { name, ancestors, status, statusAttribute };
     for (const path of [name, ...alsoAt]) {
       byPath.set(path, known);
     }
@@ -182,6 +188,25 @@ export function classRaisedBy(
     exceptionAncestors: [...(known?.ancestors ?? ORDINARY)],
     ...(known === undefined || !exact ? { ancestryIncomplete: true } : {}),
   };
+}
+
+/**
+ * The class raised, with the status it ends the request with kept in the
+ * attribute the library class it is or inherits from keeps it in. One
+ * whose status the run didn't settle comes back as it was.
+ */
+export function withStatusAttribute(
+  raised: RaisedClass,
+  status: number | null,
+  db: Database | undefined,
+): RaisedClass {
+  const { byPath } = exceptionsOf(db);
+  const attribute = [raised.exceptionType, ...(raised.exceptionAncestors ?? [])]
+    .map((name) => byPath.get(name)?.statusAttribute)
+    .find((one) => one !== undefined);
+  return status === null || attribute === undefined
+    ? raised
+    : { ...raised, statusFields: { [attribute]: status } };
 }
 
 /**

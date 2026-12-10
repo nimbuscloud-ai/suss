@@ -86,6 +86,7 @@ export type {
   PyMiddlewareCall,
   PyMountCall,
   PyNotFound,
+  PyRegisteringCall,
   PyRouteCall,
   PySendByName,
   PyServedBeside,

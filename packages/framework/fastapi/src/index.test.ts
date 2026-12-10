@@ -27,7 +27,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("7");
+    expect(pack.version).toBe("8");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -78,6 +78,7 @@ describe("fastapiFramework", () => {
         libraryExceptions: {
           "starlette.exceptions.HTTPException": {
             alsoAt: ["fastapi.exceptions.StarletteHTTPException"],
+            statusAttribute: "status_code",
           },
           "fastapi.HTTPException": {
             extends: "starlette.exceptions.HTTPException",
