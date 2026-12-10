@@ -179,7 +179,7 @@ function matchConstructorCode(
  */
 export function statusWrittenAs(
   value: Expression,
-  ctx: Pick<ExtractionContext, "resolution" | "errorName">,
+  ctx: Pick<ExtractionContext, "resolution" | "errorParameter">,
 ): RawTerminal["statusCode"] {
   const fromError =
     ctx.errorParameter === undefined

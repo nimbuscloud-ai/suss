@@ -31,6 +31,7 @@ import type { Expression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { DescentBarriers } from "../walk/descent.js";
+import type { ErrorParameter } from "./errorStatus.js";
 
 /** One status a write sets, under the test that picks it when it is one arm of a choice. */
 export interface WrittenStatus {
@@ -46,11 +47,11 @@ export interface StatusWriteSite {
   passesMore: boolean;
 }
 
-/** What the statuses are read with: in an error handler, the name of the error it was handed. */
+/** What the statuses are read with: in an error handler, the parameter it takes the error in. */
 export interface StatusWriteReading {
   barriers: DescentBarriers;
   resolution: ResolutionStore | undefined;
-  errorName: string | null;
+  errorParameter: ErrorParameter | null;
 }
 
 const WRITE_KINDS = withDescentStops(
@@ -187,7 +188,9 @@ function statusesOf(
         ...(reading.resolution === undefined
           ? {}
           : { resolution: reading.resolution }),
-        ...(reading.errorName === null ? {} : { errorName: reading.errorName }),
+        ...(reading.errorParameter === null
+          ? {}
+          : { errorParameter: reading.errorParameter }),
       }),
     },
   ];

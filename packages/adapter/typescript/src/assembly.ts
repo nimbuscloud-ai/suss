@@ -154,20 +154,27 @@ function underHandlers(
   return rethrowsWhatCallsRaise(node, func) ? { raisedAtCalls: true } : thrown;
 }
 
-/** The name an error handler gives the error the framework hands it, from the terminals the adapter reads it with. */
-function handedErrorName(
-  func: FunctionRoot,
+/** Which parameter an error handler takes the error in, from the terminals the adapter reads it with. */
+function handedErrorPosition(
   patterns: readonly TerminalPattern[],
-): string | null {
+): number | undefined {
   for (const { match } of patterns) {
     if (
       match.type === "parameterMethodCall" &&
       match.errorParameterPosition !== undefined
     ) {
-      return parameterNameAt(func, match.errorParameterPosition);
+      return match.errorParameterPosition;
     }
   }
-  return null;
+  return undefined;
+}
+
+/** The name an error handler gives the error the framework hands it. */
+function handedErrorName(
+  func: FunctionRoot,
+  patterns: readonly TerminalPattern[],
+): string | null {
+  return parameterNameAt(func, handedErrorPosition(patterns));
 }
 
 /**
@@ -450,10 +457,12 @@ export function extractRawBranches(
   // terminal, which reads its status already.
   const matched = new Set(terminals.map(({ node }) => node));
   const errorName = handedErrorName(func, terminalPatterns);
+  const errorPosition = handedErrorPosition(terminalPatterns);
   const writes = findStatusWrites(func, statusWrites, {
     barriers,
     resolution,
-    errorName,
+    errorParameter:
+      errorPosition === undefined ? null : { func, position: errorPosition },
   }).filter((site) => !writesTerminal(site.node, matched));
   const { byTerminal, placement, marks, conditionalMarks } =
     computePathConditions(
