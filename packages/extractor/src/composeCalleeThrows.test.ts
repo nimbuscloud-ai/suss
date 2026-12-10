@@ -299,6 +299,168 @@ describe("composeCalleeThrows", () => {
     ]);
   });
 
+  it("keeps a throw of any class, read or not, where an error handler that lists and tests no class responds to every throw", () => {
+    const helper = unit("check", "library", [
+      {
+        ...ending("check:throw:busy", {
+          type: "throw",
+          exceptionType: "Busy",
+          message: null,
+        }),
+        raised: { exceptionType: "Busy", exceptionAncestors: ["Error"] },
+      },
+      ending("check:throw:failure", {
+        type: "throw",
+        exceptionType: "failure",
+        message: null,
+      }),
+    ]);
+    const handler = unit("on_error", "middleware", [
+      ending("on_error:500", respondsWith(500)),
+    ]);
+    const onError: WrapperReference = {
+      file: "app.py",
+      name: "on_error",
+      onThrow: true,
+    };
+
+    const [handled] = composeUnits([
+      route("check", [onError]),
+      helper,
+      handler,
+    ]);
+
+    expect(handled?.transitions.map(statusOrClass)).toEqual([
+      { type: "literal", value: 200 },
+      "Busy",
+      "failure",
+      { type: "literal", value: 500 },
+    ]);
+  });
+
+  it("lets a throw of what a catch caught reach the route's error handlers where code run around the route can't pass on what its call raised", () => {
+    const helper = unit("lookup", "library", [
+      {
+        ...ending("lookup:throw", {
+          type: "throw",
+          exceptionType: "Missing",
+          message: null,
+        }),
+        raised: { exceptionType: "Missing", exceptionAncestors: ["Error"] },
+      },
+    ]);
+    const throwsAgain: CaughtBy[][] = [[{ clauses: [{ raisesAgain: true }] }]];
+    const lookup = {
+      ...calls("lookup", "app.py::lookup", 4),
+      caughtBy: throwsAgain,
+    } as Effect;
+    const wrapper = unit("authorize", "middleware", [
+      ending("passed", { type: "delegate", to: "next" }, [lookup]),
+      {
+        ...ending(
+          "authorize:rethrow",
+          { type: "throw", exceptionType: "error", message: null },
+          [lookup],
+        ),
+        raisedAtCalls: true,
+      },
+    ]);
+    const handler = unit("on_error", "middleware", [
+      ending("on_error:500", respondsWith(500)),
+    ]);
+    const served = unit(
+      "read_orchard",
+      "handler",
+      [ending("ok", respondsWith(200))],
+      [
+        { file: "app.py", name: "authorize" },
+        { file: "app.py", name: "on_error", onThrow: true },
+      ],
+    );
+
+    const [composed] = composeUnits([served, wrapper, helper, handler]);
+
+    expect(outputsOf(composed)).toEqual([
+      "throw",
+      { type: "literal", value: 200 },
+      { type: "literal", value: 500 },
+    ]);
+  });
+
+  it("sends the status a thrown value's fields set only on a route of the framework that sends those fields", () => {
+    const helper = unit("claim", "library", [
+      {
+        ...ending("claim:throw", {
+          type: "throw",
+          exceptionType: "ConflictError",
+          message: null,
+        }),
+        raised: {
+          exceptionType: "ConflictError",
+          exceptionAncestors: ["Error"],
+          statusFields: { status: 409 },
+        },
+      },
+    ]);
+    const sendsStatus = (recognition: string) => ({
+      thrownStatusFields: { [recognition]: ["status", "statusCode"] },
+    });
+
+    const [ownFramework] = composeUnits(
+      [route("claim"), helper],
+      sendsStatus("fastapi"),
+    );
+    const [otherFramework] = composeUnits(
+      [route("claim"), helper],
+      sendsStatus("express"),
+    );
+
+    expect(outputsOf(ownFramework)).toEqual([
+      { type: "literal", value: 200 },
+      { type: "literal", value: 409 },
+    ]);
+    expect(outputsOf(otherFramework)).toEqual([
+      { type: "literal", value: 200 },
+    ]);
+  });
+
+  it("keeps a throw whose fields some framework sends in code run around a route, for the route's framework to settle", () => {
+    const helper = unit("claim", "library", [
+      {
+        ...ending("claim:throw", {
+          type: "throw",
+          exceptionType: "ConflictError",
+          message: null,
+        }),
+        raised: {
+          exceptionType: "ConflictError",
+          exceptionAncestors: ["Error"],
+          statusFields: { status: 409 },
+        },
+      },
+    ]);
+    const wrapper = unit("authorize", "middleware", [
+      ending("passed", { type: "delegate", to: "next" }, [
+        calls("claim", "app.py::claim", 4),
+      ]),
+    ]);
+    const served = unit(
+      "read_orchard",
+      "handler",
+      [ending("ok", respondsWith(200))],
+      [{ file: "app.py", name: "authorize" }],
+    );
+
+    const [composed] = composeUnits([served, wrapper, helper], {
+      thrownStatusFields: { fastapi: ["status"] },
+    });
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 409 },
+      { type: "literal", value: 200 },
+    ]);
+  });
+
   it("sends the status each throw sets where the error handler sends the error's status", () => {
     const throwing = (id: string, status: number): Transition => ({
       ...ending(id, {

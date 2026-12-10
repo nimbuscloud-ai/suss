@@ -2,7 +2,7 @@
  * A tiny language for the engine's own tests. Each node is a plain
  * object whose `shape` is the lowered form, and `module()` fills in the
  * parent links. The rows cover `+`, `===`, `!`, a few array and string
- * methods and four callees, enough to exercise every path through it.
+ * methods and five callees, enough to exercise every path through it.
  */
 
 import {
@@ -36,7 +36,14 @@ import {
   stringIsEmpty,
   truthinessFrom,
 } from "./truthiness.js";
-import { concat, constant, hole, text, type Value } from "./value.js";
+import {
+  concat,
+  constant,
+  hole,
+  record as recordValue,
+  text,
+  type Value,
+} from "./value.js";
 
 /** The test language counts values as true the way JavaScript does. */
 export const testTruthiness = truthinessFrom({
@@ -478,6 +485,12 @@ const rows: Row[] = [
     origin: { module: "lib", name: "Box" },
     constructs: true,
     apply: ({ args }) => ({ result: args[0] ?? hole("value") }),
+  },
+  {
+    kind: "callee",
+    origin: { module: "lib", name: "Failure" },
+    constructs: true,
+    apply: () => ({ result: recordValue([], true) }),
   },
 ];
 

@@ -1991,6 +1991,20 @@ function stampWrappers(
   }
 }
 
+/** For each framework that sends a status off a thrown value's fields, those fields, by the pack's name. */
+function thrownStatusFieldsByPack(
+  frameworks: readonly PatternPack[],
+): Record<string, string[]> {
+  return Object.fromEntries(
+    frameworks.flatMap((pack) => {
+      const fields = pack.terminals.flatMap((terminal) =>
+        terminal.kind === "throw" ? (terminal.thrownStatusFields ?? []) : [],
+      );
+      return fields.length === 0 ? [] : [[pack.name, [...new Set(fields)]]];
+    }),
+  );
+}
+
 /**
  * Turns each throw the framework sends a status for into that response,
  * on a route with no error handler registered. Where one is, the throw
@@ -3022,10 +3036,13 @@ export function createTypeScriptAdapter(
 
   // The cache stores summaries before their wrappers are composed, so every
   // path composes on the way out, a cache hit included.
+  const composeOptions = {
+    ...config.extractorOptions,
+    thrownStatusFields: thrownStatusFieldsByPack(config.frameworks),
+  };
   const withWrappersComposed = (
     summaries: readonly BehavioralSummary[],
-  ): BehavioralSummary[] =>
-    composeUnits(summaries, config.extractorOptions ?? {});
+  ): BehavioralSummary[] => composeUnits(summaries, composeOptions);
 
   const readingOf = (
     sourceFiles: SourceFile[],

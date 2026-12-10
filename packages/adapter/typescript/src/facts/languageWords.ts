@@ -17,8 +17,14 @@ import { GLOBAL_MODULE } from "@suss/resolution";
 
 import type { UnwrapsByName } from "@suss/resolution";
 
+export const OBJECT_ASSIGN: UnwrapsByName = {
+  module: GLOBAL_MODULE,
+  name: "Object.assign",
+  argument: 0,
+};
+
 export const LANGUAGE_WRAPPERS: readonly UnwrapsByName[] = [
-  { module: GLOBAL_MODULE, name: "Object.assign", argument: 0 },
+  OBJECT_ASSIGN,
   { module: GLOBAL_MODULE, name: "Object.freeze", argument: 0 },
 ];
 

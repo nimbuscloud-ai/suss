@@ -878,6 +878,98 @@ describe("expressFramework: the status of a thrown error", () => {
     expect(sent(route)).toEqual([200, 404]);
   });
 
+  it("reads a status the route writes on a local error before throwing it", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      const app = express();
+      app.get("/gone/:id", (req, res) => {
+        if (req.params.id === "old") {
+          const e = new Error("gone");
+          e.status = 410;
+          throw e;
+        }
+        res.json({ id: req.params.id });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(err.status || 500).json({ error: err.message });
+      });
+    `);
+    expect(sent(route)).toEqual([200, 410]);
+  });
+
+  it("gives a helper's error to an error handler that lists and tests no class", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      class Missing extends Error {}
+      function find(id: string) {
+        if (id === "") throw new Missing();
+        return id;
+      }
+      const app = express();
+      app.get("/helper/:id", (req, res) => {
+        res.json({ id: find(req.params.id) });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(err.status || 500).json({ error: err.message });
+      });
+    `);
+    expect(sent(route)).toEqual([200, [500, "low"]]);
+  });
+
+  it("gives what the call in a try raises to an error handler that lists and tests no class, where the catch throws it again", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      class Missing extends Error {}
+      function lookup(id: string) {
+        if (id === "") throw new Missing();
+        return id;
+      }
+      const app = express();
+      app.get("/rethrow/:id", (req, res) => {
+        let id: string;
+        try {
+          id = lookup(req.params.id);
+        } catch (error) {
+          console.warn("lookup failed");
+          throw error;
+        }
+        res.json({ id });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(err.status || 500).json({ error: err.message });
+      });
+    `);
+    expect(sent(route)).toEqual([200, [500, "low"]]);
+  });
+
+  it("gives a catch's throw to the error handler itself where the call in its try raises what the handler only may catch", async () => {
+    const route = await routeOf(`
+      import express from "express";
+      import { Missing } from "./errors";
+      const app = express();
+      function lookup(id: string, failure: Error) {
+        if (id === "") { throw failure; }
+        return id;
+      }
+      app.get("/items/:id", (req: any, res: any) => {
+        const failure = new Error("bad");
+        try {
+          lookup(req.params.id, failure);
+        } catch (error) {
+          throw error;
+        }
+        res.json({ id: req.params.id });
+      });
+      app.use((err: any, req: any, res: any, next: any) => {
+        if (err instanceof Missing) {
+          return res.status(404).json({ error: "missing" });
+        }
+        next(err);
+      });
+    `);
+    expect(sent(route)).toEqual([200, 404]);
+  });
+
   it("gives a catch that throws the error again only what the calls in its try throw", async () => {
     const route = await routeOf(`
       import express from "express";

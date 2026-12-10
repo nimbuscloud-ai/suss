@@ -1714,9 +1714,14 @@ export class Evaluator<N extends object> {
       args,
       contentOf: (value) => this.contentOf(value, state),
     });
-    return output.result === "receiver"
-      ? (receiver ?? hole("value"))
-      : overUnreadFrom(output.result, [content, ...args]);
+    if (output.result === "receiver") {
+      return receiver ?? hole("value");
+    }
+    const result = overUnreadFrom(output.result, [content, ...args]);
+    // A construction makes a new object, so a field written on it later lands on it.
+    return constructs && result.kind === "record"
+      ? this.allocate(result, state)
+      : result;
   }
 
   private inline(

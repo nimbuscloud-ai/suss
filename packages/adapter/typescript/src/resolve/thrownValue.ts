@@ -19,9 +19,11 @@ import {
 } from "ts-morph";
 
 import {
+  onlyValueOfVariable,
   writesPropertyOfVariable,
-  writesToVariable,
 } from "../facts/assignments.js";
+import { globalNameOf } from "../facts/extract.js";
+import { OBJECT_ASSIGN } from "../facts/languageWords.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import { symbolBehind } from "./functionBehind.js";
 
@@ -46,31 +48,31 @@ function valueWithin(written: Node, hops: number): ThrownValue | null {
   if (Node.isNewExpression(node) || Node.isObjectLiteralExpression(node)) {
     return { made: node, assigned: [], fieldsKept: true };
   }
+
   if (isObjectAssign(node)) {
-    const [target, ...sources] = node.getArguments();
+    const args = node.getArguments();
+    const target = args[OBJECT_ASSIGN.argument];
     const base = target === undefined ? null : valueWithin(target, hops);
     return base === null
       ? null
-      : { ...base, assigned: [...base.assigned, ...sources] };
+      : {
+          ...base,
+          assigned: [
+            ...base.assigned,
+            ...args.slice(OBJECT_ASSIGN.argument + 1),
+          ],
+        };
   }
+
   if (!Node.isIdentifier(node) || hops >= MAX_HOPS) {
     return null;
   }
   const symbol = symbolBehind(node);
-  const writtenValues =
-    symbol === undefined ? undefined : writesToVariable(symbol);
-  const [initializer] = writtenValues?.values ?? [];
-  if (
-    symbol === undefined ||
-    writtenValues === undefined ||
-    !writtenValues.inOrder ||
-    writtenValues.values.length !== 1 ||
-    initializer === undefined
-  ) {
-    return null;
-  }
-  const base = valueWithin(initializer, hops + 1);
-  return base === null
+  const initializer =
+    symbol === undefined ? undefined : onlyValueOfVariable(symbol);
+  const base =
+    initializer === undefined ? null : valueWithin(initializer, hops + 1);
+  return symbol === undefined || base === null
     ? null
     : {
         ...base,
@@ -78,10 +80,9 @@ function valueWithin(written: Node, hops: number): ThrownValue | null {
       };
 }
 
-/** `Object.assign(target, ...sources)` */
 function isObjectAssign(node: Node): node is CallExpression {
   return (
     Node.isCallExpression(node) &&
-    node.getExpression().getText() === "Object.assign"
+    globalNameOf(peelSyntax(node.getExpression())) === OBJECT_ASSIGN.name
   );
 }

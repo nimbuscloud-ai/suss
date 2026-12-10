@@ -122,7 +122,7 @@ throw new NotFound();                                    // 404
 throw Object.assign(new Error("gone"), { status: 410 }); // 410
 ```
 
-The throw stays a throw, and the app's own error handlers see it first. When no handler responds, the route sends the status.
+The throw stays a throw, and the app's own error handlers see it first. When no handler responds, the route sends the status. A helper's throw gets the status only on the routes of a framework that declares the fields, so in a run with both the Express and NestJS packs, a NestJS route calling the same helper doesn't send it.
 
 ### `functionCall`
 

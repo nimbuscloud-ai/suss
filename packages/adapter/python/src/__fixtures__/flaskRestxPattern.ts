@@ -143,6 +143,25 @@ export function flaskRestxTestWrappers(
       ],
       throwParam: 0,
       catchesArgument: 0,
+      registeringCalls: {
+        register_error_handler: {
+          function: [{ at: 1 }, { keyword: "f" }],
+          catches: [{ at: 0 }, { keyword: "code_or_exception" }],
+        },
+      },
+    },
+    {
+      type: "decoratedWrapper",
+      attribute: "app_errorhandler",
+      registrars: [
+        {
+          made: constructedFrom({ from: ["flask"], named: ["Blueprint"] }),
+          covers: "everyRoute",
+          picksNearestClass: true,
+        },
+      ],
+      throwParam: 0,
+      catchesArgument: 0,
     },
   ];
 }

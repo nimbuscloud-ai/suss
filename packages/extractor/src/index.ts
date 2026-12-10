@@ -205,6 +205,7 @@ export {
 } from "./responseReads.js";
 export { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
+export { statusFromThrownFields } from "./thrownStatus.js";
 export {
   comesFromInput,
   type SourceSpelling,
@@ -1014,15 +1015,19 @@ export function assembleSummary(
     if (unreachable !== null) {
       transition.unreachable = unreachable;
     }
+
     if (branch.raised !== undefined) {
       transition.raised = branch.raised;
     }
+
     if (branch.handedError !== undefined) {
       transition.handedError = branch.handedError;
     }
+
     if (branch.raisedAtCalls === true) {
       transition.raisedAtCalls = true;
     }
+
     if (leaves === "maybe") {
       transition.metadata = withWrapperMetadata(undefined, {
         catchUncertain: true,

@@ -125,6 +125,13 @@ export function fastapiTestWrappers(
       ],
       throwParam: 1,
       catchesArgument: 0,
+      registeringCalls: {
+        add_exception_handler: {
+          function: [{ at: 1 }, { keyword: "handler" }],
+          catches: [{ at: 0 }, { keyword: "exc_class_or_status_code" }],
+        },
+      },
+      registeringKeyword: "exception_handlers",
     },
   ];
 }

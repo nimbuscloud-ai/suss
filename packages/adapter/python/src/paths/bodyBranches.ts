@@ -53,7 +53,9 @@ export type BodyTerminal =
 
 /** Everything about a branch except the conditions and the effects on the path that reaches it. */
 export type TerminalBranch = Pick<RawBranch, "terminal" | "location"> &
-  Partial<Pick<RawBranch, "statusCodeReading" | "bodyShapeReading">>;
+  Partial<
+    Pick<RawBranch, "statusCodeReading" | "bodyShapeReading" | "handedError">
+  >;
 
 /**
  * Every `return` written in this function's own body. A nested function's

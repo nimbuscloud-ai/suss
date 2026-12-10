@@ -35,7 +35,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "7";
+const VERSION = "8";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -172,6 +172,13 @@ export function fastapiWrappers(modules: readonly string[]): PyWrapperForm[] {
       throwParam: 1,
       // `@app.exception_handler(NotFound)`.
       catchesArgument: 0,
+      registeringCalls: {
+        add_exception_handler: {
+          function: [{ at: 1 }, { keyword: "handler" }],
+          catches: [{ at: 0 }, { keyword: "exc_class_or_status_code" }],
+        },
+      },
+      registeringKeyword: "exception_handlers",
     },
   ];
 }
@@ -546,6 +553,7 @@ export const RESPONSE_MODEL_OPTIONS: ResponseModelOptions = {
 const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
   "starlette.exceptions.HTTPException": {
     alsoAt: ["fastapi.exceptions.StarletteHTTPException"],
+    statusAttribute: "status_code",
   },
   "fastapi.HTTPException": {
     extends: "starlette.exceptions.HTTPException",

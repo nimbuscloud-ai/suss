@@ -1229,3 +1229,98 @@ describe("composeWrappers and the status an error handler reads off the error", 
     ).toBeUndefined();
   });
 });
+
+describe("composeWrappers and a raise the framework sends with its own status", () => {
+  /** `raise HTTPException(403)`, as the Python adapter leaves it. */
+  const forbidden: Transition = {
+    ...responds("forbidden", 403, [guard("denied")]),
+    raised: {
+      exceptionType: "fastapi.HTTPException",
+      exceptionAncestors: ["starlette.exceptions.HTTPException", "Exception"],
+      statusFields: { status_code: 403 },
+    },
+  };
+
+  function onThrow(name: string, catches: string[]): WrapperReference {
+    return {
+      file: "app/main.py",
+      name,
+      onThrow: true,
+      catches,
+      picksNearestClass: true,
+    };
+  }
+
+  /** Each outcome of the composed route as its status or its kind, beside the wrapper that added it. */
+  function outcomes(
+    handler: WrapperReference,
+    handlerPaths: Transition[],
+  ): unknown[] {
+    const route = unit(
+      "read",
+      "app/main.py",
+      [forbidden, responds("ok", 200)],
+      {
+        path: "/items",
+        wrappers: [handler],
+      },
+    );
+    const [composed] = composeWrappers([
+      route,
+      unit(handler.name, handler.file, handlerPaths),
+    ]);
+    return composed.transitions.map((transition) => [
+      transition.output.type === "response" &&
+      transition.output.statusCode?.type === "literal"
+        ? transition.output.statusCode.value
+        : transition.output.type,
+      fromOf(transition) ?? null,
+      readWrapperMetadata(transition)?.caught === true,
+    ]);
+  }
+
+  it("keeps its status where no handler is registered for its class", () => {
+    expect(
+      outcomes(onThrow("on_value", ["builtins.ValueError"]), [
+        responds("v", 400),
+      ]),
+    ).toEqual([
+      [403, null, false],
+      [200, null, false],
+    ]);
+  });
+
+  it("sends the handler's response in its place where a handler for a class above it catches it", () => {
+    expect(
+      outcomes(onThrow("envelope", ["starlette.exceptions.HTTPException"]), [
+        responds("e", 499),
+      ]),
+    ).toEqual([
+      ["throw", null, true],
+      [200, null, false],
+      [499, "envelope", false],
+    ]);
+  });
+
+  it("sends its own status through a handler that reads it off the exception", () => {
+    const sendsStatusCode: Transition = {
+      ...responds("e", 500),
+      output: {
+        type: "response",
+        statusCode: { type: "unresolved", sourceText: "exc.status_code" },
+        body: null,
+        headers: {},
+      },
+      handedError: { tests: [], statusFrom: ["status_code"] },
+    };
+    expect(
+      outcomes(onThrow("envelope", ["starlette.exceptions.HTTPException"]), [
+        sendsStatusCode,
+      ]),
+    ).toEqual([
+      ["throw", null, true],
+      [200, null, false],
+      [403, "envelope", false],
+    ]);
+  });
+});

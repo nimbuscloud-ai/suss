@@ -91,6 +91,11 @@ an array or record argument arrives as a `ref`, so `push` keeps the
 identity of what it stores. A row that copies instead, as `concat` does,
 calls `contentOf(arg)` to read the content behind the ref.
 
+A callee row with `constructs: true` matches only a `new` call. When it
+returns a record, the engine stores that record as a new object, so a
+field the code writes on it afterwards, `error.status = 410`, is there
+when the object is read again.
+
 `operations.ts` has the building blocks a row usually needs: `plus`,
 `appended`, `extended`, `joined`, `equals`, `startsWith`, `negated`,
 `fallback`, `isPresent` and `recased`. `recased` changes the case of
