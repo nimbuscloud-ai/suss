@@ -175,7 +175,7 @@ export function buildExtractionReport(args: {
   projectRoot: string | undefined;
   /** Files whose exports the checker could not follow. */
   filesWithUnreadableExports?: ReadonlyArray<string>;
-  /** Reassigned names the run stated nothing for. */
+  /** Reassigned names the run settled on no one value for. */
   reassignedNamesUnstated?: number;
   /** What each pack added after reading the project's own helpers. */
   contributedPatterns?: (packName: string) => ReadonlyArray<DiscoveryPattern>;
