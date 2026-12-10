@@ -248,6 +248,7 @@ Packs don't declare this. The adapter builds it from `wraps.continuationParam`. 
     | { from: "property"; name: string; unwrapJsonStringify?: boolean }
     | { from: "argument"; position: number; minArgs?: number };
   defaultStatusCode?: number;
+  sendsWrittenStatus?: boolean;
 }
 ```
 
@@ -263,6 +264,7 @@ Both fields are optional. Not every terminal has a body, and not every one has a
 | `body` from `"property"` | a property of the returned object | `{ body: data }` with `name: "body"` |
 | `body` from `"argument"` | an argument | `res.json(data)` with `position: 0` |
 | `defaultStatusCode` | the framework's own default, when extraction doesn't find a number | Express's `res.json()` sends 200 |
+| `sendsWrittenStatus` | the status the handler set before the call, from the pack's [`statusWrites`](#statuswrites) | `res.status(404);` then `res.json()` sends 404 |
 
 `minArgs` handles an overloaded signature where the same position means different things depending on arity. Express's `res.redirect(url)` has the URL at position 0 and `res.redirect(301, url)` has the status there. `minArgs: 2` extracts from position 0 only when the call has at least two arguments.
 
@@ -273,6 +275,46 @@ That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` a
 `unwrapJsonStringify` unwraps a `JSON.stringify(x)` initializer back to the type of `x`. That covers the Lambda-proxy convention, where `body` contains the serialized payload instead of the payload itself. It's off by default.
 
 `defaultStatusCode` covers a call that doesn't take a status. Hono's `c.json(body)` sends 200 and `c.redirect(url)` sends 302. Both terminals declare it. On a `kind: "response"` `returnStatement` terminal it's how Fastify maps `return user` to a 200.
+
+`sendsWrittenStatus` is for a call that sends whatever status the handler set before it. Express's `res.json(body)` after `res.status(404);` sends 404, and sends its default of 200 on a path that set none. A call with a status of its own keeps it, such as `res.status(201).json(body)` or `res.redirect(url)`.
+
+## `statusWrites`
+
+```typescript
+statusWrites?: Array<
+  | {
+      type: "parameterMethodCall";
+      parameterPosition: number;
+      method: string;
+      statusArgument: number;
+      passThroughMethods?: string[];
+    }
+  | { type: "parameterPropertyWrite"; parameterPosition: number; property: string }
+>;
+```
+
+A pack lists the statements that set the status on the response before it's sent. A terminal with `sendsWrittenStatus` sends the last status set on its path.
+
+| Field | What it does | Default |
+|---|---|---|
+| `parameterPosition` | Which parameter is the response object. | required |
+| `method` | On `parameterMethodCall`, the method that sets the status. | required |
+| `statusArgument` | On `parameterMethodCall`, the argument the status is in. | required |
+| `passThroughMethods` | On `parameterMethodCall`, methods ahead of it that return the response itself, as in [`parameterMethodCall`](#parametermethodcall). | unset |
+| `property` | On `parameterPropertyWrite`, the property an assignment sets. | required |
+
+```ts
+res.status(404);        // parameterMethodCall, position 1, method "status", statusArgument 0
+res.writeHead(404, h);  // parameterMethodCall, method "writeHead", statusArgument 0
+res.statusCode = 404;   // parameterPropertyWrite, property "statusCode"
+res.send("missing");    // a terminal with sendsWrittenStatus sends 404
+```
+
+A write in one arm of an `if` gives the response after it one transition per arm. A status written as a choice gives one transition per arm of the choice, and one suss can't settle is `dynamic` with its source text. Express, Fastify, Next.js pages and Hono declare their spellings.
+
+A write that passes only the status isn't listed as an effect, since the response has its status. One that passes more, like the headers in `res.writeHead(404, h)`, stays an effect for the rest.
+
+Python and Ruby packs have a `statusWrites` field of their own. A Python pack lists the attributes that set a status, such as `status_code`, and the classes the framework injects into a route. A Ruby pack lists each setter as a receiver and an attribute, such as `response.status =`.
 
 ## `InputMappingPattern` variants
 

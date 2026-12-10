@@ -81,6 +81,7 @@ The rest of the pack's fields:
 | [`invocationRecognizers`, `accessRecognizers`](/packs/patterns/calls-and-hooks#recognizers) | a call or a property access that a builder doesn't describe |
 | [`subUnits`](/packs/patterns/calls-and-hooks#sub-units) | units the runtime schedules from a parent's body |
 | [`exitCodeWrites`](/packs/patterns/terminals-and-inputs#process-exit) | where a program sets its exit code |
+| [`statusWrites`](/packs/patterns/terminals-and-inputs#statuswrites) | where a handler sets the status before it sends the response, `res.status(404);` |
 | [`argumentParsers`](/packs/patterns/terminals-and-inputs#argumentparsers) | the flags a command-line parser declares |
 | [`requiresImport`](/packs/patterns/calls-and-hooks#requiresimport) | which files the pack applies to |
 | [`generatedModules`](/packs/patterns/calls-and-hooks#generatedmodules) | a library module a code generator copied into the project |
@@ -135,6 +136,7 @@ interface PatternPack {
   environmentObjects?: string[];
   streamObjects?: string[];
   exitCodeWrites?: string[];
+  statusWrites?: StatusWritePattern[];
   argumentParsers?: ArgumentParser[];
   libraryEnvVars?: Array<{ module: string; prefixes?: string[]; names?: string[] }>;
   discoveryInputs?: (files: readonly string[]) => string[];
