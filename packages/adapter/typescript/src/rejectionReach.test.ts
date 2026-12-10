@@ -232,9 +232,11 @@ describe("what an async route says of its rejections", () => {
     },
   );
 
-  it("says a rejection may not reach the handlers inside a wrapper not seen to pass it on", async () => {
-    const reach = await reachOf(
-      `
+  it.each(["^4.18.2", "^5.1.0"])(
+    "says a rejection may not reach the handlers inside a wrapper not seen to pass it on, on Express %s",
+    async (range) => {
+      const reach = await reachOf(
+        `
       import express from "express";
       const timed = (fn: any) => (req: any, res: any, next: any) => {
         console.time("route");
@@ -243,11 +245,31 @@ describe("what an async route says of its rejections", () => {
       const app = express();
       app.get("/items", timed(${ASYNC_ROUTE}));
     `,
+        { range },
+      );
+      expect(reach).toEqual({
+        reachHandlers: "maybe",
+        reason: expect.stringContaining("timed"),
+      });
+    },
+  );
+
+  it("says a rejection may not reach the handlers inside a wrapper that responds to it, where the project patches Express", async () => {
+    const reach = await reachOf(
+      `
+      import express from "express";
+      import "express-async-errors";
+      const send = (fn: any) => async (req: any, res: any) => {
+        try { await fn(req, res); } catch (e) { res.status(400).json({}); }
+      };
+      const app = express();
+      app.get("/items", send(${ASYNC_ROUTE}));
+    `,
       { range: "^4.18.2" },
     );
     expect(reach).toEqual({
       reachHandlers: "maybe",
-      reason: expect.stringContaining("timed"),
+      reason: expect.stringContaining("send"),
     });
   });
 

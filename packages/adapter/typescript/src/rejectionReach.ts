@@ -10,7 +10,8 @@
  * as express-async-handler's, or one the project writes, catches the
  * rejection and passes it to `next`. The pack says which version starts
  * passing rejections on, which modules patch it and which library
- * wrappers do it. A wrapper the project writes is read.
+ * wrappers do it. A wrapper the project writes is read, and one suss
+ * can't read may catch the rejection itself on any version.
  */
 
 import path from "node:path";
@@ -67,6 +68,15 @@ export function createRejectionReader(
       if (rule === undefined || func === null || !isAsync(func)) {
         return undefined;
       }
+      const wrapping = wrappingOf(unit, func, rule, resolution);
+      if (wrapping === "handsOn") {
+        return undefined;
+      }
+
+      // A wrapper may catch the rejection itself, whatever the router does with one.
+      if (typeof wrapping === "object") {
+        return { reachHandlers: "maybe", reason: wrapperMayCatch(wrapping) };
+      }
       const patch = patchedIn(rule.patchedBy ?? []);
       if (patch !== null) {
         recordFileDependency(patch);
@@ -78,10 +88,6 @@ export function createRejectionReader(
       if (major !== null && major >= rule.handledFrom) {
         return undefined;
       }
-      const wrapping = wrappingOf(unit, func, rule, resolution);
-      if (wrapping === "handsOn") {
-        return undefined;
-      }
       if (declared === null || major === null) {
         return { reachHandlers: "maybe", reason: unknownVersion(rule) };
       }
@@ -90,17 +96,26 @@ export function createRejectionReader(
   };
 }
 
+function wrapperMayCatch(wrapping: { unreadCall: string }): string {
+  return `this async function is passed through ${wrapping.unreadCall} before it is registered, and suss couldn't tell whether that passes a rejection on to the error handlers or catches it`;
+}
+
 function unknownVersion(rule: AsyncRejections): string {
   return `suss couldn't read which version of ${rule.package} the project declares, and only ${rule.handledFrom} and later pass a rejected promise to the error handlers`;
 }
 
-/** How the function was registered, where that decides whether its rejection is passed on. */
-type Wrapping = "handsOn" | "direct" | { unread: string };
+/**
+ * How the function was registered, where that decides whether its
+ * rejection is passed on: as written, through a call that passes it on,
+ * through a call suss saw and couldn't read, or in a way suss couldn't
+ * tell.
+ */
+type Wrapping = "handsOn" | "direct" | "unknown" | { unreadCall: string };
 
 function droppedRejection(
   declared: DeclaredVersion,
   rule: AsyncRejections,
-  wrapping: Exclude<Wrapping, "handsOn">,
+  wrapping: "direct" | "unknown",
 ): RejectionReach {
   const dropped = `the project declares ${rule.package} ${declared.range}, which doesn't pass a rejected promise to the error handlers`;
   return wrapping === "direct"
@@ -108,7 +123,10 @@ function droppedRejection(
         reachHandlers: "no",
         reason: `${dropped}, so a throw in this async function reaches none of them`,
       }
-    : { reachHandlers: "maybe", reason: `${dropped} ${wrapping.unread}` };
+    : {
+        reachHandlers: "maybe",
+        reason: `${dropped} unless something catches it, and suss couldn't tell what this async function is passed through before it is registered`,
+      };
 }
 
 /**
@@ -123,14 +141,8 @@ function wrappingOf(
   resolution: ResolutionStore | undefined,
 ): Wrapping {
   const call = callPassedThrough(unit, func);
-  if (call === "direct") {
-    return "direct";
-  }
-  if (call === "unknown") {
-    return {
-      unread:
-        "unless something catches it, and suss couldn't tell what this async function is passed through before it is registered",
-    };
+  if (call === "direct" || call === "unknown") {
+    return call;
   }
 
   const callee = call.getExpression();
@@ -147,9 +159,7 @@ function wrappingOf(
   ) {
     return "handsOn";
   }
-  return {
-    unread: `unless something catches it, and suss couldn't tell whether ${callee.getText()} does`,
-  };
+  return { unreadCall: callee.getText() };
 }
 
 /**

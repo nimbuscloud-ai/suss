@@ -1501,6 +1501,25 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     ]);
   });
 
+  it("sends Express's status at low confidence on Express 5 for an async route inside a wrapper that may catch its rejection", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const send = (fn: any) => async (req: any, res: any) => {
+        try { await fn(req, res); } catch (e) { res.status(400).json({}); }
+      };
+      const app = express();
+      app.get("/items/:id", send(${ASYNC_ROUTE}));
+    `,
+      "^5.1.0",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410 low",
+    ]);
+  });
+
   it("composes an error an async route passes to next on Express 4", async () => {
     const routes = await routesOf(
       `

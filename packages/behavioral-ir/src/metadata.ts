@@ -285,7 +285,8 @@ const WrapperMetadataSchema = z.object({
   /**
    * Set on a summary whose throws leave it as a rejected promise, where
    * the framework may not hand a rejection to the error handlers, as
-   * Express 4 does not for an async route. With "no" its throws stay
+   * Express 4 does not for an async route, or where a wrapper the function
+   * is passed through may catch it first. With "no" its throws stay
    * throws, and with "maybe" they compose as they would otherwise. What
    * comes of them is low confidence with the reason either way.
    */
