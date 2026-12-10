@@ -119,6 +119,16 @@ const RESPONSE_STATUS_CALLS = [
 ];
 
 /**
+ * `response.status = 404` before a `render` that passes no status, or
+ * before the implicit render, is the status Rails sends. A controller
+ * hands `self.status =` to its response.
+ */
+const STATUS_WRITES = [
+  { receiver: "response", attribute: "status" },
+  { receiver: "self", attribute: "status" },
+];
+
+/**
  * A `before_action` runs before the action and ends the request when its
  * method responds. `only:` and `except:` limit it to some actions, and
  * `skip_before_action` removes it again. A `rescue_from` handler runs
@@ -290,6 +300,7 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
     ancestryRootClassNames: [...RAILS_ROOT_CLASS_NAMES],
     defaultStatusCode: 200,
     responseStatusCalls: RESPONSE_STATUS_CALLS,
+    statusWrites: STATUS_WRITES,
     statusCodeNames: RACK_STATUS_CODE_NAMES,
     formatSwitch: { name: "respond_to", matchesEvery: ["any", "all"] },
     respondedQuery: "performed?",
