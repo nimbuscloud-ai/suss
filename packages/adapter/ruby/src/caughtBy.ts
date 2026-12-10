@@ -195,7 +195,15 @@ export function classesRaisedAgain(
     return clause === null ? null : rescuedClasses(clause, reading);
   }
   const name = raisedName(raise);
-  const written = name === null ? [] : writtenNodesOf(name, facts);
+  if (name === null) {
+    return null;
+  }
+  // The facts mix every clause that catches into a local, but in a clause's own handler the local is that clause's error.
+  const binding = clauseRaisedIn(raise, name.text);
+  if (binding !== null) {
+    return rebindsCaught(binding) ? null : rescuedClasses(binding, reading);
+  }
+  const written = writtenNodesOf(name, facts);
   // The facts don't know `e = wrap(e)` replaces what the clause caught, so a clause that writes its own name is left out.
   const clauses = written.filter(
     (one): one is RbNode => one?.type === "rescue" && !rebindsCaught(one),
@@ -215,11 +223,22 @@ export function classesRaisedAgain(
   };
 }
 
-/** Whether a clause writes the name it gives what it caught. */
+/** Whether a clause writes the name it gives what it caught, by assigning it or through a clause inside that catches into the same name. */
 function rebindsCaught(clause: RbNode): boolean {
   const caught = caughtName(clause);
   const body = field(clause, "body");
-  return caught !== null && body !== null && assigns(body, caught);
+  return (
+    caught !== null &&
+    body !== null &&
+    (assigns(body, caught) || catchesInto(body, caught))
+  );
+}
+
+function catchesInto(node: RbNode, name: string): boolean {
+  return (
+    (node.type === "rescue" && caughtName(node) === name) ||
+    children(node).some((child) => catchesInto(child, name))
+  );
 }
 
 /** The field of each kind of clause with the code it runs once it has caught. */
@@ -228,8 +247,12 @@ const HANDLER_FIELDS: Readonly<Record<string, string>> = {
   rescue_modifier: "handler",
 };
 
-/** The clause whose error `raise $!` or `raise()` written in it raises again, or null outside one. */
-function clauseRaisedIn(raise: RbNode): RbNode | null {
+/**
+ * The clause whose handler a raise is written in: the nearest one, whose
+ * error `raise $!` or `raise()` raises again, or with `caught` the nearest
+ * that gives its error that name. Null outside one.
+ */
+function clauseRaisedIn(raise: RbNode, caught?: string): RbNode | null {
   let child = raise;
   for (
     let at = raise.parent;
@@ -237,7 +260,11 @@ function clauseRaisedIn(raise: RbNode): RbNode | null {
     at = at.parent
   ) {
     const handler = HANDLER_FIELDS[at.type];
-    if (handler !== undefined && field(at, handler)?.id === child.id) {
+    if (
+      handler !== undefined &&
+      field(at, handler)?.id === child.id &&
+      (caught === undefined || caughtName(at) === caught)
+    ) {
       return at;
     }
     child = at;

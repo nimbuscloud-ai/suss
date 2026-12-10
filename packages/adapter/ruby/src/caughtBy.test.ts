@@ -276,6 +276,35 @@ describe("the classes a Ruby raise of what a rescue caught raises", () => {
     });
   });
 
+  it("reads only the clause a raise is written in when other clauses catch into the same name", async () => {
+    const clauses = (first: string, second: string) =>
+      `begin\n  read\nrescue IOError, *LISTED => e\n  ${first}\nrescue Timeout::Error => e\n  ${second}\nend`;
+
+    expect(
+      await raisedAgainWithFacts(
+        clauses("raise e unless quiet?", "log(e)"),
+        LISTED,
+      ),
+    ).toEqual({
+      classes: ["IOError", "KeyError", "ArgumentError"],
+      someUnread: false,
+    });
+    expect(
+      await raisedAgainWithFacts(clauses("log(e)", "raise e"), LISTED),
+    ).toEqual({ classes: ["Timeout::Error"], someUnread: false });
+  });
+
+  it("reads nothing when a clause inside the handler catches into the name again", async () => {
+    expect(
+      await raisedAgainWithFacts(
+        clause(
+          "IOError => e",
+          "begin\n    retry_read\n  rescue KeyError => e\n    log(e)\n  end\n  raise e",
+        ),
+      ),
+    ).toBeNull();
+  });
+
   it("adds a class the run couldn't read when the list has one", async () => {
     expect(
       await raisedAgainWithFacts(clause("IOError, *built => e", "raise e")),
