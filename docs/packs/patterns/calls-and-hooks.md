@@ -368,6 +368,36 @@ The declaration says which module exports the wrapper and under what name. A cal
 
 A Python pack takes the same field. A Ruby pack takes it too, but the Ruby adapter doesn't record which module a callee comes from yet. Until it does, a Ruby declaration doesn't match any call.
 
+### `asyncRejections`
+
+```typescript
+asyncRejections?: {
+  package: string;
+  handledFrom: number;
+  patchedBy?: string[];
+  handedOnBy?: Array<{ module: string; name: string }>;
+  continuationParam: number;
+}
+```
+
+`asyncRejections` declares a framework that passes a handler's rejected promise to the error handlers only from some major version on. A throw in an async function leaves it as a rejected promise. Express 5 passes that to the error handlers, and Express 4 drops it.
+
+| Field | What it does |
+|---|---|
+| `package` | The package whose declared version decides it. suss reads the range from the nearest package.json that lists it, through a `catalog:` entry where there is one. |
+| `handledFrom` | The first major version that passes rejections on. |
+| `patchedBy` | Modules whose side-effect import patches the framework to pass rejections on. |
+| `handedOnBy` | Library wrappers that pass a rejection from the function they wrap to the error handlers. |
+| `continuationParam` | The handler's parameter for the framework's continuation. A wrapper the project writes passes rejections on when it calls that parameter with the rejection. |
+
+The Express pack declares `express-async-errors` as a patch and the default export of `express-async-handler` as a wrapper. A project's own wrapper counts when its returned function passes the rejection to `next`:
+
+```ts
+const catchAsync = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+```
+
+On Express 4, a throw in an async route registered directly stays a throw with low confidence, and no error handler gets it. In a wrapper suss can't see passing the rejection on, or where no package.json lists Express, the route gets the handler's outcomes with low confidence. Each low outcome says why. A `catch` that passes the error to `next(err)` reaches the handlers on either version.
+
 ### `parameterSuppliers`
 
 ```typescript

@@ -19,6 +19,7 @@ interface TerminalPattern {
   inEveryUnit?: boolean;
   producesResponse?: boolean;
   thrownStatusFields?: string[];
+  thrownStatusFallback?: number;
 }
 ```
 
@@ -30,6 +31,7 @@ interface TerminalPattern {
 | `inEveryUnit` | Reads the terminal in every unit, whichever pack found it. See [Process exit](#process-exit). | unset |
 | `producesResponse` | On a throw terminal, says the framework turns the thrown status into the wire response. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
+| `thrownStatusFallback` | On a throw terminal, the status the framework sends when the thrown value sets none of `thrownStatusFields`. | unset |
 
 ### `returnShape`
 
@@ -123,6 +125,8 @@ throw Object.assign(new Error("gone"), { status: 410 }); // 410
 ```
 
 The throw stays a throw, and the app's own error handlers see it first. When no handler responds, the route sends the status. A helper's throw gets the status only on the routes of a framework that declares the fields, so in a run with both the Express and NestJS packs, a NestJS route calling the same helper doesn't send it.
+
+Set `thrownStatusFallback` to the status the framework sends when the thrown value sets none of the fields. Express sends 500, so `throw new Error("broken")` on a route no handler covers sends 500. When suss can't read every value the thrown value may set a field to, as with `new HttpError(code)` for a `code` it can't follow, the fallback status has low confidence.
 
 ### `functionCall`
 

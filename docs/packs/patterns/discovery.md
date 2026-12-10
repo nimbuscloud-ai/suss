@@ -108,6 +108,8 @@ Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, 
 | `continuationParam` | The parameter the wrapper calls to hand control on. | unset, for a wrapper that always responds |
 | `throwParam` | The parameter that receives what the wrapped unit threw. A wrapper that declares one runs only on the throwing path. | unset |
 | `resultParam` | The parameter that receives a value the framework worked out first, such as the outcome of validating a request. | unset |
+| `variadic` | The method takes an optional path and then any number of functions, as Express's `use(path?, ...fns)` does. Each function is a wrapper, and a path written first narrows them. | unset |
+| `inStackOrder` | The framework runs wrappers and routes in the order they were registered. See below. | unset |
 
 ```ts
 app.use(requireAuth);                       // { method: "use", targetPosition: 0, continuationParam: 2 }
@@ -115,6 +117,17 @@ app.use((err, req, res, next) => { ... });  // continuationParam: 3, throwParam:
 ```
 
 Express tells its error handlers apart from its middleware by `arity` alone, because both are registered with `app.use(fn)`. Express and Hono use this, through `wrapperDiscovery`.
+
+With `inStackOrder`, middleware runs for the routes registered after it, and an error handler for the routes registered before it. The same goes for a route on a mounted router, compared against the call that mounts it:
+
+```ts
+app.use(requireAuth);        // runs for /api/items
+app.use("/api", router);     // router.get("/items", ...)
+app.use(handleErrors);       // catches what /api/items throws
+app.use(notFound);           // runs for no route above
+```
+
+suss reads the order only between two calls in the same function, or between two arguments of one call. When the wrapper and the route are registered in different functions or files, the wrapper applies to the route. A router mounted at two places is one unit, so a wrapper only some of its mounts run gets low confidence on what it sends.
 
 #### `registrationLoop`
 
