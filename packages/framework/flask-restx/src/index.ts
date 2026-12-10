@@ -509,6 +509,9 @@ export function flaskRestxFramework(
           statusArgument: 0,
           raises: true,
           raisedClass: HTTP_EXCEPTION,
+          // Werkzeug also raises `LookupError` for a status it has no class
+          // for. That's a bug in the app, and suss leaves it out.
+          raisesOnlyListed: {},
         })),
         libraryExceptions: LIBRARY_EXCEPTIONS,
         // `make_response(body, 201)` builds a response with its status,

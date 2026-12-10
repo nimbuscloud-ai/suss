@@ -200,6 +200,9 @@ export function classRaisedBy(
         );
   const known = below ?? raised;
   const exact = below !== undefined || call.raisedClass === undefined;
+  if (!exact && raised !== undefined && call.raisesOnlyListed !== undefined) {
+    return oneOfListed(raised, call.raisesOnlyListed.besides ?? [], byPath);
+  }
   const exceptionType = known?.name ?? call.callee;
   return {
     exceptionType,
@@ -207,6 +210,47 @@ export function classRaisedBy(
     ...(known === undefined || !exact
       ? { ancestryIncomplete: true, unreadFrom: [libraryOf(exceptionType)] }
       : {}),
+  };
+}
+
+/** What a call that raises only the classes its pack lists raises when suss can't tell which: its `raisedClass`, a listed class below it, or one of `besides`. */
+function oneOfListed(
+  raised: LibraryClass,
+  besides: readonly string[],
+  byPath: ReadonlyMap<string, LibraryClass>,
+): RaisedClass {
+  const below = [...new Set(byPath.values())].filter((one) =>
+    one.ancestors.includes(raised.name),
+  );
+  return {
+    exceptionType: raised.name,
+    exceptionAncestors: [...raised.ancestors],
+    orClasses: [
+      ...below.map(libraryClassRead),
+      ...besides.map((name) => classNamedInPack(name, byPath)),
+    ],
+  };
+}
+
+/** A class a pack gives by its path in `libraryExceptions` or by the name of one of Python's own. Any other is one whose parents the run did not read. */
+function classNamedInPack(
+  name: string,
+  byPath: ReadonlyMap<string, LibraryClass>,
+): RaisedClass {
+  const known = byPath.get(name);
+  if (known !== undefined) {
+    return libraryClassRead(known);
+  }
+
+  if (BUILTIN_PARENTS.has(name)) {
+    return builtinRead(name);
+  }
+
+  return {
+    exceptionType: name,
+    exceptionAncestors: [...ORDINARY],
+    ancestryIncomplete: true,
+    unreadFrom: [libraryOf(name)],
   };
 }
 

@@ -83,6 +83,7 @@ const flaskRestxLike: PythonPack = {
           callee: "flask.abort",
           statusArgument: 0,
           raisedClass: "werkzeug.exceptions.HTTPException",
+          raisesOnlyListed: {},
         },
       ],
       libraryExceptions: {
@@ -181,6 +182,22 @@ function statusesOf(summary: BehavioralSummary): number[] {
     transition.output.type === "response" &&
     transition.output.statusCode?.type === "literal"
       ? [Number(transition.output.statusCode.value)]
+      : [],
+  );
+}
+
+/** Each status the summary sends, beside whether a handler only may have sent it. */
+function statusesWithDoubtOf(summary: BehavioralSummary): [number, boolean][] {
+  return summary.transitions.flatMap((transition) =>
+    transition.output.type === "response" &&
+    transition.output.statusCode?.type === "literal"
+      ? [
+          [
+            Number(transition.output.statusCode.value),
+            (transition.metadata?.wrappers as { catchUncertain?: boolean })
+              ?.catchUncertain === true,
+          ] as [number, boolean],
+        ]
       : [],
   );
 }
@@ -876,22 +893,94 @@ describe("flask-restx wrappers", () => {
     const summaries = await extract("wrapped-routes-flask", unlisted);
     const read = routeFor(summaries, "GET", "/v1/tenants/{tenant_id}");
     // A flask class the run didn't read may be under `ValueError`.
-    expect(
-      read.transitions.flatMap((transition) =>
-        transition.output.type === "response" &&
-        transition.output.statusCode?.type === "literal"
-          ? [
-              [
-                Number(transition.output.statusCode.value),
-                (transition.metadata?.wrappers as { catchUncertain?: boolean })
-                  ?.catchUncertain === true,
-              ],
-            ]
-          : [],
-      ),
-    ).toEqual([
+    expect(statusesWithDoubtOf(read)).toEqual([
       [401, false],
       [404, false],
+      [200, false],
+      [500, true],
+    ]);
+  });
+
+  /** What a route that runs `abort(code)` sends under one error handler for this class. */
+  async function abortOfCodeUnder(
+    handled: string,
+    pack: PythonPack = flaskRestxLike,
+  ): Promise<[number, boolean][]> {
+    const summaries = await extractWritten(
+      {
+        "items/main.py": [
+          "from flask import Flask, abort",
+          "from flask_restx import Api, Namespace, Resource",
+          "from werkzeug.exceptions import HTTPException, NotFound",
+          "",
+          "app = Flask(__name__)",
+          "api = Api(app)",
+          'ns = Namespace("items", path="/items")',
+          "",
+          "",
+          "class AppError(HTTPException):",
+          "    pass",
+          "",
+          "",
+          `@api.errorhandler(${handled})`,
+          "def on_error(error):",
+          '    return {"error": "failed"}, 500',
+          "",
+          "",
+          '@ns.route("/<int:code>")',
+          "class Item(Resource):",
+          "    def get(self, code):",
+          "        if code > 0:",
+          "            abort(code)",
+          '        return {"code": code}',
+          "",
+          "",
+          "api.add_namespace(ns)",
+          "",
+        ].join("\n"),
+      },
+      pack,
+    );
+    return statusesWithDoubtOf(routeFor(summaries, "GET", "/items/{code}"));
+  }
+
+  it.each([
+    ["HTTPException", [500, false]],
+    ["NotFound", [500, true]],
+    ["ValueError", null],
+    ["KeyError", null],
+    ["AppError", null],
+  ] as const)(
+    "reads abort(code) as one of the classes Werkzeug has for a status, under a handler for %s",
+    async (handled, sent) => {
+      expect(await abortOfCodeUnder(handled)).toEqual(
+        sent === null ? [[200, false]] : [[200, false], sent],
+      );
+    },
+  );
+
+  it("may send what a handler sends for a class the pack says a status call raises beside its own", async () => {
+    const pattern = flaskRestxLike.discovery[0] as DecoratedClassRoute;
+    const withLookup: PythonPack = {
+      ...flaskRestxLike,
+      discovery: [
+        {
+          ...pattern,
+          responseStatusCalls: (pattern.responseStatusCalls ?? []).map(
+            (call) => ({
+              ...call,
+              raisesOnlyListed: { besides: ["LookupError"] },
+            }),
+          ),
+        },
+      ],
+    };
+    expect(await abortOfCodeUnder("LookupError")).toEqual([[200, false]]);
+    expect(await abortOfCodeUnder("LookupError", withLookup)).toEqual([
+      [200, false],
+      [500, true],
+    ]);
+    expect(await abortOfCodeUnder("HTTPException", withLookup)).toEqual([
       [200, false],
       [500, true],
     ]);
@@ -1219,19 +1308,7 @@ describe("a FastAPI error handler", () => {
         "",
       ].join("\n"),
     });
-    return routeFor(summaries, "GET", "/checks/{item_id}").transitions.flatMap(
-      (transition) =>
-        transition.output.type === "response" &&
-        transition.output.statusCode?.type === "literal"
-          ? [
-              [
-                Number(transition.output.statusCode.value),
-                (transition.metadata?.wrappers as { catchUncertain?: boolean })
-                  ?.catchUncertain === true,
-              ] as [number, boolean],
-            ]
-          : [],
-    );
+    return statusesWithDoubtOf(routeFor(summaries, "GET", "/checks/{item_id}"));
   }
 
   it.each(["raise e", "raise e from None", "raise e.with_traceback(None)"])(
