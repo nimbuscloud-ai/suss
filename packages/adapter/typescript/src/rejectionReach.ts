@@ -150,13 +150,15 @@ function wrappingOf(
     return "handsOn";
   }
   const wrapper = resolution?.resolveCalledFunction(callee) ?? null;
-  if (
-    wrapper !== null &&
-    isFunctionRoot(wrapper) &&
-    returnedFunctions(wrapper).some((returned) =>
-      handsRejectionOn(returned, rule.continuationParam),
-    )
-  ) {
+  const returned =
+    wrapper !== null && isFunctionRoot(wrapper)
+      ? returnedFunctions(wrapper)
+      : [];
+  // A factory that builds the route function and returns it passes nothing through.
+  if (returned.includes(func)) {
+    return "direct";
+  }
+  if (returned.some((one) => handsRejectionOn(one, rule.continuationParam))) {
     return "handsOn";
   }
   return { unreadCall: callee.getText() };

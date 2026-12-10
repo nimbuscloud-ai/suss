@@ -142,6 +142,11 @@ describe("what an async route says of its rejections", () => {
       `const handlers = { async show(req: any, res: any) { res.json({}); } };
       app.get("/items", handlers.show);`,
     ],
+    [
+      "a project function builds and returns",
+      `function showFor(label: string) { return ${ASYNC_ROUTE}; }
+      app.get("/items", showFor("item"));`,
+    ],
   ])(
     "says a rejection reaches no handler on Express 4 for a route %s",
     async (_how, registration) => {
