@@ -1060,7 +1060,7 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
     expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(created));
   });
 
-  it("resolves to nothing when two callers pass two different apps", () => {
+  it("leaves out a parameter two callers pass two different apps", () => {
     const { file, resolution } = splitProject({
       "app.ts": `
         import { Hono } from "hono";
@@ -1081,9 +1081,6 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       `,
     });
 
-    const parameter = file("routes.ts")
-      .getFunctionOrThrow("registerRoutes")
-      .getParameters()[0] as Node;
     const subjects = registrationSubjectsOf(
       file("routes.ts"),
       "hono",
@@ -1091,7 +1088,41 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       resolution,
     );
 
-    expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(parameter));
+    expect(subjects.has("app")).toBe(false);
+  });
+
+  it("keeps a parameter one caller passes the same app twice", () => {
+    const { file, resolution } = splitProject({
+      "app.ts": `
+        import { Hono } from "hono";
+        import { registerRoutes } from "./routes";
+        export function build(): Hono {
+          const app = new Hono();
+          registerRoutes(app);
+          registerRoutes(app);
+          return app;
+        }
+      `,
+      "routes.ts": `
+        import type { Hono } from "hono";
+        export function registerRoutes(app: Hono): void {
+          app.get("/v1/things/:id", async (c) => c.json({}, 200));
+        }
+      `,
+    });
+
+    const created = file("app.ts")
+      .getFunctionOrThrow("build")
+      .getVariableDeclarationOrThrow("app")
+      .getInitializerOrThrow();
+    const subjects = registrationSubjectsOf(
+      file("routes.ts"),
+      "hono",
+      "Hono",
+      resolution,
+    );
+
+    expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(created));
   });
 
   it("leaves a parameter as its own subject when there is no store", () => {
@@ -1354,6 +1385,20 @@ describe("discoverRegistrationCalls: a helper the app was passed to", () => {
     );
 
     expect(units.map((unit) => unit.routeInfo)).toEqual([undefined]);
+  });
+
+  it("claims no route for a pattern asking about the parameter's own type", () => {
+    const { file, resolution } = twoApps();
+
+    const units = discoverRegistrationCalls(
+      file("routes.ts"),
+      { ...expressAppMatch, importName: "Express" },
+      "handler",
+      httpBinding,
+      resolution,
+    );
+
+    expect(units.map((unit) => unit.routeInfo)).toEqual([]);
   });
 
   it("names the call it stopped at and counts the apps it found", () => {

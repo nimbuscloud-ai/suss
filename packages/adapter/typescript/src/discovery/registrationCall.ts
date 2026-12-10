@@ -700,8 +700,8 @@ function collectMethodsCalledOnCallResults(
  * their own copies of import and call-shape resolution.
  *
  * A parameter comes back as the app a caller passed it when the store
- * settles on one, and as itself when there is no store or the store
- * settles on nothing.
+ * settles on one, as itself when there is no store or the store settles
+ * on nothing, and not at all when callers pass it two different values.
  */
 export function registrationSubjectsOf(
   sourceFile: SourceFile,
@@ -750,12 +750,16 @@ export function registrationSubjectsOf(
     }
     const typeText = typeNode.getText();
     if (
-      spellings.some(
+      !spellings.some(
         (spelling) =>
           typeText === spelling || typeText.startsWith(`${spelling}<`),
       )
     ) {
-      subjects.set(node.getName(), creationSiteBehind(node, resolution));
+      return;
+    }
+    const behind = creationSiteBehind(node, resolution);
+    if (behind !== null) {
+      subjects.set(node.getName(), behind);
     }
   });
 
@@ -765,28 +769,39 @@ export function registrationSubjectsOf(
 /**
  * The app a caller passed this parameter, so a route or a sub-router
  * registered on it keys on the same creation site as one registered in
- * the file that built the app.
+ * the file that built the app. The parameter itself where no caller is
+ * read or the value passed isn't settled.
  *
- * Two callers passing two different apps leave the parameter with two
- * values, and the store settles on neither. The parameter comes back
- * unchanged then, and a wrapper or a mount edge keyed on it reaches
- * only the registrations made on this parameter.
+ * Null where callers pass two or more different values, as two apps
+ * handed to one helper. The parameter is then no subject, and a
+ * registration on it is put to the store, which declines it as it
+ * declines an untyped receiver with two candidates.
  */
 function creationSiteBehind(
   parameter: Node,
   resolution: ResolutionStore | undefined,
-): Node {
+): Node | null {
   if (resolution === undefined) {
     return parameter;
   }
   const written = resolution.resolveWrittenValue(parameter);
-  if (
-    written === null ||
-    !(Node.isCallExpression(written) || Node.isNewExpression(written))
-  ) {
-    return parameter;
+  if (written === null) {
+    return valuesPassedTo(parameter, resolution) > 1 ? null : parameter;
   }
-  return written;
+  return Node.isCallExpression(written) || Node.isNewExpression(written)
+    ? written
+    : parameter;
+}
+
+/** How many different values the callers pass this parameter, an argument the store can't settle counting as one of its own. */
+function valuesPassedTo(parameter: Node, resolution: ResolutionStore): number {
+  const passed = resolution
+    .argumentsPassedTo(parameter)
+    .map(({ argument }) => argument);
+  const written = resolution.resolveWrittenValues(passed);
+  return new Set(
+    passed.map((argument) => nodeId(written.get(argument) ?? argument)),
+  ).size;
 }
 
 /**
