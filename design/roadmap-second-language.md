@@ -10,7 +10,7 @@ We made the same decision with the standing rule against native binaries in the 
 
 ## What the architecture already settled
 
-The facts-and-rules layer ([`facts-and-rules.md`](../docs/theory/facts-and-rules.md)) is the half that works for any language, and it is built and in production. A second adapter only has to discover units, emit summaries in the shared IR, and emit the same facts (`entry`, `calls`, `unitEffect`, `throwsDirect`, and the rest). Everything above that layer then works unchanged: reachability, effect closures, exception flow, cross-boundary checking, and the CLI.
+The facts-and-rules layer ([`facts-and-rules.md`](./docs-internal/facts-and-rules.md)) is the half that works for any language, and it is built and in production. A second adapter only has to discover units, emit summaries in the shared IR, and emit the same facts (`entry`, `calls`, `unitEffect`, `throwsDirect`, and the rest). Everything above that layer then works unchanged: reachability, effect closures, exception flow, cross-boundary checking, and the CLI.
 
 For a new language, someone has to build its Layer 1, the extractor that runs on each function. It has four parts.
 

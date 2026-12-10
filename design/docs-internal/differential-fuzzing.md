@@ -10,7 +10,7 @@ adapter.
 ## Why this exists
 
 The extraction algorithm makes two promises
-([`extraction-algorithm.md`](../../docs/theory/extraction-algorithm.md), "Correctness
+([`extraction-algorithm.md`](./extraction-algorithm.md), "Correctness
 principles"):
 
 1. **Exhaustiveness**: every path through a function maps to a

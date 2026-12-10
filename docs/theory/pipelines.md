@@ -27,7 +27,7 @@ Each command below is traced end to end, with a run at every stage for you to co
 
 The CLI parses the flags and hands off. `@suss/adapter-typescript` builds a ts-morph `Project` from the given `tsconfig`, walks the source files, and looks for discovery matches from each pack it was given. A discovery match identifies one code unit: a handler, a client call site, a loader.
 
-Each matched unit then goes through the five extraction steps in [Extraction algorithm](/theory/extraction-algorithm). The adapter finds the terminals, enumerates the paths that reach each one, reads the conditions along each path, turns those conditions into predicates, and assembles a branch. It reads the contract too, when the pack declares one.
+Each matched unit then goes through the five extraction steps in [Extraction algorithm](https://github.com/nimbuscloud-ai/suss/blob/main/design/docs-internal/extraction-algorithm.md). The adapter finds the terminals, enumerates the paths that reach each one, reads the conditions along each path, turns those conditions into predicates, and assembles a branch. It reads the contract too, when the pack declares one.
 
 What comes out per unit is a `RawCodeStructure`: plain data without AST references, ready to be serialized or tested against a fixture.
 

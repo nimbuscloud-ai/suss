@@ -231,7 +231,7 @@ For each code unit the adapter runs four independently testable steps, then asse
 3. **Expression-level condition collection.** Ternaries, `&&` and `||` short-circuits, and conditions inside nested callbacks are read below the statement level and appended to each path's list.
 4. **Condition expression parsing.** Decompose each condition into a structured `Predicate`, resolving subjects through the symbol table. Fall back to `opaque` where decomposition fails.
 
-Step 5 is assembly: each entry-to-terminal path becomes one `Transition`, pairing that path's conditions with the terminal's output. [Extraction algorithm](/theory/extraction-algorithm) goes through each step.
+Step 5 is assembly: each entry-to-terminal path becomes one `Transition`, pairing that path's conditions with the terminal's output. [Extraction algorithm](https://github.com/nimbuscloud-ai/suss/blob/main/design/docs-internal/extraction-algorithm.md) goes through each step.
 
 Two mechanisms run alongside and feed effects and sub-units into the same pipeline:
 
@@ -247,7 +247,7 @@ Per-function extraction says what one function does. Two passes answer whole-pro
 
 What an entry point reaches transitively isn't stamped on it. When a command needs that answer, the CLI works it out by walking the invocation effects across summaries. Doing it there gives the same answer for every language.
 
-The layering is strict. Extraction emits facts, rules derive new facts, and assembly stamps derived results onto summaries as additive metadata. Because rules never touch the AST, the analyses don't depend on the language. [Facts and rules](/theory/facts-and-rules) is the working reference, with the relation table and a checklist for adding an analysis.
+The layering is strict. Extraction emits facts, rules derive new facts, and assembly stamps derived results onto summaries as additive metadata. Because rules never touch the AST, the analyses don't depend on the language. [Facts and rules](https://github.com/nimbuscloud-ai/suss/blob/main/design/docs-internal/facts-and-rules.md) is the working reference, with the relation table and a checklist for adding an analysis.
 
 ## Verification: the differential fuzzer
 

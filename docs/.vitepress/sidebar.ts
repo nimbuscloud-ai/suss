@@ -191,14 +191,9 @@ export const sidebar: SidebarItem[] = [
       },
       { text: "Pipelines", link: "/theory/pipelines" },
       {
-        text: "Extraction algorithm",
-        link: "/theory/extraction-algorithm",
-      },
-      {
         text: "Value resolution",
         link: "/theory/resolving-values",
       },
-      { text: "Facts and rules", link: "/theory/facts-and-rules" },
       {
         text: "Protocol assumptions",
         link: "/theory/protocol-assumptions",
