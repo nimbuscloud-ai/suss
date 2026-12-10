@@ -48,7 +48,9 @@ The `classDecorators` pack option did the same job until 0.21.0 removed it. A co
 - A global prefix per app. suss applies the prefix to every controller in the run when all the `setGlobalPrefix` calls it finds agree, and applies none when they differ. So two Nest apps with different prefixes in one run get no prefix, and an app with no prefix beside one with a prefix gets it too.
 - An `exclude` entry written some other way than above: it is dropped, and that route gets the prefix.
 - A version chosen by a header, for pairing with a client. Every version of such a route has the same path, so a client pairs with each of them.
-- What a helper sends through `@Res()`, or a stream piped into it. The path comes out with an unresolved status, as above. An `@HttpCode` argument that does not read as a number falls back to the verb's status.- NestJS-style path globs (`*` and `(.*)`). The joined path goes through unchanged.
+- What a helper sends through `@Res()`, or a stream piped into it. The path comes out with an unresolved status, as above.
+- An `@HttpCode` argument that does not read as a number. It falls back to the verb's status.
+- NestJS-style path globs (`*` and `(.*)`). The joined path goes through unchanged.
 - Class inheritance and mixins. A controller split across an abstract base and a concrete child is discovered as two units, and pairing does not merge them.
 
 ## Where it fits in suss
