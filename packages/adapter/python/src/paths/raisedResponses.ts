@@ -18,6 +18,13 @@ import { absentReading, writtenReading } from "@suss/extractor";
 import { settledConstantOf } from "@suss/values";
 
 import { children, field, rangeOf, stringLiteralValue } from "../ast.js";
+import {
+  argumentFor,
+  type FieldSource,
+  fieldSource,
+  ownInit,
+  superInitCall,
+} from "../constructions.js";
 import { classRaisedAt, classRaisedBy } from "../exceptionClasses.js";
 import {
   evaluatedValue,
@@ -275,10 +282,10 @@ function prebuiltCallOf(
 
 /**
  * `raise Gone()` where the project's `Gone` subclasses a class the pack
- * declares, such as FastAPI's `HTTPException`: the status the nearest
- * `__init__` on the way passes to `super().__init__`, or the raise's own
- * argument when no class on the way defines one. The class raised is the
- * project's own, so a handler registered for it matches.
+ * declares, such as FastAPI's `HTTPException`: the status the raise's
+ * arguments come to once each `__init__` on the way hands them on to the
+ * declared class. The class raised is the project's own, so a handler
+ * registered for it matches.
  */
 function subclassedEnding(
   statement: PyNode,
@@ -287,113 +294,156 @@ function subclassedEnding(
   options: RaisedResponseOptions,
 ): Pick<RaisedResponse, "terminal" | "raised"> | null {
   const definition = writtenNodeOf(callee, options.facts);
-  const found =
+  const way =
     definition?.type === "class_definition"
-      ? declaredBaseOf(definition, options, new Set())
+      ? wayToDeclared(definition, options)
       : null;
-  if (found === null) {
+  if (definition === null || way === null) {
     return null;
   }
-  const statusCall = found.init === null ? call : superInitCallIn(found.init);
-  const inItsFile =
-    statusCall === null
-      ? options
-      : { ...options, module: moduleOf(statusCall) };
-  const terminal = terminalOf(
-    statement,
-    callee,
-    statusCall,
-    found.declared,
-    inItsFile,
-  );
+  const status = writtenStatusOf(definition, call, way.declared, options);
   const raised = classRaisedAt(call ?? callee, options.facts);
   return {
     terminal: {
-      ...terminal,
-      exceptionType: lastSegmentOf(callee.text),
-      message:
-        terminal.message ?? (call === null ? null : writtenMessageOf(call)),
+      ...terminalOf(statement, callee, null, undefined, options),
+      statusCode: status,
+      producesResponse: true,
+      message: subclassMessageOf(definition, call, options),
     },
     ...(raised === null ? {} : { raised }),
   };
 }
 
-/** The class a pack declares that a project class inherits from, and the nearest `__init__` on the way to it. */
-function declaredBaseOf(
+/**
+ * The status a construction of a project subclass passes to the declared
+ * class, read where it is written: the raise's own argument, a parameter's
+ * default it left out, or a value an `__init__` on the way passes.
+ */
+function writtenStatusOf(
+  definition: PyNode,
+  call: PyNode | null,
+  declared: PyStatusCall,
+  options: RaisedResponseOptions,
+): RawTerminal["statusCode"] {
+  const source = fieldSource(definition, {
+    name: declared.statusKeyword ?? null,
+    baseOf: (cls) => constructedBaseOf(cls, options),
+  });
+  const written = writtenNodeOfSource(source, call);
+  if (written === null) {
+    return statusOf(declared, null, options);
+  }
+  const value = statusNumberOf(written, {
+    ...options,
+    module: moduleOf(written),
+  });
+  return value === null
+    ? { type: "dynamic", sourceText: written.text }
+    : { type: "literal", value };
+}
+
+function writtenNodeOfSource(
+  source: FieldSource | null,
+  call: PyNode | null,
+): PyNode | null {
+  if (source === null) {
+    return null;
+  }
+  if ("fixed" in source) {
+    return source.fixed;
+  }
+  return (
+    (call === null ? null : argumentFor(call, source)) ?? source.default ?? null
+  );
+}
+
+/** The first literal message the nearest `super().__init__` on the way passes, else the raise's own. */
+function subclassMessageOf(
+  definition: PyNode,
+  call: PyNode | null,
+  options: RaisedResponseOptions,
+): string | null {
+  const init = nearestInit(definition, options);
+  const handedOn = init === null ? null : superInitCall(init);
+  const passed = handedOn === null ? null : writtenMessageOf(handedOn);
+  return passed ?? (call === null ? null : writtenMessageOf(call));
+}
+
+/** The `__init__` a construction of the class runs: its own, else the nearest one on the way to the declared class. */
+function nearestInit(
   definition: PyNode,
   options: RaisedResponseOptions,
-  seen: Set<number>,
-): { declared: PyStatusCall; init: PyNode | null } | null {
-  seen.add(definition.id);
-  const init = initOf(definition);
-  for (const base of children(field(definition, "superclasses"))) {
+): PyNode | null {
+  const seen = new Set<number>();
+  let current: PyNode | null = definition;
+  while (current !== null && !seen.has(current.id)) {
+    seen.add(current.id);
+    const init = ownInit(current);
+    if (init !== null) {
+      return init;
+    }
+    const base = constructedBaseOf(current, options);
+    current = base !== null && "cls" in base ? base.cls : null;
+  }
+  return null;
+}
+
+/**
+ * The base a class's constructor hands on to, on the way to a class the
+ * pack declares: the declared class itself, which takes the status where
+ * the pack says, or the first project class whose own bases lead there.
+ */
+function constructedBaseOf(
+  cls: PyNode,
+  options: RaisedResponseOptions,
+): { cls: PyNode } | { source: FieldSource } | null {
+  const way = wayToDeclared(cls, options);
+  if (way === null) {
+    return null;
+  }
+  if (way.through !== null) {
+    return { cls: way.through };
+  }
+  const { statusArgument, statusKeyword } = way.declared;
+  return {
+    source: {
+      ...(statusArgument === undefined ? {} : { index: statusArgument }),
+      ...(statusKeyword === undefined ? {} : { name: statusKeyword }),
+    },
+  };
+}
+
+/**
+ * The class a pack declares that a project class inherits from, and the
+ * project class on the way to it that the class lists as its base. That
+ * is null when the class subclasses the declared class directly.
+ */
+function wayToDeclared(
+  cls: PyNode,
+  options: RaisedResponseOptions,
+  seen: Set<number> = new Set(),
+): { declared: PyStatusCall; through: PyNode | null } | null {
+  seen.add(cls.id);
+  for (const base of children(field(cls, "superclasses"))) {
     const declared = declaredCallFor(base, {
       ...options,
       module: moduleOf(base),
     });
     if (declared !== undefined) {
-      return { declared, init };
+      return { declared, through: null };
     }
 
     const above = writtenNodeOf(base, options.facts);
-    const found =
-      above?.type === "class_definition" && !seen.has(above.id)
-        ? declaredBaseOf(above, options, seen)
-        : null;
+    if (above?.type !== "class_definition" || seen.has(above.id)) {
+      continue;
+    }
+
+    const found = wayToDeclared(above, options, seen);
     if (found !== null) {
-      return { declared: found.declared, init: init ?? found.init };
+      return { declared: found.declared, through: above };
     }
   }
   return null;
-}
-
-/** The `__init__` a class body defines. */
-function initOf(definition: PyNode): PyNode | null {
-  for (const member of children(field(definition, "body"))) {
-    const func =
-      member.type === "decorated_definition"
-        ? field(member, "definition")
-        : member;
-    if (
-      func?.type === "function_definition" &&
-      field(func, "name")?.text === "__init__"
-    ) {
-      return func;
-    }
-  }
-  return null;
-}
-
-/** `super().__init__(...)` in a constructor's body, outside any function written inside it. */
-function superInitCallIn(init: PyNode): PyNode | null {
-  const visit = (node: PyNode): PyNode | null => {
-    for (const child of children(node)) {
-      if (NESTED_DEFINITION_TYPES.has(child.type)) {
-        continue;
-      }
-      if (isSuperInit(child)) {
-        return child;
-      }
-      const inner = visit(child);
-      if (inner !== null) {
-        return inner;
-      }
-    }
-    return null;
-  };
-  return visit(field(init, "body") ?? init);
-}
-
-function isSuperInit(node: PyNode): boolean {
-  const callee = node.type === "call" ? field(node, "function") : null;
-  const receiver =
-    callee?.type === "attribute" ? field(callee, "object") : null;
-  return (
-    callee?.type === "attribute" &&
-    field(callee, "attribute")?.text === "__init__" &&
-    receiver?.type === "call" &&
-    field(receiver, "function")?.text === "super"
-  );
 }
 
 /** A name, or a call to something the pack does not declare, whose value was built somewhere else. */

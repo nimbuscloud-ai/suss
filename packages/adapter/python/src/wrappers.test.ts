@@ -16,7 +16,7 @@ import {
 import { extractPythonProject, findPythonFiles } from "./project.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { PythonPack } from "./pack.js";
+import type { DecoratedFunctionRoute, PythonPack } from "./pack.js";
 
 const FIXTURE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -78,7 +78,39 @@ afterEach(() => {
   }
 });
 
-async function extractWritten(files: Record<string, string>) {
+/** FastAPI with its exception classes and status constants, as the pack lists them. */
+const fastapiWithExceptions: PythonPack = {
+  ...fastapiLike,
+  discovery: [
+    {
+      ...(fastapiLike.discovery[0] as DecoratedFunctionRoute),
+      responseStatusCalls: [
+        {
+          callee: "fastapi.HTTPException",
+          statusKeyword: "status_code",
+          statusArgument: 0,
+        },
+        {
+          callee: "starlette.exceptions.HTTPException",
+          statusKeyword: "status_code",
+          statusArgument: 0,
+        },
+      ],
+      libraryExceptions: {
+        "starlette.exceptions.HTTPException": {},
+        "fastapi.HTTPException": {
+          extends: "starlette.exceptions.HTTPException",
+        },
+      },
+      statusCodeConstants: { "fastapi.status.HTTP_404_NOT_FOUND": 404 },
+    },
+  ],
+};
+
+async function extractWritten(
+  files: Record<string, string>,
+  pack: PythonPack = fastapiLike,
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wrappers-"));
   tempDirs.push(dir);
   for (const [name, source] of Object.entries(files)) {
@@ -89,7 +121,7 @@ async function extractWritten(files: Record<string, string>) {
   const { summaries } = await extractPythonProject({
     files: findPythonFiles(dir),
     roots: [dir],
-    packs: [fastapiLike],
+    packs: [pack],
     workspaceRoot: dir,
   });
   return summaries;
@@ -985,6 +1017,42 @@ describe("a project subclass of FastAPI's HTTPException", () => {
 
     const route = routeFor(summaries, "GET", "/orders/{order_id}");
     expect([...new Set(statusesOf(route))].sort()).toEqual([200, 404, 410]);
+  });
+
+  it("sends the status a raise's arguments come to through each __init__ on the way", async () => {
+    const summaries = await extractWritten(
+      {
+        "main.py": [
+          "from fastapi import FastAPI, HTTPException, status",
+          "",
+          "app = FastAPI()",
+          "",
+          "",
+          "class AppError(HTTPException):",
+          '    def __init__(self, status_code: int, detail: str = "error"):',
+          "        super().__init__(status_code=status_code, detail=detail)",
+          "",
+          "",
+          "class NotFoundError(AppError):",
+          '    def __init__(self, detail: str = "not found"):',
+          "        super().__init__(status.HTTP_404_NOT_FOUND, detail)",
+          "",
+          "",
+          '@app.get("/a/{item_id}")',
+          "def read_a(item_id: str):",
+          '    if item_id == "x":',
+          '        raise AppError(409, "conflict")',
+          '    if item_id == "y":',
+          "        raise NotFoundError()",
+          '    return {"id": item_id}',
+          "",
+        ].join("\n"),
+      },
+      fastapiWithExceptions,
+    );
+
+    const route = routeFor(summaries, "GET", "/a/{item_id}");
+    expect(statusesOf(route).sort()).toEqual([200, 404, 409]);
   });
 });
 

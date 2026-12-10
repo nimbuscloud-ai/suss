@@ -638,7 +638,7 @@ How the adapter reads a wrapper's body depends on the form:
 
 An exception handler's form says, with `catchesArgument`, which decorator argument lists the classes it is registered for, as `@app.exception_handler(Missing)` does. The reference to the handler lists them under `catches`, so the handler catches a raise of one of those classes or a subclass. A status written there instead, `@app.errorhandler(404)`, registers the handler for an HTTP error with that status, which a raise without a status of its own never is, so it lists an empty class list. A handler registered for 500, or without an argument, catches any exception. A registrar with `picksNearestClass` hands an exception to the handler for the class nearest it in its ancestry, as Starlette and Flask do, and the reference sets `picksNearestClass`. flask-restx's `Api` and `Namespace` try their handlers in the order they were registered, so theirs leave it out.
 
-The class a `raise` raises is read where the run can place it: a class the project defines, by its own name, with what it inherits from read off its `class` statement, one of Python's own exception classes, or one a pack lists. A helper's raise of such a class reaches a route whose exception handler is registered for it, and the route gets that handler's status. A project subclass of a class the pack declares as a status call, such as FastAPI's `HTTPException`, is read as that call: the status is the one the nearest `__init__` passes to `super().__init__`, or the one the raise passes when no class on the way defines `__init__`.
+The class a `raise` raises is read where the run can place it: a class the project defines, by its own name, with what it inherits from read off its `class` statement, one of Python's own exception classes, or one a pack lists. A helper's raise of such a class reaches a route whose exception handler is registered for it, and the route gets that handler's status. A project subclass of a class the pack declares as a status call, such as FastAPI's `HTTPException`, is read as that call. The status is followed up through each `__init__` that passes it to `super().__init__`: a number written there is the status, and a parameter is read off the raise, or off the parameter's default when the raise leaves it out. When no class on the way defines `__init__`, the raise passes the status straight to the library's class.
 
 ```python
 class Missing(HTTPException):
@@ -646,12 +646,18 @@ class Missing(HTTPException):
         super().__init__(status_code=404, detail=detail)
 
 
+class AppError(HTTPException):
+    def __init__(self, status_code, detail="error"):
+        super().__init__(status_code=status_code, detail=detail)
+
+
 class Gone(HTTPException):
     pass
 
 
-raise Missing("no order")  # 404
-raise Gone(410)            # 410
+raise Missing("no order")         # 404
+raise AppError(409, "conflict")   # 409
+raise Gone(410)                   # 410
 ```
 
 Wrappers run in the order the library runs them: middleware first, then dependencies from the app, the mounts and routers outermost first, and the route, then exception handlers over whatever raised. Two registrations of the same function are one wrapper.
