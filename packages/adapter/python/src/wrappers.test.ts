@@ -16,7 +16,11 @@ import {
 import { extractPythonProject, findPythonFiles } from "./project.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { DecoratedFunctionRoute, PythonPack } from "./pack.js";
+import type {
+  DecoratedClassRoute,
+  DecoratedFunctionRoute,
+  PythonPack,
+} from "./pack.js";
 
 const FIXTURE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -42,6 +46,16 @@ const fastapiLike: PythonPack = {
           statusArgument: 0,
         },
       ],
+      // As the pack lists them. Without the parents, a handler for
+      // `ValueError` may catch the `HTTPException` a dependency raises.
+      libraryExceptions: {
+        "starlette.exceptions.HTTPException": {
+          statusAttribute: "status_code",
+        },
+        "fastapi.HTTPException": {
+          extends: "starlette.exceptions.HTTPException",
+        },
+      },
       responseConstructors: [
         {
           callee: "fastapi.responses.JSONResponse",
@@ -64,7 +78,20 @@ const flaskRestxLike: PythonPack = {
       pathParamSyntax: "flaskConverters",
       defaultStatusCode: 200,
       statusFromReturnedTuple: true,
-      responseStatusCalls: [{ callee: "flask.abort", statusArgument: 0 }],
+      responseStatusCalls: [
+        {
+          callee: "flask.abort",
+          statusArgument: 0,
+          raisedClass: "werkzeug.exceptions.HTTPException",
+        },
+      ],
+      libraryExceptions: {
+        "werkzeug.exceptions.HTTPException": { statusAttribute: "code" },
+        "werkzeug.exceptions.NotFound": {
+          extends: "werkzeug.exceptions.HTTPException",
+          status: 404,
+        },
+      },
       wrappers: flaskRestxTestWrappers(),
     },
   ],
@@ -78,7 +105,7 @@ afterEach(() => {
   }
 });
 
-/** FastAPI with its exception classes and status constants, as the pack lists them. */
+/** FastAPI with Starlette's exception as a status call too, and the status constants, as the pack lists them. */
 const fastapiWithExceptions: PythonPack = {
   ...fastapiLike,
   discovery: [
@@ -96,14 +123,6 @@ const fastapiWithExceptions: PythonPack = {
           statusArgument: 0,
         },
       ],
-      libraryExceptions: {
-        "starlette.exceptions.HTTPException": {
-          statusAttribute: "status_code",
-        },
-        "fastapi.HTTPException": {
-          extends: "starlette.exceptions.HTTPException",
-        },
-      },
       statusCodeConstants: { "fastapi.status.HTTP_404_NOT_FOUND": 404 },
     },
   ],
@@ -184,6 +203,7 @@ const ON_VALUE_ERROR = {
   name: "on_error",
   onThrow: true,
   catches: ["builtins.ValueError"],
+  mayCatchUnreadClasses: true,
   picksNearestClass: true,
 };
 
@@ -819,6 +839,7 @@ describe("flask-restx wrappers", () => {
           name: "on_error",
           onThrow: true,
           catches: ["builtins.ValueError"],
+          mayCatchUnreadClasses: true,
         },
       ],
     });
@@ -837,6 +858,42 @@ describe("flask-restx wrappers", () => {
     ).toEqual([401, 404, 200]);
     expect(statusesOf(routeFor(summaries, "POST", "/v1/tenants"))).toEqual([
       401, 201, 500,
+    ]);
+  });
+
+  it("may send the handler's 500 for an abort whose class the pack doesn't list", async () => {
+    const pattern = flaskRestxLike.discovery[0] as DecoratedClassRoute;
+    const unlisted: PythonPack = {
+      ...flaskRestxLike,
+      discovery: [
+        {
+          ...pattern,
+          responseStatusCalls: [{ callee: "flask.abort", statusArgument: 0 }],
+          libraryExceptions: {},
+        },
+      ],
+    };
+    const summaries = await extract("wrapped-routes-flask", unlisted);
+    const read = routeFor(summaries, "GET", "/v1/tenants/{tenant_id}");
+    // A flask class the run didn't read may be under `ValueError`.
+    expect(
+      read.transitions.flatMap((transition) =>
+        transition.output.type === "response" &&
+        transition.output.statusCode?.type === "literal"
+          ? [
+              [
+                Number(transition.output.statusCode.value),
+                (transition.metadata?.wrappers as { catchUncertain?: boolean })
+                  ?.catchUncertain === true,
+              ],
+            ]
+          : [],
+      ),
+    ).toEqual([
+      [401, false],
+      [404, false],
+      [200, false],
+      [500, true],
     ]);
   });
 
@@ -1136,6 +1193,192 @@ describe("a FastAPI error handler", () => {
     });
 
     expect(statusesOf(routeFor(summaries, "GET", "/items"))).toEqual([423]);
+  });
+
+  /** Each status the route sends, beside whether the handler that sends it only may catch the raise. */
+  async function raisingAgain(
+    caught: string,
+    raise: string,
+  ): Promise<Array<[number, boolean]>> {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        ...HANDLERS,
+        "def check(item_id):",
+        "    try:",
+        "        lookup(item_id)",
+        `    except ${caught} as e:`,
+        `        ${raise}`,
+        "    return item_id",
+        "",
+        "",
+        "@app.get('/checks/{item_id}')",
+        "def read_check(item_id: str):",
+        "    check(item_id)",
+        "    return JSONResponse(status_code=200, content={})",
+        "",
+      ].join("\n"),
+    });
+    return routeFor(summaries, "GET", "/checks/{item_id}").transitions.flatMap(
+      (transition) =>
+        transition.output.type === "response" &&
+        transition.output.statusCode?.type === "literal"
+          ? [
+              [
+                Number(transition.output.statusCode.value),
+                (transition.metadata?.wrappers as { catchUncertain?: boolean })
+                  ?.catchUncertain === true,
+              ] as [number, boolean],
+            ]
+          : [],
+    );
+  }
+
+  it.each(["raise e", "raise e from None", "raise e.with_traceback(None)"])(
+    "may send what the handler for a class under the one caught sends, after %s",
+    async (raise) => {
+      const outcomes = await raisingAgain("AppError", raise);
+      expect(outcomes).toContainEqual([200, false]);
+      expect(outcomes).toContainEqual([409, true]);
+      expect(outcomes).toContainEqual([400, true]);
+      expect(outcomes.map(([status]) => status)).not.toContain(422);
+    },
+  );
+
+  it("may send what the handler for a class under one of Python's own sends", async () => {
+    const outcomes = await raisingAgain("(KeyError, ValueError)", "raise e");
+    expect(outcomes).toContainEqual([422, false]);
+    expect(outcomes.map(([status]) => status)).not.toContain(400);
+    expect(outcomes.map(([status]) => status)).not.toContain(409);
+  });
+});
+
+describe("the class a function raises when it raises again what it caught", () => {
+  /** Each throw of a function whose body is these lines, as its class and the flags on it. */
+  async function thrownBy(
+    lines: readonly string[],
+    before: readonly string[] = [],
+  ): Promise<unknown[]> {
+    const summaries = await extractWritten({
+      "app/__init__.py": "",
+      "app/main.py": [
+        "from fastapi import FastAPI",
+        ...before,
+        "",
+        "app = FastAPI()",
+        "",
+        "",
+        "def check():",
+        ...lines.map((line) => `    ${line}`),
+        "    return 1",
+        "",
+        "",
+        "@app.get('/checks')",
+        "def read_check():",
+        "    return check()",
+        "",
+      ].join("\n"),
+    });
+    const check = summaries.find((one) => one.identity.name === "check");
+    return (check?.transitions ?? []).flatMap(({ output }) =>
+      output.type === "throw"
+        ? [
+            {
+              exceptionType: output.exceptionType,
+              ...(output.mayBeSubclass === undefined
+                ? {}
+                : { mayBeSubclass: output.mayBeSubclass }),
+            },
+          ]
+        : [],
+    );
+  }
+
+  const caught = (raise: string, listed = "KeyError") => [
+    "try:",
+    "    load()",
+    `except ${listed} as e:`,
+    `    ${raise}`,
+  ];
+
+  it.each([
+    ["raise e"],
+    ["raise e from None"],
+    ["raise e.with_traceback(None)"],
+    ['raise type(e)("again")'],
+  ])(
+    "raises the class the clause lists, or one under it, after %s",
+    async (raise) => {
+      expect(await thrownBy(caught(raise))).toEqual([
+        { exceptionType: "KeyError", mayBeSubclass: "any" },
+      ]);
+    },
+  );
+
+  it("raises each class the clause lists once", async () => {
+    expect(
+      await thrownBy(caught("raise e", "(KeyError, LookupError, KeyError)")),
+    ).toEqual([
+      { exceptionType: "KeyError", mayBeSubclass: "any" },
+      { exceptionType: "LookupError", mayBeSubclass: "any" },
+    ]);
+  });
+
+  it("lets a class the run didn't read be under a library's class", async () => {
+    expect(
+      await thrownBy(caught("raise e", "RequestException"), [
+        "from requests import RequestException",
+      ]),
+    ).toEqual([{ exceptionType: "RequestException", mayBeSubclass: "any" }]);
+  });
+
+  it("lets only a class the run read be under a project class", async () => {
+    expect(
+      await thrownBy(caught("raise e", "AppError"), [
+        "class AppError(Exception):",
+        "    pass",
+      ]),
+    ).toEqual([{ exceptionType: "AppError", mayBeSubclass: "read" }]);
+  });
+
+  // One path comes through the clause and one past the `try`, and the
+  // condition on `error` doesn't tell them apart.
+  it("follows the caught error to a raise after the clause", async () => {
+    expect(
+      new Set(
+        (
+          await thrownBy([
+            "error = None",
+            ...caught("error = e"),
+            "if error:",
+            "    raise error",
+          ])
+        ).map((one) => JSON.stringify(one)),
+      ),
+    ).toEqual(
+      new Set([
+        JSON.stringify({ exceptionType: "KeyError", mayBeSubclass: "any" }),
+      ]),
+    );
+  });
+
+  it("raises exactly the class a raise builds, even from the caught error", async () => {
+    expect(await thrownBy(caught('raise ValueError("why") from e'))).toEqual([
+      { exceptionType: "ValueError" },
+    ]);
+  });
+
+  it("leaves the class unread when the clause writes the caught name again", async () => {
+    const thrown = await thrownBy([
+      "try:",
+      "    load()",
+      "except KeyError as e:",
+      "    e = RuntimeError(str(e))",
+      "    raise e",
+    ]);
+    expect(
+      thrown.some((one) => Object.hasOwn(one as object, "mayBeSubclass")),
+    ).toBe(false);
   });
 });
 
