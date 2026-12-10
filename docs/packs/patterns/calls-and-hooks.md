@@ -386,7 +386,7 @@ asyncRejections?: {
 |---|---|
 | `package` | The package whose declared version decides it. suss reads the range from the nearest package.json that lists it, through a `catalog:` entry where there is one. |
 | `handledFrom` | The first major version that passes rejections on. |
-| `patchedBy` | Modules whose side-effect import patches the framework to pass rejections on. |
+| `patchedBy` | Modules whose side-effect import patches the framework to pass rejections on. In a workspace, an import patches only the package that makes it. |
 | `handedOnBy` | Library wrappers that pass a rejection from the function they wrap to the error handlers. |
 | `continuationParam` | The handler's parameter for the framework's continuation. A wrapper the project writes passes rejections on when it calls that parameter with the rejection. |
 

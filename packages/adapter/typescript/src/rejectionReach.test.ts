@@ -5,6 +5,8 @@
  * through before it is registered.
  */
 
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { readWrapperMetadata } from "@suss/behavioral-ir";
@@ -74,24 +76,37 @@ const ASYNC_ROUTE = `async (req: any, res: any) => {
   res.json({ id: req.params.id });
 }`;
 
-/** What the route at /items says of its rejections, from app.ts and the other files given. */
+interface ReachOptions {
+  /** The Express range the root package.json declares. */
+  range?: string;
+  /** The Express range each package.json declares, by its directory. */
+  manifests?: Record<string, string>;
+  files?: Record<string, string>;
+  appPath?: string;
+}
+
+/** What the route at /items says of its rejections, from the app file and the other files given. */
 async function reachOf(
   app: string,
-  options: { range?: string; files?: Record<string, string> } = {},
+  options: ReachOptions = {},
 ): Promise<RejectionReach | undefined> {
   const project = createTestProject();
-  if (options.range !== undefined) {
+  const manifests = {
+    ...(options.range === undefined ? {} : { "/": options.range }),
+    ...options.manifests,
+  };
+  for (const [dir, range] of Object.entries(manifests)) {
     project
       .getFileSystem()
       .writeFileSync(
-        "/package.json",
-        JSON.stringify({ dependencies: { express: options.range } }),
+        path.join(dir, "package.json"),
+        JSON.stringify({ dependencies: { express: range } }),
       );
   }
   for (const [name, text] of Object.entries(options.files ?? {})) {
     project.createSourceFile(name, text);
   }
-  project.createSourceFile("app.ts", app);
+  project.createSourceFile(options.appPath ?? "app.ts", app);
   const adapter = createTypeScriptAdapter({ project, frameworks: [pack] });
   const summaries = await adapter.extractAll();
   const route = summaries.find(
@@ -186,6 +201,32 @@ describe("what an async route says of its rejections", () => {
         { range: "^4.18.2", files },
       );
       expect(reach).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["ignores a patch another package imports", "/worker/patch.ts", "no"],
+    [
+      "counts a patch the route's own package imports",
+      "/server/patch.ts",
+      undefined,
+    ],
+  ])(
+    "in a workspace of two Express 4 packages, %s",
+    async (_how, patchPath, reachHandlers) => {
+      const reach = await reachOf(
+        `
+      import express from "express";
+      const app = express();
+      app.get("/items", ${ASYNC_ROUTE});
+    `,
+        {
+          manifests: { "/server": "^4.18.2", "/worker": "^4.18.2" },
+          appPath: "/server/app.ts",
+          files: { [patchPath]: `import "express-async-errors";` },
+        },
+      );
+      expect(reach?.reachHandlers).toBe(reachHandlers);
     },
   );
 

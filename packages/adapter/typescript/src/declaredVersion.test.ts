@@ -98,6 +98,7 @@ describe("createVersionReader", () => {
     expect(versionOf("/repo/api/src", "express")).toEqual({
       range: "^5.1.0",
       major: 5,
+      packageDir: "/repo",
     });
   });
 
@@ -111,6 +112,7 @@ describe("createVersionReader", () => {
     expect(versionOf("/repo/api", "express")).toEqual({
       range: "4.22.3",
       major: 4,
+      packageDir: "/repo/api",
     });
   });
 

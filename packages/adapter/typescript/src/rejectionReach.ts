@@ -6,7 +6,8 @@
  * 5 passes that to the error handlers as it does a throw. Express 4
  * drops it, so the request hangs and Node reports an unhandled
  * rejection. Projects on Express 4 often patch that: a side-effect
- * import of express-async-errors patches the router, and a wrapper such
+ * import of express-async-errors patches the router in the package
+ * that makes the import, and a wrapper such
  * as express-async-handler's, or one the project writes, catches the
  * rejection and passes it to `next`. The pack says which version starts
  * passing rejections on, which modules patch it and which library
@@ -53,13 +54,30 @@ export function createRejectionReader(
   resolution: ResolutionStore | undefined,
 ): RejectionReader {
   const versionOf = createVersionReader(host);
-  const patches = new Map<string, string | null>();
-  const patchedIn = (modules: readonly string[]): string | null => {
+  const importers = new Map<string, string[]>();
+  const importersOf = (modules: readonly string[]): string[] => {
     const key = modules.join("\u0000");
     const found =
-      patches.get(key) ?? fileImportingAny(sourceFiles, modules, resolution);
-    patches.set(key, found);
+      importers.get(key) ?? filesImportingAny(sourceFiles, modules, resolution);
+    importers.set(key, found);
     return found;
+  };
+
+  // In a workspace, a patch changes only the process of the package whose code imports it.
+  const patchedIn = (
+    rule: AsyncRejections,
+    declared: DeclaredVersion | null,
+  ): string | null => {
+    const files = importersOf(rule.patchedBy ?? []);
+    if (declared === null) {
+      return files[0] ?? null;
+    }
+    const inPackage = files.find(
+      (file) =>
+        versionOf(path.dirname(file), rule.package)?.packageDir ===
+        declared.packageDir,
+    );
+    return inPackage ?? null;
   };
   return {
     reachOf(unit, pack) {
@@ -77,13 +95,13 @@ export function createRejectionReader(
       if (typeof wrapping === "object") {
         return { reachHandlers: "maybe", reason: wrapperMayCatch(wrapping) };
       }
-      const patch = patchedIn(rule.patchedBy ?? []);
+      const fromDir = path.dirname(func.getSourceFile().getFilePath());
+      const declared = versionOf(fromDir, rule.package);
+      const patch = patchedIn(rule, declared);
       if (patch !== null) {
         recordFileDependency(patch);
         return undefined;
       }
-      const fromDir = path.dirname(func.getSourceFile().getFilePath());
-      const declared = versionOf(fromDir, rule.package);
       const major = declared?.major ?? null;
       if (major !== null && major >= rule.handledFrom) {
         return undefined;
@@ -318,22 +336,23 @@ function isAsync(func: FunctionRoot): boolean {
   return Node.isAsyncable(func) && func.isAsync();
 }
 
-/** A project file that imports one of the modules, for its side effects or otherwise. */
-function fileImportingAny(
+/** The project files that import one of the modules, for its side effects or otherwise. */
+function filesImportingAny(
   sourceFiles: readonly SourceFile[],
   modules: readonly string[],
   resolution: ResolutionStore | undefined,
-): string | null {
+): string[] {
   if (modules.length === 0) {
-    return null;
+    return [];
   }
   const scan = resolution === undefined ? {} : { resolution };
-  const found = sourceFiles.find(
-    (sourceFile) =>
-      importDeclarationsOf(sourceFile, modules, scan).length > 0 ||
-      requiresAny(sourceFile, modules, resolution),
-  );
-  return found?.getFilePath() ?? null;
+  return sourceFiles
+    .filter(
+      (sourceFile) =>
+        importDeclarationsOf(sourceFile, modules, scan).length > 0 ||
+        requiresAny(sourceFile, modules, resolution),
+    )
+    .map((sourceFile) => sourceFile.getFilePath());
 }
 
 /** `require("express-async-errors")` as a statement of its own. */

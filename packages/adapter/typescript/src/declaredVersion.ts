@@ -25,6 +25,8 @@ export interface DeclaredVersion {
   range: string;
   /** The major version every version in the range has, or null when they differ or don't read. */
   major: number | null;
+  /** The directory of the package.json that lists the package. */
+  packageDir: string;
 }
 
 /** The version of `pkg` declared for a file in `fromDir`, or null when no package.json up from there lists it. */
@@ -89,7 +91,11 @@ function declaredFrom(files: Files, fromDir: string, pkg: string): Lookup {
         ? written
         : catalogRange(files, { catalog, pkg, dir, read });
     return {
-      found: { range: range ?? written, major: majorOf(range ?? "") },
+      found: {
+        range: range ?? written,
+        major: majorOf(range ?? ""),
+        packageDir: dir,
+      },
       files: read,
     };
   }
