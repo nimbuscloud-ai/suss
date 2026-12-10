@@ -23,6 +23,11 @@ const METHODS = [
   ".all",
 ];
 
+// Routes go on `Router()` or on `express()`. A function the app is passed
+// to often types its parameter `Express` or `Application`, and what it
+// registers there goes on the app too.
+const ROUTABLES = ["Router", "express", "Express", "Application"];
+
 // These methods return `res`, so `res.set(...).status(404).json(body)`
 // sends the same response as it would without the header call.
 const HEADER_SETTERS = [
@@ -116,13 +121,13 @@ export function expressFramework(
       { module: "express-async-handler", name: "default", argument: 0 },
     ],
 
-    // Routes go on `Router()` or on `express()`, and either can be mounted
-    // with `app.use(prefix, router)`. A route on a mounted router is
-    // summarized with the mount's prefix in front of its path.
+    // An app or a router can be mounted with `app.use(prefix, router)`. A
+    // route on a mounted router is summarized with the mount's prefix in
+    // front of its path.
     discovery: [
       ...httpRouteDiscovery({
         importModule: "express",
-        importNames: ["Router", "express"],
+        importNames: ROUTABLES,
         methods: METHODS,
         mount: { method: "use", prefixPosition: 0, targetPosition: 1 },
       }),
@@ -131,7 +136,7 @@ export function expressFramework(
       // after it, and an error handler for the routes registered before it.
       ...wrapperDiscovery({
         importModule: "express",
-        importNames: ["Router", "express"],
+        importNames: ROUTABLES,
         wraps: [
           {
             method: "use",
@@ -157,7 +162,7 @@ export function expressFramework(
     // body, before extraction, and expanded at each call site.
     projectHelpers: routeHelperIndex({
       importModule: "express",
-      importNames: ["Router", "express"],
+      importNames: ROUTABLES,
       methods: METHODS,
     }),
 

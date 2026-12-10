@@ -1,6 +1,8 @@
 {
   "express": "express: the default export, called to build an app",
   "Router": "express: the router factory",
+  "Express": "express: the type of the app express() returns, which a function given the app types its parameter with",
+  "Application": "express: the interface the app implements, which a function given the app types its parameter with",
   "status": "express: response method setting the status code",
   "writeHead": "node:http: ServerResponse#writeHead, which Express's response inherits, setting the status code",
   "json": "express: response method sending a JSON body",

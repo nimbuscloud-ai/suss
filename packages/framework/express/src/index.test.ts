@@ -37,10 +37,10 @@ describe("expressFramework: pack shape", () => {
     const pack = expressFramework();
     expect(pack.name).toBe("express");
     expect(pack.languages).toEqual(["typescript", "javascript"]);
-    // Two registration-call patterns (Router, express), the
-    // registration-loop pattern every HTTP pack gets, and one wrapper
-    // pattern per routable per wrapper shape.
-    expect(pack.discovery).toHaveLength(7);
+    // A registration-call pattern per routable (Router, express, Express,
+    // Application), the registration-loop pattern every HTTP pack gets,
+    // and one wrapper pattern per routable per wrapper shape.
+    expect(pack.discovery).toHaveLength(13);
     expect(pack.contractReading).toBeUndefined();
     expect(pack.inputMapping.type).toBe("positionalParams");
   });
@@ -245,7 +245,7 @@ describe("expressFramework: registration options", () => {
     expect(loop?.match).toMatchObject({
       receiver: {
         importModule: "express",
-        importNames: ["Router", "express"],
+        importNames: ["Router", "express", "Express", "Application"],
       },
     });
   });
@@ -1268,6 +1268,30 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
       "response 410",
     ]);
   });
+
+  it.each([
+    ["express.Express", `import express from "express";`],
+    ["Application", `import express, { type Application } from "express";`],
+  ])(
+    "reaches a handler a function typed %s registers on the app it is passed",
+    async (type, imports) => {
+      const routes = await routesOf(`
+      ${imports}
+      ${GONE}
+      const router = express.Router();
+      router.get("/items/:id", ${THROWING_ROUTE});
+      function api(server: ${type}) {
+        server.use("/api", router, ${HANDLER});
+      }
+      const app = express();
+      api(app);
+    `);
+      expect(outcomes(routeAt(routes, "/api/items/:id"))).toEqual([
+        "response 200",
+        "response 410",
+      ]);
+    },
+  );
 
   it("leaves out a handler registered before the route, so Express's own handler sends the status", async () => {
     const routes = await routesOf(`
