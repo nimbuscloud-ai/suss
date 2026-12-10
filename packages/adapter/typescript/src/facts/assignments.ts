@@ -126,6 +126,21 @@ export function writesToBinding(
   return answer;
 }
 
+/**
+ * Whether a binding starts with a value no write states: a loop variable
+ * starts as an element, and a `catch` variable as what was thrown. A
+ * later write can't be called the only value such a name takes.
+ */
+function startsUnstated(declaration: VariableDeclaration): boolean {
+  const parent = declaration.getParent();
+  if (Node.isCatchClause(parent)) {
+    return true;
+  }
+
+  const loop = parent.getParent();
+  return Node.isForOfStatement(loop) || Node.isForInStatement(loop);
+}
+
 /** Every value the variable behind a symbol takes, or undefined when no variable declares the symbol. */
 export function writesToVariable(symbol: TsSymbol): BindingWrites | undefined {
   const declaration = symbol.getDeclarations().find(Node.isVariableDeclaration);
@@ -143,6 +158,10 @@ function writesToBindingUncached(
       values: initializer === undefined ? [] : [initializer],
       inOrder: true,
     };
+  }
+
+  if (startsUnstated(declaration)) {
+    return { values: [], inOrder: false };
   }
 
   const first =
