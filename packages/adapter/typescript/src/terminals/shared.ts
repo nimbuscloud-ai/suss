@@ -1,6 +1,6 @@
 // shared.ts: types shared between every terminal matcher.
 
-import { Node, type ParameterDeclaration } from "ts-morph";
+import { type Identifier, Node, type ParameterDeclaration } from "ts-morph";
 
 import { passesValueThrough, peelValue } from "../walk/unwrap.js";
 
@@ -58,12 +58,20 @@ export function parameterNameAt(
   func: FunctionRoot,
   position: number | undefined,
 ): string | null {
+  return parameterNameNodeAt(func, position)?.getText() ?? null;
+}
+
+/** The identifier a parameter is declared with, as `parameterNameAt` finds it. */
+export function parameterNameNodeAt(
+  func: FunctionRoot,
+  position: number | undefined,
+): Identifier | null {
   if (position === undefined) {
     return null;
   }
   const params = func.getParameters() as ParameterDeclaration[];
   const name = params[position]?.getNameNode();
-  return name !== undefined && Node.isIdentifier(name) ? name.getText() : null;
+  return name !== undefined && Node.isIdentifier(name) ? name : null;
 }
 
 /**

@@ -25,7 +25,7 @@ import {
 } from "./extract.js";
 import { type ResolveCallee, resolveHelperReturn } from "./helperResolution.js";
 import {
-  parameterNameAt,
+  parameterNameNodeAt,
   parameterPositionOf,
   returnPositionOf,
   unwrapValue,
@@ -325,13 +325,16 @@ export function tryMatchParameterMethodCall(
   // its own, so it only claims a return when it is inside one.
   const source = returnPositionOf(node);
 
-  const errorName = parameterNameAt(func, match.errorParameterPosition);
+  const errorParameter = parameterNameNodeAt(
+    func,
+    match.errorParameterPosition,
+  );
   const ctx: ExtractionContext = {
     extraction: pattern.extraction,
     calls,
     ...(resolution !== undefined ? { resolution } : {}),
     ...(substitutions !== undefined ? { substitutions } : {}),
-    ...(errorName !== null ? { errorName } : {}),
+    ...(errorParameter !== null ? { errorParameter } : {}),
   };
   const statusCode = extractStatusCode(ctx);
   const body = extractBody(ctx);

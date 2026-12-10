@@ -7,6 +7,7 @@
 import {
   type CallExpression,
   type Expression,
+  type Identifier,
   Node,
   type ObjectLiteralExpression,
 } from "ts-morph";
@@ -72,8 +73,8 @@ export interface ExtractionContext {
    * dynamic (#123).
    */
   resolution?: ResolutionStore;
-  /** In an error handler, the name of the error the framework handed it. */
-  errorName?: string;
+  /** In an error handler, the parameter the framework hands the error in. */
+  errorParameter?: Identifier;
 }
 
 /**
@@ -170,9 +171,9 @@ function statusOf(
   ctx: ExtractionContext,
 ): RawTerminal["statusCode"] {
   const fromError =
-    ctx.errorName === undefined
+    ctx.errorParameter === undefined
       ? null
-      : statusFromError(value, ctx.errorName, ctx.resolution);
+      : statusFromError(value, ctx.errorParameter, ctx.resolution);
   if (fromError !== null) {
     return {
       type: "dynamic",
