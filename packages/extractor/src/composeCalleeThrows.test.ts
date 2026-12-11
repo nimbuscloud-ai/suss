@@ -661,6 +661,37 @@ describe("composeCalleeThrows", () => {
     expect(composed?.gaps).toEqual([]);
     expect(silent?.gaps).toBe(unproduced);
   });
+
+  it("gives a helper's raise of a builtin the same id at the call whether or not its class says which libraries it may be under", () => {
+    const raising = (libraries: object) =>
+      unit("parse_orchard", "library", [
+        ending("parse_orchard:throw", {
+          type: "throw",
+          exceptionType: "ValueError",
+          message: null,
+          exceptionAncestors: ["Exception"],
+          statusWhenUncaught: 500,
+          ...libraries,
+        }),
+      ]);
+    // A route with an error handler keeps the throw for the handler to settle.
+    const thrownAtCall = (helper: BehavioralSummary) =>
+      composeCalleeThrows([
+        route("parse_orchard", [ON_BUSY]),
+        helper,
+      ])[0]?.transitions.find(
+        (transition) => transition.output.type === "throw",
+      );
+
+    const plain = thrownAtCall(raising({}));
+    const withLibraries = thrownAtCall(
+      raising({ subclassesFrom: { from: "anyLibrary" }, unreadFrom: [] }),
+    );
+
+    expect(plain?.id).toMatch(/^read_orchard:throw:none:/);
+    expect(withLibraries?.id).toBe(plain?.id);
+    expect(withLibraries?.output).toMatchObject({ unreadFrom: [] });
+  });
 });
 
 /** A call written under these handlers, one list for each place it is written. */

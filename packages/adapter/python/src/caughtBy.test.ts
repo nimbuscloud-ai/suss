@@ -294,18 +294,21 @@ describe("what a handler in Python stops", () => {
     expect(await under("KeyError", { status: 410 })).toBe("yes");
     expect(await under("BaseError", { status: null })).toBe("no");
     expect(await under("NotFound", { status: null })).toBe("maybe");
-    expect(await under("OtherError", { status: 499 })).toBe("maybe");
-    expect(await under("KeyError", { status: null })).toBe("yes");
+    // A class of one library may be under Python's own classes, as
+    // werkzeug's BadRequestKeyError is under KeyError, but not another's.
+    expect(await under("KeyError", { status: null })).toBe("maybe");
+    expect(await under("OtherError", { status: 499 })).toBe("yes");
   });
 
-  it("knows only that a class no pack lists is an exception", async () => {
+  it("knows only that a class no pack lists is an exception, from the library its path starts with", async () => {
     const under = (listed: string) =>
       leaves(`try:\n  read()\nexcept ${listed}:\n  pass`, {
         call: "unlisted",
       });
     expect(await under("Exception")).toBe("no");
     expect(await under("HTTPError")).toBe("maybe");
-    expect(await under("KeyError")).toBe("yes");
+    expect(await under("KeyError")).toBe("maybe");
+    expect(await under("OtherError")).toBe("yes");
   });
 
   it.each([

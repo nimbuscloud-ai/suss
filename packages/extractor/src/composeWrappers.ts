@@ -28,6 +28,7 @@ import {
   catchMatch,
   type ExceptionRead,
   passesTests,
+  thrownClassOf,
   unlikelier,
 } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
@@ -399,11 +400,7 @@ export function exceptionOf(transition: Transition): ExceptionRead {
   }
   const { output } = transition;
   return output.type === "throw"
-    ? {
-        exceptionType: output.exceptionType,
-        exceptionAncestors: output.exceptionAncestors,
-        ancestryIncomplete: output.ancestryIncomplete,
-      }
+    ? thrownClassOf(output)
     : { exceptionType: null };
 }
 

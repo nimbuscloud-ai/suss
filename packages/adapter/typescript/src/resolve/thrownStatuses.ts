@@ -32,7 +32,11 @@ import {
 import { startingValueOf } from "../facts/assignments.js";
 import { evaluatedValue, evaluatedValueUnder } from "../values/evaluator.js";
 import { declaredParameters } from "../values/lowering.js";
-import { classNamed } from "./exceptionClasses.js";
+import {
+  classNamed,
+  isBuiltinError,
+  isProjectClass,
+} from "./exceptionClasses.js";
 import { thrownValueOf } from "./thrownValue.js";
 
 import type { ResolutionStore } from "../facts/store.js";
@@ -150,7 +154,7 @@ function builtFields(
   if (named !== null && isBuiltinError(named)) {
     return {};
   }
-  if (named === null || named.outside || named.declaration === null) {
+  if (named === null || !isProjectClass(named) || named.declaration === null) {
     return { [ANY_FIELD]: null };
   }
   const args = (made.getArguments() ?? []).map((one) =>
@@ -222,7 +226,7 @@ function baseFields(declaration: ClassDeclaration, built: Built): Fields {
   if (base !== null && isBuiltinError(base)) {
     return {};
   }
-  if (base === null || base.outside || base.declaration === null) {
+  if (base === null || !isProjectClass(base) || base.declaration === null) {
     return { [ANY_FIELD]: null };
   }
   if (built.seen.has(base.declaration)) {
@@ -351,8 +355,4 @@ function clear(fields: Fields): void {
     fields[field] = null;
   }
   fields[ANY_FIELD] = null;
-}
-
-function isBuiltinError(named: { name: string; outside: boolean }): boolean {
-  return named.outside && named.name.startsWith("globalThis.");
 }

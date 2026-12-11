@@ -7,13 +7,14 @@
  * and a library's come from its pack. Any other class is one the run did
  * not read. It is an `Exception`, since Ruby raises nothing else, and
  * the rest of its ancestry is unknown. The run assumes such a class
- * inherits only from Ruby's classes or from other unread classes, never
- * from a project class or a class a pack lists. The package's DESIGN.md
+ * inherits only from Ruby's classes or its own library's classes, never
+ * from a project class or another library's. The package's DESIGN.md
  * says why.
  */
 
 import { ancestryOf, reachConstant } from "./ancestry.js";
 
+import type { UnreadSubclasses } from "@suss/behavioral-ir";
 import type { AncestorLookup, Ancestry } from "./ancestry.js";
 import type { LibraryException } from "./pack.js";
 import type { ConstantRef } from "./scope.js";
@@ -69,8 +70,26 @@ export interface ExceptionClass {
   ancestors: string[];
   /** True when the ancestry reaches a class the run did not read. */
   incomplete: boolean;
-  /** Whether a class the run did not read may inherit from this one. */
-  inheritableByUnread: boolean;
+  /** Which classes the run did not read may inherit from this one. Null for a project class. */
+  subclassesFrom: UnreadSubclasses | null;
+  /** The libraries of the classes the run did not read in its ancestry, or its own when unread. */
+  unreadFrom: string[];
+}
+
+const ANY_LIBRARY: UnreadSubclasses = { from: "anyLibrary" };
+
+/** The library a class comes from: the top constant of its name, as `Faraday` for `Faraday::ConnectionFailed`. */
+export function libraryOf(name: string): string {
+  return name.replace(/^::/, "").split("::")[0] ?? name;
+}
+
+function fromLibraryOf(name: string): UnreadSubclasses {
+  return { from: "library", library: libraryOf(name) };
+}
+
+/** The class a raise raises, and whether the error may be of a class under it, as one a `rescue` caught may be. */
+export interface RaisedException extends ExceptionClass {
+  orSubclass?: true;
 }
 
 /**
@@ -149,7 +168,8 @@ export function listedException(
       name,
       ancestors: fromLibrary.ancestors,
       incomplete: false,
-      inheritableByUnread: false,
+      subclassesFrom: fromLibraryOf(name),
+      unreadFrom: [],
     };
   }
   const fromRuby = rubyAncestors(name);
@@ -159,7 +179,8 @@ export function listedException(
         name,
         ancestors: fromRuby,
         incomplete: false,
-        inheritableByUnread: true,
+        subclassesFrom: ANY_LIBRARY,
+        unreadFrom: [],
       };
 }
 
@@ -169,7 +190,8 @@ export function unreadException(name: string): ExceptionClass {
     name,
     ancestors: [ROOT_EXCEPTION],
     incomplete: true,
-    inheritableByUnread: true,
+    subclassesFrom: fromLibraryOf(name),
+    unreadFrom: [libraryOf(name)],
   };
 }
 
@@ -210,7 +232,7 @@ function classOfChain(
   library: Readonly<Record<string, LibraryException>>,
 ): ExceptionClass {
   const ancestors: string[] = [];
-  let incomplete = false;
+  const unreadFrom = new Set<string>();
   for (const entry of chain) {
     if (entry.type === "bodies" && entry.name === name) {
       continue;
@@ -221,12 +243,21 @@ function classOfChain(
     }
     const listed = listedException(entry.name, library);
     ancestors.push(...(listed?.ancestors ?? []));
-    incomplete ||= listed === null && entry.type === "unfollowed";
+    if (listed === null && entry.type === "unfollowed") {
+      unreadFrom.add(libraryOf(entry.name));
+    }
   }
+  const incomplete = unreadFrom.size > 0;
   if (incomplete && !ancestors.includes(ROOT_EXCEPTION)) {
     ancestors.push(ROOT_EXCEPTION);
   }
-  return { name, ancestors, incomplete, inheritableByUnread: false };
+  return {
+    name,
+    ancestors,
+    incomplete,
+    subclassesFrom: null,
+    unreadFrom: [...unreadFrom],
+  };
 }
 
 /** The ancestors of one of Ruby's own exception classes, or null for any other name. */

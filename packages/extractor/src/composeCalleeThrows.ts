@@ -27,8 +27,10 @@ import {
 
 import {
   catchMatch,
+  classLibrariesOf,
   type ExceptionRead,
   handedOnBy,
+  withoutClassLibraries,
 } from "./caughtOnTheWay.js";
 import {
   handlerCatches,
@@ -296,8 +298,12 @@ function transitionIdAtCall(
       ? String(output.statusCode.value)
       : "none";
   const fields = raised?.statusFields;
+  // Hashed as the summary writes it, so a field composition takes off can't change the id.
+  const written = withoutClassLibraries(output);
   const hashed =
-    fields === undefined ? [conditions, output] : [conditions, output, fields];
+    fields === undefined
+      ? [conditions, written]
+      : [conditions, written, fields];
   const hash = createHash("sha1")
     .update(JSON.stringify(hashed))
     .digest("hex")
@@ -450,13 +456,22 @@ function classOf(raise: HelperRaise): RaisedClass | undefined {
   if (exception === null || exception.exceptionType === null) {
     return undefined;
   }
-  const { exceptionAncestors, ancestryIncomplete, statusFields } = exception;
+  const {
+    exceptionAncestors,
+    ancestryIncomplete,
+    mayBeSubclass,
+    orClasses,
+    statusFields,
+  } = exception;
   return {
     exceptionType: exception.exceptionType,
     ...(exceptionAncestors === undefined
       ? {}
       : { exceptionAncestors: [...exceptionAncestors] }),
     ...(ancestryIncomplete === true ? { ancestryIncomplete: true } : {}),
+    ...(mayBeSubclass === undefined ? {} : { mayBeSubclass }),
+    ...classLibrariesOf(exception),
+    ...(orClasses === undefined ? {} : { orClasses: [...orClasses] }),
     ...(statusFields === undefined
       ? {}
       : { statusFields: { ...statusFields } }),

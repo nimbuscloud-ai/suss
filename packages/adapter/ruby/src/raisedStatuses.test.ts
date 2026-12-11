@@ -5,7 +5,7 @@ import { storageBinding } from "@suss/behavioral-ir";
 import { controllerActionsPattern } from "./__fixtures__/railsControllerPattern.js";
 import { raisedStatusBranches, raisedTerminal } from "./raisedStatuses.js";
 
-import type { CaughtBy } from "@suss/behavioral-ir";
+import type { CaughtBy, UnreadSubclasses } from "@suss/behavioral-ir";
 import type { RbStoragePattern } from "./pack.js";
 import type { HandledEffect, HandlerClasses } from "./raisedStatuses.js";
 
@@ -20,10 +20,18 @@ const PATTERN = controllerActionsPattern({
 /** A handler registered for each of these classes, as the run read them. */
 function rescuing(
   names: string[],
-  inheritableByUnread = false,
+  subclassesFrom: UnreadSubclasses | null = null,
 ): HandlerClasses[] {
   return names.map((name) => ({
-    classes: [{ name, ancestors: [], incomplete: false, inheritableByUnread }],
+    classes: [
+      {
+        name,
+        ancestors: [],
+        incomplete: false,
+        subclassesFrom,
+        unreadFrom: [],
+      },
+    ],
     someUnread: false,
   }));
 }
@@ -127,7 +135,9 @@ describe("raisedStatusBranches", () => {
         AT,
       ).map((branch) => branch.terminal.kind);
     expect(kinds(rescuing(["LockWaitTimeout"]))).toEqual(["throw"]);
-    expect(kinds(rescuing(["StandardError"], true))).toEqual(["throw"]);
+    expect(kinds(rescuing(["StandardError"], { from: "anyLibrary" }))).toEqual([
+      "throw",
+    ]);
     expect(kinds(rescuing(["StoreError"]))).toEqual([]);
     expect(kinds(rescuing([]))).toEqual([]);
   });
@@ -140,7 +150,8 @@ describe("raisedStatusBranches", () => {
         name: "RecordNotFound",
         ancestors: [],
         incomplete: false,
-        inheritableByUnread: false,
+        subclassesFrom: null,
+        unreadFrom: [],
       },
       rescued,
       AT,

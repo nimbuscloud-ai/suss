@@ -12,10 +12,23 @@ import {
   raisesOnceKept,
 } from "@suss/extractor";
 
-import { calledName, children, field, NodeMap, NodeSet } from "./ast.js";
+import {
+  calledName,
+  children,
+  field,
+  NodeMap,
+  NodeSet,
+  positionalArguments,
+} from "./ast.js";
 import { decidesPresence } from "./defaulted.js";
 import { classesListed, statusCallsOf } from "./exceptionClasses.js";
-import { exceptClausesOf } from "./handlers.js";
+import {
+  bodyOf,
+  errorOf,
+  exceptClausesOf,
+  exceptParts,
+  rebinds,
+} from "./handlers.js";
 import { caseArmOf } from "./paths/caseArms.js";
 import { lowerPythonBody } from "./paths/lowering.js";
 import { raisedResponses } from "./paths/raisedResponses.js";
@@ -219,29 +232,6 @@ const CLAUSES: Record<
       ? {}
       : classesListed(positionalArguments(clause), facts),
 };
-
-/** The classes an `except` lists, and the name it gives what it caught. */
-function exceptParts(clause: PyNode): {
-  listed: PyNode[];
-  name: string | null;
-} {
-  const written = children(clause).filter(
-    (child) => child.type !== "block" && child.type !== "comment",
-  );
-  const [only] = written;
-  if (only?.type !== "as_pattern") {
-    return { listed: written, name: null };
-  }
-  const [value, target] = children(only);
-  return {
-    listed: value === undefined ? [] : [value],
-    name: target?.text ?? null,
-  };
-}
-
-function bodyOf(clause: PyNode): PyNode | null {
-  return children(clause).find((child) => child.type === "block") ?? null;
-}
 
 function exceptClause(clause: PyNode, reading: Reading): CatchClause {
   const { listed, name } = exceptParts(clause);
@@ -447,29 +437,6 @@ function raisesByName(raise: PyNode, name: string | null): boolean {
   );
 }
 
-const SAME_ERROR_METHODS = new Set(["with_traceback"]);
-
-/** The expression for the caught error that a raise of this one raises again. */
-function errorOf(raised: PyNode): PyNode | null {
-  if (raised.type === "parenthesized_expression") {
-    const [inner] = children(raised);
-    return inner === undefined ? null : errorOf(inner);
-  }
-  const callee = raised.type === "call" ? field(raised, "function") : null;
-  if (callee === null) {
-    return raised;
-  }
-  if (callee.type === "attribute") {
-    return SAME_ERROR_METHODS.has(calledName(raised)) ||
-      field(callee, "attribute")?.text === "__class__"
-      ? field(callee, "object")
-      : null;
-  }
-  return callee.type === "call" && field(callee, "function")?.text === "type"
-    ? (positionalArguments(callee)[0] ?? null)
-    : null;
-}
-
 /** Whether an `except` written inside this clause is the one whose error a bare `raise` raises. */
 function inOtherClause(raise: PyNode, clause: PyNode): boolean {
   let parent = raise.parent;
@@ -483,24 +450,6 @@ function inOtherClause(raise: PyNode, clause: PyNode): boolean {
     parent = parent.parent;
   }
   return false;
-}
-
-/** The part of each of these that gives a name a value. */
-const BINDS: Record<string, (node: PyNode) => PyNode | null> = {
-  assignment: (node) => field(node, "left"),
-  augmented_assignment: (node) => field(node, "left"),
-  for_statement: (node) => field(node, "left"),
-  named_expression: (node) => field(node, "name"),
-  as_pattern_target: (node) => node,
-};
-
-function rebinds(node: PyNode, name: string): boolean {
-  const target = BINDS[node.type]?.(node) ?? null;
-  const written = target === null ? [] : [target, ...children(target)];
-  return (
-    written.some((one) => one.text === name) ||
-    children(node).some((child) => rebinds(child, name))
-  );
 }
 
 /** `e = wrap(e)`: a binding of the name to a value made from what it was. */
@@ -558,12 +507,6 @@ function exitsFrom(node: PyNode, inLoop = false): PyNode[] {
       ...exitsFrom(child, inLoop || LOOPS.has(child.type)),
     ];
   });
-}
-
-function positionalArguments(call: PyNode): PyNode[] {
-  return children(field(call, "arguments")).filter(
-    (arg) => arg.type !== "keyword_argument" && arg.type !== "comment",
-  );
 }
 
 /** `type(e) is NotFound` is left out, since it is false for a subclass. */

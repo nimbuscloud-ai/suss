@@ -29,7 +29,7 @@ import { calledDefinition, writtenNodeOf } from "./values/evaluator.js";
 
 import type { Database } from "@suss/datalog";
 import type { HandOffCall, RawBranch, RawTerminal } from "@suss/extractor";
-import type { RunExceptions } from "./exceptionClasses.js";
+import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
 import type { InvocationSite } from "./paths/effects.js";
 import type { EndingCall } from "./responseStatus.js";
@@ -40,20 +40,29 @@ export function raiseEndings(
   facts: Database | undefined,
   exceptions: RunExceptions = RUBY_EXCEPTIONS,
 ): EndingCall[] {
-  return endingsAtRaises(method, exceptions, facts, (call) =>
-    raiseTerminal(call, facts),
+  return endingsAtRaises(method, exceptions, facts, (call, exception) =>
+    raiseTerminal(call, exception, facts),
   );
 }
 
-/** `raise NotFound, "gone"` raises `NotFound`, and `raise "gone"` raises a `RuntimeError`. */
-function raiseTerminal(call: RbNode, facts: Database | undefined): RawTerminal {
+/**
+ * `raise NotFound, "gone"` raises `NotFound`, and `raise "gone"` raises a
+ * `RuntimeError`. A raise of what a rescue caught raises one of the
+ * classes the reading found for it.
+ */
+function raiseTerminal(
+  call: RbNode,
+  exception: ExceptionClass | null,
+  facts: Database | undefined,
+): RawTerminal {
   const [first, second] = readCallArgs(field(call, "arguments")).positional;
   const message = first === undefined ? null : stringLiteralValue(first);
   return {
     kind: "throw",
     statusCode: null,
     body: null,
-    exceptionType: raisedClassRef(call, [], facts)?.text ?? null,
+    exceptionType:
+      raisedClassRef(call, [], facts)?.text ?? exception?.name ?? null,
     message:
       message ?? (second === undefined ? null : stringLiteralValue(second)),
     component: null,

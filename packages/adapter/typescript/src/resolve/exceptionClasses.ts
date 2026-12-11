@@ -8,8 +8,8 @@
  * and its name. Ancestors come from `extends` clauses, the library's type
  * declarations included when they are installed. When they are not, a
  * library class keeps the name its import gives it and its ancestry is
- * incomplete, so a test on a library class may match a class the run did
- * not read.
+ * incomplete. A test on a library class may match an unread class of the
+ * same package, or of the same scope for a scoped one, such as `@nestjs`.
  */
 
 import {
@@ -23,15 +23,36 @@ import { recordFileDependency } from "../depTracking.js";
 import { thrownValueOf } from "./thrownValue.js";
 import { declarationsBehind } from "./unfollowedCall.js";
 
-import type { CaughtClasses, RaisedClass } from "@suss/behavioral-ir";
+import type {
+  CaughtClasses,
+  ClassLibraries,
+  RaisedClass,
+  UnreadSubclasses,
+} from "@suss/behavioral-ir";
 
 /** A class, with the name a test and a throw both give it. */
 interface NamedClass {
   name: string;
-  /** True for a class from outside the project, whose subclasses the run may not have read. */
-  outside: boolean;
+  /** Which classes the run did not read may be under it. Null for a project class. */
+  subclassesFrom: UnreadSubclasses | null;
   /** Where it is declared, whose `extends` the ancestry follows. */
   declaration: ClassDeclaration | null;
+}
+
+/** Whether the project declares the class, which makes it the only kind no unread class may be under. */
+export function isProjectClass(named: NamedClass): boolean {
+  return named.subclassesFrom === null;
+}
+
+/** Whether the class is one of JavaScript's own errors, such as `TypeError`. */
+export function isBuiltinError(named: NamedClass): boolean {
+  return !isProjectClass(named) && named.name.startsWith("globalThis.");
+}
+
+/** The library a package belongs to: its scope for a scoped package, `@nestjs` for `@nestjs/common`. */
+function libraryOfPackage(name: string): UnreadSubclasses {
+  const library = name.startsWith("@") ? (name.split("/")[0] ?? name) : name;
+  return { from: "library", library };
 }
 
 const BUILTIN_ERRORS = new Set([
@@ -69,9 +90,29 @@ export function classesListed(written: Node): CaughtClasses {
   if (named === null) {
     return { mayCatchAny: true };
   }
+  const ancestry = ancestryOf(named);
   return {
     catches: [named.name],
-    ...(named.outside ? { mayCatchUnreadClasses: true } : {}),
+    ...(named.subclassesFrom === null ? {} : { mayCatchUnreadClasses: true }),
+    catchesAncestry: {
+      [named.name]: {
+        ancestors: ancestry.ancestors,
+        ...(ancestry.complete ? {} : { incomplete: true }),
+        ...librariesOf(named, ancestry),
+      },
+    },
+  };
+}
+
+/** The libraries a class's unread subclasses and unread parents come from, as composition matches them. */
+function librariesOf(named: NamedClass, ancestry: Ancestry): ClassLibraries {
+  return {
+    ...(named.subclassesFrom === null
+      ? {}
+      : { subclassesFrom: named.subclassesFrom }),
+    ...(ancestry.unreadFrom === null
+      ? {}
+      : { unreadFrom: ancestry.unreadFrom }),
   };
 }
 
@@ -92,39 +133,49 @@ export function raisedClassOf(thrown: Node): RaisedClass | null {
   if (named === null) {
     return { exceptionType: made.getText() };
   }
-  const { ancestors, complete } = ancestryOf(named);
+  const ancestry = ancestryOf(named);
   return {
     exceptionType: named.name,
-    exceptionAncestors: ancestors,
-    ...(complete ? {} : { ancestryIncomplete: true }),
+    exceptionAncestors: ancestry.ancestors,
+    ...(ancestry.complete ? {} : { ancestryIncomplete: true }),
+    ...librariesOf(named, ancestry),
   };
 }
 
-function ancestryOf(named: NamedClass): {
+/** What a class inherits from, as far as the run read it, and the libraries of the classes it couldn't read, null when it can't tell. */
+interface Ancestry {
   ancestors: string[];
   complete: boolean;
-} {
+  unreadFrom: string[] | null;
+}
+
+function ancestryOf(named: NamedClass): Ancestry {
   const ancestors: string[] = [];
   let current = named;
   while (current.declaration !== null) {
     const base = current.declaration.getExtends()?.getExpression();
     if (base === undefined) {
-      return { ancestors, complete: true };
+      return { ancestors, complete: true, unreadFrom: null };
     }
     const next = classNamed(base);
     if (next === null || ancestors.includes(next.name)) {
-      return { ancestors, complete: false };
+      return { ancestors, complete: false, unreadFrom: null };
     }
     ancestors.push(next.name);
     current = next;
   }
   if (!current.name.startsWith("globalThis.")) {
-    return { ancestors, complete: false };
+    const library = current.subclassesFrom;
+    return {
+      ancestors,
+      complete: false,
+      unreadFrom: library?.from === "library" ? [library.library] : null,
+    };
   }
   if (current.name !== "globalThis.Error") {
     ancestors.push("globalThis.Error");
   }
-  return { ancestors, complete: true };
+  return { ancestors, complete: true, unreadFrom: null };
 }
 
 /** How many imports and re-exports a name is followed through for the cache. */
@@ -157,8 +208,12 @@ function declaredClass(declaration: ClassDeclaration): NamedClass | null {
   }
   const library = packageOf(declaration.getSourceFile());
   return library === null
-    ? { name, outside: false, declaration }
-    : { name: `${library}.${name}`, outside: true, declaration };
+    ? { name, subclassesFrom: null, declaration }
+    : {
+        name: `${library}.${name}`,
+        subclassesFrom: libraryOfPackage(library),
+        declaration,
+      };
 }
 
 /** The package an installed file belongs to, or null for one of the project's own. */
@@ -206,7 +261,7 @@ function fromImport(declaration: Node): NamedClass | null {
     ? null
     : {
         name: `${library}.${declaration.getName()}`,
-        outside: true,
+        subclassesFrom: libraryOfPackage(library),
         declaration: null,
       };
 }
@@ -228,7 +283,7 @@ function fromNamespace(written: Node): NamedClass | null {
     ? null
     : {
         name: `${library}.${written.getName()}`,
-        outside: true,
+        subclassesFrom: libraryOfPackage(library),
         declaration: null,
       };
 }
@@ -250,7 +305,7 @@ function builtinError(
     ? null
     : {
         name: `globalThis.${written.getText()}`,
-        outside: true,
+        subclassesFrom: { from: "anyLibrary" },
         declaration: null,
       };
 }

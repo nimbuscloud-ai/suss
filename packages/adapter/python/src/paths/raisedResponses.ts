@@ -26,6 +26,7 @@ import {
   superInitCall,
 } from "../constructions.js";
 import {
+  classesRaisedAgain,
   classRaisedAt,
   classRaisedBy,
   withStatusAttribute,
@@ -161,10 +162,7 @@ export function raisesIn(
       if (child === null || NESTED_DEFINITION_TYPES.has(child.type)) {
         continue;
       }
-      const response = raisedResponseOf(child, options);
-      if (response !== null) {
-        found.push(response);
-      }
+      found.push(...raisedResponsesAt(child, options));
       walk(child);
     }
   };
@@ -208,6 +206,48 @@ function raisedInsideExpression(
         ...endingOf(call, callee, call, declared, options),
       }
     : null;
+}
+
+/** What a statement ends with: once for each class a raise of a caught error may raise, or else one ending or none. */
+function raisedResponsesAt(
+  statement: PyNode,
+  options: RaisedResponseOptions,
+): RaisedResponse[] {
+  const again = raisedAgainAt(statement, options);
+  if (again !== null) {
+    return again;
+  }
+  const response = raisedResponseOf(statement, options);
+  return response === null ? [] : [response];
+}
+
+/** A raise of what an `except` caught, once for each class it may raise. Null for any other statement. */
+function raisedAgainAt(
+  statement: PyNode,
+  options: RaisedResponseOptions,
+): RaisedResponse[] | null {
+  const raised =
+    statement.type === "raise_statement"
+      ? (ENDING_EXPRESSION.raise_statement?.(statement) ?? null)
+      : null;
+  const classes =
+    raised === null ? null : classesRaisedAgain(raised, options.facts);
+  if (raised === null || classes === null) {
+    return null;
+  }
+  const terminal = terminalOf(statement, raised, null, undefined, options);
+  return classes.map((one) => ({
+    statement,
+    thrownByCall: false,
+    terminal: {
+      ...terminal,
+      exceptionType: one === null ? null : lastSegmentOf(one.exceptionType),
+      ...(one?.mayBeSubclass === undefined
+        ? {}
+        : { mayBeSubclass: one.mayBeSubclass }),
+    },
+    ...(one === null ? {} : { raised: one }),
+  }));
 }
 
 function raisedResponseOf(

@@ -148,4 +148,5 @@ export const LIBRARY_EXCEPTIONS: Record<string, LibraryException> = {
     status: 409,
     ancestors: ACTIVE_RECORD_ERROR,
   },
+  "ActiveRecord::Rollback": { ancestors: ACTIVE_RECORD_ERROR },
 };

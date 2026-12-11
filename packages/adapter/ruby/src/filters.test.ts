@@ -728,13 +728,15 @@ end
             name: "Locked",
             ancestors: ["StandardError", "Exception"],
             incomplete: false,
-            inheritableByUnread: false,
+            subclassesFrom: null,
+            unreadFrom: [],
           },
           {
             name: "StandardError",
             ancestors: ["Exception"],
             incomplete: false,
-            inheritableByUnread: true,
+            subclassesFrom: { from: "anyLibrary" },
+            unreadFrom: [],
           },
         ],
         someUnread: false,
@@ -745,6 +747,13 @@ end
       onThrow: true,
       catches: ["Locked", "StandardError"],
       mayCatchUnreadClasses: true,
+      catchesAncestry: {
+        Locked: { ancestors: ["StandardError", "Exception"] },
+        StandardError: {
+          ancestors: ["Exception"],
+          subclassesFrom: { from: "anyLibrary" },
+        },
+      },
     });
   });
 
@@ -790,7 +799,7 @@ end
       controllerActionsPattern(RAILS_LIKE),
       "app/controllers/orders.rb",
       { bodyContent: "statements" },
-      { raises: { classes: new NodeMap(), handlers: [] } },
+      { raises: { raised: new NodeMap(), handlers: [] } },
     );
 
     expect(unit.branches.map((branch) => branch.terminal.kind)).toEqual([

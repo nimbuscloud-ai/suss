@@ -6,6 +6,7 @@ import {
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
 
+import { composeUnits } from "./composeUnits.js";
 import { composeWrappers } from "./composeWrappers.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 
@@ -1001,6 +1002,83 @@ describe("composeWrappers and the classes an error handler catches", () => {
         mayCatchAny: true,
       };
       expect(throwsCaught([network])).toEqual([false]);
+    });
+  });
+
+  describe("a throw of what a handler caught, which may be of a class under its own", () => {
+    const raisedAgain: Transition = {
+      ...raises("StandardError", ["Exception"]),
+      output: {
+        type: "throw",
+        exceptionType: "StandardError",
+        message: null,
+        exceptionAncestors: ["Exception"],
+        mayBeSubclass: "any",
+        subclassesFrom: { from: "anyLibrary" },
+      },
+    };
+    const limitUnder: WrapperReference = {
+      ...LIMIT,
+      catchesAncestry: {
+        LimitReached: { ancestors: ["StandardError", "Exception"] },
+      },
+    };
+    const missingBeside: WrapperReference = {
+      ...MISSING,
+      catchesAncestry: { RecordNotFound: { ancestors: ["Exception"] } },
+    };
+
+    it("marks a handler for a class under it as uncertain, and the one after it too", () => {
+      expect(
+        caught(raisedAgain, [missingBeside, limitUnder, ANY_ERROR]),
+      ).toEqual([
+        ["respond_limit", true],
+        ["respond_error", true],
+      ]);
+    });
+
+    // The StandardError handler is uncertain only because the one for the
+    // class under it was tried first.
+    it("tries a handler for a class under it first where the framework picks the nearest class", () => {
+      const nearest = (reference: WrapperReference): WrapperReference => ({
+        ...reference,
+        picksNearestClass: true,
+      });
+      expect(
+        caught(raisedAgain, [nearest(ANY_ERROR), nearest(limitUnder)]),
+      ).toEqual([
+        ["respond_error", true],
+        ["respond_limit", true],
+      ]);
+    });
+
+    it("leaves the ancestry and libraries of each class off the summaries composeUnits gives back", () => {
+      const route = unit(
+        "update",
+        "app/controllers/settings.rb",
+        [raisedAgain],
+        {
+          wrappers: [limitUnder],
+        },
+      );
+      const composed = composeUnits([route, ...handlerUnits]);
+      const written = JSON.stringify(composed);
+      expect(written).not.toContain("catchesAncestry");
+      expect(written).not.toContain("subclassesFrom");
+      expect(
+        composed[0].transitions.map(({ output }) =>
+          output.type === "throw" ? output.mayBeSubclass : null,
+        ),
+      ).toContain("any");
+      expect(readWrapperMetadata(composed[0])?.applied).toEqual([LIMIT]);
+      const fromLimit = composed[0].transitions.find(
+        (transition) => fromOf(transition) === "respond_limit",
+      );
+      expect(
+        fromLimit === undefined
+          ? undefined
+          : readWrapperMetadata(fromLimit)?.from,
+      ).toEqual(LIMIT);
     });
   });
 });

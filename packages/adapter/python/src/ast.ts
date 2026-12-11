@@ -45,6 +45,13 @@ export function calledName(call: PyNode): string {
     : (callee?.text ?? "");
 }
 
+/** The arguments a call passes by position. */
+export function positionalArguments(call: PyNode): PyNode[] {
+  return children(field(call, "arguments")).filter(
+    (arg) => arg.type !== "keyword_argument" && arg.type !== "comment",
+  );
+}
+
 export function isType(node: PyNode, ...types: string[]): boolean {
   return types.includes(node.type);
 }

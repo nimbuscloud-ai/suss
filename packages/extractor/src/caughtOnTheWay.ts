@@ -8,8 +8,12 @@ import type {
   CatchClause,
   CaughtBy,
   CaughtClasses,
+  ClassLibraries,
   ClassTest,
+  ExceptionClass,
+  Output,
   RaisedAgain,
+  UnreadSubclasses,
 } from "@suss/behavioral-ir";
 
 /** What the run knows of the class of one exception, and of the statuses it sets. */
@@ -17,8 +21,45 @@ export interface ExceptionRead {
   exceptionType: string | null;
   exceptionAncestors?: readonly string[] | undefined;
   ancestryIncomplete?: boolean | undefined;
+  mayBeSubclass?: "read" | "any" | undefined;
+  subclassesFrom?: UnreadSubclasses | undefined;
+  unreadFrom?: readonly string[] | undefined;
+  orClasses?: readonly ExceptionClass[] | undefined;
   statusFields?: Readonly<Record<string, number>> | undefined;
   statusUnread?: readonly string[] | undefined;
+}
+
+/** The fields of a throw a handler's list is matched against, without its message or status. */
+export function thrownClassOf(thrown: ExceptionRead): ExceptionRead {
+  return {
+    exceptionType: thrown.exceptionType,
+    exceptionAncestors: thrown.exceptionAncestors,
+    ancestryIncomplete: thrown.ancestryIncomplete,
+    mayBeSubclass: thrown.mayBeSubclass,
+    subclassesFrom: thrown.subclassesFrom,
+    unreadFrom: thrown.unreadFrom,
+  };
+}
+
+/** The libraries a class's unread subclasses and parents come from, with only the fields the run read. */
+export function classLibrariesOf(read: ExceptionRead): ClassLibraries {
+  const { subclassesFrom, unreadFrom } = read;
+  return {
+    ...(subclassesFrom === undefined ? {} : { subclassesFrom }),
+    ...(unreadFrom === undefined ? {} : { unreadFrom: [...unreadFrom] }),
+  };
+}
+
+/** A throw without the libraries composition matched its class with, or the same output when it has none. */
+export function withoutClassLibraries(output: Output): Output {
+  if (
+    output.type !== "throw" ||
+    (output.subclassesFrom === undefined && output.unreadFrom === undefined)
+  ) {
+    return output;
+  }
+  const { subclassesFrom: _, unreadFrom: __, ...rest } = output;
+  return rest;
 }
 
 /** How an exception reaches the code that called: thrown while the call runs, or rejecting the promise it returned. */
@@ -31,6 +72,15 @@ export function catchMatch(
   listed: CaughtClasses,
   exception: ExceptionRead,
 ): Answer {
+  return agreed(
+    [exception, ...(exception.orClasses ?? [])].map((one) =>
+      classCaught(listed, one),
+    ),
+  );
+}
+
+/** Whether a handler that lists these classes catches an exception of this one class. */
+function classCaught(listed: CaughtClasses, exception: ExceptionRead): Answer {
   if (listed.catches === undefined) {
     return listed.mayCatchAny === true ? "maybe" : "yes";
   }
@@ -42,10 +92,103 @@ export function catchMatch(
   if (listed.catches.some((name) => classes.has(name))) {
     return "yes";
   }
-  const unread =
-    exception.ancestryIncomplete === true &&
-    listed.mayCatchUnreadClasses === true;
-  return unread || listed.mayCatchAny === true ? "maybe" : "no";
+  return listsUnreadParent(listed, exception) ||
+    listed.mayCatchAny === true ||
+    listsPossibleSubclass(listed, exception)
+    ? "maybe"
+    : "no";
+}
+
+/**
+ * Whether a listed class may be over an unread class among the parents of
+ * an exception. Without the libraries those classes come from, any listed
+ * class an unread class may be under counts.
+ */
+function listsUnreadParent(
+  listed: CaughtClasses,
+  exception: ExceptionRead,
+): boolean {
+  if (exception.ancestryIncomplete !== true) {
+    return false;
+  }
+  const libraries = exception.unreadFrom;
+  return (listed.catches ?? []).some((name) => {
+    const read = listed.catchesAncestry?.[name];
+    if (read === undefined || libraries === undefined) {
+      return listed.mayCatchUnreadClasses === true;
+    }
+    return (
+      read.subclassesFrom !== undefined &&
+      mayBeUnder(read.subclassesFrom, libraries)
+    );
+  });
+}
+
+/**
+ * Whether a listed class may be under the class of an exception that may
+ * be of a class under its own. A listed class whose ancestry reaches a
+ * class the run did not read is under it only if such a class can be.
+ */
+function listsPossibleSubclass(
+  listed: CaughtClasses,
+  exception: ExceptionRead,
+): boolean {
+  const raised = exception.exceptionType;
+  if (exception.mayBeSubclass === undefined || raised === null) {
+    return false;
+  }
+  return (listed.catches ?? []).some((name) => {
+    const read = listed.catchesAncestry?.[name];
+    if (read === undefined) {
+      return true;
+    }
+    return (
+      read.ancestors.includes(raised) ||
+      (read.incomplete === true &&
+        unreadMayBeUnderRaised(exception, read.unreadFrom))
+    );
+  });
+}
+
+/** Whether an unread class from one of these libraries may be under the class an exception raised again is of. */
+function unreadMayBeUnderRaised(
+  exception: ExceptionRead,
+  libraries: readonly string[] | undefined,
+): boolean {
+  if (exception.mayBeSubclass !== "any") {
+    return false;
+  }
+  return (
+    exception.subclassesFrom === undefined ||
+    libraries === undefined ||
+    mayBeUnder(exception.subclassesFrom, libraries)
+  );
+}
+
+/** A new kind of `UnreadSubclasses` without an entry here fails the build. */
+type UnderBy = {
+  [K in UnreadSubclasses["from"]]: (
+    subclasses: Extract<UnreadSubclasses, { from: K }>,
+    libraries: readonly string[],
+  ) => boolean;
+};
+
+const UNDER_BY: UnderBy = {
+  anyLibrary: () => true,
+  library: (subclasses, libraries) => libraries.includes(subclasses.library),
+};
+
+/** Whether an unread class from one of these libraries may be under a class whose unread subclasses are these. */
+function mayBeUnder(
+  subclasses: UnreadSubclasses,
+  libraries: readonly string[],
+): boolean {
+  return (
+    UNDER_BY[subclasses.from] as (
+      one: UnreadSubclasses,
+      libraries: readonly string[],
+    ) => boolean
+  )(subclasses, libraries);
 }
 
 /**
