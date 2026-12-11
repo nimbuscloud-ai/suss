@@ -62,6 +62,7 @@ import {
   type StructuredStatement,
   type TerminalPlacement,
   UnmodeledFlow,
+  unmodeledFlowCondition,
 } from "@suss/extractor";
 
 import {
@@ -333,12 +334,7 @@ function degradedResult(
   reason: string,
   placement: Map<Node, TerminalPlacement> = new Map(),
 ): PathConditionsResult {
-  const marker: ConditionInfo = {
-    sourceText: `unmodeled control flow (${reason})`,
-    polarity: "positive",
-    source: "explicit",
-    expression: null,
-  };
+  const marker: ConditionInfo = unmodeledFlowCondition(reason);
   const body = func.getBody();
   const byTerminal = new Map<Node, TerminalPaths>();
   for (const terminal of terminalNodes) {

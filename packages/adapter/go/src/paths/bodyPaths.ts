@@ -10,7 +10,11 @@
  * `spawned` lists as units of their own.
  */
 
-import { enumerateOrDegrade, IdSet } from "@suss/extractor";
+import {
+  enumerateOrDegrade,
+  IdSet,
+  unmodeledFlowCondition,
+} from "@suss/extractor";
 import { askResolution, nodeOfKey, spanOfKey } from "@suss/resolution";
 
 import { FUNCTION_TYPES, valueKeyOf } from "../facts/names.js";
@@ -63,16 +67,6 @@ export interface GoBodyPaths {
   /** The deferred call that can stop a panic, or null. Past a panic, the function's paths are not followed. */
   readonly recovers: DeferredCall | null;
   readonly spawned: readonly SpawnedCall[];
-}
-
-/** The same marker the engine gives a body it degrades, so readers treat the two alike. */
-function unmodeled(reason: string): ConditionInfo<GoNode> {
-  return {
-    sourceText: `unmodeled control flow (${reason})`,
-    polarity: "positive",
-    source: "explicit",
-    expression: null,
-  };
 }
 
 function pastLabel(label: GoNode): ConditionInfo<GoNode> {
@@ -128,9 +122,12 @@ export function goBodyPaths(fn: GoNode, reading: GoBodyReading): GoBodyPaths {
       ? enumerateOrDegrade(input, statements)
       : {
           byTerminal: new Map(
-            statements.map((one) => [one, [[unmodeled(unplaced)]]]),
+            statements.map((one) => [
+              one,
+              [[unmodeledFlowCondition<GoNode>(unplaced)]],
+            ]),
           ),
-          fallthrough: [[unmodeled(unplaced)]],
+          fallthrough: [[unmodeledFlowCondition<GoNode>(unplaced)]],
           placement: new Map<GoNode, TerminalPlacement>(),
           degraded: unplaced,
         };

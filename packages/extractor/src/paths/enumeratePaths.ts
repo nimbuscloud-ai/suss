@@ -1208,6 +1208,22 @@ export function enumerateStructuredPaths<Cond, Terminal>(
 }
 
 /**
+ * The one opaque condition on a path whose conditions suss couldn't work
+ * out in full, so the transition under it abstains instead of claiming a
+ * complete set. Every adapter uses this one, and readers treat them alike.
+ */
+export function unmodeledFlowCondition<Cond>(
+  reason: string,
+): ConditionInfo<Cond> {
+  return {
+    sourceText: `unmodeled control flow (${reason})`,
+    polarity: "positive",
+    source: "explicit",
+    expression: null,
+  };
+}
+
+/**
  * Enumerate, and when the engine gives up, report why instead of throwing.
  * Each terminal comes back reachable under one opaque marker condition, so
  * no terminal is lost. A caller that can walk a terminal's own ancestors
@@ -1227,12 +1243,7 @@ export function enumerateOrDegrade<Cond, Terminal>(
     if (reason === null) {
       throw error;
     }
-    const marker: ConditionInfo<Cond> = {
-      sourceText: `unmodeled control flow (${reason})`,
-      polarity: "positive",
-      source: "explicit",
-      expression: null,
-    };
+    const marker = unmodeledFlowCondition<Cond>(reason);
     // A degraded path records no marks, since which ones it passed is
     // what the engine could not work out.
     const byTerminal = new Map<Terminal, ConditionInfo<Cond>[][]>();

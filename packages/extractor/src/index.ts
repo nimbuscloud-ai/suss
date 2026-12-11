@@ -155,6 +155,7 @@ export {
   PathBudgetExceeded,
   placeTerminals,
   UnmodeledFlow,
+  unmodeledFlowCondition,
 } from "./paths/enumeratePaths.js";
 export { sharedGatingConditions } from "./paths/gatingConditions.js";
 export {
