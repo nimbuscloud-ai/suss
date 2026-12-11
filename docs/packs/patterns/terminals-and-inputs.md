@@ -461,7 +461,9 @@ The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context
 
 Nest sends what a handler returns unless the handler takes `@Res()` or `@Next()`. The REST pack says so with `takesResponse: { roles: ["response", "next"], unlessOption: "passthrough" }`. In a handler with either parameter, suss reads what the handler sends through the response object, and a terminal marked `whenFrameworkResponds` no longer sends the route's status.
 
-A path that ends at one of those terminals without a send suss read still ends there. The handler may have handed the response object to a helper or a stream, so the path gets a response with an unresolved status, named after the parameter, and no body. The path keeps its effects, and the handler is read at low confidence. A send under a test in the same statement, as in `found && res.json(found)` or one arm of a ternary, counts only on the paths where it runs. A send in a callback the handler passes on counts as the handler's own, as it does in Express. When a path can skip its sends in more than eight ways, it keeps the unread response once, under an opaque condition saying none of them ran.
+A path that ends at one of those terminals without a send suss read still ends there. The handler may have handed the response object to a helper or a stream, so the path gets a response with an unresolved status, named after the parameter, and no body. The path keeps its effects, and the handler is read at low confidence.
+
+A send under a test in the same statement, as in `found && res.json(found)` or one arm of a ternary, counts only on the paths where it runs. A send in a callback the handler passes on counts as the handler's own, as it does in Express. When a path can skip its sends in more than eight ways, it keeps the unread response once, under an opaque condition saying none of them ran.
 
 ```ts
 create(@Res() res: Response) { res.status(202).json(job); }          // 202, from the call
