@@ -163,6 +163,77 @@ describe("carryRethrows", () => {
     expect(outline(out)).toEqual(["throw NotFound @10 [missing]"]);
   });
 
+  it("carries a rethrow read once for each class its handler lists once on a path, and never as a class the throw is not under", () => {
+    const under = (exceptionType: string) => ({
+      exceptionType,
+      exceptionAncestors: ["Error"],
+      mayBeSubclass: "read" as const,
+    });
+    const gone = terminal("throw", 5, "Gone");
+    const missing = [caught("throw", "try")];
+    const goneAway = [caught("gone", "try")];
+    const out = carryRethrows(
+      [
+        placed("throw", notFound, ["missing"], [], { raised }),
+        placed("gone", gone, ["gone"], [], {
+          raised: { exceptionType: "Gone", exceptionAncestors: ["Error"] },
+        }),
+        placed("rethrow", rethrow, ["missing"], missing, {
+          raised: under("Invalid"),
+        }),
+        placed("rethrow", rethrow, ["missing"], missing, {
+          raised: under("NotFound"),
+        }),
+        placed("rethrow", rethrow, ["missing"], missing, {
+          raised: { exceptionType: "Error", mayBeSubclass: "any" },
+        }),
+        placed("rethrow", rethrow, ["gone"], goneAway, {
+          raised: under("Invalid"),
+        }),
+      ],
+      (name) => (name === "rethrow" ? "try" : undefined),
+    );
+
+    expect(outline(out)).toEqual([
+      "throw Gone @5 [gone]",
+      "throw NotFound @8 [missing]",
+    ]);
+  });
+
+  it("drops a rethrow under a test of its handler that the caught throw's class fails", () => {
+    const appError = {
+      catches: ["AppError"],
+      catchesAncestry: { AppError: { ancestors: ["Error"] } },
+    };
+    const out = carryRethrows(
+      [
+        placed("throw", notFound, ["missing"], [], {
+          raised,
+          caughtBy: [
+            [
+              {
+                clauses: [
+                  {
+                    raisesAgain: [{ tests: [{ ...appError, matches: true }] }],
+                  },
+                ],
+              },
+            ],
+          ],
+        }),
+        placed(
+          "rethrow",
+          rethrow,
+          ["missing", "error instanceof AppError"],
+          [caught("throw", "try")],
+        ),
+      ],
+      (name) => (name === "rethrow" ? "try" : undefined),
+    );
+
+    expect(outline(out)).toEqual(["throw NotFound @4 [missing]"]);
+  });
+
   it("leaves a rethrow alone when the throw raises different things on different paths", () => {
     const other = terminal("throw", 4, "Gone");
     const out = carryRethrows(

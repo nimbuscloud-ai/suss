@@ -12,6 +12,9 @@
  * again, such as one a handler rejects a promise with.
  */
 
+import { catchMatch, classLibrariesOf, raiseLeaves } from "./caughtOnTheWay.js";
+
+import type { CaughtClasses, RaisedClass } from "@suss/behavioral-ir";
 import type { RawBranch } from "./index.js";
 import type { CaughtThrow } from "./paths/enumeratePaths.js";
 
@@ -37,6 +40,7 @@ export function carryRethrows<Terminal>(
   }
   const own = raisesOf(placed);
   const thrownAgain = new Set<Terminal>();
+  const carried = new Map<Terminal, Set<readonly CaughtThrow<Terminal>[]>>();
   const out = placed.map(({ branch, terminal, caughtThrows }) => {
     const from = firstThrowOf(terminal, caughtThrows, rethrowOf);
     if (from === undefined) {
@@ -48,6 +52,18 @@ export function carryRethrows<Terminal>(
     if (original === undefined) {
       return branch;
     }
+    // A rethrow read once per class its handler narrowed the error to is
+    // carried once per path, and not at all past a test the original fails.
+    const paths = carried.get(terminal) ?? new Set();
+    carried.set(terminal, paths);
+    if (
+      paths.has(caughtThrows) ||
+      excludes(branch.raised, original.raised) ||
+      raiseLeaves(original) === "no"
+    ) {
+      return null;
+    }
+    paths.add(caughtThrows);
     for (const step of from.through) {
       for (const thrown of step.thrown) {
         thrownAgain.add(thrown);
@@ -55,10 +71,41 @@ export function carryRethrows<Terminal>(
     }
     return withRaiseOf(branch, original);
   });
-  return out.filter((_, at) => {
+  return out.filter((branch, at): branch is RawBranch => {
     const terminal = placed[at]?.terminal;
-    return terminal === undefined || !thrownAgain.has(terminal);
+    return (
+      branch !== null && (terminal === undefined || !thrownAgain.has(terminal))
+    );
   });
+}
+
+/**
+ * Whether what a rethrow was read as raising, the class its handler's
+ * test narrowed the caught error to or any class under it, surely leaves
+ * out the class the original throw raised.
+ */
+function excludes(
+  rethrown: RaisedClass | undefined,
+  original: RaisedClass | undefined,
+): boolean {
+  if (rethrown?.mayBeSubclass === undefined || original === undefined) {
+    return false;
+  }
+  const classes = [rethrown, ...(rethrown.orClasses ?? [])];
+  const under: CaughtClasses = {
+    catches: classes.map((one) => one.exceptionType),
+    catchesAncestry: Object.fromEntries(
+      classes.map((one) => [
+        one.exceptionType,
+        {
+          ancestors: [...(one.exceptionAncestors ?? [])],
+          ...(one.ancestryIncomplete === true ? { incomplete: true } : {}),
+          ...classLibrariesOf(one),
+        },
+      ]),
+    ),
+  };
+  return catchMatch(under, original) === "no";
 }
 
 /**
