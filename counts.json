@@ -1,0 +1,701 @@
+{
+  "packages": {
+    "packages/adapter/go": {
+      "name": "@suss/adapter-go",
+      "exports": 27,
+      "internal": 312,
+      "consumers": 28,
+      "unfollowedCalls": 2
+    },
+    "packages/adapter/python": {
+      "name": "@suss/adapter-python",
+      "exports": 92,
+      "internal": 1403,
+      "consumers": 600,
+      "unfollowedCalls": 71
+    },
+    "packages/adapter/ruby": {
+      "name": "@suss/adapter-ruby",
+      "exports": 112,
+      "internal": 1327,
+      "consumers": 567,
+      "unfollowedCalls": 64
+    },
+    "packages/adapter/rust": {
+      "name": "@suss/adapter-rust",
+      "exports": 26,
+      "internal": 150,
+      "consumers": 4,
+      "unfollowedCalls": 0
+    },
+    "packages/adapter/typescript": {
+      "name": "@suss/adapter-typescript",
+      "exports": 241,
+      "internal": 1920,
+      "consumers": 603,
+      "unfollowedCalls": 104
+    },
+    "packages/behavioral-ir": {
+      "name": "@suss/behavioral-ir",
+      "exports": 220,
+      "internal": 199,
+      "consumers": 27,
+      "unfollowedCalls": 12
+    },
+    "packages/checker": {
+      "name": "@suss/checker",
+      "exports": 115,
+      "internal": 609,
+      "consumers": 464,
+      "unfollowedCalls": 18
+    },
+    "packages/checker-intent": {
+      "name": "@suss/checker-intent",
+      "exports": 8,
+      "internal": 77,
+      "consumers": 61,
+      "unfollowedCalls": 4
+    },
+    "packages/cli": {
+      "name": "@suss/cli",
+      "exports": 79,
+      "internal": 1534,
+      "consumers": 1256,
+      "unfollowedCalls": 56
+    },
+    "packages/client/aiohttp": {
+      "name": "@suss/client-aiohttp",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/client/apollo": {
+      "name": "@suss/client-apollo",
+      "exports": 2,
+      "internal": 2,
+      "consumers": 34,
+      "unfollowedCalls": 0
+    },
+    "packages/client/axios": {
+      "name": "@suss/client-axios",
+      "exports": 2,
+      "internal": 2,
+      "consumers": 63,
+      "unfollowedCalls": 0
+    },
+    "packages/client/faraday": {
+      "name": "@suss/client-faraday",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 8,
+      "unfollowedCalls": 0
+    },
+    "packages/client/hey-api": {
+      "name": "@suss/client-hey-api",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 9,
+      "unfollowedCalls": 0
+    },
+    "packages/client/httpx": {
+      "name": "@suss/client-httpx",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/client/net-http": {
+      "name": "@suss/client-net-http",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/client/openapi-fetch": {
+      "name": "@suss/client-openapi-fetch",
+      "exports": 2,
+      "internal": 2,
+      "consumers": 7,
+      "unfollowedCalls": 0
+    },
+    "packages/client/requests": {
+      "name": "@suss/client-requests",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 8,
+      "unfollowedCalls": 0
+    },
+    "packages/client/web": {
+      "name": "@suss/client-web",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 33,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/appsync": {
+      "name": "@suss/contract-appsync",
+      "exports": 2,
+      "internal": 46,
+      "consumers": 19,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/aws-apigateway": {
+      "name": "@suss/contract-aws-apigateway",
+      "exports": 2,
+      "internal": 19,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/cloudformation": {
+      "name": "@suss/contract-cloudformation",
+      "exports": 8,
+      "internal": 109,
+      "consumers": 150,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/graphql": {
+      "name": "@suss/contract-graphql",
+      "exports": 9,
+      "internal": 31,
+      "consumers": 17,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/intent": {
+      "name": "@suss/contract-intent",
+      "exports": 5,
+      "internal": 13,
+      "consumers": 6,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/openapi": {
+      "name": "@suss/contract-openapi",
+      "exports": 3,
+      "internal": 67,
+      "consumers": 13,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/prisma": {
+      "name": "@suss/contract-prisma",
+      "exports": 5,
+      "internal": 50,
+      "consumers": 9,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/serverless": {
+      "name": "@suss/contract-serverless",
+      "exports": 10,
+      "internal": 30,
+      "consumers": 13,
+      "unfollowedCalls": 2
+    },
+    "packages/contract/storybook": {
+      "name": "@suss/contract-storybook",
+      "exports": 1,
+      "internal": 6,
+      "consumers": 19,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/terraform": {
+      "name": "@suss/contract-terraform",
+      "exports": 7,
+      "internal": 119,
+      "consumers": 46,
+      "unfollowedCalls": 0
+    },
+    "packages/contract/wrangler": {
+      "name": "@suss/contract-wrangler",
+      "exports": 6,
+      "internal": 11,
+      "consumers": 17,
+      "unfollowedCalls": 0
+    },
+    "packages/datalog": {
+      "name": "@suss/datalog",
+      "exports": 36,
+      "internal": 161,
+      "consumers": 0,
+      "unfollowedCalls": 10
+    },
+    "packages/extractor": {
+      "name": "@suss/extractor",
+      "exports": 173,
+      "internal": 385,
+      "consumers": 116,
+      "unfollowedCalls": 69
+    },
+    "packages/framework/activejob": {
+      "name": "@suss/framework-activejob",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/activerecord": {
+      "name": "@suss/framework-activerecord",
+      "exports": 6,
+      "internal": 4,
+      "consumers": 11,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/apollo": {
+      "name": "@suss/framework-apollo",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 8,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-dynamodb": {
+      "name": "@suss/framework-aws-dynamodb",
+      "exports": 2,
+      "internal": 4,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-eventbridge": {
+      "name": "@suss/framework-aws-eventbridge",
+      "exports": 2,
+      "internal": 3,
+      "consumers": 17,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-lambda": {
+      "name": "@suss/framework-aws-lambda",
+      "exports": 12,
+      "internal": 22,
+      "consumers": 21,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-s3": {
+      "name": "@suss/framework-aws-s3",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-secrets-manager": {
+      "name": "@suss/framework-aws-secrets-manager",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 1,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-sns": {
+      "name": "@suss/framework-aws-sns",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-sqs": {
+      "name": "@suss/framework-aws-sqs",
+      "exports": 2,
+      "internal": 3,
+      "consumers": 11,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/aws-ssm": {
+      "name": "@suss/framework-aws-ssm",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 1,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/bigquery": {
+      "name": "@suss/framework-bigquery",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/bigquery-python": {
+      "name": "@suss/framework-bigquery-python",
+      "exports": 4,
+      "internal": 1,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/bigquery-ruby": {
+      "name": "@suss/framework-bigquery-ruby",
+      "exports": 4,
+      "internal": 0,
+      "consumers": 1,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/bullmq": {
+      "name": "@suss/framework-bullmq",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/celery": {
+      "name": "@suss/framework-celery",
+      "exports": 4,
+      "internal": 0,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/cloudflare-workers": {
+      "name": "@suss/framework-cloudflare-workers",
+      "exports": 2,
+      "internal": 5,
+      "consumers": 21,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/connect": {
+      "name": "@suss/framework-connect",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 1,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/drizzle": {
+      "name": "@suss/framework-drizzle",
+      "exports": 2,
+      "internal": 6,
+      "consumers": 7,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/express": {
+      "name": "@suss/framework-express",
+      "exports": 4,
+      "internal": 4,
+      "consumers": 34,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/fabrication": {
+      "name": "@suss/framework-fabrication",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 0,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/factory-bot": {
+      "name": "@suss/framework-factory-bot",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 0,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/fastapi": {
+      "name": "@suss/framework-fastapi",
+      "exports": 5,
+      "internal": 3,
+      "consumers": 19,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/fastify": {
+      "name": "@suss/framework-fastify",
+      "exports": 4,
+      "internal": 0,
+      "consumers": 6,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/flask-restx": {
+      "name": "@suss/framework-flask-restx",
+      "exports": 5,
+      "internal": 0,
+      "consumers": 18,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/gcs": {
+      "name": "@suss/framework-gcs",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/graphql-ruby": {
+      "name": "@suss/framework-graphql-ruby",
+      "exports": 2,
+      "internal": 3,
+      "consumers": 11,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/grpc-js": {
+      "name": "@suss/framework-grpc-js",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 1,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/grpc-ruby": {
+      "name": "@suss/framework-grpc-ruby",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 0,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/grpcio": {
+      "name": "@suss/framework-grpcio",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 0,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/hono": {
+      "name": "@suss/framework-hono",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 25,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/minitest": {
+      "name": "@suss/framework-minitest",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 3,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/mongoose": {
+      "name": "@suss/framework-mongoose",
+      "exports": 2,
+      "internal": 8,
+      "consumers": 6,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/nestjs-graphql": {
+      "name": "@suss/framework-nestjs-graphql",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/nestjs-microservices": {
+      "name": "@suss/framework-nestjs-microservices",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/nestjs-rest": {
+      "name": "@suss/framework-nestjs-rest",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 10,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/nextjs": {
+      "name": "@suss/framework-nextjs",
+      "exports": 4,
+      "internal": 2,
+      "consumers": 9,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/package-exports": {
+      "name": "@suss/framework-package-exports",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/pg": {
+      "name": "@suss/framework-pg",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/pg-ruby": {
+      "name": "@suss/framework-pg-ruby",
+      "exports": 4,
+      "internal": 0,
+      "consumers": 1,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/prisma": {
+      "name": "@suss/framework-prisma",
+      "exports": 2,
+      "internal": 27,
+      "consumers": 19,
+      "unfollowedCalls": 4
+    },
+    "packages/framework/pytest": {
+      "name": "@suss/framework-pytest",
+      "exports": 4,
+      "internal": 1,
+      "consumers": 3,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/rails": {
+      "name": "@suss/framework-rails",
+      "exports": 6,
+      "internal": 56,
+      "consumers": 29,
+      "unfollowedCalls": 2
+    },
+    "packages/framework/react": {
+      "name": "@suss/framework-react",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 10,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/react-query": {
+      "name": "@suss/framework-react-query",
+      "exports": 2,
+      "internal": 2,
+      "consumers": 8,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/react-router": {
+      "name": "@suss/framework-react-router",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 9,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/redis": {
+      "name": "@suss/framework-redis",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/rspec": {
+      "name": "@suss/framework-rspec",
+      "exports": 2,
+      "internal": 1,
+      "consumers": 3,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/sidekiq": {
+      "name": "@suss/framework-sidekiq",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 2,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/sqlalchemy": {
+      "name": "@suss/framework-sqlalchemy",
+      "exports": 12,
+      "internal": 4,
+      "consumers": 22,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/sqlmodel": {
+      "name": "@suss/framework-sqlmodel",
+      "exports": 5,
+      "internal": 2,
+      "consumers": 13,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/ts-rest": {
+      "name": "@suss/framework-ts-rest",
+      "exports": 2,
+      "internal": 0,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/typeorm": {
+      "name": "@suss/framework-typeorm",
+      "exports": 2,
+      "internal": 5,
+      "consumers": 8,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/vitest": {
+      "name": "@suss/framework-vitest",
+      "exports": 2,
+      "internal": 9,
+      "consumers": 10,
+      "unfollowedCalls": 0
+    },
+    "packages/framework/zustand": {
+      "name": "@suss/framework-zustand",
+      "exports": 2,
+      "internal": 2,
+      "consumers": 1,
+      "unfollowedCalls": 0
+    },
+    "packages/intent-ir": {
+      "name": "@suss/intent-ir",
+      "exports": 9,
+      "internal": 32,
+      "consumers": 5,
+      "unfollowedCalls": 0
+    },
+    "packages/ir-core": {
+      "name": "@suss/ir-core",
+      "exports": 115,
+      "internal": 75,
+      "consumers": 0,
+      "unfollowedCalls": 25
+    },
+    "packages/manifest/aws": {
+      "name": "@suss/manifest-aws",
+      "exports": 20,
+      "internal": 28,
+      "consumers": 2,
+      "unfollowedCalls": 2
+    },
+    "packages/mcp": {
+      "name": "@suss/mcp",
+      "exports": 17,
+      "internal": 58,
+      "consumers": 43,
+      "unfollowedCalls": 3
+    },
+    "packages/packs": {
+      "name": "@suss/packs",
+      "exports": 75,
+      "internal": 186,
+      "consumers": 0,
+      "unfollowedCalls": 1
+    },
+    "packages/recognize": {
+      "name": "@suss/recognize",
+      "exports": 128,
+      "internal": 736,
+      "consumers": 109,
+      "unfollowedCalls": 34
+    },
+    "packages/resolution": {
+      "name": "@suss/resolution",
+      "exports": 116,
+      "internal": 106,
+      "consumers": 232,
+      "unfollowedCalls": 34
+    },
+    "packages/runtime/node": {
+      "name": "@suss/runtime-node",
+      "exports": 4,
+      "internal": 17,
+      "consumers": 28,
+      "unfollowedCalls": 3
+    },
+    "packages/sql": {
+      "name": "@suss/sql",
+      "exports": 3,
+      "internal": 56,
+      "consumers": 0,
+      "unfollowedCalls": 2
+    },
+    "packages/terraform/aws": {
+      "name": "@suss/terraform-aws",
+      "exports": 2,
+      "internal": 3,
+      "consumers": 16,
+      "unfollowedCalls": 0
+    },
+    "packages/terraform/gcp": {
+      "name": "@suss/terraform-gcp",
+      "exports": 2,
+      "internal": 3,
+      "consumers": 28,
+      "unfollowedCalls": 0
+    },
+    "packages/values": {
+      "name": "@suss/values",
+      "exports": 93,
+      "internal": 145,
+      "consumers": 4,
+      "unfollowedCalls": 44
+    }
+  },
+  "shared": {
+    "pairs": 2658,
+    "findingErrors": 0
+  }
+}
