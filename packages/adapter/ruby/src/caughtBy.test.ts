@@ -17,12 +17,14 @@ import {
   emitConstantBindings,
 } from "./facts/constants.js";
 import { emitValueFacts } from "./facts/values.js";
+import { readGemfileLock } from "./gemfileLock.js";
 import { parseRuby } from "./parser.js";
 import { factsForFile } from "./project.js";
 import { raisesIn } from "./raises.js";
 import { returnTerminal } from "./responseStatus.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
+import type { GemfileLock } from "./gemfileLock.js";
 import type { RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 
@@ -58,11 +60,12 @@ async function leavesWithPacks(
   raised: string,
   packs: readonly RubyPack[],
   prelude = "",
+  lock: GemfileLock | null = null,
 ): Promise<string> {
   const root = (
     await parseRuby(`class Orders\n${prelude}\ndef show\n${body}\nend\nend\n`)
   ).rootNode as unknown as RbNode;
-  const db = factsForFile({ file: "f.rb", root, packs });
+  const db = factsForFile({ file: "f.rb", root, packs, lock });
   return leavesIn(root, raised, RUBY_EXCEPTIONS, db);
 }
 
@@ -409,6 +412,115 @@ describe("a project method that runs its block under a call that rescues what th
         prelude,
       ),
     ).toBe("yes");
+  });
+});
+
+describe("a call a pack lists from a version of a gem", () => {
+  const FIND_OR_CREATE: RubyPack = {
+    ...TRANSACTIONS,
+    suppressingCalls: [
+      ...(TRANSACTIONS.suppressingCalls ?? []),
+      {
+        method: "find_or_create_by",
+        classes: [ROLLBACK],
+        from: { gem: "activerecord", version: "7.2" },
+      },
+    ],
+  };
+  const lockedAt = (version: string) =>
+    readGemfileLock(
+      [
+        "GEM",
+        "  remote: https://rubygems.org/",
+        "  specs:",
+        `    activerecord (${version})`,
+        "",
+        "DEPENDENCIES",
+        "  activerecord",
+        "",
+      ].join("\n"),
+    );
+  const body = "Order.find_or_create_by(name: name) do\n  read\nend";
+  const reason =
+    "suss couldn't read which version of activerecord the project locks, and only 7.2 and later stop ActiveRecord::Rollback raised in the block of find_or_create_by";
+
+  it.each([
+    ["yes", "6.1.7.10"],
+    ["no", "7.2.3.1"],
+    ["no", "8.1.4"],
+  ])("lets %s out with the gem locked at %s", async (answer, version) => {
+    expect(
+      await leavesWithPacks(
+        body,
+        ROLLBACK,
+        [FIND_OR_CREATE],
+        "",
+        lockedAt(version),
+      ),
+    ).toBe(answer);
+  });
+
+  it("may stop it when the project has no Gemfile.lock, or one without the gem", async () => {
+    expect(await leavesWithPacks(body, ROLLBACK, [FIND_OR_CREATE])).toBe(
+      "maybe",
+    );
+    const other = readGemfileLock("GEM\n  specs:\n    rack (3.1.0)\n");
+    expect(
+      await leavesWithPacks(body, ROLLBACK, [FIND_OR_CREATE], "", other),
+    ).toBe("maybe");
+  });
+
+  it("says why on the handler it may not stop it at", async () => {
+    const root = (await parseRuby(`def show\n${body}\nend\n`))
+      .rootNode as unknown as RbNode;
+    const facts = factsForFile({
+      file: "f.rb",
+      root,
+      packs: [FIND_OR_CREATE],
+    });
+    const method = root.descendantsOfType("method")[0] as RbNode;
+    const read = root
+      .descendantsOfType("identifier")
+      .find((node) => node?.text === "read") as RbNode;
+    expect(handlersIn(method, RUBY_EXCEPTIONS, facts)(read)).toMatchObject([
+      { clauses: [{ catches: [ROLLBACK] }], thrown: "may", reason },
+    ]);
+  });
+
+  it("passes the doubt to a project method that runs its block inside the call", async () => {
+    const prelude =
+      "def ensure_order\n  Order.find_or_create_by(id: 1) { yield }\nend";
+    const wrapped = "ensure_order do\n  read\nend";
+    expect(
+      await leavesWithPacks(wrapped, ROLLBACK, [FIND_OR_CREATE], prelude),
+    ).toBe("maybe");
+    expect(
+      await leavesWithPacks(
+        wrapped,
+        ROLLBACK,
+        [FIND_OR_CREATE],
+        prelude,
+        lockedAt("8.0.5"),
+      ),
+    ).toBe("no");
+  });
+
+  it("drops the doubt where a call around the same run surely stops it", async () => {
+    const prelude = [
+      "def ensure_order",
+      "  Order.transaction do",
+      "    Order.find_or_create_by(id: 1) { yield }",
+      "  end",
+      "end",
+    ].join("\n");
+    expect(
+      await leavesWithPacks(
+        "ensure_order do\n  read\nend",
+        ROLLBACK,
+        [FIND_OR_CREATE],
+        prelude,
+      ),
+    ).toBe("no");
   });
 });
 

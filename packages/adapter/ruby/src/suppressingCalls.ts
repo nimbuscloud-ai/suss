@@ -16,13 +16,15 @@ import { Database } from "@suss/datalog";
 
 import { field } from "./ast.js";
 import { nodeId } from "./facts/values.js";
+import { versionReaches } from "./gemfileLock.js";
 import {
   boundFileOf,
   calledDefinition,
   nodeOfResolutionKey,
 } from "./values/evaluator.js";
 
-import type { RbSuppressingCall } from "./pack.js";
+import type { GemfileLock } from "./gemfileLock.js";
+import type { RbSuppressingCall, RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 
 // ActiveSupport arrives through other gems, and packs load from the gems an app lists itself.
@@ -40,6 +42,8 @@ export interface SuppressedClasses {
   readonly classes: readonly string[];
   /** The calls whose arguments list more of them, as `suppress(KeyError)` does. */
   readonly listedBy: readonly RbNode[];
+  /** Why the calls may not rescue them at all, as when the gem's version can't be read. */
+  readonly doubt?: string;
 }
 
 /** What a call rescues from the block it runs. */
@@ -52,17 +56,30 @@ export interface Suppression {
   readonly everyOf: readonly SuppressedClasses[];
   /** Whether the call runs its block once, as a call a pack lists does. A project method may run it any number of times. */
   readonly runsBlockOnce: boolean;
+  /** Why the call may not rescue anything, from the first run that says. */
+  readonly doubt?: string;
 }
 
-/** States the calls the packs list, with the adapter's own, as facts. */
+/**
+ * States the calls the packs list, with the adapter's own, as facts. An
+ * entry for a version of a gem later than the one the project locks is
+ * left out, and one whose gem's version can't be read is stated with the
+ * reason the call may not rescue anything.
+ */
 export function emitSuppressingCallFacts(
   db: Database,
   calls: readonly RbSuppressingCall[],
+  lock: GemfileLock | null,
 ): void {
   for (const call of [...ADAPTER_SUPPRESSING_CALLS, ...calls]) {
+    const applies = appliesAt(call, lock);
+    if (applies === false) {
+      continue;
+    }
     db.add(SUPPRESSING_CALL, [
       call.method,
       call.withoutReceiver === true ? "bare" : "any",
+      applies === true ? "" : applies.doubt,
     ]);
     if (call.classes === "arguments") {
       db.add(SUPPRESSES_LISTED, [call.method]);
@@ -74,11 +91,61 @@ export function emitSuppressingCallFacts(
   }
 }
 
+/**
+ * The locked version of each gem an entry applies from, for the cache key,
+ * since a change to one of them changes what the run reads and touches no
+ * Ruby file.
+ */
+export function lockedVersionsStamp(
+  packs: readonly RubyPack[],
+  lock: GemfileLock | null,
+): string {
+  const gems = new Set(
+    packs.flatMap((pack) =>
+      (pack.suppressingCalls ?? []).flatMap((call) =>
+        call.from === undefined ? [] : [call.from.gem],
+      ),
+    ),
+  );
+  return [...gems]
+    .sort()
+    .map((gem) => `${gem}=${lock?.versions.get(gem) ?? "?"}`)
+    .join(",");
+}
+
+/** Whether an entry applies to the gem version the project locks, or why it may not. */
+function appliesAt(
+  call: RbSuppressingCall,
+  lock: GemfileLock | null,
+): boolean | { doubt: string } {
+  if (call.from === undefined) {
+    return true;
+  }
+  const { gem, version } = call.from;
+  const locked = lock?.versions.get(gem);
+  const reaches = locked === undefined ? null : versionReaches(locked, version);
+  return reaches ?? { doubt: unknownVersion(call, gem, version) };
+}
+
+function unknownVersion(
+  call: RbSuppressingCall,
+  gem: string,
+  version: string,
+): string {
+  const classes =
+    call.classes === "arguments"
+      ? "the classes it's given"
+      : call.classes.join(" or ");
+  return `suss couldn't read which version of ${gem} the project locks, and only ${version} and later stop ${classes} raised in the block of ${call.method}`;
+}
+
 /** One method's entry, pooled across the packs that list it. */
 interface ListedCall {
   readonly classes: readonly string[];
   readonly listsClasses: boolean;
   readonly anyReceiver: boolean;
+  /** Set when every entry for the method may not apply. */
+  readonly doubt?: string;
 }
 
 /** What a run's readers ask about suppressing calls, read off its facts once. */
@@ -113,7 +180,7 @@ function tableOf(db: Database | undefined): RunTable {
 
 function adapterTable(): RunTable {
   const facts = new Database();
-  emitSuppressingCallFacts(facts, []);
+  emitSuppressingCallFacts(facts, [], null);
   return { ...tableFrom(facts), db: undefined };
 }
 
@@ -131,9 +198,11 @@ function tableFrom(db: Database): RunTable {
 
 function listedCallsIn(db: Database): Map<string, ListedCall> {
   const listed = new Map<string, ListedCall>();
-  for (const [method, receiver] of db.facts(SUPPRESSING_CALL)) {
+  for (const [method, receiver, doubt] of db.facts(SUPPRESSING_CALL)) {
     const name = String(method);
     const before = listed.get(name);
+    const pooledDoubt =
+      before !== undefined && before.doubt === undefined ? "" : String(doubt);
     listed.set(name, {
       classes: [
         ...new Set([
@@ -144,6 +213,7 @@ function listedCallsIn(db: Database): Map<string, ListedCall> {
       listsClasses: db.has(SUPPRESSES_LISTED, [name]),
       // Two packs that disagree leave the call matching on any receiver.
       anyReceiver: before?.anyReceiver === true || receiver === "any",
+      ...(pooledDoubt === "" ? {} : { doubt: pooledDoubt }),
     });
   }
   return listed;
@@ -266,11 +336,13 @@ function listedAt(
   ) {
     return null;
   }
+  const doubt = entry.doubt === undefined ? {} : { doubt: entry.doubt };
   const classes = {
     classes: entry.classes,
     listedBy: entry.listsClasses ? [call] : [],
+    ...doubt,
   };
-  return { everyOf: [classes], runsBlockOnce: true };
+  return { everyOf: [classes], runsBlockOnce: true, ...doubt };
 }
 
 /** What a project method rescues from the block it's handed, through the calls each run of the block is under. */
@@ -298,11 +370,14 @@ function wrapperSuppression(
         return part === null ? [] : [part];
       }),
   );
+  const everyOf = runs.flatMap((parts) => anyOf(parts));
+  const doubt = everyOf.find((one) => one.doubt !== undefined)?.doubt;
   const found = runs.some((parts) => parts.length === 0)
     ? null
     : {
-        everyOf: runs.flatMap((parts) => anyOf(parts)),
+        everyOf,
         runsBlockOnce: false,
+        ...(doubt === undefined ? {} : { doubt }),
       };
   table.answers.set(key, found);
   return found;
@@ -311,17 +386,22 @@ function wrapperSuppression(
 /**
  * What a run under several suppressing calls rescues: whatever any one of
  * them rescues. Each of them rescues what each of its own runs does, so
- * the answer pairs one entry from each call in every way.
+ * the answer pairs one entry from each call in every way. The pair is in
+ * doubt only when both are.
  */
 function anyOf(parts: readonly Suppression[]): SuppressedClasses[] {
-  return parts.reduce<SuppressedClasses[]>(
+  const [first, ...rest] = parts;
+  return rest.reduce<SuppressedClasses[]>(
     (sofar, part) =>
       sofar.flatMap((one) =>
         part.everyOf.map((other) => ({
           classes: [...new Set([...one.classes, ...other.classes])],
           listedBy: [...one.listedBy, ...other.listedBy],
+          ...(one.doubt !== undefined && other.doubt !== undefined
+            ? { doubt: one.doubt }
+            : {}),
         })),
       ),
-    [{ classes: [], listedBy: [] }],
+    [...(first?.everyOf ?? [])],
   );
 }

@@ -378,6 +378,12 @@ export interface RbSuppressingCall {
   classes: string[] | "arguments";
   /** Set for a method a project calls without a receiver, as it calls one of Kernel's. */
   withoutReceiver?: boolean;
+  /**
+   * The version of a gem the entry applies from, compared on its major
+   * and minor numbers against the version the project's Gemfile.lock
+   * locks. Where the lock can't be read, the call may rescue the classes.
+   */
+  from?: { gem: string; version: string };
 }
 
 /**

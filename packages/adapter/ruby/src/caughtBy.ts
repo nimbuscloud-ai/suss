@@ -182,7 +182,7 @@ function handlersAt(
     (call) => suppressionAt(call, reading.facts) !== null,
   );
   return around.flatMap(({ at, clauses }): CaughtBy[] => {
-    const late = runsLater(node, at) ? { thrown: "may" as const } : {};
+    const late = mayNotSee(node, at, reading);
     // An `ensure` runs after the rescues of its body, whichever of them ran.
     const cleanup = clauses.filter((one) => one.type === "ensure");
     const rescues = clauses.filter((one) => one.type !== "ensure");
@@ -193,6 +193,19 @@ function handlersAt(
         ...late,
       }));
   });
+}
+
+/** Whether the handler at `at` may not see what `node` raises, and why when the run can say. */
+function mayNotSee(
+  node: RbNode,
+  at: RbNode,
+  reading: Reading,
+): Pick<CaughtBy, "thrown" | "reason"> {
+  const doubt = suppressionAt(at, reading.facts)?.doubt;
+  if (doubt !== undefined) {
+    return { thrown: "may", reason: doubt };
+  }
+  return runsLater(node, at) ? { thrown: "may" } : {};
 }
 
 /** Whether a lambda is between the two, so the code may run once the handler is over. */
