@@ -154,6 +154,66 @@ describe("the functions a route reaches", () => {
     ]);
   });
 
+  /**
+   * The gaps for `callee` in `finish`, written in `BaseJob` (declared as
+   * `base`) as `self.ledger().post()` and then `callee`, run on CreateJob,
+   * which keeps a summary since it links the ledger, and on its own class.
+   */
+  async function finishGapsFor(
+    base: string,
+    callee: string,
+  ): Promise<{ onCreate: string[]; own: string[] }> {
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from somelib import Worker",
+      "",
+      "class CreateLedger:",
+      "    def post(self):",
+      "        return 1",
+      "",
+      `${base}:`,
+      "    def finish(self):",
+      "        self.ledger().post()",
+      `        return ${callee}("done")`,
+      "",
+      "class CreateJob(BaseJob):",
+      "    def ledger(self):",
+      "        return CreateLedger()",
+      "",
+      '@app.post("/create")',
+      "def create():",
+      "    return CreateJob().finish()",
+    ]);
+
+    const summaries = await extract();
+    const onCreate = unitOn(summaries, "finish", "CreateJob");
+    expect(calls(onCreate)).toContainEqual([
+      "self.ledger().post",
+      summaryIdentifier(unitNamed(summaries, "post")),
+    ]);
+    const described = (summary: BehavioralSummary) =>
+      summary.gaps
+        .filter((gap) => gap.callee === callee)
+        .map((gap) => gap.description ?? "");
+    return {
+      onCreate: described(onCreate),
+      own: described(unitOn(summaries, "finish", undefined)),
+    };
+  }
+
+  it("reads a call on what a library method returned as its own class does, on a subclass", async () => {
+    const gaps = await finishGapsFor(
+      "class BaseJob(Worker)",
+      "self.client().publish",
+    );
+    expect(gaps.onCreate).toEqual(gaps.own);
+  });
+
+  it("reads a call on what a method no class declares returned as its mixin does, on a subclass", async () => {
+    const gaps = await finishGapsFor("class BaseJob", "self.redis().publish");
+    expect(gaps.onCreate).toEqual(gaps.own);
+  });
+
   it("gives a helper the route calls a library summary and links the call to it", async () => {
     write("app/store.py", ["def read_orders():", "    return fetch_all()"]);
     write("app/main.py", [

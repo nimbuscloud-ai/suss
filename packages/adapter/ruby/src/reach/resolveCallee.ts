@@ -415,19 +415,15 @@ function receiverValue(
   return { outcome, objects: objectsBehind(ctx.facts, spelling.key) };
 }
 
-/** A method that ran on the subclass whose lookup this run could not finish, so what it returned is unknown. */
-const UNSETTLED_RETURN: ReceiverValue = {
-  outcome: { kind: "unsettled" },
-  objects: [],
-};
-
 /**
  * What a receiver that is a call on `self` gives back on the subclass a
- * method runs on. The rules answer for every override the call may run,
- * and on one subclass only the method its own lookup finds runs. Null
- * for any other receiver, in a method running on its own class, and for
- * a call that gives back `self` or one made from it, as `new` does,
- * which `asCallee` already reads as the subclass.
+ * method runs on: what the method the subclass's own lookup finds
+ * returns, where the rules read the base class's method. Null for any
+ * other receiver, in a method running on its own class, for a call that
+ * gives back `self` or one made from it, as `new` does, which `asCallee`
+ * already reads as the subclass, and when the lookup doesn't find a
+ * method, as for a has_many the pack declares, which leaves the rules'
+ * answer.
  */
 function returnedOnSubclass(
   spelling: ReceiverSpelling,
@@ -448,7 +444,7 @@ function returnedOnSubclass(
   }
   const runs = resolveImplicitSelf(sent.name, site, ctx);
   if (runs.kind !== "followed") {
-    return UNSETTLED_RETURN;
+    return null;
   }
   const functionKey = nodeId(runs.target.file, runs.target.node);
   return {

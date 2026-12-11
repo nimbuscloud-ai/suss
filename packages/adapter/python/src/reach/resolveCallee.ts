@@ -231,10 +231,10 @@ function onReceiverClass(
 
 /**
  * The method a call runs on what a call on the own receiver gave back,
- * as `self.ledger().post()`, on the subclass the scanned method runs on.
- * The rules answer for every override `ledger` may be, and on one
- * subclass only the one its own lookup finds runs. Null for any other
- * receiver.
+ * as `self.ledger().post()`, on the subclass the scanned method runs on,
+ * where the subclass's own `ledger` runs. Null for any other receiver, and
+ * when the subclass's lookup doesn't find a member, which leaves the
+ * rules' answer.
  */
 function returnedOnSubclass(
   call: PyNode,
@@ -249,7 +249,7 @@ function returnedOnSubclass(
   }
   const runs = memberOf(ctx.facts, own.cls.key, sent, resolutionProgram());
   if (runs === null) {
-    return { kind: "stopped", reason: "unsettledValue" };
+    return null;
   }
   const returned = returnedValues(ctx.facts, runs);
   resolveCalls(ctx.facts, returned);
