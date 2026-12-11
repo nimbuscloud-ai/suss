@@ -33,6 +33,8 @@ export interface HelperRaise {
   arrival: Arrival;
   /** False when a handler on the way may catch it. */
   sure: boolean;
+  /** Why a handler around the call may catch it, when the adapter said. */
+  whyMaybeCaught?: string;
 }
 
 /**

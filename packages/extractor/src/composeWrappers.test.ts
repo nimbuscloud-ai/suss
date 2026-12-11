@@ -7,7 +7,7 @@ import {
 } from "@suss/behavioral-ir";
 
 import { composeUnits } from "./composeUnits.js";
-import { composeWrappers } from "./composeWrappers.js";
+import { composeWrappers, lowConfidence } from "./composeWrappers.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 
 import type {
@@ -787,6 +787,26 @@ describe("composeWrappers and the classes an error handler catches", () => {
     expect(caught(gemError, [MISSING, anyException])).toEqual([
       ["respond_error", false],
     ]);
+  });
+
+  it("gives a handler's outcome the reason a handler in the route may have caught the throw first", () => {
+    const why = lowConfidence("the gem's version wasn't read");
+    const thrown: Transition = {
+      ...raises("LimitReached", ["StandardError", "Exception"]),
+      metadata: withWrapperMetadata(undefined, { catchUncertain: true }),
+      confidence: why,
+    };
+    const route = unit("update", "app/controllers/settings.rb", [thrown], {
+      wrappers: [LIMIT],
+    });
+    const [composed] = composeWrappers([route, ...handlerUnits]);
+    const handled = composed.transitions.find(
+      (transition) => fromOf(transition) === "respond_limit",
+    );
+    expect(readWrapperMetadata(handled as Transition)?.catchUncertain).toBe(
+      true,
+    );
+    expect(handled?.confidence).toEqual(why);
   });
 
   it("marks every handler that lists classes as uncertain for a throw with no class", () => {

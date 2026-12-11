@@ -208,6 +208,28 @@ export function getsOut(
 }
 
 /**
+ * Why `getsOut` answered maybe, when the first handler on the way that
+ * may catch the exception is one the adapter said may not see it, and
+ * gave the reason. Undefined for a doubt from anything else.
+ */
+export function whyMaybeCaught(
+  caughtBy: readonly (readonly CaughtBy[])[] | undefined,
+  exception: ExceptionRead,
+  arrival: Arrival,
+): string | undefined {
+  const place = (caughtBy ?? []).find(
+    (around) => getsPastAll(around, exception, arrival) === "maybe",
+  );
+  const first = place?.find(
+    (one) => getsPast(one, exception, arrival) === "maybe",
+  );
+  // The reason is for an error thrown as the code runs, the only kind it's set for.
+  return arrival === "thrown" && first?.thrown === "may"
+    ? first.reason
+    : undefined;
+}
+
+/**
  * Whether a `catch` around that catches the exception first passes it to
  * a function the caller passed in, `next(err)`, so it leaves by that call
  * rather than as a throw.
@@ -233,6 +255,13 @@ export function raiseLeaves(
     return "yes";
   }
   return getsOut(branch.caughtBy, exceptionOfBranch(branch), "thrown");
+}
+
+/** The reason a branch's raise may get past the handlers around it, when the adapter gave one. */
+export function whyRaiseMayLeave(
+  branch: Pick<RawBranch, "terminal" | "raised" | "caughtBy">,
+): string | undefined {
+  return whyMaybeCaught(branch.caughtBy, exceptionOfBranch(branch), "thrown");
 }
 
 /** Whether the `catch` among these handlers that catches the branch's throw passes it to a function the caller passed in. */
