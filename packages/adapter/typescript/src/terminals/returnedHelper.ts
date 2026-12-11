@@ -27,7 +27,7 @@ import {
   tryMatchFunctionCall,
   tryMatchParameterMethodCall,
 } from "./returns.js";
-import { argumentsPassing, isOnParameter } from "./shared.js";
+import { addressesPassed, isOnParameter } from "./shared.js";
 
 import type { TerminalPattern } from "@suss/extractor";
 import type { CallExpression, Expression } from "ts-morph";
@@ -36,7 +36,7 @@ import type { ResolutionStore } from "../facts/store.js";
 import type { Substitutions } from "../helperArguments.js";
 import type { OriginatesFrom } from "../resolve/invocationEffects.js";
 import type { HelperRead } from "../responseHelpers.js";
-import type { FoundTerminal } from "./shared.js";
+import type { AddressAt, FoundTerminal } from "./shared.js";
 
 /** A helper being read for one call: what its parameters were passed, and the functions read on the way to it. */
 export interface HelperCall {
@@ -186,15 +186,16 @@ const IN_HELPER: Partial<Record<TerminalPattern["match"]["type"], InHelper>> = {
  * A pattern on one of the caller's parameters, moved to each parameter of
  * the helper that the call passes it to. None when the call doesn't pass it.
  */
-export function movedToHelper<
-  P extends { parameterPosition?: number | undefined },
->(pattern: P, call: CallExpression, func: FunctionRoot): P[] {
-  if (pattern.parameterPosition === undefined) {
-    return [];
-  }
-  return argumentsPassing(call, func, pattern.parameterPosition).map(
-    (position) => ({ ...pattern, parameterPosition: position }),
-  );
+export function movedToHelper<P extends AddressAt>(
+  pattern: P,
+  call: CallExpression,
+  func: FunctionRoot,
+): P[] {
+  const { parameterProperty: _property, ...rest } = pattern;
+  return addressesPassed(call, func, pattern).map((address) => ({
+    ...rest,
+    ...address,
+  })) as P[];
 }
 
 export function patternsInHelper(

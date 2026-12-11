@@ -70,6 +70,7 @@ import {
   findStatusWrites,
   type WrittenStatus,
 } from "./terminals/statusWrites.js";
+import { findUnreadSendSites } from "./terminals/unreadSendSites.js";
 import {
   lastUnfollowedText,
   pathsWithNothingSent,
@@ -102,6 +103,7 @@ import type {
   SettledCondition,
   StatusWritePattern,
   TerminalPattern,
+  UnreadSendPattern,
 } from "@suss/extractor";
 import type { FunctionRoot } from "./conditions.js";
 import type { ResolutionStore } from "./facts/store.js";
@@ -479,6 +481,12 @@ interface UnreadWays {
   caughtThrows: (readonly CaughtThrow<Node>[])[];
 }
 
+/** The text of the value `return reply` gives back, which becomes the status of the response it leaves unread. */
+function returnedValueText(node: Node): string | null {
+  const value = Node.isReturnStatement(node) ? node.getExpression() : undefined;
+  return value === undefined ? null : peelValue(value).getText();
+}
+
 /**
  * Every branch a function produces: one per path that reaches a
  * terminal, with the conditions on that path and the effects that fire
@@ -502,6 +510,7 @@ export function extractRawBranches(
   statusWrites: readonly StatusWritePattern[] = [],
   within?: HelperCall,
   continuations: readonly number[] = [],
+  unreadSends: readonly UnreadSendPattern[] = [],
 ): RawBranchResult {
   const keepsArms = keepsArmsIn?.(func);
   const walk = () => ({
@@ -539,7 +548,7 @@ export function extractRawBranches(
   });
   // A helper read for one call depends on what that call passed, so its
   // walk isn't kept for the next reader of the same body.
-  const { terminals, invocations, recognized } =
+  const walked =
     within === undefined
       ? walkBodyOnce(
           func,
@@ -558,6 +567,15 @@ export function extractRawBranches(
           walk,
         )
       : walk();
+  const { invocations, recognized } = walked;
+  const elsewhere = findUnreadSendSites(
+    func,
+    within === undefined ? unreadSends : [],
+  );
+  // `return reply` hands the response on, so it is never a returned value.
+  const terminals = walked.terminals.filter(
+    ({ node }) => !elsewhere.returns.has(node),
+  );
 
   // One condition list per path from entry to terminal. Anything the
   // path engine cannot enumerate comes back as the enclosing conditions
@@ -615,11 +633,12 @@ export function extractRawBranches(
         ]),
     ...helperCalls.handOffs,
   ]);
-  const { unfollowed } = helperCalls;
+  const unfollowed = [...helperCalls.unfollowed, ...elsewhere.marks];
   // A helper read for a caller lists the calls it can't follow, and its
   // caller gives the unread response for them.
   const floor =
-    within === undefined && unfollowed.length > 0
+    within === undefined &&
+    (unfollowed.length > 0 || elsewhere.returns.size > 0)
       ? unreadFloorOf(func, terminalPatterns)
       : null;
   const errorName = handedErrorName(func, terminalPatterns);
@@ -681,23 +700,32 @@ export function extractRawBranches(
   if (unreadFound.length > 0) {
     const result = nothingSentOn(unreadFound.map(({ node }) => node));
     for (const found of unreadFound) {
-      const onFloor = floorReturns.includes(found);
+      const added = floorReturns.includes(found);
+      // `return reply` sends nothing suss read on any path, while another
+      // return does so only on a path that handed the response on. It
+      // stays a terminal on a path that sent already, which gives it none.
+      const handsOn = elsewhere.returns.has(found.node);
       const kept = unreadWays(
         result.byTerminal.get(found.node) ?? [],
         result.marks.get(found.node) ?? [],
         result.caughtThrows?.get(found.node) ?? [],
         unfollowedAt,
-        onFloor,
+        added && !handsOn,
       );
       byTerminal.set(found.node, kept.ways);
-      unreadText.set(found.node, kept.texts);
+      unreadText.set(
+        found.node,
+        handsOn
+          ? kept.texts.map((text) => text ?? returnedValueText(found.node))
+          : kept.texts,
+      );
       caughtOn.set(found.node, kept.caughtThrows);
       const placed = result.placement.get(found.node);
-      if (onFloor && kept.ways.length > 0) {
+      if (added && (kept.ways.length > 0 || handsOn)) {
         terminals.push(found);
       }
 
-      if (onFloor && placed !== undefined) {
+      if (added && placed !== undefined) {
         placement.set(found.node, placed);
       }
     }

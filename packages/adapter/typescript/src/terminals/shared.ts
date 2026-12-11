@@ -59,17 +59,68 @@ export function parameterPositionOf(
   return position === -1 ? null : position;
 }
 
+/** Where a pattern reads the response, once a role has become a position. */
+export interface AddressAt {
+  parameterPosition?: number | undefined;
+  parameterProperty?: string | undefined;
+}
+
+/**
+ * Whether `node` is the response at `address`: the parameter itself, or
+ * the property of it the address gives, as `reply.raw` is.
+ */
+export function isAddressed(
+  node: Node,
+  func: FunctionRoot,
+  address: AddressAt,
+): boolean {
+  const { parameterPosition, parameterProperty } = address;
+  if (parameterPosition === undefined) {
+    return false;
+  }
+  if (parameterProperty === undefined) {
+    return parameterPositionOf(node, func) === parameterPosition;
+  }
+  return (
+    Node.isPropertyAccessExpression(node) &&
+    node.getName() === parameterProperty &&
+    parameterPositionOf(peelValue(node.getExpression()), func) ===
+      parameterPosition
+  );
+}
+
 /** The positions of the arguments at which `call` passes `func`'s parameter at `position`. */
 export function argumentsPassing(
   call: CallExpression,
   func: FunctionRoot,
   position: number,
 ): number[] {
-  return call
-    .getArguments()
-    .flatMap((argument, at) =>
-      parameterPositionOf(peelValue(argument), func) === position ? [at] : [],
-    );
+  return addressesPassed(call, func, { parameterPosition: position }).map(
+    ({ parameterPosition }) => parameterPosition,
+  );
+}
+
+/**
+ * Where the response at `address` is in the function `call` calls: at
+ * each argument that is the response, and under each argument that is
+ * the parameter the response is a property of.
+ */
+export function addressesPassed(
+  call: CallExpression,
+  func: FunctionRoot,
+  address: AddressAt,
+): { parameterPosition: number; parameterProperty?: string }[] {
+  const { parameterPosition, parameterProperty } = address;
+  return call.getArguments().flatMap((argument, at) => {
+    const passed = peelValue(argument);
+    if (isAddressed(passed, func, address)) {
+      return [{ parameterPosition: at }];
+    }
+    return parameterProperty !== undefined &&
+      parameterPositionOf(passed, func) === parameterPosition
+      ? [{ parameterPosition: at, parameterProperty }]
+      : [];
+  });
 }
 
 /** A terminal match written on one of the unit's parameters, such as the response object. */

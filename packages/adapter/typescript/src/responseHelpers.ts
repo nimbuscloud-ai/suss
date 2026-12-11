@@ -27,7 +27,7 @@ import {
   projectFunctionCalled,
 } from "./terminals/helperResolution.js";
 import { movedToHelper, patternsInHelper } from "./terminals/returnedHelper.js";
-import { argumentsPassing, isOnParameter } from "./terminals/shared.js";
+import { addressesPassed, isOnParameter } from "./terminals/shared.js";
 import { callsContinuation } from "./unreadSends.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
@@ -94,11 +94,7 @@ export function responseHelperCalls(
 ): ResponseHelperCalls {
   const depth = reading.within?.reading ?? [];
   const onResponse = reading.patterns.flatMap(({ kind, match }) =>
-    kind === "response" &&
-    isOnParameter(match) &&
-    match.parameterPosition !== undefined
-      ? [match.parameterPosition]
-      : [],
+    kind === "response" && isOnParameter(match) ? [match] : [],
   );
   const found: ResponseHelperCalls = { handOffs: [], unfollowed: [] };
   if (onResponse.length === 0) {
@@ -114,7 +110,7 @@ export function responseHelperCalls(
       sends.has(call) ||
       callsContinuation(call, func, reading.continuations) ||
       !onResponse.some(
-        (position) => argumentsPassing(call, func, position).length > 0,
+        (address) => addressesPassed(call, func, address).length > 0,
       )
     ) {
       continue;

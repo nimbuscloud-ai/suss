@@ -1497,15 +1497,58 @@ export type StatusWritePattern =
     } & ParameterAddress);
 
 /**
+ * A statement that says the response goes out through code the pack
+ * doesn't describe, without sending it:
+ *
+ *   return reply;   await reply;   reply.hijack();   reply.sent = true;
+ *
+ * A path through one that sent nothing suss read gets a response suss
+ * didn't read, with the statement's text as its status. On a path that
+ * sent already it adds nothing. A return this matches is never also a
+ * `returnStatement` terminal.
+ */
+export interface UnreadSendPattern {
+  match: UnreadSendMatch;
+}
+
+export type UnreadSendMatch =
+  | ({
+      /** `return reply` or `return await reply`. */
+      type: "parameterReturn";
+    } & ParameterAddress)
+  | ({
+      /** `await reply;` on a line of its own. */
+      type: "parameterAwait";
+    } & ParameterAddress)
+  | ({
+      /** `reply.hijack()`. */
+      type: "parameterMethodCall";
+      method: string;
+    } & ParameterAddress)
+  | ({
+      /** `reply.sent = true`. */
+      type: "parameterPropertyWrite";
+      property: string;
+    } & ParameterAddress);
+
+/**
  * Which parameter is the response object a pattern reads. Express always
  * passes it second, so its pack gives the position. A Nest handler takes
  * it wherever its `@Res()` decorator is, so that pack gives the role its
  * input mapping assigns. A pattern whose role no parameter of the unit
  * has does not apply to that unit.
  */
-export type ParameterAddress =
+export type ParameterAddress = (
   | { parameterPosition: number; parameterRole?: undefined }
-  | { parameterRole: string; parameterPosition?: undefined };
+  | { parameterRole: string; parameterPosition?: undefined }
+) & {
+  /**
+   * The response is this property of the parameter. Fastify's reply has
+   * Node's own response as `reply.raw`, so Node's patterns read it at
+   * `{ parameterPosition: 1, parameterProperty: "raw" }`.
+   */
+  parameterProperty?: string;
+};
 
 /** What a handler sends through one library a framework can run on. */
 export interface PlatformPatterns {
@@ -2165,6 +2208,12 @@ export interface PatternPack {
    * this out.
    */
   statusWrites?: StatusWritePattern[];
+  /**
+   * The statements that say the response goes out somewhere this pack
+   * doesn't describe, such as Fastify's `return reply`. Only the
+   * TypeScript adapter reads them.
+   */
+  unreadSends?: UnreadSendPattern[];
   /**
    * The libraries the framework can run on, for one such as Nest whose
    * handler can take that library's own response object. The first is
