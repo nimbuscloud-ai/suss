@@ -50,7 +50,7 @@ import { handlersIn, withHandlers } from "./caughtBy.js";
 import { askClientCallReads, clientCallUnits } from "./clientCalls.js";
 import { createConstantFileCache } from "./constantPath.js";
 import { rubyModuleOps } from "./declaredDiscovery.js";
-import { ExceptionReader } from "./exceptionClasses.js";
+import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { nodeId, readKey } from "./facts/values.js";
 import {
   controllerFilterChain,
@@ -85,7 +85,6 @@ import {
   withSlotSources,
 } from "./provenance.js";
 import { raisedStatusBranches, raisesRead } from "./raisedStatuses.js";
-import { raisedClassRef } from "./raises.js";
 import { libraryUnit } from "./reach/closure.js";
 import {
   hookReference,
@@ -136,7 +135,7 @@ import type {
 import type { BlockConfigures, BodyBlocks, CallArgs, Range } from "./ast.js";
 import type { ConstantFileCache } from "./constantPath.js";
 import type { DynamicNames } from "./defineMethod.js";
-import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { ControllerFilter, FilterLink } from "./filters.js";
 import type {
   DeclaredOutput,
@@ -800,11 +799,7 @@ async function controllerActionUnits(
   );
 
   const respondingHelper = respondingHelpersOf(ancestry, pattern, options);
-  const exceptions = new ExceptionReader(
-    lookup,
-    pattern.libraryExceptions ?? {},
-  );
-  const caught = await handlerClasses(filters, exceptions);
+  const caught = handlerClasses(filters, options.exceptions);
   const handlersAround = (actionName: string): HandlerClasses[] =>
     filters
       .filter((filter) => filterCoversAction(filter, actionName))
@@ -826,12 +821,7 @@ async function controllerActionUnits(
         ? {}
         : {
             raises: {
-              ...(await raisesReadIn(
-                filter.method,
-                filter.nesting,
-                exceptions,
-                options,
-              )),
+              ...raisesReadIn(filter.method, options),
               handlers: "eachRoute",
             },
             raised: raisedStatusBranches(
@@ -872,12 +862,7 @@ async function controllerActionUnits(
       .filter((link) => filterCoversAction(filterOf(link), actionName))
       .map((link) => referenceTo(link));
     const raises: RaisesRead = {
-      ...(await raisesReadIn(
-        method,
-        block.info.bodyNesting,
-        exceptions,
-        options,
-      )),
+      ...raisesReadIn(method, options),
       handlers: handlersAround(actionName),
     };
     // An action routed twice, such as `update` under both PATCH and PUT,
@@ -943,41 +928,32 @@ function routesOf(
 }
 
 /** The exception classes each handler is registered for. */
-async function handlerClasses(
+function handlerClasses(
   filters: readonly ControllerFilter[],
-  exceptions: ExceptionReader,
-): Promise<Map<ControllerFilter, HandlerClasses>> {
+  exceptions: RunExceptions = RUBY_EXCEPTIONS,
+): Map<ControllerFilter, HandlerClasses> {
   const caught = new Map<ControllerFilter, HandlerClasses>();
   for (const filter of filters) {
     if (filter.filter.onThrow !== true) {
       continue;
     }
 
-    const classes: ExceptionClass[] = [];
-    for (const ref of filter.rescues.refs) {
-      classes.push(await exceptions.read(ref));
-    }
-    caught.set(filter, { classes, someUnread: filter.rescues.someUnread });
+    caught.set(filter, {
+      classes: filter.rescues.refs.map((ref) => exceptions.read(ref)),
+      someUnread: filter.rescues.someUnread,
+    });
   }
   return caught;
 }
 
 /** Each raise in a method once for every class it may raise, with a null class for one the source computes, and the handlers around it. */
-async function raisesReadIn(
+function raisesReadIn(
   method: RbNode,
-  nesting: readonly string[],
-  exceptions: ExceptionReader,
   bodyRead: BodyReadOptions,
-): Promise<Omit<RaisesRead, "handlers">> {
+): Omit<RaisesRead, "handlers"> {
   const raised = new NodeMap<RaiseRead[]>();
   for (const raise of raisesRead(method, bodyRead.exceptions, bodyRead.facts)) {
-    const ref = raisedClassRef(raise.call, nesting, bodyRead.facts);
-    const exception =
-      ref === null ? raise.exception : await exceptions.read(ref);
-    raised.set(raise.call, [
-      ...(raised.get(raise.call) ?? []),
-      { ...raise, exception },
-    ]);
+    raised.set(raise.call, [...(raised.get(raise.call) ?? []), raise]);
   }
   return { raised };
 }
