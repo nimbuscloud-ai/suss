@@ -3,9 +3,12 @@
 import { Node } from "ts-morph";
 
 import {
+  bodyOwning,
   declaresALocal,
   isWrittenAgain,
   valuesAssignedTo,
+  writeNodesOf,
+  writesThroughLocal,
 } from "./facts/assignments.js";
 import { isReadBeforeWrites } from "./facts/readOrder.js";
 import {
@@ -13,6 +16,7 @@ import {
   thenLikeCall,
   thenParameterLink,
 } from "./promiseThen.js";
+import { mayRunIn } from "./resolve/unitCalls.js";
 import { bindingStepsOf, takenApartBy } from "./walk/bindingPattern.js";
 import { peelValue } from "./walk/unwrap.js";
 
@@ -234,13 +238,55 @@ function subjectAt(expr: Expression, place: Place): ValueRef {
       return { type: "unresolved", sourceText };
     }
 
-    const resolved = declaresALocal(decl)
-      ? resolveLocal(expr, decl, place)
-      : null;
+    if (!declaresALocal(decl)) {
+      return { type: "unresolved", sourceText };
+    }
+    const resolved = resolveLocal(expr, decl, place);
+    if (isCaptured(decl, place.unit)) {
+      return capturedValue(expr, decl, resolved, place.unit);
+    }
     return resolved ?? { type: "unresolved", sourceText };
   }
 
   return { type: "unresolved", sourceText };
+}
+
+/** Whether a function around the unit declares the local. A local the module declares resolves the same in every unit. */
+function isCaptured(decl: LocalDeclaration, unit: Node): boolean {
+  return (
+    !Node.isSourceFile(bodyOwning(decl)) && !decl.getAncestors().includes(unit)
+  );
+}
+
+/**
+ * What a name the unit captures is. A value that starts at a call, or
+ * that nothing resolves, is whatever the enclosing function left it with
+ * when the unit runs, which the IR calls `state`. A literal or an input
+ * keeps resolving. A name the run itself writes, directly or through a
+ * member, has no one value the read can be said to see.
+ */
+function capturedValue(
+  name: Identifier,
+  decl: LocalDeclaration,
+  resolved: ValueRef | null,
+  unit: Node,
+): ValueRef {
+  if (resolved !== null && keepsResolving(resolved)) {
+    return resolved;
+  }
+  const written = [...writeNodesOf(decl), ...writesThroughLocal(decl)];
+  return written.some((write) => mayRunIn(write, unit))
+    ? { type: "unresolved", sourceText: name.getText() }
+    : { type: "state", name: name.getText() };
+}
+
+function keepsResolving(ref: ValueRef): boolean {
+  const start = startOf(ref);
+  return start.type === "input" || start.type === "literal";
+}
+
+function startOf(ref: ValueRef): ValueRef {
+  return ref.type === "derived" ? startOf(ref.from) : ref;
 }
 
 function resolveLocal(

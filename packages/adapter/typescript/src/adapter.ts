@@ -249,6 +249,7 @@ import {
 import { enrichRethrows } from "./resolve/rethrowEnrichment.js";
 import { sourceDeclarationsBehind } from "./resolve/sourceDeclaration.js";
 import { unfollowedCallGap } from "./resolve/unfollowedCall.js";
+import { withUnitCalls } from "./resolve/unitCalls.js";
 import {
   bodyCalleesOf,
   type ResponseHandOffOptions,
@@ -854,17 +855,19 @@ export function extractCodeStructure(
   try {
     // One table per unit: every shape read during this call goes into it.
     const read = withDefinitions(() =>
-      readCodeStructure(
-        unit,
-        pack,
-        invocationRecognizers,
-        accessRecognizers,
-        barriers,
-        resolution,
-        originatesFrom,
-        anchorCallsOf,
-        resolveCallee,
-        everyUnit,
+      withUnitCalls(resolution, () =>
+        readCodeStructure(
+          unit,
+          pack,
+          invocationRecognizers,
+          accessRecognizers,
+          barriers,
+          resolution,
+          originatesFrom,
+          anchorCallsOf,
+          resolveCallee,
+          everyUnit,
+        ),
       ),
     );
     return read.definitions === null

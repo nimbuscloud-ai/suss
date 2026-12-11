@@ -854,7 +854,7 @@ A `ValueRef` points at a value inside a code unit. Each variant records where th
 | `dependency` | The result of a call. `name` is the callee expression as text (`"db.findById"`), and `accessChain` is any property access before the value is tested. |
 | `derived` | A composed reference. `from` is the parent and `derivation` is how this one was produced. |
 | `literal` | A constant, usually the right-hand side of a comparison. |
-| `state` | Component state, a closure variable or a module-level variable. |
+| `state` | A variable the unit reads from a function around it, such as a component's state or a ref, when its value starts at a call or at something the extractor can't resolve. `name` is the variable's name. |
 | `unresolved` | The extractor couldn't work out where the value came from. The reference keeps the source text that was tested. |
 
 The `from` and `derivation` pairing is what makes a `ValueRef` a tree: `container.repository.lastCommit` is a `derived` of a `derived` of a `dependency`.

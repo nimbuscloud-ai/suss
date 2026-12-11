@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject, testCompilerOptions } from "@suss/test-project";
 
+import { ResolutionStore } from "./facts/store.js";
+import { withUnitCalls } from "./resolve/unitCalls.js";
 import { resolveSubject as subjectIn } from "./subjects.js";
 
 import type { Expression } from "ts-morph";
@@ -1194,5 +1196,160 @@ describe("Promise .then parameter binding", () => {
       from: { type: "unresolved", sourceText: "err" },
       derivation: { type: "propertyAccess", property: "code" },
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A name the unit captures from a function around it
+// ---------------------------------------------------------------------------
+
+describe("resolveSubject: a name the unit captures", () => {
+  /** The subject of each argument passed to `seen` in the function `unit` inside `Panel`. */
+  function seenIn(
+    body: string,
+    { unit = "onSave", knowsCalls = true } = {},
+  ): unknown[] {
+    const file = createTestProject().createSourceFile(
+      "/panel.ts",
+      `declare function useThing(): any;
+       declare function useRef(value?: any): { current: any };
+       declare function useEffect(run: () => void): void;
+       declare function format(value: any): any;
+       declare function seen(value: any): any;
+       export function Panel(props: { quiet: boolean }) {
+         ${body}
+       }`,
+    );
+    const panel = file.getFunctionOrThrow("Panel");
+    const root = unit === "Panel" ? panel : panel.getFunctionOrThrow(unit);
+    const read = () =>
+      root
+        .getDescendantsOfKind(SyntaxKind.CallExpression)
+        .filter((call) => call.getExpression().getText() === "seen")
+        .map((call) => subjectIn(call.getArguments()[0] as Expression, root));
+    return withUnitCalls(knowsCalls ? new ResolutionStore() : undefined, read);
+  }
+
+  const state = (name: string) => ({ type: "state", name });
+  const unresolved = (sourceText: string) => ({
+    type: "unresolved",
+    sourceText,
+  });
+  const current = (from: unknown) => ({
+    type: "derived",
+    from,
+    derivation: { type: "propertyAccess", property: "current" },
+  });
+
+  it.each([
+    ["a hook's result", "const thing = useThing();", "thing"],
+    ["an element of one", "const [thing] = useThing();", "thing"],
+    ["a property of one", "const { thing } = useThing();", "thing"],
+    ["a call during render", "const thing = format(props.quiet);", "thing"],
+    ["a test during render", "const thing = props.quiet === true;", "thing"],
+  ])("reads %s as state", (_, declaration, name) => {
+    expect(
+      seenIn(`${declaration} function onSave() { seen(${name}); }`),
+    ).toEqual([state(name)]);
+  });
+
+  it("keeps resolving a captured literal and an input", () => {
+    expect(
+      seenIn(`const limit = 5; const { quiet } = props;
+        function onSave() { seen(limit); seen(quiet); seen(props.quiet); }`),
+    ).toEqual([
+      { type: "literal", value: 5 },
+      {
+        type: "derived",
+        from: { type: "input", inputRef: "props", path: [] },
+        derivation: { type: "destructured", field: "quiet" },
+      },
+      {
+        type: "derived",
+        from: { type: "input", inputRef: "props", path: [] },
+        derivation: { type: "propertyAccess", property: "quiet" },
+      },
+    ]);
+  });
+
+  it("reads a call the unit makes on a captured value as that call", () => {
+    const ok = (name: string) => ({
+      type: "derived",
+      from: { type: "dependency", name, accessChain: [] },
+      derivation: { type: "propertyAccess", property: "ok" },
+    });
+    expect(
+      seenIn(`const api = useThing();
+        async function onSave() {
+          const res = await api.get("/items");
+          const out = format(res);
+          seen(res.ok);
+          seen(out.ok);
+        }`),
+    ).toEqual([ok("api.get"), ok("format")]);
+  });
+
+  it("reads a local of the unit that a closure in it reads as before", () => {
+    expect(
+      seenIn("const thing = useThing(); [1].map(() => seen(thing));", {
+        unit: "Panel",
+      }),
+    ).toEqual([{ type: "dependency", name: "useThing", accessChain: [] }]);
+  });
+
+  it.each([
+    ["the unit", "function onSave() { ref.current = 1; seen(ref.current); }"],
+    [
+      "a closure in the unit",
+      "function onSave() { [1].map(() => { ref.current = 1; }); seen(ref.current); }",
+    ],
+    [
+      "a function the unit calls",
+      "function keep() { ref.current = 1; } function onSave() { keep(); seen(ref.current); }",
+    ],
+    [
+      "a function that one calls",
+      "function set() { ref.current = 1; } function keep() { set(); } function onSave() { keep(); seen(ref.current); }",
+    ],
+  ])("leaves a captured value %s writes through unresolved", (_, body) => {
+    expect(seenIn(`const ref = useRef(); ${body}`)).toEqual([
+      current(unresolved("ref")),
+    ]);
+  });
+
+  it.each([
+    [
+      "an element of",
+      "const cache = useThing(); function onSave() { cache[0] = 1; seen(cache); }",
+    ],
+    [
+      "the name",
+      "let cache = useThing(); function onSave() { cache = format(1); seen(cache); }",
+    ],
+  ])("leaves a captured value the unit writes %s unresolved", (_, body) => {
+    expect(seenIn(body)).toEqual([unresolved("cache")]);
+  });
+
+  it.each([
+    ["an effect", "useEffect(() => { ref.current = 1; });"],
+    [
+      "a function the unit doesn't call",
+      "function keep() { ref.current = 1; }",
+    ],
+  ])("reads a captured value %s writes as state", (_, write) => {
+    expect(
+      seenIn(`const ref = useRef(); ${write}
+        function onSave() { seen(ref.current); }`),
+    ).toEqual([current(state("ref"))]);
+  });
+
+  it("leaves a value written outside the unit unresolved when nothing says what the unit calls", () => {
+    expect(
+      seenIn(
+        `const ref = useRef(); useEffect(() => { ref.current = 1; });
+         function onSave() { seen(ref.current); }`,
+        { knowsCalls: false },
+      ),
+    ).toEqual([current(unresolved("ref"))]);
   });
 });

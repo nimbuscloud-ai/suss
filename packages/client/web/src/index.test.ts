@@ -281,6 +281,57 @@ describe("webFetchPack — integration", () => {
     expect(handsBack("fetchKite")).toBe(true);
     expect(handsBack("copyKite")).toBeUndefined();
   });
+
+  it("reads a ref the component writes in an effect as state, and one a helper the caller runs writes as unresolved", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "panel.ts",
+      `
+      declare function useRef(value?: any): { current: any };
+      declare function useEffect(run: () => void): void;
+      export function Panel(id: string) {
+        const latest = useRef(id);
+        const kept = useRef();
+        useEffect(() => { latest.current = id; });
+        function keep(value: string) { kept.current = value; }
+        async function onSave() {
+          const res = await fetch("/save", { method: "POST" });
+          keep(await res.text());
+          if (latest.current !== id) { return "stale"; }
+          if (kept.current) { return "kept"; }
+          return "saved";
+        }
+        async function onLoad() {
+          const res = await fetch("/load");
+          if (latest.current !== id) { return "stale"; }
+          return res.json();
+        }
+        return [onSave, onLoad];
+      }
+    `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [webFetchPack()],
+    });
+    const summaries = await adapter.extractAll();
+    const conditionsOf = (name: string) =>
+      JSON.stringify(
+        summaries
+          .find((s) => s.identity.name === name)
+          ?.transitions.flatMap((t) => t.conditions),
+      );
+    expect(conditionsOf("onSave")).toContain(
+      '{"type":"state","name":"latest"}',
+    );
+    expect(conditionsOf("onSave")).toContain(
+      '{"type":"unresolved","sourceText":"kept"}',
+    );
+    expect(conditionsOf("onLoad")).toContain(
+      '{"type":"state","name":"latest"}',
+    );
+  });
 });
 
 describe("webFetchPack: a request a branch picks", () => {
