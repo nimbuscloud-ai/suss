@@ -117,7 +117,14 @@ if (!req.query.id) { sendError(res, 400, "id"); return; }   // 400 when !req.que
 
 The call can be a statement, awaited, returned or tested. A path on which the function sends ends the handler at the call, under the function's own conditions. A path on which it returns goes on in the handler. A function that only sets headers changes nothing.
 
-suss follows these calls four functions deep. It can't follow a call to a library, to a function value such as a callback the function was given, back into a function it is already reading, or further down than that. Each of those leaves a response suss didn't read on each path through the call that ends without a send. That response has the call's text as its status and no body, and the handler is read at low confidence. A path that calls the continuation, or passes it to a call, gets none, because the request goes on.
+suss follows these calls four functions deep. It can't follow a call:
+
+- to a library function
+- to a function value, such as a callback the function was given
+- back into a function it is already reading
+- more than four functions down
+
+Each of those leaves a response suss didn't read on each path through the call that ends without a send. That response has the call's text as its status and no body, and the handler is read at low confidence. A path that calls the continuation, or passes it to a call, gets none, because the request goes on.
 
 ### `parameterArgumentCall`
 
