@@ -22,6 +22,11 @@ import type { CaughtThrow } from "./paths/enumeratePaths.js";
 export interface BranchOnPath<Terminal> {
   readonly branch: RawBranch;
   readonly terminal: Terminal;
+  /**
+   * The branches read from one path share this array, and no two paths
+   * share one that has a caught throw in it. A rethrow is carried once
+   * for each array.
+   */
   readonly caughtThrows: readonly CaughtThrow<Terminal>[];
 }
 

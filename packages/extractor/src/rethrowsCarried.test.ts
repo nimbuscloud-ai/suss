@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { enumerateStructuredPaths } from "./paths/enumeratePaths.js";
 import { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
 
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
 import type { CaughtThrow } from "./paths/enumeratePaths.js";
+import type { StructuredStatement } from "./paths/structuredStatement.js";
 
 function terminal(
   kind: RawTerminal["kind"],
@@ -37,7 +39,7 @@ function placed(
   name: string,
   ending: RawTerminal,
   conditions: string[],
-  caughtThrows: CaughtThrow<string>[] = [],
+  caughtThrows: readonly CaughtThrow<string>[] = [],
   extra: Partial<RawBranch> = {},
 ): BranchOnPath<string> {
   return {
@@ -232,6 +234,82 @@ describe("carryRethrows", () => {
     );
 
     expect(outline(out)).toEqual(["throw NotFound @4 [missing]"]);
+  });
+
+  it("carries a rethrow on each of two paths the engine walks from one throw into one handler", () => {
+    type S = StructuredStatement<string>;
+    const cond = (sourceText: string) => ({ sourceText, expression: null });
+    const thrown: S = {
+      kind: "exit",
+      exit: "throw",
+      exitKind: "throw",
+      caughtIn: [{ site: "try", handlers: [0], surely: true }],
+    };
+    const rethrown: S = { kind: "exit", exit: "throw", exitKind: "throw" };
+    const returns: S = { kind: "exit", exit: "return", exitKind: "return" };
+    const statements: S[] = [
+      {
+        kind: "try",
+        site: "try",
+        tryBody: [
+          {
+            kind: "if",
+            condition: cond("a"),
+            thenBody: [
+              {
+                kind: "if",
+                condition: cond("b"),
+                thenBody: [returns],
+                elseBody: null,
+                exitKind: "return",
+              },
+            ],
+            elseBody: null,
+            exitKind: "return",
+          },
+          thrown,
+        ],
+        handlers: [[rethrown]],
+        elseBody: null,
+        finallyBody: null,
+        exitKind: "throw",
+      },
+    ];
+    const result = enumerateStructuredPaths({
+      statements,
+      terminalsByStmt: new Map<S, string[]>([
+        [thrown, ["throw"]],
+        [rethrown, ["rethrow"]],
+      ]),
+    });
+    const branchesOf = (
+      name: string,
+      ending: RawTerminal,
+      extra: Partial<RawBranch> = {},
+    ): BranchOnPath<string>[] =>
+      (result.byTerminal.get(name) ?? []).map((path, at) =>
+        placed(
+          name,
+          ending,
+          path.map((one) => one.sourceText),
+          result.caughtThrows.get(name)?.[at],
+          extra,
+        ),
+      );
+
+    const out = carryRethrows(
+      [
+        ...branchesOf("throw", notFound, { raised }),
+        ...branchesOf("rethrow", rethrow),
+      ],
+      (name) => (name === "rethrow" ? "try" : undefined),
+    );
+
+    expect(outline(out)).toEqual([
+      "throw ? @8 [catch]",
+      "throw NotFound @8 [a, b]",
+      "throw NotFound @8 [a]",
+    ]);
   });
 
   it("leaves a rethrow alone when the throw raises different things on different paths", () => {
