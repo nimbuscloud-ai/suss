@@ -103,6 +103,51 @@ With `set` in `passThroughMethods`, `res.set(h).status(201).json(b)` still match
 
 A Nest handler takes `@Res()` wherever it likes in its parameter list, so the NestJS pack gives `parameterRole` instead of a position. A handler with no parameter in that role skips the terminal.
 
+#### A function the handler hands the response to
+
+When a handler passes its response object to a function in the project, suss reads that function with the handler's response terminals, moved to the parameter that takes the object:
+
+```ts
+function sendError(res: Response, status: number, message: string) {
+  res.status(status).json({ error: message });
+}
+
+if (!req.query.id) { sendError(res, 400, "id"); return; }   // 400 when !req.query.id
+```
+
+The call can be a statement, awaited, returned or tested. A path on which the function sends ends the handler at the call, under the function's own conditions. A path on which it returns goes on in the handler. A function that only sets headers changes nothing.
+
+suss follows these calls four functions deep. A call it can't follow, to a library, a function value or a function further down, leaves a response suss didn't read on each path through the call that ends without a send. That response has the call's text as its status and no body, and the handler is read at low confidence. A path that calls the continuation, or passes it to a call, gets none, because the request goes on.
+
+### `parameterArgumentCall`
+
+```typescript
+{
+  type: "parameterArgumentCall";
+  parameterPosition: number;   // or parameterRole: string
+  callee:
+    | { functionName: string; requiresImport: string[] }
+    | { methodName: string };
+}
+```
+
+`parameterArgumentCall` matches a call that passes the response object to a library function, which sends through it.
+
+| Field | What it does | Default |
+|---|---|---|
+| `parameterPosition` | Which parameter is the response object, as in [`parameterMethodCall`](#parametermethodcall). | one of the two |
+| `parameterRole` | The same parameter, by the role the input mapping gives it. | one of the two |
+| `callee` | The function and the modules it has to come from, or the method. | required |
+
+```ts
+await pipeline(createReadStream(path), res);   // functionName "pipeline", from "node:stream" or "stream"
+createReadStream(path).pipe(res);              // methodName "pipe"
+```
+
+The response has the status written before the call, or `defaultStatusCode`. Its body is `unknown`, because suss doesn't read the stream. A function matches written as its name, `pipeline(...)`, or as a member of what it was imported as, `stream.pipeline(...)`. `requiresImport` also matches a sub-path of each module. `"stream"` covers `stream/promises`, and it doesn't cover `stream-json`, which is another package.
+
+A callee in the project is read as [a function the handler hands the response to](#a-function-the-handler-hands-the-response-to) instead, and that includes a project class with its own `pipe` method. The Node runtime pack exports both calls as `responsePipes(address)`. The Express pack uses it, and so does the Next.js pack for pages handlers.
+
 ### `throwExpression`
 
 ```typescript
@@ -461,14 +506,15 @@ The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context
 
 Nest sends what a handler returns unless the handler takes `@Res()` or `@Next()`. The REST pack says so with `takesResponse: { roles: ["response", "next"], unlessOption: "passthrough" }`. In a handler with either parameter, suss reads what the handler sends through the response object, and a terminal marked `whenFrameworkResponds` no longer sends the route's status.
 
-A path that ends at one of those terminals without a send suss read still ends there. The handler may have handed the response object to a helper or a stream, so the path gets a response with an unresolved status, named after the parameter, and no body. The path keeps its effects, and the handler is read at low confidence.
+A path that ends at one of those terminals without a send suss read still ends there. The handler may have handed the response object to code suss can't follow. The path gets a response with an unresolved status and no body. The status is the text of the last call that handed the response on, or the parameter's name when there was none. The path keeps its effects, and the handler is read at low confidence.
 
 A send under a test in the same statement, as in `found && res.json(found)` or one arm of a ternary, counts only on the paths where it runs. A send in a callback the handler passes on counts as the handler's own, as it does in Express. When a path can skip its sends in more than eight ways, it keeps the unread response once, under an opaque condition saying none of them ran.
 
 ```ts
 create(@Res() res: Response) { res.status(202).json(job); }          // 202, from the call
 show(@Res({ passthrough: true }) res: Response) { return order; }    // the route's status, from the return
-async download(@Res() res: Response) { await this.files.send(res); } // status `res`, unresolved
+async download(@Res() res: Response) { await this.files.send(res); } // status `this.files.send(res)`, unresolved, when suss can't follow it
+forgotten(@Res() res: Response) { return order; }                      // status `res`, unresolved
 ```
 
 ### `allPositional`
