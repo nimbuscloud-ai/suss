@@ -25,8 +25,10 @@ import {
 
 import {
   CaughtBySchema,
+  ClassLibrariesSchema,
   HandedErrorSchema,
   RaisedClassSchema,
+  SubclassSchema,
 } from "./caughtBy.js";
 
 // ---------------------------------------------------------------------------
@@ -490,6 +492,8 @@ export const OutputSchema = z.discriminatedUnion("type", [
     exceptionAncestors: z.array(z.string()).optional(),
     /** True when the ancestry reaches a class the run did not read. */
     ancestryIncomplete: z.boolean().optional(),
+    ...SubclassSchema.shape,
+    ...ClassLibrariesSchema.shape,
     /**
      * The status the framework itself responds with when no error handler
      * catches the throw, as Rails does for a record `find` did not find.

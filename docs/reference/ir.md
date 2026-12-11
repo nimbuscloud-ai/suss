@@ -455,6 +455,7 @@ type Output =
       headers: Record<string, ValueRef> }
   | { type: "throw"; exceptionType: string | null; message: string | null;
       exceptionAncestors?: string[]; ancestryIncomplete?: boolean;
+      mayBeSubclass?: "read" | "any";
       statusWhenUncaught?: number }
   | { type: "render"; component: string; props?: Record<string, unknown>;
       root?: RenderNode }
@@ -485,6 +486,10 @@ type Output =
 `throw` keeps the constructor expression as text (`"HttpError.NotFound"`), because the class itself can't be resolved statically in general.
 
 Where an adapter reads the class's ancestry, as the Ruby adapter does for a `raise`, `exceptionAncestors` lists the classes and modules it inherits from. `ancestryIncomplete` says the list stops at a class the run didn't read. Composition uses them to pick the `rescue_from` handler that catches the throw.
+
+`mayBeSubclass` says the exception may be of a class under `exceptionType`, as it is when the code raises again what a handler caught: `raise e` after `rescue StandardError => e` in Ruby, or after `except KeyError as e` in Python. A handler for a class under it then may catch the throw. A raise that builds its exception, such as `raise NotFound` or `throw new NotFound()`, leaves it unset.
+
+`"read"` says only a class the run read can be under it, as for an app's own class, which a gem's class can't inherit from. `"any"` says a class the run didn't read can be too, as for Ruby's `StandardError`.
 
 `statusWhenUncaught` is the status the framework sends by itself when the exception isn't caught, such as the 404 Rails sends for a record `find` didn't find.
 

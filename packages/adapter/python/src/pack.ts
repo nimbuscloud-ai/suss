@@ -559,6 +559,15 @@ export interface PyStatusCall {
   raises?: true;
   /** The class in `libraryExceptions` the call raises, or one below it that has the call's status. Left out when the callee is the class. */
   raisedClass?: string;
+  /**
+   * Set when the call raises no class but `raisedClass`, the classes
+   * `libraryExceptions` lists below it, and the classes in `besides`, as
+   * Werkzeug's `abort` raises the class it has for the status. Each class
+   * in `besides` is a path in `libraryExceptions` or the name of one of
+   * Python's own. When suss can't tell the status, a handler may catch
+   * the raise only if it catches one of those classes.
+   */
+  raisesOnlyListed?: { besides?: string[] };
 }
 
 /**

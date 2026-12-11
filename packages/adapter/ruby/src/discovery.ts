@@ -134,7 +134,6 @@ import type {
   ReachedBody,
 } from "./ancestry.js";
 import type { BlockConfigures, BodyBlocks, CallArgs, Range } from "./ast.js";
-import type { UnderHandlers } from "./caughtBy.js";
 import type { ConstantFileCache } from "./constantPath.js";
 import type { DynamicNames } from "./defineMethod.js";
 import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
@@ -159,6 +158,7 @@ import type { EffectAt, InheritedMethods } from "./paths/effects.js";
 import type {
   HandledEffect,
   HandlerClasses,
+  RaiseRead,
   RaisesRead,
 } from "./raisedStatuses.js";
 import type { HookDefinition } from "./resolverHooks.js";
@@ -962,21 +962,24 @@ async function handlerClasses(
   return caught;
 }
 
-/** The class each raise in a method raises, or null for one the source computes, and the handlers around it. */
+/** Each raise in a method once for every class it may raise, with a null class for one the source computes, and the handlers around it. */
 async function raisesReadIn(
   method: RbNode,
   nesting: readonly string[],
   exceptions: ExceptionReader,
   bodyRead: BodyReadOptions,
 ): Promise<Omit<RaisesRead, "handlers">> {
-  const classes = new NodeMap<ExceptionClass | null>();
-  const under = new NodeMap<UnderHandlers>();
+  const raised = new NodeMap<RaiseRead[]>();
   for (const raise of raisesRead(method, bodyRead.exceptions, bodyRead.facts)) {
     const ref = raisedClassRef(raise.call, nesting, bodyRead.facts);
-    classes.set(raise.call, ref === null ? null : await exceptions.read(ref));
-    under.set(raise.call, raise.under);
+    const exception =
+      ref === null ? raise.exception : await exceptions.read(ref);
+    raised.set(raise.call, [
+      ...(raised.get(raise.call) ?? []),
+      { ...raise, exception },
+    ]);
   }
-  return { classes, under };
+  return { raised };
 }
 
 /**

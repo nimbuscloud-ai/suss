@@ -22,6 +22,7 @@ const HEAD = `
 import { HttpException, NotFoundException } from "@nestjs/common";
 import * as common from "@nestjs/common";
 import { Missing } from "not-installed";
+import { CoreError } from "@nestjs/core";
 class Own extends NotFoundException {}
 class Plain extends Error {}
 declare function read(): Promise<number>;
@@ -47,6 +48,8 @@ const TERMINAL: RawTerminal = {
 interface Asked {
   /** The class of what `read()` raises. */
   raised?: string;
+  /** True when what `read()` raises may be of a class under `raised`. */
+  orSubclass?: boolean;
   arrival?: "thrown" | "rejected";
 }
 
@@ -68,10 +71,13 @@ const thrown = new ${asked.raised ?? "NotFoundException"}();
     .getDescendantsOfKind(SyntaxKind.CallExpression)
     .find((call) => call.getExpression().getText() === "read");
   const made = file.getVariableDeclarationOrThrow("thrown").getInitializer();
-  const raised = made === undefined ? null : raisedClassOf(made);
-  if (read === undefined || raised === null) {
+  const exact = made === undefined ? null : raisedClassOf(made);
+  if (read === undefined || exact === null) {
     throw new Error("the body has to call read()");
   }
+  const raised = asked.orSubclass
+    ? { ...exact, mayBeSubclass: "any" as const }
+    : exact;
   const caughtBy = handlersIn(view)
     .around(read)
     .map(({ rejected, thrown, ...one }) => {
@@ -210,7 +216,9 @@ describe("what gets out of the handlers around a call", () => {
     ["yes", "Own", "if (e instanceof NotFoundException) throw e;"],
     ["yes", "Plain", "if (e instanceof Error) throw e;"],
     ["no", "Plain", "if (e instanceof HttpException) throw e;"],
-    ["maybe", "Missing", "if (e instanceof HttpException) throw e;"],
+    ["no", "Missing", "if (e instanceof HttpException) throw e;"],
+    ["maybe", "Missing", "if (e instanceof Error) throw e;"],
+    ["maybe", "CoreError", "if (e instanceof HttpException) throw e;"],
     ["yes", "TypeError", "if (e instanceof Error) throw e;"],
   ])(
     "lets %s of a %s out of a catch that runs %s",
@@ -218,6 +226,24 @@ describe("what gets out of the handlers around a call", () => {
       expect(
         leaves(`try { await read(); } catch (e) { ${test} return 1; }`, {
           raised,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["maybe", "if (e instanceof NotFoundException) return 1;"],
+    ["yes", "if (e instanceof Plain) return 1;"],
+    ["no", "if (e instanceof HttpException) return 1;"],
+    ["yes", "if (e instanceof Missing) return 1;"],
+    ["maybe", "if (e instanceof CoreError) return 1;"],
+  ])(
+    "lets %s of an HttpException or a class under it out of a catch that runs %s",
+    (expected, test) => {
+      expect(
+        leaves(`try { await read(); } catch (e) { ${test} throw e; }`, {
+          raised: "HttpException",
+          orSubclass: true,
         }),
       ).toBe(expected);
     },
@@ -251,6 +277,25 @@ describe("the name a class goes by", () => {
       exceptionType: "not-installed.Missing",
       exceptionAncestors: [],
       ancestryIncomplete: true,
+      subclassesFrom: { from: "library", library: "not-installed" },
+      unreadFrom: ["not-installed"],
+    });
+  });
+
+  it("takes the scope of a scoped package as the library its classes come from", () => {
+    const project = createTestProject();
+    const file = project.createSourceFile(
+      "/app/view.ts",
+      `${HEAD}\nconst c = new CoreError();`,
+    );
+    expect(
+      raisedClassOf(
+        file.getVariableDeclarationOrThrow("c").getInitializerOrThrow(),
+      ),
+    ).toMatchObject({
+      exceptionType: "@nestjs/core.CoreError",
+      subclassesFrom: { from: "library", library: "@nestjs" },
+      unreadFrom: ["@nestjs"],
     });
   });
 });

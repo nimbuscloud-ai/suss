@@ -75,9 +75,12 @@ export function raisedClassRef(
     return { text: constant.text, candidates };
   }
   const built = constructedClassOf(first, facts);
-  return built === null
+  const builtCandidates =
+    built === null ? [] : constantRefCandidates(built, []);
+  // `raise klass.new` builds an instance of whatever `klass` is, which isn't a class named "klass".
+  return built === null || builtCandidates.length === 0
     ? null
-    : { text: built.text, candidates: constantRefCandidates(built, []) };
+    : { text: built.text, candidates: builtCandidates };
 }
 
 /** The class an expression builds, `NotAllowed.new(...)` written there or reached through the facts from a name or a call. */

@@ -708,6 +708,7 @@ describe("extraction over fixtures/ruby-rails", () => {
       name: "not_found",
       onThrow: true,
       catches: ["ActiveRecord::RecordNotFound"],
+      mayCatchUnreadClasses: true,
     });
   });
 

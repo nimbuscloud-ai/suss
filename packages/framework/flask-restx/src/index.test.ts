@@ -40,6 +40,7 @@ describe("flaskRestxFramework", () => {
           statusArgument: 0,
           raises: true,
           raisedClass: "werkzeug.exceptions.HTTPException",
+          raisesOnlyListed: {},
         })),
         libraryExceptions: expect.objectContaining({
           "werkzeug.exceptions.HTTPException": { statusAttribute: "code" },

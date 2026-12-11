@@ -784,6 +784,45 @@
                     "ancestryIncomplete": {
                       "type": "boolean"
                     },
+                    "mayBeSubclass": {
+                      "type": "string",
+                      "enum": ["read", "any"]
+                    },
+                    "subclassesFrom": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string",
+                              "const": "anyLibrary"
+                            }
+                          },
+                          "required": ["from"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string",
+                              "const": "library"
+                            },
+                            "library": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["from", "library"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "unreadFrom": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "statusWhenUncaught": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -1169,6 +1208,63 @@
                                     "mayCatchAny": {
                                       "type": "boolean"
                                     },
+                                    "catchesAncestry": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "object",
+                                        "properties": {
+                                          "ancestors": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "incomplete": {
+                                            "type": "boolean"
+                                          },
+                                          "subclassesFrom": {
+                                            "oneOf": [
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "from": {
+                                                    "type": "string",
+                                                    "const": "anyLibrary"
+                                                  }
+                                                },
+                                                "required": ["from"],
+                                                "additionalProperties": false
+                                              },
+                                              {
+                                                "type": "object",
+                                                "properties": {
+                                                  "from": {
+                                                    "type": "string",
+                                                    "const": "library"
+                                                  },
+                                                  "library": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": ["from", "library"],
+                                                "additionalProperties": false
+                                              }
+                                            ]
+                                          },
+                                          "unreadFrom": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
+                                        "required": ["ancestors"],
+                                        "additionalProperties": false
+                                      }
+                                    },
                                     "raisesAgain": {
                                       "anyOf": [
                                         {
@@ -1196,6 +1292,70 @@
                                                     },
                                                     "mayCatchAny": {
                                                       "type": "boolean"
+                                                    },
+                                                    "catchesAncestry": {
+                                                      "type": "object",
+                                                      "propertyNames": {
+                                                        "type": "string"
+                                                      },
+                                                      "additionalProperties": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                          "ancestors": {
+                                                            "type": "array",
+                                                            "items": {
+                                                              "type": "string"
+                                                            }
+                                                          },
+                                                          "incomplete": {
+                                                            "type": "boolean"
+                                                          },
+                                                          "subclassesFrom": {
+                                                            "oneOf": [
+                                                              {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                  "from": {
+                                                                    "type": "string",
+                                                                    "const": "anyLibrary"
+                                                                  }
+                                                                },
+                                                                "required": [
+                                                                  "from"
+                                                                ],
+                                                                "additionalProperties": false
+                                                              },
+                                                              {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                  "from": {
+                                                                    "type": "string",
+                                                                    "const": "library"
+                                                                  },
+                                                                  "library": {
+                                                                    "type": "string"
+                                                                  }
+                                                                },
+                                                                "required": [
+                                                                  "from",
+                                                                  "library"
+                                                                ],
+                                                                "additionalProperties": false
+                                                              }
+                                                            ]
+                                                          },
+                                                          "unreadFrom": {
+                                                            "type": "array",
+                                                            "items": {
+                                                              "type": "string"
+                                                            }
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "ancestors"
+                                                        ],
+                                                        "additionalProperties": false
+                                                      }
                                                     },
                                                     "matches": {
                                                       "type": "boolean"
@@ -2142,6 +2302,106 @@
                 "ancestryIncomplete": {
                   "type": "boolean"
                 },
+                "mayBeSubclass": {
+                  "type": "string",
+                  "enum": ["read", "any"]
+                },
+                "subclassesFrom": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "const": "anyLibrary"
+                        }
+                      },
+                      "required": ["from"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "const": "library"
+                        },
+                        "library": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["from", "library"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "unreadFrom": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "orClasses": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "exceptionType": {
+                        "type": "string"
+                      },
+                      "exceptionAncestors": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "ancestryIncomplete": {
+                        "type": "boolean"
+                      },
+                      "mayBeSubclass": {
+                        "type": "string",
+                        "enum": ["read", "any"]
+                      },
+                      "subclassesFrom": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "string",
+                                "const": "anyLibrary"
+                              }
+                            },
+                            "required": ["from"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "from": {
+                                "type": "string",
+                                "const": "library"
+                              },
+                              "library": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["from", "library"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "unreadFrom": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["exceptionType"],
+                    "additionalProperties": false
+                  }
+                },
                 "statusFields": {
                   "type": "object",
                   "propertyNames": {
@@ -2182,6 +2442,63 @@
                       },
                       "mayCatchAny": {
                         "type": "boolean"
+                      },
+                      "catchesAncestry": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "ancestors": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "incomplete": {
+                              "type": "boolean"
+                            },
+                            "subclassesFrom": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "from": {
+                                      "type": "string",
+                                      "const": "anyLibrary"
+                                    }
+                                  },
+                                  "required": ["from"],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "from": {
+                                      "type": "string",
+                                      "const": "library"
+                                    },
+                                    "library": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["from", "library"],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "unreadFrom": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": ["ancestors"],
+                          "additionalProperties": false
+                        }
                       },
                       "matches": {
                         "type": "boolean"

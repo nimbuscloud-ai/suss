@@ -8,17 +8,33 @@
  * no pack lists is one whose parents the run did not read.
  */
 
+import { classLibrariesOf } from "@suss/extractor";
+
 import { children, field } from "./ast.js";
+import {
+  bodyOf,
+  clauseBinding,
+  errorOf,
+  exceptParts,
+  isExceptClause,
+  rebinds,
+} from "./handlers.js";
 import { statusCallsOfRun } from "./paths/raisedResponses.js";
 import {
   importOriginsOf,
   moduleOf,
   writtenNodeOf,
+  writtenNodesOf,
 } from "./values/evaluator.js";
 import { originOf } from "./values/origin.js";
 
-import type { CaughtClasses, RaisedClass } from "@suss/behavioral-ir";
+import type {
+  CaughtClasses,
+  RaisedClass,
+  UnreadSubclasses,
+} from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
+import type { Origin } from "@suss/values";
 import type {
   PyStatusCall,
   PythonDiscoveryPattern,
@@ -26,6 +42,7 @@ import type {
 } from "./pack.js";
 import type { PyNode } from "./parser.js";
 import type { StatusCallsOfRun } from "./paths/raisedResponses.js";
+import type { ImportOrigin } from "./values/evaluator.js";
 
 /** Where `originOf` says a name nothing in the file declares comes from. */
 const BUILTINS = "builtins";
@@ -183,10 +200,80 @@ export function classRaisedBy(
         );
   const known = below ?? raised;
   const exact = below !== undefined || call.raisedClass === undefined;
+  if (!exact && raised !== undefined && call.raisesOnlyListed !== undefined) {
+    return oneOfListed(raised, call.raisesOnlyListed.besides ?? [], byPath);
+  }
+  const exceptionType = known?.name ?? call.callee;
   return {
-    exceptionType: known?.name ?? call.callee,
+    exceptionType,
     exceptionAncestors: [...(known?.ancestors ?? ORDINARY)],
-    ...(known === undefined || !exact ? { ancestryIncomplete: true } : {}),
+    ...(known === undefined || !exact
+      ? { ancestryIncomplete: true, unreadFrom: [libraryOf(exceptionType)] }
+      : {}),
+  };
+}
+
+/** What a call that raises only the classes its pack lists raises when suss can't tell which: its `raisedClass`, a listed class below it, or one of `besides`. */
+function oneOfListed(
+  raised: LibraryClass,
+  besides: readonly string[],
+  byPath: ReadonlyMap<string, LibraryClass>,
+): RaisedClass {
+  const below = [...new Set(byPath.values())].filter((one) =>
+    one.ancestors.includes(raised.name),
+  );
+  return {
+    exceptionType: raised.name,
+    exceptionAncestors: [...raised.ancestors],
+    orClasses: [
+      ...below.map(libraryClassRead),
+      ...besides.map((name) => classNamedInPack(name, byPath)),
+    ],
+  };
+}
+
+/** A class a pack gives by its path in `libraryExceptions` or by the name of one of Python's own. Any other is one whose parents the run did not read. */
+function classNamedInPack(
+  name: string,
+  byPath: ReadonlyMap<string, LibraryClass>,
+): RaisedClass {
+  const known = byPath.get(name);
+  if (known !== undefined) {
+    return libraryClassRead(known);
+  }
+
+  if (BUILTIN_PARENTS.has(name)) {
+    return builtinRead(name);
+  }
+
+  return {
+    exceptionType: name,
+    exceptionAncestors: [...ORDINARY],
+    ancestryIncomplete: true,
+    unreadFrom: [libraryOf(name)],
+  };
+}
+
+const ANY_LIBRARY: UnreadSubclasses = { from: "anyLibrary" };
+
+/** The library a class comes from: the top module of its path, as `werkzeug` for `werkzeug.exceptions.BadRequest`. */
+function libraryOf(path: string): string {
+  return path.split(".")[0] ?? path;
+}
+
+function builtinRead(name: string): RaisedClass {
+  return {
+    exceptionType: `${BUILTINS}.${name}`,
+    exceptionAncestors: builtinAncestors(name),
+    subclassesFrom: ANY_LIBRARY,
+  };
+}
+
+function libraryClassRead(known: LibraryClass): RaisedClass {
+  return {
+    exceptionType: known.name,
+    exceptionAncestors: [...known.ancestors],
+    subclassesFrom: { from: "library", library: libraryOf(known.name) },
   };
 }
 
@@ -245,12 +332,7 @@ function classAt(
 ): RaisedClass | null {
   const origin = originOf(node, moduleOf(node));
   if (origin?.module === BUILTINS) {
-    return BUILTIN_PARENTS.has(origin.name)
-      ? {
-          exceptionType: `${BUILTINS}.${origin.name}`,
-          exceptionAncestors: builtinAncestors(origin.name),
-        }
-      : null;
+    return BUILTIN_PARENTS.has(origin.name) ? builtinRead(origin.name) : null;
   }
   const { byPath } = exceptionsOf(db);
   const paths = [
@@ -261,10 +343,7 @@ function classAt(
     .map((path) => byPath.get(path))
     .find((one) => one !== undefined);
   if (known !== undefined) {
-    return {
-      exceptionType: known.name,
-      exceptionAncestors: [...known.ancestors],
-    };
+    return libraryClassRead(known);
   }
   const written = writtenNodeOf(node, db);
   if (written?.type !== "class_definition" || seen.has(written.id)) {
@@ -279,9 +358,10 @@ function projectClass(
   db: Database | undefined,
   seen: ReadonlySet<number>,
 ): RaisedClass {
-  const parents = children(field(definition, "superclasses"))
-    .filter((base) => base.type !== "keyword_argument")
-    .map((base) => classAt(base, db, seen));
+  const bases = children(field(definition, "superclasses")).filter(
+    (base) => base.type !== "keyword_argument",
+  );
+  const parents = bases.map((base) => classAt(base, db, seen));
   const ancestors = parents.flatMap((parent) =>
     parent === null
       ? []
@@ -290,11 +370,50 @@ function projectClass(
   const incomplete = parents.some(
     (parent) => parent === null || parent.ancestryIncomplete === true,
   );
+  const unreadFrom = knownLibraries(
+    bases.flatMap((base, at) => unreadFromBase(base, parents[at] ?? null, db)),
+  );
   return {
     exceptionType: field(definition, "name")?.text ?? "",
     exceptionAncestors: [...new Set(ancestors)],
     ...(incomplete ? { ancestryIncomplete: true } : {}),
+    ...(incomplete && unreadFrom !== null ? { unreadFrom } : {}),
   };
+}
+
+/** The libraries of the unread classes one base brings into a class's ancestry, with a null for one the run can't place. */
+function unreadFromBase(
+  base: PyNode,
+  read: RaisedClass | null,
+  db: Database | undefined,
+): Array<string | null> {
+  if (read === null) {
+    const origin = originOutside(base, importOriginsOf(base, db));
+    return [origin === null ? null : libraryOf(origin.module)];
+  }
+  if (read.ancestryIncomplete !== true) {
+    return [];
+  }
+  return read.unreadFrom ?? [null];
+}
+
+/** Each library once, or null when the run couldn't tell one of them. */
+function knownLibraries(libraries: Array<string | null>): string[] | null {
+  const known = libraries.filter((one): one is string => one !== null);
+  return known.length === libraries.length ? [...new Set(known)] : null;
+}
+
+/** Where a name comes from when that is a library outside the project and Python's own classes. */
+function originOutside(
+  node: PyNode,
+  origins: readonly ImportOrigin[],
+): Origin | null {
+  const origin = originOf(node, moduleOf(node));
+  return origin === null ||
+    origin.module === BUILTINS ||
+    origins.some((one) => one.inProject)
+    ? null
+    : origin;
 }
 
 /** The classes an `except` clause, `isinstance` or `suppress` lists, however they are written. */
@@ -303,18 +422,104 @@ export function classesListed(
   db: Database | undefined,
 ): CaughtClasses {
   const listed = nodes.flatMap((node) => listedIn(node, db));
-  const classes = listed.flatMap((one) => (one === "unread" ? [] : [one]));
+  const classes = classesRead(listed);
   return {
-    catches: classes.map(({ name }) => name),
-    ...(classes.some(({ outside }) => outside)
+    catches: classes.map((read) => read.exceptionType),
+    ...(classes.some((read) => read.subclassesFrom !== undefined)
       ? { mayCatchUnreadClasses: true }
       : {}),
     ...(classes.length < listed.length ? { mayCatchAny: true } : {}),
+    ...(classes.length === 0
+      ? {}
+      : {
+          catchesAncestry: Object.fromEntries(
+            classes.map((read) => [
+              read.exceptionType,
+              {
+                ancestors: read.exceptionAncestors ?? [],
+                ...(read.ancestryIncomplete ? { incomplete: true } : {}),
+                ...classLibrariesOf(read),
+              },
+            ]),
+          ),
+        }),
   };
 }
 
-/** A class a handler lists. One from outside the project may be above a class the run did not read. */
-type Listed = { name: string; outside: boolean } | "unread";
+/**
+ * The classes a raise raises when it raises again what an `except`
+ * caught: `raise e`, `raise e from cause` and `raise e.with_traceback(tb)`
+ * after `except (A, B) as e`, and the same after the clause through
+ * `error = e`. The error may be of any class under one of these. A class
+ * the run couldn't read gives a null in the list. Null for a raise of
+ * anything else.
+ */
+export function classesRaisedAgain(
+  raised: PyNode,
+  db: Database | undefined,
+): Array<RaisedClass | null> | null {
+  const error = errorOf(raised);
+  if (error?.type !== "identifier") {
+    return null;
+  }
+  // The facts mix every clause that catches into a name, but in a clause's own body the name is that clause's error.
+  const binding = clauseBinding(error, error.text);
+  if (binding !== null) {
+    return rebindsCaught(binding)
+      ? null
+      : classesCaughtBy([binding], false, db);
+  }
+  const written = writtenNodesOf(error, db);
+  // The facts don't know `e = wrap(e)` replaces what the clause caught, so a clause that writes its own name is left out.
+  const clauses = written.filter(
+    (one): one is PyNode =>
+      one !== null && isExceptClause(one) && !rebindsCaught(one),
+  );
+  if (clauses.length === 0) {
+    return null;
+  }
+  const ids = new Set(clauses.map((clause) => clause.id));
+  const other = written.some(
+    (one) => one?.type !== "none" && !ids.has(one?.id ?? -1),
+  );
+  return classesCaughtBy(clauses, other, db);
+}
+
+/** Whether a clause writes the name it binds the caught error to. */
+function rebindsCaught(clause: PyNode): boolean {
+  const { name } = exceptParts(clause);
+  const body = bodyOf(clause);
+  return name !== null && body !== null && rebinds(body, name);
+}
+
+/** Each class these clauses list once, as one the error may be under, and a null for a class the run couldn't read or a value that isn't the caught error. */
+function classesCaughtBy(
+  clauses: readonly PyNode[],
+  other: boolean,
+  db: Database | undefined,
+): Array<RaisedClass | null> {
+  const listed = clauses.flatMap((clause) =>
+    exceptParts(clause).listed.flatMap((node) => listedIn(node, db)),
+  );
+  const byName = new Map(
+    classesRead(listed).map((read): [string, RaisedClass] => [
+      read.exceptionType,
+      {
+        ...read,
+        mayBeSubclass: read.subclassesFrom === undefined ? "read" : "any",
+      },
+    ]),
+  );
+  const unread = other || listed.includes("unread") || byName.size === 0;
+  return [...byName.values(), ...(unread ? [null] : [])];
+}
+
+/** A class a handler lists, with everything it inherits from, or a class the run can't place. */
+type Listed = RaisedClass | "unread";
+
+function classesRead(listed: readonly Listed[]): RaisedClass[] {
+  return listed.flatMap((one) => (one === "unread" ? [] : [one]));
+}
 
 const SEQUENCES = new Set(["tuple", "list", "set"]);
 
@@ -335,7 +540,7 @@ function listedIn(node: PyNode, db: Database | undefined): Listed[] {
   const written = writtenNodeOf(node, db);
   if (written?.type === "class_definition") {
     // Every other class here has a module in front of its name.
-    return [{ name: field(written, "name")?.text ?? "", outside: false }];
+    return [projectClass(written, db, new Set([written.id]))];
   }
   return written !== null && SEQUENCES.has(written.type)
     ? listedIn(written, db)
@@ -348,15 +553,12 @@ function classOutside(node: PyNode, db: Database | undefined): Listed | null {
   if (origin === null) {
     return null;
   }
-  const path = `${origin.module}.${origin.name}`;
   if (origin.module === BUILTINS) {
     // Any other name that nothing in the file declares may be a class it imports with `*`.
-    return BUILTIN_PARENTS.has(origin.name)
-      ? { name: path, outside: false }
-      : null;
+    return BUILTIN_PARENTS.has(origin.name) ? builtinRead(origin.name) : null;
   }
-  const known = exceptionsOf(db).byPath.get(path);
-  return known === undefined ? null : { name: known.name, outside: true };
+  const known = exceptionsOf(db).byPath.get(`${origin.module}.${origin.name}`);
+  return known === undefined ? null : libraryClassRead(known);
 }
 
 /** A class imported some other way: through a project module, or from a library whose exceptions no pack lists. */
@@ -366,13 +568,19 @@ function classElsewhere(node: PyNode, db: Database | undefined): Listed {
   for (const { module, name } of origins) {
     const known = byPath.get(`${module}.${name}`);
     if (known !== undefined) {
-      return { name: known.name, outside: true };
+      return libraryClassRead(known);
     }
   }
-  const origin = originOf(node, moduleOf(node));
-  return origin === null ||
-    origin.module === BUILTINS ||
-    origins.some((one) => one.inProject)
-    ? "unread"
-    : { name: `${origin.module}.${origin.name}`, outside: true };
+  const origin = originOutside(node, origins);
+  if (origin === null) {
+    return "unread";
+  }
+  const library = libraryOf(origin.module);
+  return {
+    exceptionType: `${origin.module}.${origin.name}`,
+    exceptionAncestors: [...ORDINARY],
+    ancestryIncomplete: true,
+    subclassesFrom: { from: "library", library },
+    unreadFrom: [library],
+  };
 }

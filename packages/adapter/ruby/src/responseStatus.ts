@@ -31,6 +31,7 @@ import {
   type CallArgs,
   children,
   field,
+  NodeSet,
   OWN_BODY_TYPES,
   rangeOf,
   readAsType,
@@ -74,7 +75,7 @@ import type { Range } from "./ast.js";
 import type { UnderHandlers } from "./caughtBy.js";
 import type { ControllerActions, RbStatusCall, RbStatusWrite } from "./pack.js";
 import type { RbNode } from "./parser.js";
-import type { RaisesRead } from "./raisedStatuses.js";
+import type { RaiseRead, RaisesRead } from "./raisedStatuses.js";
 
 /** The argument giving this call's status, or null when the call writes none. */
 function statusArgumentOf(
@@ -778,10 +779,11 @@ export function returnPathBranches(
     endingOfReturn === returnWithoutValue || rescues.length === 0
       ? []
       : [body, ...rescues];
+  // A raise of what a rescue caught ends once for each class it may raise.
   const terminals = [
     ...returns,
     ...exitCalls,
-    ...raises.map((raise) => raise.call),
+    ...new NodeSet(raises.map((raise) => raise.call)),
     ...clauseEnds,
   ];
   const claimed = claimedIn(method, facts);
@@ -875,6 +877,14 @@ export function returnPathBranches(
     }
   });
   return branches.length === 0 ? null : branches;
+}
+
+/** Each class a raise may raise, as the body's reading has it, or one the source computes when the reading has none. */
+function raisedAt(
+  read: RaisesRead | undefined,
+  call: RbNode,
+): ReadonlyArray<Pick<RaiseRead, "exception" | "under">> {
+  return read?.raised.get(call) ?? [{ exception: null, under: {} }];
 }
 
 /** The `rescue` clauses a method or a block has of its own. */
@@ -1057,28 +1067,31 @@ export function responseBranches(
   const read = options.raises;
   const placed: PlacedBodyEffects = { effects, extraEffects };
   const raised = raises.flatMap((call) => {
-    const terminal = raisedTerminal(
-      pattern,
-      read?.classes.get(call) ?? null,
-      read?.handlers ?? [],
-      rangeOf(call),
-    );
     const loopAround = enumerated.placement.get(call)?.loopAround;
-    return (enumerated.byTerminal.get(call) ?? []).map(
-      (path): RawBranch =>
-        withEffectsThatRun(
-          {
-            conditions: conditionsOf(path),
-            terminal,
-            effects: [],
-            location: terminal.location,
-            ...loopAroundOf({ loopAround }),
-            ...read?.under?.get(call),
-            isDefault: false,
-          },
-          placed,
-        ),
-    );
+    const paths = enumerated.byTerminal.get(call) ?? [];
+    return raisedAt(read, call).flatMap(({ exception, under }) => {
+      const terminal = raisedTerminal(
+        pattern,
+        exception,
+        read?.handlers ?? [],
+        rangeOf(call),
+      );
+      return paths.map(
+        (path): RawBranch =>
+          withEffectsThatRun(
+            {
+              conditions: conditionsOf(path),
+              terminal,
+              effects: [],
+              location: terminal.location,
+              ...loopAroundOf({ loopAround }),
+              ...under,
+              isDefault: false,
+            },
+            placed,
+          ),
+      );
+    });
   });
 
   if (outcomes.length === 0 && raised.length === 0) {

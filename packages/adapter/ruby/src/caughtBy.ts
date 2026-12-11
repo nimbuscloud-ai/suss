@@ -35,11 +35,16 @@ import type {
   CatchClause,
   CaughtBy,
   CaughtClasses,
+  ClassLibraries,
   RaisedClass,
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { CaughtTest, RaiseAfter, RawBranch } from "@suss/extractor";
-import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
+import type {
+  ExceptionClass,
+  RaisedException,
+  RunExceptions,
+} from "./exceptionClasses.js";
 import type { RbNode } from "./parser.js";
 import type { PatternTest } from "./paths/caseArms.js";
 import type { InvocationSite } from "./paths/effects.js";
@@ -137,10 +142,34 @@ function runsLater(node: RbNode, handled: RbNode): boolean {
 export function caughtClassesOf(caught: HandlerClasses): CaughtClasses {
   return {
     catches: caught.classes.map((one) => one.name),
-    ...(caught.classes.some((one) => one.inheritableByUnread)
+    ...(caught.classes.some((one) => one.subclassesFrom !== null)
       ? { mayCatchUnreadClasses: true }
       : {}),
     ...(caught.someUnread ? { mayCatchAny: true } : {}),
+    ...(caught.classes.length === 0
+      ? {}
+      : {
+          catchesAncestry: Object.fromEntries(
+            caught.classes.map((one) => [
+              one.name,
+              {
+                ancestors: one.ancestors,
+                ...(one.incomplete ? { incomplete: true } : {}),
+                ...librariesOf(one),
+              },
+            ]),
+          ),
+        }),
+  };
+}
+
+/** The libraries a class's unread subclasses and unread parents come from, as composition matches them. */
+export function librariesOf(exception: ExceptionClass): ClassLibraries {
+  return {
+    ...(exception.subclassesFrom === null
+      ? {}
+      : { subclassesFrom: exception.subclassesFrom }),
+    ...(exception.incomplete ? { unreadFrom: exception.unreadFrom } : {}),
   };
 }
 
@@ -150,7 +179,7 @@ export type UnderHandlers = Pick<RawBranch, "raised" | "caughtBy">;
 /** What a branch for a raise says when it is written at each of these places, under the handlers around each. */
 export function underHandlers(
   places: CaughtBy[][],
-  exception: ExceptionClass | null,
+  exception: RaisedException | null,
 ): UnderHandlers {
   if (places.every((around) => around.length === 0)) {
     return {};
@@ -162,13 +191,151 @@ export function underHandlers(
 }
 
 /** The class of what a raise raises, as a summary records it. */
-function raisedClassOf(exception: ExceptionClass): RaisedClass {
+export function raisedClassOf(exception: RaisedException): RaisedClass {
   const [name, ...ancestors] = classesOf(exception);
   return {
     exceptionType: name ?? exception.name,
     exceptionAncestors: ancestors,
     ...(exception.incomplete ? { ancestryIncomplete: true } : {}),
+    ...(exception.orSubclass === true
+      ? { mayBeSubclass: subclassesUnder(exception) }
+      : {}),
+    ...librariesOf(exception),
   };
+}
+
+/**
+ * Which classes may be under the one a raise raises. A gem's class may
+ * inherit from any class but the project's own.
+ */
+export function subclassesUnder(
+  exception: ExceptionClass,
+): NonNullable<RaisedClass["mayBeSubclass"]> {
+  return exception.subclassesFrom === null ? "read" : "any";
+}
+
+/**
+ * The classes a raise raises when it raises again what a `rescue` caught:
+ * `raise e` after `rescue A, *ERRORS => e`, `raise $!` in the clause, or
+ * a new error of the same class, `raise e.class, "why"`. The error may be
+ * of any class under one of these. Null for a raise of anything else.
+ */
+export function classesRaisedAgain(
+  raise: RbNode,
+  method: RbNode,
+  exceptions: RunExceptions = RUBY_EXCEPTIONS,
+  facts?: Database,
+): HandlerClasses | null {
+  const reading: ListReading = {
+    exceptions,
+    nesting: nestingAt(method),
+    facts,
+  };
+  if (raisesCurrent(raise)) {
+    const clause = clauseRaisedIn(raise);
+    return clause === null ? null : rescuedClasses(clause, reading);
+  }
+  const name = raisedName(raise);
+  if (name === null) {
+    return null;
+  }
+  // The facts mix every clause that catches into a local, but in a clause's own handler the local is that clause's error.
+  const binding = clauseRaisedIn(raise, name.text);
+  if (binding !== null) {
+    return rebindsCaught(binding) ? null : rescuedClasses(binding, reading);
+  }
+  const written = writtenNodesOf(name, facts);
+  // The facts don't know `e = wrap(e)` replaces what the clause caught, so a clause that writes its own name is left out.
+  const clauses = written.filter(
+    (one): one is RbNode => one?.type === "rescue" && !rebindsCaught(one),
+  );
+  if (clauses.length === 0) {
+    return null;
+  }
+  const read = clauses.map((clause) => rescuedClasses(clause, reading));
+  return {
+    classes: read.flatMap((one) => one.classes),
+    someUnread:
+      read.some((one) => one.someUnread) ||
+      written.some(
+        (one) =>
+          one?.type !== "nil" && !clauses.some((clause) => clause === one),
+      ),
+  };
+}
+
+/** Whether a clause writes the name it gives what it caught, by assigning it or through a clause inside that catches into the same name. */
+function rebindsCaught(clause: RbNode): boolean {
+  const caught = caughtName(clause);
+  const body = field(clause, "body");
+  return (
+    caught !== null &&
+    body !== null &&
+    (assigns(body, caught) || catchesInto(body, caught))
+  );
+}
+
+function catchesInto(node: RbNode, name: string): boolean {
+  return (
+    (node.type === "rescue" && caughtName(node) === name) ||
+    children(node).some((child) => catchesInto(child, name))
+  );
+}
+
+/** The field of each kind of clause with the code it runs once it has caught. */
+const HANDLER_FIELDS: Readonly<Record<string, string>> = {
+  rescue: "body",
+  rescue_modifier: "handler",
+};
+
+/**
+ * The clause whose handler a raise is written in: the nearest one, whose
+ * error `raise $!` or `raise()` raises again, or with `caught` the nearest
+ * that gives its error that name. Null outside one.
+ */
+function clauseRaisedIn(raise: RbNode, caught?: string): RbNode | null {
+  let child = raise;
+  for (
+    let at = raise.parent;
+    at !== null && !OWN_BODY_TYPES.has(at.type);
+    at = at.parent
+  ) {
+    const handler = HANDLER_FIELDS[at.type];
+    if (
+      handler !== undefined &&
+      field(at, handler)?.id === child.id &&
+      (caught === undefined || caughtName(at) === caught)
+    ) {
+      return at;
+    }
+    child = at;
+  }
+  return null;
+}
+
+/** The name a raise raises a rescued error through: `e` in `raise e`, `raise e.class, "why"` and `raise e.class.new("why")`. */
+function raisedName(raise: RbNode): RbNode | null {
+  const first = firstArgument(raise);
+  if (first === undefined) {
+    return null;
+  }
+  const raised = constructedClass(first) ?? first;
+  const named = isClassRead(raised) ? field(raised, "receiver") : raised;
+  return named !== null && NAMES_HOLDING_AN_ERROR.has(named.type)
+    ? named
+    : null;
+}
+
+/** What a rescued error can be raised again through. A constant refers to a class instead. */
+const NAMES_HOLDING_AN_ERROR = new Set(["identifier", "instance_variable"]);
+
+/** `e.class` */
+function isClassRead(node: RbNode): boolean {
+  return (
+    node.type === "call" &&
+    field(node, "method")?.text === "class" &&
+    field(node, "arguments") === null
+  );
 }
 
 function clauseOf(clause: RbNode, reading: Reading): CatchClause {
@@ -186,19 +353,12 @@ const CLAUSES: Record<
   (clause: RbNode, reading: Reading) => CatchClause
 > = {
   ensure: ensureClause,
-  rescue: (clause, reading) => {
-    const listed = field(clause, "exceptions");
-    return {
-      ...caughtClassesOf(
-        listed === null
-          ? defaultRescued(reading)
-          : classesListed(children(listed), reading),
-      ),
-      ...raisedAgainIn(clause, field(clause, "body"), reading),
-    };
-  },
+  rescue: (clause, reading) => ({
+    ...caughtClassesOf(rescuedClasses(clause, reading)),
+    ...raisedAgainIn(clause, field(clause, "body"), reading),
+  }),
   rescue_modifier: (clause, reading) => ({
-    ...caughtClassesOf(defaultRescued(reading)),
+    ...caughtClassesOf(rescuedClasses(clause, reading)),
     ...raisedAgainIn(clause, field(clause, "handler"), reading),
   }),
   // `suppress(KeyError) { ... }`
@@ -208,7 +368,18 @@ const CLAUSES: Record<
   },
 };
 
-function defaultRescued(reading: Reading): HandlerClasses {
+/** What reading the classes a clause lists takes. */
+type ListReading = Pick<Reading, "exceptions" | "nesting" | "facts">;
+
+/** The classes a `rescue` clause or a `rescue` modifier catches. */
+function rescuedClasses(clause: RbNode, reading: ListReading): HandlerClasses {
+  const listed = clause.type === "rescue" ? field(clause, "exceptions") : null;
+  return listed === null
+    ? defaultRescued(reading)
+    : classesListed(children(listed), reading);
+}
+
+function defaultRescued(reading: ListReading): HandlerClasses {
   const standard = { text: DEFAULT_RESCUED, candidates: [DEFAULT_RESCUED] };
   return { classes: [reading.exceptions.read(standard)], someUnread: false };
 }
@@ -216,7 +387,7 @@ function defaultRescued(reading: Reading): HandlerClasses {
 /** The classes these constants refer to, and those in the array `*ERRORS` spreads. Anything else is one the run could not read. */
 function classesListed(
   nodes: readonly RbNode[],
-  reading: Reading,
+  reading: ListReading,
 ): HandlerClasses {
   const classes: ExceptionClass[] = [];
   let someUnread = false;
@@ -238,7 +409,10 @@ function classesListed(
 }
 
 /** The classes a splat of an array lists, or null for a node that is not a splat of an array the facts can read. */
-function spreadClasses(node: RbNode, reading: Reading): HandlerClasses | null {
+function spreadClasses(
+  node: RbNode,
+  reading: ListReading,
+): HandlerClasses | null {
   const spread = node.type === "splat_argument" ? children(node)[0] : null;
   const written =
     spread === undefined || spread === null

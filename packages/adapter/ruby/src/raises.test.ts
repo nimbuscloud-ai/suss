@@ -111,6 +111,7 @@ describe("the class a raise raises", () => {
   it("reads nothing from an exception the source computes", async () => {
     expect(await classOf("raise error")).toBeNull();
     expect(await classOf("raise build_error(code)")).toBeNull();
+    expect(await classOf('raise error_class.new("why")')).toBeNull();
     expect(await classOf("raise()")).toBeNull();
   });
 });

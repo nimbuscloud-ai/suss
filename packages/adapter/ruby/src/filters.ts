@@ -19,6 +19,7 @@ import {
   methodPastUnreadAncestors,
 } from "./ancestry.js";
 import { children, field, rangeOf, readCallArgs, spanOf } from "./ast.js";
+import { caughtClassesOf } from "./caughtBy.js";
 import { withSlotSources } from "./provenance.js";
 import { responseBranches, withEffectsThatRun } from "./responseStatus.js";
 import { constantRefCandidates, nestingAt } from "./scope.js";
@@ -339,15 +340,7 @@ export function filterReference(
     file: displayPath,
     name: filter.methodName,
     ...(filter.filter.onThrow === true ? { onThrow: true } : {}),
-    ...(caught === undefined
-      ? {}
-      : {
-          catches: caught.classes.map((one) => one.name),
-          ...(caught.classes.some((one) => one.inheritableByUnread)
-            ? { mayCatchUnreadClasses: true }
-            : {}),
-          ...(caught.someUnread ? { mayCatchAny: true } : {}),
-        }),
+    ...(caught === undefined ? {} : caughtClassesOf(caught)),
   };
 }
 

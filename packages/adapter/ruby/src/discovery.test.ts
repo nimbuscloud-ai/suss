@@ -1051,6 +1051,12 @@ describe("discoverUnits: controller actions", () => {
         onThrow: true,
         catches: ["StandardError"],
         mayCatchUnreadClasses: true,
+        catchesAncestry: {
+          StandardError: {
+            ancestors: ["Exception"],
+            subclassesFrom: { from: "anyLibrary" },
+          },
+        },
       },
     ]);
   });
@@ -1148,6 +1154,11 @@ describe("discoverUnits: controller actions", () => {
         name: "refuse",
         onThrow: true,
         catches: ["OrdersController::Locked"],
+        catchesAncestry: {
+          "OrdersController::Locked": {
+            ancestors: ["StandardError", "Exception"],
+          },
+        },
       },
     ]);
   });

@@ -13,13 +13,20 @@
  * catches it, or the library's status where no handler on the route does.
  */
 
-import { raiseLeaves } from "@suss/extractor";
+import { catchMatch, raiseLeaves } from "@suss/extractor";
 
 import { rangeOf } from "./ast.js";
-import { handlersIn, underHandlers } from "./caughtBy.js";
+import {
+  caughtClassesOf,
+  classesRaisedAgain,
+  handlersIn,
+  librariesOf,
+  raisedClassOf,
+  subclassesUnder,
+  underHandlers,
+} from "./caughtBy.js";
 import { claimedIn } from "./claims.js";
 import {
-  classesOf,
   listedException,
   RUBY_EXCEPTIONS,
   unreadException,
@@ -32,7 +39,11 @@ import type { Database } from "@suss/datalog";
 import type { RawBranch, RawTerminal } from "@suss/extractor";
 import type { NodeMap, Range } from "./ast.js";
 import type { UnderHandlers } from "./caughtBy.js";
-import type { ExceptionClass, RunExceptions } from "./exceptionClasses.js";
+import type {
+  ExceptionClass,
+  RaisedException,
+  RunExceptions,
+} from "./exceptionClasses.js";
 import type {
   ControllerActions,
   LibraryException,
@@ -61,30 +72,22 @@ export type CoveringHandlers = readonly HandlerClasses[] | "eachRoute";
 
 /** What the raises in one body raise, and the handlers covering that body. */
 export interface RaisesRead {
-  /** The class each raise raises, or null for one the source computes. */
-  classes: NodeMap<ExceptionClass | null>;
+  /** Each raise read once for every class it may raise. */
+  raised: NodeMap<readonly RaiseRead[]>;
   handlers: CoveringHandlers;
-  /** What a branch that ends at each raise says about the handlers written around it. */
-  under?: NodeMap<UnderHandlers>;
 }
 
 /** Whether one of the handlers covering the code catches the exception, or may. */
 export function rescuedBy(
   handlers: CoveringHandlers,
-  exception: ExceptionClass,
+  exception: RaisedException,
 ): boolean {
   if (handlers === "eachRoute") {
     return true;
   }
-  const classes = new Set(classesOf(exception));
+  const raised = raisedClassOf(exception);
   return handlers.some(
-    (caught) =>
-      caught.someUnread ||
-      caught.classes.some(
-        (one) =>
-          classes.has(one.name) ||
-          (exception.incomplete && one.inheritableByUnread),
-      ),
+    (caught) => catchMatch(caughtClassesOf(caught), raised) !== "no",
   );
 }
 
@@ -97,7 +100,7 @@ export function rescuedBy(
  */
 export function raisedTerminal(
   pattern: Pick<ControllerActions, "libraryExceptions">,
-  exception: ExceptionClass | null,
+  exception: RaisedException | null,
   handlers: CoveringHandlers,
   location: Range,
 ): RawTerminal {
@@ -121,6 +124,10 @@ export function raisedTerminal(
             ancestors: exception.ancestors,
             incomplete: exception.incomplete,
           },
+          ...(exception.orSubclass === true
+            ? { mayBeSubclass: subclassesUnder(exception) }
+            : {}),
+          libraries: librariesOf(exception),
         }
       : {}),
     ...(status === undefined && libraryStatus !== undefined
@@ -239,7 +246,7 @@ export function endingsAtRaises(
   method: RbNode,
   exceptions: RunExceptions | undefined,
   facts: Database | undefined,
-  terminalOf: (call: RbNode, exception: ExceptionClass | null) => RawTerminal,
+  terminalOf: (call: RbNode, exception: RaisedException | null) => RawTerminal,
   rescueFacts: Database | undefined = facts,
 ): EndingCall[] {
   return raisesRead(method, exceptions, facts, rescueFacts)
@@ -253,16 +260,16 @@ export function endingsAtRaises(
     );
 }
 
-/** A raise, the class it raises, and what a branch that ends at it says about the handlers around it. */
+/** A raise, one class it may raise, and what a branch that ends at it says about the handlers around it. */
 export interface RaiseRead {
   call: RbNode;
-  exception: ExceptionClass | null;
+  exception: RaisedException | null;
   under: UnderHandlers;
 }
 
 /**
- * Every raise in a method, or in a block or lambda a pack claims, with
- * what the run read about it. The rescue reader gets the facts in
+ * Every raise in a method, or in a block or lambda a pack claims, once
+ * for each class it may raise. The rescue reader gets the facts in
  * `rescueFacts`, which a reached method has even when it lacks `facts`.
  */
 export function raisesRead(
@@ -277,9 +284,31 @@ export function raisesRead(
   }
   const nesting = nestingAt(method);
   const around = handlersIn(method, exceptions, rescueFacts);
-  return calls.map((call) => {
-    const ref = raisedClassRef(call, nesting, facts);
-    const exception = ref === null ? null : exceptions.read(ref);
-    return { call, exception, under: underHandlers([around(call)], exception) };
+  return calls.flatMap((call) => {
+    const again = classesRaisedAgain(call, method, exceptions, rescueFacts);
+    const ref = again === null ? raisedClassRef(call, nesting, facts) : null;
+    const classes =
+      again === null
+        ? [ref === null ? null : exceptions.read(ref)]
+        : classesOrUnread(again);
+    return classes.map((exception) => ({
+      call,
+      exception,
+      under: underHandlers([around(call)], exception),
+    }));
   });
+}
+
+/** Each class once, as one the error may be under, and a null for a class the run couldn't read. */
+function classesOrUnread(read: HandlerClasses): Array<RaisedException | null> {
+  const byName = new Map(
+    read.classes.map((one) => [
+      one.name,
+      { ...one, orSubclass: true as const },
+    ]),
+  );
+  return [
+    ...byName.values(),
+    ...(read.someUnread || byName.size === 0 ? [null] : []),
+  ];
 }

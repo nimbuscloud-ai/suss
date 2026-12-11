@@ -11,7 +11,7 @@
 import { readWrapperMetadata } from "@suss/behavioral-ir";
 import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
 
-import { getsOut } from "./caughtOnTheWay.js";
+import { getsOut, thrownClassOf } from "./caughtOnTheWay.js";
 
 import type {
   BehavioralSummary,
@@ -184,14 +184,9 @@ function raiseOf(
   if (output.type !== "throw" || transition.raisedAtCalls === true) {
     return null;
   }
-  const { exceptionType, exceptionAncestors, ancestryIncomplete } = output;
   return {
     output: { ...output, message: null },
-    exception: transition.raised ?? {
-      exceptionType,
-      exceptionAncestors,
-      ancestryIncomplete,
-    },
+    exception: transition.raised ?? thrownClassOf(output),
     arrival,
   };
 }
