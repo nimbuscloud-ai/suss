@@ -20,6 +20,7 @@ import type {
   RbBodyBlock,
   RbRawSqlPattern,
   RbStoragePattern,
+  RbSuppressingCall,
   RubyPack,
 } from "@suss/adapter-ruby";
 import type { ClassBodyArgument, ClassBodyDeclaration } from "@suss/extractor";
@@ -379,6 +380,41 @@ export const ACTIVE_SUPPORT_BODY_BLOCKS: readonly RbBodyBlock[] = [
   { name: "with_options" },
 ];
 
+const FIND_OR_CREATE_IN_A_TRANSACTION = {
+  gem: "activerecord",
+  version: "7.2",
+};
+
+/**
+ * `transaction` rescues `ActiveRecord::Rollback` from its block, rolls
+ * back and returns, whether it's called on a model, a record or
+ * `ActiveRecord::Base`. The others run their block in a `transaction`.
+ * Before 7.2, `find_or_create_by` ran its block through `create`, outside
+ * any transaction, and from 7.2 it runs it through `create_or_find_by`.
+ */
+export const ACTIVE_RECORD_SUPPRESSING_CALLS: readonly RbSuppressingCall[] = [
+  { method: "transaction", classes: ["ActiveRecord::Rollback"] },
+  { method: "with_lock", classes: ["ActiveRecord::Rollback"] },
+  {
+    method: "with_transaction_returning_status",
+    classes: ["ActiveRecord::Rollback"],
+  },
+  { method: "create_or_find_by", classes: ["ActiveRecord::Rollback"] },
+  { method: "create_or_find_by!", classes: ["ActiveRecord::Rollback"] },
+  {
+    method: "find_or_create_by",
+    classes: ["ActiveRecord::Rollback"],
+    runsBlock: "sometimes",
+    from: FIND_OR_CREATE_IN_A_TRANSACTION,
+  },
+  {
+    method: "find_or_create_by!",
+    classes: ["ActiveRecord::Rollback"],
+    runsBlock: "sometimes",
+    from: FIND_OR_CREATE_IN_A_TRANSACTION,
+  },
+];
+
 /**
  * Adds the storage patterns to the pack a run already uses. A project
  * picks its GraphQL library and its database library separately, so this
@@ -394,6 +430,10 @@ export function withActiveRecord(
     classBodies: [...(pack.classBodies ?? []), ...activeRecordClassBodies()],
     bodyBlocks: [...(pack.bodyBlocks ?? []), ...ACTIVE_SUPPORT_BODY_BLOCKS],
     rawSql: [...(pack.rawSql ?? []), ...activeRecordRawSql(options)],
+    suppressingCalls: [
+      ...(pack.suppressingCalls ?? []),
+      ...ACTIVE_RECORD_SUPPRESSING_CALLS,
+    ],
   };
 }
 
@@ -409,13 +449,14 @@ export function activeRecordFramework(
   }
   return {
     name: "activerecord",
-    version: "2",
+    version: "3",
     protocol: options.storageSystem,
     discovery: [],
     storage: activeRecordStorage(options),
     classBodies: activeRecordClassBodies(),
     bodyBlocks: [...ACTIVE_SUPPORT_BODY_BLOCKS],
     rawSql: activeRecordRawSql(options),
+    suppressingCalls: [...ACTIVE_RECORD_SUPPRESSING_CALLS],
   };
 }
 
