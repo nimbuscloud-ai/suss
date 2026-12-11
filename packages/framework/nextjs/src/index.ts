@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { describeDiscovery } from "@suss/recognize";
-import { responsePipes } from "@suss/runtime-node";
+import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import type {
   BindingExtraction,
@@ -299,8 +299,9 @@ export function nextjsFramework(): PatternPack {
           sendsWrittenStatus: true,
         },
       },
-      // A pages handler's response is Node's, so a stream piped into it sends it.
-      ...responsePipes({ parameterPosition: 1 }),
+      // A pages handler's response is Node's, so `res.end()` and a stream
+      // piped into it send it.
+      ...nodeResponseTerminals({ parameterPosition: 1 }),
       {
         kind: "throw",
         match: { type: "throwExpression" },
@@ -317,11 +318,7 @@ export function nextjsFramework(): PatternPack {
         method: "status",
         statusArgument: 0,
       },
-      {
-        type: "parameterPropertyWrite",
-        parameterPosition: 1,
-        property: "statusCode",
-      },
+      ...nodeStatusWrites({ parameterPosition: 1 }),
     ],
 
     // Both kinds of handler take the request first. An app handler gets a
