@@ -10,8 +10,8 @@
     {
       "language": "typescript",
       "row": { "kind": "route", "method": "GET", "path": "/again/{}" },
-      "adds": { "statuses": [410] },
-      "bug": "The inner catch throws the error again, and the outer catch catches it and sends 404. The throw is listed as one that leaves the route, so the error middleware's 410 is listed too."
+      "adds": { "statuses": [410, 500] },
+      "bug": "The inner catch throws the error again, and the outer catch catches it and sends 404. The throw is listed as one that leaves the route, so the error middleware's 410 is listed too, and so is the 500 Express sends when the middleware passes the error on."
     }
   ]
 }
