@@ -193,10 +193,41 @@ describe("resolveSubject: destructured binding", () => {
   });
 
   it.each([
+    ["const [label] = load();", 0],
+    ["const [, label] = load();", 1],
+  ])("reads the element %s takes", (declaration, index) => {
+    expect(subjectOfLabel(declaration)).toEqual({
+      type: "derived",
+      from: loaded,
+      derivation: { type: "indexAccess", index },
+    });
+  });
+
+  it("reads an element of a property, and a property of an element", () => {
+    expect(subjectOfLabel("const { items: [label] } = load();")).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: loaded,
+        derivation: { type: "destructured", field: "items" },
+      },
+      derivation: { type: "indexAccess", index: 0 },
+    });
+    expect(subjectOfLabel("const [{ id: label }] = load();")).toEqual({
+      type: "derived",
+      from: {
+        type: "derived",
+        from: loaded,
+        derivation: { type: "indexAccess", index: 0 },
+      },
+      derivation: { type: "destructured", field: "id" },
+    });
+  });
+
+  it.each([
     ["the rest of an object", "const { id, ...label } = load();"],
     ["a computed key", 'const { ["id"]: label } = load();'],
-    ["a position", "const [label] = load();"],
-    ["a position in an object", "const { items: [label] } = load();"],
+    ["the rest of an array", "const [first, ...label] = load();"],
   ])("leaves a name that takes %s unresolved", (_, declaration) => {
     expect(subjectOfLabel(declaration)).toEqual({
       type: "unresolved",

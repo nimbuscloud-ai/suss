@@ -13,10 +13,10 @@ import {
   thenLikeCall,
   thenParameterLink,
 } from "./promiseThen.js";
-import { bindingPathOf, takenApartBy } from "./walk/bindingPattern.js";
+import { bindingStepsOf, takenApartBy } from "./walk/bindingPattern.js";
 import { peelValue } from "./walk/unwrap.js";
 
-import type { ValueRef } from "@suss/behavioral-ir";
+import type { Derivation, ValueRef } from "@suss/behavioral-ir";
 import type {
   BindingElement,
   Expression,
@@ -25,6 +25,7 @@ import type {
   VariableDeclaration,
 } from "ts-morph";
 import type { LocalDeclaration } from "./facts/assignments.js";
+import type { BindingStep } from "./walk/bindingPattern.js";
 
 /**
  * Unwrap an initializer expression (stripping await) to extract a dependency
@@ -347,17 +348,20 @@ export function takenOff(
   element: BindingElement,
   value: ValueRef,
 ): ValueRef | null {
-  const path = bindingPathOf(element);
-  return path === null
+  const steps = bindingStepsOf(element);
+  return steps === null
     ? null
-    : path.properties.reduce<ValueRef>(
-        (from, field) => ({
-          type: "derived",
-          from,
-          derivation: { type: "destructured", field },
-        }),
+    : steps.reduce<ValueRef>(
+        (from, step) => ({ type: "derived", from, derivation: takes(step) }),
         value,
       );
+}
+
+/** `{ id }` destructures `id`, and `[busy]` reads the first element. */
+function takes(step: BindingStep): Derivation {
+  return step.kind === "property"
+    ? { type: "destructured", field: step.name }
+    : { type: "indexAccess", index: step.index };
 }
 
 /** Whether the pattern is written as a parameter that a unit's caller supplies, which a promise callback's is not. */
