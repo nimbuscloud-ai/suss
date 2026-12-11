@@ -895,7 +895,11 @@ export function holeNameOf(node: GoValueNode): string {
   if (isDerived(node) && node.derived === "fieldZero") {
     return node.node?.text ?? "value";
   }
-  const written = parsedNodeOf(node);
+  // An unknown made at a node replaces the value written there, so it takes that value's name.
+  const written =
+    isDerived(node) && node.derived === "unknown"
+      ? node.node
+      : parsedNodeOf(node);
   const bare = written === null ? null : peelParens(written);
   const pointed =
     bare?.type === "unary_expression" &&

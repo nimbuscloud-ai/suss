@@ -577,7 +577,7 @@ const DERIVED_STATEMENTS: Partial<
     kind: "assign",
     target,
     operator: null,
-    value: derived("unknown", null),
+    value: derived("unknown", target),
   }),
 };
 

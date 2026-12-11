@@ -9,7 +9,7 @@
 
 import { jumpTargetOf, ownNodesOfType, statementsOf } from "../paths/syntax.js";
 import { localDeclarationFor } from "./bindings.js";
-import { changesArguments } from "./handedOn.js";
+import { changesArguments, localRootOf } from "./handedOn.js";
 import { goLowering } from "./lowering.js";
 import { isDerived, namedOf, peelParens } from "./nodes.js";
 import { goSoundRows } from "./rows.js";
@@ -208,16 +208,6 @@ function declaredSlice(identifier: GoNode): boolean {
     type?.type === "slice_type" ||
     (declaration !== undefined && isSliceValue(declaredValueOf(declaration)))
   );
-}
-
-/** The variable at the root of `x`, `x.f` or `x[i]`, when it is a local. */
-function localRootOf(node: GoNode): GoNode | null {
-  const bare = peelParens(node);
-  if (bare.type === "identifier") {
-    return localDeclarationFor(bare) === null ? null : bare;
-  }
-  const operand = bare.childForFieldName("operand");
-  return operand === null ? null : localRootOf(operand);
 }
 
 /** What a call hands on: a variable whose address it takes, a receiver, and an argument other than a slice. */

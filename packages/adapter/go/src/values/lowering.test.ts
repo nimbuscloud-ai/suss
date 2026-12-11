@@ -459,6 +459,43 @@ func Wrapped(next http.Handler, r *http.Request, release func()) {
     expect(read("plain.code")).toBe("0");
   });
 
+  it("leaves a field unknown after a call is handed its address, and a pointer after a call is handed it", async () => {
+    const at = await project({
+      "app/handed.go": `package app
+
+${USE}
+
+type inner struct{ deep bool }
+
+type settings struct {
+	on    bool
+	other bool
+	sub   inner
+}
+
+func parseBool(p *bool, name string) error { return nil }
+
+func fill(s *settings) {}
+
+func Handed() {
+	s := &settings{}
+	_ = parseBool(&s.on, "ON")
+	_ = parseBool(&s.sub.deep, "DEEP")
+	p := &settings{}
+	fill(p)
+	use(s.on, s.other, s.sub.deep, p.on)
+}
+`,
+    });
+    const read = (text: string): string =>
+      valueAt(at, "app/handed.go", text, "selector_expression");
+
+    expect(read("s.on, s.other")).toBe("{on}");
+    expect(read("s.other,")).toBe("false");
+    expect(read("s.sub.deep, p")).toBe("{deep}");
+    expect(read("p.on)")).toBe("{on}");
+  });
+
   it("keeps a struct open when the facts give the value it was written as somewhere else", async () => {
     const at = await project({
       "app/config.go": `package app

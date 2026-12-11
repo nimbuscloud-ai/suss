@@ -75,7 +75,7 @@ export function declaredValueOf(declaration: GoNode): GoNode | undefined {
 }
 
 /** Whether a local is declared as a pointer: with a pointer type, `&x` or `new(T)`. */
-function declaredAsPointer(identifier: GoNode): boolean {
+export function declaredAsPointer(identifier: GoNode): boolean {
   const name = localDeclarationFor(identifier)?.name;
   const type = name?.parent?.childForFieldName("type");
   if (type !== null && type !== undefined) {

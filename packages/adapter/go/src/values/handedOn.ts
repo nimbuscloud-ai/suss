@@ -13,7 +13,7 @@ import { declaresType, localDeclarationFor } from "./bindings.js";
 import { namedOf, peelParens } from "./nodes.js";
 import { BUILTIN, originOf } from "./origin.js";
 import { leavesArgumentsAlone } from "./rows.js";
-import { takesAddress } from "./writes.js";
+import { declaredAsPointer, takesAddress } from "./writes.js";
 
 import type { GoNode } from "../parser.js";
 import type { FileView } from "./origin.js";
@@ -37,15 +37,24 @@ export function changesArguments(
   return !leavesArgumentsAlone(origin);
 }
 
-/** The local `&x` takes the address of, when it is one. */
+/** The local variable at the root of `x`, `x.f` or `x[i]`, when it is one. */
+export function localRootOf(node: GoNode): GoNode | null {
+  const bare = peelParens(node);
+  if (bare.type === "identifier") {
+    const local = localDeclarationFor(bare);
+    return local === null || declaresType(local) ? null : bare;
+  }
+  const operand = bare.childForFieldName("operand");
+  return operand === null ? null : localRootOf(operand);
+}
+
+/** What `&x`, `&x.f` or `&x[i]` takes the address of, when it starts at a local. */
 function addressedLocal(argument: GoNode): GoNode | null {
   const bare = peelParens(argument);
   const operand = bare.childForFieldName("operand");
-  if (!takesAddress(bare) || operand?.type !== "identifier") {
-    return null;
-  }
-  const local = localDeclarationFor(operand);
-  return local === null || declaresType(local) ? null : operand;
+  return takesAddress(bare) && operand !== null && localRootOf(operand) !== null
+    ? operand
+    : null;
 }
 
 /** The calls written in a statement, leaving out those in a function literal, which runs at another time. */
@@ -55,17 +64,6 @@ function callsIn(node: GoNode): GoNode[] {
   }
   const own = node.type === "call_expression" ? [node] : [];
   return [...own, ...namedOf(node).flatMap(callsIn)];
-}
-
-/** Whether `x` or `x.f.g` starts at a local variable. */
-function startsAtLocal(node: GoNode): boolean {
-  const bare = peelParens(node);
-  if (bare.type === "selector_expression") {
-    const operand = bare.childForFieldName("operand");
-    return operand !== null && startsAtLocal(operand);
-  }
-  const local = bare.type === "identifier" ? localDeclarationFor(bare) : null;
-  return local !== null && !declaresType(local);
 }
 
 /** Whether a method declaration takes its receiver by value, so a call can't change the caller's copy. */
@@ -96,16 +94,27 @@ function receiverOf(
     callee?.type === "selector_expression"
       ? callee.childForFieldName("operand")
       : null;
-  if (operand === null || !startsAtLocal(operand)) {
+  if (operand === null || localRootOf(operand) === null) {
     return null;
   }
   const method = calledFunction(call);
   return method !== null && takesValueReceiver(method) ? null : operand;
 }
 
+/** A local declared as a pointer and handed to a call as it is, which the call can write through as through `&x`. */
+function pointerLocal(argument: GoNode): GoNode | null {
+  const bare = peelParens(argument);
+  return bare.type === "identifier" &&
+    localRootOf(bare) !== null &&
+    declaredAsPointer(bare)
+    ? bare
+    : null;
+}
+
 /**
  * What a statement hands a call that may write through it: each `x` of
- * an `&x`, and the receiver of a method call that may take a pointer.
+ * an `&x`, a local declared as a pointer, and the receiver of a method
+ * call that may take a pointer.
  */
 export function addressesHandedOn(
   statement: GoNode,
@@ -115,7 +124,7 @@ export function addressesHandedOn(
     .filter((call) => changesArguments(call, context.viewOf))
     .flatMap((call) => [
       ...namedOf(call.childForFieldName("arguments")).flatMap(
-        (argument) => addressedLocal(argument) ?? [],
+        (argument) => addressedLocal(argument) ?? pointerLocal(argument) ?? [],
       ),
       ...[receiverOf(call, context.calledFunction)].flatMap((receiver) =>
         receiver === null ? [] : [receiver],

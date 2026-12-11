@@ -500,7 +500,11 @@ A call handed a local's address, as `json.Unmarshal(b, &v)`,
 `row.Scan(&n)` and `flag.BoolVar(&on, ...)` are, can write the local
 through it. After a statement that makes such a call, the local is a
 hole, unless the call is a library row above or a builtin other than
-`copy`, `delete`, `clear` and `close`. A method that takes a pointer
+`copy`, `delete`, `clear` and `close`. The address of a field or an
+element works the same way, so after `parseBool(&c.debug, ...)` the
+field `c.debug` is a hole. So does a local declared as a pointer, with
+`&T{}`, `new(T)` or a pointer type, handed to the call as it is, as
+`p` is in `fill(p)`. A method that takes a pointer
 gets its receiver's address without an `&` in the source, so after
 `m.enable()` or `o.inner.enable()` the receiver is a hole too. It keeps
 its value when the facts find a method that takes the receiver by
