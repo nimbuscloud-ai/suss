@@ -2432,17 +2432,36 @@ export function functionBinding(name: PyNode): PyNode | null {
   return null;
 }
 
-/**
- * Whether a function writes a name that a function around it binds, as
- * `nonlocal` lets it, or writes through one, as `cache[key] = value` does.
- */
-export function writesOuterName(fn: PyNode, name: string): boolean {
+/** Whether a name read in this function is its own or the module's, rather than one a function around it binds. */
+export function bindsName(fn: PyNode, name: string): boolean {
   const reading = scopeReadingOf(fn);
-  return (
-    !reading.locals.has(name) &&
-    !reading.globals.has(name) &&
-    (reading.writes.has(name) || reading.writesThrough.has(name))
-  );
+  return reading.locals.has(name) || reading.globals.has(name);
+}
+
+/** Whether a function writes a name, its own or, through `nonlocal`, one a function around it binds. */
+export function writesName(fn: PyNode, name: string): boolean {
+  return scopeReadingOf(fn).writes.has(name);
+}
+
+/** Whether a function writes through a name, as `cache[key] = value` does. */
+export function writesThroughName(fn: PyNode, name: string): boolean {
+  return scopeReadingOf(fn).writesThrough.has(name);
+}
+
+/** The names a function sets to the value of another, as `box = cache` sets `box`. */
+export function namesSetTo(fn: PyNode, name: string): string[] {
+  const reading = scopeReadingOf(fn);
+  return [...reading.writes]
+    .filter(
+      ([local, writes]) =>
+        local !== name &&
+        reading.locals.has(local) &&
+        writes.some(
+          (write) =>
+            write.value?.type === "identifier" && write.value.text === name,
+        ),
+    )
+    .map(([local]) => local);
 }
 
 /**
@@ -2725,7 +2744,8 @@ const MEMBER_WRITES: Record<string, string> = {
   subscript: "value",
 };
 
-function memberStart(member: PyNode): PyNode | null {
+/** The name a chain of attributes and subscripts starts at: `cache` in `cache[key].hits`. */
+export function memberStart(member: PyNode): PyNode | null {
   const part = MEMBER_WRITES[member.type];
   if (part === undefined) {
     return member.type === "identifier" ? member : null;

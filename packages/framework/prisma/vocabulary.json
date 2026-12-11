@@ -4,7 +4,7 @@
   "$transaction": "@prisma/client: client method that runs a callback with a client for the transaction, or an array of calls",
   "create": "@prisma/client: delegate write method",
   "update": "@prisma/client: delegate write method",
-  "delete": "@prisma/client: delegate write method",
+  "delete": "language: JavaScript spells Map#delete and Set#delete the same way. @prisma/client: delegate write method",
   "upsert": "@prisma/client: delegate write method",
   "createMany": "@prisma/client: delegate write method",
   "updateMany": "@prisma/client: delegate write method",

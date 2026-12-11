@@ -26,6 +26,38 @@ export const BUILTINS_LEAVING_ARGUMENTS_ALONE: ReadonlySet<string> = new Set([
 /** The builtin that reads an attribute by a name it is given. */
 export const ATTRIBUTE_GETTER = "getattr";
 
+/** The builtins that change an attribute of their first argument. */
+export const ATTRIBUTE_WRITERS: ReadonlySet<string> = new Set([
+  "setattr",
+  "delattr",
+]);
+
+/**
+ * The methods of a list, a dict or a set that change what they are
+ * called on. A method a project class declares under one of these names
+ * matches too.
+ */
+export const RECEIVER_WRITES: ReadonlySet<string> = new Set([
+  "append",
+  "extend",
+  "insert",
+  "remove",
+  "pop",
+  "clear",
+  "sort",
+  "reverse",
+  "update",
+  "setdefault",
+  "popitem",
+  "add",
+  "discard",
+  "difference_update",
+  "intersection_update",
+  "symmetric_difference_update",
+  "__setitem__",
+  "__delitem__",
+]);
+
 /** The builtin that pairs each element of a collection with its position, counting from 0. */
 export const POSITION_COUNTER = "enumerate";
 

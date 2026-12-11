@@ -15,6 +15,9 @@
 
 import { Node } from "ts-morph";
 
+import { runsAsItsOwnBody } from "../facts/assignments.js";
+import { peelSyntax } from "../walk/unwrap.js";
+
 import type { ResolutionStore } from "../facts/store.js";
 
 let current: ResolutionStore | null = null;
@@ -33,6 +36,11 @@ export function withUnitCalls<T>(
   }
 }
 
+/** The store the unit read under way set, or null when none did. */
+export function unitCallsStore(): ResolutionStore | null {
+  return current;
+}
+
 /** Whether running `unit` may run `node`. */
 export function mayRunIn(node: Node, unit: Node): boolean {
   if (node === unit || node.getAncestors().includes(unit)) {
@@ -46,7 +54,7 @@ export function mayRunIn(node: Node, unit: Node): boolean {
 }
 
 /** A unit that reaches more than this is read as able to run anything. */
-const MOST_FUNCTIONS = 64;
+export const MOST_FUNCTIONS = 64;
 
 const reachedByStore = new WeakMap<
   ResolutionStore,
@@ -80,15 +88,34 @@ function functionsReached(
   return answer;
 }
 
-/** The functions the calls in these bodies run, each once. */
+/**
+ * The functions the calls in these bodies run, each once. A function a
+ * call is passed, as in `items.forEach(update)`, may run too.
+ */
 function calledFrom(store: ResolutionStore, bodies: readonly Node[]): Node[] {
-  const callees = bodies
+  const calls = bodies
     .flatMap((fn) => store.callsRunBy(fn))
-    .filter(Node.isCallExpression)
-    .map((call) => call.getExpression());
-  if (callees.length === 0) {
+    .filter(Node.isCallExpression);
+  const callees = calls.map((call) => call.getExpression());
+  const passed = calls.flatMap((call) =>
+    call.getArguments().filter(mayNameAFunction),
+  );
+  if (callees.length + passed.length === 0) {
     return [];
   }
-  const called = store.resolveCalledFunctions(callees).values();
-  return [...new Set([...called].filter((fn): fn is Node => fn !== null))];
+  const found = store.resolveCalledFunctions([...callees, ...passed]);
+  const called = [
+    ...callees.map((callee) => found.get(callee)),
+    ...passed.map((value) => found.get(value)).filter(isFunction),
+  ];
+  return [...new Set(called.filter((fn): fn is Node => fn != null))];
+}
+
+function mayNameAFunction(argument: Node): boolean {
+  const bare = peelSyntax(argument);
+  return Node.isIdentifier(bare) || Node.isPropertyAccessExpression(bare);
+}
+
+function isFunction(node: Node | null | undefined): node is Node {
+  return node != null && runsAsItsOwnBody(node);
 }

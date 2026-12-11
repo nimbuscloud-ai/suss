@@ -332,6 +332,40 @@ describe("webFetchPack — integration", () => {
       '{"type":"state","name":"latest"}',
     );
   });
+
+  it("leaves a ref the handler writes through a helper unresolved", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "panel.ts",
+      `
+      declare function useRef(value?: any): { current: any };
+      function remember(box: { current: any }, id: string) { box.current = id; }
+      export function Panel(id: string) {
+        const latest = useRef();
+        async function load() {
+          remember(latest, id);
+          const res = await fetch("/load");
+          if (latest.current !== id) { return "stale"; }
+          return res.json();
+        }
+        return load;
+      }
+    `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [webFetchPack()],
+    });
+    const summaries = await adapter.extractAll();
+    const conditions = JSON.stringify(
+      summaries
+        .find((s) => s.identity.name === "load")
+        ?.transitions.flatMap((t) => t.conditions),
+    );
+    expect(conditions).toContain('{"type":"unresolved","sourceText":"latest"}');
+    expect(conditions).not.toContain('"type":"state"');
+  });
 });
 
 describe("webFetchPack: a request a branch picks", () => {

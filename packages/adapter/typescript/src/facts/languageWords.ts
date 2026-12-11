@@ -72,6 +72,32 @@ export const MAP_ENTRY_READ = "get";
 /** The method a program puts an entry into a `Map` through. */
 export const MAP_ENTRY_WRITE = "set";
 
+/** The array methods that change the array they are called on. */
+export const ARRAY_RECEIVER_WRITES: ReadonlySet<string> = new Set([
+  "push",
+  "pop",
+  "shift",
+  "unshift",
+  "splice",
+  "sort",
+  "reverse",
+  "fill",
+  "copyWithin",
+]);
+
+/**
+ * The methods of an array, a `Map` or a `Set` that change what they are
+ * called on. A method a project class declares under one of these names
+ * matches too.
+ */
+export const RECEIVER_WRITES: ReadonlySet<string> = new Set([
+  ...ARRAY_RECEIVER_WRITES,
+  MAP_ENTRY_WRITE,
+  "add",
+  "delete",
+  "clear",
+]);
+
 /** The array methods that run a callback once per element, passing it the element and then its position. */
 export const ELEMENT_CALLBACK_METHODS: ReadonlySet<string> = new Set([
   "map",

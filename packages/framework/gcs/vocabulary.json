@@ -1,7 +1,7 @@
 {
   "action": "@google-cloud/storage: what a signed URL is signed for",
   "bucket": "@google-cloud/storage: the call that says which bucket",
-  "delete": "@google-cloud/storage: a signed URL that removes the object",
+  "delete": "language: JavaScript spells Map#delete and Set#delete the same way. @google-cloud/storage: a signed URL that removes the object",
   "file": "@google-cloud/storage: the call that says which object",
   "gcs": "Google Cloud Storage, the store this reads",
   "read": "suss: access kind",

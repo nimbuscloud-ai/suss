@@ -544,6 +544,25 @@ describe("what a route reads from the function around it", () => {
       "def reset():",
       "    cache['hits'] = 0",
       "",
+      "def put(box):",
+      "    box['last'] = 1",
+      "",
+      "def put_deeper(box):",
+      "    put(box)",
+      "",
+      "def put_all(*boxes):",
+      "    boxes[0]['last'] = 1",
+      "",
+      "def peek(box):",
+      "    return box.get('last')",
+      "",
+      "class Box:",
+      "    def keep(self, value):",
+      "        self.last = value",
+      "",
+      "    def show(self):",
+      "        return self.last",
+      "",
     ]);
     const unit = await unitNamed(name, [app], [fastapiLike]);
     return unit.transitions
@@ -629,6 +648,53 @@ describe("what a route reads from the function around it", () => {
 
     expect(tested).toEqual([{ type: "state", name: "cache" }]);
   });
+
+  /** What the route `handed` tests `name` as, after `statement` hands the value on. */
+  async function handedOn(statement: string, name: string) {
+    return testedIn("handed", [
+      "rows = []",
+      "box = Box()",
+      "def bump(x): cache['hits'] = x",
+      '@app.get("/handed")',
+      "def handed():",
+      `    ${statement}`,
+      `    if ${name}:`,
+      "        raise HTTPException(status_code=409)",
+      "    return {}",
+    ]);
+  }
+
+  it.each([
+    ["a function that writes through its parameter", "put(cache)", "cache"],
+    ["a function that passes it to one", "put_deeper(cache)", "cache"],
+    ["a parameter by name", "put(box=cache)", "cache"],
+    ["*args", "put_all(cache)", "cache"],
+    ["a method that writes through self", "box.keep(1)", "box"],
+    ["setattr", "setattr(cache, 'hits', 1)", "cache"],
+    ["another name written through", "other = cache; other['x'] = 1", "cache"],
+    ["append", "rows.append(1)", "rows"],
+    ["update", "cache.update({})", "cache"],
+    ["a function passed to a call", "list(map(bump, [1]))", "cache"],
+  ])(
+    "leaves a captured value unresolved when the route hands it to %s",
+    async (_, statement, name) => {
+      expect(await handedOn(statement, name)).toEqual([
+        { type: "unresolved", sourceText: name },
+      ]);
+    },
+  );
+
+  it.each([
+    ["a function that only reads it", "peek(cache)", "cache"],
+    ["a method that only reads self", "box.show()", "box"],
+  ])(
+    "reads a captured value handed to %s as state",
+    async (_, statement, name) => {
+      expect(await handedOn(statement, name)).toEqual([
+        { type: "state", name },
+      ]);
+    },
+  );
 
   it("reads a call the route makes on a captured value as that call", async () => {
     expect(

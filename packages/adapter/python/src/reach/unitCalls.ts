@@ -16,7 +16,7 @@ import type { Database } from "@suss/datalog";
 import type { PyNode } from "../parser.js";
 
 /** A unit that reaches more than this is read as able to run anything. */
-const MOST_FUNCTIONS = 64;
+export const MOST_FUNCTIONS = 64;
 
 const reachedByDb = new WeakMap<Database, Map<string, PyNode[] | null>>();
 
@@ -60,18 +60,22 @@ export function functionsRunWith(
   return answer;
 }
 
-/** The keys of the functions the calls in these bodies settle on. */
+/**
+ * The keys of the functions the calls in these bodies settle on. A
+ * function a call is passed, as in `map(bump, rows)`, may run too.
+ */
 function calledFrom(bodies: readonly string[], facts: Database): string[] {
-  const callees = bodies.flatMap((body) =>
-    callsRunBy(facts, body).flatMap((call) =>
-      facts.lookup("call", 0, call).map((row) => String(row[1])),
-    ),
-  );
-  if (callees.length === 0) {
+  const calls = bodies.flatMap((body) => callsRunBy(facts, body));
+  const values = calls.flatMap((call) => [
+    ...facts.lookup("call", 0, call).map((row) => String(row[1])),
+    ...facts.lookup("callArg", 0, call).map((row) => String(row[2])),
+    ...facts.lookup("callKeywordArg", 0, call).map((row) => String(row[2])),
+  ]);
+  if (values.length === 0) {
     return [];
   }
-  resolveCalls(facts, callees);
-  return callees.flatMap((callee) => settledFunction(facts, callee) ?? []);
+  resolveCalls(facts, values);
+  return values.flatMap((value) => settledFunction(facts, value) ?? []);
 }
 
 /** The keys of the functions written directly inside these bodies. */

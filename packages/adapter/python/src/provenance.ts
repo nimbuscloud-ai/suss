@@ -15,8 +15,9 @@ import { writtenLiteralOf } from "@suss/values";
 
 import { children, field, NodeMap, stripDecorators } from "./ast.js";
 import { askSourceQuestions, sourcesOf } from "./facts/resolve.js";
-import { functionBinding, writesOuterName } from "./facts/values.js";
+import { functionBinding } from "./facts/values.js";
 import { attributeChain, operandsOf } from "./paths/predicates.js";
+import { mayBeWrittenBy } from "./reach/runWrites.js";
 import { functionsRunWith } from "./reach/unitCalls.js";
 import { bodyStorage } from "./storage.js";
 import {
@@ -107,7 +108,11 @@ function capturedReads(
     const run = functionsRunWith(unit, context.facts);
     const written =
       run === null ||
-      run.some((fn) => isInside(fn, binding) && writesOuterName(fn, name));
+      mayBeWrittenBy(
+        run.filter((fn) => isInside(fn, binding)),
+        name,
+        context.facts,
+      );
     const read: ValueRef = written
       ? { type: "unresolved", sourceText: name }
       : { type: "state", name };

@@ -1310,6 +1310,111 @@ describe("resolveSubject: a name the unit captures", () => {
 
   it.each([
     [
+      "a function that writes through the parameter it is passed as",
+      "function remember(box: any, id: any) { box.current = id; } function onSave() { remember(ref, 1); seen(ref.current); }",
+    ],
+    [
+      "a function that passes it to one that writes through it",
+      "function put(box: any) { box.current = 1; } function remember(box: any) { put(box); } function onSave() { remember(ref); seen(ref.current); }",
+    ],
+    [
+      "a rest parameter that is written through",
+      "function remember(...boxes: any[]) { boxes[0].current = 1; } function onSave() { remember(ref); seen(ref.current); }",
+    ],
+    [
+      "Object.assign as its target",
+      "function onSave() { Object.assign(ref, { current: 1 }); seen(ref.current); }",
+    ],
+    [
+      "another local that is written through",
+      "function onSave() { const box = ref; box.current = 1; seen(ref.current); }",
+    ],
+    [
+      "a method that changes its member",
+      "function onSave() { ref.current.push(1); seen(ref.current); }",
+    ],
+  ])(
+    "leaves a captured value unresolved when the unit hands it to %s",
+    (_, body) => {
+      expect(seenIn(`const ref = useRef(); ${body}`)).toEqual([
+        current(unresolved("ref")),
+      ]);
+    },
+  );
+
+  it("leaves a captured value unresolved when the unit calls a method on it that writes through this, and reads it as state when the method only reads", () => {
+    const declared = `class Box {
+        last: any = null;
+        keep(value: any) { this.last = value; }
+        show() { return this.last; }
+      }
+      const box = new Box();`;
+    const last = (from: unknown) => ({
+      type: "derived",
+      from,
+      derivation: { type: "propertyAccess", property: "last" },
+    });
+
+    expect(
+      seenIn(`${declared} function onSave() { box.keep(1); seen(box.last); }`),
+    ).toEqual([last(unresolved("box"))]);
+    expect(
+      seenIn(`${declared} function onSave() { box.show(); seen(box.last); }`),
+    ).toEqual([last(state("box"))]);
+  });
+
+  it("leaves a captured value unresolved when a function the unit passes to a call writes through it", () => {
+    expect(
+      seenIn(`const ref = useRef(); function keep() { ref.current = 1; }
+        function onSave() { [1].forEach(keep); seen(ref.current); }`),
+    ).toEqual([current(unresolved("ref"))]);
+  });
+
+  it.each([
+    [
+      "push",
+      "const list = useThing(); function onSave() { list.push(1); seen(list); }",
+    ],
+    [
+      "set",
+      "const list = new Map(); function onSave() { list.set(1, 2); seen(list); }",
+    ],
+    [
+      "add",
+      "const list = new Set(); function onSave() { list.add(1); seen(list); }",
+    ],
+  ])(
+    "leaves a captured value unresolved when the unit calls %s on it",
+    (_, body) => {
+      expect(seenIn(body)).toEqual([unresolved("list")]);
+    },
+  );
+
+  it.each([
+    [
+      "a function that only reads it",
+      "function show(box: any) { return box.current; } function onSave() { show(ref); seen(ref.current); }",
+    ],
+    [
+      "a call suss can't follow",
+      "function onSave() { format(ref); seen(ref.current); }",
+    ],
+    [
+      "a function that writes through it, from an effect",
+      "function remember(box: any) { box.current = 1; } useEffect(() => remember(ref)); function onSave() { seen(ref.current); }",
+    ],
+    [
+      "Object.assign as a source",
+      "function onSave() { Object.assign({}, ref); seen(ref.current); }",
+    ],
+  ])("reads a captured value handed to %s as state", (_, body) => {
+    expect(seenIn(`const ref = useRef(); ${body}`)).toEqual([
+      current(state("ref")),
+    ]);
+  });
+
+  it.each([
+    [
       "an element of",
       "const cache = useThing(); function onSave() { cache[0] = 1; seen(cache); }",
     ],
