@@ -471,28 +471,31 @@ function suppressedClasses(call: RbNode, reading: ListReading): HandlerClasses {
   return caughtByEvery(runs);
 }
 
+const NOTHING_CAUGHT: HandlerClasses = { classes: [], someUnread: false };
+
 /** The classes each of these lists catches, whether as written or under a class another list has. */
 function caughtByEvery(lists: readonly HandlerClasses[]): HandlerClasses {
   const [first, ...rest] = lists;
-  if (first === undefined) {
-    return { classes: [], someUnread: false };
-  }
-  return rest.reduce(
-    (kept, list) => ({
-      classes: [
-        ...kept.classes.filter((one) =>
-          list.classes.some((other) => isUnder(one, other)),
+  return rest.reduce(caughtByBoth, first ?? NOTHING_CAUGHT);
+}
+
+function caughtByBoth(
+  kept: HandlerClasses,
+  list: HandlerClasses,
+): HandlerClasses {
+  return {
+    classes: [
+      ...kept.classes.filter((one) =>
+        list.classes.some((other) => isUnder(one, other)),
+      ),
+      ...list.classes.filter((one) =>
+        kept.classes.some(
+          (other) => isUnder(one, other) && !isUnder(other, one),
         ),
-        ...list.classes.filter((one) =>
-          kept.classes.some(
-            (other) => isUnder(one, other) && !isUnder(other, one),
-          ),
-        ),
-      ],
-      someUnread: kept.someUnread || list.someUnread,
-    }),
-    first,
-  );
+      ),
+    ],
+    someUnread: kept.someUnread || list.someUnread,
+  };
 }
 
 function isUnder(one: ExceptionClass, other: ExceptionClass): boolean {

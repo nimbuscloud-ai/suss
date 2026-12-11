@@ -395,6 +395,58 @@ describe("a project method that runs its block under a call that rescues what th
     ).toBe("no");
   });
 
+  it("stops only what every run of the block is stopped from raising", async () => {
+    const prelude = atomically(
+      "Order.transaction { yield }",
+      `suppress(KeyError, ${ROLLBACK}) { yield }`,
+    );
+    const body = "atomically do\n  read\nend";
+    expect(await leavesWithPacks(body, ROLLBACK, [TRANSACTIONS], prelude)).toBe(
+      "no",
+    );
+    expect(
+      await leavesWithPacks(body, "KeyError", [TRANSACTIONS], prelude),
+    ).toBe("yes");
+  });
+
+  it.each([
+    ["the parent first", "StandardError", "KeyError"],
+    ["the parent second", "KeyError", "StandardError"],
+  ])(
+    "stops a class one run stops by name and the other by its parent, with %s",
+    async (_, first, second) => {
+      const prelude = atomically(
+        `suppress(${first}) { yield }`,
+        `suppress(${second}) { yield }`,
+      );
+      const body = "atomically do\n  read\nend";
+      expect(await leavesWithPacks(body, "KeyError", [], prelude)).toBe("no");
+      expect(await leavesWithPacks(body, "IOError", [], prelude)).toBe("yes");
+    },
+  );
+
+  it("stops it at a call nested in another call of the same method", async () => {
+    const prelude = atomically("Order.transaction { yield }");
+    const body = "atomically do\n  atomically do\n    read\n  end\nend";
+    expect(await leavesWithPacks(body, ROLLBACK, [TRANSACTIONS], prelude)).toBe(
+      "no",
+    );
+    expect(
+      await leavesWithPacks(body, "KeyError", [TRANSACTIONS], prelude),
+    ).toBe("yes");
+  });
+
+  it("reads a method that runs its block under a call of itself by the other calls around the run", async () => {
+    const prelude = atomically("Order.transaction { atomically { yield } }");
+    const body = "atomically do\n  read\nend";
+    expect(await leavesWithPacks(body, ROLLBACK, [TRANSACTIONS], prelude)).toBe(
+      "no",
+    );
+    expect(
+      await leavesWithPacks(body, "KeyError", [TRANSACTIONS], prelude),
+    ).toBe("yes");
+  });
+
   it.each([
     ["outside the call", atomically("Order.transaction { log }", "yield")],
     [
