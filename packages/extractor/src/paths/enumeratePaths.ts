@@ -461,6 +461,14 @@ function containsTerminal<Cond, Terminal>(
   return childrenOf(stmt).some((child) => containsTerminal(ctx, child));
 }
 
+/** Whether a throw in the statement may go into a handler, which then runs from that throw's path. */
+function containsCaughtThrow<Cond>(stmt: StructuredStatement<Cond>): boolean {
+  if (stmt.kind === "exit" && (stmt.caughtIn?.length ?? 0) > 0) {
+    return true;
+  }
+  return childrenOf(stmt).some(containsCaughtThrow);
+}
+
 // ---------------------------------------------------------------------------
 // Per-kind step handlers
 // ---------------------------------------------------------------------------
@@ -565,10 +573,10 @@ function stepLoop<Cond, Terminal>(
 ): PathCond<Cond>[][] {
   const bodyExit = exitKindOfList(stmt.body);
 
-  if (containsTerminal(ctx, stmt)) {
-    // A terminal in the body gets the path so far, an opaque "some iteration"
-    // condition (the loop may never run), and its own branching. The call
-    // records terminals on ctx.state, so its continuations are dropped here.
+  if (containsTerminal(ctx, stmt) || containsCaughtThrow(stmt)) {
+    // A terminal in the body, or a handler a throw there goes into, gets the
+    // path so far, an opaque "some iteration" condition (the loop may never
+    // run), and its own branching. The continuations are dropped here.
     enumerate(ctx, stmt.body, [
       ...path,
       loopIterationCond(stmt.condition.sourceText),

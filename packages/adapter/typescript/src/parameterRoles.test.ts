@@ -333,8 +333,8 @@ describe("a handler that takes the response from the framework", () => {
   });
 });
 
-describe("a throw a catch takes, under a pack that reads no throws", () => {
-  it("leaves the call the throw jumped over off the catch's return", async () => {
+describe("a throw a catch takes, under a pack that doesn't read throws", () => {
+  it("leaves the call the throw jumped over off the catch's return, past a test and out of a loop", async () => {
     const handlers = await handlersOf(
       `@Get("a") a(@Body() body: any) {
          try {
@@ -344,11 +344,35 @@ describe("a throw a catch takes, under a pack that reads no throws", () => {
            if (body.c) { return { failed: true }; }
          }
          return {};
+       }
+       @Get("b") b(@Body() body: any) {
+         try {
+           for (const item of body.items) {
+             if (item.bad) { throw new Error("bad"); }
+           }
+           body.save();
+         } catch (e) {
+           return { failed: true };
+         }
+         return {};
        }`,
     );
     const transitions = handlers.get("ThingsController.a")?.transitions ?? [];
 
     expect(callsWhere(transitions, BODY_BAD)).toEqual([[], []]);
     expect(callsWhere(transitions, NOT_BODY_BAD)).toEqual([["body.save"]]);
+
+    // The path through the throw in the loop has the iteration and the test.
+    const looped = handlers.get("ThingsController.b")?.transitions ?? [];
+    expect(
+      looped.map((t) => [
+        t.conditions.length,
+        t.effects.flatMap((e) => (e.type === "invocation" ? [e.callee] : [])),
+      ]),
+    ).toEqual([
+      [1, ["body.save"]],
+      [2, []],
+      [1, ["body.save"]],
+    ]);
   });
 });

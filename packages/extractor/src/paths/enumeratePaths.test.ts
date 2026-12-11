@@ -742,6 +742,31 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     ]);
   });
 
+  it("walks the handler from a throw in a loop that ends no path of its own", () => {
+    const thrown = thrownInto("s", [0]);
+    const handled = ret();
+    const statements = [
+      tryAt(
+        "s",
+        [mkLoop("a in as", [mkIf(cond("bad"), [thrown], null)]), ret()],
+        [[handled]],
+      ),
+    ];
+    const terminalsByStmt = new Map<S, string[]>([[handled, ["handled"]]]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    expect(
+      caughtSigs(
+        result.byTerminal.get("handled"),
+        result.caughtThrows.get("handled"),
+      ),
+    ).toEqual([
+      "positive:catchBlock:catch",
+      "positive:explicit:some iteration of: a in as ∧ positive:explicit:bad | @s",
+    ]);
+  });
+
   it("keeps the caught throw on a path that runs on past the handler unmerged", () => {
     const thrown = thrownInto("s", [0]);
     const after = ret();

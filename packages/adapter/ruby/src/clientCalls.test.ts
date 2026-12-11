@@ -712,7 +712,7 @@ describe("a method that calls a request method", () => {
     });
   });
 
-  it("leaves the calls a rescued raise jumped over off the rescue's path, past two tests", async () => {
+  it("leaves the calls a rescued raise jumped over off the rescue's path, past two tests and out of a block", async () => {
     const units = await unitsIn(
       [
         "class OrderClient",
@@ -722,10 +722,13 @@ describe("a method that calls a request method", () => {
         "      if response.status >= 400",
         '        raise ArgumentError, "bad status" if response.status != 404',
         "      end",
+        "      response.body.each do |order|",
+        '        raise ArgumentError, "empty order" if order.nil?',
+        "      end",
         "      cache.store(response)",
         "      response",
         "    rescue ArgumentError",
-        "      nil",
+        "      return nil",
         "    end",
         "  end",
         "end",
@@ -733,11 +736,12 @@ describe("a method that calls a request method", () => {
     );
 
     expect(withCalls(units[0])).toEqual([
-      "return  | HttpClient.get, cache.store",
-      "return positive response.status >= 400 & negative response.status != 404 | HttpClient.get, cache.store",
-      "return negative response.status >= 400 | HttpClient.get, cache.store",
       "return positive catch | HttpClient.get, cache.store",
       "return positive response.status >= 400 & positive response.status != 404 | HttpClient.get",
+      "return positive response.status >= 400 & negative response.status != 404 & positive some iteration of: response.body.each & positive order.nil? | HttpClient.get",
+      "return negative response.status >= 400 & positive some iteration of: response.body.each & positive order.nil? | HttpClient.get",
+      "return positive response.status >= 400 & negative response.status != 404 & negative loop exited via throw: response.body.each | HttpClient.get, cache.store",
+      "return negative response.status >= 400 & negative loop exited via throw: response.body.each | HttpClient.get, cache.store",
     ]);
   });
 
