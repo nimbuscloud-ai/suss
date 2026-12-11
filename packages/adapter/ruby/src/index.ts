@@ -135,6 +135,7 @@ export type {
   RbRowCall,
   RbStatusCall,
   RbStoragePattern,
+  RbSuppressingCall,
   RbTestCases,
   RbTestClasses,
   RubyDiscoveryPattern,

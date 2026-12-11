@@ -31,9 +31,6 @@ const RUBY_JUMPS: JumpSyntax<RbNode> = {
   lastLine: (node) => rangeOf(node).end,
 };
 
-/** ActiveSupport's `suppress(KeyError) { ... }`, which rescues what its block raises. */
-const SUPPRESSING_METHOD = "suppress";
-
 type Around = HandlersAround<RbNode, RbNode>;
 
 /** The rescues that cover a node, innermost first, up to the body `stopsAt` says it runs in. */
@@ -47,18 +44,19 @@ export function rescuesAround(
 /**
  * The same, with everything else a raise passes on its way out: the
  * `ensure` of each body, which covers its `rescue` and `else` as well,
- * and a call that suppresses what its block raises.
+ * and a call that `suppresses` says rescues what its block raises.
  */
 export function handlersOver(
   node: RbNode,
   stopsAt: (node: RbNode) => boolean,
+  suppresses: (call: RbNode) => boolean,
 ): Around[] {
   return handlersAround(node, {
     parentOf,
     stopsAt,
     clausesOver: (parent, child) => [
       ...rescuesOver(parent, child),
-      ...(suppresses(parent, child) ? [parent] : []),
+      ...(runsBlock(parent, child) && suppresses(parent) ? [parent] : []),
       ...ensuresOver(parent, child),
     ],
   });
@@ -107,13 +105,9 @@ function ensuresOver(parent: RbNode, child: RbNode): RbNode[] {
     : partsOf(parent).filter((part) => part.type === "ensure");
 }
 
-function suppresses(parent: RbNode, child: RbNode): boolean {
-  return (
-    parent.type === "call" &&
-    BLOCK_TYPES.has(child.type) &&
-    field(parent, "receiver") === null &&
-    field(parent, "method")?.text === SUPPRESSING_METHOD
-  );
+/** Whether `child` is the block written with the call `parent`. */
+function runsBlock(parent: RbNode, child: RbNode): boolean {
+  return parent.type === "call" && BLOCK_TYPES.has(child.type);
 }
 
 function partsOf(node: RbNode): RbNode[] {

@@ -58,6 +58,7 @@ import {
 } from "../ast.js";
 import { spellsAName } from "../paths/bareCalls.js";
 import { compoundName } from "../scope.js";
+import { callsAroundHandedBlockRun, handedBlockOf } from "./handedBlocks.js";
 import {
   BLOCK_WRAPPERS,
   CONSTRUCTOR,
@@ -2315,11 +2316,13 @@ function emitMethodFacts(emitter: Emitter, method: RbNode): string {
   const expressionFacts = new RowBuffer();
   const collecting: Emitter = { ...inside, heldRows: expressionFacts };
   const blocks: OpenBlocks = { filePath: emitter.filePath, keys: [] };
+  const runsHandedBlock = handedBlockRunsIn(inside, funcKey, method);
   const visit: ExpressionVisit = (child, type, parent) => {
     const site = callSiteAt(inside, child, type, parent);
     emitBodyFact(bodyFacts, inside, funcKey, child, type, site);
     emitExpressionFact(collecting, child, type, parent, site);
     emitBlockCalls(collecting, blocks, type, site);
+    runsHandedBlock(bodyFacts, child);
   };
   const endless = endlessExpression(method, body);
   if (endless === null) {
@@ -2434,6 +2437,37 @@ function emitBodyFact(
     }
     rows.add("makesCall", [funcKey, site.key]);
   }
+}
+
+/**
+ * States each place a method's body runs the block the method was
+ * handed, with the method's name and the calls that run is under.
+ */
+function handedBlockRunsIn(
+  emitter: Emitter,
+  funcKey: string,
+  method: RbNode,
+): (rows: RowBuffer, child: RbNode) => void {
+  const handed = handedBlockOf(method);
+  const name = field(method, "name")?.text;
+  if (handed === null || name === undefined) {
+    return () => {};
+  }
+  return (rows, child) => {
+    const under = callsAroundHandedBlockRun(child, method, handed);
+    if (under === null) {
+      return;
+    }
+    const runKey = nodeId(emitter.filePath, child);
+    rows.add("runsHandedBlock", [funcKey, name]);
+    rows.add("runsHandedBlockAt", [funcKey, runKey]);
+    for (const call of under) {
+      rows.add("runsHandedBlockUnder", [
+        runKey,
+        nodeId(emitter.filePath, call),
+      ]);
+    }
+  };
 }
 
 /** A call, or an array or hash literal: a value built where it is written. */

@@ -268,6 +268,15 @@ returnsValue(f, v)          f returns v. A Ruby block returns its last
 yieldsValue(f, v)           f's body yields v. A Python generator's
                             caller gets the generator, so no rule treats
                             it as a return, and only passedOn reads it
+runsHandedBlock(f, n)       the method f, written with the name n, runs
+                            the block its caller hands it. No rule reads
+                            it. The suppressing call reader does (Ruby)
+runsHandedBlockAt(f, r)     f runs its handed block at r: a yield, a call
+                            of the block parameter, or a call r hands the
+                            block on to with &block, & or ... (Ruby)
+runsHandedBlockUnder(r, c)  the run at r is written in the block of the
+                            call c, or is c itself when r hands the block
+                            on to c. No rule reads it (Ruby)
 returnsClass(f, c)          f is annotated as returning c, and its body
                             states no value of its own
                             (TypeScript, Python)

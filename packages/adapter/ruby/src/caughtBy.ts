@@ -30,6 +30,7 @@ import { caseArmOf } from "./paths/caseArms.js";
 import { type Catchers, lowerRubyBody } from "./paths/lowering.js";
 import { constructedClass, raisedClassRef } from "./raises.js";
 import { constantRefCandidates, nestingAt } from "./scope.js";
+import { suppressingNamesIn, suppressionAt } from "./suppressingCalls.js";
 import { writtenNodeOf, writtenNodesOf } from "./values/evaluator.js";
 
 import type {
@@ -64,8 +65,8 @@ export type HandlersIn = (node: RbNode) => CaughtBy[];
 
 const NO_HANDLERS: HandlersIn = () => [];
 
-/** The words a method with a handler has in it, so one without them is not walked. */
-const HANDLER_WORDS = /\b(?:rescue|ensure|suppress)\b/;
+/** The words a method with a handler has in it, beside the suppressing calls' names, so one without them is not walked. */
+const HANDLER_WORDS = /\b(?:rescue|ensure)\b/;
 
 /** The handlers written in a method, or in a block or lambda a pack claims. */
 export function handlersIn(
@@ -121,7 +122,7 @@ function readingOf(
   facts: Database | undefined,
 ): Reading | null {
   const body = statementsOf(method);
-  if (body === null || !HANDLER_WORDS.test(body.text)) {
+  if (body === null || !mentionsHandler(body.text, facts)) {
     return null;
   }
   return {
@@ -132,6 +133,18 @@ function readingOf(
     body,
     facts,
   };
+}
+
+function mentionsHandler(text: string, facts: Database | undefined): boolean {
+  if (HANDLER_WORDS.test(text)) {
+    return true;
+  }
+  for (const method of suppressingNamesIn(facts)) {
+    if (text.includes(method)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Each call, its effect saying which handlers the call is under. */
@@ -163,7 +176,11 @@ function handlersAt(
   method: RbNode,
   reading: Reading,
 ): CaughtBy[] {
-  const around = handlersOver(node, (one) => one.id === method.id);
+  const around = handlersOver(
+    node,
+    (one) => one.id === method.id,
+    (call) => suppressionAt(call, reading.facts) !== null,
+  );
   return around.flatMap(({ at, clauses }): CaughtBy[] => {
     const late = runsLater(node, at) ? { thrown: "may" as const } : {};
     // An `ensure` runs after the rescues of its body, whichever of them ran.
@@ -413,12 +430,70 @@ const CLAUSES: Record<
     ...caughtClassesOf(rescuedClasses(clause, reading)),
     ...raisedAgainIn(clause, field(clause, "handler"), reading),
   }),
-  // `suppress(KeyError) { ... }`
-  call: (clause, reading) => {
-    const { positional } = readCallArgs(field(clause, "arguments"));
-    return caughtClassesOf(classesListed(positional, reading));
-  },
+  call: (clause, reading) =>
+    caughtClassesOf(suppressedClasses(clause, reading)),
 };
+
+/** The classes a suppressing call rescues from its block: those a pack lists, and those `suppress(KeyError)` takes as arguments. */
+function suppressedClasses(call: RbNode, reading: ListReading): HandlerClasses {
+  const runs = (suppressionAt(call, reading.facts)?.everyOf ?? []).map(
+    (run) => {
+      const listed = run.listedBy.map((one) =>
+        classesListed(classArguments(one), {
+          ...reading,
+          nesting: nestingAt(one),
+        }),
+      );
+      return {
+        classes: [
+          ...run.classes.map((name) =>
+            reading.exceptions.read({ text: name, candidates: [name] }),
+          ),
+          ...listed.flatMap((one) => one.classes),
+        ],
+        someUnread: listed.some((one) => one.someUnread),
+      };
+    },
+  );
+  return caughtByEvery(runs);
+}
+
+/** The classes each of these lists catches, whether as written or under a class another list has. */
+function caughtByEvery(lists: readonly HandlerClasses[]): HandlerClasses {
+  const [first, ...rest] = lists;
+  if (first === undefined) {
+    return { classes: [], someUnread: false };
+  }
+  return rest.reduce(
+    (kept, list) => ({
+      classes: [
+        ...kept.classes.filter((one) =>
+          list.classes.some((other) => isUnder(one, other)),
+        ),
+        ...list.classes.filter((one) =>
+          kept.classes.some(
+            (other) => isUnder(one, other) && !isUnder(other, one),
+          ),
+        ),
+      ],
+      someUnread: kept.someUnread || list.someUnread,
+    }),
+    first,
+  );
+}
+
+function isUnder(one: ExceptionClass, other: ExceptionClass): boolean {
+  return one.name === other.name || one.ancestors.includes(other.name);
+}
+
+/** A call's positional arguments, without the block it hands on, as `suppress(KeyError, &block)` does. */
+function classArguments(call: RbNode): RbNode[] {
+  return readCallArgs(field(call, "arguments")).positional.filter(
+    (argument) =>
+      argument.type !== "block_argument" &&
+      argument.type !== "forward_argument",
+  );
+}
 
 /** What reading the classes a clause lists takes. */
 type ListReading = Pick<Reading, "exceptions" | "nesting" | "facts">;

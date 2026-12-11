@@ -18,10 +18,12 @@ import {
 } from "./facts/constants.js";
 import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
+import { factsForFile } from "./project.js";
 import { raisesIn } from "./raises.js";
 import { returnTerminal } from "./responseStatus.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
+import type { RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 
 /** Whether what `read` raises gets out of the method it is called in. */
@@ -50,13 +52,29 @@ async function leavesWithFacts(body: string, prelude = ""): Promise<string> {
   return leavesIn(root, "KeyError", RUBY_EXCEPTIONS, db);
 }
 
+/** The same, for `show` written in a class after `prelude`, read with the facts a run with these packs states. */
+async function leavesWithPacks(
+  body: string,
+  raised: string,
+  packs: readonly RubyPack[],
+  prelude = "",
+): Promise<string> {
+  const root = (
+    await parseRuby(`class Orders\n${prelude}\ndef show\n${body}\nend\nend\n`)
+  ).rootNode as unknown as RbNode;
+  const db = factsForFile({ file: "f.rb", root, packs });
+  return leavesIn(root, raised, RUBY_EXCEPTIONS, db);
+}
+
 function leavesIn(
   root: RbNode,
   raised: string,
   exceptions: RunExceptions,
   facts?: Database,
 ): string {
-  const method = root.descendantsOfType("method")[0] as RbNode;
+  const method = root
+    .descendantsOfType("method")
+    .find((one) => field(one as RbNode, "name")?.text === "show") as RbNode;
   const read = root
     .descendantsOfType("identifier")
     .find((node) => node?.text === "read") as RbNode;
@@ -226,6 +244,171 @@ describe("what a handler in Ruby stops", () => {
         exceptions,
       ),
     ).toBe("no");
+  });
+});
+
+const ROLLBACK = "ActiveRecord::Rollback";
+
+const TRANSACTIONS: RubyPack = {
+  name: "transactions",
+  protocol: "postgresql",
+  discovery: [],
+  suppressingCalls: [
+    { method: "transaction", classes: [ROLLBACK] },
+    { method: "with_lock", classes: [ROLLBACK] },
+  ],
+};
+
+describe("a call a pack lists as rescuing what its block raises", () => {
+  it.each([
+    ["no", ROLLBACK, "transaction do\n  read\nend"],
+    ["no", ROLLBACK, "Order.transaction { read }"],
+    ["no", ROLLBACK, "order.transaction(requires_new: true) do\n  read\nend"],
+    ["no", ROLLBACK, "Order.transaction do\n  items.each { |item| read }\nend"],
+    ["no", ROLLBACK, "order.with_lock do\n  read\nend"],
+    ["yes", "KeyError", "Order.transaction do\n  read\nend"],
+    ["yes", ROLLBACK, "Order.transaction(read)"],
+    ["yes", ROLLBACK, "Order.transaction do\n  save\nend\nread"],
+  ])("lets %s out when it raises %s in %j", async (answer, raised, body) => {
+    expect(await leavesWithPacks(body, raised, [TRANSACTIONS])).toBe(answer);
+  });
+
+  it("is a call like any other when no pack lists it", async () => {
+    expect(
+      await leavesWithPacks("Order.transaction do\n  read\nend", ROLLBACK, []),
+    ).toBe("yes");
+  });
+
+  it("reads a project's own method of the same name as that method", async () => {
+    const own = "def transaction\n  log\n  yield\nend";
+    expect(
+      await leavesWithPacks(
+        "transaction do\n  read\nend",
+        ROLLBACK,
+        [TRANSACTIONS],
+        own,
+      ),
+    ).toBe("yes");
+  });
+
+  it("records the classes the pack lists on the call's clause", async () => {
+    const root = (
+      await parseRuby(
+        "def show\n  Order.transaction do\n    read\n  end\nend\n",
+      )
+    ).rootNode as unknown as RbNode;
+    const facts = factsForFile({ file: "f.rb", root, packs: [TRANSACTIONS] });
+    const method = root.descendantsOfType("method")[0] as RbNode;
+    const read = root
+      .descendantsOfType("identifier")
+      .find((node) => node?.text === "read") as RbNode;
+    expect(handlersIn(method, RUBY_EXCEPTIONS, facts)(read)).toMatchObject([
+      { clauses: [{ catches: [ROLLBACK] }] },
+    ]);
+  });
+});
+
+describe("ActiveSupport's suppress, which rescues the classes it's given", () => {
+  it.each([
+    ["no", "KeyError", "suppress(KeyError) { read }"],
+    ["no", "KeyError", "suppress(IOError, KeyError) do\n  read\nend"],
+    ["no", "IOError", "suppress(IOError, KeyError) do\n  read\nend"],
+    ["yes", "KeyError", "suppress(IOError) { read }"],
+    ["yes", "KeyError", "logger.suppress(KeyError) { read }"],
+    ["yes", "KeyError", "suppress(KeyError)\nread"],
+  ])("lets %s out when it raises %s in %j", async (answer, raised, body) => {
+    expect(await leavesWithPacks(body, raised, [])).toBe(answer);
+  });
+
+  it("covers a project method that runs its block inside it", async () => {
+    const quietly = "def quietly\n  suppress(KeyError) { yield }\nend";
+    const body = "quietly do\n  read\nend";
+    expect(await leavesWithPacks(body, "KeyError", [], quietly)).toBe("no");
+    expect(await leavesWithPacks(body, "IOError", [], quietly)).toBe("yes");
+  });
+
+  it("reads the classes off the call a wrapper hands its block on to", async () => {
+    const quietly = "def quietly(&block)\n  suppress(KeyError, &block)\nend";
+    const body = "quietly do\n  read\nend";
+    expect(await leavesWithPacks(body, "KeyError", [], quietly)).toBe("no");
+    expect(await leavesWithPacks(body, "IOError", [], quietly)).toBe("yes");
+  });
+
+  it("reads a project's own method of the same name as that method", async () => {
+    const own = "def suppress(*classes)\n  yield\nend";
+    expect(
+      await leavesWithPacks("suppress(KeyError) { read }", "KeyError", [], own),
+    ).toBe("yes");
+  });
+});
+
+describe("a project method that runs its block under a call that rescues what the block raises", () => {
+  const atomically = (...lines: string[]) =>
+    ["def atomically(&block)", ...lines.map((line) => `  ${line}`), "end"].join(
+      "\n",
+    );
+
+  it.each([
+    ["yield", atomically("Order.transaction do", "  yield", "end")],
+    ["block.call", atomically("Order.transaction { block.call }")],
+    ["block.()", atomically("Order.transaction { block.() }")],
+    ["block[]", atomically("Order.transaction { block[] }")],
+    ["block.yield", atomically("Order.transaction { block.yield }")],
+    ["block&.call", atomically("Order.transaction { block&.call }")],
+    ["&block", atomically("Order.transaction(&block)")],
+    ["&", "def atomically(&)\n  Order.transaction(&)\nend"],
+    ["...", "def atomically(...)\n  Order.transaction(...)\nend"],
+    ["a lock", atomically("order.with_lock { yield }")],
+  ])(
+    "stops what the block raises when it runs it with %s",
+    async (_, prelude) => {
+      const body = "atomically do\n  read\nend";
+      expect(
+        await leavesWithPacks(body, ROLLBACK, [TRANSACTIONS], prelude),
+      ).toBe("no");
+      expect(
+        await leavesWithPacks(body, "KeyError", [TRANSACTIONS], prelude),
+      ).toBe("yes");
+    },
+  );
+
+  it("composes hop by hop", async () => {
+    const prelude = [
+      atomically("Order.transaction { yield }"),
+      "def settle",
+      "  atomically { yield }",
+      "end",
+      "def close_out(&block)",
+      "  settle(&block)",
+      "end",
+    ].join("\n");
+    expect(
+      await leavesWithPacks(
+        "close_out do\n  read\nend",
+        ROLLBACK,
+        [TRANSACTIONS],
+        prelude,
+      ),
+    ).toBe("no");
+  });
+
+  it.each([
+    ["outside the call", atomically("Order.transaction { log }", "yield")],
+    [
+      "both inside and outside it",
+      atomically("Order.transaction { yield }", "yield"),
+    ],
+    ["inside a call that isn't listed", atomically("items.each { yield }")],
+    ["in a block it hands on to an unlisted call", atomically("run(&block)")],
+  ])("doesn't count when it runs the block %s", async (_, prelude) => {
+    expect(
+      await leavesWithPacks(
+        "atomically do\n  read\nend",
+        ROLLBACK,
+        [TRANSACTIONS],
+        prelude,
+      ),
+    ).toBe("yes");
   });
 });
 

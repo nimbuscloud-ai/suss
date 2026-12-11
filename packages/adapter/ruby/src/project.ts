@@ -137,6 +137,7 @@ import { stampRubyServedBeside } from "./servedBeside.js";
 import { stdlibReads } from "./stdlib/dispatch.js";
 import { pooledStorage } from "./storage.js";
 import { startSubUnits, subUnitSummaries } from "./subUnits.js";
+import { emitSuppressingCallFacts } from "./suppressingCalls.js";
 import {
   emitGroupFacts,
   exampleReads,
@@ -360,6 +361,10 @@ export class RunFacts {
     emitPresenceMethodFacts(
       db,
       packs.map((pack) => pack.presenceMethods ?? {}),
+    );
+    emitSuppressingCallFacts(
+      db,
+      packs.flatMap((pack) => pack.suppressingCalls ?? []),
     );
   }
 
