@@ -555,9 +555,10 @@ function spreadClasses(
 }
 
 /** An `ensure` that leaves the method drops whatever was raised, on the paths where it does. */
-function ensureClause(clause: RbNode): CatchClause {
+function ensureClause(clause: RbNode, reading: Reading): CatchClause {
   const { statements } = lowerRubyBody(clause, exitsFrom(clause), {
     endings: true,
+    facts: reading.facts,
   });
   return leavesOnEveryPath(statements)
     ? {}
@@ -603,7 +604,10 @@ function raisedAgainIn(
     ...exitsFrom(body),
   ];
   const raisesAgain = raisesAgainOf({
-    ...lowerRubyBody(body, [...again, ...otherEnds], { endings: true }),
+    ...lowerRubyBody(body, [...again, ...otherEnds], {
+      endings: true,
+      facts: reading.facts,
+    }),
     again,
     otherEnds,
     // After `e = wrap(e)`, a `raise e` may or may not raise what was rescued.
@@ -705,7 +709,10 @@ function raiseAfter(
   const over = clause.parent?.endIndex ?? clause.endIndex;
   const presence = presenceMethodsIn(reading.facts);
   return {
-    ...lowerRubyBody(reading.body, [raise, ...otherEnds], { endings: true }),
+    ...lowerRubyBody(reading.body, [raise, ...otherEnds], {
+      endings: true,
+      facts: reading.facts,
+    }),
     raise,
     otherEnds,
     afterHandler: (condition) => condition.startIndex >= over,

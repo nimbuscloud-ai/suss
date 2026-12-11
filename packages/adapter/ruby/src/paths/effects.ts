@@ -225,6 +225,8 @@ export interface ReadableBody {
   readonly formatSwitch?: RbFormatSwitch | undefined;
   /** Which `rescue` clauses may catch each raise in the body. */
   readonly catchers?: Catchers;
+  /** The run's facts, which say which calls rescue what their block raises. */
+  readonly facts?: Database | undefined;
 }
 
 /** What a reader knows about the run, and about the method, when it asks for a method's body. */
@@ -242,14 +244,17 @@ export function methodBody(
   definitionNode: RbNode,
   { facts, formatSwitch }: MethodBodyOptions = {},
 ): ReadableBody | null {
-  const switched = formatSwitch === undefined ? {} : { formatSwitch };
   // Ruby's own classes are enough here: a class the run reads further may
   // be caught on fewer paths, and those paths are the branches' own.
   const catchers = catchersIn(definitionNode, RUBY_EXCEPTIONS, facts);
-  const caught = catchers === undefined ? {} : { catchers };
+  const passed = {
+    ...(formatSwitch === undefined ? {} : { formatSwitch }),
+    ...(facts === undefined ? {} : { facts }),
+    ...(catchers === undefined ? {} : { catchers }),
+  };
   const ownBody = claimedBodyOf(definitionNode, facts);
   if (ownBody !== null) {
-    return { ...ownBody, ...switched, ...caught };
+    return { ...ownBody, ...passed };
   }
   const body = statementsOf(definitionNode);
   if (body === null) {
@@ -262,8 +267,7 @@ export function methodBody(
     locals: localsVisibleIn(definitionNode),
     stops: OWN_BODY_TYPES,
     ...(claimed === undefined ? {} : { claimed }),
-    ...switched,
-    ...caught,
+    ...passed,
   };
 }
 
@@ -520,6 +524,7 @@ function sitesIn(
         claimed: read.claimed,
         formatSwitch: read.formatSwitch,
         catchers: read.catchers,
+        facts: read.facts,
       }),
     firstLine: (node) => rangeOf(node).start,
   });

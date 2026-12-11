@@ -4,9 +4,12 @@ import { enumerateStructuredPaths } from "@suss/extractor";
 
 import { field } from "../ast.js";
 import { parseRuby } from "../parser.js";
+import { factsForFile } from "../project.js";
 import { lowerRubyBody } from "./lowering.js";
 import { operandsOf, predicateOf } from "./predicates.js";
 
+import type { Database } from "@suss/datalog";
+import type { RubyPack } from "../pack.js";
 import type { RbNode } from "../parser.js";
 import type { RubyLoweringOptions } from "./lowering.js";
 
@@ -744,7 +747,36 @@ describe("ruby lowering feeds the shared path engine", () => {
     ...lines: string[]
   ): Promise<Record<string, string[]>> {
     const tree = await parseRuby(["def get", ...lines, "end"].join("\n"));
-    const body = field(tree.rootNode.namedChildren[0] as RbNode, "body");
+    return endingsIn(tree.rootNode.namedChildren[0] as RbNode);
+  }
+
+  /** The same, for `get` written in a class after `prelude`, lowered with the facts a run with these packs states. */
+  async function endingsWithPacks(
+    packs: readonly RubyPack[],
+    prelude: readonly string[],
+    ...lines: string[]
+  ): Promise<Record<string, string[]>> {
+    const source = [
+      "class Orders",
+      ...prelude,
+      "def get",
+      ...lines,
+      "end",
+      "end",
+    ];
+    const root = (await parseRuby(source.join("\n"))).rootNode;
+    const facts = factsForFile({ file: "f.rb", root, packs });
+    const get = root
+      .descendantsOfType("method")
+      .find((one) => field(one as RbNode, "name")?.text === "get");
+    return endingsIn(get as RbNode, facts);
+  }
+
+  function endingsIn(
+    method: RbNode,
+    facts?: Database,
+  ): Record<string, string[]> {
+    const body = field(method, "body");
     const named = (name: string, node: RbNode): RbNode[] =>
       node.namedChildren.flatMap((child) => {
         if (child === null || CAPTURES.has(child.type)) {
@@ -760,7 +792,7 @@ describe("ruby lowering feeds the shared path engine", () => {
     const { statements, terminalsByStmt, terminalHome } = lowerRubyBody(
       body,
       [...renders, ...returns, ...raises],
-      { responseCalls: renders, endings: true },
+      { responseCalls: renders, endings: true, facts },
     );
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
     const written = (path: { polarity: string; sourceText: string }[]) =>
@@ -907,6 +939,142 @@ describe("ruby lowering feeds the shared path engine", () => {
     ).toEqual({
       "render(1)": ["some iteration of: items.map and one"],
       "render(2)": ["not loop exited via return: items.map"],
+    });
+  });
+
+  describe("a call that rescues what its block raises", () => {
+    const TRANSACTIONS: RubyPack = {
+      name: "transactions",
+      protocol: "postgresql",
+      discovery: [],
+      suppressingCalls: [
+        { method: "transaction", classes: ["ActiveRecord::Rollback"] },
+      ],
+    };
+    const listed = (...lines: string[]) =>
+      endingsWithPacks([TRANSACTIONS], [], ...lines);
+
+    it("runs the code after the call whether the block raised or not", async () => {
+      expect(
+        await listed(
+          "  Ledger.transaction do",
+          "    raise ActiveRecord::Rollback if dry_run",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise ActiveRecord::Rollback": ["dry_run"],
+        "render(1)": ["not dry_run", "catch"],
+      });
+    });
+
+    it("runs it after a block that raises on every path", async () => {
+      expect(
+        await listed(
+          "  Ledger.transaction do",
+          "    raise ActiveRecord::Rollback",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise ActiveRecord::Rollback": [""],
+        "render(1)": ["catch"],
+      });
+    });
+
+    it("runs a block without a raise in it once, with one path to the code after", async () => {
+      expect(
+        await listed(
+          "  Ledger.transaction do",
+          "    return render(1) if done",
+          "    settle",
+          "  end",
+          "  render(2)",
+        ),
+      ).toEqual({ "render(1)": ["done"], "render(2)": ["not done"] });
+    });
+
+    it("keeps a raise of a class the entry doesn't list, for the handlers to decide", async () => {
+      expect(
+        await listed(
+          "  Ledger.transaction do",
+          "    raise KeyError if missing",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise KeyError": ["missing"],
+        "render(1)": ["not missing", "catch"],
+      });
+    });
+
+    it("reads suppress with two classes the same way", async () => {
+      expect(
+        await endingsWithPacks(
+          [],
+          [],
+          "  suppress(IOError, KeyError) do",
+          "    raise KeyError if missing",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise KeyError": ["missing"],
+        "render(1)": ["not missing", "catch"],
+      });
+    });
+
+    it("keeps a block that ends its own run early as a loop inside the try", async () => {
+      expect(
+        await listed(
+          "  Ledger.transaction do",
+          "    next if done",
+          "    raise ActiveRecord::Rollback",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise ActiveRecord::Rollback": [
+          "some iteration of: Ledger.transaction and not done",
+        ],
+        "render(1)": ["not loop exited via throw: Ledger.transaction", "catch"],
+      });
+    });
+
+    it("reads the call as a loop when no pack lists it", async () => {
+      expect(
+        await endingsWithPacks(
+          [],
+          [],
+          "  Ledger.transaction do",
+          "    raise ActiveRecord::Rollback if dry_run",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise ActiveRecord::Rollback": [
+          "some iteration of: Ledger.transaction and dry_run",
+        ],
+        "render(1)": ["not loop exited via throw: Ledger.transaction"],
+      });
+    });
+
+    it("reads a project method that runs its block in a transaction as a loop inside a try", async () => {
+      expect(
+        await endingsWithPacks(
+          [TRANSACTIONS],
+          ["def atomically", "  Ledger.transaction { yield }", "end"],
+          "  atomically do",
+          "    raise ActiveRecord::Rollback if dry_run",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise ActiveRecord::Rollback": [
+          "some iteration of: atomically and dry_run",
+        ],
+        "render(1)": ["not loop exited via throw: atomically", "catch"],
+      });
     });
   });
 

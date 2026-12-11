@@ -19,6 +19,7 @@ import {
   rangeOf,
   readCallArgs,
 } from "../ast.js";
+import { suppressionAt } from "../suppressingCalls.js";
 import { isBareMethodCall, localNamesIn } from "./bareCalls.js";
 import {
   caseArmOf,
@@ -27,6 +28,7 @@ import {
   whenArmOf,
 } from "./caseArms.js";
 
+import type { Database } from "@suss/datalog";
 import type {
   CaseGroup,
   CaughtIn,
@@ -95,6 +97,8 @@ export interface RubyLoweringOptions {
   readonly endings?: boolean;
   /** Which `rescue` clauses may catch each raise, so the path to it goes on into them. */
   readonly catchers?: Catchers | undefined;
+  /** The run's facts, which say which calls rescue what their block raises. */
+  readonly facts?: Database | undefined;
 }
 
 /** The begins around a raise whose rescues may catch it, innermost first. */
@@ -314,6 +318,20 @@ function attachedBlockOf(call: RbNode): RbNode | null {
       (child): child is RbNode => child !== null && BLOCK_TYPES.has(child.type),
     ) ?? null
   );
+}
+
+/** Whether a `next`, `break` or `redo` in the block ends a run of the block itself, and not of a loop inside it. */
+function endsOwnRun(block: RbNode): boolean {
+  return children(block).some((child) => {
+    if (LOOP_EXITS.has(child.type)) {
+      return true;
+    }
+    return (
+      !REPEATING_TYPES.has(child.type) &&
+      !OWN_BODY_TYPES.has(child.type) &&
+      endsOwnRun(child)
+    );
+  });
 }
 
 /** The one parameter a block takes, `format` in `do |format|`. */
@@ -910,6 +928,44 @@ class Lowerer {
         };
   }
 
+  /**
+   * A call with a block runs it any number of times, as a loop does. A
+   * call that rescues what its block raises lowers to a try whose handler
+   * is empty, since the code after the call runs whether the block raised
+   * or not. Without a raise in the block, every path through it already
+   * reaches that code, and the try has no handler. A call a pack lists
+   * runs its block once, so the block's statements are the try's own,
+   * unless a `next` or `break` ends the block early. A project method may
+   * run its block any number of times.
+   */
+  private lowerCallWithBlock(
+    node: RbNode,
+    block: RbNode,
+  ): StructuredStatement<RbNode> {
+    const body = field(block, "body") ?? block;
+    const loop = (): StructuredStatement<RbNode> => ({
+      kind: "loop",
+      condition: callHeaderOf(node, block),
+      body: this.lowerBlock(body),
+      exitKind: this.exitKindOf(node),
+      lines: rangeOf(node),
+    });
+    const suppression = suppressionAt(node, this.options.facts);
+    if (suppression === null) {
+      return loop();
+    }
+    const once = suppression.runsBlockOnce && !endsOwnRun(block);
+    return {
+      kind: "try",
+      lines: rangeOf(node),
+      tryBody: once ? this.lowerBlock(body) : [loop()],
+      handlers: this.exitKindOf(block) === "throw" ? [[]] : [],
+      elseBody: null,
+      finallyBody: null,
+      exitKind: this.exitKindOf(node),
+    };
+  }
+
   lower(node: RbNode): StructuredStatement<RbNode> {
     const exit = this.exitOf(node);
     if (exit !== null) {
@@ -982,16 +1038,7 @@ class Lowerer {
     }
 
     if (node.type === "call" && attachedBlock !== null) {
-      return this.attach(
-        {
-          kind: "loop",
-          condition: callHeaderOf(node, attachedBlock),
-          body: this.lowerBlock(field(attachedBlock, "body") ?? attachedBlock),
-          exitKind: this.exitKindOf(node),
-          lines: rangeOf(node),
-        },
-        [node],
-      );
+      return this.attach(this.lowerCallWithBlock(node, attachedBlock), [node]);
     }
 
     if (node.type === "begin") {

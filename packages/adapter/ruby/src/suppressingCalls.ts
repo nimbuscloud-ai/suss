@@ -50,6 +50,8 @@ export interface Suppression {
    * than one place.
    */
   readonly everyOf: readonly SuppressedClasses[];
+  /** Whether the call runs its block once, as a call a pack lists does. A project method may run it any number of times. */
+  readonly runsBlockOnce: boolean;
 }
 
 /** States the calls the packs list, with the adapter's own, as facts. */
@@ -268,7 +270,7 @@ function listedAt(
     classes: entry.classes,
     listedBy: entry.listsClasses ? [call] : [],
   };
-  return { everyOf: [classes] };
+  return { everyOf: [classes], runsBlockOnce: true };
 }
 
 /** What a project method rescues from the block it's handed, through the calls each run of the block is under. */
@@ -298,7 +300,10 @@ function wrapperSuppression(
   );
   const found = runs.some((parts) => parts.length === 0)
     ? null
-    : { everyOf: runs.flatMap((parts) => anyOf(parts)) };
+    : {
+        everyOf: runs.flatMap((parts) => anyOf(parts)),
+        runsBlockOnce: false,
+      };
   table.answers.set(key, found);
   return found;
 }
