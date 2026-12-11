@@ -12,4 +12,12 @@ export class ExportsController {
     reply.code(404);
     reply.send({ error: "not found" });
   }
+
+  @Get("archive")
+  archive(@Res() reply: any) {
+    reply.code(206);
+    this.archiveStream().pipe(reply.raw);
+  }
+
+  private declare archiveStream: () => NodeJS.ReadableStream;
 }

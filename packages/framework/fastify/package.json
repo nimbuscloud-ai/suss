@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@suss/extractor": "0.41.0",
+    "@suss/runtime-node": "0.41.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
