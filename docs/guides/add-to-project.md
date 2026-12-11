@@ -36,15 +36,16 @@ Everything ships inside `@suss/cli`. After the one install, you refer to each pa
     openapi          an OpenAPI document at openapi.yaml
 ```
 
-Then it asks five questions, one at a time:
+Then it asks six questions, one at a time:
 
 | Question | Default | What a yes does |
 |---|---|---|
-| Install N packages as devDependencies? | yes | Runs npm. If npm fails it stops there, prints what npm said, and leaves you the command. |
+| Install @suss/cli as a devDependency? | yes | Runs npm. The packs come with the CLI. If npm fails it stops there, prints what npm said, and leaves you the command. |
 | Read the code now and compare what it finds? | yes | Runs `extract`, `contract` and `check` for you. |
 | Add a `.sussignore` for findings you decide to accept? | no | Writes `.sussignore.json` with one example rule. |
 | Add a GitHub Actions workflow that runs this on every pull request? | no | Writes `.github/workflows/suss.yml`. |
 | Write `suss.json`, so later runs know what this project declares? | yes | Writes `suss.json` at the repository root. |
+| Write the suss section to AGENTS.md? | yes | Writes a marked suss section into the files coding agents read, such as `AGENTS.md` and `CLAUDE.md`. |
 
 `init` doesn't write anything to disk unless you say yes.
 

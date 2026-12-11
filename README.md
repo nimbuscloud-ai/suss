@@ -202,10 +202,10 @@ You pick packs by name, as in `suss extract -f ts-rest -f axios`. Without `-f`, 
 │                                                                                       │
 ├───────────────────────────────────────────────────────────────────────────────────────╯
 │
-◇  Install 6 packages as devDependencies?
+◇  Install @suss/cli as a devDependency? It includes the packs above.
 │  Yes
 │
-◇  Installed 6 packages
+◇  Installed @suss/cli
 │
 ◇  Read the code now and compare what it finds?
 │  Yes
