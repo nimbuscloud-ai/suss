@@ -145,6 +145,21 @@ export function evaluatedValue(
 }
 
 /**
+ * What an expression is worth in the summary of `unit`, whose own
+ * parameters are its inputs, so they read as unwritten rather than as
+ * what the project's calls to it pass.
+ */
+export function evaluatedForUnit(
+  node: Node,
+  unit: Node,
+  resolution: ResolutionStore,
+): Value {
+  return force(
+    evaluatorFor(node, resolution).evaluate(node, { openParameters: unit }),
+  );
+}
+
+/**
  * The forks in the function the nodes are written in that reading them
  * left open, under the arms already taken.
  */
