@@ -121,6 +121,8 @@ if (!req.query.id) { sendError(res, 400, "id"); return; }   // 400 when !req.que
 
 The call can be a statement, awaited, returned or tested. A path on which the function sends ends the handler at the call, under the function's own conditions. A path on which it returns goes on in the handler. A function that only sets headers changes nothing.
 
+The response can also go in an object, as in `sendError({ res, status: 400 })`. The function can take it out with `({ res })`, rename it with `({ res: out })`, or read `options.res`. A property that a spread written after it could replace isn't read.
+
 suss follows these calls four functions deep. It can't follow a call:
 
 - to a library function

@@ -143,7 +143,7 @@ The continuation is `wraps.continuationParam` for middleware and the pack's `asy
 
 ## A response that is a property of a parameter
 
-Fastify's reply has Node's own response as `reply.raw`. A pattern with `parameterProperty: "raw"` at position 1 matches `reply.raw.end()`. `shared.ts:isAddressed` is the one test of whether an expression is the response at a pattern's address, and every matcher on the response object goes through it. `shared.ts:addressesPassed` moves an address into a function the handler calls: `made(reply.raw)` puts the response at `made`'s parameter, and `done(reply)` keeps `raw` under `done`'s parameter.
+Fastify's reply has Node's own response as `reply.raw`. A pattern with `parameterProperty: "raw"` at position 1 matches `reply.raw.end()`. `shared.ts:isAddressed` is the one test of whether an expression is the response at a pattern's address, and every matcher on the response object goes through it. `shared.ts:addressesPassed` moves an address into a function the handler calls: `made(reply.raw)` puts the response at `made`'s parameter, and `done(reply)` keeps `raw` under `done`'s parameter. An object passed in moves it under the property that is the response: `send({ c, item })` puts it under `c` of `send`'s first parameter, which `isAddressed` finds as `opts.c` or as a name taken out with `({ c })` or `({ c: ctx })`. A property followed by a spread isn't read, since the spread can replace it.
 
 ## A reply sent somewhere else
 

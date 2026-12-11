@@ -529,4 +529,115 @@ describe("honoFramework, a project function the handler hands the context to", (
       ),
     ).toEqual([404]);
   });
+
+  it.each([
+    ["shorthand", "({ c }: any)", "c", "{ c, id: 1 }"],
+    ["a property set to it", "({ c }: any)", "c", "{ c: c, id: 1 }"],
+    ["a renamed property", "({ ctx }: any)", "ctx", "{ ctx: c }"],
+    ["a property after a spread", "({ c }: any)", "c", "{ ...extra, c }"],
+    ["shorthand, renamed in the function", "({ c: ctx }: any)", "ctx", "{ c }"],
+    ["shorthand, beside a rest", "({ c, ...rest }: any)", "c", "{ c, id: 1 }"],
+    ["shorthand, read off the whole object", "(opts: any)", "opts.c", "{ c }"],
+  ])(
+    "reads the context passed inside an object as %s",
+    async (_form, parameter, context, passed) => {
+      const project = createTestProject();
+      project.createSourceFile(
+        "/app.ts",
+        `
+        import { Hono } from "hono";
+        const extra = { id: 1 };
+        function notFound${parameter} {
+          return ${context}.json({ error: "missing" }, 404);
+        }
+        const app = new Hono();
+        app.get("/orders/:id", (c) => notFound(${passed}));
+      `,
+      );
+      const summaries = await createTypeScriptAdapter({
+        project,
+        frameworks: [honoFramework()],
+        cacheDir: null,
+      }).extractAll();
+      const route = summaries.filter((one) => one.kind === "handler");
+      expect(
+        route.flatMap((one) =>
+          one.transitions.map((t) =>
+            t.output.type === "response" &&
+            t.output.statusCode?.type === "literal"
+              ? t.output.statusCode.value
+              : null,
+          ),
+        ),
+      ).toEqual([404]);
+    },
+  );
+
+  // `c.status(304)` sends nothing, so that path ends unread, under the
+  // last call that took the context.
+  it("reads the response the function sends when the call passes the context inside an object", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app.ts",
+      `
+        import { Hono } from "hono";
+        import type { Context } from "hono";
+        import { readSession } from "@example/auth/session";
+        import { fetchFile } from "@example/storage";
+
+        const app = new Hono();
+
+        app.get("/files/:id/:version/item.pdf", async (c) => {
+          const { id, version } = c.req.param();
+          const session = await readSession(c);
+          if (!session.user) {
+            return c.json({ error: "Not found" }, 404);
+          }
+          return await sendFile({ c, id, version, cache: "private" });
+        });
+
+        export const sendFile = async ({
+          c,
+          id,
+          version,
+          cache,
+        }: {
+          c: Context;
+          id: string;
+          version: string;
+          cache: "private" | "public";
+        }) => {
+          const etag = id + version;
+          if (c.req.header("If-None-Match") === etag) {
+            return c.status(304);
+          }
+          const file = await fetchFile(id).catch(() => null);
+          if (!file) {
+            return c.json({ error: "Not found" }, 404);
+          }
+          c.header("ETag", etag);
+          c.header("Cache-Control", cache + ", max-age=31536000, immutable");
+          return c.body(file);
+        };
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [honoFramework()],
+      cacheDir: null,
+    }).extractAll();
+    const [route] = summaries.filter((one) => one.kind === "handler");
+    expect(
+      route?.transitions.map((t) =>
+        t.output.type === "response" && t.output.statusCode?.type === "literal"
+          ? t.output.statusCode.value
+          : t.output.type === "response" &&
+              t.output.statusCode !== null &&
+              "sourceText" in t.output.statusCode
+            ? t.output.statusCode.sourceText
+            : null,
+      ),
+    ).toEqual([404, 200, 404, "readSession(c)"]);
+    expect(route?.confidence.level).toBe("low");
+  });
 });

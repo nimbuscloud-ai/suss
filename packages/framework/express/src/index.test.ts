@@ -1874,6 +1874,30 @@ describe("expressFramework: a project function the handler hands the response to
     `);
     expect(statuses).toEqual({ "/orders": [404, 200] });
   });
+
+  it("finds the response inside an object the call passes", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      function sendMissing({ res: out }: any) {
+        out.status(404).json({ error: "missing" });
+      }
+      function sendRefused(options: any) {
+        options.res.status(403).json({ error: options.reason });
+      }
+      const app = express();
+      app.get("/orders", (req, res) => {
+        if (!req.query.id) {
+          sendMissing({ res });
+          return;
+        }
+        res.json({ ok: true });
+      });
+      app.get("/admin", (req, res) => {
+        sendRefused({ reason: "admins only", res: res });
+      });
+    `);
+    expect(statuses).toEqual({ "/orders": [404, 200], "/admin": [403] });
+  });
 });
 
 describe("expressFramework: a stream piped into the response", () => {

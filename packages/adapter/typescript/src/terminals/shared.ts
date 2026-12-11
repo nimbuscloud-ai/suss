@@ -1,6 +1,11 @@
 // shared.ts: types shared between every terminal matcher.
 
-import { type CallExpression, Node, type ParameterDeclaration } from "ts-morph";
+import {
+  type CallExpression,
+  Node,
+  type ObjectLiteralElementLike,
+  type ParameterDeclaration,
+} from "ts-morph";
 
 import { passesValueThrough, peelValue } from "../walk/unwrap.js";
 
@@ -50,12 +55,21 @@ export function parameterPositionOf(
   if (!Node.isIdentifier(identifier)) {
     return null;
   }
-  const declaration = identifier.getSymbol()?.getDeclarations()[0];
+  return positionOfParameter(
+    identifier.getSymbol()?.getDeclarations()[0],
+    func,
+  );
+}
+
+function positionOfParameter(
+  declaration: Node | undefined,
+  func: FunctionRoot,
+): number | null {
   if (declaration === undefined || !Node.isParameterDeclaration(declaration)) {
     return null;
   }
   const params = func.getParameters() as ParameterDeclaration[];
-  const position = params.indexOf(declaration as ParameterDeclaration);
+  const position = params.indexOf(declaration);
   return position === -1 ? null : position;
 }
 
@@ -67,7 +81,8 @@ export interface AddressAt {
 
 /**
  * Whether `node` is the response at `address`: the parameter itself, or
- * the property of it the address gives, as `reply.raw` is.
+ * the property of it the address gives, read off the parameter as
+ * `reply.raw` is or taken out of it in the parameter list as `({ c })` is.
  */
 export function isAddressed(
   node: Node,
@@ -78,13 +93,41 @@ export function isAddressed(
   if (parameterPosition === undefined) {
     return false;
   }
-  if (parameterProperty === undefined) {
-    return parameterPositionOf(node, func) === parameterPosition;
+  if (Node.isIdentifier(node)) {
+    return isDeclaredAt(node.getSymbol()?.getDeclarations()[0], func, address);
   }
   return (
+    parameterProperty !== undefined &&
     Node.isPropertyAccessExpression(node) &&
     node.getName() === parameterProperty &&
     parameterPositionOf(peelValue(node.getExpression()), func) ===
+      parameterPosition
+  );
+}
+
+/** Whether a name declared at `declaration` is the response at `address`. */
+function isDeclaredAt(
+  declaration: Node | undefined,
+  func: FunctionRoot,
+  address: AddressAt,
+): boolean {
+  const { parameterPosition, parameterProperty } = address;
+  if (parameterProperty === undefined) {
+    return positionOfParameter(declaration, func) === parameterPosition;
+  }
+  if (
+    declaration === undefined ||
+    !Node.isBindingElement(declaration) ||
+    !Node.isObjectBindingPattern(declaration.getParent()) ||
+    declaration.getDotDotDotToken() !== undefined
+  ) {
+    return false;
+  }
+  const taken = declaration.getPropertyNameNode() ?? declaration.getNameNode();
+  return (
+    Node.isIdentifier(taken) &&
+    taken.getText() === parameterProperty &&
+    positionOfParameter(declaration.getParent().getParent(), func) ===
       parameterPosition
   );
 }
@@ -102,8 +145,9 @@ export function argumentsPassing(
 
 /**
  * Where the response at `address` is in the function `call` calls: at
- * each argument that is the response, and under each argument that is
- * the parameter the response is a property of.
+ * each argument that is the response, under each argument that is the
+ * parameter the response is a property of, and under each property of
+ * an object argument that is the response, as `c` is in `helper({ c })`.
  */
 export function addressesPassed(
   call: CallExpression,
@@ -116,11 +160,62 @@ export function addressesPassed(
     if (isAddressed(passed, func, address)) {
       return [{ parameterPosition: at }];
     }
-    return parameterProperty !== undefined &&
+    if (
+      parameterProperty !== undefined &&
       parameterPositionOf(passed, func) === parameterPosition
-      ? [{ parameterPosition: at, parameterProperty }]
-      : [];
+    ) {
+      return [{ parameterPosition: at, parameterProperty }];
+    }
+    return propertiesPassing(passed, func, address).map((name) => ({
+      parameterPosition: at,
+      parameterProperty: name,
+    }));
   });
+}
+
+/**
+ * The properties of an object literal that are the response at `address`.
+ * A spread written after a property can replace it, so that one is left out.
+ */
+function propertiesPassing(
+  argument: Node,
+  func: FunctionRoot,
+  address: AddressAt,
+): string[] {
+  if (!Node.isObjectLiteralExpression(argument)) {
+    return [];
+  }
+  const properties = argument.getProperties();
+  return properties.flatMap((property, at) => {
+    const replaceable = properties
+      .slice(at + 1)
+      .some((later) => Node.isSpreadAssignment(later));
+    const name = replaceable
+      ? null
+      : responsePropertyName(property, func, address);
+    return name === null ? [] : [name];
+  });
+}
+
+function responsePropertyName(
+  property: ObjectLiteralElementLike,
+  func: FunctionRoot,
+  address: AddressAt,
+): string | null {
+  if (Node.isShorthandPropertyAssignment(property)) {
+    const declaration = property.getValueSymbol()?.getDeclarations()[0];
+    return isDeclaredAt(declaration, func, address) ? property.getName() : null;
+  }
+  if (!Node.isPropertyAssignment(property)) {
+    return null;
+  }
+  const name = property.getNameNode();
+  const value = property.getInitializer();
+  return Node.isIdentifier(name) &&
+    value !== undefined &&
+    isAddressed(peelValue(value), func, address)
+    ? name.getText()
+    : null;
 }
 
 /** A terminal match written on one of the unit's parameters, such as the response object. */
