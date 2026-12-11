@@ -103,6 +103,39 @@ function calls(
 }
 
 describe("the functions a route reaches", () => {
+  it("links a base class's call on self to the one override of its abstract method", async () => {
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from abc import ABC, abstractmethod",
+      "",
+      "class Base(ABC):",
+      "    def start(self):",
+      "        return self.configure()",
+      "",
+      "    @abstractmethod",
+      "    def configure(self): ...",
+      "",
+      "class Server(Base):",
+      "    def configure(self):",
+      "        return 1",
+      "",
+      '@app.get("/items")',
+      "def items():",
+      "    return Server().start()",
+    ]);
+
+    const summaries = await extract();
+    const override = summaries.find(
+      (summary) =>
+        summary.identity.name === "configure" &&
+        summary.identity.exportPath?.[0] === "Server",
+    );
+    expect(override).toBeDefined();
+    expect(calls(unitNamed(summaries, "start"))).toEqual([
+      ["self.configure", summaryIdentifier(override as BehavioralSummary)],
+    ]);
+  });
+
   it("gives a helper the route calls a library summary and links the call to it", async () => {
     write("app/store.py", ["def read_orders():", "    return fetch_all()"]);
     write("app/main.py", [

@@ -228,10 +228,18 @@ describe("Python: a classmethod written on the base class", () => {
     expect(
       linkOf(
         summaries,
+        "app/services.py::BaseService.run_with_log",
+        "self.log_start",
+      )?.identity.id,
+    ).toBe("app/services.py::BaseService.log_start");
+    // `run` only raises NotImplementedError, and both subclasses override it.
+    expect(
+      linkOf(
+        summaries,
         "app/services.py::BaseService.call",
         "cls(**kwargs).run",
-      )?.identity.id,
-    ).toBe("app/services.py::BaseService.run");
+      ),
+    ).toBeUndefined();
   });
 });
 

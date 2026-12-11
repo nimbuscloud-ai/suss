@@ -766,6 +766,124 @@ describe("a class method and an instance method of one name", () => {
   });
 });
 
+describe("a method a base class calls on self", () => {
+  const SERVER = ["class Server < Base", '  def per_page = "server"', "end"];
+  const OVERRIDE = 'def per_page = "server"';
+
+  /** What `call`, written once in the source, can run, as each candidate's source. */
+  async function candidates(lines: string[], call: string): Promise<string[]> {
+    const source = lines.join("\n");
+    const db = await runFactsFor(source);
+    const sourceOf = (key: string): string => {
+      const [start, end] = key.slice(key.lastIndexOf(":") + 1).split("-");
+      return source.slice(Number(start), Number(end));
+    };
+    return resolvedRead(db, calleeIn(source, call)).map(sourceOf).sort();
+  }
+
+  it("can run the base's own method or a subclass's override", async () => {
+    expect(
+      await candidates(
+        [
+          "class Base",
+          "  def index = self.per_page",
+          '  def per_page = "base"',
+          "end",
+          ...SERVER,
+        ],
+        "self.per_page",
+      ),
+    ).toEqual(['def per_page = "base"', OVERRIDE]);
+  });
+
+  it("can run a subclass's override for a call written as a bare name", async () => {
+    const source = [
+      "class Base",
+      "  def index = per_page",
+      '  def per_page = "base"',
+      "end",
+      ...SERVER,
+    ].join("\n");
+    const db = await runFactsFor(source);
+    expect(resolvedRead(db, "f.rb#per_page").sort()).toEqual(
+      [
+        keyOfText(source, 'def per_page = "base"'),
+        keyOfText(source, OVERRIDE),
+      ].sort(),
+    );
+  });
+
+  it("runs the one override of a method that only raises NotImplementedError", async () => {
+    expect(
+      await candidates(
+        [
+          "class Base",
+          "  def index = self.per_page",
+          "",
+          "  def per_page",
+          "    raise NotImplementedError, 'each server says how'",
+          "  end",
+          "end",
+          ...SERVER,
+        ],
+        "self.per_page",
+      ),
+    ).toEqual([OVERRIDE]);
+  });
+
+  it("can run any of several overrides of a method that only raises NotImplementedError", async () => {
+    expect(
+      await candidates(
+        [
+          "class Base",
+          "  def index = self.per_page",
+          "  def per_page = raise(NotImplementedError)",
+          "end",
+          ...SERVER,
+          "class Worker < Base",
+          '  def per_page = "worker"',
+          "end",
+        ],
+        "self.per_page",
+      ),
+    ).toEqual([OVERRIDE, 'def per_page = "worker"']);
+  });
+
+  it("runs a subclass's override for a call on self in a class method", async () => {
+    expect(
+      await candidates(
+        [
+          "class Base",
+          "  def self.build = self.per_page",
+          '  def self.per_page = "base"',
+          "end",
+          "class Server < Base",
+          '  def self.per_page = "server"',
+          "end",
+        ],
+        "self.per_page",
+      ),
+    ).toEqual(['def self.per_page = "base"', 'def self.per_page = "server"']);
+  });
+
+  // The rules don't follow super to the parent yet, and an override
+  // mustn't fill the gap.
+  it("adds no override to a call on super", async () => {
+    const source = [
+      "class Root",
+      '  def per_page = "root"',
+      "end",
+      "class Base < Root",
+      "  def per_page = super",
+      "end",
+      ...SERVER,
+    ].join("\n");
+    const db = await runFactsFor(source);
+    const at = source.indexOf("super");
+    expect(resolvedRead(db, `f.rb:${at}-${at + "super".length}`)).toEqual([]);
+  });
+});
+
 describe("a name a class defines dynamically", () => {
   it("is one of the names its ancestry declares", async () => {
     const db = await runFactsFor(CONCERN_SOURCE);

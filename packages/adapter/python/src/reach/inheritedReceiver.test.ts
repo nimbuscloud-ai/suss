@@ -127,14 +127,27 @@ describe("a Python classmethod run on the subclass it was called on", () => {
 
   it("keeps the base class's own summary on the base class's methods", async () => {
     const summaries = await extract();
-    const own = summaries.find(
-      (summary) =>
-        described(summary) === "BaseService.call" &&
-        summary.receiverClass === undefined,
-    );
+    const ownSummary = (method: string) =>
+      summaries.find(
+        (summary) =>
+          described(summary) === `BaseService.${method}` &&
+          summary.receiverClass === undefined,
+      );
 
-    expect(described(linkOf(summaries, own, "cls(**kwargs).run"))).toBe(
-      "BaseService.run",
+    expect(
+      described(
+        linkOf(summaries, ownSummary("run_with_log"), "self.log_start"),
+      ),
+    ).toBe("BaseService.log_start");
+    // `run` only raises NotImplementedError, and both subclasses override it.
+    expect(linkOf(summaries, ownSummary("call"), "cls(**kwargs).run")).toBe(
+      undefined,
+    );
+    expect(ownSummary("call")?.gaps).toContainEqual(
+      expect.objectContaining({
+        callee: "cls(**kwargs).run",
+        description: expect.stringContaining("more than one possible source"),
+      }),
     );
     expect(
       summaries.filter((summary) => summary.identity.name === "log_start"),

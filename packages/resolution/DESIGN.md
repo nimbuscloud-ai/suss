@@ -37,6 +37,16 @@ placeholderValue(x)         x is a written value a later write is
 holdsProperty(o, n, x)      object o has x under the name n. A Ruby
                             class or module has a class or module
                             nested in it under the nested one's name
+dispatchedName(n)           a member named n is looked up on the
+                            receiver's class when it is read, so a
+                            subclass can override it. Every name but a
+                            TypeScript #name and a Python __name, which
+                            stay with the class that writes them
+abstractMember(m)           m is a method declared with no body to run:
+                            TypeScript's abstract, Python's
+                            @abstractmethod, or a Python or Ruby method
+                            whose body only raises NotImplementedError.
+                            answersFor reads it, and no rule does
 declaresDefault(cls, n, x)  cls declares a default x for its field n,
                             which a constructor may replace (Python)
 readsProperty(x, o, n)      x is the expression o.n, or o[n] with the
@@ -447,8 +457,9 @@ selfReceiver(f, s, form)    the method f runs with the receiver s: the
                             class itself when form is class (a Ruby class
                             method, a Python classmethod's cls), or one
                             of it when form is instance. A subclass that
-                            inherits f runs it with s set to the subclass
-                            (Ruby, Python)
+                            inherits f runs it with s set to the subclass.
+                            TypeScript's s for a static method is the
+                            class itself (Ruby, Python, TypeScript, Go)
 ```
 
 Modules:
@@ -1816,6 +1827,39 @@ callers link to the summary of the method on its own class. A variant's
 summary keeps the method's location and sets `receiverClass`, and the
 call placed on it says the same class, so the link step can tell the
 summaries at one place apart.
+
+### A call the rules make with no subclass in hand
+
+The rules also say what a read off the method's own receiver can run
+when nobody says which class it runs on: the member the class itself
+has, and each member a class descending from it declares under the
+same name. That is what lets `this.configure()` in a base class's
+`start` lead to the `app.use` call in a subclass's `configure`, as
+`callsLeadingTo` follows a route's registration out to the code that
+runs it. The rules derive:
+
+```
+receiverClass(s, c)         s is a method's own receiver and c the
+                            class it is one of, or is
+overriddenIn(c, n, m)       a class descending from c declares m under
+                            the name n, walked forward from each class
+                            declaring n
+overridingMember(x, m)      x reads n off a method's own receiver, and
+                            m overrides it. The property read step
+                            reads it
+overriddenSelfRead(m, x)    the same, asked from m, which a
+                            `callsFunction` rule reads
+```
+
+Only a `dispatchedName` counts, so TypeScript's `#name` and Python's
+`__name` stay with the class that writes them. A call on `super` never
+reads off the receiver, so it is left alone too. The class's own member
+stays an answer, and a read with two answers settles on neither. A
+method with no body to run, `abstractMember(m)`, is set aside by
+`answersFor` when another answer is left, so an abstract method and one
+override settle on the override. The TypeScript store reads the files
+that import a class's file when a rule asks `overriddenIn` about the
+class, since a subclass is in one of them.
 
 ## Where a value came from
 

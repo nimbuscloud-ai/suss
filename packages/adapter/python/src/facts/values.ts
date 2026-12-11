@@ -2187,6 +2187,7 @@ function emitClassFacts(emitter: Emitter, cls: PyNode): string {
           left.text,
           valueKey(emitter, right),
         );
+        emitDispatchedName(emitter, left.text);
         emitFieldCall(emitter, classKey, left.text, member, right);
       }
       continue;
@@ -2195,12 +2196,16 @@ function emitClassFacts(emitter: Emitter, cls: PyNode): string {
     if (memberKey !== null) {
       emitDecoratedWith(emitter, statement, memberKey);
     }
+    if (memberKey !== null && hasNoBodyToRun(statement, member)) {
+      add(emitter, "abstractMember", memberKey);
+    }
     const name = field(member, "name");
     if (memberKey !== null && name !== null) {
       const part = accessorPart(statement, accessed);
       for (const held of readUnderName(emitter, part, memberKey)) {
         add(emitter, "holdsProperty", classKey, name.text, held);
       }
+      emitDispatchedName(emitter, name.text);
       // A read of the name gives what the getter returns, so the getter
       // itself is not under the name, and its writes to the receiver
       // reach the class through this instead.
@@ -2215,6 +2220,56 @@ function emitClassFacts(emitter: Emitter, cls: PyNode): string {
   emitBodyCallPositions(emitter, classKey, statements);
 
   return classKey;
+}
+
+/**
+ * Python renames a `__name` written in a class body to one only that
+ * class has, so a subclass's `__name` never overrides it. A dunder such
+ * as `__init__` keeps its name.
+ */
+function emitDispatchedName(emitter: Emitter, name: string): void {
+  if (!name.startsWith("__") || name.endsWith("__")) {
+    add(emitter, "dispatchedName", name);
+  }
+}
+
+/** The decorators that leave a method for a subclass to supply, as the source spells them. */
+const ABSTRACT_DECORATORS = new Set(["@abstractmethod", "@abc.abstractmethod"]);
+
+/** The error a method raises when a subclass is meant to supply it. */
+const NOT_IMPLEMENTED = "NotImplementedError";
+
+/**
+ * Whether a def leaves its body to a subclass: it is an abstract method,
+ * or past a docstring all it does is raise NotImplementedError.
+ */
+function hasNoBodyToRun(statement: PyNode, member: PyNode): boolean {
+  if (!isFunction(member)) {
+    return false;
+  }
+  if (decoratorsOf(statement).some((one) => ABSTRACT_DECORATORS.has(one))) {
+    return true;
+  }
+  const statements = children(field(member, "body")).filter(
+    (one) => one.type !== "comment" && !isDocstring(one),
+  );
+  const [only] = statements;
+  if (statements.length !== 1 || only?.type !== "raise_statement") {
+    return false;
+  }
+  const raised = children(only)[0];
+  const raisedName =
+    raised?.type === "call" ? field(raised, "function") : raised;
+  return (
+    raisedName?.type === "identifier" && raisedName.text === NOT_IMPLEMENTED
+  );
+}
+
+function isDocstring(statement: PyNode): boolean {
+  return (
+    statement.type === "expression_statement" &&
+    children(statement)[0]?.type === "string"
+  );
 }
 
 /** The decorators that make a def a property, as the source spells them. */

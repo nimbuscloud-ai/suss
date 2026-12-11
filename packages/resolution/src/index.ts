@@ -671,6 +671,12 @@ const STATED_RULES = [
     ],
     "property read",
   ),
+  rule(
+    "stepsTo",
+    [v("x"), v("m"), VALUE_STEP],
+    [lit("overridingMember", v("x"), v("m"))],
+    "property read a subclass overrides",
+  ),
 
   // Calling a class makes one of it, so the call steps to the class and
   // a method read off the result is the one the class declares. The
@@ -1897,6 +1903,13 @@ const STATED_RULES = [
       lit("readsProperty", v("c"), v("o"), v("n")),
       lit("call", v("r"), v("c")),
     ],
+  ),
+  // A method called on the receiver of a base class's method, which runs
+  // a subclass's override, as the property read step finds it.
+  rule(
+    "callsFunction",
+    [v("r"), v("f")],
+    [lit("overriddenSelfRead", v("f"), v("c")), lit("call", v("r"), v("c"))],
   ),
   // A name bound to a factory's result, called: `const get =
   // makeReader(env)` then `get(name)`. Written from the factory's call so

@@ -876,6 +876,208 @@ describe("reading a value under one construction", () => {
   });
 });
 
+describe("a method a base class calls on self", () => {
+  /** What each read of `name` in `base.py` can run, as each candidate's source. */
+  async function candidates(
+    files: Record<string, string>,
+    name = "configure",
+  ): Promise<string[][]> {
+    const { facts, dir } = await factsFor(files);
+    const basePath = path.join(dir, "base.py");
+    const sourceOf = (key: string): string => {
+      const at = key.lastIndexOf(":");
+      const [start, end] = key
+        .slice(at + 1)
+        .split("-")
+        .map(Number);
+      return fs
+        .readFileSync(key.slice(0, at), "utf8")
+        .slice(start, end)
+        .replace(/\s+/g, " ");
+    };
+    return facts
+      .facts("readsProperty")
+      .filter(
+        (row) => String(row[2]) === name && String(row[0]).startsWith(basePath),
+      )
+      .map((row) =>
+        resolvedAfterAsking(facts, String(row[0])).map(sourceOf).sort(),
+      );
+  }
+
+  const SERVER = [
+    "from base import Base",
+    "",
+    "class Server(Base):",
+    "    def configure(self):",
+    '        return "server"',
+    "",
+  ].join("\n");
+
+  it("can run the base's own method or a subclass's override", async () => {
+    expect(
+      await candidates({
+        "base.py": [
+          "class Base:",
+          "    def start(self):",
+          "        return self.configure()",
+          "",
+          "    def configure(self):",
+          '        return "base"',
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toEqual([
+      [
+        'def configure(self): return "base"',
+        'def configure(self): return "server"',
+      ],
+    ]);
+  });
+
+  it("runs the one override of an abstract method", async () => {
+    expect(
+      await candidates({
+        "base.py": [
+          "from abc import ABC, abstractmethod",
+          "",
+          "class Base(ABC):",
+          "    def start(self):",
+          "        return self.configure()",
+          "",
+          "    @abstractmethod",
+          "    def configure(self): ...",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toEqual([['def configure(self): return "server"']]);
+  });
+
+  it("runs the one override of a method that only raises NotImplementedError", async () => {
+    expect(
+      await candidates({
+        "base.py": [
+          "class Base:",
+          "    def start(self):",
+          "        return self.configure()",
+          "",
+          "    def configure(self):",
+          '        """Each server says how."""',
+          "        raise NotImplementedError()",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toEqual([['def configure(self): return "server"']]);
+  });
+
+  it("can run any of several overrides of an abstract method", async () => {
+    expect(
+      await candidates({
+        "base.py": [
+          "class Base:",
+          "    def start(self):",
+          "        return self.configure()",
+          "",
+          "    def configure(self):",
+          "        raise NotImplementedError",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+        "worker.py": [
+          "from base import Base",
+          "",
+          "class Worker(Base):",
+          "    def configure(self):",
+          '        return "worker"',
+          "",
+        ].join("\n"),
+      }),
+    ).toEqual([
+      [
+        'def configure(self): return "server"',
+        'def configure(self): return "worker"',
+      ],
+    ]);
+  });
+
+  it("runs a subclass's override for a call on cls in a class method", async () => {
+    expect(
+      await candidates({
+        "base.py": [
+          "class Base:",
+          "    @classmethod",
+          "    def start(cls):",
+          "        return cls.configure()",
+          "",
+          "    @classmethod",
+          "    def configure(cls):",
+          "        raise NotImplementedError",
+          "",
+        ].join("\n"),
+        "server.py": [
+          "from base import Base",
+          "",
+          "class Server(Base):",
+          "    @classmethod",
+          "    def configure(cls):",
+          '        return "server"',
+          "",
+        ].join("\n"),
+      }),
+    ).toEqual([['def configure(cls): return "server"']]);
+  });
+
+  // The rules don't follow super() to the parent yet, and an override
+  // mustn't fill the gap.
+  it("adds no override to a call on super()", async () => {
+    expect(
+      await candidates({
+        "base.py": [
+          "class Root:",
+          "    def configure(self):",
+          '        return "root"',
+          "",
+          "class Base(Root):",
+          "    def configure(self):",
+          "        return super().configure()",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toEqual([[]]);
+  });
+
+  it("runs the base's own method for a name Python mangles", async () => {
+    expect(
+      await candidates(
+        {
+          "base.py": [
+            "class Base:",
+            "    def start(self):",
+            "        return self.__configure()",
+            "",
+            "    def __configure(self):",
+            '        return "base"',
+            "",
+          ].join("\n"),
+          "server.py": [
+            "from base import Base",
+            "",
+            "class Server(Base):",
+            "    def __configure(self):",
+            '        return "server"',
+            "",
+          ].join("\n"),
+        },
+        "__configure",
+      ),
+    ).toEqual([['def __configure(self): return "base"']]);
+  });
+});
+
 function attributeRead(db: Database, name: string): string {
   const row = db.facts("readsProperty").find((one) => String(one[2]) === name);
   if (row === undefined) {

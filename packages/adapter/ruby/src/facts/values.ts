@@ -38,8 +38,10 @@ import {
   field,
   INCLUDE_CALL,
   isLambdaArgument,
+  isRaiseCall,
   LAMBDA_TYPE,
   METHOD_TYPES,
+  methodStatements,
   methodsDefinedAt,
   methodsDefinedInBranches,
   methodsDefinedUnder,
@@ -2723,15 +2725,22 @@ function emitMethodOfClass(
     },
     method,
   );
+  if (onlyRaisesNotImplemented(method)) {
+    add(within, "abstractMember", funcKey);
+  }
   const name = field(method, "name");
   if (name !== null) {
+    // Ruby looks every method up on the receiver's class, a private one
+    // included, so any of them can be overridden.
     if (onInstance) {
       add(within, "holdsProperty", classKey, name.text, funcKey);
+      add(within, "dispatchedName", name.text);
     }
     // `module_function` and `extend self` offer a module's instance method
     // on the module as well, so it is read off either.
     if (!onInstance || offeredOnClass.has(method)) {
       add(within, "holdsProperty", classKey, classSpelling(name.text), funcKey);
+      add(within, "dispatchedName", classSpelling(name.text));
     }
     if (onInstance && name.text === INITIALIZE_METHOD) {
       add(within, "initializes", classKey, funcKey);
@@ -2741,6 +2750,23 @@ function emitMethodOfClass(
   if (methodBody !== null) {
     emitInstanceStores(within, funcKey, methodBody, stored);
   }
+}
+
+/** The error a method raises when a subclass is meant to supply it. */
+const NOT_IMPLEMENTED = "NotImplementedError";
+
+/** Whether all a method does is raise NotImplementedError, which leaves it for a subclass to supply. */
+function onlyRaisesNotImplemented(method: RbNode): boolean {
+  const statements = methodStatements(method).filter(
+    (one) => one.type !== "comment",
+  );
+  const [only] = statements;
+  if (statements.length !== 1 || only === undefined || !isRaiseCall(only)) {
+    return false;
+  }
+  const [raised] = children(field(only, "arguments"));
+  const named = raised?.type === "call" ? field(raised, "receiver") : raised;
+  return named?.type === "constant" && named.text === NOT_IMPLEMENTED;
 }
 
 /**
@@ -2870,6 +2896,7 @@ export function emitDefinedMethod(
   const stated =
     method.defines === "singleton" ? classSpelling(method.name) : method.name;
   db.add("holdsProperty", [classKey, stated, bodyKey]);
+  db.add("dispatchedName", [stated]);
   if (method.givesBackOne) {
     // A scope runs on the class (`Order.recent`) and on a relation another
     // finder or scope returned (`Order.where(...).recent`), so state both.

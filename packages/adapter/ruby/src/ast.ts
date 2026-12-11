@@ -888,14 +888,16 @@ export function bareCallArgumentGroups(
  * body, which counts.
  */
 export function methodHasStatements(method: RbNode): boolean {
+  return methodStatements(method).length > 0;
+}
+
+/** The statements a method's body writes, which for an endless method is its one expression. */
+export function methodStatements(method: RbNode): RbNode[] {
   const body = field(method, "body");
   if (body === null) {
-    return false;
+    return [];
   }
-  if (body.type !== "body_statement") {
-    return true;
-  }
-  return bodyStatements(body).length > 0;
+  return body.type === "body_statement" ? bodyStatements(body) : [body];
 }
 
 /** A `pair` key's name when it is written as `key:`, or null for a key written as a string or an expression. */
