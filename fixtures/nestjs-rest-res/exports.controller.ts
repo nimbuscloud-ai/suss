@@ -1,5 +1,9 @@
 import { Body, Controller, Get, Next, Post, Res } from "@nestjs/common";
 
+interface Renderer {
+  render(file: string, res: unknown): Promise<void>;
+}
+
 @Controller("exports")
 export class ExportsController {
   @Post()
@@ -46,6 +50,12 @@ export class ExportsController {
     await this.stream(file, res);
   }
 
+  @Post("rendered")
+  async rendered(@Res() res: any) {
+    const file = await this.store.open();
+    await this.renderer.render(file, res);
+  }
+
   @Post("checked")
   checked(@Body() body: any, @Res() res: any) {
     if (!body.id) {
@@ -70,6 +80,8 @@ export class ExportsController {
   }
 
   private store = { open: async () => "file" };
+
+  private declare renderer: Renderer;
 
   private async stream(file: string, res: any) {
     res.write(file);

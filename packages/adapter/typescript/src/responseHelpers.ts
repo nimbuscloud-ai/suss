@@ -1,0 +1,206 @@
+/**
+ * Reads a project function a handler hands its response object to, so
+ * what the function sends is what the handler sends.
+ *
+ *   if (!req.query.id) { sendError(res, 400); return; }
+ *
+ * The function is read with the handler's response patterns and status
+ * writes, moved to the parameter the call passes the object to, with
+ * each parameter replaced by what the call passed. A path on which it
+ * sends ends the handler at the call, and one on which it returns goes
+ * on in the handler. A function that never sends leaves the handler as
+ * it was. A call suss can't follow is listed, so a path through it that
+ * ends without a send gets a response suss didn't read.
+ */
+
+import { Node } from "ts-morph";
+
+import { handOffAt } from "@suss/extractor";
+
+import { namesAParameter } from "./discovery/shared.js";
+import { lineRangeOf } from "./lines.js";
+import { inCallerTerms } from "./responseHandOff.js";
+import { resolveSubject } from "./subjects.js";
+import {
+  bindArguments,
+  projectFunctionCalled,
+} from "./terminals/helperResolution.js";
+import { movedToHelper, patternsInHelper } from "./terminals/returnedHelper.js";
+import { argumentsPassing, isOnParameter } from "./terminals/shared.js";
+
+import type { ValueRef } from "@suss/behavioral-ir";
+import type {
+  EffectSite,
+  HandOffCall,
+  RawBranch,
+  StatusWritePattern,
+  TerminalPattern,
+} from "@suss/extractor";
+import type { CallExpression, Expression } from "ts-morph";
+import type { FunctionRoot } from "./conditions.js";
+import type { InvocationEffectLocation } from "./resolve/invocationEffects.js";
+import type { ResolveCallee } from "./terminals/helperResolution.js";
+import type { HelperCall } from "./terminals/returnedHelper.js";
+
+/** How many helpers deep a call that hands on the response is followed. */
+const MAX_HELPER_DEPTH = 4;
+
+/** The helper's paths that end without sending, along which the handler goes on past the call. */
+const PASSES_BACK: readonly TerminalPattern[] = [
+  { kind: "return", match: { type: "returnStatement" }, extraction: {} },
+  { kind: "return", match: { type: "functionFallthrough" }, extraction: {} },
+];
+
+/** What reading a helper gives: its paths, and the calls in it that hand on the response to code suss can't follow. */
+export interface HelperRead {
+  branches: RawBranch[];
+  unfollowed: readonly Node[];
+}
+
+export interface ResponseHelperReading {
+  patterns: TerminalPattern[];
+  statusWrites: readonly StatusWritePattern[];
+  resolveCallee: ResolveCallee | undefined;
+  /** Set when the function being read is itself a helper read for a caller. */
+  within: HelperCall | undefined;
+  /** The helper's paths, read with these patterns and status writes. */
+  readHelper: (
+    helper: FunctionRoot,
+    patterns: TerminalPattern[],
+    statusWrites: StatusWritePattern[],
+    within: HelperCall,
+  ) => HelperRead;
+  siteOf: (invocation: InvocationEffectLocation) => EffectSite;
+}
+
+export interface ResponseHelperCalls {
+  /** Each call to a project function that sends on some path. */
+  handOffs: HandOffCall<Node>[];
+  /**
+   * Each call that hands the response object to code suss can't follow:
+   * a library, a function value, a helper more than four deep, or a
+   * helper that itself makes such a call.
+   */
+  unfollowed: Node[];
+}
+
+/** The calls in `func` that pass the response object to a function, sorted by whether suss can follow them. */
+export function responseHelperCalls(
+  func: FunctionRoot,
+  invocations: readonly InvocationEffectLocation[],
+  sends: ReadonlySet<Node>,
+  reading: ResponseHelperReading,
+): ResponseHelperCalls {
+  const depth = reading.within?.reading ?? [];
+  const onResponse = reading.patterns.flatMap(({ kind, match }) =>
+    kind === "response" &&
+    isOnParameter(match) &&
+    match.parameterPosition !== undefined
+      ? [match.parameterPosition]
+      : [],
+  );
+  const found: ResponseHelperCalls = { handOffs: [], unfollowed: [] };
+  if (onResponse.length === 0) {
+    return found;
+  }
+  for (const invocation of invocations) {
+    const call = invocation.node;
+    if (
+      !Node.isCallExpression(call) ||
+      sends.has(call) ||
+      namesAParameter(call.getExpression()) ||
+      !onResponse.some(
+        (position) => argumentsPassing(call, func, position).length > 0,
+      )
+    ) {
+      continue;
+    }
+    const helper = projectFunctionCalled(call, reading.resolveCallee);
+    if (helper === func || (helper !== null && depth.includes(helper))) {
+      continue;
+    }
+    if (helper === null || depth.length >= MAX_HELPER_DEPTH) {
+      found.unfollowed.push(call);
+      continue;
+    }
+    const read = reading.readHelper(
+      helper,
+      [...patternsInHelper(reading.patterns, call, func), ...PASSES_BACK],
+      reading.statusWrites.flatMap((write) => movedToHelper(write, call, func)),
+      {
+        substitutions: bindArguments(
+          call.getArguments() as Expression[],
+          helper.getParameters(),
+          reading.within?.substitutions,
+        ),
+        reading: [...depth, func],
+      },
+    );
+    if (read.unfollowed.length > 0) {
+      found.unfollowed.push(call);
+    }
+    if (read.branches.some((branch) => branch.terminal.kind === "response")) {
+      found.handOffs.push(
+        handedTo(helper, call, func, read.branches, reading.siteOf(invocation)),
+      );
+    }
+  }
+  return found;
+}
+
+function handedTo(
+  helper: FunctionRoot,
+  call: CallExpression,
+  func: FunctionRoot,
+  read: readonly RawBranch[],
+  site: EffectSite,
+): HandOffCall<Node> {
+  const passed = parametersPassed(helper, call, func);
+  const handed = handOffAt(
+    call,
+    site,
+    withoutReturnsThatSend(read).map((branch) => inCallerTerms(branch, passed)),
+    lineRangeOf(call),
+  );
+  return { ...handed, site: { ...handed.site, writesResponse: true } };
+}
+
+/**
+ * The helper's paths without the return of `return res.json(body)`, whose
+ * path sent already and so doesn't go on in the handler.
+ */
+function withoutReturnsThatSend(read: readonly RawBranch[]): RawBranch[] {
+  const pathOf = (branch: RawBranch) =>
+    branch.conditions.map((c) => `${c.polarity}:${c.sourceText}`).join(";");
+  const sent = read.filter(({ terminal }) => terminal.kind === "response");
+  return read.filter(
+    (branch) =>
+      branch.terminal.kind !== "return" ||
+      !sent.some(
+        (send) =>
+          pathOf(send) === pathOf(branch) &&
+          send.location.start >= branch.location.start &&
+          send.location.end <= branch.location.end,
+      ),
+  );
+}
+
+/** Each of the helper's named parameters, to the caller's value for the argument written at its position. */
+function parametersPassed(
+  helper: FunctionRoot,
+  call: CallExpression,
+  func: FunctionRoot,
+): Map<string, ValueRef> {
+  const args = call.getArguments();
+  return new Map(
+    helper.getParameters().flatMap((parameter, position) => {
+      const name = parameter.getNameNode();
+      const argument = args[position];
+      return Node.isIdentifier(name) &&
+        argument !== undefined &&
+        Node.isExpression(argument)
+        ? [[name.getText(), resolveSubject(argument, func)] as const]
+        : [];
+    }),
+  );
+}

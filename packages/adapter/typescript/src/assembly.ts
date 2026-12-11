@@ -35,7 +35,10 @@ import {
   conditionInfoToRawCondition,
 } from "./conditions.js";
 import { lineRangeOf, startLineOf } from "./lines.js";
-import { computePathConditions } from "./paths/pathConditions.js";
+import {
+  computePathConditions,
+  type TerminalPaths,
+} from "./paths/pathConditions.js";
 import { recordProvenance } from "./provenance.js";
 import {
   caughtTestOf,
@@ -52,19 +55,25 @@ import {
   runInvocationRecognizers,
 } from "./resolve/invocationEffects.js";
 import { helperPathsFor, responseHandedAt } from "./responseHandOff.js";
+import { responseHelperCalls } from "./responseHelpers.js";
 import { settledConditionOf } from "./settledConditions.js";
+import { branchCanRun } from "./terminals/helperResolution.js";
 import {
   type FoundTerminal,
   findTerminals,
   functionMayFallThrough,
   makeFallthroughTerminal,
 } from "./terminals/index.js";
-import { parameterNameAt } from "./terminals/shared.js";
+import { isOnParameter, parameterNameAt } from "./terminals/shared.js";
 import {
   findStatusWrites,
   type WrittenStatus,
 } from "./terminals/statusWrites.js";
-import { pathsWithNothingSent, sendsOf } from "./unreadSends.js";
+import {
+  lastHandedOnText,
+  pathsWithNothingSent,
+  settlingMarks,
+} from "./unreadSends.js";
 import {
   type DescentBarriers,
   isDescentStop,
@@ -73,6 +82,7 @@ import {
   startsItsOwnScope,
 } from "./walk/descent.js";
 import { forEachDescendantOfKinds } from "./walk/rawDescent.js";
+import { peelValue } from "./walk/unwrap.js";
 
 import type { Effect, HandedError } from "@suss/behavioral-ir";
 import type {
@@ -103,6 +113,7 @@ import type {
 import type { ResponseHandOffOptions } from "./responseHandOff.js";
 import type { StatusFromError } from "./terminals/errorStatus.js";
 import type { ResolveCallee } from "./terminals/helperResolution.js";
+import type { HelperCall } from "./terminals/returnedHelper.js";
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -274,6 +285,7 @@ export function countUnmatchedReturns(
   func: FunctionRoot,
   terminals: FoundTerminal[],
   barriers: DescentBarriers = NO_BARRIERS,
+  handedOffCalls: ReadonlySet<Node> = new Set(),
 ): number {
   const body = func.getBody?.();
   if (body === undefined) {
@@ -309,7 +321,11 @@ export function countUnmatchedReturns(
     if ((node as ReturnStatement).getExpression() === undefined) {
       return false;
     }
-    if (!claimed.has(node)) {
+    const value = (node as ReturnStatement).getExpression();
+    if (
+      !claimed.has(node) &&
+      !(value !== undefined && handedOffCalls.has(peelValue(value)))
+    ) {
       unmatched++;
     }
     return false;
@@ -360,20 +376,106 @@ export interface RawBranchResult {
   branches: RawBranch[];
   terminals: FoundTerminal[];
   callAccounting?: CallAccountingEntry[];
+  /** The calls that hand the response object to a helper whose sends were read. */
+  handedOff: Node[];
+  /** The calls that hand the response object to code suss can't follow. */
+  handedOn: Node[];
+}
+
+/** The terminals a helper can reach with what its caller passed it. */
+function reachableWith(
+  within: HelperCall | undefined,
+  found: FoundTerminal[],
+): FoundTerminal[] {
+  return within === undefined
+    ? found
+    : found.filter(({ node }) => branchCanRun(node, within.substitutions));
 }
 
 /**
  * The kinds of terminal a path goes no further than. In a handler that
  * sends its own response, a path that sent one is settled, so a return
  * or the end of the body after it doesn't send a second one that suss
- * didn't read.
+ * didn't read. A helper read for a caller that handed it the response
+ * object ends its path at a send too, since the client has its response.
  */
 function pathEndingKinds(
   patterns: readonly TerminalPattern[],
+  readForCaller: boolean,
 ): ReadonlySet<RawTerminal["kind"]> {
-  return patterns.some((pattern) => pattern.extraction.unreadSend !== undefined)
+  return readForCaller ||
+    patterns.some((pattern) => pattern.extraction.unreadSend !== undefined)
     ? new Set(["exit", "response"])
     : new Set(["exit"]);
+}
+
+/**
+ * The responses a handler gets at a return, or at the end of its body,
+ * on a path that handed its response object to code suss can't follow
+ * and sent nothing suss read. A pack that already reads such paths as
+ * unread, as Nest's does for `@Res()`, keeps its own. Null when the
+ * handler sends through no parameter.
+ */
+function unreadFloorOf(
+  func: FunctionRoot,
+  patterns: readonly TerminalPattern[],
+): { atReturn: TerminalPattern; atEnd: TerminalPattern } | null {
+  const [response] = patterns.flatMap(({ kind, match }) =>
+    kind === "response" && isOnParameter(match) ? [match] : [],
+  );
+  if (
+    response === undefined ||
+    patterns.some((pattern) => pattern.extraction.unreadSend !== undefined)
+  ) {
+    return null;
+  }
+  const statusText =
+    parameterNameAt(func, response.parameterPosition) ?? "response";
+  const extraction = { unreadSend: { statusText } };
+  return {
+    atReturn: {
+      kind: "response",
+      match: { type: "returnStatement" },
+      extraction,
+    },
+    atEnd: {
+      kind: "response",
+      match: { type: "functionFallthrough" },
+      extraction,
+    },
+  };
+}
+
+/**
+ * The ways to an unread response, each with the call it last handed the
+ * response object on through. One on the floor keeps only the ways that
+ * made such a call.
+ */
+function unreadWays(
+  ways: TerminalPaths,
+  passed: readonly (readonly Node[])[],
+  caught: readonly (readonly CaughtThrow<Node>[])[],
+  handedOn: ReadonlySet<Node>,
+  onFloor: boolean,
+): UnreadWays {
+  const kept = ways
+    .map((way, at) => ({
+      way,
+      text: lastHandedOnText(passed[at] ?? [], handedOn),
+      caughtThrows: [...(caught[at] ?? [])],
+    }))
+    .filter(({ text }) => !onFloor || text !== null);
+  return {
+    ways: kept.map(({ way }) => way),
+    texts: kept.map(({ text }) => text),
+    caughtThrows: kept.map(({ caughtThrows }) => caughtThrows),
+  };
+}
+
+interface UnreadWays {
+  ways: TerminalPaths;
+  texts: (string | null)[];
+  caughtThrows: (readonly CaughtThrow<Node>[])[];
 }
 
 /**
@@ -397,84 +499,127 @@ export function extractRawBranches(
   keepsArmsIn?: KeepsArmsIn,
   handOff?: ResponseHandOffOptions,
   statusWrites: readonly StatusWritePattern[] = [],
+  within?: HelperCall,
+  continuations: readonly number[] = [],
 ): RawBranchResult {
   const keepsArms = keepsArmsIn?.(func);
-  const { terminals, invocations, recognized } = walkBodyOnce(
-    func,
-    {
-      terminalPatterns,
-      invocationRecognizers,
-      accessRecognizers,
-      barriers,
-      resolution,
-      callbacks: [
-        originatesFrom !== undefined,
-        anchorCallsOf !== undefined,
-        resolveCallee !== undefined,
-      ],
-    },
-    () => ({
-      terminals: findTerminals(
+  const walk = () => ({
+    terminals: reachableWith(
+      within,
+      findTerminals(
         func,
         terminalPatterns,
         barriers,
         resolution,
         originatesFrom,
         resolveCallee,
+        within,
       ),
-      invocations: extractInvocationEffects(func, barriers),
-      recognized: [
-        ...runInvocationRecognizers(
+    ),
+    invocations: extractInvocationEffects(func, barriers),
+    recognized: [
+      ...runInvocationRecognizers(
+        func,
+        invocationRecognizers,
+        barriers,
+        resolution,
+        originatesFrom,
+        anchorCallsOf,
+      ),
+      ...runAccessRecognizers(
+        func,
+        accessRecognizers,
+        barriers,
+        resolution,
+        originatesFrom,
+        anchorCallsOf,
+      ),
+    ],
+  });
+  // A helper read for one call depends on what that call passed, so its
+  // walk isn't kept for the next reader of the same body.
+  const { terminals, invocations, recognized } =
+    within === undefined
+      ? walkBodyOnce(
           func,
-          invocationRecognizers,
-          barriers,
-          resolution,
-          originatesFrom,
-          anchorCallsOf,
-        ),
-        ...runAccessRecognizers(
-          func,
-          accessRecognizers,
-          barriers,
-          resolution,
-          originatesFrom,
-          anchorCallsOf,
-        ),
-      ],
-    }),
-  );
+          {
+            terminalPatterns,
+            invocationRecognizers,
+            accessRecognizers,
+            barriers,
+            resolution,
+            callbacks: [
+              originatesFrom !== undefined,
+              anchorCallsOf !== undefined,
+              resolveCallee !== undefined,
+            ],
+          },
+          walk,
+        )
+      : walk();
 
   // One condition list per path from entry to terminal. Anything the
   // path engine cannot enumerate comes back as the enclosing conditions
   // plus an opaque conjunct, so there is no second code path here.
-  const endsPath = pathEndingKinds(terminalPatterns);
+  const endsPath = pathEndingKinds(terminalPatterns, within !== undefined);
   const endings: ReadonlySet<Node> = new Set(
     terminals
       .filter(({ terminal }) => endsPath.has(terminal.kind))
       .map(({ node }) => node),
   );
-  const handOffs =
-    handOff === undefined
-      ? []
-      : inOrderRun([
-          ...wrapperHandOff(invocations, handOff),
-          ...handOffSites(
-            invocations,
-            new Set(terminals.map(({ node }) => node)),
-            handOff,
-            {
-              terminalPatterns,
-              resolution,
-              originatesFrom,
-              anchorCallsOf,
-              resolveCallee,
-              keepsArmsIn,
-            },
-          ),
-        ]);
   // `res.status(404)` inside `res.status(404).json(body)` is part of the
   // terminal, which reads its status already.
   const matched = new Set(terminals.map(({ node }) => node));
+  const reading: HelperReading = {
+    terminalPatterns,
+    resolution,
+    originatesFrom,
+    anchorCallsOf,
+    resolveCallee,
+    keepsArmsIn,
+  };
+  const helperCalls = responseHelperCalls(func, invocations, matched, {
+    patterns: terminalPatterns,
+    statusWrites,
+    resolveCallee,
+    within,
+    readHelper: (helper, patterns, writes, call) => {
+      const read = extractRawBranches(
+        helper,
+        patterns,
+        [],
+        [],
+        NO_BARRIERS,
+        resolution,
+        originatesFrom,
+        anchorCallsOf,
+        resolveCallee,
+        false,
+        keepsArmsIn,
+        undefined,
+        writes,
+        call,
+      );
+      return { branches: read.branches, unfollowed: read.handedOn };
+    },
+    siteOf: invocationSite,
+  });
+  const handOffs = inOrderRun([
+    ...(handOff === undefined
+      ? []
+      : [
+          ...wrapperHandOff(invocations, handOff),
+          ...handOffSites(invocations, matched, handOff, reading),
+        ]),
+    ...helperCalls.handOffs,
+  ]);
+  const handedOn = helperCalls.unfollowed;
+  // A helper read for a caller lists the calls it hands the response on
+  // through, and its caller gives the unread response for them.
+  const floor =
+    within === undefined && handedOn.length > 0
+      ? unreadFloorOf(func, terminalPatterns)
+      : null;
   const errorName = handedErrorName(func, terminalPatterns);
   const errorPosition = handedErrorPosition(terminalPatterns);
   const writes = findStatusWrites(func, statusWrites, {
@@ -493,12 +638,16 @@ export function extractRawBranches(
   );
   const { byTerminal, placement, marks, conditionalMarks } = paths;
   const caughtOn = paths.caughtThrows ?? new Map<Node, CaughtThrow<Node>[][]>();
-  // A path through a send suss read doesn't also send one it didn't read.
-  const sends = sendsOf(terminals);
+  // A path that a send suss read settled doesn't also send one it didn't
+  // read. Its unread response is named after the last call that handed
+  // the response object to code suss can't follow.
+  const settling = settlingMarks(terminals, invocations, continuations, func);
+  const handedOnAt = new Set(handedOn);
   const nothingSentOn = (unread: Node[]) =>
     pathsWithNothingSent(
       unread,
-      sends,
+      settling,
+      handedOn,
       (marks) =>
         computePathConditions(
           func,
@@ -510,14 +659,44 @@ export function extractRawBranches(
         ),
       func,
     );
-  const unreadNodes = terminals
-    .filter(({ terminal }) => terminal.unreadSend === true)
-    .map(({ node }) => node);
-  if (unreadNodes.length > 0) {
-    const nothingSent = nothingSentOn(unreadNodes);
-    for (const [node, unsent] of nothingSent.byTerminal) {
-      byTerminal.set(node, unsent);
-      caughtOn.set(node, nothingSent.caughtThrows?.get(node) ?? []);
+  const unreadText = new Map<Node, (string | null)[]>();
+  const floorReturns =
+    floor === null
+      ? []
+      : findTerminals(
+          func,
+          [floor.atReturn],
+          barriers,
+          resolution,
+          originatesFrom,
+          resolveCallee,
+        ).filter(({ node }) => !matched.has(node));
+  const unreadFound = [
+    ...terminals.filter(({ terminal }) => terminal.unreadSend === true),
+    ...floorReturns,
+  ];
+  if (unreadFound.length > 0) {
+    const result = nothingSentOn(unreadFound.map(({ node }) => node));
+    for (const found of unreadFound) {
+      const onFloor = floorReturns.includes(found);
+      const kept = unreadWays(
+        result.byTerminal.get(found.node) ?? [],
+        result.marks.get(found.node) ?? [],
+        result.caughtThrows?.get(found.node) ?? [],
+        handedOnAt,
+        onFloor,
+      );
+      byTerminal.set(found.node, kept.ways);
+      unreadText.set(found.node, kept.texts);
+      caughtOn.set(found.node, kept.caughtThrows);
+      const placed = result.placement.get(found.node);
+      if (onFloor && kept.ways.length > 0) {
+        terminals.push(found);
+      }
+
+      if (onFloor && placed !== undefined) {
+        placement.set(found.node, placed);
+      }
     }
   }
 
@@ -549,9 +728,9 @@ export function extractRawBranches(
   // transition records the body's side effects). Pack opt-in via
   // the `functionFallthrough` match keeps the decision close to
   // where the semantics are declared.
-  const fallthroughPattern = terminalPatterns.find(
-    (p) => p.match.type === "functionFallthrough",
-  );
+  const fallthroughPattern =
+    terminalPatterns.find((p) => p.match.type === "functionFallthrough") ??
+    floor?.atEnd;
   if (fallthroughPattern !== undefined && functionMayFallThrough(func)) {
     const hasDefaultTerminal = terminals.some(({ node }) =>
       (byTerminal.get(node) ?? []).some(isDefaultConditionList),
@@ -560,22 +739,37 @@ export function extractRawBranches(
       const synthetic = makeFallthroughTerminal(func, fallthroughPattern);
       // The synthetic terminal anchors at the body itself; its
       // condition lists are the paths that fall through the body's end.
-      const pathResult =
-        synthetic.terminal.unreadSend === true
-          ? nothingSentOn([synthetic.node])
-          : computePathConditions(
-              func,
-              [synthetic.node],
-              barriers,
-              endings,
-              keepsArms,
-            );
+      const unread = synthetic.terminal.unreadSend === true;
+      const pathResult = unread
+        ? nothingSentOn([synthetic.node])
+        : computePathConditions(
+            func,
+            [synthetic.node],
+            barriers,
+            endings,
+            keepsArms,
+          );
+      const caughtOffTheEnd = pathResult.fallthroughCaughtThrows ?? [];
+      const kept: UnreadWays = unread
+        ? unreadWays(
+            pathResult.fallthrough,
+            pathResult.fallthroughMarks,
+            caughtOffTheEnd,
+            handedOnAt,
+            fallthroughPattern === floor?.atEnd,
+          )
+        : {
+            ways: pathResult.fallthrough,
+            texts: [],
+            caughtThrows: caughtOffTheEnd,
+          };
       // An `if` whose arms both return is the last statement and isn't a
       // return, yet no path reaches the end of the body.
-      if (pathResult.fallthrough.length > 0) {
+      if (kept.ways.length > 0) {
         terminals.push(synthetic);
-        byTerminal.set(synthetic.node, pathResult.fallthrough);
-        caughtOn.set(synthetic.node, pathResult.fallthroughCaughtThrows ?? []);
+        byTerminal.set(synthetic.node, kept.ways);
+        unreadText.set(synthetic.node, kept.texts);
+        caughtOn.set(synthetic.node, kept.caughtThrows);
       }
     }
   }
@@ -637,19 +831,25 @@ export function extractRawBranches(
       };
       return { branch, terminal: node, caughtThrows };
     };
+    const unreadOn = unreadText.get(node) ?? [];
     return conditionLists.flatMap((infos, at): BranchOnPath<Node>[] => {
       const caughtThrows = caughtOnPaths[at] ?? [];
+      const text = unreadOn[at] ?? null;
+      const here: RawTerminal =
+        text === null
+          ? terminal
+          : { ...terminal, statusCode: { type: "dynamic", sourceText: text } };
       const written = sendsWrittenStatus
         ? statusesAfter(marksOnPaths[at] ?? [])
         : [];
       if (written.length === 0) {
-        return [branchOn(infos, caughtThrows, terminal, [whenAlso])];
+        return [branchOn(infos, caughtThrows, here, [whenAlso])];
       }
       return written.map((status) =>
         branchOn(
           infos,
           caughtThrows,
-          { ...terminal, statusCode: status.statusCode },
+          { ...here, statusCode: status.statusCode },
           [whenAlso, status.whenAlso],
         ),
       );
@@ -736,6 +936,10 @@ export function extractRawBranches(
       handOffs.map(({ site }) => site),
     ),
     terminals,
+    handedOff: handOffs.flatMap(({ call, site }) =>
+      site.writesResponse === true ? [call] : [],
+    ),
+    handedOn,
     ...(collectCallAccounting
       ? {
           callAccounting: invocations.map((site) =>

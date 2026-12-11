@@ -1,0 +1,372 @@
+// responseHelpers.test.ts: a handler that hands its response object to a
+// function, of the project or of a library, wherever the call is written.
+
+import { SyntaxKind } from "ts-morph";
+import { describe, expect, it } from "vitest";
+
+import { createTestProject } from "@suss/test-project";
+
+import { extractRawBranches } from "./assembly.js";
+import { ResolutionStore } from "./facts/store.js";
+
+import type {
+  RawBranch,
+  StatusWritePattern,
+  TerminalPattern,
+} from "@suss/extractor";
+import type { FunctionRoot } from "./conditions.js";
+
+/** How the Express pack declares `res.status(n).json(body)`, `res.json(body)` and the two pipes. */
+const EXPRESS: TerminalPattern[] = [
+  {
+    kind: "response",
+    match: {
+      type: "parameterMethodCall",
+      parameterPosition: 1,
+      methodChain: ["status", "json"],
+    },
+    extraction: {
+      statusCode: { from: "argument", position: 0 },
+      body: { from: "argument", position: 0 },
+    },
+  },
+  {
+    kind: "response",
+    match: {
+      type: "parameterMethodCall",
+      parameterPosition: 1,
+      methodChain: ["json"],
+    },
+    extraction: {
+      body: { from: "argument", position: 0 },
+      defaultStatusCode: 200,
+      sendsWrittenStatus: true,
+    },
+  },
+  {
+    kind: "response",
+    match: {
+      type: "parameterArgumentCall",
+      parameterPosition: 1,
+      callee: {
+        functionName: "pipeline",
+        requiresImport: ["node:stream", "stream"],
+      },
+    },
+    extraction: { defaultStatusCode: 200, sendsWrittenStatus: true },
+  },
+  {
+    kind: "response",
+    match: {
+      type: "parameterArgumentCall",
+      parameterPosition: 1,
+      callee: { methodName: "pipe" },
+    },
+    extraction: { defaultStatusCode: 200, sendsWrittenStatus: true },
+  },
+];
+
+const STATUS_WRITES: StatusWritePattern[] = [
+  {
+    type: "parameterMethodCall",
+    parameterPosition: 1,
+    method: "status",
+    statusArgument: 0,
+  },
+];
+
+/** The branches of the function named `handler`, with `next` at position 2 when `continuation` is set. */
+function branchesOf(source: string, continuation = false): RawBranch[] {
+  const project = createTestProject();
+  project.createSourceFile("/handler.ts", source);
+  const handler = project
+    .getSourceFiles()
+    .flatMap((file) =>
+      file.getDescendantsOfKind(SyntaxKind.FunctionDeclaration),
+    )
+    .find((fn) => fn.getName() === "handler") as FunctionRoot | undefined;
+  if (handler === undefined) {
+    throw new Error("the fixture needs a function named handler");
+  }
+  const store = new ResolutionStore();
+  return extractRawBranches(
+    handler,
+    EXPRESS,
+    [],
+    [],
+    undefined,
+    store,
+    undefined,
+    undefined,
+    (callee) => store.resolveCallable(callee),
+    false,
+    undefined,
+    undefined,
+    STATUS_WRITES,
+    undefined,
+    continuation ? [2] : [],
+  ).branches;
+}
+
+function statusesOf(branches: RawBranch[]): unknown[] {
+  return branches
+    .filter(({ terminal }) => terminal.kind === "response")
+    .map(({ terminal }) =>
+      terminal.statusCode?.type === "literal"
+        ? terminal.statusCode.value
+        : terminal.statusCode !== null && "sourceText" in terminal.statusCode
+          ? terminal.statusCode.sourceText
+          : null,
+    );
+}
+
+describe("a project function the handler hands its response object to", () => {
+  it("ends the handler at the call on the paths where the function sends", () => {
+    const branches = branchesOf(`
+      function sendError(res: any, status: number, message: string) {
+        res.status(status).json({ error: message });
+      }
+      export function handler(req: any, res: any) {
+        if (!req.query.id) {
+          sendError(res, 400, "missing");
+          return;
+        }
+        res.json({ id: req.query.id });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([400, 200]);
+  });
+
+  it("goes on past a function that only sets a header", () => {
+    const branches = branchesOf(`
+      function tag(res: any) {
+        res.set("x-tag", "1");
+      }
+      export function handler(req: any, res: any) {
+        tag(res);
+        res.json({ ok: true });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([200]);
+  });
+
+  it("follows a function that hands the response on to another one", () => {
+    const branches = branchesOf(`
+      function notFound(res: any) {
+        res.status(404).json({ error: "missing" });
+      }
+      function respond(res: any) {
+        notFound(res);
+      }
+      export function handler(req: any, res: any) {
+        respond(res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([404]);
+  });
+
+  it("doesn't read a function again while reading it", () => {
+    const branches = branchesOf(`
+      function attempt(res: any, left: number) {
+        if (left > 0) {
+          again(res, left);
+          return;
+        }
+        res.status(503).json({ error: "busy" });
+      }
+      function again(res: any, left: number) {
+        attempt(res, left - 1);
+      }
+      export function handler(req: any, res: any) {
+        attempt(res, Number(req.query.tries));
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([503]);
+  });
+
+  it("leaves the response unread past four functions deep, named after the handler's call", () => {
+    const branches = branchesOf(`
+      function fifth(res: any) { res.status(418).json({}); }
+      function fourth(res: any) { fifth(res); }
+      function third(res: any) { fourth(res); }
+      function second(res: any) { third(res); }
+      function first(res: any) { second(res); }
+      export function handler(req: any, res: any) {
+        first(res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(["first(res)"]);
+  });
+
+  it("names the unread response after the project function whose library call took the response", () => {
+    const branches = branchesOf(`
+      import { render } from "some-renderer";
+      function page(res: any) {
+        render("home", res);
+      }
+      export function handler(req: any, res: any) {
+        page(res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(["page(res)"]);
+  });
+
+  it("doesn't follow a function the handler was given", () => {
+    const branches = branchesOf(`
+      export function handler(req: any, res: any, send: (res: any) => void) {
+        send(res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([]);
+  });
+});
+
+describe("a response handed to a library suss can't follow", () => {
+  it("is unread on a path that ends without a send, named after the call", () => {
+    const branches = branchesOf(`
+      import { render } from "some-renderer";
+      export function handler(req: any, res: any) {
+        if (!req.query.id) {
+          res.status(400).json({ error: "missing" });
+          return;
+        }
+        render(req.query.id, res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([400, "render(req.query.id, res)"]);
+  });
+
+  it("is unread at a return after the call", () => {
+    const branches = branchesOf(`
+      import { render } from "some-renderer";
+      export function handler(req: any, res: any) {
+        render("home", res);
+        return;
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(['render("home", res)']);
+  });
+
+  it("writes a call over several lines as its callee", () => {
+    const branches = branchesOf(`
+      import { render } from "some-renderer";
+      export function handler(req: any, res: any) {
+        render(
+          "home",
+          res,
+        );
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(["render(...)"]);
+  });
+
+  it("isn't added on a path that sends after the call", () => {
+    const branches = branchesOf(`
+      import { log } from "some-logger";
+      export function handler(req: any, res: any) {
+        log(req, res);
+        res.json({ ok: true });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([200]);
+  });
+
+  it("is added only where a send under a test didn't run", () => {
+    const branches = branchesOf(`
+      import { log } from "some-logger";
+      export function handler(req: any, res: any) {
+        log(req, res);
+        if (req.query.ok) {
+          res.json({ ok: true });
+        }
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([200, "log(req, res)"]);
+  });
+
+  it("isn't added on a path that calls the continuation", () => {
+    const source = `
+      import { log } from "some-logger";
+      export function handler(req: any, res: any, next: () => void) {
+        log(req, res);
+        next();
+      }
+    `;
+    expect(statusesOf(branchesOf(source, true))).toEqual([]);
+    expect(statusesOf(branchesOf(source))).toEqual(["log(req, res)"]);
+  });
+
+  it("isn't added on a path that hands the continuation to a call", () => {
+    const branches = branchesOf(
+      `
+      import { authenticate } from "some-auth";
+      export function handler(req: any, res: any, next: () => void) {
+        authenticate("local")(req, res, next);
+      }
+    `,
+      true,
+    );
+    expect(statusesOf(branches)).toEqual([]);
+  });
+});
+
+describe("a stream piped into the response", () => {
+  it("sends a body suss didn't read, through pipeline from Node's stream module", () => {
+    const branches = branchesOf(`
+      import { pipeline } from "stream/promises";
+      import { createReadStream } from "fs";
+      export async function handler(req: any, res: any) {
+        await pipeline(createReadStream("a"), res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([200]);
+    expect(branches[0]?.terminal.body).toEqual({
+      typeText: null,
+      shape: { type: "unknown" },
+    });
+  });
+
+  it("reads pipeline through the name its module was imported as", () => {
+    const branches = branchesOf(`
+      import * as stream from "node:stream";
+      export function handler(req: any, res: any, source: any) {
+        stream.pipeline(source, res, () => {});
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([200]);
+  });
+
+  it("sends the status written before a pipe", () => {
+    const branches = branchesOf(`
+      export function handler(req: any, res: any, source: any) {
+        res.status(206);
+        source.pipe(res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([206]);
+  });
+
+  it("leaves a pipeline from another package unread", () => {
+    const branches = branchesOf(`
+      import { pipeline } from "stream-json";
+      export function handler(req: any, res: any, source: any) {
+        pipeline(source, res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(["pipeline(source, res)"]);
+  });
+
+  it("reads a project class's own pipe method as a function the response is handed to", () => {
+    const branches = branchesOf(`
+      class Archive {
+        pipe(res: any) {
+          res.status(202).json({ queued: true });
+        }
+      }
+      export function handler(req: any, res: any) {
+        new Archive().pipe(res);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([202]);
+  });
+});

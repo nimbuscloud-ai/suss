@@ -118,7 +118,7 @@ export function helperPathsFor(
   const branches = read.map((branch, index) => {
     const expectedInput = fields[index] ?? null;
     return {
-      ...substituted(branch, passed),
+      ...inCallerTerms(branch, passed),
       ...(expectedInput === null ? {} : { expectedInput }),
     };
   });
@@ -257,7 +257,8 @@ function sameNode(a: Node, b: Node): boolean {
   );
 }
 
-function substituted(
+/** A helper's branch with each test on a parameter turned into a test on what the caller passed it. */
+export function inCallerTerms(
   branch: RawBranch,
   passed: Map<string, ValueRef>,
 ): RawBranch {

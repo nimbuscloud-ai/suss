@@ -222,6 +222,54 @@ describe("a pages API route that sets the status before res.json", () => {
   });
 });
 
+describe("a pages API route that hands its response on", () => {
+  it("sends a stream piped into the response, and leaves one a library sends unread", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/pages/api/file.ts",
+      `
+        import type { NextApiRequest, NextApiResponse } from "next";
+        import { createReadStream } from "node:fs";
+        import { pipeline } from "node:stream/promises";
+
+        export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+          await pipeline(createReadStream("a"), res);
+        }
+      `,
+    );
+    project.createSourceFile(
+      "/pages/api/rendered.ts",
+      `
+        import type { NextApiRequest, NextApiResponse } from "next";
+        import { render } from "some-renderer";
+
+        export default function handler(req: NextApiRequest, res: NextApiResponse) {
+          render(req, res);
+        }
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [nextjsFramework()],
+    }).extractAll();
+
+    const sent = Object.fromEntries(
+      summaries.map((one) => [
+        routeOf(one),
+        one.transitions.map((t) =>
+          t.output.type === "response" ? t.output.statusCode : null,
+        ),
+      ]),
+    );
+    expect(sent).toEqual({
+      "* /api/file": [{ type: "literal", value: 200 }],
+      "* /api/rendered": [
+        { type: "unresolved", sourceText: "render(req, res)" },
+      ],
+    });
+  });
+});
+
 describe("server actions", () => {
   async function extract(
     files: Record<string, string>,

@@ -260,6 +260,7 @@ import {
   workspaceNameFor,
   workspaceRootFor,
 } from "./summaryIdentity.js";
+import { isOnParameter } from "./terminals/shared.js";
 import {
   createTimer,
   noopTimer,
@@ -943,7 +944,7 @@ function pastFrameworkValue(
   }
   return terminals.map((pattern) => {
     const { match } = pattern;
-    return match.type === "parameterMethodCall" &&
+    return isOnParameter(match) &&
       match.parameterPosition !== undefined &&
       match.parameterPosition >= at
       ? {
@@ -1050,6 +1051,19 @@ function continuationTerminal(unit: DiscoveredUnit): TerminalPattern[] {
       extraction: {},
     },
   ];
+}
+
+/**
+ * Where the unit takes the continuation it hands control on through: the
+ * wrapper pattern says for middleware, and the pack's rejection rule says
+ * for a handler.
+ */
+function continuationsOf(unit: DiscoveredUnit, pack: PatternPack): number[] {
+  const at =
+    unit.pattern?.wraps === undefined
+      ? pack.asyncRejections?.continuationParam
+      : unit.pattern.wraps.continuationParam;
+  return at === undefined ? [] : [at];
 }
 
 /** What the unit's parameters decide about the patterns it is read with. */
@@ -1205,12 +1219,15 @@ function readCodeStructure(
     keepsArmsIn,
     handOff,
     statusWritesFor(unit, pack, parameters.roles),
+    undefined,
+    continuationsOf(unit, pack),
   );
   let branches = extracted.branches;
   const unmatchedReturns = countUnmatchedReturns(
     func,
     extracted.terminals,
     barriers,
+    new Set(extracted.handedOff),
   );
   const depCalls = extractDependencyCalls(func, barriers);
   const parameterNames = params.map((one) => one.name);
