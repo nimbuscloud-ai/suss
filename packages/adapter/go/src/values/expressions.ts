@@ -867,6 +867,16 @@ const DERIVED_EXPRESSIONS: Partial<
     const type = node.node === null ? null : fieldTypeOf(node.node);
     return type === null ? OPAQUE : zeroValueOf(type, context, node.index);
   },
+  afterCalls: (node) => {
+    const late = new Set(node.options.map((option) => option.id));
+    return {
+      kind: "operator",
+      operator: RESULTS,
+      operands: namedOf(node.node).map((item) =>
+        late.has(item.id) ? derived("unknown", item) : item,
+      ),
+    };
+  },
   results: (node, context) => {
     const names = node.node === null ? [] : namedResultsOf(node.node);
     const [only] = names;

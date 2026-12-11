@@ -26,7 +26,7 @@ import {
   outsideNameOf,
 } from "./bindings.js";
 import { isCommaOk, namedResultsOf, specValueOf } from "./expressions.js";
-import { addressesHandedOn } from "./handedOn.js";
+import { addressesHandedOn, readAfterCalls } from "./handedOn.js";
 import { derived, isDerived, namedOf, tempName } from "./nodes.js";
 import {
   caseValuesOf,
@@ -131,12 +131,25 @@ function formOf(statement: GoNode): Form {
   return readsAnEarlierTarget(lefts, rights) ? "temps" : "direct";
 }
 
-function assignment(statement: GoNode): Lowered {
-  const lefts = leftsOf(statement);
+/** The values on the right of an assignment, with each one Go reads after a call that may change it unknown. */
+function valuesGiven(
+  statement: GoNode,
+  context: StatementContext,
+): GoValueNode[] {
   const rights = rightsOf(statement);
+  const late = new Set(
+    readAfterCalls(rights, context).map((value) => value.id),
+  );
+  return rights.map((value) =>
+    late.has(value.id) ? derived("unknown", value) : value,
+  );
+}
+
+function assignment(statement: GoNode, context: StatementContext): Lowered {
+  const lefts = leftsOf(statement);
   const [left] = lefts;
-  const [right] = rights;
-  if (lefts.length === 1 && rights.length === 1 && left && right) {
+  const [right] = valuesGiven(statement, context);
+  if (lefts.length === 1 && rightsOf(statement).length === 1 && left && right) {
     return single(left, right);
   }
   const form = formOf(statement);
@@ -150,15 +163,19 @@ function assignment(statement: GoNode): Lowered {
 }
 
 /** What the target at `index` of a multi-assignment is given. */
-function givenAt(statement: GoNode, index: number, form: Form): GoValueNode {
-  const rights = rightsOf(statement);
+function givenAt(
+  statement: GoNode,
+  index: number,
+  form: Form,
+  context: StatementContext,
+): GoValueNode {
   if (form === "direct") {
-    return rights[index] ?? derived("unknown", null);
+    return valuesGiven(statement, context)[index] ?? derived("unknown", null);
   }
   if (form === "temps") {
     return derived("temp", statement, index);
   }
-  const [only] = rights;
+  const [only] = rightsOf(statement);
   if (only !== undefined && isCommaOk(only)) {
     return index === 0
       ? derived("temp", statement, 0)
@@ -167,17 +184,25 @@ function givenAt(statement: GoNode, index: number, form: Form): GoValueNode {
   return derived("tempPart", statement, index);
 }
 
-function assignAt(statement: GoNode, index: number): Lowered {
+function assignAt(
+  statement: GoNode,
+  index: number,
+  context: StatementContext,
+): Lowered {
   const target = leftsOf(statement)[index];
   return target === undefined
     ? OPAQUE
-    : single(target, givenAt(statement, index, formOf(statement)));
+    : single(target, givenAt(statement, index, formOf(statement), context));
 }
 
-function temps(statement: GoNode): Lowered {
+function temps(
+  statement: GoNode,
+  _index: number,
+  context: StatementContext,
+): Lowered {
   return {
     kind: "declare",
-    bindings: rightsOf(statement).map((value, index) => ({
+    bindings: valuesGiven(statement, context).map((value, index) => ({
       name: tempName(statement, index),
       value,
     })),
@@ -185,10 +210,13 @@ function temps(statement: GoNode): Lowered {
 }
 
 /** `x op= v` as an assignment with the operator before its `=`. Go allows only one target there. */
-function assignmentStatement(statement: GoNode): Lowered {
+function assignmentStatement(
+  statement: GoNode,
+  context: StatementContext,
+): Lowered {
   const operator = statement.childForFieldName("operator")?.text ?? "=";
   if (operator === "=") {
-    return assignment(statement);
+    return assignment(statement, context);
   }
   const [target] = leftsOf(statement);
   const [value] = rightsOf(statement);
@@ -261,19 +289,28 @@ function hasNamedResults(statement: GoNode): boolean {
 }
 
 /**
- * A `return` of one value gives that value's own node, so a name read
- * there is looked up where it is written. A bare `return` in a function
- * with named results gives those back.
+ * What a `return` with values gives back. One value is its own node, so
+ * a name read there is looked up where it is written. A value Go reads
+ * after a call that may change it is unknown.
  */
-function returnStatement(statement: GoNode): Lowered {
+function returnedValue(values: GoNode, context: StatementContext): GoValueNode {
+  const items = namedOf(values);
+  const late = readAfterCalls(items, context);
+  const [only] = items;
+  if (items.length === 1 && only) {
+    return late.length === 0 ? only : derived("unknown", only);
+  }
+  return late.length === 0 ? values : derived("afterCalls", values, 0, late);
+}
+
+/** A bare `return` in a function with named results gives those back. */
+function returnStatement(
+  statement: GoNode,
+  context: StatementContext,
+): Lowered {
   const [values] = namedOf(statement);
   if (values !== undefined) {
-    const items = namedOf(values);
-    const [only] = items;
-    return {
-      kind: "return",
-      value: items.length === 1 && only ? only : values,
-    };
+    return { kind: "return", value: returnedValue(values, context) };
   }
   const fn = enclosingFunction(statement);
   return {

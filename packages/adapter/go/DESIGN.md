@@ -515,6 +515,12 @@ function literal that hands a call a local declared as a pointer, with
 hole in its function, as a literal that writes one of its fields does,
 since the literal can run before any read.
 
+Go reads a variable written as a plain operand after the calls in the
+same statement. In `return l.first, filter(l)`, the first value is
+whatever `filter` left in `l.first`. A value in a `return`, or on the
+right of `=` or `:=`, is a hole when it reads a local outside every call
+and a call in the same statement may change that local.
+
 A switch is a chain so that a case whose test settles picks its arm the
 way an `if` does. The value switched on is bound once, and each case
 compares it with each of its values. A case that ends in `fallthrough`

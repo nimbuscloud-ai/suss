@@ -131,3 +131,44 @@ export function addressesHandedOn(
       ),
     ]);
 }
+
+/** The locals an expression reads outside every call in it, by declaration. */
+function localsReadOutsideCalls(node: GoNode): number[] {
+  if (node.type === "call_expression" || node.type === "func_literal") {
+    return [];
+  }
+  const local = node.type === "identifier" ? localDeclarationFor(node) : null;
+  const own = local === null ? [] : [local.name.id];
+  return [...own, ...namedOf(node).flatMap(localsReadOutsideCalls)];
+}
+
+/**
+ * The values of a list, such as the results a `return` gives back, that
+ * read a local a call in the list may change, outside every call. Go
+ * reads such a local after the calls, so the reader can't tell what the
+ * value is.
+ */
+export function readAfterCalls(
+  values: readonly GoNode[],
+  context: StatementContext,
+): GoNode[] {
+  if (values.every((value) => callsIn(value).length === 0)) {
+    return [];
+  }
+  const reads = values.map(localsReadOutsideCalls);
+  if (reads.every((locals) => locals.length === 0)) {
+    return [];
+  }
+  const changed = new Set(
+    values
+      .flatMap((value) => addressesHandedOn(value, context))
+      .flatMap((target) => {
+        const root = localRootOf(target);
+        const local = root === null ? null : localDeclarationFor(root);
+        return local === null ? [] : [local.name.id];
+      }),
+  );
+  return values.filter((_value, at) =>
+    (reads[at] ?? []).some((local) => changed.has(local)),
+  );
+}

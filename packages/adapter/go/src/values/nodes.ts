@@ -60,6 +60,8 @@ export type DerivedKind =
   | "writtenElsewhere"
   /** The named results a bare `return` gives back. */
   | "results"
+  /** A `return` list with each value at `options` unknown, since Go reads it after a call that may change it. */
+  | "afterCalls"
   /** A statement that hands a call a local's address, read the way it is written. */
   | "asWritten"
   /** A write of a value nobody knows to a local whose address a call was handed. */

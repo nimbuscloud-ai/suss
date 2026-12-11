@@ -496,6 +496,51 @@ func Handed() {
     expect(read("p.on)")).toBe("{on}");
   });
 
+  it("leaves a value Go reads after a call in the same statement unknown", async () => {
+    const at = await project({
+      "app/order.go": `package app
+
+${USE}
+
+type list struct{ first int }
+
+func filter(l *list) error {
+	l.first = 7
+	return nil
+}
+
+func count(l *list) int { return 1 }
+
+func first() (int, error) {
+	l := &list{}
+	return l.first, filter(l)
+}
+
+func Order() {
+	got, _ := first()
+	l := &list{}
+	n, err := l.first, filter(l)
+	m := &list{}
+	sum := m.first + count(m)
+	k := list{}
+	before, size := k.first, len("x")
+	use(got, n, err, sum, before, size)
+}
+`,
+    });
+    const file = "app/order.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "identifier");
+
+    expect(valueAt(at, file, "first()", "call_expression", 1)).toBe(
+      "[{first}, nil]",
+    );
+    expect(read("got, n")).toBe("{got}");
+    expect(read("n, err, sum")).toBe("{n}");
+    expect(read("sum, before")).toBe("{sum}");
+    expect(read("before, size)")).toBe("0");
+  });
+
   it("keeps a struct open when the facts give the value it was written as somewhere else", async () => {
     const at = await project({
       "app/config.go": `package app
