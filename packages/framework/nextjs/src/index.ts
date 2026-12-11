@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { describeDiscovery } from "@suss/recognize";
+import { responsePipes } from "@suss/runtime-node";
 
 import type {
   BindingExtraction,
@@ -298,6 +299,8 @@ export function nextjsFramework(): PatternPack {
           sendsWrittenStatus: true,
         },
       },
+      // A pages handler's response is Node's, so a stream piped into it sends it.
+      ...responsePipes({ parameterPosition: 1 }),
       {
         kind: "throw",
         match: { type: "throwExpression" },

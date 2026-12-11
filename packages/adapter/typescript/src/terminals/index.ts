@@ -14,6 +14,7 @@ import {
   NO_BARRIERS,
 } from "../walk/descent.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
+import { tryMatchParameterArgumentCall } from "./argumentCall.js";
 import { tryMatchParameterCall } from "./continuation.js";
 import { declaredStatusCode, unreadSendMark } from "./extract.js";
 import { tryMatchJsxReturn } from "./jsx.js";
@@ -52,7 +53,7 @@ export type { FoundTerminal } from "./shared.js";
  */
 const NESTED_ESCAPING_MATCH_TYPES: ReadonlySet<
   TerminalPattern["match"]["type"]
-> = new Set(["parameterMethodCall"]);
+> = new Set(["parameterMethodCall", "parameterArgumentCall"]);
 
 /**
  * The kinds a matcher below can match, and the functions the walk stops
@@ -193,6 +194,14 @@ export function findTerminals(
         );
       } else if (pattern.match.type === "parameterCall") {
         found = tryMatchParameterCall(node, func, pattern, pattern.match);
+      } else if (pattern.match.type === "parameterArgumentCall") {
+        found = tryMatchParameterArgumentCall(
+          node,
+          func,
+          pattern,
+          pattern.match,
+          lookups,
+        );
       }
       // `functionFallthrough` is not matched per-node: the assembly
       // pass emits it as a branch-level fallback when no other

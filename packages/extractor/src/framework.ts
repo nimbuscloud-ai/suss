@@ -1351,6 +1351,26 @@ export type TerminalMatch =
        */
       errorParameterPosition?: number;
     } & ParameterAddress)
+  | ({
+      /**
+       * A call that passes the response object to a library function, which
+       * sends through it, as `pipeline(file, res)` and `file.pipe(res)` do.
+       * The response is the status written before the call, or the pack's
+       * default, with a body suss didn't read. A call to project code is
+       * read as a helper instead, so this matches only a callee suss can't
+       * follow.
+       */
+      type: "parameterArgumentCall";
+      /**
+       * The function or method being called. `requiresImport` works as on
+       * `functionCall`: `pipeline` is also a name a project gives its own
+       * function. A function written as a method of what it was imported
+       * with, `stream.pipeline(...)`, counts as the function.
+       */
+      callee:
+        | { functionName: string; requiresImport: string[] }
+        | { methodName: string };
+    } & ParameterAddress)
   | {
       type: "throwExpression";
       constructorPattern?: string; // e.g. "HttpError"

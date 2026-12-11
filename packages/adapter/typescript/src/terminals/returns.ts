@@ -598,7 +598,7 @@ function buildReturnTerminal(
  * That case comes up often enough to matter: a checkout without an
  * `npm install` still has its imports written down.
  */
-function importedFromAny(
+export function importedFromAny(
   callee: Identifier,
   modules: ReadonlyArray<string>,
   originatesFrom?: OriginatesFrom,
@@ -650,7 +650,7 @@ function unresolvedTerminal(
  * `json(...)`, and the receiver for `NextResponse.json(...)`. Null when
  * the callee is neither, as for a call on a value built in place.
  */
-function calleeSubject(callee: Node): Identifier | null {
+export function calleeSubject(callee: Node): Identifier | null {
   if (Node.isIdentifier(callee)) {
     return callee;
   }
