@@ -323,6 +323,104 @@ describe("where a FastAPI route's query values came from", () => {
       { type: "unresolved", sourceText: "int(order_id)" },
     ]);
   });
+
+  it("reads a helper's own parameter as its input, not as what its one caller passes", async () => {
+    const route = write("app/routes.py", [
+      "from fastapi import Depends, FastAPI",
+      "from sqlalchemy.orm import Session",
+      "from app.models import Order",
+      "",
+      "app = FastAPI()",
+      "",
+      "def find_flagged(session, flag):",
+      "    return session.query(Order).filter_by(admin=not not flag, plain=flag).all()",
+      "",
+      "def find_in_comprehension(session, flag):",
+      "    return [session.query(Order).filter_by(id=n, admin=not not flag).all() for n in range(2)]",
+      "",
+      "def find_in_lambda(session, flag):",
+      "    run = lambda: session.query(Order).filter_by(admin=not not flag).all()",
+      "    return run()",
+      "",
+      '@app.get("/orders")',
+      "def list_orders(session: Session = Depends(get_session)):",
+      "    find_flagged(session, False)",
+      "    find_in_comprehension(session, False)",
+      "    find_in_lambda(session, False)",
+      "    return []",
+      "",
+      "def get_session():",
+      "    return Session()",
+      "",
+    ]);
+    const models = write("app/models.py", [MODELS]);
+    const { summaries } = await extractPythonProject({
+      files: [route, models],
+      packs: [fastapiLike],
+      roots: [tmpDir],
+      workspaceRoot: tmpDir,
+    });
+    const sourcesOf = (name: string) => {
+      const found = summaries.find((one) => one.identity.name === name);
+      if (found === undefined) {
+        throw new Error(`no unit ${name}`);
+      }
+      return sourcesIn(found);
+    };
+
+    const unread = [{ type: "unresolved", sourceText: "not not flag" }];
+    expect(sourcesOf("find_flagged")).toEqual({
+      "selector admin": unread,
+      "selector plain": [{ type: "input", inputRef: "flag", path: [] }],
+    });
+    expect(sourcesOf("find_in_comprehension")["selector admin"]).toEqual(
+      unread,
+    );
+    expect(sourcesOf("find_in_lambda")["selector admin"]).toEqual(unread);
+  });
+
+  it("reads the status a route raises through a helper's parameter off the route's argument", async () => {
+    const route = write("app/routes.py", [
+      "from fastapi import FastAPI, HTTPException",
+      "",
+      "app = FastAPI()",
+      "",
+      "def refuse(code):",
+      "    raise HTTPException(status_code=code or 500)",
+      "",
+      "def refuse_plainly(code):",
+      "    raise HTTPException(status_code=code)",
+      "",
+      '@app.get("/orders")',
+      "def list_orders():",
+      "    refuse(409)",
+      "",
+      '@app.get("/items")',
+      "def list_items():",
+      "    refuse_plainly(404)",
+      "",
+    ]);
+    const { summaries } = await extractPythonProject({
+      files: [route],
+      packs: [fastapiLike],
+      roots: [tmpDir],
+      workspaceRoot: tmpDir,
+    });
+    const statusesOf = (name: string) =>
+      summaries
+        .find((one) => one.identity.name === name)
+        ?.transitions.map((t) =>
+          t.output.type === "response" ? t.output.statusCode : null,
+        );
+
+    expect({
+      orders: statusesOf("list_orders"),
+      items: statusesOf("list_items"),
+    }).toEqual({
+      orders: [null, { type: "literal", value: 409 }],
+      items: [null, { type: "literal", value: 404 }],
+    });
+  });
 });
 
 describe("which part of the request a FastAPI parameter is", () => {

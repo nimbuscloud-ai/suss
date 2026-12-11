@@ -18,7 +18,7 @@ import { askSourceQuestions, sourcesOf } from "./facts/resolve.js";
 import { operandsOf } from "./paths/predicates.js";
 import { methodStorage } from "./storage.js";
 import {
-  evaluatedValue,
+  evaluatedForUnit,
   nodeOfResolutionKey,
   resolutionKeyOf,
 } from "./values/evaluator.js";
@@ -281,7 +281,7 @@ function spellingFor(context: SourceContext): SourceSpelling<SourceLeaf> {
   const accessors = requestAccessorsByDb.get(facts) ?? [];
   return {
     inputOf: (leaf) => inputOf(leaf, unitKey, facts, accessors),
-    literalAt: (key) => literalAt(key, facts),
+    literalAt: (key) => literalAt(key, context),
     textAt: (key) => nodeOfResolutionKey(key, facts)?.text ?? null,
   };
 }
@@ -352,14 +352,14 @@ function bareMethodOf(node: RbNode): string | null {
   return field(node, "method")?.text ?? null;
 }
 
-/** The literal a written value is, or undefined when it is not one. */
+/** The literal a written value is for any caller of the unit, or undefined when it is not one. */
 function literalAt(
   key: string,
-  facts: Database,
+  context: SourceContext,
 ): string | number | boolean | null | undefined {
-  const node = nodeOfResolutionKey(key, facts);
+  const node = nodeOfResolutionKey(key, context.facts);
   if (node === null) {
     return undefined;
   }
-  return writtenLiteralOf(evaluatedValue(node, facts));
+  return writtenLiteralOf(evaluatedForUnit(node, context.unit, context.facts));
 }

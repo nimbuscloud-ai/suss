@@ -446,6 +446,19 @@ export function evaluatedValue(
 }
 
 /**
+ * The value `node` comes down to in the summary of `unit`, whose own
+ * parameters are its inputs, so they read as unwritten rather than as
+ * what the project's calls to it pass.
+ */
+export function evaluatedForUnit(
+  node: RbNode,
+  unit: RbNode,
+  db: Database,
+): Value {
+  return force(evaluatorFor(node, db).evaluate(node, { openParameters: unit }));
+}
+
+/**
  * The forks in the method the nodes are written in that reading them
  * left open, under the arms already taken, each fork as the facts key it.
  */

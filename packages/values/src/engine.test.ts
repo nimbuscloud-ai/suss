@@ -1086,6 +1086,56 @@ describe("Evaluator", () => {
     });
   });
 
+  describe("a function whose own parameters are open", () => {
+    const unwrittenId = [
+      { kind: "text", options: ["/users/"] },
+      { kind: "hole", name: "id", range: "one" },
+    ];
+
+    it("reads a parameter as unwritten, not as what the one call passes", () => {
+      const target = template("/users/", name("id", lit("7")));
+      const own = fn(["id"], [ret(target)]);
+      module([expr(own)]);
+      const evaluator = new Evaluator(testLowering);
+      expect(
+        piecesOf(force(evaluator.evaluate(target, { openParameters: own }))),
+      ).toEqual(unwrittenId);
+      expect(literalOf(force(evaluator.evaluate(target)))).toBe("/users/7");
+    });
+
+    it("reads it as unwritten inside a function written in its body", () => {
+      const target = template("/users/", name("id", lit("7")));
+      const own = fn(["id"], [expr(fn([], [ret(target)]))]);
+      module([expr(own)]);
+      const evaluator = new Evaluator(testLowering);
+      expect(
+        piecesOf(force(evaluator.evaluate(target, { openParameters: own }))),
+      ).toEqual(unwrittenId);
+    });
+
+    it("leaves the memo to runs with every parameter read through its calls", () => {
+      const target = template("/users/", name("id", lit("7")));
+      const own = fn(["id"], [ret(target)]);
+      module([expr(own)]);
+      const evaluator = new Evaluator(testLowering);
+      expect(literalOf(force(evaluator.evaluate(target)))).toBe("/users/7");
+      expect(
+        piecesOf(force(evaluator.evaluate(target, { openParameters: own }))),
+      ).toEqual(unwrittenId);
+    });
+
+    it("still reads another function's parameter through its calls", () => {
+      const target = template("/users/", name("id", lit("7")));
+      const other = fn(["id"], [ret(target)]);
+      const own = fn(["id"], [ret(lit(1))]);
+      module([expr(other), expr(own)]);
+      const evaluator = new Evaluator(testLowering);
+      expect(
+        literalOf(force(evaluator.evaluate(target, { openParameters: own }))),
+      ).toBe("/users/7");
+    });
+  });
+
   describe("loops and blocks", () => {
     it("keeps a string a loop does not change", () => {
       const target = name("p");
