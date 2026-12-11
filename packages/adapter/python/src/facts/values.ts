@@ -2407,10 +2407,43 @@ interface ScopeReading {
   locals: Set<string>;
   /** Names a `global` statement sends to the module scope. */
   globals: Set<string>;
+  /** `cache[key] = value` writes through `cache`: the names written through, each with where. */
+  writesThrough: Map<string, PyNode[]>;
 }
 
 /** Reading a function costs a walk of its body, and every caller asking for a key inside it wants the same answer. */
 const readingsByTree = new WeakMap<object, Map<number, ScopeReading>>();
+
+/** The function whose scope a name read here belongs to, or null for the module's. */
+export function functionBinding(name: PyNode): PyNode | null {
+  for (
+    let fn = enclosingFunction(name);
+    fn !== null;
+    fn = enclosingFunction(fn)
+  ) {
+    const reading = scopeReadingOf(fn);
+    if (reading.globals.has(name.text)) {
+      return null;
+    }
+    if (reading.locals.has(name.text)) {
+      return fn;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a function writes a name that a function around it binds, as
+ * `nonlocal` lets it, or writes through one, as `cache[key] = value` does.
+ */
+export function writesOuterName(fn: PyNode, name: string): boolean {
+  const reading = scopeReadingOf(fn);
+  return (
+    !reading.locals.has(name) &&
+    !reading.globals.has(name) &&
+    (reading.writes.has(name) || reading.writesThrough.has(name))
+  );
+}
 
 /**
  * `body` is the function's body when the caller has already read it. The
@@ -2461,6 +2494,7 @@ function targetNames(target: PyNode, found: PyNode[] = []): PyNode[] {
 interface WriteSink {
   bodyOwner: PyNode | null;
   record: (name: string, write: RawWrite) => void;
+  recordThrough: (target: PyNode, at: PyNode) => void;
   globals: Set<string>;
   nonlocals: Set<string>;
 }
@@ -2473,6 +2507,7 @@ function readAssignment(node: PyNode, sink: WriteSink): void {
     return;
   }
   /* v8 ignore stop */
+  sink.recordThrough(left, node);
   const written = right === null ? null : assignedValue(right);
   const names = targetNames(left);
   for (const name of names) {
@@ -2489,6 +2524,9 @@ function readAssignment(node: PyNode, sink: WriteSink): void {
 
 function readAugmentedAssignment(node: PyNode, sink: WriteSink): void {
   const left = field(node, "left");
+  if (left !== null) {
+    sink.recordThrough(left, node);
+  }
   if (left === null || left.type !== "identifier") {
     return;
   }
@@ -2617,7 +2655,19 @@ function readScope(
     }
     existing.push(write);
   };
-  const sink: WriteSink = { bodyOwner, globals, nonlocals, record };
+  const writesThrough = new Map<string, PyNode[]>();
+  const recordThrough = (target: PyNode, at: PyNode): void => {
+    for (const name of namesWrittenThrough(target)) {
+      writesThrough.set(name, [...(writesThrough.get(name) ?? []), at]);
+    }
+  };
+  const sink: WriteSink = {
+    bodyOwner,
+    globals,
+    nonlocals,
+    record,
+    recordThrough,
+  };
 
   const visit = (node: PyNode): void => {
     const type = node.type;
@@ -2654,7 +2704,34 @@ function readScope(
     addParameterWrite(writes.get(name), name);
   }
 
-  return { bodyOwner, writes, locals, globals };
+  return { bodyOwner, writes, locals, globals, writesThrough };
+}
+
+/** The name a target writes through: `cache` in `cache[key].hits = 1`, and each one in a pattern. */
+function namesWrittenThrough(target: PyNode): string[] {
+  if (TARGET_PATTERN_TYPES.has(target.type)) {
+    return children(target).flatMap(namesWrittenThrough);
+  }
+  if (MEMBER_WRITES[target.type] === undefined) {
+    return [];
+  }
+  const through = memberStart(target);
+  return through === null ? [] : [through.text];
+}
+
+/** The part of a member write that it writes into. */
+const MEMBER_WRITES: Record<string, string> = {
+  attribute: "object",
+  subscript: "value",
+};
+
+function memberStart(member: PyNode): PyNode | null {
+  const part = MEMBER_WRITES[member.type];
+  if (part === undefined) {
+    return member.type === "identifier" ? member : null;
+  }
+  const inner = field(member, part);
+  return inner === null ? null : memberStart(inner);
 }
 
 /** A parameter starts with whatever the caller passed, so a later write to the name in the body settles against that. */

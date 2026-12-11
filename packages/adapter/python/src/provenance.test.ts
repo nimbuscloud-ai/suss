@@ -518,3 +518,128 @@ describe("where a Flask resource's values came from", () => {
     });
   });
 });
+
+describe("what a route reads from the function around it", () => {
+  /** The subjects of the truthiness checks in the route `name` that `create_app` defines. */
+  async function testedIn(name: string, routes: string[]) {
+    const app = write("app/factory.py", [
+      "from fastapi import FastAPI, HTTPException",
+      "from app.config import read_settings, make_client",
+      "",
+      "def create_app():",
+      "    app = FastAPI()",
+      "    settings = read_settings()",
+      "    api = make_client()",
+      "    cache = {}",
+      "",
+      "    def remember(value):",
+      "        settings.last = value",
+      "",
+      "    def note(value):",
+      "        remember(value)",
+      "",
+      ...routes.map((line) => `    ${line}`),
+      "    return app",
+      "",
+      "def reset():",
+      "    cache['hits'] = 0",
+      "",
+    ]);
+    const unit = await unitNamed(name, [app], [fastapiLike]);
+    return unit.transitions
+      .flatMap((t) => t.conditions)
+      .flatMap((condition) =>
+        condition.type === "truthinessCheck" ? [condition.subject] : [],
+      );
+  }
+
+  const read = (start: ValueRef, ...properties: string[]): ValueRef =>
+    properties.reduce<ValueRef>(
+      (from, property) => ({
+        type: "derived",
+        from,
+        derivation: { type: "propertyAccess", property },
+      }),
+      start,
+    );
+
+  it("reads a value a call left in the function around it as state", async () => {
+    expect(
+      await testedIn("plain", [
+        '@app.get("/plain")',
+        "def plain():",
+        "    if settings.strict:",
+        "        raise HTTPException(status_code=409)",
+        "    return {}",
+      ]),
+    ).toEqual([read({ type: "state", name: "settings" }, "strict")]);
+  });
+
+  it.each([
+    ["the route", "cache['last'] = 1", "cache"],
+    [
+      "the route, by name,",
+      "nonlocal settings; settings = read_settings()",
+      "settings",
+    ],
+    ["a function the route calls", "remember(1)", "settings"],
+    ["a function that one calls", "note(1)", "settings"],
+    [
+      "a function written in the route",
+      "def bump(): cache['hits'] = 1",
+      "cache",
+    ],
+  ])(
+    "leaves a captured value %s writes through unresolved",
+    async (_, statement, name) => {
+      expect(
+        await testedIn("written", [
+          '@app.get("/written")',
+          "def written():",
+          `    ${statement}`,
+          `    if ${name}:`,
+          "        raise HTTPException(status_code=409)",
+          "    return {}",
+        ]),
+      ).toEqual([{ type: "unresolved", sourceText: name }]);
+    },
+  );
+
+  it("reads a captured value a function the route doesn't call writes as state", async () => {
+    expect(
+      await testedIn("plain", [
+        '@app.get("/plain")',
+        "def plain():",
+        "    if settings.last:",
+        "        raise HTTPException(status_code=409)",
+        "    return {}",
+      ]),
+    ).toEqual([read({ type: "state", name: "settings" }, "last")]);
+  });
+
+  it("reads a captured value as state when a called function writes only a module name spelled the same", async () => {
+    const tested = await testedIn("plain", [
+      '@app.get("/plain")',
+      "def plain():",
+      "    reset()",
+      "    if cache:",
+      "        raise HTTPException(status_code=409)",
+      "    return {}",
+    ]);
+
+    expect(tested).toEqual([{ type: "state", name: "cache" }]);
+  });
+
+  it("reads a call the route makes on a captured value as that call", async () => {
+    expect(
+      await testedIn("receiver", [
+        '@app.get("/receiver")',
+        "def receiver():",
+        "    other = api.fetch()",
+        "    if other.ok:",
+        "        raise HTTPException(status_code=409)",
+        "    return {}",
+      ]),
+    ).toEqual([{ type: "dependency", name: "other", accessChain: ["ok"] }]);
+  });
+});

@@ -15,7 +15,9 @@ import { writtenLiteralOf } from "@suss/values";
 
 import { children, field, NodeMap, stripDecorators } from "./ast.js";
 import { askSourceQuestions, sourcesOf } from "./facts/resolve.js";
-import { operandsOf } from "./paths/predicates.js";
+import { functionBinding, writesOuterName } from "./facts/values.js";
+import { attributeChain, operandsOf } from "./paths/predicates.js";
+import { functionsRunWith } from "./reach/unitCalls.js";
 import { bodyStorage } from "./storage.js";
 import {
   evaluatedForUnit,
@@ -56,22 +58,96 @@ export function bindRequestObjects(
 
 /**
  * The input each operand of a unit's conditions reads, by node id, for
- * the operands whose value came from exactly one input. Asked as one
- * question, so a body pays one evaluation for all its guards.
+ * the operands whose value came from exactly one input, and what each
+ * operand that starts at a captured name reads. Asked as one question,
+ * so a body pays one evaluation for all its guards.
  */
 export function guardInputs(
   operands: readonly PyNode[],
   context: SourceContext,
 ): Map<number, ValueRef> {
-  const found = new Map<number, ValueRef>();
-  const sources = valueSources(operands, context, "wantedInputRead");
-  for (const [operand, refs] of sources) {
+  const leaves = valueLeaves(operands, context, "wantedInputRead");
+  const found = capturedReads(leaves, context);
+  const spelling = spellingFor(context);
+  for (const [operand, ends] of leaves) {
+    const refs = sourceRefsOf(ends, spelling);
     const [only] = refs;
     if (refs.length === 1 && only?.type === "input") {
       found.set(operand.id, only);
     }
   }
   return found;
+}
+
+/**
+ * What each operand that starts at a name the unit captures from a
+ * function around it reads, by node id. A value that starts at a call, or
+ * that the walk can't follow, is whatever that function left it with when
+ * the unit runs, which the IR calls `state`. One that starts at a
+ * parameter reads as before. When the run writes the name, or writes
+ * through it, the read is unresolved.
+ */
+function capturedReads(
+  leaves: NodeMap<SourceLeaf[]>,
+  context: SourceContext,
+): Map<number, ValueRef> {
+  const unit = stripDecorators(context.unit).definition;
+  const found = new Map<number, ValueRef>();
+  for (const [operand, ends] of leaves) {
+    const [name, ...properties] = attributeChain(operand) ?? [];
+    const start = chainStart(operand);
+    const binding = start === null ? null : capturedFrom(start, unit);
+    if (
+      name === undefined ||
+      binding === null ||
+      ends.some((leaf) => leaf.end.is === "parameter")
+    ) {
+      continue;
+    }
+    const run = functionsRunWith(unit, context.facts);
+    const written =
+      run === null ||
+      run.some((fn) => isInside(fn, binding) && writesOuterName(fn, name));
+    const read: ValueRef = written
+      ? { type: "unresolved", sourceText: name }
+      : { type: "state", name };
+    found.set(
+      operand.id,
+      properties.reduce<ValueRef>(
+        (from, property) => ({
+          type: "derived",
+          from,
+          derivation: { type: "propertyAccess", property },
+        }),
+        read,
+      ),
+    );
+  }
+  return found;
+}
+
+/** The name an attribute chain starts at: `settings` in `settings.retry.limit`. */
+function chainStart(node: PyNode): PyNode | null {
+  if (node.type === "identifier") {
+    return node;
+  }
+  const object = node.type === "attribute" ? field(node, "object") : null;
+  return object === null ? null : chainStart(object);
+}
+
+/** The function around the unit that binds the name, or null when the unit, the module or nothing does. */
+function capturedFrom(name: PyNode, unit: PyNode): PyNode | null {
+  const binding = functionBinding(name);
+  return binding !== null && isInside(unit, binding) ? binding : null;
+}
+
+function isInside(node: PyNode, around: PyNode): boolean {
+  for (let at = node.parent; at !== null; at = at.parent) {
+    if (at.id === around.id) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -196,6 +272,20 @@ export function valueSources(
   context: SourceContext,
   question: SourceQuestion = "wantedSource",
 ): NodeMap<ValueRef[]> {
+  const spelling = spellingFor(context);
+  const found = new NodeMap<ValueRef[]>();
+  for (const [value, ends] of valueLeaves(values, context, question)) {
+    found.set(value, sourceRefsOf(ends, spelling));
+  }
+  return found;
+}
+
+/** Where each value's walk ended, asked as one question. A value with no key is left out. */
+function valueLeaves(
+  values: readonly PyNode[],
+  context: SourceContext,
+  question: SourceQuestion,
+): NodeMap<SourceLeaf[]> {
   const keys = new NodeMap<string>();
   for (const value of values) {
     const key = resolutionKeyOf(value, context.facts);
@@ -203,14 +293,14 @@ export function valueSources(
       keys.set(value, key);
     }
   }
-  const sources = keySources(
-    [...keys].map(([, key]) => key),
-    context,
+  const leaves = sourcesOf(
+    context.facts,
+    [...new Set([...keys].map(([, key]) => key))],
     question,
   );
-  const found = new NodeMap<ValueRef[]>();
+  const found = new NodeMap<SourceLeaf[]>();
   for (const [value, key] of keys) {
-    found.set(value, sources.get(key) ?? []);
+    found.set(value, leaves.get(key) ?? []);
   }
   return found;
 }
