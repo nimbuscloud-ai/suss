@@ -694,17 +694,17 @@ export function rethrownBegin(
   }
   const current = raisesCurrent(raise);
   let child = raise;
-  for (let parent = raise.parent; parent !== null; parent = parent.parent) {
+  for (
+    let parent = raise.parent;
+    parent !== null && !OWN_BODY_TYPES.has(child.type);
+    parent = parent.parent
+  ) {
     const clause = rescueOver(child, parent);
     const rethrown =
       clause !== null &&
       (current || heldIn(raise, clause, { facts }) === "surely");
     if (rethrown) {
       return parent.id;
-    }
-
-    if (OWN_BODY_TYPES.has(parent.type)) {
-      return undefined;
     }
     child = parent;
   }

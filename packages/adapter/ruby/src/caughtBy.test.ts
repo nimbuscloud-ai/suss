@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { Database } from "@suss/datalog";
 import { raiseLeaves } from "@suss/extractor";
 
-import { classesRaisedAgain, handlersIn, underHandlers } from "./caughtBy.js";
+import { field } from "./ast.js";
+import {
+  catchersIn,
+  classesRaisedAgain,
+  handlersIn,
+  underHandlers,
+} from "./caughtBy.js";
 import { emitPresenceMethodFacts } from "./defaulted.js";
 import { RUBY_EXCEPTIONS, RunExceptions } from "./exceptionClasses.js";
 import {
@@ -367,3 +373,47 @@ async function raisedAgainWithFacts(
         someUnread: read.someUnread,
       };
 }
+
+describe("the Ruby rescues a raise goes into, and the lines it jumps over", () => {
+  /** For each raise in the method, in order, the rescues that may catch it. */
+  async function catchersOfEachRaise(body: string): Promise<unknown[]> {
+    const root = (await parseRuby(`def show\n${body}\nend\n`))
+      .rootNode as unknown as RbNode;
+    const method = root.descendantsOfType("method")[0] as RbNode;
+    const catchers = catchersIn(method);
+    return root
+      .descendantsOfType("call")
+      .filter((node) => field(node as RbNode, "method")?.text === "raise")
+      .map((raise) =>
+        (catchers?.(raise as RbNode) ?? []).map(
+          ({ handlers, surely, skipped }) => ({ handlers, surely, skipped }),
+        ),
+      );
+  }
+
+  it("skips the rest of the body, leaves a raise in a lambda or the else alone, and skips nothing past a modifier", async () => {
+    const raises = await catchersOfEachRaise(
+      [
+        "begin",
+        "  if bad",
+        '    raise ArgumentError, "bad"',
+        "  end",
+        "  save",
+        '  check = -> { raise ArgumentError, "later" }',
+        "rescue ArgumentError",
+        "  nil",
+        "else",
+        '  raise ArgumentError, "late"',
+        "end",
+        'value = (raise ArgumentError, "inline") rescue nil',
+      ].join("\n"),
+    );
+
+    expect(raises).toEqual([
+      [{ handlers: [0], surely: true, skipped: { start: 5, end: 7 } }],
+      [],
+      [],
+      [{ handlers: [0], surely: true, skipped: undefined }],
+    ]);
+  });
+});

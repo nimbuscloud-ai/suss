@@ -81,8 +81,7 @@ export function jumpedOverIn(
 /** The last line of the part of a body that its own rescues cover. */
 function lastRescuedLine(at: RbNode): number {
   if (at.type === "rescue_modifier") {
-    const body = field(at, "body");
-    return body === null ? 0 : rangeOf(body).end;
+    return rangeOf(field(at, "body") ?? at).end;
   }
   return partsOf(at)
     .filter((part) => !AFTER_CATCH.has(part.type))
