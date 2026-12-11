@@ -1,0 +1,9 @@
+{
+  "name": "nestjs-rest-fastify-fixture",
+  "private": true,
+  "dependencies": {
+    "@nestjs/common": "*",
+    "@nestjs/core": "*",
+    "@nestjs/platform-fastify": "*"
+  }
+}

@@ -141,9 +141,19 @@ export function sendsWrittenStatus(ctx: ExtractionContext): boolean {
 export function declaredStatusCode(
   extraction: TerminalExtraction,
 ): RawTerminal["statusCode"] {
+  if (extraction.unreadSend !== undefined) {
+    return { type: "dynamic", sourceText: extraction.unreadSend.statusText };
+  }
   return extraction.defaultStatusCode !== undefined
     ? { type: "literal", value: extraction.defaultStatusCode }
     : null;
+}
+
+/** The mark on a terminal whose response code suss didn't read sends. */
+export function unreadSendMark(
+  extraction: TerminalExtraction,
+): Pick<RawTerminal, "unreadSend"> {
+  return extraction.unreadSend === undefined ? {} : { unreadSend: true };
 }
 
 /**

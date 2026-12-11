@@ -130,14 +130,15 @@ function statusArgumentOf(
   pattern: Extract<StatusWritePattern, { type: "parameterMethodCall" }>,
   func: FunctionRoot,
 ): Expression | null {
-  if (!Node.isCallExpression(node)) {
+  const position = pattern.parameterPosition;
+  if (!Node.isCallExpression(node) || position === undefined) {
     return null;
   }
   const chain = unwrapMethodChain(
     node,
     {
       type: "parameterMethodCall",
-      parameterPosition: pattern.parameterPosition,
+      parameterPosition: position,
       methodChain: [pattern.method],
       passThroughMethods: pattern.passThroughMethods ?? [],
     },

@@ -1333,9 +1333,8 @@ export type TerminalMatch =
        */
       excludeCallReturns?: boolean;
     }
-  | {
+  | ({
       type: "parameterMethodCall";
-      parameterPosition: number; // which param is the response object (1 for Express res)
       methodChain: string[]; // e.g. ["status", "json"]
       /**
        * Methods that return the response itself and change nothing the
@@ -1351,7 +1350,7 @@ export type TerminalMatch =
        * terminals of an error handler.
        */
       errorParameterPosition?: number;
-    }
+    } & ParameterAddress)
   | {
       type: "throwExpression";
       constructorPattern?: string; // e.g. "HttpError"
@@ -1447,6 +1446,14 @@ export interface TerminalExtraction {
    * was set.
    */
   sendsWrittenStatus?: boolean;
+  /**
+   * The response is sent by code suss didn't read, such as a helper the
+   * handler handed its response object to. It comes out with `statusText`
+   * as an unresolved status and with no body. The adapter sets this on a
+   * `whenFrameworkResponds` terminal of a handler that takes the response
+   * object, and a pack leaves it out.
+   */
+  unreadSend?: { statusText: string };
 }
 
 /**
@@ -1454,23 +1461,47 @@ export interface TerminalExtraction {
  * later, without sending anything itself.
  */
 export type StatusWritePattern =
-  | {
+  | ({
       /** `res.status(404)` or `res.writeHead(404, headers)` on a line of its own. */
       type: "parameterMethodCall";
-      /** Which parameter is the response object. */
-      parameterPosition: number;
       method: string;
       /** Which argument is the status. */
       statusArgument: number;
       /** Calls that return the response itself, as in `TerminalMatch`, so `res.set(h).status(404)` counts. */
       passThroughMethods?: string[];
-    }
-  | {
+    } & ParameterAddress)
+  | ({
       /** `res.statusCode = 404`. */
       type: "parameterPropertyWrite";
-      parameterPosition: number;
       property: string;
-    };
+    } & ParameterAddress);
+
+/**
+ * Which parameter is the response object a pattern reads. Express always
+ * passes it second, so its pack gives the position. A Nest handler takes
+ * it wherever its `@Res()` decorator is, so that pack gives the role its
+ * input mapping assigns. A pattern whose role no parameter of the unit
+ * has does not apply to that unit.
+ */
+export type ParameterAddress =
+  | { parameterPosition: number; parameterRole?: undefined }
+  | { parameterRole: string; parameterPosition?: undefined };
+
+/** What a handler sends through one library a framework can run on. */
+export interface PlatformPatterns {
+  /** The package a project's manifest lists to run on this library. */
+  dependency: string;
+  terminals: TerminalPattern[];
+  statusWrites?: StatusWritePattern[];
+  /**
+   * Why the adapter reads this library without knowing that the project
+   * runs on it: the manifest lists none of the pack's platforms, or more
+   * than one. Packs leave it out. The adapter keeps only the platform it
+   * reads, and a unit that takes that library's response object is read
+   * at low confidence with this reason.
+   */
+  unsettled?: string;
+}
 
 export interface TerminalPattern {
   /**
@@ -1508,6 +1539,15 @@ export interface TerminalPattern {
    * Express sends 500.
    */
   thrownStatusFallback?: number;
+  /**
+   * The framework sends this response for the handler, so the terminal
+   * applies only to a handler that leaves the response to it. Nest sends
+   * what a handler returns unless the handler takes the response object
+   * itself, which the input mapping's `takesResponse` says. In a handler
+   * that takes it, a path that ends here still ends, and its response is
+   * one suss didn't read (`unreadSend`).
+   */
+  whenFrameworkResponds?: boolean;
 }
 
 // =============================================================================
@@ -1618,6 +1658,15 @@ export type InputMappingPattern =
       type: "decoratedParams";
       decoratorRoleMap: Record<string, string>;
       defaultRole?: string;
+      /**
+       * The roles whose parameter takes the response over from the
+       * framework, as Nest's `@Res()` and `@Next()` do. A handler with one
+       * sends its own response, so no terminal marked
+       * `whenFrameworkResponds` applies to it. When a decorator of one of
+       * these parameters passes `{ [unlessOption]: true }`, the framework
+       * sends the response after all, as with `@Res({ passthrough: true })`.
+       */
+      takesResponse?: { roles: string[]; unlessOption?: string };
     };
 
 // =============================================================================
@@ -2096,6 +2145,13 @@ export interface PatternPack {
    * this out.
    */
   statusWrites?: StatusWritePattern[];
+  /**
+   * The libraries the framework can run on, for one such as Nest whose
+   * handler can take that library's own response object. The first is
+   * the framework's default. The adapter reads the one the project's
+   * package.json lists, as though its patterns were the pack's own.
+   */
+  platforms?: PlatformPatterns[];
   contractReading?: ContractPattern;
   inputMapping: InputMappingPattern;
   /**

@@ -4,9 +4,18 @@
 
 import { z } from "zod";
 
+import {
+  expressResponseTerminals,
+  expressStatusWrites,
+} from "@suss/framework-express";
+import {
+  fastifyReplyTerminals,
+  fastifyStatusWrites,
+} from "@suss/framework-fastify";
+
 import { HTTP_STATUS_CONSTANTS } from "./httpStatus.js";
 
-import type { PatternPack } from "@suss/extractor";
+import type { ParameterAddress, PatternPack } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
 /**
@@ -44,6 +53,10 @@ const REQUEST_METHODS: Record<number, string> = {
   6: "OPTIONS",
   7: "HEAD",
 };
+
+// `@Res()` hands a handler the response object of the library Nest runs
+// on, wherever the parameter is.
+const RES: ParameterAddress = { parameterRole: "response" };
 
 // The status each exception class `@nestjs/common` exports sends.
 const NEST_EXCEPTION_STATUSES: Record<string, number> = {
@@ -182,14 +195,17 @@ export function nestjsRestFramework(
     ],
 
     terminals: [
-      // NestJS sends the returned value as the body. The route's own
-      // status, from its verb or `@HttpCode`, replaces this 200.
+      // NestJS sends the returned value as the body, unless a plain
+      // `@Res()` takes the response. The route's own status replaces this
+      // 200, and a status set through `@Res({ passthrough: true })` wins.
       {
         kind: "response",
         match: { type: "returnStatement", excludeCallReturns: false },
         extraction: {
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
+        whenFrameworkResponds: true,
       },
       {
         // `throw new BadRequestException()`: NestJS's exception filter
@@ -209,7 +225,23 @@ export function nestjsRestFramework(
         match: { type: "functionFallthrough" },
         extraction: {
           defaultStatusCode: 200,
+          sendsWrittenStatus: true,
         },
+        whenFrameworkResponds: true,
+      },
+    ],
+
+    // Nest runs on Express unless the app installs its Fastify platform.
+    platforms: [
+      {
+        dependency: "@nestjs/platform-express",
+        terminals: expressResponseTerminals(RES),
+        statusWrites: expressStatusWrites(RES),
+      },
+      {
+        dependency: "@nestjs/platform-fastify",
+        terminals: fastifyReplyTerminals(RES),
+        statusWrites: fastifyStatusWrites(RES),
       },
     ],
 
@@ -230,6 +262,10 @@ export function nestjsRestFramework(
         HostParam: "host",
         UploadedFile: "file",
         UploadedFiles: "files",
+      },
+      takesResponse: {
+        roles: ["response", "next"],
+        unlessOption: "passthrough",
       },
     },
   };

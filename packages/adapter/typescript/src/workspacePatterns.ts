@@ -25,7 +25,8 @@ export interface WorkspacePackage {
   packageJsonPath: string;
 }
 
-function readJson(filePath: string): unknown {
+/** A JSON file's value, or undefined when it is missing or doesn't parse. */
+export function readJson(filePath: string): unknown {
   try {
     return JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch {

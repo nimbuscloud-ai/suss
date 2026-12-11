@@ -61,6 +61,7 @@ import {
   findStatusWrites,
   type WrittenStatus,
 } from "./terminals/statusWrites.js";
+import { pathsWithNothingSent, sendsOf } from "./unreadSends.js";
 import {
   type DescentBarriers,
   isDescentStop,
@@ -367,6 +368,20 @@ export interface RawBranchResult {
 }
 
 /**
+ * The kinds of terminal a path goes no further than. In a handler that
+ * sends its own response, a path that sent one is settled, so a return
+ * or the end of the body after it doesn't send a second one that suss
+ * didn't read.
+ */
+function pathEndingKinds(
+  patterns: readonly TerminalPattern[],
+): ReadonlySet<RawTerminal["kind"]> {
+  return patterns.some((pattern) => pattern.extraction.unreadSend !== undefined)
+    ? new Set(["exit", "response"])
+    : new Set(["exit"]);
+}
+
+/**
  * Every branch a function produces: one per path that reaches a
  * terminal, with the conditions on that path and the effects that fire
  * along it. A branch is `isDefault` when it has no conditions at all,
@@ -437,9 +452,10 @@ export function extractRawBranches(
   // One condition list per path from entry to terminal. Anything the
   // path engine cannot enumerate comes back as the enclosing conditions
   // plus an opaque conjunct, so there is no second code path here.
+  const endsPath = pathEndingKinds(terminalPatterns);
   const endings: ReadonlySet<Node> = new Set(
     terminals
-      .filter(({ terminal }) => terminal.kind === "exit")
+      .filter(({ terminal }) => endsPath.has(terminal.kind))
       .map(({ node }) => node),
   );
   const handOffs =
@@ -484,6 +500,32 @@ export function extractRawBranches(
       keepsArms,
       writes.map(({ node }) => node),
     );
+  // A path through a send suss read doesn't also send one it didn't read.
+  const sends = sendsOf(terminals);
+  const nothingSentOn = (unread: Node[]) =>
+    pathsWithNothingSent(
+      unread,
+      sends,
+      (marks) =>
+        computePathConditions(
+          func,
+          unread,
+          barriers,
+          endings,
+          keepsArms,
+          marks,
+        ),
+      func,
+    );
+  const unreadNodes = terminals
+    .filter(({ terminal }) => terminal.unreadSend === true)
+    .map(({ node }) => node);
+  if (unreadNodes.length > 0) {
+    for (const [node, paths] of nothingSentOn(unreadNodes).byTerminal) {
+      byTerminal.set(node, paths);
+    }
+  }
+
   const statusSetAt = new Map(writes.map((site) => [site.node, site]));
   // What the last status set on a path comes to, or nothing when the
   // path set none and the terminal keeps its default.
@@ -523,13 +565,16 @@ export function extractRawBranches(
       const synthetic = makeFallthroughTerminal(func, fallthroughPattern);
       // The synthetic terminal anchors at the body itself; its
       // condition lists are the paths that fall through the body's end.
-      const pathResult = computePathConditions(
-        func,
-        [synthetic.node],
-        barriers,
-        endings,
-        keepsArms,
-      );
+      const pathResult =
+        synthetic.terminal.unreadSend === true
+          ? nothingSentOn([synthetic.node])
+          : computePathConditions(
+              func,
+              [synthetic.node],
+              barriers,
+              endings,
+              keepsArms,
+            );
       // An `if` whose arms both return is the last statement and isn't a
       // return, yet no path reaches the end of the body.
       if (pathResult.fallthrough.length > 0) {
