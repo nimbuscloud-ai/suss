@@ -1227,7 +1227,7 @@ function readCodeStructure(
     func,
     extracted.terminals,
     barriers,
-    new Set(extracted.handedOff),
+    new Set(extracted.handOffs),
   );
   const depCalls = extractDependencyCalls(func, barriers);
   const parameterNames = params.map((one) => one.name);

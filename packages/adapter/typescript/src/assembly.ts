@@ -70,7 +70,7 @@ import {
   type WrittenStatus,
 } from "./terminals/statusWrites.js";
 import {
-  lastHandedOnText,
+  lastUnfollowedText,
   pathsWithNothingSent,
   settlingMarks,
 } from "./unreadSends.js";
@@ -285,7 +285,7 @@ export function countUnmatchedReturns(
   func: FunctionRoot,
   terminals: FoundTerminal[],
   barriers: DescentBarriers = NO_BARRIERS,
-  handedOffCalls: ReadonlySet<Node> = new Set(),
+  handOffs: ReadonlySet<Node> = new Set(),
 ): number {
   const body = func.getBody?.();
   if (body === undefined) {
@@ -324,7 +324,7 @@ export function countUnmatchedReturns(
     const value = (node as ReturnStatement).getExpression();
     if (
       !claimed.has(node) &&
-      !(value !== undefined && handedOffCalls.has(peelValue(value)))
+      !(value !== undefined && handOffs.has(peelValue(value)))
     ) {
       unmatched++;
     }
@@ -377,9 +377,9 @@ export interface RawBranchResult {
   terminals: FoundTerminal[];
   callAccounting?: CallAccountingEntry[];
   /** The calls that hand the response object to a helper whose sends were read. */
-  handedOff: Node[];
+  handOffs: Node[];
   /** The calls that hand the response object to code suss can't follow. */
-  handedOn: Node[];
+  unfollowed: Node[];
 }
 
 /** The terminals a helper can reach with what its caller passed it. */
@@ -447,21 +447,21 @@ function unreadFloorOf(
 }
 
 /**
- * The ways to an unread response, each with the call it last handed the
- * response object on through. One on the floor keeps only the ways that
- * made such a call.
+ * The ways to an unread response, each with the last call suss couldn't
+ * follow that it passed. One on the floor keeps only the ways that passed
+ * such a call.
  */
 function unreadWays(
   ways: TerminalPaths,
   passed: readonly (readonly Node[])[],
   caught: readonly (readonly CaughtThrow<Node>[])[],
-  handedOn: ReadonlySet<Node>,
+  unfollowed: ReadonlySet<Node>,
   onFloor: boolean,
 ): UnreadWays {
   const kept = ways
     .map((way, at) => ({
       way,
-      text: lastHandedOnText(passed[at] ?? [], handedOn),
+      text: lastUnfollowedText(passed[at] ?? [], unfollowed),
       caughtThrows: [...(caught[at] ?? [])],
     }))
     .filter(({ text }) => !onFloor || text !== null);
@@ -601,7 +601,7 @@ export function extractRawBranches(
         writes,
         call,
       );
-      return { branches: read.branches, unfollowed: read.handedOn };
+      return { branches: read.branches, unfollowed: read.unfollowed };
     },
     siteOf: invocationSite,
   });
@@ -614,11 +614,11 @@ export function extractRawBranches(
         ]),
     ...helperCalls.handOffs,
   ]);
-  const handedOn = helperCalls.unfollowed;
-  // A helper read for a caller lists the calls it hands the response on
-  // through, and its caller gives the unread response for them.
+  const { unfollowed } = helperCalls;
+  // A helper read for a caller lists the calls it can't follow, and its
+  // caller gives the unread response for them.
   const floor =
-    within === undefined && handedOn.length > 0
+    within === undefined && unfollowed.length > 0
       ? unreadFloorOf(func, terminalPatterns)
       : null;
   const errorName = handedErrorName(func, terminalPatterns);
@@ -644,12 +644,12 @@ export function extractRawBranches(
   // read. Its unread response is named after the last call that handed
   // the response object to code suss can't follow.
   const settling = settlingMarks(terminals, invocations, continuations, func);
-  const handedOnAt = new Set(handedOn);
+  const unfollowedAt = new Set(unfollowed);
   const nothingSentOn = (unread: Node[]) =>
     pathsWithNothingSent(
       unread,
       settling,
-      handedOn,
+      unfollowed,
       (marks) =>
         computePathConditions(
           func,
@@ -685,7 +685,7 @@ export function extractRawBranches(
         result.byTerminal.get(found.node) ?? [],
         result.marks.get(found.node) ?? [],
         result.caughtThrows?.get(found.node) ?? [],
-        handedOnAt,
+        unfollowedAt,
         onFloor,
       );
       byTerminal.set(found.node, kept.ways);
@@ -757,7 +757,7 @@ export function extractRawBranches(
             pathResult.fallthrough,
             pathResult.fallthroughMarks,
             caughtOffTheEnd,
-            handedOnAt,
+            unfollowedAt,
             fallthroughPattern === floor?.atEnd,
           )
         : {
@@ -938,10 +938,10 @@ export function extractRawBranches(
       handOffs.map(({ site }) => site),
     ),
     terminals,
-    handedOff: handOffs.flatMap(({ call, site }) =>
+    handOffs: handOffs.flatMap(({ call, site }) =>
       site.writesResponse === true ? [call] : [],
     ),
-    handedOn,
+    unfollowed,
     ...(collectCallAccounting
       ? {
           callAccounting: invocations.map((site) =>

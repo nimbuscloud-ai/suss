@@ -80,11 +80,11 @@ export function callsContinuation(
 export function pathsWithNothingSent(
   unread: readonly Node[],
   settling: ReadonlySet<Node>,
-  handedOn: readonly Node[],
+  unfollowed: readonly Node[],
   pathsPassing: (marks: readonly Node[]) => PathConditionsResult,
   func: FunctionRoot,
 ): PathConditionsResult {
-  const result = pathsPassing([...settling, ...handedOn]);
+  const result = pathsPassing([...settling, ...unfollowed]);
   const unsent = (
     paths: TerminalPaths,
     passed: readonly (readonly Node[])[],
@@ -149,11 +149,11 @@ interface UnsentPaths {
  * The call a path last handed the response object to code suss can't
  * follow, written on one line, or null when it made none.
  */
-export function lastHandedOnText(
+export function lastUnfollowedText(
   passed: readonly Node[],
-  handedOn: ReadonlySet<Node>,
+  unfollowed: ReadonlySet<Node>,
 ): string | null {
-  const last = passed.filter((mark) => handedOn.has(mark)).at(-1);
+  const last = passed.filter((mark) => unfollowed.has(mark)).at(-1);
   if (last === undefined || !Node.isCallExpression(last)) {
     return null;
   }
