@@ -111,6 +111,18 @@ Which of the caller's patterns apply inside the helper:
 
 A helper that returns another helper's call is followed again, up to four deep, and a helper is never read while it is already being read. A call to a parameter of the function is not followed. The function behind it is whatever the caller passed, such as the handler a wrapper calls, which composition splices in. A branch of the helper that cannot run with the arguments this call passed is left out, by the same test the returned-object reader uses.
 
+`boundConditions.ts` decides a test only when the arguments settle it on their own:
+
+| Test | Decided when the tested value is |
+|---|---|
+| `>`, `<`, `===` and the rest between two values | two numbers |
+| `x === undefined`, `x !== undefined` | a literal |
+| `x == null`, `x != null` | a literal |
+| `typeof x === "string"` and the other equalities | a literal |
+| `x instanceof C` | an object literal, for any class but `Object` |
+
+A literal is a number, string, boolean, `null`, `undefined`, object, array or function written out. An object or array literal is never undefined or null. Any other test keeps both of its arms.
+
 ## A function the handler hands its response object to
 
 ```ts
@@ -120,7 +132,7 @@ await pipeline(createReadStream(path), res);
 render(page, res);
 ```
 
-`responseHelpers.ts:responseHelperCalls` looks at every call in the body that passes the response parameter, written anywhere. A call to a project function is read as the Ruby adapter reads a method that renders: the function's body is read with the caller's response patterns and status writes, moved to the parameter that takes the object, with each parameter replaced by what the call passed. Its returns and its end are read as paths that go back to the caller. The call becomes a hand-off with `writesResponse` set. `splitAtHandOffs` in the extractor ends the caller at the call on each path where the function sends, and goes on past it on each path where it returns. A function that never sends, such as one that sets a header, leaves the caller as it was.
+`responseHelpers.ts:responseHelperCalls` looks at every call in the body that passes the response parameter, written anywhere. A call to a project function is read as the Ruby adapter reads a method that renders: the function's body is read with the caller's response patterns and status writes, moved to the parameter that takes the object, with each parameter replaced by what the call passed. Its returns and its end are read as paths that go back to the caller. The call becomes a hand-off with `writesResponse` set. `splitAtHandOffs` in the extractor ends the caller at the call on each path where the function sends, and goes on past it on each path where it returns. A function that never sends, such as one that sets a header, leaves the caller as it was. A path through the function whose tests can't come out that way with this call's arguments is left out too, so `if (code !== undefined) res.status(code)` called with 204 has no path that skips the write.
 
 A pipe is a call the pack declares with `parameterArgumentCall`. `argumentCall.ts` matches it only when the callee isn't project code, so a project method called `pipe` is still read as a helper. Its body is `unknown`.
 

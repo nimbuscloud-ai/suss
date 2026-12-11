@@ -57,6 +57,7 @@ import {
 import { helperPathsFor, responseHandedAt } from "./responseHandOff.js";
 import { responseHelperCalls } from "./responseHelpers.js";
 import { settledConditionOf } from "./settledConditions.js";
+import { pathCanRun } from "./terminals/boundConditions.js";
 import { branchCanRun } from "./terminals/helperResolution.js";
 import {
   type FoundTerminal,
@@ -835,6 +836,9 @@ export function extractRawBranches(
     };
     const unreadOn = unreadText.get(node) ?? [];
     return conditionLists.flatMap((infos, at): BranchOnPath<Node>[] => {
+      if (within !== undefined && !pathCanRun(infos, within.substitutions)) {
+        return [];
+      }
       const caughtThrows = caughtOnPaths[at] ?? [];
       const text = unreadOn[at] ?? null;
       const here: RawTerminal =

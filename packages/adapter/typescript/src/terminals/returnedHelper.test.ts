@@ -122,12 +122,9 @@ describe("a return through a project function that builds the response", () => {
       [NEW_RESPONSE],
     );
 
-    // Each of the helper's two returns at each call site. The assembly
-    // pass keeps one per status and line.
+    // A string body can't take the helper's second return.
     expect(statusesOf(found)).toEqual([
       { type: "literal", value: 401 },
-      { type: "literal", value: 401 },
-      { type: "literal", value: 200 },
       { type: "literal", value: 200 },
     ]);
     expect(found[0]?.terminal.body?.shape).toEqual({
@@ -150,10 +147,7 @@ describe("a return through a project function that builds the response", () => {
       [NEW_RESPONSE],
     );
 
-    expect(statusesOf(found)).toEqual([
-      { type: "literal", value: 410 },
-      { type: "literal", value: 410 },
-    ]);
+    expect(statusesOf(found)).toEqual([{ type: "literal", value: 410 }]);
   });
 
   it("reads the status a response is built with under a quoted key", () => {

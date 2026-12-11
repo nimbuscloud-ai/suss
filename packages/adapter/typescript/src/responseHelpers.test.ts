@@ -451,3 +451,119 @@ describe("a stream piped into the response", () => {
     expect(statusesOf(branches)).toEqual([202]);
   });
 });
+
+describe("a test in the function that the call's arguments settle", () => {
+  it.each([
+    ["!== undefined", "if (code !== undefined) { res.status(code); }"],
+    ["!= null", "if (code != null) { res.status(code); }"],
+  ])(
+    "leaves out the path past `code %s` that a number can't take",
+    (_form, write) => {
+      const branches = branchesOf(`
+      function sendWith(res: any, code?: number) {
+        ${write}
+        res.json({});
+      }
+      export function handler(req: any, res: any) {
+        sendWith(res, 204);
+      }
+    `);
+      expect(statusesOf(branches)).toEqual([204]);
+    },
+  );
+
+  it.each([
+    ["=== undefined", "code === undefined"],
+    ["== null", "code == null"],
+  ])(
+    "leaves out the send under `code %s` when the call passes a number",
+    (_form, test) => {
+      const branches = branchesOf(`
+      function sendWith(res: any, code?: number) {
+        if (${test}) {
+          res.status(500).json({});
+          return;
+        }
+        res.status(code).json({});
+      }
+      export function handler(req: any, res: any) {
+        sendWith(res, 204);
+      }
+    `);
+      expect(statusesOf(branches)).toEqual([204]);
+    },
+  );
+
+  it("reads an object or an array the call passes as neither undefined nor null", () => {
+    const source = `
+      function sendBody(res: any, body?: unknown) {
+        if (body == null) {
+          res.status(400).json({});
+          return;
+        }
+        res.json(body);
+      }
+      export function record(req: any, res: any) {
+        sendBody(res, { ok: true });
+      }
+      export function list(req: any, res: any) {
+        sendBody(res, [1]);
+      }
+    `;
+    expect(statusesOf(branchesOf(source, { name: "record" }))).toEqual([200]);
+    expect(statusesOf(branchesOf(source, { name: "list" }))).toEqual([200]);
+  });
+
+  it.each([
+    ['typeof body === "string"', { ok: true }, [202]],
+    ['typeof body === "string"', "ok", [201]],
+    ['"string" !== typeof body', { ok: true }, [201]],
+  ])("reads `%s` from what the call passes", (test, passed, statuses) => {
+    const branches = branchesOf(`
+      function sendBody(res: any, body: unknown) {
+        if (${test}) {
+          res.status(201).json({});
+        } else {
+          res.status(202).json({});
+        }
+      }
+      export function handler(req: any, res: any) {
+        sendBody(res, ${JSON.stringify(passed)});
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(statuses);
+  });
+
+  it("reads an object literal as no instance of a class other than Object", () => {
+    const source = (className: string) => `
+      class Stream {}
+      function sendBody(res: any, body: unknown) {
+        if (body instanceof ${className}) {
+          res.status(206).json({});
+          return;
+        }
+        res.json(body);
+      }
+      export function handler(req: any, res: any) {
+        sendBody(res, { ok: true });
+      }
+    `;
+    expect(statusesOf(branchesOf(source("Stream")))).toEqual([200]);
+    expect(statusesOf(branchesOf(source("Object")))).toEqual([206, 200]);
+  });
+
+  it("keeps both paths when the call passes a value from the request", () => {
+    const branches = branchesOf(`
+      function sendWith(res: any, code?: number) {
+        if (code !== undefined) {
+          res.status(code);
+        }
+        res.json({});
+      }
+      export function handler(req: any, res: any) {
+        sendWith(res, Number(req.query.code));
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(["Number(req.query.code)", 200]);
+  });
+});

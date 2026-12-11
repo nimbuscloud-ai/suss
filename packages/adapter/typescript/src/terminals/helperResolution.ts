@@ -41,6 +41,7 @@ import { createProgramMemo, type ProgramMemo } from "../programMemo.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { propertyWrittenAs } from "../walk/propertyName.js";
 import { peelParens, peelSyntax } from "../walk/unwrap.js";
+import { isTrueWithArguments } from "./boundConditions.js";
 
 import type {
   ArrowFunction,
@@ -119,23 +120,16 @@ export function resolveHelperReturn(
 }
 
 /**
- * Can the branch this return statement is in run, given what the caller
- * passed? False means it cannot, so the branch is dead at this call
- * site. True covers both "it runs" and "cannot tell", which come to the
- * same instruction: keep the branch.
- *
- * Only a comparison between a bound parameter and a number is decided,
- * which is what a status guard looks like. Anything else keeps its
- * branch: dropping one wrongly loses behaviour, while keeping one
- * needlessly costs an extra transition.
+ * Whether the branch this return is in can run with what the caller passed.
+ * True also covers "can't tell", since either way the branch is kept.
  */
 export function branchCanRun(
   returnValue: TsNode,
   substitutions: ReadonlyMap<string, Expression>,
 ): boolean {
   for (const guard of guardsAbove(returnValue)) {
-    const holds = evaluateComparison(guard.condition, substitutions);
-    if (holds !== null && holds !== guard.whenTrue) {
+    const isTrue = isTrueWithArguments(guard.condition, substitutions);
+    if (isTrue !== null && isTrue !== guard.whenTrue) {
       return false;
     }
   }
@@ -218,50 +212,6 @@ function alwaysReturns(statement: TsNode): boolean {
   const statements = statement.getStatements();
   const last = statements[statements.length - 1];
   return last !== undefined && alwaysReturns(last);
-}
-
-const COMPARISONS: Record<string, (a: number, b: number) => boolean> = {
-  ">": (a, b) => a > b,
-  ">=": (a, b) => a >= b,
-  "<": (a, b) => a < b,
-  "<=": (a, b) => a <= b,
-  "===": (a, b) => a === b,
-  "==": (a, b) => a === b,
-  "!==": (a, b) => a !== b,
-  "!=": (a, b) => a !== b,
-};
-
-/**
- * A comparison between a bound parameter and a number, worked out. Null
- * for anything else.
- */
-function evaluateComparison(
-  condition: TsNode,
-  substitutions: ReadonlyMap<string, Expression>,
-): boolean | null {
-  if (!Node.isBinaryExpression(condition)) {
-    return null;
-  }
-
-  const left = numberFor(condition.getLeft(), substitutions);
-  const right = numberFor(condition.getRight(), substitutions);
-  if (left === null || right === null) {
-    return null;
-  }
-
-  const compare = COMPARISONS[condition.getOperatorToken().getText()];
-  return compare === undefined ? null : compare(left, right);
-}
-
-function numberFor(
-  node: TsNode,
-  substitutions: ReadonlyMap<string, Expression>,
-): number | null {
-  const resolved =
-    Node.isIdentifier(node) && substitutions.has(node.getText())
-      ? (substitutions.get(node.getText()) as TsNode)
-      : node;
-  return Node.isNumericLiteral(resolved) ? resolved.getLiteralValue() : null;
 }
 
 type LocalHelper =
