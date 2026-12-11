@@ -34,6 +34,7 @@ import {
   answersFor,
   askResolutionUnder,
   boundByImport,
+  CALLS_LEADING_TO_QUESTION,
   CALLS_RUN_QUESTION,
   CLASS_BODY_QUESTION,
   DISPATCH_QUESTION,
@@ -48,6 +49,7 @@ import {
   proofRules,
   queryFacts,
   RESOLUTION_QUESTIONS,
+  readCallsLeadingTo,
   readCallsRun,
   readClassBodyCalls,
   readDispatchOutcomes,
@@ -168,6 +170,7 @@ type Question =
   | "wantedExitSink"
   | typeof DISPATCH_QUESTION
   | typeof CALLS_RUN_QUESTION
+  | typeof CALLS_LEADING_TO_QUESTION
   | typeof CLASS_BODY_QUESTION
   | typeof ELEMENTS_RUN_QUESTION
   | "wantedSubject"
@@ -1033,6 +1036,24 @@ export class ResolutionStore {
     });
     this.callsRunByKey.set(key, calls);
     return calls;
+  }
+
+  /**
+   * The call and every call that runs it: the call of the function it is
+   * written in, the call of that caller's function, and so on out. Two
+   * registrations written in different functions run in the order of
+   * the two calls of theirs written in one function.
+   */
+  callsLeadingTo(call: Node): Node[] {
+    const key = nodeId(call);
+    return [
+      ...this.remembered(`leadingTo|${key}`, () =>
+        this.askAbout(call, CALLS_LEADING_TO_QUESTION, () => {
+          this.derive();
+          return this.nodesFor(readCallsLeadingTo(this.db, key));
+        }),
+      ),
+    ];
   }
 
   /** The calls a class's static blocks make, in source order, as `classBodyCall` lists them. */

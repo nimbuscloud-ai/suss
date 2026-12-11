@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
-import { statusFieldsOf } from "./thrownStatuses.js";
+import { statusFieldsOf, statusFieldsRead } from "./thrownStatuses.js";
 import { thrownValueOf } from "./thrownValue.js";
 
 function thrownExpressionIn(code: string, path = "/app/errors.ts") {
@@ -248,5 +248,41 @@ describe("statusFieldsOf and thrownValueOf", () => {
       }
     `);
     expect(statusFieldsOf(libError, undefined)).toBeUndefined();
+  });
+});
+
+describe("statusFieldsRead", () => {
+  it("says which field a project class may set to a status the run didn't read", () => {
+    const expr = thrownExpressionIn(`
+      class HttpError extends Error {
+        constructor(public status: number) { super(); }
+      }
+      function fail(code: number) {
+        throw new HttpError(code);
+      }
+    `);
+    expect(statusFieldsRead(expr, undefined)).toEqual({
+      fields: undefined,
+      unread: ["status"],
+    });
+  });
+
+  it("says any field may be unread for a value it can't follow, and none for a built-in error", () => {
+    const passed = thrownExpressionIn(`
+      function rethrow(err: unknown) {
+        throw err;
+      }
+    `);
+    expect(statusFieldsRead(passed, undefined).unread).toEqual(["*"]);
+
+    const builtIn = thrownExpressionIn(`
+      function f() {
+        throw new TypeError("bad");
+      }
+    `);
+    expect(statusFieldsRead(builtIn, undefined)).toEqual({
+      fields: undefined,
+      unread: [],
+    });
   });
 });

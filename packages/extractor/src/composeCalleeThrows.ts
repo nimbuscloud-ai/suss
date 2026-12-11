@@ -25,9 +25,14 @@ import {
   wrapperIndex,
 } from "@suss/behavioral-ir";
 
-import { catchMatch, type ExceptionRead } from "./caughtOnTheWay.js";
+import {
+  catchMatch,
+  type ExceptionRead,
+  handedOnBy,
+} from "./caughtOnTheWay.js";
 import {
   handlerCatches,
+  lowConfidence,
   type ResolvedWrapper,
   resolvedHandlersOf,
   uncaughtResponse,
@@ -40,10 +45,15 @@ import {
   raisedByHelper,
   raiseGetsOut,
 } from "./helperRaises.js";
-import { anyFrameworkSendsFor, statusSentOn } from "./thrownStatus.js";
+import {
+  anyFrameworkSendsFor,
+  statusSentOn,
+  uncaughtStatusOn,
+} from "./thrownStatus.js";
 
 import type {
   BehavioralSummary,
+  ConfidenceInfo,
   Predicate,
   RaisedClass,
   Transition,
@@ -59,6 +69,8 @@ interface AtCall {
   /** On a throw, the class of what the call raised and the statuses it sets, for an error handler to read. */
   raised?: RaisedClass;
   sure: boolean;
+  /** Set where the status sent is a fallback over a value suss didn't read, or the framework may not hand the throw on. */
+  doubt?: ConfidenceInfo;
 }
 
 /** A route's error handlers: every one registered, and the ones the run has a summary for. */
@@ -125,6 +137,8 @@ function withCalleeThrows(
     },
     options,
   };
+  // Passing a throw to `next` matters only where a rejection may not reach the handlers.
+  const rejections = readWrapperMetadata(unit)?.rejections;
   const added = new Map<string, Transition>();
   const seen = new Set<string>();
   const dropping = new Set<string>();
@@ -147,7 +161,11 @@ function withCalleeThrows(
         dropping.add(under);
       }
       const atCall = outputsAtCall(past, caller);
-      for (const { output, raised: thrown, sure } of atCall) {
+      for (const { output, raised: thrown, sure, doubt } of atCall) {
+        const handedOn =
+          rejections !== undefined &&
+          output.type === "throw" &&
+          handedOnBy(effect.caughtBy, thrown ?? { exceptionType: null });
         const id = transitionIdAtCall(unit, output, conditions, thrown);
         const key = `${site} ${id}`;
         const before = added.get(key);
@@ -162,7 +180,15 @@ function withCalleeThrows(
           location: effect.location ?? transition.location,
           isDefault: false,
           ...(thrown === undefined ? {} : { raised: thrown }),
-          ...(sure ? {} : { metadata: MAY_BE_CAUGHT }),
+          ...(sure && !handedOn
+            ? {}
+            : {
+                metadata: withWrapperMetadata(undefined, {
+                  ...(sure ? {} : { catchUncertain: true }),
+                  ...(handedOn ? { handedOn: true } : {}),
+                }),
+              }),
+          ...(doubt === undefined ? {} : { confidence: doubt }),
         });
       }
     });
@@ -181,9 +207,6 @@ function withCalleeThrows(
       }
     : { ...unit, transitions };
 }
-
-/** The mark on an outcome that a handler around the call may catch. */
-const MAY_BE_CAUGHT = withWrapperMetadata(undefined, { catchUncertain: true });
 
 function isSure(transition: Transition): boolean {
   return readWrapperMetadata(transition)?.catchUncertain !== true;
@@ -213,8 +236,9 @@ function outputsAtCall(
 ): AtCall[] {
   const byKey = new Map<string, AtCall>();
   for (const raise of raises) {
-    const output = outputAtCall(raise, caller);
-    if (output !== null) {
+    const atCall = outputAtCall(raise, caller);
+    if (atCall !== null) {
+      const { output, doubt } = atCall;
       const handed = output.type === "throw" || mayBeHandled(raise, caller);
       const raised = handed ? classOf(raise) : undefined;
       const fields = raised?.statusFields;
@@ -226,8 +250,15 @@ function outputsAtCall(
         JSON.stringify(output) +
         respondedClass +
         (fields === undefined ? "" : ` ${JSON.stringify(fields)}`);
-      const sure = raise.sure || byKey.get(key)?.sure === true;
-      byKey.set(key, { output, ...(raised ? { raised } : {}), sure });
+      const before = byKey.get(key);
+      const sure = raise.sure || before?.sure === true;
+      const kept = before === undefined || before.doubt !== undefined;
+      byKey.set(key, {
+        output,
+        ...(raised ? { raised } : {}),
+        sure,
+        ...(kept && doubt !== undefined ? { doubt } : {}),
+      });
     }
   }
   return [...byKey]
@@ -281,27 +312,45 @@ function transitionIdAtCall(
  * route's own framework says what status the fields of a throw send, and
  * a wrapper keeps the throw for the route to say.
  */
-function outputAtCall(raise: HelperRaise, caller: Caller): Output | null {
+function outputAtCall(
+  raise: HelperRaise,
+  caller: Caller,
+): { output: Output; doubt?: ConfidenceInfo } | null {
   const { output } = raise;
   if (output.type !== "throw") {
-    return output;
+    return { output };
   }
   const { unit, handlers, options } = caller;
   const fields = raise.exception?.statusFields;
-  const uncaught =
-    output.statusWhenUncaught ?? statusSentOn(unit, fields, options);
+  const read = output.statusWhenUncaught ?? statusSentOn(unit, fields, options);
+  const uncaught = uncaughtStatusOn(unit, output, classOf(raise), options);
   if (unit.kind === "middleware") {
     return uncaught !== undefined || anyFrameworkSendsFor(fields, options)
-      ? output
+      ? { output }
       : null;
   }
 
   if (uncaught === undefined) {
-    return surelyHandled(handlers, exceptionOfRaise(raise)) ? output : null;
+    return surelyHandled(handlers, exceptionOfRaise(raise)) ? { output } : null;
   }
-  return handlers.registered.length > 0
-    ? { ...output, statusWhenUncaught: uncaught }
-    : uncaughtResponse(uncaught);
+  // A rejection the framework never hands on stays a throw, and a fallback
+  // status waits for composition to know the route's handlers.
+  const rejections = readWrapperMetadata(unit)?.rejections;
+  if (rejections?.reachHandlers === "no") {
+    return { output };
+  }
+  if (handlers.registered.length > 0) {
+    return read === undefined
+      ? { output }
+      : { output: { ...output, statusWhenUncaught: read } };
+  }
+  const doubt =
+    uncaught.doubt ??
+    (rejections === undefined ? undefined : lowConfidence(rejections.reason));
+  return {
+    output: uncaughtResponse(uncaught.status),
+    ...(doubt === undefined ? {} : { doubt }),
+  };
 }
 
 function exceptionOfRaise(raise: HelperRaise): ExceptionRead {
@@ -411,6 +460,9 @@ function classOf(raise: HelperRaise): RaisedClass | undefined {
     ...(statusFields === undefined
       ? {}
       : { statusFields: { ...statusFields } }),
+    ...(exception.statusUnread === undefined
+      ? {}
+      : { statusUnread: [...exception.statusUnread] }),
   };
 }
 

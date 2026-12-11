@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { catchMatch, getsOut } from "./caughtOnTheWay.js";
+import { catchMatch, getsOut, handedOnBy } from "./caughtOnTheWay.js";
 
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { Answer, Arrival, ExceptionRead } from "./caughtOnTheWay.js";
@@ -212,5 +212,37 @@ describe("getsOut", () => {
 
   it.each(cases)("%s", (_name, caughtBy, arrival, exception, answer) => {
     expect(getsOut(caughtBy, exception, arrival)).toBe(answer);
+  });
+});
+
+describe("handedOnBy", () => {
+  const cases: Array<[string, CaughtBy[][] | undefined, boolean]> = [
+    ["a call with no handlers hands nothing on", undefined, false],
+    [
+      "a catch for its class that passes it to next hands it on",
+      [[tryOf({ catches: ["NotFound"], handsOn: true })]],
+      true,
+    ],
+    [
+      "a catch for its class that does something else keeps it",
+      [[tryOf({ catches: ["NotFound"] })]],
+      false,
+    ],
+    [
+      "a catch for another class that passes it to next leaves it to the next catch",
+      [
+        [
+          tryOf(
+            { catches: ["KeyError"], handsOn: true },
+            { catches: ["Exception"] },
+          ),
+        ],
+      ],
+      false,
+    ],
+  ];
+
+  it.each(cases)("%s", (_name, caughtBy, handedOn) => {
+    expect(handedOnBy(caughtBy, MISSING)).toBe(handedOn);
   });
 });

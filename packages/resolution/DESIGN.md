@@ -2084,6 +2084,23 @@ each call. A `->` lambda written as an argument inside a Ruby block is
 contained in the method around both, so the block's own `runsCall`
 does not reach its calls.
 
+The other direction starts at a call and goes out through the callers
+of the function it is in:
+
+```
+leadsToCall(r, r)  <- wantedCallsLeadingTo(r)
+leadsToCall(r, c)  <- leadsToCall(r, via), runsCall(f, via), callsFunction(c, f)
+```
+
+Express runs middleware in the order it was registered, and a route
+registered inside `registerRoutes(app)` comes where that call is. Two
+registrations in different functions are put in order at a call
+leading to each that is written in the same function. A call at the
+top of a file is in no function's `makesCall`, so the chain ends
+there, and the asker compares such calls by where they are written.
+`wantedLeadsToCall` keeps the rows past the question, since
+`leadsToCall` feeds a demand on `callsFunction` and is cleared with it.
+
 The JSX elements a component renders are listed the same way, so a
 pack that claims the handler an element is handed finds the elements
 the component writes in an arrow handed to `items.map`, and not those

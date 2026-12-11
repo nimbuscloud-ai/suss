@@ -260,7 +260,12 @@ const READ_CLAUSE: {
 } = {
   catch: (clause, func) => {
     const raisesAgain = raisedAgainIn(clause, func);
-    return raisesAgain === undefined ? {} : { raisesAgain };
+    return {
+      ...(raisesAgain === undefined ? {} : { raisesAgain }),
+      ...(raisesAgain !== undefined && handsOnOnly(clause)
+        ? { handsOn: true as const }
+        : {}),
+    };
   },
   finally: finallyClause,
   callback: callbackClause,
@@ -577,6 +582,25 @@ function rejectsWith(written: Node | undefined, name: string | null): boolean {
 }
 
 /** A call that hands the caught error to code that may throw it: a function the caller passed, or a project function that throws. */
+/** Whether a `catch` passes what it caught on only by calling a parameter with it, `next(err)`, and never throws. */
+function handsOnOnly(clause: TsCatchClause): boolean {
+  const name = clause.getVariableDeclaration()?.getNameNode();
+  const caught = name !== undefined && Node.isIdentifier(name) ? name : null;
+  const block = clause.getBlock();
+  return (
+    caught !== null &&
+    throwsIn(block).length === 0 &&
+    ownDescendants(block, SyntaxKind.CallExpression).some((call) => {
+      const callee = call.getExpression();
+      return (
+        Node.isIdentifier(callee) &&
+        isParameter(callee) &&
+        call.getArguments().some((one) => isName(one, caught.getText()))
+      );
+    })
+  );
+}
+
 function handsOn(call: Node, name: string | null): boolean {
   if (
     !Node.isCallExpression(call) ||

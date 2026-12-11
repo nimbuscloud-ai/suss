@@ -3011,6 +3011,64 @@ describe("argumentsPassedTo", () => {
   });
 });
 
+describe("callsLeadingTo", () => {
+  function leadingTo(files: Record<string, string>, call: string): string[] {
+    const project = projectOf(files);
+    const asked = project
+      .getSourceFiles()
+      .flatMap((file) => file.getDescendantsOfKind(SyntaxKind.CallExpression))
+      .find((one) => one.getText().startsWith(call));
+    if (asked === undefined) {
+      throw new Error(`fixture has no call ${call}`);
+    }
+    return new ResolutionStore()
+      .callsLeadingTo(asked)
+      .map((one) => one.getText().replace(/\s+/g, " "));
+  }
+
+  it("follows a helper out to the file that calls it", () => {
+    expect(
+      leadingTo(
+        {
+          "/routes.ts": `
+            export function registerRoutes(app: any) { app.get("/items", list); }
+            declare function list(): void;
+          `,
+          "/main.ts": `
+            import { registerRoutes } from "./routes";
+            declare const app: any;
+            function start() { registerRoutes(app); }
+            start();
+          `,
+        },
+        "app.get",
+      ),
+    ).toEqual(['app.get("/items", list)', "registerRoutes(app)", "start()"]);
+  });
+
+  it("follows a method out to every method of the class that calls it", () => {
+    expect(
+      leadingTo(
+        {
+          "/server.ts": `
+            declare const app: any;
+            export class Server {
+              constructor() { this.settings(); }
+              configure() { this.settings(); }
+              settings() { app.get("/settings", () => {}); }
+            }
+          `,
+        },
+        "app.get",
+      ),
+    ).toEqual([
+      "this.settings()",
+      "this.settings()",
+      'app.get("/settings", () => {})',
+    ]);
+  });
+});
+
 describe("a value a caller passed, whatever was asked before it", () => {
   // The caller is a function the file does not export, run from a block
   // at the top of its file, so nothing the file exports reaches it.
