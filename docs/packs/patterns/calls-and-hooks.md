@@ -467,7 +467,9 @@ The `raise` stops at `transaction`, so no `rescue_from` gets it, and the `render
 | `runsBlock` | How often the call runs its block: `"always"` once, the default, or `"sometimes"` once or not at all. For `"sometimes"` the code after the call also comes out on a path where the block didn't run, under a test such as `Ledger.find_or_create_by(name: name) runs its block`. |
 | `from` | The gem version the entry applies from, compared on major and minor against the version in the project's `Gemfile.lock`. Before that version the call rescues nothing. |
 
-A raise of another class leaves the block as before. A call that settles to a method the project defines is read as that method, whatever its name. A project method counts as a suppressing call too when every place it runs its block is inside one, by `yield`, by calling the block parameter, or by handing the block on as `&block`, `&` or `...`. That composes, so a method that runs its block inside such a method counts as well.
+A raise of another class leaves the block as before.
+
+A call that settles to a method the project defines is read as that method, whatever its name. A project method counts as a suppressing call too when every place it runs its block is inside one, by `yield`, by calling the block parameter, or by handing the block on as `&block`, `&` or `...`. That composes, so a method that runs its block inside such a method counts as well.
 
 When the project has no `Gemfile.lock`, or the lock doesn't list the gem, an entry with `from` may or may not apply. The raise still leaves the block, marked as one a handler may catch, and its outcome is low confidence with the reason:
 
