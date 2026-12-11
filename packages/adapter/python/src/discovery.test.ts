@@ -1564,9 +1564,12 @@ describe("discoverUnits: a raise the pack says the library responds with", () =>
         "except ValueError:",
         "    raise HTTPException(409)",
       ],
+      // The pack leaves the parents of HTTPException unread, so the 404
+      // may be a ValueError and goes into the outer except as well.
       [
         ["404", ["catch"]],
         ["200", []],
+        ["409", ["catch"]],
         ["409", ["catch"]],
       ],
     ],
