@@ -541,6 +541,85 @@ func Order() {
     expect(read("before, size)")).toBe("0");
   });
 
+  it("leaves unknown a struct the function built when a return in a branch gives it back", async () => {
+    const at = await project({
+      "app/early.go": `package app
+
+type basis struct {
+	grantID string
+	allowed bool
+}
+
+func decide(caller string) basis {
+	b := basis{}
+	if caller == "root" {
+		b.grantID = "root"
+		return b
+	}
+	return b
+}
+
+func decidePointer(caller string) *basis {
+	b := &basis{}
+	if caller == "root" {
+		b.grantID = "root"
+		return b
+	}
+	return b
+}
+
+func named(caller string) (b basis, err error) {
+	if caller == "root" {
+		b.grantID = "root"
+		return
+	}
+	return
+}
+
+func guarded(caller string) basis {
+	var b basis
+	if caller == "" {
+		return b
+	}
+	b.grantID = "caller"
+	return b
+}
+
+func kept(caller string) basis {
+	b := basis{}
+	b.allowed = caller == "root"
+	return b
+}
+
+func Read(caller string) {
+	fromDecide := decide(caller)
+	fromPointer := decidePointer(caller)
+	fromNamed, _ := named(caller)
+	fromGuarded := guarded(caller)
+	fromKept := kept(caller)
+	use(fromDecide, fromPointer, fromNamed, fromGuarded, fromKept)
+}
+
+${USE}
+`,
+    });
+    const grantOf = (text: string): string => {
+      const value = evaluatedValue(
+        at.node("app/early.go", text, "identifier", 1),
+        at.db,
+      );
+      const field =
+        value.kind === "record" ? value.fields.get("grantID") : null;
+      return field ? render(field.value) : value.kind;
+    };
+
+    expect(grantOf("fromDecide")).toBe("hole");
+    expect(grantOf("fromPointer")).toBe("hole");
+    expect(grantOf("fromNamed")).toBe("hole");
+    expect(grantOf("fromGuarded")).toBe("hole");
+    expect(grantOf("fromKept")).toBe("");
+  });
+
   it("keeps a struct open when the facts give the value it was written as somewhere else", async () => {
     const at = await project({
       "app/config.go": `package app

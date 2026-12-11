@@ -430,7 +430,7 @@ const NAMING_TYPES = new Set([
 ]);
 
 /** The struct a type is, through the named types it is declared as. */
-function structTypeOf(
+export function structTypeOf(
   type: GoNode,
   context: ReadContext,
   depth = 0,
@@ -878,10 +878,13 @@ const DERIVED_EXPRESSIONS: Partial<
     };
   },
   results: (node, context) => {
-    const names = node.node === null ? [] : namedResultsOf(node.node);
+    const unknown = new Set(node.options.map((option) => option.id));
+    const names = (node.node === null ? [] : namedResultsOf(node.node)).map(
+      (name) => (unknown.has(name.id) ? derived("unknown", name) : name),
+    );
     const [only] = names;
     if (names.length === 1 && only !== undefined) {
-      return expressionOf(only, null, context);
+      return lowerExpression(only, context);
     }
     return names.length === 0
       ? OPAQUE

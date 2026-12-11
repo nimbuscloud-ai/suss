@@ -26,6 +26,7 @@ import {
   outsideNameOf,
 } from "./bindings.js";
 import { isCommaOk, namedResultsOf, specValueOf } from "./expressions.js";
+import { builtGivenFromArm } from "./givenBack.js";
 import { addressesHandedOn, pointeeOf, readAfterCalls } from "./handedOn.js";
 import { derived, isDerived, namedOf, tempName } from "./nodes.js";
 import {
@@ -306,11 +307,16 @@ function hasNamedResults(statement: GoNode): boolean {
 /**
  * What a `return` with values gives back. One value is its own node, so
  * a name read there is looked up where it is written. A value Go reads
- * after a call that may change it is unknown.
+ * after a call that may change it is unknown, and so is each of
+ * `unknown`.
  */
-function returnedValue(values: GoNode, context: StatementContext): GoValueNode {
+function returnedValue(
+  values: GoNode,
+  unknown: readonly GoNode[],
+  context: StatementContext,
+): GoValueNode {
   const items = namedOf(values);
-  const late = readAfterCalls(items, context);
+  const late = [...readAfterCalls(items, context), ...unknown];
   const [only] = items;
   if (items.length === 1 && only) {
     return late.length === 0 ? only : derived("unknown", only);
@@ -318,21 +324,31 @@ function returnedValue(values: GoNode, context: StatementContext): GoValueNode {
   return late.length === 0 ? values : derived("afterCalls", values, 0, late);
 }
 
-/** A bare `return` in a function with named results gives those back. */
+/** A bare `return` in a function with named results gives those back, each of `unknown` as a value nobody knows. */
 function returnStatement(
   statement: GoNode,
   context: StatementContext,
+  unknown: readonly GoNode[] = [],
 ): Lowered {
   const [values] = namedOf(statement);
   if (values !== undefined) {
-    return { kind: "return", value: returnedValue(values, context) };
+    return { kind: "return", value: returnedValue(values, unknown, context) };
   }
   const fn = enclosingFunction(statement);
   return {
     kind: "return",
     value:
-      fn !== null && hasNamedResults(statement) ? derived("results", fn) : null,
+      fn !== null && hasNamedResults(statement)
+        ? derived("results", fn, 0, unknown)
+        : null,
   };
+}
+
+/** The plain reader's `return`, which leaves unknown what an arm gives back of a value the function built. */
+function plainReturn(statement: GoNode, context: StatementContext): Lowered {
+  const fn = enclosingFunction(statement);
+  const unknown = fn === null ? [] : builtGivenFromArm(statement, fn, context);
+  return returnStatement(statement, context, unknown);
 }
 
 /** The initializer of an `if`, a `switch` or a `for` clause. */
@@ -664,6 +680,9 @@ export function plainStatement(
   node: GoValueNode,
   context: StatementContext,
 ): Lowered {
+  if (!isDerived(node) && node.type === "return_statement") {
+    return plainReturn(node, context);
+  }
   if (isDerived(node) || !SIMPLE_STATEMENTS.has(node.type)) {
     return lowerStatement(node, context);
   }

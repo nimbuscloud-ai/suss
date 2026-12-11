@@ -600,6 +600,26 @@ is a hole named after the field. Structs nested more than six deep by
 value are holes, so a broken file whose struct contains itself can't
 loop.
 
+The plain reader leaves a struct, a map or a slice that a function
+built for a local unknown when a `return` inside an `if`, a `switch`
+or a loop gives it back. The engine's plain run drops what an arm that
+returns leaves behind, and reads the value it returned as the arms that
+go on leave it. Without this, the caller below would read `grantID` as
+`""` alone, and a write after the branch would show up in what the arm
+gave back:
+
+```go
+b := basis{}
+if caller == "root" {
+	b.grantID = "root"
+	return b // unknown to the caller
+}
+return b
+```
+
+The sound run keeps what each arm returned, so its reader is left as
+it was.
+
 ### Every run
 
 `soundValueOf` gives a hole wherever some run could give a value the
@@ -636,6 +656,10 @@ or element. A route path built from a package constant is settled by
 
 - A struct copied by value shares nothing with the original in Go, and
   the reader treats a copy as the same object.
+- A `return` inside a branch that gives back a parameter or what a call
+  returned is still read as the arms that go on leave it. With `b` a
+  parameter, `if g == nil { return b }` followed by `b.allowed = true`
+  reads the early return's `allowed` as `true`.
 - A `break` inside an `if` inside a case is not followed in the plain
   reader, so the statements after it count as run.
 - `*p = v` makes `p` a hole, and the local `x` when `p := &x` declared
