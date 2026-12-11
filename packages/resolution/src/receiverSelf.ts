@@ -122,40 +122,34 @@ export const SELF_RULES: readonly Rule[] = [
   rule(
     "overridingMember",
     [v("x"), v("m")],
+    // The read is written last: asked from the member, demand would
+    // otherwise go through every read of the name before the class.
     [
-      lit("readsProperty", v("x"), v("o"), v("n")),
       lit("dispatchedName", v("n")),
       lit("selfBehind", v("o"), v("s"), v("form")),
       lit("receiverClass", v("s"), v("c")),
       lit("overriddenIn", v("c"), v("n"), v("m")),
+      lit("readsProperty", v("x"), v("o"), v("n")),
     ],
     "a subclass's member",
   ),
-  // Walked forward from each class declaring the name: walking back from
-  // the base would ask what every base in the project comes to.
   rule(
     "overriddenIn",
     [v("c"), v("n"), v("m")],
     [
-      lit("holdsProperty", v("d"), v("n"), v("m")),
-      lit("extends", v("d"), v("x")),
-      lit("comesTo", v("x"), v("b")),
+      lit("childDeclares", v("b"), v("n"), v("m")),
       lit("hasAncestor", v("b"), v("c")),
     ],
   ),
-  // The same reads, found from the overriding member.
+  // Walked forward from each class declaring the name: walking back from
+  // the base would ask what every base in the project comes to.
   rule(
-    "overriddenSelfRead",
-    [v("m"), v("x")],
+    "childDeclares",
+    [v("b"), v("n"), v("m")],
     [
       lit("holdsProperty", v("d"), v("n"), v("m")),
-      lit("dispatchedName", v("n")),
-      lit("extends", v("d"), v("e")),
-      lit("comesTo", v("e"), v("b")),
-      lit("hasAncestor", v("b"), v("c")),
-      lit("receiverClass", v("s"), v("c")),
-      lit("selfBehind", v("o"), v("s"), v("form")),
-      lit("readsProperty", v("x"), v("o"), v("n")),
+      lit("extends", v("d"), v("x")),
+      lit("comesTo", v("x"), v("b")),
     ],
   ),
 ];

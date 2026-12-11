@@ -1841,14 +1841,14 @@ runs it. The rules derive:
 ```
 receiverClass(s, c)         s is a method's own receiver and c the
                             class it is one of, or is
-overriddenIn(c, n, m)       a class descending from c declares m under
-                            the name n, walked forward from each class
+childDeclares(b, n, m)      a class extending b declares m under the
+                            name n, walked forward from each class
                             declaring n
+overriddenIn(c, n, m)       a class descending from c declares m under
+                            the name n
 overridingMember(x, m)      x reads n off a method's own receiver, and
-                            m overrides it. The property read step
-                            reads it
-overriddenSelfRead(m, x)    the same, asked from m, which a
-                            `callsFunction` rule reads
+                            m overrides it. The property read step and
+                            a `callsFunction` rule read it
 ```
 
 Only a `dispatchedName` counts, so TypeScript's `#name` and Python's
@@ -1860,6 +1860,17 @@ method with no body to run, `abstractMember(m)`, is set aside by
 override settle on the override. The TypeScript store reads the files
 that import a class's file when a rule asks `overriddenIn` about the
 class, since a subclass is in one of them.
+
+`overridingMember` is asked from the read, when a value steps through
+it, and from the member, when `callsLeadingTo` walks back from an
+override to the calls that run it. The demand rewrite orders a body by
+how many columns each literal has bound, and keeps written order
+between equals. So the read is written last: asked from the member,
+the walk then reaches the class and the receiver before it reads
+anything by name, and asked from the read, it binds the name first and
+goes through the class from there. `childDeclares` is asked by name,
+so one evaluation reads the classes declaring a name once for every
+class it asks about.
 
 A walk that knows the subclass a method runs on knows which of those
 members runs. When the receiver of a call is itself a call on `self`,
