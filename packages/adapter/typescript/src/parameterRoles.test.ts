@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -264,6 +265,52 @@ describe("a handler that takes the response from the framework", () => {
       }),
     ]);
     expect(handler?.confidence.level).toBe("low");
+  });
+
+  it("keeps what a caught throw skipped off each way its path splits past a send", async () => {
+    // The return in the catch keeps the path through the throw from merging
+    // with the one that ran `body.save()`.
+    const handlers = await handlersOf(
+      `@Get("a") a(@Body() body: any, @Res() res: any) {
+         try {
+           if (body.bad) { throw new Error("bad"); }
+           body.save();
+         } catch (e) {
+           if (body.c) { return; }
+         }
+         body.a && (body.b ? res.status(202).json({}) : body.x());
+         return;
+       }`,
+      projectListing("platform-json"),
+    );
+    const unread = (
+      handlers.get("ThingsController.a")?.transitions ?? []
+    ).filter(
+      (t) =>
+        t.output.type === "response" &&
+        t.output.statusCode?.type === "unresolved",
+    );
+    const bad = {
+      type: "truthinessCheck",
+      subject: {
+        type: "derived",
+        from: { type: "input", inputRef: "body", path: [] },
+        derivation: { type: "propertyAccess", property: "bad" },
+      },
+      negated: false,
+    };
+    const callsWhere = (first: unknown): string[][] =>
+      unread
+        .filter((t) => isDeepStrictEqual(t.conditions[0], first))
+        .map((t) =>
+          t.effects.flatMap((e) => (e.type === "invocation" ? [e.callee] : [])),
+        );
+
+    expect(callsWhere(bad)).toEqual([[], [], ["body.x"]]);
+    expect(callsWhere({ type: "negation", operand: bad })).toEqual([
+      ["body.save"],
+      ["body.save", "body.x"],
+    ]);
   });
 
   it("leaves the response to the framework when its decorator passes the option back", async () => {

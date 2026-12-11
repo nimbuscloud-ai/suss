@@ -68,8 +68,7 @@ interface PathCond<Cond> {
 
 interface CaughtAt<Cond> {
   readonly thrown: StructuredStatement<Cond>;
-  readonly site: unknown;
-  readonly surely: boolean;
+  readonly caught: CaughtIn;
 }
 
 /**
@@ -82,16 +81,15 @@ function caughtThrowStep<Cond, Terminal>(
   caught: CaughtIn,
   ctx: Ctx<Cond, Terminal>,
 ): PathCond<Cond> {
-  const { site, surely } = caught;
   const bySite =
     ctx.caughtThrowSteps.get(thrown) ?? new Map<unknown, PathCond<Cond>>();
   ctx.caughtThrowSteps.set(thrown, bySite);
-  const known = bySite.get(site);
+  const known = bySite.get(caught.site);
   if (known !== undefined) {
     return known;
   }
-  const step = untestedStep<Cond>({ caughtAt: { thrown, site, surely } });
-  bySite.set(site, step);
+  const step = untestedStep<Cond>({ caughtAt: { thrown, caught } });
+  bySite.set(caught.site, step);
   return step;
 }
 
@@ -113,10 +111,12 @@ function caughtThrowsOn<Cond, Terminal>(
   const found: CaughtThrow<Terminal>[] = [];
   for (const cond of path) {
     if (cond.caughtAt !== undefined) {
+      const { thrown, caught } = cond.caughtAt;
       found.push({
-        thrown: ctx.terminalsByStmt.get(cond.caughtAt.thrown) ?? [],
-        site: cond.caughtAt.site,
-        surely: cond.caughtAt.surely,
+        thrown: ctx.terminalsByStmt.get(thrown) ?? [],
+        site: caught.site,
+        surely: caught.surely,
+        ...(caught.skipped === undefined ? {} : { skipped: caught.skipped }),
       });
     }
   }
@@ -1210,6 +1210,8 @@ export interface CaughtThrow<Terminal> {
   readonly site: unknown;
   /** Whether one of its handlers surely caught it, so it went no further out. */
   readonly surely: boolean;
+  /** The lines of the try body the throw jumped over, from its `CaughtIn`. */
+  readonly skipped?: LineRange;
 }
 
 /** Which loop and which try a terminal is written in, as effect placement reads them. */

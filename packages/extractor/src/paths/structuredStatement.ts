@@ -97,6 +97,8 @@ export interface CaughtIn {
   readonly handlers: readonly number[];
   /** Whether one of them surely catches it, so it goes no further out. */
   readonly surely: boolean;
+  /** The lines in the try body the throw jumps over on its way to the handlers, when the language reads them. */
+  readonly skipped?: LineRange;
 }
 
 /**
