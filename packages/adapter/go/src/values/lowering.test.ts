@@ -844,22 +844,31 @@ func Decode(b []byte, s *store) {
     expect(valueAt(at, file, "b, &cfg", "identifier")).toBe("{b}");
   });
 
-  it("leaves a write through a pointer opaque", async () => {
+  it("lets go of a pointer, and the local it was declared to point at, after a write through it", async () => {
     const at = await project({
       "app/pointer.go": `package app
 
 ${USE}
 
-func Pointer() {
+type manifest struct{ web *string }
+
+func Pointer(m *manifest) {
 	code := 200
 	p := &code
 	*p = 500
-	use(code)
+	copied := new(manifest)
+	*copied = *m
+	use(code, copied.web != nil)
 }
 `,
     });
+    const file = "app/pointer.go";
 
-    expect(soundAt(at, "app/pointer.go", "code)", "identifier")).toBe("{code}");
+    expect(soundAt(at, file, "code,", "identifier")).toBe("{code}");
+    expect(valueAt(at, file, "code,", "identifier")).toBe("{code}");
+    expect(valueAt(at, file, "copied.web != nil", "binary_expression")).toBe(
+      "{value}",
+    );
   });
 });
 

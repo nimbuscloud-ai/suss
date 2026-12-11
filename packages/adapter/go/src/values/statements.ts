@@ -26,7 +26,7 @@ import {
   outsideNameOf,
 } from "./bindings.js";
 import { isCommaOk, namedResultsOf, specValueOf } from "./expressions.js";
-import { addressesHandedOn, readAfterCalls } from "./handedOn.js";
+import { addressesHandedOn, pointeeOf, readAfterCalls } from "./handedOn.js";
 import { derived, isDerived, namedOf, tempName } from "./nodes.js";
 import {
   caseValuesOf,
@@ -80,10 +80,25 @@ function writesThroughPointer(target: GoNode): boolean {
   );
 }
 
+/** After `*p = v`, the pointer and the local `p := &x` declared it to point at are holes. */
+function throughPointer(target: GoNode): Lowered {
+  const pointer = target.childForFieldName("operand");
+  if (pointer === null) {
+    return OPAQUE;
+  }
+  const pointee = pointeeOf(pointer);
+  return {
+    kind: "block",
+    body: [pointer, ...(pointee === null ? [] : [pointee])].map((written) =>
+      derived("pointedAt", written),
+    ),
+  };
+}
+
 /** One value to one target: an assignment, or the value alone for `_`. */
 function single(target: GoNode, value: GoValueNode): Lowered {
   if (writesThroughPointer(target)) {
-    return OPAQUE;
+    return throughPointer(target);
   }
   return isBlank(target)
     ? { kind: "expression", value }

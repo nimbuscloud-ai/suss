@@ -13,7 +13,7 @@ import { declaresType, localDeclarationFor } from "./bindings.js";
 import { namedOf, peelParens } from "./nodes.js";
 import { BUILTIN, originOf } from "./origin.js";
 import { leavesArgumentsAlone } from "./rows.js";
-import { declaredAsPointer, takesAddress } from "./writes.js";
+import { declaredAsPointer, declaredValueOf, takesAddress } from "./writes.js";
 
 import type { GoNode } from "../parser.js";
 import type { FileView } from "./origin.js";
@@ -46,6 +46,14 @@ export function localRootOf(node: GoNode): GoNode | null {
   }
   const operand = bare.childForFieldName("operand");
   return operand === null ? null : localRootOf(operand);
+}
+
+/** The local a pointer local was declared to point at, as `x` in `p := &x`. */
+export function pointeeOf(pointer: GoNode): GoNode | null {
+  const bare = peelParens(pointer);
+  const local = bare.type === "identifier" ? localDeclarationFor(bare) : null;
+  const value = local === null ? undefined : declaredValueOf(local.name);
+  return value === undefined ? null : addressedLocal(value);
 }
 
 /** What `&x`, `&x.f` or `&x[i]` takes the address of, when it starts at a local. */

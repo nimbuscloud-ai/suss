@@ -638,7 +638,9 @@ or element. A route path built from a package constant is settled by
   the reader treats a copy as the same object.
 - A `break` inside an `if` inside a case is not followed in the plain
   reader, so the statements after it count as run.
-- `*p = v` is opaque.
+- `*p = v` makes `p` a hole, and the local `x` when `p := &x` declared
+  it. A read through any other pointer to that variable still gives the
+  value from before the write.
 - `make` has no row, so a slice or a map it makes is a hole. The sound
   reader lets go of every argument of a call with no row, so `copy`
   makes its source a hole too.
