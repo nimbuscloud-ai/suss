@@ -220,6 +220,45 @@ describe("a pages API route that sets the status before res.json", () => {
 
     expect(summaries.map(statusesOf)).toEqual([[202, 405]]);
   });
+
+  it("sends through res.send, res.end and Node's own status writes", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/pages/api/items.ts",
+      `
+        import type { NextApiRequest, NextApiResponse } from "next";
+
+        export default function handler(req: NextApiRequest, res: NextApiResponse) {
+          if (req.method !== "POST") {
+            res.status(405).end();
+            return;
+          }
+          if (!req.body) {
+            res.writeHead(400);
+            res.end("missing");
+            return;
+          }
+          if (req.query.draft) {
+            res.status(202).send("queued");
+            return;
+          }
+          if (req.query.quiet) {
+            res.statusCode = 204;
+            res.end();
+            return;
+          }
+          res.send("made");
+        }
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [nextjsFramework()],
+    }).extractAll();
+
+    expect(summaries.map(statusesOf)).toEqual([[200, 202, 204, 400, 405]]);
+    expect(summaries[0]?.confidence.level).toBe("high");
+  });
 });
 
 describe("a pages API route that hands its response on", () => {

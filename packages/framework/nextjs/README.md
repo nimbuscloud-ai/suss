@@ -24,8 +24,11 @@ adapter reads. It covers:
   `/api/orders/{id}`. A directory in parentheses groups files and does
   not appear in the URL. A catch-all is named after its parameter.
 - **Terminals**: `NextResponse.json`, `Response.json`,
-  `NextResponse.redirect`, `res.status(n).json(body)` in a pages
-  handler, and `throw`.
+  `NextResponse.redirect`, and `throw`. In a pages handler,
+  `res.json(body)`, `res.send(body)` and `res.end()`, after
+  `res.status(n)` or not, and a stream piped into `res`. A status set
+  on a line of its own with `res.status(n)`, `res.writeHead(n)` or
+  `res.statusCode = n` is the one the next send sends.
 - **Input mapping**: the request first, the route context second.
 
 A route found here pairs with a client that calls the same URL. It also

@@ -25,7 +25,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "2";
+const VERSION = "3";
 
 const ROUTE_METHODS = [
   "GET",
@@ -170,6 +170,39 @@ function configFilesFor(files: readonly string[]): string[] {
 }
 
 /** The functions a `"use server"` directive turns into server actions, each bound by its module and name. */
+/** `res.status(404).json(body)` in a pages handler: the status it passes. */
+function pagesSendAfterStatus(method: string): TerminalPattern {
+  return {
+    kind: "response",
+    match: {
+      type: "parameterMethodCall",
+      parameterPosition: 1,
+      methodChain: ["status", method],
+    },
+    extraction: {
+      statusCode: { from: "argument", position: 0 },
+      body: { from: "argument", position: 0 },
+    },
+  };
+}
+
+/** `res.json(body)` in a pages handler: the status set before it, or 200. */
+function pagesSend(method: string): TerminalPattern {
+  return {
+    kind: "response",
+    match: {
+      type: "parameterMethodCall",
+      parameterPosition: 1,
+      methodChain: [method],
+    },
+    extraction: {
+      body: { from: "argument", position: 0 },
+      defaultStatusCode: 200,
+      sendsWrittenStatus: true,
+    },
+  };
+}
+
 const SERVER_ACTIONS: DeclaredDiscoveryPattern = {
   kind: "action",
   match: {
@@ -272,33 +305,13 @@ export function nextjsFramework(): PatternPack {
         },
         extraction: { defaultStatusCode: 307 },
       },
-      {
-        // A pages handler writes to the response object passed to it, as
-        // an Express handler does.
-        kind: "response",
-        match: {
-          type: "parameterMethodCall",
-          parameterPosition: 1,
-          methodChain: ["status", "json"],
-        },
-        extraction: {
-          statusCode: { from: "argument", position: 0 },
-          body: { from: "argument", position: 0 },
-        },
-      },
-      {
-        kind: "response",
-        match: {
-          type: "parameterMethodCall",
-          parameterPosition: 1,
-          methodChain: ["json"],
-        },
-        extraction: {
-          body: { from: "argument", position: 0 },
-          defaultStatusCode: 200,
-          sendsWrittenStatus: true,
-        },
-      },
+      // A pages handler writes to the response object passed to it, as
+      // an Express handler does.
+      pagesSendAfterStatus("json"),
+      pagesSend("json"),
+      pagesSendAfterStatus("send"),
+      pagesSend("send"),
+      pagesSendAfterStatus("end"),
       // A pages handler's response is Node's, so `res.end()` and a stream
       // piped into it send it.
       ...nodeResponseTerminals({ parameterPosition: 1 }),
