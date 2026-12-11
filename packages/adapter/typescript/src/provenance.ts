@@ -15,7 +15,7 @@ import { sourceRefsOf } from "@suss/extractor";
 import { constantOf } from "@suss/values";
 
 import { nodeOfValue } from "./resolve/callOps.js";
-import { evaluatedValue } from "./values/evaluator.js";
+import { evaluatedForUnit } from "./values/evaluator.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
 import type {
@@ -114,7 +114,7 @@ function refsOf(
       const one = byLeaf.get(leaf);
       return one === undefined ? null : inputOf(one, func);
     },
-    literalAt: (key) => literalAt(nodes.get(key), resolution),
+    literalAt: (key) => literalAt(nodes.get(key), func, resolution),
     textAt: (key) => nodes.get(key)?.getText() ?? null,
   };
   return sourceRefsOf(
@@ -156,12 +156,13 @@ function boundByParameterOf(element: BindingElement, func: FunctionRoot) {
   );
 }
 
-/** The constant a value the source writes out settles to, or undefined when it has none. */
+/** The constant a value the source writes out settles to for any caller of the unit, or undefined when it has none. */
 function literalAt(
   node: Node | undefined,
+  func: FunctionRoot,
   resolution: ResolutionStore,
 ): string | number | boolean | null | undefined {
   return node === undefined
     ? undefined
-    : constantOf(evaluatedValue(node, resolution));
+    : constantOf(evaluatedForUnit(node, func, resolution));
 }

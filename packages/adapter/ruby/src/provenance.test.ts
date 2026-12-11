@@ -201,4 +201,76 @@ describe("where a Rails action's values came from", () => {
       right: { type: "literal", value: "mine" },
     });
   });
+
+  it("reads a method's own parameter as its input, not as what its one caller passes", async () => {
+    write("app/models/order.rb", [
+      "class Order < ApplicationRecord",
+      "  def self.mark(flag)",
+      "    Order.create(admin: !!flag, plain: flag)",
+      "  end",
+      "",
+      "  def self.mark_in_block(flag)",
+      "    transaction do",
+      "      Order.create(admin: !!flag)",
+      "    end",
+      "  end",
+      "end",
+      "",
+    ]);
+    write("app/controllers/orders_controller.rb", [
+      "class OrdersController < ApplicationController",
+      "  def index",
+      "    Order.mark(false)",
+      "    Order.mark_in_block(false)",
+      "  end",
+      "end",
+      "",
+    ]);
+
+    const unread = [{ type: "unresolved", sourceText: "!!flag" }];
+    expect(sourcesIn(await actionNamed("mark"))).toEqual({
+      "field admin": unread,
+      "field plain": [{ type: "input", inputRef: "flag", path: [] }],
+    });
+    expect(sourcesIn(await actionNamed("mark_in_block"))).toEqual({
+      "field admin": unread,
+    });
+  });
+
+  it("reads a helper's head(code) off the action's argument, and head(code || 500) as no status", async () => {
+    write("app/controllers/orders_controller.rb", [
+      "class OrdersController < ApplicationController",
+      "  def index",
+      "    respond(200)",
+      "  end",
+      "",
+      "  def show",
+      "    respond_plainly(200)",
+      "  end",
+      "",
+      "  private",
+      "",
+      "  def respond(code)",
+      "    head(code || 500)",
+      "  end",
+      "",
+      "  def respond_plainly(code)",
+      "    head(code)",
+      "  end",
+      "end",
+      "",
+    ]);
+
+    const statusesOf = async (name: string) =>
+      (await actionNamed(name)).transitions.map((t) =>
+        t.output.type === "response" ? t.output.statusCode : null,
+      );
+    expect({
+      index: await statusesOf("index"),
+      show: await statusesOf("show"),
+    }).toEqual({
+      index: [null],
+      show: [{ type: "literal", value: 200 }],
+    });
+  });
 });

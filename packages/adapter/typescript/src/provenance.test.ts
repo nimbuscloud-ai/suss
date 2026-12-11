@@ -157,4 +157,32 @@ describe("where a written or selected value came from", () => {
       { type: "unresolved", sourceText: "lookUp()" },
     ]);
   });
+
+  it("reads the unit's own parameter as its input, not as what its one caller passes", async () => {
+    const direct = await provenanceOf(`
+      declare function save(tenant: unknown, id: unknown): void;
+      export function handler(flag: boolean) {
+        save(!!flag, flag);
+        return 1;
+      }
+      handler(false);
+    `);
+    const inCallback = await provenanceOf(`
+      declare function save(tenant: unknown, id: unknown): void;
+      export function handler(flag: boolean) {
+        [1].forEach(() => save(!!flag, 2));
+        return 1;
+      }
+      handler(false);
+    `);
+    const unread = [{ type: "unresolved", sourceText: "!!flag" }];
+    expect(direct.map(({ name, from }) => ({ name, from }))).toEqual([
+      { name: "tenant", from: unread },
+      { name: "id", from: [{ type: "input", inputRef: "flag", path: [] }] },
+    ]);
+    expect(inCallback.map(({ name, from }) => ({ name, from }))).toEqual([
+      { name: "tenant", from: unread },
+      { name: "id", from: [{ type: "literal", value: 2 }] },
+    ]);
+  });
 });

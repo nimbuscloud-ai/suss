@@ -18,7 +18,7 @@ import { askSourceQuestions, sourcesOf } from "./facts/resolve.js";
 import { operandsOf } from "./paths/predicates.js";
 import { bodyStorage } from "./storage.js";
 import {
-  evaluatedValue,
+  evaluatedForUnit,
   nodeOfResolutionKey,
   resolutionKeyOf,
 } from "./values/evaluator.js";
@@ -231,14 +231,12 @@ function keySources(
 
 function spellingFor(context: SourceContext): SourceSpelling<SourceLeaf> {
   const { facts } = context;
-  const unitKey = resolutionKeyOf(
-    stripDecorators(context.unit).definition,
-    facts,
-  );
+  const { definition } = stripDecorators(context.unit);
+  const unitKey = resolutionKeyOf(definition, facts);
   const requestObjects = requestObjectsByDb.get(facts) ?? [];
   return {
     inputOf: (leaf) => inputOf(leaf, unitKey, requestObjects),
-    literalAt: (key) => literalAt(key, facts),
+    literalAt: (key) => literalAt(key, definition, facts),
     textAt: (key) => nodeOfResolutionKey(key, facts)?.text ?? null,
   };
 }
@@ -269,14 +267,15 @@ function inputOf(
     : null;
 }
 
-/** The literal a written value is, or undefined when it is not one. */
+/** The literal a written value is for any caller of the unit, or undefined when it is not one. */
 function literalAt(
   key: string,
+  unit: PyNode,
   facts: Database,
 ): string | number | boolean | null | undefined {
   const node = nodeOfResolutionKey(key, facts);
   if (node === null) {
     return undefined;
   }
-  return writtenLiteralOf(evaluatedValue(node, facts));
+  return writtenLiteralOf(evaluatedForUnit(node, unit, facts));
 }

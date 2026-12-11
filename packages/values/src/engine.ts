@@ -196,6 +196,13 @@ export interface EvaluateOptions<N = unknown> {
    * in that run.
    */
   readonly arms?: ReadonlyMap<string, number>;
+  /**
+   * A function whose own parameters read as unwritten, as a reader that
+   * describes the function for every caller needs. Otherwise a parameter
+   * reads as what the project's calls pass it. None of the run is
+   * memoized, and the result comes back with nothing in it left lazy.
+   */
+  readonly openParameters?: N;
 }
 
 export interface EvaluatorOptions {
@@ -216,6 +223,8 @@ export class Evaluator<N extends object> {
   private underSite: string | undefined;
   /** The current call's `given` values, keyed by `idOf`. */
   private givenById: ReadonlyMap<unknown, Value> | undefined;
+  /** The function whose own parameters the current `evaluate` call reads as unwritten. */
+  private openParameters: N | undefined;
   private readonly statementBudget: number;
   private readonly sound: boolean;
   /** Whether the current `evaluate` call ran out of statements. */
@@ -283,8 +292,8 @@ export class Evaluator<N extends object> {
 
   /**
    * Whether this run may write to the memos. Every caller shares the
-   * memos, and a value computed with a call site's bindings or under an
-   * allocation site is true for one caller only.
+   * memos, and a value computed with a call site's bindings, under an
+   * allocation site or with parameters open is true for one caller only.
    */
   private remembers(
     bindings: ReadonlyMap<string, Value> | null = null,
@@ -292,7 +301,8 @@ export class Evaluator<N extends object> {
     return (
       bindings === null &&
       this.underSite === undefined &&
-      this.givenById === undefined
+      this.givenById === undefined &&
+      this.openParameters === undefined
     );
   }
 
@@ -317,6 +327,16 @@ export class Evaluator<N extends object> {
   }
 
   private runOf(node: N, options: EvaluateOptions<N>): Value {
+    const open = options.openParameters;
+    if (open === undefined) {
+      return this.runWithGiven(node, options);
+    }
+    return this.withOpenParameters(open, () =>
+      forcedThrough(this.runWithGiven(node, options)),
+    );
+  }
+
+  private runWithGiven(node: N, options: EvaluateOptions<N>): Value {
     if (this.sound) {
       return this.withinBudget(() =>
         forcedThrough(this.evaluateUnderSite(node, options)),
@@ -432,6 +452,22 @@ export class Evaluator<N extends object> {
     }
   }
 
+  private withOpenParameters<T>(fn: N, run: () => T): T {
+    const previous = this.openParameters;
+    this.openParameters = fn;
+    try {
+      return run();
+    } finally {
+      this.openParameters = previous;
+    }
+  }
+
+  /** A hole for a parameter of the function the current run reads with its parameters open. */
+  private openParameter(root: N, name: string): Value | undefined {
+    const open = this.openParameters;
+    return open !== undefined && this.same(root, open) ? hole(name) : undefined;
+  }
+
   private evaluateUnderSite(node: N, options: EvaluateOptions<N>): Value {
     if (options.site === undefined) {
       return this.valueAt(node, options, TARGET);
@@ -481,7 +517,8 @@ export class Evaluator<N extends object> {
       state.picks = emptyPicks();
     }
     for (const { name } of shape?.parameters ?? []) {
-      const supplied = bindings?.get(name);
+      const supplied =
+        bindings?.get(name) ?? this.openParameter(site.root, name);
       if (supplied === undefined) {
         state.parameters.add(name);
       } else {
