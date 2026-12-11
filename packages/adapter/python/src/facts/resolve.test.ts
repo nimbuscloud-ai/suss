@@ -953,6 +953,23 @@ describe("a method a base class calls on self", () => {
     ).toBe('"prod"');
   });
 
+  it("passes it to the override of a method that only raises NotImplementedError", async () => {
+    expect(
+      await modeInServer({
+        "base.py": [
+          "class Base:",
+          "    def start(self):",
+          '        return self.configure("prod")',
+          "",
+          "    def configure(self, mode):",
+          "        raise NotImplementedError",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toBe('"prod"');
+  });
+
   it("passes it to a subclass's override for a call on cls in a class method", async () => {
     expect(
       await modeInServer({
