@@ -78,8 +78,8 @@ export interface ResponseHelperCalls {
   handOffs: HandOffCall<Node>[];
   /**
    * Each call that hands the response object to code suss can't follow:
-   * a library, a function value, a helper more than four deep, or a
-   * helper that itself makes such a call.
+   * a library, a function value, a call back into a function being read,
+   * a helper more than four deep, or a helper that itself makes such a call.
    */
   unfollowed: Node[];
 }
@@ -116,10 +116,12 @@ export function responseHelperCalls(
       continue;
     }
     const helper = projectFunctionCalled(call, reading.resolveCallee);
-    if (helper === func || (helper !== null && depth.includes(helper))) {
-      continue;
-    }
-    if (helper === null || depth.length >= MAX_HELPER_DEPTH) {
+    if (
+      helper === null ||
+      helper === func ||
+      depth.includes(helper) ||
+      depth.length >= MAX_HELPER_DEPTH
+    ) {
       found.unfollowed.push(call);
       continue;
     }

@@ -75,11 +75,19 @@ const STATUS_WRITES: StatusWritePattern[] = [
   },
 ];
 
-/** The branches of the function named `name`, with `next` at position 2 when `continuation` is set. */
+interface Reading {
+  /** `next` at position 2 is the continuation. */
+  continuation?: boolean;
+  /** The function to read, `handler` when unset. */
+  name?: string;
+  /** Terminals the unit has besides Express's. */
+  patterns?: TerminalPattern[];
+}
+
+/** The branches of one function in the source, read with Express's patterns. */
 function branchesOf(
   source: string,
-  continuation = false,
-  name = "handler",
+  { continuation = false, name = "handler", patterns = [] }: Reading = {},
 ): RawBranch[] {
   const project = createTestProject();
   project.createSourceFile("/handler.ts", source);
@@ -95,7 +103,7 @@ function branchesOf(
   const store = new ResolutionStore();
   return extractRawBranches(
     handler,
-    EXPRESS,
+    [...EXPRESS, ...patterns],
     [],
     [],
     undefined,
@@ -157,9 +165,9 @@ describe("a project function the handler hands its response object to", () => {
         sendWith(res, Number(req.query.code), {});
       }
     `;
-    expect(statusesOf(branchesOf(source, false, "created"))).toEqual([201]);
-    expect(statusesOf(branchesOf(source, false, "failed"))).toEqual([500]);
-    expect(statusesOf(branchesOf(source, false, "chosen"))).toEqual([
+    expect(statusesOf(branchesOf(source, { name: "created" }))).toEqual([201]);
+    expect(statusesOf(branchesOf(source, { name: "failed" }))).toEqual([500]);
+    expect(statusesOf(branchesOf(source, { name: "chosen" }))).toEqual([
       "Number(req.query.code)",
     ]);
   });
@@ -192,7 +200,7 @@ describe("a project function the handler hands its response object to", () => {
     expect(statusesOf(branches)).toEqual([404]);
   });
 
-  it("doesn't read a function again while reading it", () => {
+  it("leaves the response unread on a path that calls back into a function being read", () => {
     const branches = branchesOf(`
       function attempt(res: any, left: number) {
         if (left > 0) {
@@ -208,7 +216,10 @@ describe("a project function the handler hands its response object to", () => {
         attempt(res, Number(req.query.tries));
       }
     `);
-    expect(statusesOf(branches)).toEqual([503]);
+    expect(statusesOf(branches)).toEqual([
+      503,
+      "attempt(res, Number(req.query.tries))",
+    ]);
   });
 
   it("leaves the response unread past four functions deep, named after the handler's call", () => {
@@ -319,7 +330,7 @@ describe("a response handed to a library suss can't follow", () => {
         next();
       }
     `;
-    expect(statusesOf(branchesOf(source, true))).toEqual([]);
+    expect(statusesOf(branchesOf(source, { continuation: true }))).toEqual([]);
     expect(statusesOf(branchesOf(source))).toEqual(["log(req, res)"]);
   });
 
@@ -331,7 +342,7 @@ describe("a response handed to a library suss can't follow", () => {
         authenticate("local")(req, res, next);
       }
     `,
-      true,
+      { continuation: true },
     );
     expect(statusesOf(branches)).toEqual([]);
   });
