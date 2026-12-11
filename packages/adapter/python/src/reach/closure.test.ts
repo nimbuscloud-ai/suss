@@ -136,6 +136,61 @@ describe("the functions a route reaches", () => {
     ]);
   });
 
+  it("reads a call on what a call on self gave back against the subclass the method runs on", async () => {
+    write("app/main.py", [
+      ...APP_HEADER,
+      "class CreateLedger:",
+      "    def post(self):",
+      "        return 1",
+      "",
+      "class VoidLedger:",
+      "    def post(self):",
+      "        return 2",
+      "",
+      "class BaseJob:",
+      "    def finish(self):",
+      "        return self.ledger().post()",
+      "",
+      "class CreateJob(BaseJob):",
+      "    def ledger(self):",
+      "        return CreateLedger()",
+      "",
+      "class VoidJob(BaseJob):",
+      "    def ledger(self):",
+      "        return VoidLedger()",
+      "",
+      '@app.post("/create")',
+      "def create():",
+      "    return CreateJob().finish()",
+      "",
+      '@app.post("/any")',
+      "def any_job():",
+      "    return BaseJob().finish()",
+    ]);
+
+    const summaries = await extract();
+    const posted = summaries.find(
+      (summary) =>
+        summary.identity.name === "post" &&
+        summary.identity.exportPath?.[0] === "CreateLedger",
+    );
+    const onCreate = unitOn(summaries, "finish", "CreateJob");
+    expect(calls(onCreate)).toContainEqual([
+      "self.ledger().post",
+      summaryIdentifier(posted as BehavioralSummary),
+    ]);
+    expect(onCreate.gaps).toEqual([]);
+    // On its own class either subclass's `ledger` may run.
+    const own = unitNamed(summaries, "finish");
+    expect(own.gaps.map((gap) => [gap.callee, gap.description])).toEqual([
+      [
+        "self.ledger().post",
+        expect.stringContaining("more than one possible source"),
+      ],
+      ["self.ledger", expect.stringContaining("in a mixin")],
+    ]);
+  });
+
   it("gives a helper the route calls a library summary and links the call to it", async () => {
     write("app/store.py", ["def read_orders():", "    return fetch_all()"]);
     write("app/main.py", [

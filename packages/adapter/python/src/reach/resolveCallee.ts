@@ -23,6 +23,8 @@ import {
   noteKeyRead,
   RECEIVER_STORE_NAME,
   resolutionProgram,
+  returnedOutcome,
+  returnedValues,
   SELF_AS_CLASS_NAME,
   SELF_AS_INSTANCE_NAME,
   selfFormOf,
@@ -214,11 +216,79 @@ function onReceiverClass(
   if (sentTo !== null) {
     return methodOn(sentTo, read.name, ctx);
   }
+  const onSubclass =
+    own === null || site.receiverClass === undefined
+      ? null
+      : returnedOnSubclass(call, read.name, own, site, ctx);
+  if (onSubclass !== null) {
+    return onSubclass;
+  }
   const receiverClass =
     settled.kind === "followed" ? onlyClassOf(read.key, ctx) : null;
   return receiverClass === null || settled.kind !== "followed"
     ? null
     : { kind: "followed", target: runningOn(settled.target, receiverClass) };
+}
+
+/**
+ * The method a call runs on what a call on the own receiver gave back,
+ * as `self.ledger().post()`, on the subclass the scanned method runs on.
+ * The rules answer for every override `ledger` may be, and on one
+ * subclass only the one its own lookup finds runs. Null for any other
+ * receiver.
+ */
+function returnedOnSubclass(
+  call: PyNode,
+  name: string,
+  own: OwnReceiver,
+  site: CallSite,
+  ctx: ResolveContext,
+): CalleeResolution | null {
+  const sent = ownCallBefore(call, own, site, ctx);
+  if (sent === null) {
+    return null;
+  }
+  const runs = memberOf(ctx.facts, own.cls.key, sent, resolutionProgram());
+  if (runs === null) {
+    return { kind: "stopped", reason: "unsettledValue" };
+  }
+  const returned = returnedValues(ctx.facts, runs);
+  resolveCalls(ctx.facts, returned);
+  const cls = onlyClassAmong(
+    returned.flatMap((key) => answersFor(ctx.facts, "wantedObjectOf", key)),
+    ctx,
+  );
+  if (cls !== null) {
+    return methodOn(cls, name, ctx) ?? NO_DECLARATION;
+  }
+  const outcome = returnedOutcome(ctx.facts, runs);
+  return {
+    kind: "stopped",
+    reason: STOP_FOR[outcome.kind] ?? "unsettledValue",
+  };
+}
+
+/** The method a call's receiver calls on the scanned method's own receiver, `ledger` in `self.ledger().post()`. */
+function ownCallBefore(
+  call: PyNode,
+  own: OwnReceiver,
+  site: CallSite,
+  ctx: ResolveContext,
+): string | null {
+  const callee = readThrough(field(call, "function"));
+  const receiver = readThrough(
+    callee?.type === "attribute" ? field(callee, "object") : null,
+  );
+  const sent =
+    receiver?.type === "call" ? readThrough(field(receiver, "function")) : null;
+  const object = sent?.type === "attribute" ? field(sent, "object") : null;
+  if (sent === null || object === null) {
+    return null;
+  }
+  const key = readKey(site.file.file, object, enclosingFunction(object));
+  return selfFormOf(ctx.facts, key, own.key) === null
+    ? null
+    : (field(sent, "attribute")?.text ?? null);
 }
 
 /** The scanned method's own receiver, and the class it runs on. */
@@ -327,7 +397,14 @@ function classOfFunction(
 
 /** The one class a value settles on, as an instance or as the class itself. */
 function onlyClassOf(key: string, ctx: ResolveContext): PythonSubclass | null {
-  const objects = answersFor(ctx.facts, "wantedObjectOf", key);
+  return onlyClassAmong(answersFor(ctx.facts, "wantedObjectOf", key), ctx);
+}
+
+function onlyClassAmong(
+  found: readonly string[],
+  ctx: ResolveContext,
+): PythonSubclass | null {
+  const objects = [...new Set(found)];
   const [only] = objects;
   if (objects.length !== 1 || only === undefined) {
     return null;

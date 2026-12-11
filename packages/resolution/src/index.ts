@@ -3,6 +3,8 @@ export {
   calleeOutcomeOf,
   calleeOutcomes,
   couldBeSettled,
+  returnedOutcome,
+  returnedValues,
   writtenSourcesOf,
 } from "./callee.js";
 export {

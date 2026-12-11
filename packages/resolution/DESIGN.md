@@ -1861,6 +1861,13 @@ override settle on the override. The TypeScript store reads the files
 that import a class's file when a rule asks `overriddenIn` about the
 class, since a subclass is in one of them.
 
+A walk that knows the subclass a method runs on knows which of those
+members runs. When the receiver of a call is itself a call on `self`,
+as `ledger` is in `ledger.post!`, the Ruby and Python walks look
+`ledger` up on that subclass and ask `returnedOutcome` about the one
+method they find, instead of reading the rules' answer for every
+override.
+
 ## Where a value came from
 
 A summary records where the value in a slot came from: a column an

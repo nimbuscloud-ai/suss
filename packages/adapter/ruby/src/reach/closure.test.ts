@@ -2766,3 +2766,105 @@ describe("what a file calls when it loads", () => {
     expect(summaries.some((s) => s.kind === "module-init")).toBe(false);
   });
 });
+
+describe("a call on what a method called on self gave back", () => {
+  /** A base class whose `finish` calls a method on what `ledger` returns, and two subclasses that each return their own ledger. */
+  function writeJobs(): void {
+    write("app/graphql/types/query_type.rb", [
+      "class Types::QueryType < Types::BaseObject",
+      "  field :create_job, String, null: false",
+      "  field :any_job, String, null: false",
+      "",
+      "  def create_job(current_user)",
+      "    CreateJob.new.finish",
+      "  end",
+      "",
+      "  def any_job(current_user)",
+      "    BaseJob.new.finish",
+      "  end",
+      "end",
+    ]);
+    write("app/jobs/base_job.rb", [
+      "class BaseJob",
+      "  def finish",
+      "    ledger.post!",
+      "  end",
+      "end",
+    ]);
+    for (const kind of ["Create", "Void"]) {
+      write(`app/jobs/${kind.toLowerCase()}_job.rb`, [
+        `class ${kind}Job < BaseJob`,
+        "  def ledger",
+        `    ${kind}Ledger.new`,
+        "  end",
+        "end",
+      ]);
+      write(`app/ledgers/${kind.toLowerCase()}_ledger.rb`, [
+        `class ${kind}Ledger`,
+        "  def post!",
+        "    puts 'posted'",
+        "  end",
+        "end",
+      ]);
+    }
+  }
+
+  function finishOn(
+    summaries: BehavioralSummary[],
+    receiverClass: string | undefined,
+  ): BehavioralSummary | undefined {
+    return summaries.find(
+      (summary) =>
+        summary.identity.name === "finish" &&
+        summary.receiverClass?.name === receiverClass,
+    );
+  }
+
+  it("reads the method the subclass's own lookup finds, on the subclass the method runs on", async () => {
+    writeJobs();
+
+    const summaries = await extract();
+    const posted = summaries.find(
+      (summary) =>
+        summary.identity.name === "post!" &&
+        summary.location.file === "app/ledgers/create_ledger.rb",
+    );
+    const onCreate = finishOn(summaries, "CreateJob");
+    expect(onCreate).toBeDefined();
+    expect(calls(onCreate as BehavioralSummary)).toContainEqual([
+      "ledger.post!",
+      summaryIdentifier(posted as BehavioralSummary),
+    ]);
+    expect(onCreate?.gaps).toEqual([]);
+  });
+
+  it("leaves the call unfollowed in the base class's own summary, where either subclass's method may run", async () => {
+    writeJobs();
+
+    const summaries = await extract();
+    const own = finishOn(summaries, undefined);
+    expect(calls(own as BehavioralSummary)).toEqual([]);
+    expect(own?.gaps.map((gap) => [gap.callee, gap.description])).toEqual([
+      [
+        "ledger.post!",
+        expect.stringContaining("more than one possible source"),
+      ],
+    ]);
+  });
+
+  it("reads nothing off a call on self the subclass answers with an attribute", async () => {
+    writeJobs();
+    write("app/jobs/refund_job.rb", [
+      "class RefundJob < BaseJob",
+      "  attr_accessor :ledger",
+      "end",
+    ]);
+    writeQueryType("refund_job", ["RefundJob.new.finish"]);
+
+    const summaries = await extract();
+    const onRefund = finishOn(summaries, "RefundJob");
+    expect(onRefund).toBeDefined();
+    expect(calls(onRefund as BehavioralSummary)).toEqual([]);
+    expect(onRefund?.gaps).toEqual([]);
+  });
+});
