@@ -195,41 +195,11 @@ describe("resolveSubject: destructured binding", () => {
   });
 
   it.each([
-    ["const [label] = load();", 0],
-    ["const [, label] = load();", 1],
-  ])("reads the element %s takes", (declaration, index) => {
-    expect(subjectOfLabel(declaration)).toEqual({
-      type: "derived",
-      from: loaded,
-      derivation: { type: "indexAccess", index },
-    });
-  });
-
-  it("reads an element of a property, and a property of an element", () => {
-    expect(subjectOfLabel("const { items: [label] } = load();")).toEqual({
-      type: "derived",
-      from: {
-        type: "derived",
-        from: loaded,
-        derivation: { type: "destructured", field: "items" },
-      },
-      derivation: { type: "indexAccess", index: 0 },
-    });
-    expect(subjectOfLabel("const [{ id: label }] = load();")).toEqual({
-      type: "derived",
-      from: {
-        type: "derived",
-        from: loaded,
-        derivation: { type: "indexAccess", index: 0 },
-      },
-      derivation: { type: "destructured", field: "id" },
-    });
-  });
-
-  it.each([
     ["the rest of an object", "const { id, ...label } = load();"],
     ["a computed key", 'const { ["id"]: label } = load();'],
-    ["the rest of an array", "const [first, ...label] = load();"],
+    ["a position", "const [label] = load();"],
+    ["a position in an object", "const { items: [label] } = load();"],
+    ["a property of a position", "const [{ id: label }] = load();"],
   ])("leaves a name that takes %s unresolved", (_, declaration) => {
     expect(subjectOfLabel(declaration)).toEqual({
       type: "unresolved",
@@ -1212,6 +1182,7 @@ describe("resolveSubject: a name the unit captures", () => {
     const file = createTestProject().createSourceFile(
       "/panel.ts",
       `declare function useThing(): any;
+       declare function useState(value: any): [any, (next: any) => void];
        declare function useRef(value?: any): { current: any };
        declare function useEffect(run: () => void): void;
        declare function format(value: any): any;
@@ -1270,6 +1241,26 @@ describe("resolveSubject: a name the unit captures", () => {
         derivation: { type: "propertyAccess", property: "quiet" },
       },
     ]);
+  });
+
+  it("keeps two useState values apart in the component, and reads each as state where a handler captures it", () => {
+    const declared =
+      "const [hasMore] = useState(true); const [loading] = useState(false);";
+
+    expect(
+      seenIn(`${declared} seen(hasMore); seen(loading);`, { unit: "Panel" }),
+    ).toEqual([unresolved("hasMore"), unresolved("loading")]);
+    expect(
+      seenIn(`${declared} function onSave() { seen(hasMore); seen(loading); }`),
+    ).toEqual([state("hasMore"), state("loading")]);
+  });
+
+  it("leaves a captured element of an input unresolved, as the component reads it", () => {
+    expect(
+      seenIn(
+        "const [first] = (props as any).items; function onSave() { seen(first); }",
+      ),
+    ).toEqual([unresolved("first")]);
   });
 
   it("reads a call the unit makes on a captured value as that call", () => {

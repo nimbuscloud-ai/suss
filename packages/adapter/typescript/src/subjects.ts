@@ -17,7 +17,11 @@ import {
   thenParameterLink,
 } from "./promiseThen.js";
 import { mayRunIn } from "./resolve/unitCalls.js";
-import { bindingStepsOf, takenApartBy } from "./walk/bindingPattern.js";
+import {
+  bindingPathOf,
+  bindingStepsOf,
+  takenApartBy,
+} from "./walk/bindingPattern.js";
 import { peelValue } from "./walk/unwrap.js";
 
 import type { Derivation, ValueRef } from "@suss/behavioral-ir";
@@ -243,7 +247,7 @@ function subjectAt(expr: Expression, place: Place): ValueRef {
     }
     const resolved = resolveLocal(expr, decl, place);
     if (isCaptured(decl, place.unit)) {
-      return capturedValue(expr, decl, resolved, place.unit);
+      return capturedValue(expr, decl, resolved, place);
     }
     return resolved ?? { type: "unresolved", sourceText };
   }
@@ -269,15 +273,38 @@ function capturedValue(
   name: Identifier,
   decl: LocalDeclaration,
   resolved: ValueRef | null,
-  unit: Node,
+  place: Place,
 ): ValueRef {
-  if (resolved !== null && keepsResolving(resolved)) {
-    return resolved;
+  const startsAs = resolved ?? placeTakenBy(decl, place);
+  if (startsAs !== null && keepsResolving(startsAs)) {
+    return resolved ?? { type: "unresolved", sourceText: name.getText() };
   }
   const written = [...writeNodesOf(decl), ...writesThroughLocal(decl)];
-  return written.some((write) => mayRunIn(write, unit))
+  return written.some((write) => mayRunIn(write, place.unit))
     ? { type: "unresolved", sourceText: name.getText() }
     : { type: "state", name: name.getText() };
+}
+
+/**
+ * The element of a value that a name in an array pattern takes, used only
+ * to tell what a captured name starts as. Everywhere else the name stays
+ * unresolved: suss tells call results apart only by the function called,
+ * so `const [a] = useState()` and `const [b] = useState()` would both read
+ * as `useState()[0]`.
+ */
+function placeTakenBy(decl: LocalDeclaration, place: Place): ValueRef | null {
+  if (!Node.isBindingElement(decl)) {
+    return null;
+  }
+  const steps = bindingStepsOf(decl);
+  const takenApart =
+    steps === null ? null : resolveDeclared(takenApartBy(decl), place);
+  return steps === null || takenApart === null
+    ? null
+    : steps.reduce<ValueRef>(
+        (from, step) => ({ type: "derived", from, derivation: takes(step) }),
+        takenApart,
+      );
 }
 
 function keepsResolving(ref: ValueRef): boolean {
@@ -389,16 +416,20 @@ function resolveBoundName(
   return takenApart === null ? null : takenOff(element, takenApart);
 }
 
-/** What a name in a pattern takes off the value the pattern takes apart, or null when the source doesn't write that out. */
+/** What a name in an object pattern takes off the value the pattern takes apart, or null when the source doesn't write that out or a step is a place in an array. */
 export function takenOff(
   element: BindingElement,
   value: ValueRef,
 ): ValueRef | null {
-  const steps = bindingStepsOf(element);
-  return steps === null
+  const path = bindingPathOf(element);
+  return path === null
     ? null
-    : steps.reduce<ValueRef>(
-        (from, step) => ({ type: "derived", from, derivation: takes(step) }),
+    : path.properties.reduce<ValueRef>(
+        (from, field) => ({
+          type: "derived",
+          from,
+          derivation: { type: "destructured", field },
+        }),
         value,
       );
 }
