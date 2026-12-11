@@ -41,7 +41,7 @@ import {
 } from "../walk/rawDescent.js";
 import { peelValue } from "../walk/unwrap.js";
 import { caseArmOf, caseArmText } from "./caseArms.js";
-import { linesJumpedOver } from "./skippedLines.js";
+import { jumpedOverIn } from "./skippedLines.js";
 
 import type { ConditionNode } from "../conditions.js";
 
@@ -386,12 +386,11 @@ function catchesAround(stmt: Node, func: Node): CaughtIn[] {
       parent.getTryBlock() === child &&
       parent.getCatchClause() !== undefined
     ) {
-      const skipped = linesJumpedOver(stmt, parent);
       found.push({
         site: parent,
         handlers: [0],
         surely: true,
-        ...(skipped === undefined ? {} : { skipped }),
+        ...jumpedOverIn(stmt, parent),
       });
     }
     child = parent;

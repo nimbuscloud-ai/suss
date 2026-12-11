@@ -80,6 +80,17 @@ function outline(unit: RawCodeStructure | undefined): string[] {
   );
 }
 
+/** Each branch as `outline` gives it, with the calls that run on it. */
+function withCalls(unit: RawCodeStructure | undefined): string[] {
+  return outline(unit).map((line, at) => {
+    const effects = unit?.branches[at]?.effects ?? [];
+    const calls = effects.flatMap((effect) =>
+      effect.type === "invocation" ? [effect.callee] : [],
+    );
+    return `${line} | ${calls.join(", ")}`;
+  });
+}
+
 /** The method and path of the first unit. */
 function boundary(units: RawCodeStructure[]): {
   method: string | null;
@@ -699,6 +710,35 @@ describe("a method that calls a request method", () => {
       message: "no orders",
       location: { start: 8, end: 8 },
     });
+  });
+
+  it("leaves the calls a rescued raise jumped over off the rescue's path, past two tests", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load(cache)",
+        "    begin",
+        '      response = HttpClient.get("/orders")',
+        "      if response.status >= 400",
+        '        raise ArgumentError, "bad status" if response.status != 404',
+        "      end",
+        "      cache.store(response)",
+        "      response",
+        "    rescue ArgumentError",
+        "      nil",
+        "    end",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(withCalls(units[0])).toEqual([
+      "return  | HttpClient.get, cache.store",
+      "return positive response.status >= 400 & negative response.status != 404 | HttpClient.get, cache.store",
+      "return negative response.status >= 400 | HttpClient.get, cache.store",
+      "return positive catch | HttpClient.get, cache.store",
+      "return positive response.status >= 400 & positive response.status != 404 | HttpClient.get",
+    ]);
   });
 
   it("reads the status test in a helper the caller hands the response to", async () => {

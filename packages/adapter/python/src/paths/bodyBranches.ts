@@ -12,6 +12,7 @@ import {
   carryRethrows,
   effectsFiringOn,
   enumerateWithCalls,
+  skippedBy,
   withSettledCondition,
 } from "@suss/extractor";
 
@@ -281,10 +282,12 @@ export function enumerateBodyBranches(
     const loopAround = placement?.loopAround;
     for (const [at, path] of paths.entries()) {
       const conditions: RawCondition[] = path.map(conditionOf);
+      const caught = caughtThrows[at] ?? [];
       const ending = {
         ...withStatusSet(branch, sent, at, writesAt),
         conditions,
         ...(loopAround === undefined ? {} : { loopAround }),
+        ...skippedBy(caught),
       };
       branches.push({
         branch: {
@@ -293,7 +296,7 @@ export function enumerateBodyBranches(
           isDefault: path.length === 0,
         },
         terminal,
-        caughtThrows: caughtThrows[at] ?? [],
+        caughtThrows: caught,
       });
     }
   };

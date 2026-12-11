@@ -9,6 +9,7 @@ import {
   handlersAround,
   handlersCatching,
   leavesOnEveryPath,
+  linesJumpedOver,
   raisesAgainOf,
   raisesOnceKept,
 } from "@suss/extractor";
@@ -20,6 +21,7 @@ import {
   NodeMap,
   NodeSet,
   positionalArguments,
+  rangeOf,
 } from "./ast.js";
 import { decidesPresence } from "./defaulted.js";
 import {
@@ -35,7 +37,11 @@ import {
   rebinds,
 } from "./handlers.js";
 import { caseArmOf } from "./paths/caseArms.js";
-import { type Catchers, lowerPythonBody } from "./paths/lowering.js";
+import {
+  type Catchers,
+  LOOP_TYPES,
+  lowerPythonBody,
+} from "./paths/lowering.js";
 import { raisedResponses } from "./paths/raisedResponses.js";
 import { callsOneOf, gathersExceptions, suppressorsOf } from "./suppressors.js";
 import { moduleOf, writtenNodesOf } from "./values/evaluator.js";
@@ -46,6 +52,7 @@ import type {
   CaughtIn,
   CaughtTest,
   ExceptionRead,
+  JumpSyntax,
   RaiseAfter,
 } from "@suss/extractor";
 import type { PyNode } from "./parser.js";
@@ -147,9 +154,32 @@ function catchersAt(
         excepts.map((clause) => clauseOf(clause, reading)),
         exception,
       );
-      return handlers.length === 0 ? [] : [{ site: at.id, handlers, surely }];
+      return handlers.length === 0
+        ? []
+        : [{ site: at.id, handlers, surely, ...jumpedOverIn(raise, at) }];
     },
   );
+}
+
+const PYTHON_JUMPS: JumpSyntax<PyNode> = {
+  parentOf: (node) => node.parent,
+  isLoop: (node) => LOOP_TYPES.has(node.type),
+  lastLine: (node) => rangeOf(node).end,
+};
+
+/** The lines of the try body that the raise jumps over to reach the excepts. */
+function jumpedOverIn(raise: PyNode, at: PyNode): Pick<CaughtIn, "skipped"> {
+  const body = field(at, "body");
+  const skipped =
+    body === null
+      ? undefined
+      : linesJumpedOver(
+          raise,
+          (node) => node.id === at.id,
+          rangeOf(body).end,
+          PYTHON_JUMPS,
+        );
+  return skipped === undefined ? {} : { skipped };
 }
 
 interface Reading {

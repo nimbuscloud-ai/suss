@@ -91,7 +91,7 @@ function elseClauseOf(node: PyNode): PyNode | null {
   return children(node).find((child) => child.type === "else_clause") ?? null;
 }
 
-const LOOP_TYPES = new Set(["while_statement", "for_statement"]);
+export const LOOP_TYPES = new Set(["while_statement", "for_statement"]);
 
 function loopHeader(loop: PyNode): PyNode | null {
   return field(loop, loop.type === "while_statement" ? "condition" : "right");

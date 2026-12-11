@@ -108,6 +108,17 @@ function outline(unit: RawCodeStructure | undefined): string[] {
   );
 }
 
+/** Each branch as `outline` gives it, with the calls that run on it. */
+function withCalls(unit: RawCodeStructure | undefined): string[] {
+  return outline(unit).map((line, at) => {
+    const effects = unit?.branches[at]?.effects ?? [];
+    const calls = effects.flatMap((effect) =>
+      effect.type === "invocation" ? [effect.callee] : [],
+    );
+    return `${line} | ${calls.join(", ")}`;
+  });
+}
+
 describe("a function that calls a request function", () => {
   it("is a client of the boundary the call states", async () => {
     const units = await unitsIn(
@@ -705,6 +716,40 @@ describe("a function that calls a request function", () => {
     const carried = units[0]?.branches[2];
     expect(carried?.terminal.exceptionType).toBe("NotFound");
     expect(carried?.location.start).toBe(14);
+  });
+
+  it("leaves the calls a caught raise jumped over off the handler's path, past two tests and out of a loop", async () => {
+    const units = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def load(cache):",
+        "    try:",
+        '        response = httpclient.get("/orders")',
+        "        if response.status_code >= 400:",
+        "            if response.status_code != 404:",
+        '                raise ValueError("request failed")',
+        "        for order in response.json():",
+        "            if order is None:",
+        '                raise ValueError("empty order")',
+        "        cache.store(response)",
+        "        return response",
+        "    except ValueError:",
+        "        return None",
+      ].join("\n"),
+    );
+
+    const returns = withCalls(units[0]).filter((line) =>
+      line.startsWith("return"),
+    );
+    expect(returns).toEqual([
+      "return positive response.status_code >= 400 & negative response.status_code != 404 & negative loop exited via throw: response.json() | httpclient.get, response.json, ValueError, cache.store",
+      "return negative response.status_code >= 400 & negative loop exited via throw: response.json() | httpclient.get, response.json, ValueError, cache.store",
+      "return positive catch | httpclient.get, ValueError, response.json, ValueError, cache.store",
+      "return positive response.status_code >= 400 & positive response.status_code != 404 | httpclient.get, ValueError",
+      "return positive response.status_code >= 400 & negative response.status_code != 404 & positive some iteration of: response.json() & positive order is None | httpclient.get, response.json, ValueError",
+      "return negative response.status_code >= 400 & positive some iteration of: response.json() & positive order is None | httpclient.get, response.json, ValueError",
+    ]);
   });
 
   it("reads the status test in a helper the caller hands the response to", async () => {

@@ -184,6 +184,11 @@ export { IdMap, IdSet } from "./paths/nodeIdentity.js";
 export { EnclosingNodes } from "./paths/nodeReads.js";
 export { SKIP_CHILDREN, walkDescendants } from "./paths/nodeWalk.js";
 export {
+  type JumpSyntax,
+  linesJumpedOver,
+  skippedBy,
+} from "./paths/skippedLines.js";
+export {
   type CallsInBody,
   enumerateWithCalls,
   type StatementReading,

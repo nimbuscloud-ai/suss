@@ -16,7 +16,7 @@ import { createTestProject } from "@suss/test-project";
 
 import { createTypeScriptAdapter } from "./adapter.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, Transition } from "@suss/behavioral-ir";
 import type { PatternPack } from "@suss/extractor";
 
 const created: string[] = [];
@@ -185,6 +185,27 @@ describe("a pattern that finds the response object by role", () => {
   });
 });
 
+const BODY_BAD = {
+  type: "truthinessCheck",
+  subject: {
+    type: "derived",
+    from: { type: "input", inputRef: "body", path: [] },
+    derivation: { type: "propertyAccess", property: "bad" },
+  },
+  negated: false,
+};
+
+const NOT_BODY_BAD = { type: "negation", operand: BODY_BAD };
+
+/** The calls on each transition whose first condition is `first`. */
+function callsWhere(transitions: Transition[], first: unknown): string[][] {
+  return transitions
+    .filter((t) => isDeepStrictEqual(t.conditions[0], first))
+    .map((t) =>
+      t.effects.flatMap((e) => (e.type === "invocation" ? [e.callee] : [])),
+    );
+}
+
 function unreadStatusesOf(summary: BehavioralSummary | undefined): unknown[] {
   return (summary?.transitions ?? []).flatMap((t) =>
     t.output.type === "response" &&
@@ -290,24 +311,9 @@ describe("a handler that takes the response from the framework", () => {
         t.output.type === "response" &&
         t.output.statusCode?.type === "unresolved",
     );
-    const bad = {
-      type: "truthinessCheck",
-      subject: {
-        type: "derived",
-        from: { type: "input", inputRef: "body", path: [] },
-        derivation: { type: "propertyAccess", property: "bad" },
-      },
-      negated: false,
-    };
-    const callsWhere = (first: unknown): string[][] =>
-      unread
-        .filter((t) => isDeepStrictEqual(t.conditions[0], first))
-        .map((t) =>
-          t.effects.flatMap((e) => (e.type === "invocation" ? [e.callee] : [])),
-        );
 
-    expect(callsWhere(bad)).toEqual([[], [], ["body.x"]]);
-    expect(callsWhere({ type: "negation", operand: bad })).toEqual([
+    expect(callsWhere(unread, BODY_BAD)).toEqual([[], [], ["body.x"]]);
+    expect(callsWhere(unread, NOT_BODY_BAD)).toEqual([
       ["body.save"],
       ["body.save", "body.x"],
     ]);
@@ -324,5 +330,25 @@ describe("a handler that takes the response from the framework", () => {
     expect(unreadStatusesOf(handlers.get("ThingsController.b"))).toEqual([
       "res",
     ]);
+  });
+});
+
+describe("a throw a catch takes, under a pack that reads no throws", () => {
+  it("leaves the call the throw jumped over off the catch's return", async () => {
+    const handlers = await handlersOf(
+      `@Get("a") a(@Body() body: any) {
+         try {
+           if (body.bad) { throw new Error("bad"); }
+           body.save();
+         } catch (e) {
+           if (body.c) { return { failed: true }; }
+         }
+         return {};
+       }`,
+    );
+    const transitions = handlers.get("ThingsController.a")?.transitions ?? [];
+
+    expect(callsWhere(transitions, BODY_BAD)).toEqual([[], []]);
+    expect(callsWhere(transitions, NOT_BODY_BAD)).toEqual([["body.save"]]);
   });
 });

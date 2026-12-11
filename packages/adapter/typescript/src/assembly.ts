@@ -22,6 +22,7 @@ import {
   firesOn,
   handOffAt,
   runsBefore,
+  skippedBy,
   splitAtHandOffs,
   throwHandedOn,
   withSettledCondition,
@@ -35,7 +36,6 @@ import {
 } from "./conditions.js";
 import { lineRangeOf, startLineOf } from "./lines.js";
 import { computePathConditions } from "./paths/pathConditions.js";
-import { linesSkipped } from "./paths/skippedLines.js";
 import { recordProvenance } from "./provenance.js";
 import {
   caughtTestOf,
@@ -607,7 +607,6 @@ export function extractRawBranches(
           : undefined;
       const handed =
         errorName === null ? null : handedErrorOn(infos, errorName, fromError);
-      const skipped = linesSkipped(caughtThrows);
       // When two terminals share a node, `whenAlso` is the only thing
       // that tells them apart. The path conditions cannot, because
       // both were reached exactly the same way.
@@ -631,7 +630,7 @@ export function extractRawBranches(
         effects: [] as RawEffect[],
         location: sent.location,
         ...(loopAround === undefined ? {} : { loopAround }),
-        ...(skipped.length === 0 ? {} : { skipped }),
+        ...skippedBy(caughtThrows),
         isDefault: isDefaultConditionList(infos),
         ...raise,
         ...(handed === null ? {} : { handedError: handed }),

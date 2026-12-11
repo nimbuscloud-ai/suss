@@ -24,7 +24,7 @@ import {
 } from "./ast.js";
 import { decidesPresence, presenceMethodsIn } from "./defaulted.js";
 import { classesOf, RUBY_EXCEPTIONS } from "./exceptionClasses.js";
-import { handlersOver, rescuesAround } from "./handlers.js";
+import { handlersOver, jumpedOverIn, rescuesAround } from "./handlers.js";
 import { isBareMethodCall, localsVisibleIn } from "./paths/bareCalls.js";
 import { caseArmOf } from "./paths/caseArms.js";
 import { type Catchers, lowerRubyBody } from "./paths/lowering.js";
@@ -105,7 +105,9 @@ export function catchersIn(
           clauses.map((clause) => clauseOf(clause, reading)),
           exception,
         );
-        return handlers.length === 0 ? [] : [{ site: at.id, handlers, surely }];
+        return handlers.length === 0
+          ? []
+          : [{ site: at.id, handlers, surely, ...jumpedOverIn(raise, at) }];
       },
     );
   };

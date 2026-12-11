@@ -3,17 +3,33 @@
  * the method or block body the node is in, and a `rescue` modifier.
  */
 
-import { handlersAround } from "@suss/extractor";
+import { handlersAround, linesJumpedOver } from "@suss/extractor";
 
-import { BLOCK_TYPES, children, field } from "./ast.js";
+import { BLOCK_TYPES, children, field, rangeOf } from "./ast.js";
 
-import type { HandlersAround } from "@suss/extractor";
+import type { CaughtIn, HandlersAround, JumpSyntax } from "@suss/extractor";
 import type { RbNode } from "./parser.js";
 
 const RESCUING_BODIES = new Set(["begin", "body_statement"]);
 
 /** The parts of a rescuing body that its own `rescue` clauses do not cover. */
 const AFTER_CATCH = new Set(["rescue", "else", "ensure"]);
+
+/** A block counts as a loop, as the lowering walks the block of any call as one. */
+const LOOPS = new Set([
+  "while",
+  "until",
+  "for",
+  "while_modifier",
+  "until_modifier",
+  ...BLOCK_TYPES,
+]);
+
+const RUBY_JUMPS: JumpSyntax<RbNode> = {
+  parentOf,
+  isLoop: (node) => LOOPS.has(node.type),
+  lastLine: (node) => rangeOf(node).end,
+};
 
 /** ActiveSupport's `suppress(KeyError) { ... }`, which rescues what its block raises. */
 const SUPPRESSING_METHOD = "suppress";
@@ -46,6 +62,31 @@ export function handlersOver(
       ...ensuresOver(parent, child),
     ],
   });
+}
+
+/** The lines the raise jumps over to reach the rescues of `at`, a body `rescuesAround` found. */
+export function jumpedOverIn(
+  raise: RbNode,
+  at: RbNode,
+): Pick<CaughtIn, "skipped"> {
+  const skipped = linesJumpedOver(
+    raise,
+    (node) => node.id === at.id,
+    lastRescuedLine(at),
+    RUBY_JUMPS,
+  );
+  return skipped === undefined ? {} : { skipped };
+}
+
+/** The last line of the part of a body that its own rescues cover. */
+function lastRescuedLine(at: RbNode): number {
+  if (at.type === "rescue_modifier") {
+    const body = field(at, "body");
+    return body === null ? 0 : rangeOf(body).end;
+  }
+  return partsOf(at)
+    .filter((part) => !AFTER_CATCH.has(part.type))
+    .reduce((last, part) => Math.max(last, rangeOf(part).end), 0);
 }
 
 function parentOf(node: RbNode): RbNode | null {
