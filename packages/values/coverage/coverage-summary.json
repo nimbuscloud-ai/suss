@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 1784,
-      "covered": 1765,
+      "total": 1788,
+      "covered": 1769,
       "skipped": 0,
       "pct": 98.93
     },
     "statements": {
-      "total": 1820,
-      "covered": 1801,
+      "total": 1824,
+      "covered": 1805,
       "skipped": 0,
       "pct": 98.95
     },
     "functions": {
-      "total": 462,
-      "covered": 456,
+      "total": 463,
+      "covered": 457,
       "skipped": 0,
       "pct": 98.7
     },
     "branches": {
-      "total": 1570,
-      "covered": 1468,
+      "total": 1574,
+      "covered": 1472,
       "skipped": 0,
-      "pct": 93.5
+      "pct": 93.51
     },
     "branchesTrue": {
       "total": 0,
@@ -33,8 +33,8 @@
   },
   "src/engine.ts": {
     "lines": {
-      "total": 837,
-      "covered": 831,
+      "total": 840,
+      "covered": 834,
       "skipped": 0,
       "pct": 99.28
     },
@@ -45,16 +45,16 @@
       "pct": 99.34
     },
     "statements": {
-      "total": 855,
-      "covered": 849,
+      "total": 858,
+      "covered": 852,
       "skipped": 0,
-      "pct": 99.29
+      "pct": 99.3
     },
     "branches": {
-      "total": 661,
-      "covered": 625,
+      "total": 665,
+      "covered": 629,
       "skipped": 0,
-      "pct": 94.55
+      "pct": 94.58
     }
   },
   "src/fieldReading.ts": {
@@ -215,22 +215,22 @@
   },
   "src/testLowering.ts": {
     "lines": {
-      "total": 185,
-      "covered": 178,
+      "total": 186,
+      "covered": 179,
       "skipped": 0,
-      "pct": 96.21
+      "pct": 96.23
     },
     "functions": {
-      "total": 103,
-      "covered": 99,
+      "total": 104,
+      "covered": 100,
       "skipped": 0,
-      "pct": 96.11
+      "pct": 96.15
     },
     "statements": {
-      "total": 189,
-      "covered": 182,
+      "total": 190,
+      "covered": 183,
       "skipped": 0,
-      "pct": 96.29
+      "pct": 96.31
     },
     "branches": {
       "total": 176,
