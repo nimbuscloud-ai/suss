@@ -3,15 +3,17 @@
  * suss didn't read.
  *
  * A return, or the end of the body, gets that response only on a path
- * that sent nothing suss read. Each send is a mark the path engine
- * records as a path passes it, and a send written in a return counts as
- * passed before the return. A send on a line of its own settles every
- * path through it. So does a send in a callback the handler passes on,
- * since the Express pack reads that callback's sends as the handler's
- * own. A send under a test in its own statement, as in
- * `missing && res.json(body)` or one arm of a ternary, settles only the
- * paths where the test is true, and the unread response goes on the rest.
+ * that sent nothing suss read. The sends are marks the path engine
+ * records, and a send in a return counts as passed before the return.
+ * A send on a line of its own, or in a callback, settles every path
+ * through it, as the Express pack reads it. A send under a test in its
+ * own statement, as in `missing && res.json(body)`, settles only the
+ * paths where the test is true. Past eight ways for one path to skip its
+ * sends, the path keeps the unread response once, under an opaque
+ * condition saying none of them ran.
  */
+
+import { unmodeledFlowCondition } from "@suss/extractor";
 
 import { crossesNestedFunctionScope } from "./walk/descent.js";
 
@@ -23,8 +25,8 @@ import type {
 } from "./paths/pathConditions.js";
 import type { FoundTerminal } from "./terminals/shared.js";
 
-/** Past this many ways for one path to send nothing, the path gets no unread response. */
 const MAX_WAYS = 8;
+const TOO_MANY_WAYS = `none of the sends on this path ran, in more than ${MAX_WAYS} ways`;
 
 /** The sends suss read: every response terminal but the unread one. */
 export function sendsOf(terminals: readonly FoundTerminal[]): Set<Node> {
@@ -76,18 +78,17 @@ function unsentWays(
   underTests: ReadonlyMap<Node, readonly ConditionInfo[]>,
   func: FunctionRoot,
 ): ConditionInfo[][] {
+  const sent = passed.filter((mark) => sends.has(mark));
+  const settles = (mark: Node) =>
+    !underTests.has(mark) || crossesNestedFunctionScope(mark, func);
+  if (sent.some(settles)) {
+    return [];
+  }
   let ways: ConditionInfo[][] = [[...path]];
-  for (const mark of passed) {
-    if (!sends.has(mark)) {
-      continue;
-    }
-    const tests = underTests.get(mark);
-    if (tests === undefined || crossesNestedFunctionScope(mark, func)) {
-      return [];
-    }
-    ways = ways.flatMap((way) => waysPast(way, tests));
+  for (const mark of sent) {
+    ways = ways.flatMap((way) => waysPast(way, underTests.get(mark) ?? []));
     if (ways.length > MAX_WAYS) {
-      return [];
+      return [[...path, unmodeledFlowCondition(TOO_MANY_WAYS)]];
     }
   }
   return ways;

@@ -242,6 +242,30 @@ describe("a handler that takes the response from the framework", () => {
     ]);
   });
 
+  it("keeps the unread response once, under an opaque condition, past eight ways to skip the sends", async () => {
+    const send = (n: number) =>
+      `body.a${n} && (body.b${n} ? res.status(202).json({}) : null);`;
+    const handlers = await handlersOf(
+      `@Get("a") a(@Body() body: any, @Res() res: any) { ${[1, 2, 3, 4].map(send).join(" ")} return; }`,
+      projectListing("platform-json"),
+    );
+    const handler = handlers.get("ThingsController.a");
+    expect(unreadStatusesOf(handler)).toEqual(["res"]);
+    const unread = (handler?.transitions ?? []).find(
+      (t) =>
+        t.output.type === "response" &&
+        t.output.statusCode?.type === "unresolved",
+    );
+    expect(unread?.conditions).toEqual([
+      expect.objectContaining({
+        sourceText: expect.stringContaining(
+          "none of the sends on this path ran, in more than 8 ways",
+        ),
+      }),
+    ]);
+    expect(handler?.confidence.level).toBe("low");
+  });
+
   it("leaves the response to the framework when its decorator passes the option back", async () => {
     const handlers = await handlersOf(
       `@Get("a") a(@Res({ passthrough: true }) res: any) { res.status(203); return {}; }
