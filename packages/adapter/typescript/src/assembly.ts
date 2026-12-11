@@ -627,6 +627,7 @@ export function extractRawBranches(
     resolution,
     errorParameter:
       errorPosition === undefined ? null : { func, position: errorPosition },
+    ...(within === undefined ? {} : { substitutions: within.substitutions }),
   }).filter((site) => !writesTerminal(site.node, matched));
   const paths = computePathConditions(
     func,

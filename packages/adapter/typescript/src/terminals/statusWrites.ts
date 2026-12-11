@@ -17,7 +17,7 @@ import { dispatchByType } from "@suss/behavioral-ir";
 
 import { isDescentStop, withDescentStops } from "../walk/descent.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
-import { statusWrittenAs } from "./extract.js";
+import { statusWrittenAs, substituted } from "./extract.js";
 import { unwrapMethodChain } from "./returns.js";
 import { parameterPositionOf } from "./shared.js";
 import { conditionPicking, statusChoicesOf } from "./statusBranches.js";
@@ -52,6 +52,8 @@ export interface StatusWriteReading {
   barriers: DescentBarriers;
   resolution: ResolutionStore | undefined;
   errorParameter: ErrorParameter | null;
+  /** In a function read for one call, each parameter to what that call passed. */
+  substitutions?: ReadonlyMap<string, Expression>;
 }
 
 const WRITE_KINDS = withDescentStops(
@@ -185,7 +187,8 @@ function statusesOf(
   }
   return [
     {
-      statusCode: statusWrittenAs(value, {
+      // `res.status(code)` in a helper sends what this call passed as `code`.
+      statusCode: statusWrittenAs(substituted(value, reading), {
         ...(reading.resolution === undefined
           ? {}
           : { resolution: reading.resolution }),

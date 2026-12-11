@@ -82,7 +82,10 @@ export interface ExtractionContext {
  * itself, except inside a resolved helper, where an identifier naming
  * one of its parameters stands for whatever the caller passed.
  */
-function substituted(value: Expression, ctx: ExtractionContext): Expression {
+export function substituted(
+  value: Expression,
+  ctx: Pick<ExtractionContext, "substitutions">,
+): Expression {
   if (ctx.substitutions === undefined || !Node.isIdentifier(value)) {
     return value;
   }

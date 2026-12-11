@@ -75,8 +75,12 @@ const STATUS_WRITES: StatusWritePattern[] = [
   },
 ];
 
-/** The branches of the function named `handler`, with `next` at position 2 when `continuation` is set. */
-function branchesOf(source: string, continuation = false): RawBranch[] {
+/** The branches of the function named `name`, with `next` at position 2 when `continuation` is set. */
+function branchesOf(
+  source: string,
+  continuation = false,
+  name = "handler",
+): RawBranch[] {
   const project = createTestProject();
   project.createSourceFile("/handler.ts", source);
   const handler = project
@@ -84,9 +88,9 @@ function branchesOf(source: string, continuation = false): RawBranch[] {
     .flatMap((file) =>
       file.getDescendantsOfKind(SyntaxKind.FunctionDeclaration),
     )
-    .find((fn) => fn.getName() === "handler") as FunctionRoot | undefined;
+    .find((fn) => fn.getName() === name) as FunctionRoot | undefined;
   if (handler === undefined) {
-    throw new Error("the fixture needs a function named handler");
+    throw new Error(`the fixture needs a function named ${name}`);
   }
   const store = new ResolutionStore();
   return extractRawBranches(
@@ -135,6 +139,29 @@ describe("a project function the handler hands its response object to", () => {
       }
     `);
     expect(statusesOf(branches)).toEqual([400, 200]);
+  });
+
+  it("sends the status this call passed to a write in the function, whatever other calls pass", () => {
+    const source = `
+      function sendWith(res: any, code: number, body: unknown) {
+        res.status(code);
+        res.json(body);
+      }
+      export function created(req: any, res: any) {
+        sendWith(res, 201, { made: true });
+      }
+      export function failed(req: any, res: any) {
+        sendWith(res, 500, { failed: true });
+      }
+      export function chosen(req: any, res: any) {
+        sendWith(res, Number(req.query.code), {});
+      }
+    `;
+    expect(statusesOf(branchesOf(source, false, "created"))).toEqual([201]);
+    expect(statusesOf(branchesOf(source, false, "failed"))).toEqual([500]);
+    expect(statusesOf(branchesOf(source, false, "chosen"))).toEqual([
+      "Number(req.query.code)",
+    ]);
   });
 
   it("goes on past a function that only sets a header", () => {
