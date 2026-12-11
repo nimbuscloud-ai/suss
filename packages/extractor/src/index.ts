@@ -29,12 +29,7 @@ import {
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
 
-import {
-  type Answer,
-  type ExceptionRead,
-  getsOut,
-  handedOnBy,
-} from "./caughtOnTheWay.js";
+import { raiseLeaves } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
 import { unreachableOf } from "./settledConditions.js";
@@ -90,6 +85,8 @@ export {
   classLibrariesOf,
   type ExceptionRead,
   handlersCatching,
+  raiseLeaves,
+  throwHandedOn,
 } from "./caughtOnTheWay.js";
 export { claimBinding } from "./claimBinding.js";
 export { clientResponseOf } from "./clientResponse.js";
@@ -1132,39 +1129,6 @@ export function assembleSummary(
     ...(raw.rejects === true ? { rejects: true as const } : {}),
     ...(metadata !== null ? { metadata } : {}),
   };
-}
-
-/** Whether a branch's raise leaves the unit, past the handlers the adapter found around it. */
-export function raiseLeaves(
-  branch: Pick<RawBranch, "terminal" | "raised" | "caughtBy">,
-): Answer {
-  if (branch.caughtBy === undefined) {
-    return "yes";
-  }
-  return getsOut(branch.caughtBy, exceptionOfBranch(branch), "thrown");
-}
-
-/** Whether the `catch` among these handlers that catches the branch's throw passes it to a function the caller passed in. */
-export function throwHandedOn(
-  branch: Pick<RawBranch, "terminal" | "raised">,
-  caughtBy: readonly (readonly CaughtBy[])[],
-): boolean {
-  return handedOnBy(caughtBy, exceptionOfBranch(branch));
-}
-
-function exceptionOfBranch(
-  branch: Pick<RawBranch, "terminal" | "raised">,
-): ExceptionRead {
-  const ancestry = branch.terminal.exceptionAncestry;
-  return (
-    branch.raised ?? {
-      exceptionType: branch.terminal.exceptionType,
-      exceptionAncestors: ancestry?.ancestors,
-      ancestryIncomplete: ancestry?.incomplete,
-      mayBeSubclass: branch.terminal.mayBeSubclass,
-      ...branch.terminal.libraries,
-    }
-  );
 }
 
 /** Each semantics family gets its own key space under `metadata`, so HTTP and

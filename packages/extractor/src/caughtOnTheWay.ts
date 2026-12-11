@@ -15,6 +15,7 @@ import type {
   RaisedAgain,
   UnreadSubclasses,
 } from "@suss/behavioral-ir";
+import type { RawBranch } from "./index.js";
 
 /** What the run knows of the class of one exception, and of the statuses it sets. */
 export interface ExceptionRead {
@@ -221,6 +222,39 @@ export function handedOnBy(
         one.clauses.find((clause) => catchMatch(clause, exception) !== "no")
           ?.handsOn === true,
     ),
+  );
+}
+
+/** Whether a branch's raise leaves the unit, past the handlers the adapter found around it. */
+export function raiseLeaves(
+  branch: Pick<RawBranch, "terminal" | "raised" | "caughtBy">,
+): Answer {
+  if (branch.caughtBy === undefined) {
+    return "yes";
+  }
+  return getsOut(branch.caughtBy, exceptionOfBranch(branch), "thrown");
+}
+
+/** Whether the `catch` among these handlers that catches the branch's throw passes it to a function the caller passed in. */
+export function throwHandedOn(
+  branch: Pick<RawBranch, "terminal" | "raised">,
+  caughtBy: readonly (readonly CaughtBy[])[],
+): boolean {
+  return handedOnBy(caughtBy, exceptionOfBranch(branch));
+}
+
+function exceptionOfBranch(
+  branch: Pick<RawBranch, "terminal" | "raised">,
+): ExceptionRead {
+  const ancestry = branch.terminal.exceptionAncestry;
+  return (
+    branch.raised ?? {
+      exceptionType: branch.terminal.exceptionType,
+      exceptionAncestors: ancestry?.ancestors,
+      ancestryIncomplete: ancestry?.incomplete,
+      mayBeSubclass: branch.terminal.mayBeSubclass,
+      ...branch.terminal.libraries,
+    }
   );
 }
 
