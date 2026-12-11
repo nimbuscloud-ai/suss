@@ -368,9 +368,9 @@ function resolveCalleeExpression(
     return { kind: "followed", candidate: direct };
   }
 
-  // A call landing on an interface the project declares has no body to
-  // walk into: the field was handed a class, or a factory built one.
-  // Resolution says which, for the price of a module-graph walk.
+  // A call landing on an interface or an abstract method has no body to
+  // walk into. Resolution says which class or override runs, for the
+  // price of a module-graph walk.
   const resolveSources = scan.resolveCallableSources;
   if (
     resolveSources !== undefined &&
