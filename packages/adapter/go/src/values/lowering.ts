@@ -13,6 +13,7 @@ import {
   localDeclarationFor,
 } from "./bindings.js";
 import { holeNameOf, lowerExpression } from "./expressions.js";
+import { changesArguments } from "./handedOn.js";
 import {
   idOf,
   isDerived,
@@ -123,6 +124,13 @@ export function goLowering(options: LoweringOptions): Lowering<GoValueNode> {
       return written === null ? null : writtenElsewhere(written);
     },
     callable: (node) => callableOf(node, context),
+    leavesArgumentsAlone: (call) => {
+      const parsed = parsedNodeOf(call);
+      return (
+        parsed?.type === "call_expression" &&
+        !changesArguments(parsed, context.viewOf)
+      );
+    },
     mutatedInNestedFunction: (root, name) =>
       !isDerived(root) && writesIn(root).get(name)?.changedInNested === true,
     freeNamesOf,

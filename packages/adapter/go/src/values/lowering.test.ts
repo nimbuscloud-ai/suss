@@ -1117,6 +1117,29 @@ func Receiver() {
     expect(soundAt(at, file, "len(pushed)", "call_expression")).toBe("{value}");
     expect(soundAt(at, file, "len(kept)", "call_expression")).toBe("1");
   });
+
+  it("tells the engine a builtin that only reads its arguments leaves them as they were", async () => {
+    const at = await project({
+      "app/alone.go": `package app
+
+${USE}
+
+type opts struct{ on bool }
+
+func Alone(external func(opts)) {
+	byKey := map[string]int{"k": 1}
+	println(byKey)
+	given := opts{on: true}
+	external(given)
+	use(byKey["k"], given.on)
+}
+`,
+    });
+    const file = "app/alone.go";
+
+    expect(valueAt(at, file, `byKey["k"]`, "index_expression")).toBe("1");
+    expect(valueAt(at, file, "given.on)", "selector_expression")).toBe("{on}");
+  });
 });
 
 describe("imports", () => {

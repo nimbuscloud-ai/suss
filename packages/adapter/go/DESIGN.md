@@ -474,6 +474,11 @@ fills in. That is right for a variable and wrong for a function whose
 last line is `return nil`. A chain of such calls more than four deep
 counts as one that may give nil.
 
+The engine lets go of what a call whose body it doesn't read is handed,
+since the call may change it. The rows above and the builtins other
+than `copy`, `delete`, `clear` and `close` only read their arguments, so
+a map handed to `println` keeps its entries.
+
 A `Sprintf` verb that takes its argument by index, `%[1]d`, or its
 width from one, `%*d`, or a format whose verbs and arguments don't pair
 up, leaves the whole string a hole. `url.JoinPath` on a relative base,
