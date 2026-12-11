@@ -23,6 +23,11 @@ const METHODS = [
   ".all",
 ];
 
+// Routes go on `Router()` or on `express()`. A function the app is passed
+// to often types its parameter `Express` or `Application`, and what it
+// registers there goes on the app too.
+const ROUTABLES = ["Router", "express", "Express", "Application"];
+
 // These methods return `res`, so `res.set(...).status(404).json(body)`
 // sends the same response as it would without the header call.
 const HEADER_SETTERS = [
@@ -103,30 +108,51 @@ export function expressFramework(
     languages: ["typescript", "javascript"],
     servedBeside: SERVED_BESIDE,
 
-    // Routes go on `Router()` or on `express()`, and either can be mounted
-    // with `app.use(prefix, router)`. A route on a mounted router is
-    // summarized with the mount's prefix in front of its path.
+    // Express 4 drops a promise a handler returns, so an async route's
+    // throw reaches an error handler only through a patch or a wrapper.
+    asyncRejections: {
+      package: "express",
+      handledFrom: 5,
+      patchedBy: ["express-async-errors"],
+      handedOnBy: [{ module: "express-async-handler", name: "default" }],
+      continuationParam: 2,
+    },
+    transparentWrappers: [
+      { module: "express-async-handler", name: "default", argument: 0 },
+    ],
+
+    // An app or a router can be mounted with `app.use(prefix, router)`. A
+    // route on a mounted router is summarized with the mount's prefix in
+    // front of its path.
     discovery: [
       ...httpRouteDiscovery({
         importModule: "express",
-        importNames: ["Router", "express"],
+        importNames: ROUTABLES,
         methods: METHODS,
         mount: { method: "use", prefixPosition: 0, targetPosition: 1 },
       }),
-      // `app.use(fn)` registers middleware, and the same call with a
-      // four-argument function registers an error handler. Arity is the
-      // only thing that tells the two apart.
+      // `app.use(path?, ...fns)` registers middleware, or an error handler for
+      // a four-argument function. Middleware runs for the routes registered
+      // after it, and an error handler for the routes registered before it.
       ...wrapperDiscovery({
         importModule: "express",
-        importNames: ["Router", "express"],
+        importNames: ROUTABLES,
         wraps: [
-          { method: "use", targetPosition: 0, continuationParam: 2 },
+          {
+            method: "use",
+            targetPosition: 0,
+            continuationParam: 2,
+            variadic: true,
+            inStackOrder: true,
+          },
           {
             method: "use",
             targetPosition: 0,
             continuationParam: 3,
             throwParam: 0,
             arity: 4,
+            variadic: true,
+            inStackOrder: true,
           },
         ],
       }),
@@ -136,7 +162,7 @@ export function expressFramework(
     // body, before extraction, and expanded at each call site.
     projectHelpers: routeHelperIndex({
       importModule: "express",
-      importNames: ["Router", "express"],
+      importNames: ROUTABLES,
       methods: METHODS,
     }),
 
@@ -218,12 +244,13 @@ export function expressFramework(
         },
       },
       {
-        // Express's own error handler sends a thrown error's `status`, or
-        // else its `statusCode`, when the app's handlers pass it on.
+        // Express's own error handler sends a thrown error's `status`, else
+        // its `statusCode`, else 500, when the app's handlers pass it on.
         kind: "throw",
         match: { type: "throwExpression" },
         extraction: {},
         thrownStatusFields: ["status", "statusCode"],
+        thrownStatusFallback: 500,
       },
     ],
 

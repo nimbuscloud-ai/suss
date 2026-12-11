@@ -3,11 +3,13 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import {
+  type BehavioralSummary,
+  readWrapperMetadata,
+} from "@suss/behavioral-ir";
 import { createFixtureProject, createTestProject } from "@suss/test-project";
 
 import { expressFramework } from "./index.js";
-
-import type { BehavioralSummary } from "@suss/behavioral-ir";
 
 // ---------------------------------------------------------------------------
 // Fixture project: adds fixtures/express/*.ts to an in-memory ts-morph project
@@ -35,10 +37,10 @@ describe("expressFramework: pack shape", () => {
     const pack = expressFramework();
     expect(pack.name).toBe("express");
     expect(pack.languages).toEqual(["typescript", "javascript"]);
-    // Two registration-call patterns (Router, express), the
-    // registration-loop pattern every HTTP pack gets, and one wrapper
-    // pattern per routable per wrapper shape.
-    expect(pack.discovery).toHaveLength(7);
+    // A registration-call pattern per routable (Router, express, Express,
+    // Application), the registration-loop pattern every HTTP pack gets,
+    // and one wrapper pattern per routable per wrapper shape.
+    expect(pack.discovery).toHaveLength(13);
     expect(pack.contractReading).toBeUndefined();
     expect(pack.inputMapping.type).toBe("positionalParams");
   });
@@ -243,7 +245,7 @@ describe("expressFramework: registration options", () => {
     expect(loop?.match).toMatchObject({
       receiver: {
         importModule: "express",
-        importNames: ["Router", "express"],
+        importNames: ["Router", "express", "Express", "Application"],
       },
     });
   });
@@ -967,7 +969,8 @@ describe("expressFramework: the status of a thrown error", () => {
         next(err);
       });
     `);
-    expect(sent(route)).toEqual([200, 404]);
+    // Express sends 500 for the error the handler passes on.
+    expect(sent(route)).toEqual([200, 500, 404]);
   });
 
   it("gives a catch that throws the error again only what the calls in its try throw", async () => {
@@ -1135,5 +1138,599 @@ describe("expressFramework: a status set before the response is sent", () => {
       "/send-status": [204],
       "/header-between": [409],
     });
+  });
+});
+
+describe("expressFramework: the error handlers and middleware a route reaches", () => {
+  const GONE = "class Gone extends Error { status = 410; }";
+  const HANDLER = `(err: any, req: any, res: any, next: any) => {
+    res.status(err.status || 500).json({ error: err.message });
+  }`;
+  const THROWING_ROUTE = `(req: any, res: any) => {
+    if (req.params.id === "old") { throw new Gone(); }
+    res.json({ id: req.params.id });
+  }`;
+  const ASYNC_ROUTE = `async (req: any, res: any) => {
+    if (req.params.id === "old") { throw new Gone(); }
+    res.json({ id: req.params.id });
+  }`;
+
+  /** Extracts app.ts and any other `files`, with a package.json declaring `express` at `range` when one is given. */
+  async function routesOf(
+    app: string,
+    range?: string,
+    files: Record<string, string> = {},
+  ): Promise<BehavioralSummary[]> {
+    const project = createTestProject();
+    if (range !== undefined) {
+      project
+        .getFileSystem()
+        .writeFileSync(
+          "/package.json",
+          JSON.stringify({ dependencies: { express: range } }),
+        );
+    }
+    project.createSourceFile("app.ts", app);
+    for (const [name, text] of Object.entries(files)) {
+      project.createSourceFile(name, text);
+    }
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [expressFramework()],
+    });
+    const summaries = await adapter.extractAll();
+    return summaries.filter(
+      (one) => one.identity.boundaryBinding?.semantics?.name === "rest",
+    );
+  }
+
+  const routeAt = (routes: BehavioralSummary[], path: string) =>
+    routes.find(
+      (one) =>
+        (one.identity.boundaryBinding?.semantics as { path?: string })?.path ===
+        path,
+    );
+
+  /** Each outcome but a throw a handler caught, as its type, its literal status and "low" where its confidence is low, sorted. */
+  const outcomes = (route: BehavioralSummary | undefined): string[] =>
+    (route?.transitions ?? [])
+      .filter((t) => readWrapperMetadata(t)?.caught !== true)
+      .map((t) =>
+        [
+          t.output.type,
+          t.output.type === "response" &&
+          t.output.statusCode?.type === "literal"
+            ? ` ${t.output.statusCode.value}`
+            : "",
+          t.confidence?.level === "low" ? " low" : "",
+        ].join(""),
+      )
+      .sort();
+
+  it("reaches an app's error handler from a route on a router mounted before it", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const router = express.Router();
+      router.get("/items/:id", ${THROWING_ROUTE});
+      const app = express();
+      app.use("/api", router);
+      app.use(${HANDLER});
+    `);
+    expect(outcomes(routeAt(routes, "/api/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("reaches an app's error handler from a router mounted with no path, and keeps the route's path", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const router = express.Router();
+      router.get("/items/:id", ${THROWING_ROUTE});
+      const app = express();
+      app.use(router);
+      app.use(${HANDLER});
+    `);
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  const ROUTE_CALL = `app.get("/items/:id", ${THROWING_ROUTE});`;
+
+  it.each([
+    ["before", `handleErrors();\n${ROUTE_CALL}`, "response 410"],
+    ["after", `${ROUTE_CALL}\nhandleErrors();`, "response 418"],
+  ])(
+    "reads a handler a function called %s the route registers in that order",
+    async (_when, calls, expected) => {
+      const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const app = express();
+      function handleErrors() {
+        app.use((err: any, req: any, res: any, next: any) => {
+          res.status(418).json({ error: "teapot" });
+        });
+      }
+      ${calls}
+    `);
+      expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+        "response 200",
+        expected,
+      ]);
+    },
+  );
+
+  it("orders a route a helper registers by where the helper is called", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      import { registerRoutes } from "./routes";
+      const app = express();
+      registerRoutes(app);
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(418).json({ error: "teapot" });
+      });
+      app.use((req: any, res: any) => {
+        res.status(404).send("index.html");
+      });
+    `,
+      undefined,
+      {
+        "routes.ts": `
+        import type { Application } from "express";
+        ${GONE}
+        export function registerRoutes(app: Application) {
+          app.get("/items/:id", ${THROWING_ROUTE});
+        }
+      `,
+      },
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 418",
+    ]);
+  });
+
+  it("orders routes and middleware two methods register by where one method calls the other", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      class Server {
+        app = express();
+        configure() {
+          this.routes();
+          this.app.use((req: any, res: any) => {
+            res.status(404).send("index.html");
+          });
+        }
+        routes() {
+          this.app.get("/items/:id", ${THROWING_ROUTE});
+        }
+      }
+    `);
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("keeps a handler at low confidence where the order it and the route are registered in wasn't read", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const app = express();
+      export function handleErrors() {
+        app.use((err: any, req: any, res: any, next: any) => {
+          res.status(418).json({ error: "teapot" });
+        });
+      }
+      export function routes() {
+        app.get("/items/:id", ${THROWING_ROUTE});
+      }
+    `);
+    // Express's own handler sends 410 where the app's handler came first.
+    const route = routeAt(routes, "/items/:id");
+    expect(outcomes(route)).toEqual([
+      "response 200",
+      "response 410",
+      "response 418 low",
+      "throw",
+    ]);
+    expect(
+      route?.transitions.find((t) => t.confidence?.level === "low")?.confidence
+        ?.reason,
+    ).toContain("wasn't read");
+  });
+
+  it("reaches a handler listed after the router in the same use call", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const router = express.Router();
+      router.get("/items/:id", ${THROWING_ROUTE});
+      const app = express();
+      app.use("/api", router, ${HANDLER});
+    `);
+    expect(outcomes(routeAt(routes, "/api/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it.each([
+    ["express.Express", `import express from "express";`],
+    ["Application", `import express, { type Application } from "express";`],
+  ])(
+    "reaches a handler a function typed %s registers on the app it is passed",
+    async (type, imports) => {
+      const routes = await routesOf(`
+      ${imports}
+      ${GONE}
+      const router = express.Router();
+      router.get("/items/:id", ${THROWING_ROUTE});
+      function api(server: ${type}) {
+        server.use("/api", router, ${HANDLER});
+      }
+      const app = express();
+      api(app);
+    `);
+      expect(outcomes(routeAt(routes, "/api/items/:id"))).toEqual([
+        "response 200",
+        "response 410",
+      ]);
+    },
+  );
+
+  it("leaves out a handler registered before the route, so Express's own handler sends the status", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const app = express();
+      app.use((err: any, req: any, res: any, next: any) => {
+        res.status(418).json({ error: "teapot" });
+      });
+      app.get("/items/:id", ${THROWING_ROUTE});
+    `);
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("sends Express's 500 for a throw with no status where no handler is registered", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      const app = express();
+      app.get("/items/:id", (req: any, res: any) => {
+        if (req.params.id === "old") { throw new Error("broken"); }
+        res.json({ id: req.params.id });
+      });
+    `);
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 500",
+    ]);
+  });
+
+  it("runs an app's middleware for a router mounted after it, and not middleware registered after the route", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      const router = express.Router();
+      router.get("/items", (req: any, res: any) => { res.status(200).json([]); });
+      const app = express();
+      app.use((req: any, res: any, next: any) => {
+        if (!req.headers.authorization) { return res.status(401).json({ error: "no auth" }); }
+        next();
+      });
+      app.use("/api", router);
+      app.use((req: any, res: any) => { res.status(404).json({ error: "no route" }); });
+    `);
+    expect(outcomes(routeAt(routes, "/api/items"))).toEqual([
+      "response 200",
+      "response 401",
+    ]);
+  });
+
+  it("marks what a handler only some mounts of a router reach sends as low confidence", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const router = express.Router();
+      router.get("/items/:id", ${THROWING_ROUTE});
+      const app = express();
+      app.use("/v1", router);
+      app.use(${HANDLER});
+      app.use("/v2", router);
+    `);
+    // Express's own handler sends 410 on the mount the app's handler
+    // doesn't run for, and the throw stays since that handler may not catch it.
+    const route = routeAt(routes, "/items/:id");
+    expect(outcomes(route)).toEqual([
+      "response 200",
+      "response 410",
+      "response 410 low",
+      "throw",
+    ]);
+    expect(
+      route?.transitions.find((t) => t.confidence?.level === "low")?.confidence
+        ?.reason,
+    ).toContain("mounted in more than one place");
+  });
+
+  it("keeps an async route's throw from the handler on Express 4", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const app = express();
+      app.get("/items/:id", ${ASYNC_ROUTE});
+      app.use(${HANDLER});
+    `,
+      "^4.18.2",
+    );
+    const route = routeAt(routes, "/items/:id");
+    expect(outcomes(route)).toEqual(["response 200", "throw low"]);
+    expect(
+      (route?.metadata?.wrappers as { rejections?: unknown })?.rejections,
+    ).toEqual({ reachHandlers: "no", reason: expect.stringContaining("4") });
+  });
+
+  it("composes an async route's throw on Express 5", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const app = express();
+      app.get("/items/:id", ${ASYNC_ROUTE});
+      app.use(${HANDLER});
+    `,
+      "^5.1.0",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("composes an async route's throw at low confidence when the Express version is unknown", async () => {
+    const routes = await routesOf(`
+      import express from "express";
+      ${GONE}
+      const app = express();
+      app.get("/items/:id", ${ASYNC_ROUTE});
+      app.use(${HANDLER});
+    `);
+    const route = routeAt(routes, "/items/:id");
+    expect(outcomes(route)).toEqual(["response 200", "response 410 low"]);
+    expect(
+      (route?.metadata?.wrappers as { rejections?: unknown })?.rejections,
+    ).toEqual({ reachHandlers: "maybe", reason: expect.any(String) });
+  });
+
+  it.each([
+    ["imports", `import "express-async-errors";`],
+    ["requires", `require("express-async-errors");`],
+  ])(
+    "composes an async route's throw on Express 4 where the app %s express-async-errors",
+    async (_how, patch) => {
+      const routes = await routesOf(
+        `
+      import express from "express";
+      ${patch}
+      ${GONE}
+      const app = express();
+      app.get("/items/:id", ${ASYNC_ROUTE});
+      app.use(${HANDLER});
+    `,
+        "^4.18.2",
+      );
+      expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+        "response 200",
+        "response 410",
+      ]);
+    },
+  );
+
+  it("composes an async route's throw on Express 4 inside express-async-handler", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      import asyncHandler from "express-async-handler";
+      ${GONE}
+      const app = express();
+      app.get("/items/:id", asyncHandler(${ASYNC_ROUTE}));
+      app.use(${HANDLER});
+    `,
+      "^4.18.2",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("composes an async route's throw on Express 4 inside a wrapper that passes the rejection to next", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const settle = (fn: any) => (req: any, res: any, next: any) =>
+        fn(req, res, next).catch(next);
+      const app = express();
+      app.get("/items/:id", settle(${ASYNC_ROUTE}));
+      app.use(${HANDLER});
+    `,
+      "^4.18.2",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("composes an async route's throw at low confidence on Express 4 inside a wrapper not seen to pass the rejection on", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const timed = (fn: any) => (req: any, res: any, next: any) => {
+        console.time("route");
+        return fn(req, res, next);
+      };
+      const app = express();
+      app.get("/items/:id", timed(${ASYNC_ROUTE}));
+      app.use(${HANDLER});
+    `,
+      "^4.18.2",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410 low",
+    ]);
+  });
+
+  it("sends Express's status at low confidence on Express 5 for an async route inside a wrapper that may catch its rejection", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const send = (fn: any) => async (req: any, res: any) => {
+        try { await fn(req, res); } catch (e) { res.status(400).json({}); }
+      };
+      const app = express();
+      app.get("/items/:id", send(${ASYNC_ROUTE}));
+    `,
+      "^5.1.0",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410 low",
+    ]);
+  });
+
+  it("reads the wrapper around an async route a helper registers on the app it is passed", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const send = (fn: any) => async (req: any, res: any) => {
+        try { await fn(req, res); } catch (e) { res.status(400).json({}); }
+      };
+      function routes(app: any) {
+        app.get("/items/:id", send(${ASYNC_ROUTE}));
+      }
+      const app = express();
+      routes(app);
+    `,
+      "^5.1.0",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410 low",
+    ]);
+  });
+
+  it("reads a wrapper from another file around an async route a class method registers on the app it is passed", async () => {
+    const routes = await routesOf(
+      `
+      import express, { type Application } from "express";
+      import { send } from "./response";
+      ${GONE}
+      class Server {
+        start() {
+          const app = express();
+          this.routes(app);
+          app.listen(3000);
+        }
+        private routes(app: Application): void {
+          app.get("/items/:id", send(${ASYNC_ROUTE}));
+        }
+      }
+      new Server().start();
+    `,
+      "^5.1.0",
+      {
+        "response.ts": `
+          import type { Request, Response } from "express";
+          export function send<T>(fn: (req: Request, res: Response) => Promise<T>) {
+            return async (req: Request, res: Response): Promise<void> => {
+              try {
+                res.json(await fn(req, res));
+              } catch (e) {
+                res.status(400).json({});
+              }
+            };
+          }
+        `,
+      },
+    );
+    const route = routeAt(routes, "/items/:id");
+    expect(outcomes(route)).toEqual(["response 200", "response 410 low"]);
+    expect(readWrapperMetadata(route as BehavioralSummary)?.rejections).toEqual(
+      {
+        reachHandlers: "maybe",
+        reason: expect.stringContaining("passed through send"),
+      },
+    );
+  });
+
+  it("composes an error an async route passes to next on Express 4", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      function find(id: string) {
+        if (id === "old") { throw new Gone(); }
+        return id;
+      }
+      const app = express();
+      app.get("/items/:id", async (req: any, res: any, next: any) => {
+        try {
+          res.json({ id: find(req.params.id) });
+        } catch (err) {
+          next(err);
+        }
+      });
+      app.use(${HANDLER});
+    `,
+      "^4.18.2",
+    );
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+    ]);
+  });
+
+  it("composes an error an async route throws inside a try whose catch passes it to next on Express 4", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      ${GONE}
+      const app = express();
+      app.get("/items/:id", async (req: any, res: any, next: any) => {
+        try {
+          if (req.params.id === "old") { throw new Gone(); }
+          if (req.params.id === "") { throw new Error("no id"); }
+          res.json({ id: req.params.id });
+        } catch (err) {
+          next(err);
+        }
+      });
+      app.use(${HANDLER});
+    `,
+      "^4.18.2",
+    );
+    // The 500 is low because suss keeps no class for a throw with no
+    // status that a catch around it catches.
+    expect(outcomes(routeAt(routes, "/items/:id"))).toEqual([
+      "response 200",
+      "response 410",
+      "response 500 low",
+    ]);
   });
 });

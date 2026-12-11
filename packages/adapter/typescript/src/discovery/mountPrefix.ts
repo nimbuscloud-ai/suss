@@ -32,10 +32,12 @@ import {
   isGlobalPrefixKey,
 } from "./globalPrefix.js";
 import {
-  discoverMountEdges,
+  discoverMountCalls,
+  type MountCall,
   type MountEdgeCandidate,
   type MountPrefixIndex,
   methodsRegisteredOn,
+  prefixedEdgesOf,
   registrationSubjectIdsOf,
 } from "./registrationCall.js";
 import {
@@ -191,6 +193,7 @@ export function buildMountPrefixIndex(
   // time, now that subjectIdsByPack has every file's subjects for each
   // pack.
   const edgesByChild = new Map<string, MountEdge[]>();
+  const callsByChild = new Map<string, MountCall[]>();
   const servedBeside = new Map<string, MountBeside[]>();
   for (const [packName, work] of mountWorkByPack) {
     const knownSubjectIds = subjectIdsByPack.get(packName) ?? new Set<string>();
@@ -201,7 +204,7 @@ export function buildMountPrefixIndex(
         ? undefined
         : { servingCalls, found: (mount: MountBeside) => found.push(mount) };
     for (const { sourceFile, match, mount } of work) {
-      for (const candidate of discoverMountEdges(
+      const calls = discoverMountCalls(
         sourceFile,
         match,
         mount,
@@ -209,7 +212,13 @@ export function buildMountPrefixIndex(
         resolution,
         ownMethodsByPack.get(packName),
         beside,
-      )) {
+      );
+      for (const call of calls) {
+        const known = callsByChild.get(call.childRouterId) ?? [];
+        known.push(call);
+        callsByChild.set(call.childRouterId, known);
+      }
+      for (const candidate of prefixedEdgesOf(calls)) {
         recordEdge(edgesByChild, candidate);
       }
     }
@@ -225,14 +234,25 @@ export function buildMountPrefixIndex(
   );
   const globalPrefixes = agreedGlobalPrefixes(globalPrefixWork, resolution);
   const versionings = agreedVersionings(versioningWork, resolution);
+  const mountedRouters = new Map<Node, Set<number>>();
+  for (const calls of callsByChild.values()) {
+    for (const { call, position } of calls) {
+      const positions = mountedRouters.get(call) ?? new Set<number>();
+      positions.add(position);
+      mountedRouters.set(call, positions);
+    }
+  }
+  const mountCalls: ReadonlyMap<string, readonly MountCall[]> = callsByChild;
   if (
     edgesByChild.size === 0 &&
     globalPrefixes.size === 0 &&
     versionings.size === 0
   ) {
-    return servedBeside.size === 0 && servers.size === 0
+    return servedBeside.size === 0 &&
+      servers.size === 0 &&
+      callsByChild.size === 0
       ? NO_MOUNTS
-      : { ...NO_MOUNTS, servedBeside, servers };
+      : { ...NO_MOUNTS, servedBeside, servers, mountCalls, mountedRouters };
   }
 
   const edges: MountEdges = edgesByChild;
@@ -250,6 +270,8 @@ export function buildMountPrefixIndex(
     versionings,
     servedBeside,
     servers,
+    mountCalls,
+    mountedRouters,
   };
 
   function recordedPrefixFor(id: string): string {

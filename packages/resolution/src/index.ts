@@ -133,9 +133,11 @@ export {
   variantKey,
 } from "./receiverSelf.js";
 export {
+  CALLS_LEADING_TO_QUESTION,
   CALLS_RUN_QUESTION,
   callsRun,
   inSourceOrder,
+  readCallsLeadingTo,
   readCallsRun,
 } from "./runsCall.js";
 export { ELEMENTS_RUN_QUESTION, readElementsRun } from "./runsElement.js";

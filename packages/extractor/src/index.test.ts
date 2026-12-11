@@ -22,6 +22,7 @@ import {
   type SourceSpelling,
   sourceRefsOf,
   terminalToOutput,
+  throwHandedOn,
   unreadableReading,
   type WalkEnd,
   writtenReading,
@@ -2435,5 +2436,31 @@ describe("assessConfidence: boundary cases", () => {
       ],
     };
     expect(assessConfidence(raw).level).toBe("high");
+  });
+});
+
+describe("throwHandedOn", () => {
+  const branch = {
+    terminal: makeTerminal({
+      kind: "throw",
+      exceptionType: "Gone",
+      exceptionAncestry: { ancestors: ["Error"], incomplete: false },
+    }),
+  };
+
+  it("says a throw a catch for its class passes to next is handed on", () => {
+    expect(
+      throwHandedOn(branch, [
+        [{ clauses: [{ catches: ["Error"], handsOn: true }] }],
+      ]),
+    ).toBe(true);
+  });
+
+  it("says a throw a catch for another class passes to next is not", () => {
+    expect(
+      throwHandedOn(branch, [
+        [{ clauses: [{ catches: ["TypeError"], handsOn: true }] }],
+      ]),
+    ).toBe(false);
   });
 });

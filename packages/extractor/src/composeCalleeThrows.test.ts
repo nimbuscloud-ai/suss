@@ -223,6 +223,31 @@ describe("composeCalleeThrows", () => {
     ]);
   });
 
+  it("keeps a helper's throw a throw where the framework never hands the route's rejection on", () => {
+    const helper = unit("load", "library", [
+      ending("load:throw", {
+        type: "throw",
+        exceptionType: "RecordNotFound",
+        message: null,
+        statusWhenUncaught: 404,
+      }),
+    ]);
+    const bare = route("load");
+    const dropped = {
+      ...bare,
+      metadata: withWrapperMetadata(undefined, {
+        rejections: { reachHandlers: "no", reason: "dropped" },
+      }),
+    };
+
+    const [composed] = composeCalleeThrows([dropped, helper]);
+
+    expect(outputsOf(composed)).toEqual([
+      { type: "literal", value: 200 },
+      "throw",
+    ]);
+  });
+
   it("keeps a throw with no status only where an error handler listing its class surely catches it", () => {
     const helper = unit("check", "library", [
       ending("check:throw:busy", {

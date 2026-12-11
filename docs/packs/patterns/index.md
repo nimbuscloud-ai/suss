@@ -89,6 +89,7 @@ The rest of the pack's fields:
 | [`projectHelpers`](/packs/patterns/calls-and-hooks#projecthelpers) | functions the project wrote around the library |
 | [`graphqlClients` and the client bindings](/packs/patterns/calls-and-hooks#graphql-clients) | which service a GraphQL operation goes to |
 | [`transparentWrappers`](/packs/patterns/calls-and-hooks#transparentwrappers) | a library wrapper that returns the function it was given |
+| [`asyncRejections`](/packs/patterns/calls-and-hooks#asyncrejections) | which framework versions pass an async handler's rejection to the error handlers |
 | [`parameterSuppliers`](/packs/patterns/calls-and-hooks#parametersuppliers) | a parameter decorator whose call is the injected value |
 | [`classBodies`](/packs/patterns/calls-and-hooks#classbodies) | what a library reads out of a class body, such as an ORM's associations |
 | [`words`](/packs/patterns/calls-and-hooks#words) | what a library's own calls give back, in a language without declared return types |
@@ -132,6 +133,7 @@ interface PatternPack {
   };
   projectHelpers?: ProjectHelpers;
   transparentWrappers?: TransparentWrapper[];
+  asyncRejections?: AsyncRejections;
   parameterSuppliers?: Array<{ module: string; name: string }>;
   environmentObjects?: string[];
   streamObjects?: string[];

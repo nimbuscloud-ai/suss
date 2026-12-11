@@ -22,6 +22,7 @@ import {
   handOffAt,
   runsBefore,
   splitAtHandOffs,
+  throwHandedOn,
   withSettledCondition,
 } from "@suss/extractor";
 
@@ -121,13 +122,13 @@ function underHandlers(
   terminal: RawTerminal,
   handlers: HandlersIn,
   func: FunctionRoot,
-): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls"> {
+): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls" | "handedOn"> {
   if (terminal.kind !== "throw" || !Node.isThrowStatement(node)) {
     return {};
   }
   const caughtBy = handlers.around(node);
   const raised = raisedClassOf(node.getExpression());
-  const thrown =
+  const thrown: Pick<RawBranch, "raised"> =
     raised === null
       ? {}
       : {
@@ -136,8 +137,14 @@ function underHandlers(
             ...(terminal.statusFields === undefined
               ? {}
               : { statusFields: terminal.statusFields }),
+            ...(terminal.statusUnread === undefined
+              ? {}
+              : { statusUnread: terminal.statusUnread }),
           },
         };
+  const passedToNext =
+    caughtBy.length > 0 && throwHandedOn({ terminal, ...thrown }, [caughtBy]);
+  const handedOn = passedToNext ? { handedOn: true as const } : {};
   if (
     terminal.statusCode !== null ||
     terminal.statusWhenUncaught !== undefined
@@ -145,11 +152,12 @@ function underHandlers(
     return {
       ...thrown,
       ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
+      ...handedOn,
     };
   }
 
   if (caughtBy.length > 0) {
-    return {};
+    return handedOn;
   }
   return rethrowsWhatCallsRaise(node, func) ? { raisedAtCalls: true } : thrown;
 }

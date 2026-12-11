@@ -23,6 +23,7 @@ import {
   readTestMetadata,
   readUnsettledKeys,
   readWrapperMetadata,
+  withAppliedWrappers,
   withCodeScopeWorkspace,
   withGraphqlMetadata,
   withHttpMetadata,
@@ -225,6 +226,32 @@ describe("the wrappers metadata namespace", () => {
 
   it("gives back nothing when the summary has no wrappers", () => {
     expect(readWrapperMetadata(summaryWith(undefined))).toBeUndefined();
+  });
+
+  it("keeps what becomes of a unit's rejections when its list of wrappers is replaced", () => {
+    const rejections = {
+      reachHandlers: "maybe" as const,
+      reason: "a wrapper may catch it",
+    };
+    const metadata = withWrapperMetadata(
+      { moduleImports: ["src/app.ts"] },
+      {
+        applied: [
+          { file: "/repo/src/requireCaller.ts", name: "requireCaller" },
+        ],
+        rejections,
+      },
+    );
+
+    const replaced = withAppliedWrappers(metadata, [
+      { file: "src/requireCaller.ts", name: "requireCaller" },
+    ]);
+
+    expect(replaced.moduleImports).toEqual(["src/app.ts"]);
+    expect(readWrapperMetadata(summaryWith(replaced))).toEqual({
+      applied: [{ file: "src/requireCaller.ts", name: "requireCaller" }],
+      rejections,
+    });
   });
 });
 
