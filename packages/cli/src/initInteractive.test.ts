@@ -531,8 +531,8 @@ describe("suss init, guided", () => {
 
     await initInteractive({ dir });
 
-    expect(output()).toContain("npm install --save-dev @suss/cli");
-    expect(output()).toContain("@suss/framework-hono");
+    expect(output()).toContain("npm install --save-dev @suss/cli\n");
+    expect(output()).not.toContain("@suss/framework-hono");
   });
 
   it("shows the commands to run once the packs are there", async () => {
@@ -541,7 +541,7 @@ describe("suss init, guided", () => {
 
     await initInteractive({ dir });
 
-    expect(output()).toContain("Once the packs are installed");
+    expect(output()).toContain("Once suss is installed");
     expect(output()).toContain(
       "suss extract -f hono -f fetch -f node -o summaries/code.json",
     );
@@ -714,13 +714,14 @@ describe("suss init, guided", () => {
       expect(output()).not.toContain("packages/docs");
     });
 
-    it("asks for one install covering every pack across the selection", async () => {
-      answers.push(["packages/api", "packages/web"], false, false, false);
+    it("installs the CLI once for the whole selection", async () => {
+      answers.push(["packages/api", "packages/web"], true, false, false, false);
 
       await initInteractive({ dir });
 
-      expect(output()).toContain("@suss/framework-hono");
-      expect(output()).toContain("@suss/client-apollo");
+      expect(ran.filter((command) => command.startsWith("npm "))).toEqual([
+        "npm install --save-dev --loglevel http @suss/cli",
+      ]);
     });
 
     it("keeps each package's summaries in its own file", async () => {
@@ -738,8 +739,8 @@ describe("suss init, guided", () => {
 
       await initInteractive({ dir });
 
-      expect(output()).toContain("@suss/framework-hono");
-      expect(output()).not.toContain("@suss/client-apollo");
+      expect(output()).toContain("summaries/packages-api-code.json");
+      expect(output()).not.toContain("summaries/packages-web-code.json");
     });
 
     it("changes nothing when the selection is emptied", async () => {
@@ -765,16 +766,14 @@ describe("suss init, guided", () => {
       project(".", "api", ["hono"]);
     });
 
-    it("installs the CLI alongside every pack it suggested", async () => {
+    it("installs only the CLI, since every pack ships inside it", async () => {
       // install: yes, first run: no, sussignore: no, ci: no
       answers.push(true, false, false, false);
 
       await initInteractive({ dir });
 
-      expect(ran[0]).toContain("npm install --save-dev");
-      expect(ran[0]).toContain("@suss/cli");
-      expect(ran[0]).toContain("@suss/framework-hono");
-      expect(output()).toContain("Installed 4 packages");
+      expect(ran[0]).toBe("npm install --save-dev --loglevel http @suss/cli");
+      expect(output()).toContain("Installed @suss/cli");
     });
 
     it("stops at a failed install and leaves the command to retry", async () => {

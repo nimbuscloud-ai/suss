@@ -167,7 +167,7 @@ A folder that another project's read covers isn't listed.
 
 | Run | What it writes |
 |---|---|
-| `suss init` in a terminal | It asks whether to install the packs, run the first extract and check, write `.sussignore` and a CI workflow, write `suss.json`, and write the suss section into agent instruction files. It doesn't write anything to disk unless you accept it. |
+| `suss init` in a terminal | It asks whether to install `@suss/cli`, which includes the packs, run the first extract and check, write `.sussignore` and a CI workflow, write `suss.json`, and write the suss section into agent instruction files. It doesn't write anything to disk unless you accept it. |
 | `suss init --write` | It doesn't ask anything. It prints the same commands `--plain` prints, then writes `suss.json` for every project it found packs for and writes or refreshes the suss section in the repository's coding-agent instruction files. It leaves the install, `.sussignore` and the CI workflow to the interactive form. |
 
 `suss.json` is what [`extract`](/reference/cli/extract) reads when it isn't given `-f`, and what [`inspect`](/reference/cli/inspect), [`check`](/reference/cli/check) and the MCP server read when they aren't given any arguments. Without the file, those commands pick the same packs `init` would have picked, and print their choice on stderr.

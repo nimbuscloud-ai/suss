@@ -1304,6 +1304,14 @@ function packGroupLines(report: InitReport): string[] {
   return lines;
 }
 
+/**
+ * Every pack ships inside the CLI, so the CLI is the only package to
+ * install. The packs' own package names are private, and npm has old
+ * copies of some of them that this version of suss would never load.
+ */
+export const SUSS_CLI_PACKAGE = "@suss/cli";
+export const SUSS_INSTALL_COMMAND = `npm install --save-dev ${SUSS_CLI_PACKAGE}`;
+
 /** A project and where it is from the directory init ran in. */
 export interface ProjectAt {
   report: InitReport;
@@ -1315,11 +1323,10 @@ export interface ProjectAt {
  * all read into one `summaries/` folder that one check compares.
  */
 export function setupStepLines(projects: ReadonlyArray<ProjectAt>): string[] {
-  // The packs ship inside @suss/cli, so the CLI is the only install.
   const lines = [
     bold("1. Install suss"),
     "",
-    "   npm install --save-dev @suss/cli",
+    `   ${SUSS_INSTALL_COMMAND}`,
     "",
     bold("2. Read each side into one folder"),
     "",

@@ -6,7 +6,7 @@
  * for the first time would instead have to copy four commands in order.
  *
  * With a terminal attached, init turns the same findings into offers:
- * install the packs, run the first check, add a suppressions file, add a
+ * install suss, run the first check, add a suppressions file, add a
  * CI step. Nothing is written to disk until the user accepts one. Without
  * a terminal, init prints the commands, which CI jobs that pipe
  * `suss init` rely on. `--write` prints them and then writes the setup
@@ -26,6 +26,8 @@ import {
   declaredPacks,
   readCommands,
   recognizedWithoutPackSentence,
+  SUSS_CLI_PACKAGE,
+  SUSS_INSTALL_COMMAND,
   unnamedLanguageSentence,
   unnamedLanguages,
 } from "./init.js";
@@ -37,7 +39,6 @@ import { writeProjectSetup } from "./projectSetup.js";
 import { DEFAULT_SUPPRESSIONS_FILENAMES } from "./suppressionsLoader.js";
 import { unreadSourceUnder } from "./unreadSource.js";
 
-import type { PackSuggestion } from "./init.js";
 import type { InitTarget } from "./initTargets.js";
 import type { SetupLine } from "./projectSetup.js";
 import type { UnreadSource } from "./unreadSource.js";
@@ -117,8 +118,7 @@ export async function initInteractive(
 
   showFindings(chosen);
 
-  const packs = uniquePacks(chosen);
-  const installed = await offerInstall(root, packs);
+  const installed = await offerInstall(root);
   if (installed === "cancelled") {
     p.cancel("Left everything as it was.");
     return 0;
@@ -257,16 +257,6 @@ function showFindings(targets: InitTarget[]): void {
   }
 }
 
-function uniquePacks(targets: InitTarget[]): PackSuggestion[] {
-  const byPackage = new Map<string, PackSuggestion>();
-  for (const target of targets) {
-    for (const suggestion of target.report.suggestions) {
-      byPackage.set(suggestion.packageName, suggestion);
-    }
-  }
-  return [...byPackage.values()];
-}
-
 interface Progress {
   /** Called with each line the command prints, so the spinner can show progress. */
   saw: (line: string) => void;
@@ -319,14 +309,9 @@ function summarize(line: string): string {
 
 type InstallOutcome = "installed" | "skipped" | "cancelled";
 
-async function offerInstall(
-  root: string,
-  packs: PackSuggestion[],
-): Promise<InstallOutcome> {
-  const packages = ["@suss/cli", ...packs.map((s) => s.packageName)];
-
+async function offerInstall(root: string): Promise<InstallOutcome> {
   const answer = await p.confirm({
-    message: `Install ${packages.length} packages as devDependencies?`,
+    message: `Install ${SUSS_CLI_PACKAGE} as a devDependency? It includes the packs above.`,
     initialValue: true,
   });
   if (p.isCancel(answer)) {
@@ -334,27 +319,27 @@ async function offerInstall(
   }
   if (!answer) {
     p.log.info(
-      `Skipped. Run this when you want them:\n  npm install --save-dev ${packages.join(" ")}`,
+      `Skipped. Run this when you want it:\n  ${SUSS_INSTALL_COMMAND}`,
     );
     return "skipped";
   }
 
-  const progress = startProgress(`Installing ${packages.length} packages`);
+  const progress = startProgress(`Installing ${SUSS_CLI_PACKAGE}`);
   const result = await run(
     "npm",
-    ["install", "--save-dev", "--loglevel", "http", ...packages],
+    ["install", "--save-dev", "--loglevel", "http", SUSS_CLI_PACKAGE],
     root,
     progress.saw,
   );
   if (result.code === 0) {
-    progress.stop(`Installed ${packages.length} packages`);
+    progress.stop(`Installed ${SUSS_CLI_PACKAGE}`);
     return "installed";
   }
 
   progress.stop("Install failed");
   p.log.error(lastLines(result.output, 6));
   p.log.info(
-    `Everything else is as it was. To retry:\n  npm install --save-dev ${packages.join(" ")}`,
+    `Everything else is as it was. To retry:\n  ${SUSS_INSTALL_COMMAND}`,
   );
   return "skipped";
 }
@@ -371,7 +356,7 @@ async function offerFirstRun(
 
   if (!installed) {
     p.log.info(
-      `Once the packs are installed:\n${commands.map((c) => `  ${c.display}`).join("\n")}`,
+      `Once suss is installed:\n${commands.map((c) => `  ${c.display}`).join("\n")}`,
     );
     return;
   }
