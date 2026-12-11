@@ -79,8 +79,8 @@ import type {
   AccessRecognizer,
   BodyContent,
   BranchOnPath,
+  CaughtThrow,
   EffectSite,
-  HandOff,
   HandOffCall,
   InvocationRecognizer,
   KeepsArms,
@@ -492,7 +492,7 @@ export function extractRawBranches(
     writes.map(({ node }) => node),
   );
   const { byTerminal, placement, marks, conditionalMarks } = paths;
-  const thrownOn = paths.handOffs ?? new Map<Node, HandOff<Node>[][]>();
+  const caughtOn = paths.caughtThrows ?? new Map<Node, CaughtThrow<Node>[][]>();
   // A path through a send suss read doesn't also send one it didn't read.
   const sends = sendsOf(terminals);
   const nothingSentOn = (unread: Node[]) =>
@@ -517,7 +517,7 @@ export function extractRawBranches(
     const nothingSent = nothingSentOn(unreadNodes);
     for (const [node, unsent] of nothingSent.byTerminal) {
       byTerminal.set(node, unsent);
-      thrownOn.set(node, nothingSent.handOffs?.get(node) ?? []);
+      caughtOn.set(node, nothingSent.caughtThrows?.get(node) ?? []);
     }
   }
 
@@ -575,7 +575,7 @@ export function extractRawBranches(
       if (pathResult.fallthrough.length > 0) {
         terminals.push(synthetic);
         byTerminal.set(synthetic.node, pathResult.fallthrough);
-        thrownOn.set(synthetic.node, pathResult.fallthroughHandOffs ?? []);
+        caughtOn.set(synthetic.node, pathResult.fallthroughCaughtThrows ?? []);
       }
     }
   }
@@ -592,12 +592,12 @@ export function extractRawBranches(
     // branch, since a terminal that cannot fire is not behavior.
     const conditionLists = byTerminal.get(node) ?? [];
     const marksOnPaths = marks.get(node) ?? [];
-    const handOffsOnPaths = thrownOn.get(node) ?? [];
+    const caughtOnPaths = caughtOn.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
     const raise = underHandlers(node, terminal, handlers, func);
     const branchOn = (
       infos: ConditionInfo[],
-      handOffs: readonly HandOff<Node>[],
+      caughtThrows: readonly CaughtThrow<Node>[],
       sent: RawTerminal,
       alsoWhen: readonly (RawCondition | undefined)[],
     ): BranchOnPath<Node> => {
@@ -607,7 +607,7 @@ export function extractRawBranches(
           : undefined;
       const handed =
         errorName === null ? null : handedErrorOn(infos, errorName, fromError);
-      const skipped = linesSkipped(handOffs);
+      const skipped = linesSkipped(caughtThrows);
       // When two terminals share a node, `whenAlso` is the only thing
       // that tells them apart. The path conditions cannot, because
       // both were reached exactly the same way.
@@ -636,20 +636,20 @@ export function extractRawBranches(
         ...raise,
         ...(handed === null ? {} : { handedError: handed }),
       };
-      return { branch, terminal: node, handOffs };
+      return { branch, terminal: node, caughtThrows };
     };
     return conditionLists.flatMap((infos, at): BranchOnPath<Node>[] => {
-      const handOffs = handOffsOnPaths[at] ?? [];
+      const caughtThrows = caughtOnPaths[at] ?? [];
       const written = sendsWrittenStatus
         ? statusesAfter(marksOnPaths[at] ?? [])
         : [];
       if (written.length === 0) {
-        return [branchOn(infos, handOffs, terminal, [whenAlso])];
+        return [branchOn(infos, caughtThrows, terminal, [whenAlso])];
       }
       return written.map((status) =>
         branchOn(
           infos,
-          handOffs,
+          caughtThrows,
           { ...terminal, statusCode: status.statusCode },
           [whenAlso, status.whenAlso],
         ),

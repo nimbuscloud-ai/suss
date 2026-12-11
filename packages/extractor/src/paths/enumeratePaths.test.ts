@@ -17,7 +17,7 @@ import {
   UnmodeledFlow,
 } from "./enumeratePaths.js";
 
-import type { HandOff } from "./enumeratePaths.js";
+import type { CaughtThrow } from "./enumeratePaths.js";
 import type {
   CaseGroup,
   ConditionHandle,
@@ -623,18 +623,18 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     site,
   });
 
-  /** Each path's signature, with the throws that handed it over and whether each was surely caught. */
-  const handedSigs = (
+  /** Each path's signature, with the throws a handler caught on it and whether each was surely caught. */
+  const caughtSigs = (
     paths: ConditionInfo<string>[][] | undefined,
-    handOffs: readonly (readonly HandOff<string>[])[] | undefined,
+    caughtThrows: readonly (readonly CaughtThrow<string>[])[] | undefined,
   ): string[] =>
     (paths ?? [])
       .map((path, at) => {
-        const handed = (handOffs?.[at] ?? []).map(
+        const caught = (caughtThrows?.[at] ?? []).map(
           (one) =>
             `${one.thrown.join(",")}@${one.site}${one.surely ? "" : "?"}`,
         );
-        return [sig(path), ...handed].join(" | ");
+        return [sig(path), ...caught].join(" | ");
       })
       .sort();
 
@@ -652,9 +652,9 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
 
     expect(
-      handedSigs(
+      caughtSigs(
         result.byTerminal.get("handled"),
-        result.handOffs.get("handled"),
+        result.caughtThrows.get("handled"),
       ),
     ).toEqual([
       "positive:catchBlock:catch",
@@ -666,7 +666,7 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     ]);
   });
 
-  it("hands a throw over once for each path that reaches it", () => {
+  it("walks the handler once for each path that reaches the throw", () => {
     const thrown = thrownInto("s", [0]);
     const handled = ret();
     const statements = [
@@ -684,9 +684,9 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
 
     expect(
-      handedSigs(
+      caughtSigs(
         result.byTerminal.get("handled"),
-        result.handOffs.get("handled"),
+        result.caughtThrows.get("handled"),
       ),
     ).toEqual([
       "negative:earlyReturn:a | thrown@s",
@@ -695,7 +695,7 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     ]);
   });
 
-  it("hands a throw one try may not catch to that try and to the one around it", () => {
+  it("walks both handlers for a throw one try may not catch and the try around it surely does", () => {
     const thrown: S = {
       kind: "exit",
       exit: "throw",
@@ -723,20 +723,26 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
 
     expect(
-      handedSigs(result.byTerminal.get("inner"), result.handOffs.get("inner")),
+      caughtSigs(
+        result.byTerminal.get("inner"),
+        result.caughtThrows.get("inner"),
+      ),
     ).toEqual([
       "positive:catchBlock:catch",
       "positive:explicit:a | thrown@inner?",
     ]);
     expect(
-      handedSigs(result.byTerminal.get("outer"), result.handOffs.get("outer")),
+      caughtSigs(
+        result.byTerminal.get("outer"),
+        result.caughtThrows.get("outer"),
+      ),
     ).toEqual([
       "positive:catchBlock:catch",
       "positive:explicit:a | thrown@outer",
     ]);
   });
 
-  it("keeps the hand-off on a path that runs on past the handler unmerged", () => {
+  it("keeps the caught throw on a path that runs on past the handler unmerged", () => {
     const thrown = thrownInto("s", [0]);
     const after = ret();
     const statements = [
@@ -755,7 +761,10 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
 
     expect(
-      handedSigs(result.byTerminal.get("after"), result.handOffs.get("after")),
+      caughtSigs(
+        result.byTerminal.get("after"),
+        result.caughtThrows.get("after"),
+      ),
     ).toEqual([
       "negative:earlyThrow:a",
       "positive:catchBlock:catch ∧ negative:earlyReturn:c",
@@ -763,7 +772,7 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
     ]);
   });
 
-  it("drops the hand-off from a path merged with one the throw skipped, and repeats no path", () => {
+  it("drops the caught throw from a path merged with one the throw skipped, and repeats no path", () => {
     const thrown = thrownInto("s", [0]);
     const statements = [
       tryAt("s", [mkIf(cond("a"), [thrown], null)], [[opq()]]),
@@ -772,7 +781,9 @@ describe("enumerateStructuredPaths, a throw into its handler", () => {
 
     const result = enumerateStructuredPaths({ statements, terminalsByStmt });
 
-    expect(handedSigs(result.fallthrough, result.fallthroughHandOffs)).toEqual([
+    expect(
+      caughtSigs(result.fallthrough, result.fallthroughCaughtThrows),
+    ).toEqual([
       "<unconditional>",
       "negative:earlyThrow:a",
       "positive:catchBlock:catch",

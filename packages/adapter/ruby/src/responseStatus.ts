@@ -64,8 +64,8 @@ import type { Effect, Predicate, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   BranchOnPath,
+  CaughtThrow,
   ConditionInfo,
-  HandOff,
   HandOffCall,
   KeepsArms,
   PlacedEffect,
@@ -849,13 +849,13 @@ export function returnPathBranches(
       branches.push({
         branch,
         terminal: raise,
-        handOffs: reached.handOffs[index] ?? [],
+        caughtThrows: reached.caughtThrows[index] ?? [],
       });
     });
   };
   const pathsTo = (key: RbNode): PathsReached => ({
     paths: enumerated.byTerminal.get(key) ?? [],
-    handOffs: enumerated.handOffs.get(key) ?? [],
+    caughtThrows: enumerated.caughtThrows.get(key) ?? [],
   });
 
   for (const statement of returns) {
@@ -884,7 +884,7 @@ export function returnPathBranches(
     clauseEnds.length === 0
       ? {
           paths: enumerated.fallthrough,
-          handOffs: enumerated.fallthroughHandOffs,
+          caughtThrows: enumerated.fallthroughCaughtThrows,
         }
       : pathsTo(body),
     endingOfReturn(null, rangeOf(method)),
@@ -902,10 +902,10 @@ export function returnPathBranches(
   return carried.length === 0 ? null : carried;
 }
 
-/** The paths to one terminal, and the throws that handed each to a handler. */
+/** The paths to one terminal, and the throws a handler caught on each. */
 interface PathsReached {
   paths: readonly ConditionInfo<RbNode>[][];
-  handOffs: readonly (readonly HandOff<RbNode>[])[];
+  caughtThrows: readonly (readonly CaughtThrow<RbNode>[])[];
 }
 
 /** Each class a raise may raise, as the body's reading has it, or one the source computes when the reading has none. */
@@ -1099,7 +1099,7 @@ export function responseBranches(
   const raisedOnPaths = raises.flatMap((call) => {
     const loopAround = enumerated.placement.get(call)?.loopAround;
     const paths = enumerated.byTerminal.get(call) ?? [];
-    const handOffs = enumerated.handOffs.get(call) ?? [];
+    const caughtThrows = enumerated.caughtThrows.get(call) ?? [];
     return raisedAt(read, call).flatMap(({ exception, under }) => {
       const terminal = raisedTerminal(
         pattern,
@@ -1122,7 +1122,7 @@ export function responseBranches(
             placed,
           ),
           terminal: call,
-          handOffs: handOffs[index] ?? [],
+          caughtThrows: caughtThrows[index] ?? [],
         }),
       );
     });

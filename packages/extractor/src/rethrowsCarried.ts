@@ -1,7 +1,8 @@
 /**
  * A handler that throws again what it caught, `catch (e) { throw e }`,
- * throws the value a throw in its `try` threw, on each path that throw
- * handed to it. Such a rethrow gets that throw's class and status there.
+ * throws the value a throw in its `try` threw, on each path where the
+ * handler caught that throw. Such a rethrow gets that throw's class and
+ * status there.
  *
  * The throw's own branches then go when a handler surely caught it and a
  * rethrow threw it again. Every path to the throw went into that handler,
@@ -12,31 +13,32 @@
  */
 
 import type { RawBranch } from "./index.js";
-import type { HandOff } from "./paths/enumeratePaths.js";
+import type { CaughtThrow } from "./paths/enumeratePaths.js";
 
-/** A branch, the caller's handle for its terminal, and the throws that handed its path to a handler. */
+/** A branch, the caller's handle for its terminal, and the throws a handler caught on its path. */
 export interface BranchOnPath<Terminal> {
   readonly branch: RawBranch;
   readonly terminal: Terminal;
-  readonly handOffs: readonly HandOff<Terminal>[];
+  readonly caughtThrows: readonly CaughtThrow<Terminal>[];
 }
 
 /**
- * The branches with each rethrow throwing what was handed to it. `rethrowOf`
- * gives, for a terminal that throws the value a handler caught, the `site`
- * of that handler's try, and undefined for any other terminal.
+ * The branches with each rethrow throwing what its handler caught.
+ * `rethrowOf` gives, for a terminal that throws the value a handler
+ * caught, the `site` of that handler's try, and undefined for any other
+ * terminal.
  */
 export function carryRethrows<Terminal>(
   placed: readonly BranchOnPath<Terminal>[],
   rethrowOf: (terminal: Terminal) => unknown,
 ): RawBranch[] {
-  if (placed.every(({ handOffs }) => handOffs.length === 0)) {
+  if (placed.every(({ caughtThrows }) => caughtThrows.length === 0)) {
     return placed.map(({ branch }) => branch);
   }
   const own = raisesOf(placed);
   const thrownAgain = new Set<Terminal>();
-  const out = placed.map(({ branch, terminal, handOffs }) => {
-    const from = handedThrough(terminal, handOffs, rethrowOf);
+  const out = placed.map(({ branch, terminal, caughtThrows }) => {
+    const from = firstThrowOf(terminal, caughtThrows, rethrowOf);
     if (from === undefined) {
       return branch;
     }
@@ -60,20 +62,22 @@ export function carryRethrows<Terminal>(
 }
 
 /**
- * One branch for each throw that handed a path to a handler, to read what
+ * One branch for each throw a handler caught on some path, to read what
  * it raises from. A throw whose branches raise different things, such as
  * the two arms of `throw cond ? a : b`, is left out.
  */
 function raisesOf<Terminal>(
   placed: readonly BranchOnPath<Terminal>[],
 ): Map<Terminal, RawBranch> {
-  const handedIn = new Set(
-    placed.flatMap(({ handOffs }) => handOffs.flatMap((one) => one.thrown)),
+  const caught = new Set(
+    placed.flatMap(({ caughtThrows }) =>
+      caughtThrows.flatMap((one) => one.thrown),
+    ),
   );
   const seen = new Map<Terminal, { branch: RawBranch; raise: string }>();
   const mixed = new Set<Terminal>();
   for (const { terminal, branch } of placed) {
-    if (!handedIn.has(terminal)) {
+    if (!caught.has(terminal)) {
       continue;
     }
     const raise = raiseKey(branch);
@@ -105,23 +109,26 @@ function raiseKey(branch: RawBranch): string {
 
 /**
  * The throw whose value a rethrow throws on this path, following a rethrow
- * of a rethrow back to the first throw, and the hand-offs on the way that
- * a handler surely caught.
+ * of a rethrow back to the first throw, and the caught throws on the way
+ * that a handler surely caught.
  */
-function handedThrough<Terminal>(
+function firstThrowOf<Terminal>(
   terminal: Terminal,
-  handOffs: readonly HandOff<Terminal>[],
+  caughtThrows: readonly CaughtThrow<Terminal>[],
   rethrowOf: (terminal: Terminal) => unknown,
-): { thrown: readonly Terminal[]; through: HandOff<Terminal>[] } | undefined {
-  const through: HandOff<Terminal>[] = [];
+):
+  | { thrown: readonly Terminal[]; through: CaughtThrow<Terminal>[] }
+  | undefined {
+  const through: CaughtThrow<Terminal>[] = [];
   let current: readonly Terminal[] = [terminal];
-  let before = handOffs.length;
+  let before = caughtThrows.length;
   for (;;) {
     const site = current
       .map(rethrowOf)
       .find((one) => one !== undefined && one !== null);
-    const at = site === undefined ? -1 : lastIndexAt(handOffs, site, before);
-    const step = handOffs[at];
+    const at =
+      site === undefined ? -1 : lastIndexAt(caughtThrows, site, before);
+    const step = caughtThrows[at];
     if (step === undefined) {
       break;
     }
@@ -137,12 +144,12 @@ function handedThrough<Terminal>(
 }
 
 function lastIndexAt<Terminal>(
-  handOffs: readonly HandOff<Terminal>[],
+  caughtThrows: readonly CaughtThrow<Terminal>[],
   site: unknown,
   before: number,
 ): number {
   for (let at = before - 1; at >= 0; at--) {
-    if (handOffs[at]?.site === site) {
+    if (caughtThrows[at]?.site === site) {
       return at;
     }
   }

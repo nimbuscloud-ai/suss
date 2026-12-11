@@ -332,7 +332,7 @@ export type {
 } from "./framework.js";
 export type { LanguageAdapter } from "./languageAdapter.js";
 export type {
-  HandOff,
+  CaughtThrow,
   KeepsArms,
   StructuredPathConditionsInput,
   StructuredPathConditionsResult,

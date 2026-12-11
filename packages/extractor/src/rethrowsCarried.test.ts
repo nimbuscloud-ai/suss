@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
 
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
-import type { HandOff } from "./paths/enumeratePaths.js";
+import type { CaughtThrow } from "./paths/enumeratePaths.js";
 
 function terminal(
   kind: RawTerminal["kind"],
@@ -37,7 +37,7 @@ function placed(
   name: string,
   ending: RawTerminal,
   conditions: string[],
-  handOffs: HandOff<string>[] = [],
+  caughtThrows: CaughtThrow<string>[] = [],
   extra: Partial<RawBranch> = {},
 ): BranchOnPath<string> {
   return {
@@ -50,15 +50,15 @@ function placed(
       ...extra,
     },
     terminal: name,
-    handOffs,
+    caughtThrows,
   };
 }
 
-const handed = (
+const caught = (
   thrown: string,
   site: string,
   surely = true,
-): HandOff<string> => ({
+): CaughtThrow<string> => ({
   thrown: [thrown],
   site,
   surely,
@@ -76,12 +76,12 @@ describe("carryRethrows", () => {
   const rethrow = terminal("throw", 8);
   const raised = { exceptionType: "NotFound", exceptionAncestors: ["Error"] };
 
-  it("gives a rethrow on a handed-in path the class of the throw, and drops the throw a handler surely caught", () => {
+  it("gives a rethrow the class of the throw its handler caught, and drops the throw a handler surely caught", () => {
     const out = carryRethrows(
       [
         placed("throw", notFound, ["missing"], [], { raised }),
         placed("rethrow", rethrow, ["catch"], [], { raisedAtCalls: true }),
-        placed("rethrow", rethrow, ["missing"], [handed("throw", "try")]),
+        placed("rethrow", rethrow, ["missing"], [caught("throw", "try")]),
       ],
       (name) => (name === "rethrow" ? "try" : undefined),
     );
@@ -96,7 +96,7 @@ describe("carryRethrows", () => {
     expect(out[1]?.terminal.location).toEqual({ start: 8, end: 8 });
   });
 
-  it("hands back the branches as they are when no throw was handed to a handler", () => {
+  it("returns the branches as they are when no handler caught a throw", () => {
     const branches = [
       placed("throw", notFound, ["missing"]),
       placed("rethrow", rethrow, ["catch"]),
@@ -115,7 +115,7 @@ describe("carryRethrows", () => {
           "rethrow",
           rethrow,
           ["missing"],
-          [handed("throw", "try", false)],
+          [caught("throw", "try", false)],
         ),
       ],
       (name) => (name === "rethrow" ? "try" : undefined),
@@ -132,7 +132,7 @@ describe("carryRethrows", () => {
     const out = carryRethrows(
       [
         placed("throw", notFound, ["missing"]),
-        placed("return", back, ["missing"], [handed("throw", "try")]),
+        placed("return", back, ["missing"], [caught("throw", "try")]),
       ],
       () => undefined,
     );
@@ -149,12 +149,12 @@ describe("carryRethrows", () => {
     const out = carryRethrows(
       [
         placed("throw", notFound, ["missing"]),
-        placed("inner", inner, ["missing"], [handed("throw", "innerTry")]),
+        placed("inner", inner, ["missing"], [caught("throw", "innerTry")]),
         placed(
           "outer",
           outer,
           ["missing"],
-          [handed("throw", "innerTry"), handed("inner", "outerTry")],
+          [caught("throw", "innerTry"), caught("inner", "outerTry")],
         ),
       ],
       (name) => ({ inner: "innerTry", outer: "outerTry" })[name],
@@ -169,7 +169,7 @@ describe("carryRethrows", () => {
       [
         placed("throw", notFound, ["missing"]),
         placed("throw", other, ["gone"]),
-        placed("rethrow", rethrow, ["missing"], [handed("throw", "try")]),
+        placed("rethrow", rethrow, ["missing"], [caught("throw", "try")]),
       ],
       (name) => (name === "rethrow" ? "try" : undefined),
     );

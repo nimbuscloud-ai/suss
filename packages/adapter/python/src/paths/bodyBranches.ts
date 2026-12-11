@@ -27,8 +27,8 @@ import type { RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   BranchOnPath,
+  CaughtThrow,
   ConditionInfo,
-  HandOff,
   KeepsArms,
   PlacedEffect,
   RawBranch,
@@ -274,7 +274,7 @@ export function enumerateBodyBranches(
     branch: TerminalBranch,
     terminal: PyNode | null,
     paths: readonly ConditionInfo<PyNode>[][],
-    handOffs: readonly (readonly HandOff<PyNode>[])[],
+    caughtThrows: readonly (readonly CaughtThrow<PyNode>[])[],
     placement: TerminalPlacement | undefined,
     sent: StatusSent = NOTHING_SENT,
   ): void => {
@@ -293,23 +293,23 @@ export function enumerateBodyBranches(
           isDefault: path.length === 0,
         },
         terminal,
-        handOffs: handOffs[at] ?? [],
+        caughtThrows: caughtThrows[at] ?? [],
       });
     }
   };
   const pathsTo = (key: PyNode) => ({
     paths: enumerated.byTerminal.get(key),
-    handOffs: enumerated.handOffs.get(key) ?? [],
+    caughtThrows: enumerated.caughtThrows.get(key) ?? [],
   });
 
   for (const found of options.terminals) {
-    const { paths, handOffs } = pathsTo(found.statement);
+    const { paths, caughtThrows } = pathsTo(found.statement);
     if (paths !== undefined) {
       push(
         { ...options.branchOf(found), ...underHandlers(found, handlers) },
         found.statement,
         paths,
-        handOffs,
+        caughtThrows,
         enumerated.placement.get(found.statement),
         {
           on: sendsStatusOf(found),
@@ -323,18 +323,18 @@ export function enumerateBodyBranches(
       options.fallthrough,
       null,
       enumerated.fallthrough,
-      enumerated.fallthroughHandOffs,
+      enumerated.fallthroughCaughtThrows,
       undefined,
       { on: sendsStatusOf(null), passed: enumerated.fallthroughMarks },
     );
   }
   calls.forEach(({ ending }, index) => {
     const key = enumerated.keys[index];
-    const { paths, handOffs } =
-      key === undefined ? { paths: undefined, handOffs: [] } : pathsTo(key);
+    const { paths, caughtThrows } =
+      key === undefined ? { paths: undefined, caughtThrows: [] } : pathsTo(key);
     // A call's ending can be filed under a raise's statement, and is not that raise.
     if (key !== undefined && paths !== undefined) {
-      push(ending, null, paths, handOffs, enumerated.placement.get(key));
+      push(ending, null, paths, caughtThrows, enumerated.placement.get(key));
     }
   });
   return carryRethrows(branches, (terminal) =>

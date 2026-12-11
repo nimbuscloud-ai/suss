@@ -2,7 +2,7 @@ import { Node } from "ts-morph";
 
 import { endLineOf } from "../lines.js";
 
-import type { HandOff, LineRange } from "@suss/extractor";
+import type { CaughtThrow, LineRange } from "@suss/extractor";
 
 /**
  * The lines each throw on a path jumped over on its way to a `catch`:
@@ -11,11 +11,11 @@ import type { HandOff, LineRange } from "@suss/extractor";
  * may have run the rest of it.
  */
 export function linesSkipped(
-  handOffs: readonly HandOff<Node>[] | undefined,
+  caughtThrows: readonly CaughtThrow<Node>[] | undefined,
 ): LineRange[] {
-  return (handOffs ?? []).flatMap((handOff) => {
-    const [thrown] = handOff.thrown;
-    const site = handOff.site;
+  return (caughtThrows ?? []).flatMap((caught) => {
+    const [thrown] = caught.thrown;
+    const site = caught.site;
     if (
       thrown === undefined ||
       !Node.isNode(site) ||
