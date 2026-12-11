@@ -400,6 +400,50 @@ end
     expect(outcomes).toContainEqual([503, "unavailable", false]);
     expect(outcomes).toContainEqual([200, null, false]);
   });
+
+  it("reads the ancestors of a class an action raises from a file its name doesn't lead to", async () => {
+    const files: Record<string, string> = {
+      "config/routes.rb": `
+Rails.application.routes.draw do
+  resources :notes, only: [:show]
+end
+`,
+      "app/lib/exceptions.rb": `
+module Shop
+  class Error < StandardError; end
+  class NotPermittedError < Error; end
+end
+`,
+      "app/controllers/application_controller.rb": `
+class ApplicationController < ActionController::Base
+  rescue_from Shop::Error, with: :forbidden
+
+  private
+
+  def forbidden
+    head :forbidden
+  end
+end
+`,
+      "app/controllers/notes_controller.rb": `
+class NotesController < ApplicationController
+  def show
+    raise Shop::NotPermittedError unless allowed?
+    head :ok
+  end
+end
+`,
+    };
+    // Read without its ancestors, the class might not be under `Shop::Error`,
+    // and the route would get a 403 that may happen.
+    expect(
+      outcomesOfShow(await extractRailsProject(files), "NotesController"),
+    ).toEqual([
+      [200, null, false],
+      ["throw", null, false],
+      [403, "forbidden", false],
+    ]);
+  });
 });
 
 describe("a rescue_from for a class under the one an action raises again", () => {

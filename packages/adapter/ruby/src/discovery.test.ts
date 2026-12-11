@@ -15,10 +15,12 @@ import {
   railsTestPack,
 } from "./__fixtures__/railsControllerPattern.js";
 import { createFileCache, discoverUnits } from "./discovery.js";
+import { RunExceptions } from "./exceptionClasses.js";
 import { parseRuby } from "./parser.js";
 import { RunFacts } from "./project.js";
 
 import type { RawBranch } from "@suss/extractor";
+import type { Ancestry } from "./ancestry.js";
 import type { ControllerActions, ControllerRoute, RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
 
@@ -760,12 +762,17 @@ describe("discoverUnits: controller actions", () => {
     },
   });
 
-  async function discoverActions(source: string, pack: RubyPack = ROUTED_PACK) {
+  async function discoverActions(
+    source: string,
+    pack: RubyPack = ROUTED_PACK,
+    exceptions?: RunExceptions,
+  ) {
     const tree = await parseRuby(source);
     return discoverUnits(tree.rootNode, {
       packs: [pack],
       filePath: "controllers/orders_controller.rb",
       cache: inMemoryCache(),
+      exceptions,
     });
   }
 
@@ -1062,6 +1069,9 @@ describe("discoverUnits: controller actions", () => {
   });
 
   it("ends a path at a raise with the class it raises, and lists the classes each handler catches", async () => {
+    const libraryExceptions = {
+      "Store::NotFound": { status: 404, ancestors: ["StandardError"] },
+    };
     const pack = railsTestPack({
       routesFor: () => [],
       filters: [
@@ -1074,10 +1084,21 @@ describe("discoverUnits: controller actions", () => {
       ],
       responseStatusCalls: [{ name: "head", statusArgument: 0 }],
       statusCodeNames: { forbidden: 403, gone: 410 },
-      libraryExceptions: {
-        "Store::NotFound": { status: 404, ancestors: ["StandardError"] },
-      },
+      libraryExceptions,
     });
+    // What a run reads of the class the file defines.
+    const exceptions = new RunExceptions(
+      new Map<string, Ancestry>([
+        [
+          "OrdersController::Locked",
+          [
+            { type: "bodies", name: "OrdersController::Locked", blocks: [] },
+            { type: "unfollowed", name: "StandardError" },
+          ],
+        ],
+      ]),
+      libraryExceptions,
+    );
     const units = await discoverActions(
       [
         "class OrdersController < ApplicationController",
@@ -1104,6 +1125,7 @@ describe("discoverUnits: controller actions", () => {
         "end",
       ].join("\n"),
       pack,
+      exceptions,
     );
     const ends = (name: string) =>
       units
