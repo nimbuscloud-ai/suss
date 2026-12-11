@@ -47,6 +47,8 @@
   },
   "dependencies": {
     "@suss/extractor": "0.41.0",
+    "@suss/framework-express": "0.41.0",
+    "@suss/framework-fastify": "0.41.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {

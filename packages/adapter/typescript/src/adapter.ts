@@ -216,6 +216,14 @@ import {
 import { moduleInitSummary, unreadModuleInitSummary } from "./moduleInit.js";
 import { moduleSurfacePack, settleTypeScriptModules } from "./moduleSurface.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
+import {
+  responseTakenBy,
+  rolePositionsOf,
+  statusWritesAtRoles,
+  terminalsAtRoles,
+  terminalsWithResponseTaken,
+} from "./parameterRoles.js";
+import { platformRead, settlePlatforms } from "./platforms.js";
 import { sourcesOfValues } from "./provenance.js";
 import { reportReadFailure } from "./readFailure.js";
 import { createReferenceIndex } from "./referencedFiles.js";
@@ -263,6 +271,7 @@ import { forkArmCondition } from "./values/forks.js";
 import {
   computeAdapterPacksDigest,
   declineWhenRunFromSource,
+  projectFileStamp,
 } from "./version.js";
 import { propertyTakenBy } from "./walk/bindingPattern.js";
 import {
@@ -292,6 +301,7 @@ import type {
   ValueRef,
 } from "@suss/behavioral-ir";
 import type { FunctionRoot } from "./conditions.js";
+import type { RolePositions } from "./parameterRoles.js";
 import type { ReachableCandidate } from "./resolve/functionBehind.js";
 import type {
   AnchorCallsOf,
@@ -931,18 +941,17 @@ function pastFrameworkValue(
   if (at === undefined) {
     return terminals;
   }
-  return terminals.map((pattern) =>
-    pattern.match.type === "parameterMethodCall" &&
-    pattern.match.parameterPosition >= at
+  return terminals.map((pattern) => {
+    const { match } = pattern;
+    return match.type === "parameterMethodCall" &&
+      match.parameterPosition !== undefined &&
+      match.parameterPosition >= at
       ? {
           ...pattern,
-          match: {
-            ...pattern.match,
-            parameterPosition: pattern.match.parameterPosition + 1,
-          },
+          match: { ...match, parameterPosition: match.parameterPosition + 1 },
         }
-      : pattern,
-  );
+      : pattern;
+  });
 }
 
 /**
@@ -972,15 +981,25 @@ function readingHandedError(
 function statusWritesFor(
   unit: DiscoveredUnit,
   pack: PatternPack,
+  roles: RolePositions,
 ): StatusWritePattern[] {
   const at = frameworkValueAt(unit);
-  if (unit.terminals !== undefined || pack.statusWrites === undefined) {
+  if (unit.terminals !== undefined) {
     return [];
   }
-  return pack.statusWrites.map((write) =>
-    at !== undefined && write.parameterPosition >= at
-      ? { ...write, parameterPosition: write.parameterPosition + 1 }
-      : write,
+  const declared = [
+    ...(pack.statusWrites ?? []),
+    ...(platformRead(pack)?.statusWrites ?? []),
+  ];
+  return statusWritesAtRoles(
+    declared.map((write) =>
+      at !== undefined &&
+      write.parameterPosition !== undefined &&
+      write.parameterPosition >= at
+        ? { ...write, parameterPosition: write.parameterPosition + 1 }
+        : write,
+    ),
+    roles,
   );
 }
 
@@ -1033,6 +1052,13 @@ function continuationTerminal(unit: DiscoveredUnit): TerminalPattern[] {
   ];
 }
 
+/** What the unit's parameters decide about the patterns it is read with. */
+interface UnitParameters {
+  roles: RolePositions;
+  /** The parameter the handler sends its own response through, when the framework sends none for it. */
+  responseTakenBy: string | null;
+}
+
 /**
  * The terminals to read this unit's body with. A consumer gets the
  * fall-through terminal whether or not its pack asked for one, because
@@ -1044,16 +1070,26 @@ function terminalsFor(
   unit: DiscoveredUnit,
   pack: PatternPack,
   everyUnitTerminals: readonly TerminalPattern[],
+  parameters: UnitParameters,
 ): TerminalPattern[] {
   // A pack whose units follow more than one convention overrides the
   // pack-level terminals per unit. The ones every unit is read with go
   // first, so the call they match is theirs.
   const own = withRouteDefaultStatus(
-    readingHandedError(
-      unit.terminals ??
-        pastFrameworkValue(pack.terminals, frameworkValueAt(unit)),
-      unit.pattern?.wraps?.throwParam,
-    ).filter((pattern) => pattern.inEveryUnit !== true),
+    terminalsWithResponseTaken(
+      readingHandedError(
+        terminalsAtRoles(
+          unit.terminals ??
+            pastFrameworkValue(
+              [...pack.terminals, ...(platformRead(pack)?.terminals ?? [])],
+              frameworkValueAt(unit),
+            ),
+          parameters.roles,
+        ),
+        unit.pattern?.wraps?.throwParam,
+      ).filter((pattern) => pattern.inEveryUnit !== true),
+      parameters.responseTakenBy,
+    ),
     unit.defaultStatusCode,
   );
   const declared = [
@@ -1072,8 +1108,9 @@ function terminalsFor(
 
 /**
  * The response terminals with the route's own default status in place
- * of the pack's. A terminal with no default keeps none, since it reads
- * its status from the call or does not respond at all.
+ * of the pack's. The framework sets that status before the handler runs,
+ * so it replaces only the default of a terminal that sends the status
+ * already written. `res.redirect(url)` writes 302 over it.
  */
 function withRouteDefaultStatus(
   patterns: TerminalPattern[],
@@ -1086,7 +1123,8 @@ function withRouteDefaultStatus(
   for (const pattern of patterns) {
     if (
       pattern.kind !== "response" ||
-      pattern.extraction.defaultStatusCode === undefined
+      pattern.extraction.defaultStatusCode === undefined ||
+      pattern.extraction.sendsWrittenStatus !== true
     ) {
       replaced.push(pattern);
       continue;
@@ -1117,16 +1155,19 @@ function readCodeStructure(
   }
   // A pack whose units follow more than one convention overrides the
   // pack-level input mapping per unit.
+  const mapping =
+    unit.inputMapping ??
+    rolesPastFrameworkValue(pack.inputMapping, frameworkValueAt(unit));
   const params = withDefaults(
-    extractParameters(
-      func,
-      unit.inputMapping ??
-        rolesPastFrameworkValue(pack.inputMapping, frameworkValueAt(unit)),
-    ),
+    extractParameters(func, mapping),
     func,
     resolution,
   );
-  const terminals = terminalsFor(unit, pack, everyUnit.terminals);
+  const parameters: UnitParameters = {
+    roles: rolePositionsOf(params),
+    responseTakenBy: responseTakenBy(func, mapping, params, resolution),
+  };
+  const terminals = terminalsFor(unit, pack, everyUnit.terminals, parameters);
   const keepsArmsIn =
     unit.callSite === undefined
       ? undefined
@@ -1163,7 +1204,7 @@ function readCodeStructure(
     false,
     keepsArmsIn,
     handOff,
-    statusWritesFor(unit, pack),
+    statusWritesFor(unit, pack, parameters.roles),
   );
   let branches = extracted.branches;
   const unmatchedReturns = countUnmatchedReturns(
@@ -1244,7 +1285,28 @@ function readCodeStructure(
     declaredContract: null,
     ...(paramReads.length > 0 ? { extraInputReads: paramReads } : {}),
     ...responseFields,
+    ...platformUnsettledFor(unit, pack, parameters.roles),
   };
+}
+
+/**
+ * Why a unit that takes the platform's response object is read at low
+ * confidence, when the adapter couldn't tell which platform the project
+ * runs on. A unit that never takes that object reads the same on each.
+ */
+function platformUnsettledFor(
+  unit: DiscoveredUnit,
+  pack: PatternPack,
+  roles: RolePositions,
+): Pick<RawCodeStructure, "platformUnsettled"> {
+  const platform = platformRead(pack);
+  if (platform?.unsettled === undefined || unit.terminals !== undefined) {
+    return {};
+  }
+  const reached =
+    terminalsAtRoles(platform.terminals, roles).length > 0 ||
+    statusWritesAtRoles(platform.statusWrites ?? [], roles).length > 0;
+  return reached ? { platformUnsettled: platform.unsettled } : {};
 }
 
 /**
@@ -2983,16 +3045,19 @@ export function createTypeScriptAdapter(
   // module list becomes a pack, before anything else reads the pack list.
   const modules = settleTypeScriptModules(suppliedConfig.modules);
   const surfacePack = moduleSurfacePack(modules);
+  const anchor =
+    suppliedConfig.projectRoot ??
+    (suppliedConfig.tsConfigFilePath !== undefined
+      ? path.dirname(suppliedConfig.tsConfigFilePath)
+      : undefined);
+  const platforms = settlePlatforms(
+    expandWorkspacePatterns(suppliedConfig.frameworks, anchor),
+    anchor,
+  );
   const config: TypeScriptAdapterConfig = {
     ...suppliedConfig,
     frameworks: [
-      ...expandWorkspacePatterns(
-        suppliedConfig.frameworks,
-        suppliedConfig.projectRoot ??
-          (suppliedConfig.tsConfigFilePath !== undefined
-            ? path.dirname(suppliedConfig.tsConfigFilePath)
-            : undefined),
-      ),
+      ...platforms.frameworks,
       ...(surfacePack === null ? [] : [surfacePack]),
     ],
   };
@@ -3078,7 +3143,7 @@ export function createTypeScriptAdapter(
     includeReachable: config.includeReachable !== false,
     modules,
     walkedDirectory: config.walkedDirectory,
-  })}|ws:${workspaceExpansionStamp(config.frameworks, keyPaths)}`;
+  })}|ws:${workspaceExpansionStamp(config.frameworks, keyPaths)}|pf:${projectFileStamp(platforms.manifests, keyPaths)}`;
 
   // The cache stores summaries before their wrappers are composed, so every
   // path composes on the way out, a cache hit included.

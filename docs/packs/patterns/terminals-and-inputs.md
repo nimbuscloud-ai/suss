@@ -20,6 +20,7 @@ interface TerminalPattern {
   producesResponse?: boolean;
   thrownStatusFields?: string[];
   thrownStatusFallback?: number;
+  whenFrameworkResponds?: boolean;
 }
 ```
 
@@ -32,6 +33,7 @@ interface TerminalPattern {
 | `producesResponse` | On a throw terminal, says the framework turns the thrown status into the wire response. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFallback` | On a throw terminal, the status the framework sends when the thrown value sets none of `thrownStatusFields`. | unset |
+| `whenFrameworkResponds` | The framework sends this response. In a handler that sends its own, a path that ends here gets a response suss didn't read. See [`decoratedParams`](#decoratedparams). | unset |
 
 ### `returnShape`
 
@@ -77,7 +79,7 @@ Fastify sets `excludeCallReturns: true`. Without it, `return reply.send(...)` wo
 ```typescript
 {
   type: "parameterMethodCall";
-  parameterPosition: number;
+  parameterPosition: number;   // or parameterRole: string
   methodChain: string[];
   passThroughMethods?: string[];
 }
@@ -87,7 +89,8 @@ Fastify sets `excludeCallReturns: true`. Without it, `return reply.send(...)` wo
 
 | Field | What it does | Default |
 |---|---|---|
-| `parameterPosition` | Which parameter is the response object, 1 for Express's `res`. | required |
+| `parameterPosition` | Which parameter is the response object, 1 for Express's `res`. | one of the two |
+| `parameterRole` | Which parameter is the response object, by the role the input mapping gives it, `"response"` for Nest's `@Res()`. | one of the two |
 | `methodChain` | The methods called in order. An empty chain matches any call. | required |
 | `passThroughMethods` | Methods that return the response itself and don't change anything the terminal reads. They may appear anywhere in the chain. | unset |
 
@@ -97,6 +100,8 @@ c.json(order, 201);            // position 0, chain ["json"]
 ```
 
 With `set` in `passThroughMethods`, `res.set(h).status(201).json(b)` still matches `["status", "json"]`. Express, Fastify, Hono and Next.js use it. Express is the one that needs the pass-through list.
+
+A Nest handler takes `@Res()` wherever it likes in its parameter list, so the NestJS pack gives `parameterRole` instead of a position. A handler with no parameter in that role skips the terminal.
 
 ### `throwExpression`
 
@@ -282,13 +287,14 @@ That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` a
 
 `sendsWrittenStatus` is for a call that sends whatever status the handler set before it. Express's `res.json(body)` after `res.status(404);` sends 404, and sends its default of 200 on a path that set none. A call with a status of its own keeps it, such as `res.status(201).json(body)` or `res.redirect(url)`.
 
+A route's own status, such as Nest's 201 for a POST, is set before the handler runs. It replaces the default only on a terminal with `sendsWrittenStatus`. In a Nest POST, `res.json(body)` sends 201 and `res.redirect(url)` still sends 302.
 ## `statusWrites`
 
 ```typescript
 statusWrites?: Array<
   | {
       type: "parameterMethodCall";
-      parameterPosition: number;
+      parameterPosition: number;   // or parameterRole: string
       method: string;
       statusArgument: number;
       passThroughMethods?: string[];
@@ -301,7 +307,8 @@ A pack lists the statements that set the status on the response before it's sent
 
 | Field | What it does | Default |
 |---|---|---|
-| `parameterPosition` | Which parameter is the response object. | required |
+| `parameterPosition` | Which parameter is the response object. | one of the two |
+| `parameterRole` | Which parameter is the response object, by its role, as in [`parameterMethodCall`](#parametermethodcall). | one of the two |
 | `method` | On `parameterMethodCall`, the method that sets the status. | required |
 | `statusArgument` | On `parameterMethodCall`, the argument the status is in. | required |
 | `passThroughMethods` | On `parameterMethodCall`, methods ahead of it that return the response itself, as in [`parameterMethodCall`](#parametermethodcall). | unset |
@@ -319,6 +326,30 @@ A write in one arm of an `if` gives the response after it one transition per arm
 A write that passes only the status isn't listed as an effect, since the response has its status. One that passes more, like the headers in `res.writeHead(404, h)`, stays an effect for the rest.
 
 Python and Ruby packs have a `statusWrites` field of their own. A Python pack lists the attributes that set a status, such as `status_code`, and the classes the framework injects into a route. A Ruby pack lists each setter as a receiver and an attribute, such as `response.status =`.
+
+## `platforms`
+
+```typescript
+platforms?: Array<{
+  dependency: string;
+  terminals: TerminalPattern[];
+  statusWrites?: StatusWritePattern[];
+}>;
+```
+
+Some frameworks run on another library and hand a handler that library's response object. Nest runs on Express by default, or on Fastify when the app installs `@nestjs/platform-fastify`, and `@Res()` gives the handler Express's `res` or Fastify's `reply`. A pack lists each library with the terminals and status writes its response object takes. The first entry is the default.
+
+| Field | What it does | Default |
+|---|---|---|
+| `dependency` | The package a project's manifest lists to run on this library. | required |
+| `terminals` | What a handler sends through that library's response object. | required |
+| `statusWrites` | The statements that set its status ahead of the response. | unset |
+
+suss reads a unit with the terminals and status writes of one entry, as though the pack had declared them itself. The nearest package.json at or above the project that lists any entry's `dependency` decides which one.
+
+When that file lists two of them, or no package.json lists any, suss reads the first entry. A handler that takes the response object then comes out at low confidence, with the reason.
+
+The NestJS pack imports its two entries from the Express and Fastify packs, so they read `res` and `reply` the same way under Nest as they do on their own.
 
 ## `InputMappingPattern` variants
 
@@ -403,7 +434,12 @@ Each input records the prop's type text, and the comparison of a component's pro
 ### `decoratedParams`
 
 ```typescript
-{ type: "decoratedParams"; decoratorRoleMap: Record<string, string>; defaultRole?: string }
+{
+  type: "decoratedParams";
+  decoratorRoleMap: Record<string, string>;
+  defaultRole?: string;
+  takesResponse?: { roles: string[]; unlessOption?: string };
+}
 ```
 
 `decoratedParams` takes roles from parameter decorators.
@@ -412,6 +448,7 @@ Each input records the prop's type text, and the comparison of a component's pro
 |---|---|---|
 | `decoratorRoleMap` | Each decorator's name, and the role it gives the parameter. | required |
 | `defaultRole` | The role of a parameter whose decorators aren't in the map. | unset (the parameter is skipped) |
+| `takesResponse` | The roles whose parameter takes the response over from the framework, and the decorator option that hands it back. | unset |
 
 ```ts
 user(@Args("id") id: string, @Parent() parent: User) { ... }
@@ -421,6 +458,18 @@ user(@Args("id") id: string, @Parent() parent: User) { ... }
 The adapter looks each of a parameter's decorators up in the map and takes the first that is there. Skipping an undecorated parameter keeps an injected service out of the inputs.
 
 The NestJS packs use it, GraphQL with `{ Args: "args", Parent: "parent", Context: "context", Info: "info" }`. Decorators are matched by name alone. Two frameworks declaring `@Args` both map.
+
+Nest sends what a handler returns unless the handler takes `@Res()` or `@Next()`. The REST pack says so with `takesResponse: { roles: ["response", "next"], unlessOption: "passthrough" }`. In a handler with either parameter, suss reads what the handler sends through the response object, and a terminal marked `whenFrameworkResponds` no longer sends the route's status.
+
+A path that ends at one of those terminals without a send suss read still ends there. The handler may have handed the response object to a helper or a stream, so the path gets a response with an unresolved status, named after the parameter, and no body. The path keeps its effects, and the handler is read at low confidence.
+
+A send under a test in the same statement, as in `found && res.json(found)` or one arm of a ternary, counts only on the paths where it runs. A send in a callback the handler passes on counts as the handler's own, as it does in Express. When a path can skip its sends in more than eight ways, it keeps the unread response once, under an opaque condition saying none of them ran.
+
+```ts
+create(@Res() res: Response) { res.status(202).json(job); }          // 202, from the call
+show(@Res({ passthrough: true }) res: Response) { return order; }    // the route's status, from the return
+async download(@Res() res: Response) { await this.files.send(res); } // status `res`, unresolved
+```
 
 ### `allPositional`
 

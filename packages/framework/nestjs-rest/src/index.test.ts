@@ -27,6 +27,7 @@ async function runAdapter(
     declaresHttpStatus = true,
     declaresVersioningType = true,
     includeReachable = false,
+    projectRoot = undefined as string | undefined,
   } = {},
 ): Promise<BehavioralSummary[]> {
   const project = createDecoratorFixtureProject(dir, "*.ts");
@@ -92,6 +93,7 @@ async function runAdapter(
     project,
     frameworks: [nestjsRestFramework()],
     includeReachable,
+    ...(projectRoot === undefined ? {} : { projectRoot }),
   });
 
   return await adapter.extractAll();
@@ -494,5 +496,208 @@ describe("nestjsRestFramework: API versions", () => {
     expect(routeList(summaries)).toEqual([
       "InvoicesController.show: GET /invoices/:id",
     ]);
+  }, 60_000);
+});
+
+describe("nestjsRestFramework: a handler that takes the response object", () => {
+  const expressDir = path.resolve(
+    __dirname,
+    "../../../../fixtures/nestjs-rest-res",
+  );
+  const fastifyDir = path.resolve(
+    __dirname,
+    "../../../../fixtures/nestjs-rest-fastify",
+  );
+
+  let summaries: BehavioralSummary[];
+  beforeAll(async () => {
+    summaries = await runAdapter(expressDir, { projectRoot: expressDir });
+  }, 60_000);
+
+  function summaryOf(
+    from: BehavioralSummary[],
+    name: string,
+  ): BehavioralSummary {
+    const found = from.find((s) => s.identity.name === name);
+    if (found === undefined) {
+      throw new Error(`${name} missing`);
+    }
+    return found;
+  }
+
+  function statusesOf(from: BehavioralSummary[], name: string): unknown[] {
+    return summaryOf(from, name).transitions.flatMap((t) =>
+      t.output.type === "response" && t.output.statusCode?.type === "literal"
+        ? [t.output.statusCode.value]
+        : [],
+    );
+  }
+
+  it("reads the status a plain @Res() handler sends through Express", () => {
+    expect(statusesOf(summaries, "ExportsController.start")).toEqual([202]);
+    expect(statusesOf(summaries, "ExportsController.missing")).toEqual([404]);
+    expect(summaryOf(summaries, "ExportsController.start").confidence).toEqual({
+      source: "inferred_static",
+      level: "high",
+    });
+  });
+
+  it("sends what a passthrough handler returns, with any status it set", () => {
+    expect(statusesOf(summaries, "ExportsController.cached")).toEqual([203]);
+    expect(statusesOf(summaries, "ExportsController.plain")).toEqual([200]);
+  });
+
+  function unreadStatusesOf(
+    from: BehavioralSummary[],
+    name: string,
+  ): unknown[] {
+    return summaryOf(from, name).transitions.flatMap((t) =>
+      t.output.type === "response" &&
+      t.output.statusCode?.type === "unresolved" &&
+      t.output.body === null
+        ? [t.output.statusCode.sourceText]
+        : [],
+    );
+  }
+
+  it("sends no 200 for a handler that takes @Res() or @Next() and returns, and leaves its response unread", () => {
+    expect(statusesOf(summaries, "ExportsController.forgotten")).toEqual([]);
+    expect(unreadStatusesOf(summaries, "ExportsController.forgotten")).toEqual([
+      "res",
+    ]);
+    expect(unreadStatusesOf(summaries, "ExportsController.forward")).toEqual([
+      "next",
+    ]);
+    expect(
+      summaryOf(summaries, "ExportsController.forgotten").confidence,
+    ).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "it sends its response through code suss didn't read",
+    });
+  });
+
+  it("keeps the effects of a path that hands the response to code suss didn't read", () => {
+    const download = summaryOf(summaries, "ExportsController.download");
+    expect(unreadStatusesOf(summaries, "ExportsController.download")).toEqual([
+      "res",
+    ]);
+    const callees = download.transitions.flatMap((t) =>
+      t.effects.flatMap((e) => (e.type === "invocation" ? [e.callee] : [])),
+    );
+    expect(callees).toEqual(
+      expect.arrayContaining(["this.store.open", "this.stream"]),
+    );
+  });
+
+  it("adds no unread response to a path that already sent one", () => {
+    expect(statusesOf(summaries, "ExportsController.checked")).toEqual([
+      400, 201, 409,
+    ]);
+    expect(unreadStatusesOf(summaries, "ExportsController.checked")).toEqual(
+      [],
+    );
+  });
+
+  it("reads a send in each arm of a returned choice as those sends alone", () => {
+    expect(statusesOf(summaries, "ShapesController.choice")).toEqual([
+      200, 200,
+    ]);
+    expect(statusesOf(summaries, "ShapesController.choiceStatus")).toEqual([
+      200, 404,
+    ]);
+    expect(unreadStatusesOf(summaries, "ShapesController.choice")).toEqual([]);
+    expect(
+      unreadStatusesOf(summaries, "ShapesController.choiceStatus"),
+    ).toEqual([]);
+    expect(summaryOf(summaries, "ShapesController.choice").confidence).toEqual({
+      source: "inferred_static",
+      level: "high",
+    });
+  });
+
+  function sentAndUnread(name: string): {
+    sent: BehavioralSummary["transitions"][number];
+    unread: BehavioralSummary["transitions"][number];
+  } {
+    const transitions = summaryOf(summaries, name).transitions;
+    const isUnread = (t: BehavioralSummary["transitions"][number]) =>
+      t.output.type === "response" &&
+      t.output.statusCode?.type === "unresolved";
+    const sent = transitions.find((t) => !isUnread(t));
+    const unread = transitions.find(isUnread);
+    if (sent === undefined || unread === undefined || transitions.length > 2) {
+      throw new Error(`${name} should have one send and one unread response`);
+    }
+    return { sent, unread };
+  }
+
+  it("leaves the response unread only where a send under a test didn't run", () => {
+    expect(statusesOf(summaries, "ShapesController.and")).toEqual([200]);
+    expect(unreadStatusesOf(summaries, "ShapesController.and")).toEqual([
+      "res",
+    ]);
+    const { sent, unread } = sentAndUnread("ShapesController.and");
+    expect(unread.conditions).toEqual([
+      { type: "negation", operand: sent.conditions[0] },
+    ]);
+  });
+
+  it("leaves the response unread on the arm that hands off to next(), and keeps that call", () => {
+    expect(statusesOf(summaries, "ShapesController.choiceNext")).toEqual([200]);
+    expect(unreadStatusesOf(summaries, "ShapesController.choiceNext")).toEqual([
+      "res",
+    ]);
+    const { sent, unread } = sentAndUnread("ShapesController.choiceNext");
+    expect(unread.conditions).toEqual([
+      { type: "negation", operand: sent.conditions[0] },
+    ]);
+    expect(
+      unread.effects.flatMap((e) =>
+        e.type === "invocation" ? [e.callee] : [],
+      ),
+    ).toEqual(["next"]);
+  });
+
+  it("reads a send in a callback as the handler's own, as the Express pack does", () => {
+    expect(statusesOf(summaries, "ShapesController.streamed")).toEqual([200]);
+    expect(statusesOf(summaries, "ShapesController.file")).toEqual([500, 200]);
+    expect(statusesOf(summaries, "ShapesController.then")).toEqual([200]);
+    for (const name of ["streamed", "file", "then"]) {
+      expect(unreadStatusesOf(summaries, `ShapesController.${name}`)).toEqual(
+        [],
+      );
+      expect(
+        summaryOf(summaries, `ShapesController.${name}`).confidence.level,
+      ).toBe("high");
+    }
+  });
+
+  it("keeps a redirect's own status on a POST, whose route status is 201", () => {
+    expect(statusesOf(summaries, "ExportsController.away")).toEqual([302]);
+    expect(statusesOf(summaries, "ExportsController.moved")).toEqual([301]);
+  });
+
+  it("keeps the 200 for a handler that takes neither", () => {
+    expect(statusesOf(summaries, "ExportsController.returned")).toEqual([200]);
+  });
+
+  it("reads @Res() as Fastify's reply when package.json lists Nest's Fastify platform", async () => {
+    const fastify = await runAdapter(fastifyDir, { projectRoot: fastifyDir });
+    expect(statusesOf(fastify, "ExportsController.start")).toEqual([202]);
+    expect(statusesOf(fastify, "ExportsController.missing")).toEqual([404]);
+  }, 60_000);
+
+  it("reads @Res() as Express's at low confidence when no package.json names a platform", async () => {
+    const unsettled = await runAdapter(expressDir);
+    const start = summaryOf(unsettled, "ExportsController.start");
+    expect(statusesOf(unsettled, "ExportsController.start")).toEqual([202]);
+    expect(start.confidence.level).toBe("low");
+    expect(start.confidence.reason).toContain(
+      "@nestjs/platform-express or @nestjs/platform-fastify",
+    );
+    expect(
+      summaryOf(unsettled, "ExportsController.returned").confidence.level,
+    ).toBe("high");
   }, 60_000);
 });

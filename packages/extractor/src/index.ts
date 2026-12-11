@@ -155,6 +155,7 @@ export {
   PathBudgetExceeded,
   placeTerminals,
   UnmodeledFlow,
+  unmodeledFlowCondition,
 } from "./paths/enumeratePaths.js";
 export { sharedGatingConditions } from "./paths/gatingConditions.js";
 export {
@@ -277,9 +278,11 @@ export type {
   NamingCall,
   PackDeclarations,
   PackWords,
+  ParameterAddress,
   ParameterSupplier,
   Patchers,
   PatternPack,
+  PlatformPatterns,
   RedirectDelivery,
   RedirectOption,
   RegisteredFunctionMatch,
@@ -453,6 +456,8 @@ export interface RawTerminal {
   message: string | null;
   /** Set on a throw whose pack declared the thrown status is the wire response. */
   producesResponse?: boolean;
+  /** Set on a response that code suss didn't read sends, from the pattern's `unreadSend`. */
+  unreadSend?: true;
   component: string | null;
   /** Null when the pack read only the root element name, not the tree under it. */
   renderTree: RenderNode | null;
@@ -683,6 +688,8 @@ export interface RawCodeStructure {
   urlPartUnread?: boolean;
   /** True when something written after the client's method that suss couldn't read may replace it. */
   methodMayBeReplaced?: boolean;
+  /** Why suss read the response object as one platform's without knowing the project runs on it. */
+  platformUnsettled?: string;
   /** True when the client returns the response its request produced, so its caller handles the status. */
   handsResponseToCaller?: boolean;
   /** Statuses the handler's own code lists as possible responses, such as FastAPI's `responses=`. */
@@ -1413,6 +1420,22 @@ export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
       level: "low",
       reason:
         "something suss couldn't read is written after the method this call sends and may replace it",
+    };
+  }
+
+  if (raw.platformUnsettled !== undefined) {
+    return {
+      source: "inferred_static",
+      level: "low",
+      reason: raw.platformUnsettled,
+    };
+  }
+
+  if (raw.branches.some((branch) => branch.terminal.unreadSend === true)) {
+    return {
+      source: "inferred_static",
+      level: "low",
+      reason: "it sends its response through code suss didn't read",
     };
   }
 

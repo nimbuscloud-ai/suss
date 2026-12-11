@@ -1684,6 +1684,32 @@ describe("assessConfidence", () => {
     );
   });
 
+  it("returns 'low' with the adapter's reason when it couldn't tell which platform the project runs on", () => {
+    const reason =
+      "no package.json at or above the project lists a or b, so suss read the response object as a sends it";
+    expect(assessConfidence({ ...baseRaw, platformUnsettled: reason })).toEqual(
+      { source: "inferred_static", level: "low", reason },
+    );
+  });
+
+  it("returns 'low' when code suss didn't read sends a response", () => {
+    const sent = twoPathRaw.branches[1] as RawBranch;
+    const unread: RawBranch = {
+      ...sent,
+      terminal: {
+        ...sent.terminal,
+        statusCode: { type: "dynamic", sourceText: "res" },
+        body: null,
+        unreadSend: true,
+      },
+    };
+    expect(assessConfidence({ ...baseRaw, branches: [unread] })).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "it sends its response through code suss didn't read",
+    });
+  });
+
   it("says how many returns went unread when it was more than one", () => {
     expect(assessConfidence({ ...baseRaw, unmatchedReturns: 3 }).reason).toBe(
       "3 of its returns don't match anything its pack reads",

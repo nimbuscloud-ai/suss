@@ -22,6 +22,7 @@ import {
   extractBody,
   extractStatusCode,
   sendsWrittenStatus,
+  unreadSendMark,
 } from "./extract.js";
 import { type ResolveCallee, resolveHelperReturn } from "./helperResolution.js";
 import {
@@ -431,6 +432,12 @@ export function tryMatchReturnStatement(
   const match = pattern.match.type === "returnStatement" ? pattern.match : null;
   if (Node.isReturnStatement(node)) {
     const expr = node.getExpression();
+    if (pattern.extraction.unreadSend !== undefined) {
+      return expr !== undefined &&
+        returnCoveredByParameterMethodCall(expr, func, allPatterns)
+        ? null
+        : buildReturnTerminal(node, pattern, null);
+    }
     // `excludeCallReturns` packs are using returnStatement to capture
     // value-producing returns (e.g. Fastify's bare `return user`). Skip
     // both `return;` (no value) and any return whose expression would
@@ -502,8 +509,10 @@ export function tryMatchReturnedChoice(
   func: FunctionRoot,
   allPatterns: TerminalPattern[],
 ): FoundTerminal[] {
+  // What the handler returns isn't what it sends, so the arms don't matter.
   if (
     !Node.isReturnStatement(node) ||
+    pattern.extraction.unreadSend !== undefined ||
     allPatterns.some((one) => one.match.type === "returnShape")
   ) {
     return [];
@@ -565,6 +574,7 @@ function buildReturnTerminal(
       start: startLineOf(locationNode),
       end: endLineOf(locationNode),
     },
+    ...unreadSendMark(pattern.extraction),
   };
   // The caller passes either the return statement or the body of a
   // concise arrow, which is the return the terminal came from.

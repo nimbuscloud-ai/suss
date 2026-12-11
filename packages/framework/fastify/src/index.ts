@@ -2,7 +2,12 @@ import { z } from "zod";
 
 import { httpRouteDiscovery, routeHelperIndex } from "@suss/extractor";
 
-import type { PatternPack } from "@suss/extractor";
+import type {
+  ParameterAddress,
+  PatternPack,
+  StatusWritePattern,
+  TerminalPattern,
+} from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
 const METHODS = [
@@ -15,6 +20,95 @@ const METHODS = [
   ".options",
   ".all",
 ];
+
+// A Fastify handler gets the reply second.
+const REPLY: ParameterAddress = { parameterPosition: 1 };
+
+/**
+ * What a handler sends through Fastify's reply. Nest on Fastify hands a
+ * handler the same reply through `@Res()`, so its pack reads these at the
+ * parameter with that role.
+ */
+export function fastifyReplyTerminals(
+  reply: ParameterAddress,
+): TerminalPattern[] {
+  return [
+    {
+      // reply.code(N).send(body)
+      kind: "response",
+      match: {
+        type: "parameterMethodCall",
+        ...reply,
+        methodChain: ["code", "send"],
+      },
+      extraction: {
+        statusCode: { from: "argument", position: 0 },
+        body: { from: "argument", position: 0 },
+      },
+    },
+    {
+      // reply.status(N).send(body), the alias for `code`
+      kind: "response",
+      match: {
+        type: "parameterMethodCall",
+        ...reply,
+        methodChain: ["status", "send"],
+      },
+      extraction: {
+        statusCode: { from: "argument", position: 0 },
+        body: { from: "argument", position: 0 },
+      },
+    },
+    {
+      // reply.send(body): the status set before it, or 200
+      kind: "response",
+      match: { type: "parameterMethodCall", ...reply, methodChain: ["send"] },
+      extraction: {
+        body: { from: "argument", position: 0 },
+        defaultStatusCode: 200,
+        sendsWrittenStatus: true,
+      },
+    },
+    {
+      // reply.redirect(url) or reply.redirect(N, url). `minArgs` keeps
+      // the URL in the one-argument form from being read as a status.
+      kind: "response",
+      match: {
+        type: "parameterMethodCall",
+        ...reply,
+        methodChain: ["redirect"],
+      },
+      extraction: {
+        statusCode: { from: "argument", position: 0, minArgs: 2 },
+        defaultStatusCode: 302,
+      },
+    },
+  ];
+}
+
+/**
+ * `reply.code(201)` on a line of its own sets the status of what the
+ * handler sends or returns after it.
+ */
+export function fastifyStatusWrites(
+  reply: ParameterAddress,
+): StatusWritePattern[] {
+  return [
+    {
+      type: "parameterMethodCall",
+      ...reply,
+      method: "code",
+      statusArgument: 0,
+    },
+    {
+      type: "parameterMethodCall",
+      ...reply,
+      method: "status",
+      statusArgument: 0,
+    },
+    { type: "parameterPropertyWrite", ...reply, property: "statusCode" },
+  ];
+}
 
 /** The fastify pack takes no options, so the CLI refuses any key. */
 export const optionsSchema = z.object({}).strict();
@@ -48,60 +142,7 @@ export function fastifyFramework(
     }),
 
     terminals: [
-      {
-        // reply.code(N).send(body)
-        kind: "response",
-        match: {
-          type: "parameterMethodCall",
-          parameterPosition: 1,
-          methodChain: ["code", "send"],
-        },
-        extraction: {
-          statusCode: { from: "argument", position: 0 },
-          body: { from: "argument", position: 0 },
-        },
-      },
-      {
-        // reply.status(N).send(body), the alias for `code`
-        kind: "response",
-        match: {
-          type: "parameterMethodCall",
-          parameterPosition: 1,
-          methodChain: ["status", "send"],
-        },
-        extraction: {
-          statusCode: { from: "argument", position: 0 },
-          body: { from: "argument", position: 0 },
-        },
-      },
-      {
-        // reply.send(body): the status set before it, or 200
-        kind: "response",
-        match: {
-          type: "parameterMethodCall",
-          parameterPosition: 1,
-          methodChain: ["send"],
-        },
-        extraction: {
-          body: { from: "argument", position: 0 },
-          defaultStatusCode: 200,
-          sendsWrittenStatus: true,
-        },
-      },
-      {
-        // reply.redirect(url) or reply.redirect(N, url). `minArgs` keeps
-        // the URL in the one-argument form from being read as a status.
-        kind: "response",
-        match: {
-          type: "parameterMethodCall",
-          parameterPosition: 1,
-          methodChain: ["redirect"],
-        },
-        extraction: {
-          statusCode: { from: "argument", position: 0, minArgs: 2 },
-          defaultStatusCode: 302,
-        },
-      },
+      ...fastifyReplyTerminals(REPLY),
       {
         // throw httpErrors.notFound(). Fastify error libraries differ too
         // much to map a status here, so the throw does not record one.
@@ -125,27 +166,7 @@ export function fastifyFramework(
       },
     ],
 
-    // `reply.code(201)` on a line of its own sets the status of what the
-    // handler sends or returns after it.
-    statusWrites: [
-      {
-        type: "parameterMethodCall",
-        parameterPosition: 1,
-        method: "code",
-        statusArgument: 0,
-      },
-      {
-        type: "parameterMethodCall",
-        parameterPosition: 1,
-        method: "status",
-        statusArgument: 0,
-      },
-      {
-        type: "parameterPropertyWrite",
-        parameterPosition: 1,
-        property: "statusCode",
-      },
-    ],
+    statusWrites: fastifyStatusWrites(REPLY),
 
     inputMapping: {
       type: "positionalParams",
