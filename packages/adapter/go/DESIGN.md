@@ -656,6 +656,10 @@ or element. A route path built from a package constant is settled by
 
 - A struct copied by value shares nothing with the original in Go, and
   the reader treats a copy as the same object.
+- A `select` is opaque, so a read inside one of its cases doesn't run
+  the statements before it and comes from the facts. The facts keep the
+  one write they can follow, so after `text := ""` and an `if` that sets
+  `text = loaded.(string)`, a test of `text` in the case reads `""`.
 - A `return` inside a branch that gives back a parameter or what a call
   returned is still read as the arms that go on leave it. With `b` a
   parameter, `if g == nil { return b }` followed by `b.allowed = true`
