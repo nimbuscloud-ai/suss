@@ -64,8 +64,9 @@ export function pathsWithNothingSent(
     );
     return {
       paths: ways.flat(),
+      // Each way a path is split into is a path of its own, with its own array.
       caughtThrows: ways.flatMap((each, at) =>
-        each.map(() => caught[at] ?? []),
+        each.map(() => [...(caught[at] ?? [])]),
       ),
     };
   };
