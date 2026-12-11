@@ -451,11 +451,35 @@ function returnedOnSubclass(
     return UNSETTLED_RETURN;
   }
   const functionKey = nodeId(runs.target.file, runs.target.node);
-  const outcome = returnedOutcome(ctx.facts, functionKey, RUBY_PROGRAM);
-  const objects = returnedValues(ctx.facts, functionKey).flatMap((key) =>
-    objectsBehind(ctx.facts, key),
-  );
-  return { outcome, objects: [...new Set(objects)] };
+  return {
+    outcome: returnedOutcome(ctx.facts, functionKey, RUBY_PROGRAM),
+    objects: objectsReturnedBy(functionKey, ctx),
+  };
+}
+
+/**
+ * The class every method a call may run returns one of, as when a
+ * subclass overrides `new_request` and both build a `Request`. Null
+ * when any of them returns something else, or more than one thing.
+ */
+function oneClassReturned(
+  callees: readonly string[],
+  ctx: ReachContext,
+): string | null {
+  const returned = callees.map((callee) => objectsReturnedBy(callee, ctx));
+  const only = returned[0]?.length === 1 ? returned[0][0] : undefined;
+  return only !== undefined &&
+    ctx.classNames.has(only) &&
+    returned.every((objects) => objects.length === 1 && objects[0] === only)
+    ? only
+    : null;
+}
+
+/** The objects a method gives back, from every place it returns. */
+function objectsReturnedBy(functionKey: string, ctx: ReachContext): string[] {
+  const returned = returnedValues(ctx.facts, functionKey);
+  resolveValues(ctx.facts, returned);
+  return [...new Set(returned.flatMap((key) => objectsBehind(ctx.facts, key)))];
 }
 
 /**
@@ -578,7 +602,13 @@ function asCallee(
   ctx: ReachContext,
 ): CalleeResolution {
   if (outcome.kind === "severalSources") {
-    return stop("multipleSources");
+    const returned =
+      outcome.callees === undefined
+        ? null
+        : oneClassReturned(outcome.callees, ctx);
+    return returned === null
+      ? stop("multipleSources")
+      : methodOnObject(spelling, returned, ctx);
   }
   if (outcome.kind === "callerSupplied") {
     return fromCaller(spelling, outcome.key, site);

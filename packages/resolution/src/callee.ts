@@ -24,7 +24,12 @@ export type CalleeOutcome =
   /** One object in this run, which is a class where a language writes classes as objects. */
   | { readonly kind: "object"; readonly key: string }
   /** More than one, so no single answer, and `sources` tells them apart. */
-  | { readonly kind: "severalSources"; readonly sources: readonly string[] }
+  | {
+      readonly kind: "severalSources";
+      readonly sources: readonly string[];
+      /** Set when the value is what a call returns and each source is a function that call may run. */
+      readonly callees?: readonly string[];
+    }
   /** A parameter, whose key is here so a caller can say whose parameter it is. */
   | { readonly kind: "callerSupplied"; readonly key: string }
   /** Something a dependency built, or a name from a module this run never read. */
@@ -165,6 +170,8 @@ function outcomeKey(outcome: CalleeOutcome): string {
   return outcome.kind;
 }
 
+const FUNCTION_SOURCE = "function:";
+
 /** A base the rules did settle leaves the member undeclared; every other stop passes along. */
 const THROUGH_BASE: Partial<Record<CalleeOutcome["kind"], CalleeOutcome>> = {
   function: UNDECLARED,
@@ -239,9 +246,25 @@ class Reading {
     }
     const call = this.db.lookup("call", 0, key)[0];
     if (call !== undefined) {
-      return this.through(THROUGH_CALL, String(call[1]));
+      return this.throughCall(String(call[1]));
     }
     return this.fromWrites(key);
+  }
+
+  /** What a call gives back when the rules settled nothing, read from what it calls. */
+  private throughCall(callee: string): Found {
+    const found = this.through(THROUGH_CALL, callee);
+    if (found.outcome.kind !== "severalSources") {
+      return found;
+    }
+    const callees = found.outcome.sources.flatMap((source) =>
+      source.startsWith(FUNCTION_SOURCE)
+        ? [source.slice(FUNCTION_SOURCE.length)]
+        : [],
+    );
+    return callees.length < found.outcome.sources.length
+      ? found
+      : { ...found, outcome: { ...found.outcome, callees } };
   }
 
   private through(

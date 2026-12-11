@@ -2852,6 +2852,79 @@ describe("a call on what a method called on self gave back", () => {
     ]);
   });
 
+  /** A module whose `fetch` calls `perform` on what `new_request` returns, and a class that includes it and overrides `new_request` with `override`. */
+  function writeFetching(override: string[]): void {
+    write("app/lib/fetching.rb", [
+      "module Fetching",
+      "  def fetch(uri)",
+      "    new_request(uri).perform",
+      "  end",
+      "",
+      "  def new_request(uri)",
+      "    Request.new(:get, uri).tap do |request|",
+      "      request.add_headers('Accept' => 'json')",
+      "    end",
+      "  end",
+      "end",
+    ]);
+    write("app/lib/delivery.rb", [
+      "class Delivery",
+      "  include Fetching",
+      "",
+      "  def new_request(uri)",
+      ...override.map((line) => `    ${line}`),
+      "  end",
+      "end",
+    ]);
+    write("app/lib/page.rb", ["class Page", "  include Fetching", "end"]);
+    write("app/lib/request.rb", [
+      "class Request",
+      "  def initialize(verb, uri)",
+      "    @verb = verb",
+      "  end",
+      "",
+      "  def add_headers(headers)",
+      "    puts headers",
+      "  end",
+      "",
+      "  def perform",
+      "    puts @verb",
+      "  end",
+      "end",
+    ]);
+    writeQueryType("page", ["Page.new.fetch('/home')"]);
+  }
+
+  it("follows a call on what every method the call may run returns as one of the same class", async () => {
+    writeFetching([
+      "Request.new(:post, uri).tap do |request|",
+      "  request.add_headers('Signed' => 'yes')",
+      "end",
+    ]);
+
+    const summaries = await extract();
+    const performed = unitNamed(summaries, "perform");
+    const fetched = unitNamed(summaries, "fetch");
+    expect(calls(fetched)).toContainEqual([
+      "new_request(uri).perform",
+      summaryIdentifier(performed),
+    ]);
+    expect(fetched.gaps).toEqual([]);
+  });
+
+  it("stops at a call on what the methods the call may run return when one of them returns what it was passed", async () => {
+    writeFetching(["uri"]);
+
+    const summaries = await extract();
+    const fetched = unitNamed(summaries, "fetch");
+    expect(fetched.gaps.map((gap) => [gap.callee, gap.description])).toEqual([
+      [
+        "new_request(uri).perform",
+        expect.stringContaining("more than one possible source"),
+      ],
+    ]);
+  });
+
   it("reads nothing off a call on self the subclass answers with an attribute", async () => {
     writeJobs();
     write("app/jobs/refund_job.rb", [
