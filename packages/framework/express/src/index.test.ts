@@ -1820,6 +1820,27 @@ describe("expressFramework: a project function the handler hands the response to
     expect(statuses).toEqual({ "/guarded": [401, 200], "/header": [200] });
   });
 
+  it("reads a send under a test in its own statement in the function, and goes on past it otherwise", async () => {
+    const summaries = await summariesOfApp(`
+      import express from "express";
+      function guard(res: any, user: unknown) {
+        !user && res.status(401).json({});
+      }
+      const app = express();
+      app.get("/guarded", (req: any, res) => {
+        guard(res, req.user);
+        res.json({ ok: true });
+      });
+    `);
+    const [route] = summaries.filter((one) => one.kind === "handler");
+    expect(route === undefined ? [] : statusesOf(route)).toEqual([401, 200]);
+    const [refused, sent] = route?.transitions ?? [];
+    expect(refused?.conditions).toMatchObject([
+      { type: "truthinessCheck", negated: true },
+    ]);
+    expect(sent?.isDefault).toBe(true);
+  });
+
   it("finds the response at whichever argument the function takes it", async () => {
     const statuses = await statusesByPath(`
       import express from "express";
