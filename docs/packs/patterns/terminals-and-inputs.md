@@ -80,6 +80,7 @@ Fastify sets `excludeCallReturns: true`. Without it, `return reply.send(...)` wo
 {
   type: "parameterMethodCall";
   parameterPosition: number;   // or parameterRole: string
+  parameterProperty?: string;
   methodChain: string[];
   passThroughMethods?: string[];
 }
@@ -91,6 +92,7 @@ Fastify sets `excludeCallReturns: true`. Without it, `return reply.send(...)` wo
 |---|---|---|
 | `parameterPosition` | Which parameter is the response object, 1 for Express's `res`. | one of the two |
 | `parameterRole` | Which parameter is the response object, by the role the input mapping gives it, `"response"` for Nest's `@Res()`. | one of the two |
+| `parameterProperty` | A property of that parameter that is the response object, `"raw"` for Fastify's `reply.raw`. | unset |
 | `methodChain` | The methods called in order. An empty chain matches any call. | required |
 | `passThroughMethods` | Methods that return the response itself and don't change anything the terminal reads. They may appear anywhere in the chain. | unset |
 
@@ -102,6 +104,8 @@ c.json(order, 201);            // position 0, chain ["json"]
 With `set` in `passThroughMethods`, `res.set(h).status(201).json(b)` still matches `["status", "json"]`. Express, Fastify, Hono and Next.js use it. Express is the one that needs the pass-through list.
 
 A Nest handler takes `@Res()` wherever it likes in its parameter list, so the NestJS pack gives `parameterRole` instead of a position. A handler with no parameter in that role skips the terminal.
+
+Fastify's reply has Node's own response as `reply.raw`, so the Fastify pack reads `reply.raw.end(body)` at position 1 with `parameterProperty: "raw"`. A handler that passes `reply.raw` to a function in the project has that function read with the pattern moved to the parameter that takes it. One that passes `reply` has the function read with `raw` still under that parameter.
 
 #### A function the handler hands the response to
 
@@ -132,6 +136,7 @@ Each of those leaves a response suss didn't read on each path through the call t
 {
   type: "parameterArgumentCall";
   parameterPosition: number;   // or parameterRole: string
+  parameterProperty?: string;
   callee:
     | { functionName: string; requiresImport: string[] }
     | { methodName: string };
@@ -144,6 +149,7 @@ Each of those leaves a response suss didn't read on each path through the call t
 |---|---|---|
 | `parameterPosition` | Which parameter is the response object, as in [`parameterMethodCall`](#parametermethodcall). | one of the two |
 | `parameterRole` | The same parameter, by the role the input mapping gives it. | one of the two |
+| `parameterProperty` | A property of that parameter that is the response object, as in [`parameterMethodCall`](#parametermethodcall). | unset |
 | `callee` | The function and the modules it has to come from, or the method. | required |
 
 ```ts
@@ -153,7 +159,7 @@ createReadStream(path).pipe(res);              // methodName "pipe"
 
 The response has the status written before the call, or `defaultStatusCode`. Its body is `unknown`, because suss doesn't read the stream. A function matches written as its name, `pipeline(...)`, or as a member of what it was imported as, `stream.pipeline(...)`. `requiresImport` also matches a sub-path of each module. `"stream"` covers `stream/promises`, and it doesn't cover `stream-json`, which is another package.
 
-A callee in the project is read as [a function the handler hands the response to](#a-function-the-handler-hands-the-response-to) instead, and that includes a project class with its own `pipe` method. The Node runtime pack exports both calls as `responsePipes(address)`. The Express pack uses it, and so does the Next.js pack for pages handlers.
+A callee in the project is read as [a function the handler hands the response to](#a-function-the-handler-hands-the-response-to) instead, and that includes a project class with its own `pipe` method. The Node runtime pack exports both calls, with `res.end(body)`, as `nodeResponseTerminals(address)`. Express and the Next.js pack's pages handlers use it at their response parameter, and Fastify uses it at `reply.raw`.
 
 ### `throwExpression`
 
@@ -347,6 +353,7 @@ statusWrites?: Array<
   | {
       type: "parameterMethodCall";
       parameterPosition: number;   // or parameterRole: string
+      parameterProperty?: string;
       method: string;
       statusArgument: number;
       passThroughMethods?: string[];
@@ -361,6 +368,7 @@ A pack lists the statements that set the status on the response before it's sent
 |---|---|---|
 | `parameterPosition` | Which parameter is the response object. | one of the two |
 | `parameterRole` | Which parameter is the response object, by its role, as in [`parameterMethodCall`](#parametermethodcall). | one of the two |
+| `parameterProperty` | A property of that parameter that is the response object, as in [`parameterMethodCall`](#parametermethodcall). | unset |
 | `method` | On `parameterMethodCall`, the method that sets the status. | required |
 | `statusArgument` | On `parameterMethodCall`, the argument the status is in. | required |
 | `passThroughMethods` | On `parameterMethodCall`, methods ahead of it that return the response itself, as in [`parameterMethodCall`](#parametermethodcall). | unset |
@@ -375,9 +383,51 @@ res.send("missing");    // a terminal with sendsWrittenStatus sends 404
 
 A write in one arm of an `if` gives the response after it one transition per arm. A status written as a choice gives one transition per arm of the choice, and one suss can't settle is `dynamic` with its source text. Express, Fastify, Next.js pages and Hono declare their spellings.
 
+A terminal sends the last status written on its path, whichever pattern wrote it. That matches Fastify, which keeps one status for the reply and `reply.raw`. `reply.code(201)` sets `reply.raw.statusCode`, and `reply.send()` sends `reply.raw.statusCode`, so a write on either counts for a send on either.
+
 A write that passes only the status isn't listed as an effect, since the response has its status. One that passes more, like the headers in `res.writeHead(404, h)`, stays an effect for the rest.
 
 Python and Ruby packs have a `statusWrites` field of their own. A Python pack lists the attributes that set a status, such as `status_code`, and the classes the framework injects into a route. A Ruby pack lists each setter as a receiver and an attribute, such as `response.status =`.
+
+## `unreadSends`
+
+```typescript
+unreadSends?: Array<{
+  match:
+    | { type: "parameterReturn"; parameterPosition: number }
+    | { type: "parameterAwait"; parameterPosition: number }
+    | { type: "parameterMethodCall"; parameterPosition: number; method: string }
+    | { type: "parameterPropertyWrite"; parameterPosition: number; property: string };
+}>;
+```
+
+A pack lists the statements that tell the framework the response goes out somewhere else, so the framework sends nothing for the handler's return. Each match takes `parameterRole` in place of the position, and `parameterProperty`, as in [`parameterMethodCall`](#parametermethodcall).
+
+| `type` | Matches | Fastify's spelling |
+|---|---|---|
+| `parameterReturn` | a return of the response object, awaited or not | `return reply`, `return await reply` |
+| `parameterAwait` | the response object awaited as a statement of its own | `await reply;` |
+| `parameterMethodCall` | a call of `method` on the response object | `reply.hijack()` |
+| `parameterPropertyWrite` | an assignment to `property` | `reply.sent = true` |
+
+```ts
+app.get("/report", async (request, reply) => {
+  if (!request.user) {
+    reply.code(401).send({ error: "auth" });
+    return reply;          // adds nothing: the path sent a 401
+  }
+  readFile(path, (err, data) => reply.send(data));
+  return reply;            // adds nothing: the callback sends a 200
+});
+```
+
+On a path that sent before it, such a statement adds nothing. A `return reply` there isn't read as a 200 with `reply` as its body, which is how the `returnStatement` terminal would read it.
+
+On a path that sent nothing, it leaves a response suss didn't read, the same as [a function suss can't follow](#a-function-the-handler-hands-the-response-to). That response's status is the text of the last call that handed the response object on, or else the statement's own text (`reply` for `return reply`). The handler is read at low confidence.
+
+`reply.hijack()` followed by `reply.raw.end("done")` is a send through `reply.raw`, so it reads as a 200.
+
+suss reads a value returned after `reply.hijack()` as a 200, though Fastify sends nothing for it.
 
 ## `platforms`
 
