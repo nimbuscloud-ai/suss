@@ -38,10 +38,8 @@ import {
   field,
   INCLUDE_CALL,
   isLambdaArgument,
-  isRaiseCall,
   LAMBDA_TYPE,
   METHOD_TYPES,
-  methodStatements,
   methodsDefinedAt,
   methodsDefinedInBranches,
   methodsDefinedUnder,
@@ -2725,9 +2723,6 @@ function emitMethodOfClass(
     },
     method,
   );
-  if (onlyRaisesNotImplemented(method)) {
-    add(within, "abstractMember", funcKey);
-  }
   const name = field(method, "name");
   if (name !== null) {
     // Ruby looks every method up on the receiver's class, a private one
@@ -2750,23 +2745,6 @@ function emitMethodOfClass(
   if (methodBody !== null) {
     emitInstanceStores(within, funcKey, methodBody, stored);
   }
-}
-
-/** The error a method raises when a subclass is meant to supply it. */
-const NOT_IMPLEMENTED = "NotImplementedError";
-
-/** Whether all a method does is raise NotImplementedError, which leaves it for a subclass to supply. */
-function onlyRaisesNotImplemented(method: RbNode): boolean {
-  const statements = methodStatements(method).filter(
-    (one) => one.type !== "comment",
-  );
-  const [only] = statements;
-  if (statements.length !== 1 || only === undefined || !isRaiseCall(only)) {
-    return false;
-  }
-  const [raised] = children(field(only, "arguments"));
-  const named = raised?.type === "call" ? field(raised, "receiver") : raised;
-  return named?.type === "constant" && named.text === NOT_IMPLEMENTED;
 }
 
 /**

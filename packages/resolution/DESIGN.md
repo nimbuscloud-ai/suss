@@ -42,11 +42,6 @@ dispatchedName(n)           a member named n is looked up on the
                             subclass can override it. Every name but a
                             TypeScript #name and a Python __name, which
                             stay with the class that writes them
-abstractMember(m)           m is a method declared with no body to run:
-                            TypeScript's abstract, Python's
-                            @abstractmethod, or a Python or Ruby method
-                            whose body only raises NotImplementedError.
-                            answersFor reads it, and no rule does
 declaresDefault(cls, n, x)  cls declares a default x for its field n,
                             which a constructor may replace (Python)
 readsProperty(x, o, n)      x is the expression o.n, or o[n] with the
@@ -1830,13 +1825,14 @@ summaries at one place apart.
 
 ### A call the rules make with no subclass in hand
 
-The rules also say what a read off the method's own receiver can run
+The rules also say what a call on the method's own receiver can run
 when nobody says which class it runs on: the member the class itself
 has, and each member a class descending from it declares under the
 same name. That is what lets `this.configure()` in a base class's
 `start` lead to the `app.use` call in a subclass's `configure`, as
 `callsLeadingTo` follows a route's registration out to the code that
-runs it. The rules derive:
+runs it, and what lets an argument the call passes reach each
+override's parameter. The rules derive:
 
 ```
 receiverClass(s, c)         s is a method's own receiver and c the
@@ -1847,37 +1843,38 @@ childDeclares(b, n, m)      a class extending b declares m under the
 overriddenIn(c, n, m)       a class descending from c declares m under
                             the name n
 overridingMember(x, m)      x reads n off a method's own receiver, and
-                            m overrides it. The property read step and
-                            a `callsFunction` rule read it
+                            m overrides it. Only a `callsFunction` rule
+                            reads it
 ```
 
 Only a `dispatchedName` counts, so TypeScript's `#name` and Python's
 `__name` stay with the class that writes them. A call on `super` never
-reads off the receiver, so it is left alone too. The class's own member
-stays an answer, and a read with two answers settles on neither. A
-method with no body to run, `abstractMember(m)`, is set aside by
-`answersFor` when another answer is left, so an abstract method and one
-override settle on the override. The TypeScript store reads the files
-that import a class's file when a rule asks `overriddenIn` about the
-class, since a subclass is in one of them.
+reads off the receiver, so it is left alone too. The call runs the
+class's own member as well, so `callsFunction` gives it every one of
+them.
 
-`overridingMember` is asked from the read, when a value steps through
-it, and from the member, when `callsLeadingTo` walks back from an
+A value read off the receiver stays the class's own member. Sending it
+to every subclass's member as well made a whole run on a large Rails
+app 5 to 10% slower, since nearly every value step would ask about
+overrides, and a walk that knows the subclass already reads the
+subclass's member.
+
+`overridingMember` is asked from the call, when a rule asks what a call
+runs, and from the member, when `callsLeadingTo` walks back from an
 override to the calls that run it. The demand rewrite orders a body by
 how many columns each literal has bound, and keeps written order
 between equals. So the read is written last: asked from the member,
 the walk then reaches the class and the receiver before it reads
-anything by name, and asked from the read, it binds the name first and
-goes through the class from there. `childDeclares` is asked by name,
-so one evaluation reads the classes declaring a name once for every
-class it asks about.
+anything by name, and asked from the call, it binds the name off the
+read first and goes through the class from there. `childDeclares` is
+asked by name, so one evaluation reads the classes declaring a name
+once for every class it asks about.
 
 A walk that knows the subclass a method runs on knows which of those
 members runs. When the receiver of a call is itself a call on `self`,
 as `ledger` is in `ledger.post!`, the Ruby and Python walks look
 `ledger` up on that subclass and ask `returnedOutcome` about the one
-method they find, instead of reading the rules' answer for every
-override.
+method they find.
 
 ## Where a value came from
 

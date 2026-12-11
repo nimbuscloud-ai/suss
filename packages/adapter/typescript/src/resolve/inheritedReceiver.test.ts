@@ -87,24 +87,6 @@ class NightlyJob extends Job {
 export function nightly() {
   return NightlyJob.enqueue();
 }
-
-abstract class Exporter {
-  export() {
-    return this.format();
-  }
-
-  abstract format(): string;
-}
-
-class CsvExporter extends Exporter {
-  format() {
-    return "csv";
-  }
-}
-
-export function exportCsv() {
-  return new CsvExporter().export();
-}
 `;
 
 const callers: PatternPack = {
@@ -125,7 +107,6 @@ const callers: PatternPack = {
           "unrelated",
           "tagged",
           "nightly",
-          "exportCsv",
         ],
       },
     },
@@ -277,16 +258,5 @@ describe("a TypeScript static method run on the subclass it was called on", () =
     expect(
       summaries.filter((summary) => summary.identity.name === "logStart"),
     ).toHaveLength(1);
-  });
-
-  it("links a call on this to the one override of an abstract method, in the base class's own summary", async () => {
-    const summaries = await extract();
-    const format = linkOf(summaries, named(summaries, "export"), "this.format");
-    const overrideLine =
-      CALLERS.slice(0, CALLERS.indexOf("class CsvExporter")).split("\n")
-        .length + 1;
-
-    expect(format?.location.file).toBe("/src/callers.ts");
-    expect(format?.location.range.start).toBe(overrideLine);
   });
 });

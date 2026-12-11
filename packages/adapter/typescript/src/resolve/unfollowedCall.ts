@@ -51,15 +51,14 @@ export function hasBody(fn: Node): boolean {
 }
 
 /**
- * Whether a declaration states a shape rather than declaring a value:
- * an interface's member, or a class's abstract method. A call landing on
- * one is a call whose implementation is somewhere else in the project.
+ * Whether a declaration states a shape rather than declaring a value.
+ * A call landing on one is a call whose implementation is somewhere
+ * else in the project.
  */
 export function isDeclaredShape(declaration: Node): boolean {
   return (
     (Node.isMethodSignature(declaration) ||
-      Node.isPropertySignature(declaration) ||
-      (Node.isMethodDeclaration(declaration) && declaration.isAbstract())) &&
+      Node.isPropertySignature(declaration)) &&
     !isInExternalCode(declaration.getSourceFile())
   );
 }

@@ -103,39 +103,6 @@ function calls(
 }
 
 describe("the functions a route reaches", () => {
-  it("links a base class's call on self to the one override of its abstract method", async () => {
-    write("app/main.py", [
-      ...APP_HEADER,
-      "from abc import ABC, abstractmethod",
-      "",
-      "class Base(ABC):",
-      "    def start(self):",
-      "        return self.configure()",
-      "",
-      "    @abstractmethod",
-      "    def configure(self): ...",
-      "",
-      "class Server(Base):",
-      "    def configure(self):",
-      "        return 1",
-      "",
-      '@app.get("/items")',
-      "def items():",
-      "    return Server().start()",
-    ]);
-
-    const summaries = await extract();
-    const override = summaries.find(
-      (summary) =>
-        summary.identity.name === "configure" &&
-        summary.identity.exportPath?.[0] === "Server",
-    );
-    expect(override).toBeDefined();
-    expect(calls(unitNamed(summaries, "start"))).toEqual([
-      ["self.configure", summaryIdentifier(override as BehavioralSummary)],
-    ]);
-  });
-
   it("reads a call on what a call on self gave back against the subclass the method runs on", async () => {
     write("app/main.py", [
       ...APP_HEADER,
@@ -180,13 +147,9 @@ describe("the functions a route reaches", () => {
       summaryIdentifier(posted as BehavioralSummary),
     ]);
     expect(onCreate.gaps).toEqual([]);
-    // On its own class either subclass's `ledger` may run.
+    // On its own class `ledger` is declared by neither BaseJob nor its bases.
     const own = unitNamed(summaries, "finish");
     expect(own.gaps.map((gap) => [gap.callee, gap.description])).toEqual([
-      [
-        "self.ledger().post",
-        expect.stringContaining("more than one possible source"),
-      ],
       ["self.ledger", expect.stringContaining("in a mixin")],
     ]);
   });

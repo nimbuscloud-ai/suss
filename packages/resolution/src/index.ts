@@ -673,17 +673,6 @@ const STATED_RULES = [
     ],
     "property read",
   ),
-  // The read comes first so that only a property read asks what a
-  // subclass overrides.
-  rule(
-    "stepsTo",
-    [v("x"), v("m"), VALUE_STEP],
-    [
-      lit("readsProperty", v("x"), v("o"), v("n")),
-      lit("overridingMember", v("x"), v("m")),
-    ],
-    "property read a subclass overrides",
-  ),
 
   // Calling a class makes one of it, so the call steps to the class and
   // a method read off the result is the one the class declares. The
@@ -1912,7 +1901,7 @@ const STATED_RULES = [
     ],
   ),
   // A method called on the receiver of a base class's method, which runs
-  // a subclass's override, as the property read step finds it.
+  // a subclass's override when the method runs on that subclass.
   rule(
     "callsFunction",
     [v("r"), v("f")],

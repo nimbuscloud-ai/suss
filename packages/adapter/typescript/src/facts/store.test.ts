@@ -3668,89 +3668,67 @@ describe("a method a subclass overrides", () => {
 });
 
 describe("a method a base class calls on this", () => {
-  /** What each `configure` call written in the base class's file can run. */
-  function configureSources(files: Record<string, string>): string[][] {
+  /** The calls written in the base class's file that lead to the `app.use` call in a subclass. */
+  function baseCallsLeadingToUse(files: Record<string, string>): string[] {
     const project = projectOf(files);
-    const store = new ResolutionStore();
-    return project
-      .getSourceFileOrThrow("/base.ts")
-      .getDescendantsOfKind(SyntaxKind.CallExpression)
-      .map((call) => call.getExpression())
-      .filter((callee) => callee.getText().endsWith("configure"))
-      .map((callee) =>
-        store
-          .resolveCallableSources(callee)
-          .map((one) => one.getText().replace(/\s+/g, " "))
-          .sort(),
-      );
+    const used = project
+      .getSourceFiles()
+      .flatMap((file) => file.getDescendantsOfKind(SyntaxKind.CallExpression))
+      .find((one) => one.getText().startsWith("app.use"));
+    if (used === undefined) {
+      throw new Error("fixture has no app.use call");
+    }
+    return new ResolutionStore()
+      .callsLeadingTo(used)
+      .filter((call) => call.getSourceFile().getFilePath() === "/base.ts")
+      .map((call) => call.getText());
   }
 
   const SUBCLASS = `
-    import { Base } from "./base";
+    import { app, Base } from "./base";
     export class Server extends Base {
-      configure() { return "server"; }
+      configure() { app.use(() => {}); }
     }
   `;
 
-  it("can run the base's own method or a subclass's override", () => {
+  it("reaches an override from the base class's call on this", () => {
     expect(
-      configureSources({
+      baseCallsLeadingToUse({
         "/base.ts": `
+          export declare const app: any;
           export class Base {
-            start() { return this.configure(); }
-            configure() { return "base"; }
+            start() { this.configure(); }
+            configure() {}
           }
         `,
         "/server.ts": SUBCLASS,
       }),
-    ).toEqual([
-      ['configure() { return "base"; }', 'configure() { return "server"; }'],
-    ]);
+    ).toEqual(["this.configure()"]);
   });
 
-  it("runs the one override of an abstract method", () => {
+  it("reaches the override of an abstract method", () => {
     expect(
-      configureSources({
+      baseCallsLeadingToUse({
         "/base.ts": `
+          export declare const app: any;
           export abstract class Base {
-            start() { return this.configure(); }
-            abstract configure(): string;
+            start() { this.configure(); }
+            abstract configure(): void;
           }
         `,
         "/server.ts": SUBCLASS,
       }),
-    ).toEqual([['configure() { return "server"; }']]);
-  });
-
-  it("can run any of several overrides of an abstract method", () => {
-    expect(
-      configureSources({
-        "/base.ts": `
-          export abstract class Base {
-            start() { return this.configure(); }
-            abstract configure(): string;
-          }
-        `,
-        "/server.ts": SUBCLASS,
-        "/worker.ts": `
-          import { Base } from "./base";
-          export class Worker extends Base {
-            configure() { return "worker"; }
-          }
-        `,
-      }),
-    ).toEqual([
-      ['configure() { return "server"; }', 'configure() { return "worker"; }'],
-    ]);
+    ).toEqual(["this.configure()"]);
   });
 
   it("reaches an override two classes down", () => {
     expect(
-      configureSources({
+      baseCallsLeadingToUse({
         "/base.ts": `
+          export declare const app: any;
           export abstract class Base {
-            start() { return this.configure(); }
-            abstract configure(): string;
+            start() { this.configure(); }
+            abstract configure(): void;
           }
         `,
         "/middle.ts": `
@@ -3758,70 +3736,97 @@ describe("a method a base class calls on this", () => {
           export abstract class Middle extends Base {}
         `,
         "/server.ts": `
+          import { app } from "./base";
           import { Middle } from "./middle";
           export class Server extends Middle {
-            configure() { return "server"; }
+            configure() { app.use(() => {}); }
           }
         `,
       }),
-    ).toEqual([['configure() { return "server"; }']]);
+    ).toEqual(["this.configure()"]);
   });
 
-  it("runs the parent's method for a call on super", () => {
+  it("reaches no override from a call on super", () => {
     expect(
-      configureSources({
+      baseCallsLeadingToUse({
         "/base.ts": `
+          export declare const app: any;
           export class Root {
-            configure() { return "root"; }
+            configure() {}
           }
           export class Base extends Root {
-            configure() { return super.configure(); }
+            configure() { super.configure(); }
           }
         `,
         "/server.ts": SUBCLASS,
       }),
-    ).toEqual([['configure() { return "root"; }']]);
+    ).toEqual([]);
   });
 
-  it("runs the base's own method for a #private name", () => {
+  it("reaches no subclass's method of the same #private name", () => {
     expect(
-      configureSources({
+      baseCallsLeadingToUse({
         "/base.ts": `
+          export declare const app: any;
           export class Base {
-            start() { return this.#configure(); }
-            #configure() { return "base"; }
+            start() { this.#configure(); }
+            #configure() {}
           }
         `,
         "/server.ts": `
-          import { Base } from "./base";
+          import { app, Base } from "./base";
           export class Server extends Base {
-            #configure() { return "server"; }
+            #configure() { app.use(() => {}); }
           }
         `,
       }),
-    ).toEqual([['#configure() { return "base"; }']]);
+    ).toEqual([]);
   });
 
-  it("runs the base's own method for a private one, which no subclass can redeclare", () => {
+  it("reaches no other class's method from a call on a private one", () => {
     expect(
-      configureSources({
+      baseCallsLeadingToUse({
         "/base.ts": `
+          export declare const app: any;
           export class Base {
-            start() { return this.configure(); }
-            private configure() { return "base"; }
+            start() { this.configure(); }
+            private configure() {}
           }
         `,
         "/server.ts": `
-          import { Base } from "./base";
+          import { app, Base } from "./base";
           export class Server extends Base {
-            other() { return "server"; }
+            other() {}
           }
           export class Unrelated {
-            configure() { return "unrelated"; }
+            configure() { app.use(() => {}); }
           }
         `,
       }),
-    ).toEqual([['private configure() { return "base"; }']]);
+    ).toEqual([]);
+  });
+
+  it("reads a value off this as the class's own member, whatever a subclass overrides", () => {
+    const project = projectOf({
+      "/base.ts": `
+        export declare const app: any;
+        export class Base {
+          start() { this.configure(); }
+          configure() {}
+        }
+      `,
+      "/server.ts": SUBCLASS,
+    });
+    const callee = project
+      .getSourceFileOrThrow("/base.ts")
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .map((call) => call.getExpression())
+      .find((one) => one.getText() === "this.configure");
+    expect(
+      new ResolutionStore()
+        .resolveCallableSources(callee as Node)
+        .map((one) => one.getText()),
+    ).toEqual(["configure() {}"]);
   });
 });
 

@@ -117,8 +117,8 @@ export const SELF_RULES: readonly Rule[] = [
   ),
 
   // A read off a method's own receiver runs what a subclass declares
-  // under that name when the method runs on that subclass. The base's
-  // own member stays an answer, so a read that can't tell keeps both.
+  // under that name when the method runs on that subclass. Only a call
+  // reads this: a value read off the receiver stays the class's own.
   rule(
     "overridingMember",
     [v("x"), v("m")],

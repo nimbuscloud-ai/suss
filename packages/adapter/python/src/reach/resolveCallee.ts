@@ -26,7 +26,6 @@ import {
   returnedOutcome,
   returnedValues,
   SELF_AS_CLASS_NAME,
-  SELF_AS_INSTANCE_NAME,
   selfFormOf,
   selfResultOf,
   writtenSourcesOf,
@@ -154,7 +153,7 @@ export function resolveCallee(
   const outcome =
     read?.outcomes.get(spelling.key) ??
     calleeOutcomeOf(ctx.facts, spelling.key);
-  const settled: CalleeResolution = selfCallInMixin(call, site, ctx)
+  const settled: CalleeResolution = selfCallInMixin(call, outcome, site, ctx)
     ? { kind: "stopped", reason: "selfCallInMixin" }
     : asCallee(outcome, site.owner, ctx);
   return onReceiverClass(call, site, ctx, settled) ?? settled;
@@ -210,7 +209,7 @@ function onReceiverClass(
     return null;
   }
   if (own !== null && selfFormOf(ctx.facts, read.key, own.key) !== null) {
-    return methodOnOwnReceiver(own, read.name, site, ctx);
+    return methodOn(own.cls, read.name, ctx);
   }
   const sentTo = classReturnedTo(read.key, own, ctx);
   if (sentTo !== null) {
@@ -333,25 +332,6 @@ function classReturnedTo(
 export const CONSTRUCTOR_METHOD = "__init__";
 
 /**
- * The method a call on the scanned method's own receiver runs. On the
- * class the method is written in, an abstract method leaves the call to
- * the rules, which settle it on a subclass's override when there is one.
- */
-function methodOnOwnReceiver(
-  own: OwnReceiver,
-  name: string,
-  site: CallSite,
-  ctx: ResolveContext,
-): CalleeResolution | null {
-  const key = memberOf(ctx.facts, own.cls.key, name, resolutionProgram());
-  const leftToSubclasses =
-    site.receiverClass === undefined &&
-    key !== null &&
-    ctx.facts.has("abstractMember", [key]);
-  return leftToSubclasses ? null : methodOn(own.cls, name, ctx);
-}
-
-/**
  * The method a class has under a name, its bases' included, as it runs
  * on that class. Null when the class has none, which leaves the call to
  * however the rules settled it.
@@ -434,9 +414,16 @@ function subclassAt(cls: PyNode, file: string): PythonSubclass | null {
  */
 function selfCallInMixin(
   call: PyNode,
+  outcome: CalleeOutcome,
   site: CallSite,
   ctx: ResolveContext,
 ): boolean {
+  if (
+    outcome.kind !== "callerSupplied" ||
+    !outcome.key.startsWith(`${site.owner}#`)
+  ) {
+    return false;
+  }
   const callee = readThrough(field(call, "function"));
   const receiver =
     callee?.type === "attribute" ? field(callee, "object") : null;
@@ -444,18 +431,14 @@ function selfCallInMixin(
   if (receiver?.type !== "identifier" || name === undefined || name === null) {
     return false;
   }
-  const self = `${site.owner}#${receiver.text}`;
-  if (
-    !ctx.facts.has("selfReceiver", [site.owner, self, SELF_AS_INSTANCE_NAME])
-  ) {
+  if (outcome.key !== `${site.owner}#${receiver.text}`) {
     return false;
   }
-  return ctx.facts.lookup("instanceOf", 0, self).some((row) => {
+  return ctx.facts.lookup("instanceOf", 0, outcome.key).some((row) => {
     const classKey = String(row[1]);
     return (
       ctx.facts.has("plainClass", [classKey]) &&
-      !instancesHaveAttribute(ctx.facts, classKey, name) &&
-      memberOf(ctx.facts, classKey, name, resolutionProgram()) === null
+      !instancesHaveAttribute(ctx.facts, classKey, name)
     );
   });
 }

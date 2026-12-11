@@ -767,120 +767,112 @@ describe("a class method and an instance method of one name", () => {
 });
 
 describe("a method a base class calls on self", () => {
-  const SERVER = ["class Server < Base", '  def per_page = "server"', "end"];
-  const OVERRIDE = 'def per_page = "server"';
+  const OVERRIDE = "def per_page(size) = size";
+  const SERVER = ["class Server < Base", `  ${OVERRIDE}`, "end"];
 
-  /** What `call`, written once in the source, can run, as each candidate's source. */
-  async function candidates(lines: string[], call: string): Promise<string[]> {
+  /** What the parameter of the last `def per_page(size)` in the source, the subclass's, is written as. */
+  async function sizeInServer(
+    lines: string[],
+    override = OVERRIDE,
+  ): Promise<string | null> {
     const source = lines.join("\n");
     const db = await runFactsFor(source);
-    const sourceOf = (key: string): string => {
-      const [start, end] = key.slice(key.lastIndexOf(":") + 1).split("-");
-      return source.slice(Number(start), Number(end));
-    };
-    return resolvedRead(db, calleeIn(source, call)).map(sourceOf).sort();
+    const start = source.lastIndexOf(override);
+    const method = `f.rb:${start}-${start + override.length}`;
+    const [param] = db.lookup("paramOf", 0, method).map((row) => row[2]);
+    const written = writtenValueOf(db, String(param));
+    if (written === null) {
+      return null;
+    }
+    const [from, to] = written.slice(written.lastIndexOf(":") + 1).split("-");
+    return source.slice(Number(from), Number(to));
   }
 
-  it("can run the base's own method or a subclass's override", async () => {
+  it("passes what a call on self sends to a subclass's override", async () => {
     expect(
-      await candidates(
-        [
-          "class Base",
-          "  def index = self.per_page",
-          '  def per_page = "base"',
-          "end",
-          ...SERVER,
-        ],
-        "self.per_page",
-      ),
-    ).toEqual(['def per_page = "base"', OVERRIDE]);
+      await sizeInServer([
+        "class Base",
+        "  def index = self.per_page(10)",
+        `  ${OVERRIDE}`,
+        "end",
+        ...SERVER,
+      ]),
+    ).toBe("10");
   });
 
-  it("can run a subclass's override for a call written as a bare name", async () => {
-    const source = [
-      "class Base",
-      "  def index = per_page",
-      '  def per_page = "base"',
-      "end",
-      ...SERVER,
-    ].join("\n");
-    const db = await runFactsFor(source);
-    expect(resolvedRead(db, "f.rb#per_page").sort()).toEqual(
-      [
-        keyOfText(source, 'def per_page = "base"'),
-        keyOfText(source, OVERRIDE),
-      ].sort(),
-    );
+  it("passes it for a call written as a bare name", async () => {
+    expect(
+      await sizeInServer([
+        "class Base",
+        "  def index = per_page(10)",
+        `  ${OVERRIDE}`,
+        "end",
+        ...SERVER,
+      ]),
+    ).toBe("10");
   });
 
-  it("runs the one override of a method that only raises NotImplementedError", async () => {
+  it("passes it to the override of a method that only raises NotImplementedError", async () => {
     expect(
-      await candidates(
-        [
-          "class Base",
-          "  def index = self.per_page",
-          "",
-          "  def per_page",
-          "    raise NotImplementedError, 'each server says how'",
-          "  end",
-          "end",
-          ...SERVER,
-        ],
-        "self.per_page",
-      ),
-    ).toEqual([OVERRIDE]);
+      await sizeInServer([
+        "class Base",
+        "  def index = self.per_page(10)",
+        "",
+        "  def per_page(size)",
+        "    raise NotImplementedError, 'each server says how'",
+        "  end",
+        "end",
+        ...SERVER,
+      ]),
+    ).toBe("10");
   });
 
-  it("can run any of several overrides of a method that only raises NotImplementedError", async () => {
+  it("passes it to a subclass's override for a call on self in a class method", async () => {
+    const override = "def self.per_page(size) = size";
     expect(
-      await candidates(
+      await sizeInServer(
         [
           "class Base",
-          "  def index = self.per_page",
-          "  def per_page = raise(NotImplementedError)",
-          "end",
-          ...SERVER,
-          "class Worker < Base",
-          '  def per_page = "worker"',
-          "end",
-        ],
-        "self.per_page",
-      ),
-    ).toEqual([OVERRIDE, 'def per_page = "worker"']);
-  });
-
-  it("runs a subclass's override for a call on self in a class method", async () => {
-    expect(
-      await candidates(
-        [
-          "class Base",
-          "  def self.build = self.per_page",
-          '  def self.per_page = "base"',
+          "  def self.build = self.per_page(10)",
+          "  def self.per_page(size) = raise(NotImplementedError)",
           "end",
           "class Server < Base",
-          '  def self.per_page = "server"',
+          `  ${override}`,
           "end",
         ],
-        "self.per_page",
+        override,
       ),
-    ).toEqual(['def self.per_page = "base"', 'def self.per_page = "server"']);
+    ).toBe("10");
   });
 
-  // The rules don't follow super to the parent yet, and an override
-  // mustn't fill the gap.
-  it("adds no override to a call on super", async () => {
+  it("passes nothing to an override from a call on super", async () => {
+    expect(
+      await sizeInServer([
+        "class Root",
+        `  ${OVERRIDE}`,
+        "end",
+        "class Base < Root",
+        "  def per_page(size) = super(10)",
+        "end",
+        ...SERVER,
+      ]),
+    ).toBeNull();
+  });
+
+  it("reads a value off self as the class's own member, whatever a subclass overrides", async () => {
     const source = [
-      "class Root",
-      '  def per_page = "root"',
+      "class Base",
+      "  def index = self.per_page",
+      '  def per_page = "base"',
       "end",
-      "class Base < Root",
-      "  def per_page = super",
+      "class Server < Base",
+      '  def per_page = "server"',
       "end",
-      ...SERVER,
     ].join("\n");
     const db = await runFactsFor(source);
-    const at = source.indexOf("super");
-    expect(resolvedRead(db, `f.rb:${at}-${at + "super".length}`)).toEqual([]);
+    expect(resolvedRead(db, calleeIn(source, "self.per_page"))).toEqual([
+      keyOfText(source, 'def per_page = "base"'),
+    ]);
   });
 });
 

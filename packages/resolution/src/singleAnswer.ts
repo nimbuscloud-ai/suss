@@ -5,8 +5,7 @@
  * policy is one edit.
  *
  * A placeholder write, `client = None` before a guard fills it in, is set
- * aside when the key has another answer, and so is a method with no body,
- * such as an abstract one. A member a subclass overrides is
+ * aside when the key has another answer. A member a subclass overrides is
  * set aside when the key reads it through that subclass; the demand
  * rewrite refuses negation, so that happens here rather than in a rule.
  * A written-as question also sets aside a key's match against itself,
@@ -203,30 +202,22 @@ function settle(
   answers: readonly string[],
   overrides: OverrideRelations | null,
 ): string[] {
-  const kept = withoutMarked(
-    db,
-    withoutMarked(db, [...new Set(answers)], "placeholderValue"),
-    "abstractMember",
-  );
+  const kept = withoutPlaceholders(db, [...new Set(answers)]);
   return overrides === null
     ? kept
     : withoutOverridden(db, key, kept, overrides);
 }
 
-/**
- * What's left once the answers a fact marks are set aside: a placeholder
- * write, or a base class's method with no body when a subclass overrides
- * it. When nothing would be left, every answer stays.
- */
-function withoutMarked(
+function withoutPlaceholders(
   db: Database,
   answers: readonly string[],
-  mark: string,
 ): string[] {
   if (answers.length < 2) {
     return [...answers];
   }
-  const kept = answers.filter((answer) => !db.has(mark, [answer]));
+  const kept = answers.filter(
+    (answer) => !db.has("placeholderValue", [answer]),
+  );
   return kept.length > 0 ? kept : [...answers];
 }
 

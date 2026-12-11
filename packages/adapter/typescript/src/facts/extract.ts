@@ -2169,9 +2169,6 @@ export function emitClassFacts(
     const name = recordedMemberName(declaration, method);
     fact(db, "holdsProperty", id, name, methodId);
     emitDispatchedName(db, method, name);
-    if (method.isAbstract()) {
-      fact(db, "abstractMember", methodId);
-    }
     emitDecorators(db, table, methodId, method.getDecorators());
   }
 
