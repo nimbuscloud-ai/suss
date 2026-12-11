@@ -249,13 +249,56 @@ describe("a project function the handler hands its response object to", () => {
     expect(statusesOf(branches)).toEqual(["page(res)"]);
   });
 
-  it("doesn't follow a function the handler was given", () => {
-    const branches = branchesOf(`
+  it("leaves the response unread at a function the handler was given, unless it's the continuation", () => {
+    const source = `
       export function handler(req: any, res: any, send: (res: any) => void) {
         send(res);
       }
-    `);
-    expect(statusesOf(branches)).toEqual([]);
+    `;
+    expect(statusesOf(branchesOf(source))).toEqual(["send(res)"]);
+    expect(statusesOf(branchesOf(source, { continuation: true }))).toEqual([]);
+  });
+
+  it("leaves the response unread when the function hands it to a function it was given", () => {
+    const source = `
+      function finish(res: any, done: (res: any) => void) {
+        done(res);
+      }
+      export function created(req: any, res: any) {
+        finish(res, (r) => r.status(201).json({}));
+      }
+      export function failed(req: any, res: any) {
+        finish(res, (r) => r.status(500).json({}));
+      }
+    `;
+    expect(statusesOf(branchesOf(source, { name: "created" }))).toEqual([
+      "finish(res, (r) => r.status(201).json({}))",
+    ]);
+    expect(statusesOf(branchesOf(source, { name: "failed" }))).toEqual([
+      "finish(res, (r) => r.status(500).json({}))",
+    ]);
+  });
+
+  it("leaves a wrapper's call to the handler it wraps to composition", () => {
+    const source = `
+      export function wrap(fn: (req: any, res: any) => void) {
+        function handler(req: any, res: any) {
+          fn(req, res);
+        }
+        return handler;
+      }
+    `;
+    const wrapped: TerminalPattern = {
+      kind: "delegate",
+      match: {
+        type: "parameterCall",
+        parameterPosition: 0,
+        ofEnclosingFunction: true,
+      },
+      extraction: {},
+    };
+    expect(statusesOf(branchesOf(source, { patterns: [wrapped] }))).toEqual([]);
+    expect(statusesOf(branchesOf(source))).toEqual(["fn(req, res)"]);
   });
 });
 

@@ -583,6 +583,7 @@ export function extractRawBranches(
     statusWrites,
     resolveCallee,
     within,
+    continuations,
     readHelper: (helper, patterns, writes, call) => {
       const read = extractRawBranches(
         helper,

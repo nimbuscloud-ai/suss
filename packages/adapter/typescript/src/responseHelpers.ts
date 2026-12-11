@@ -17,7 +17,6 @@ import { Node } from "ts-morph";
 
 import { handOffAt } from "@suss/extractor";
 
-import { namesAParameter } from "./discovery/shared.js";
 import { lineRangeOf } from "./lines.js";
 import { inCallerTerms } from "./responseHandOff.js";
 import { resolveSubject } from "./subjects.js";
@@ -27,6 +26,7 @@ import {
 } from "./terminals/helperResolution.js";
 import { movedToHelper, patternsInHelper } from "./terminals/returnedHelper.js";
 import { argumentsPassing, isOnParameter } from "./terminals/shared.js";
+import { callsContinuation } from "./unreadSends.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
 import type {
@@ -63,6 +63,8 @@ export interface ResponseHelperReading {
   resolveCallee: ResolveCallee | undefined;
   /** Set when the function being read is itself a helper read for a caller. */
   within: HelperCall | undefined;
+  /** The positions of the function's parameters that are continuations. */
+  continuations: readonly number[];
   /** The helper's paths, read with these patterns and status writes. */
   readHelper: (
     helper: FunctionRoot,
@@ -105,10 +107,12 @@ export function responseHelperCalls(
   }
   for (const invocation of invocations) {
     const call = invocation.node;
+    // A call to the continuation settles the path, and a wrapper's call to
+    // the handler it wraps is a delegate terminal, so it's in `sends`.
     if (
       !Node.isCallExpression(call) ||
       sends.has(call) ||
-      namesAParameter(call.getExpression()) ||
+      callsContinuation(call, func, reading.continuations) ||
       !onResponse.some(
         (position) => argumentsPassing(call, func, position).length > 0,
       )

@@ -20,6 +20,7 @@ import { argumentsPassing, parameterPositionOf } from "./terminals/shared.js";
 import { crossesNestedFunctionScope } from "./walk/descent.js";
 
 import type { CaughtThrow } from "@suss/extractor";
+import type { CallExpression } from "ts-morph";
 import type { ConditionInfo, FunctionRoot } from "./conditions.js";
 import type {
   PathConditionsResult,
@@ -50,16 +51,25 @@ export function settlingMarks(
   const handingOn = invocations.filter(
     ({ node }) =>
       Node.isCallExpression(node) &&
-      continuations.some(
-        (position) =>
-          parameterPositionOf(node.getExpression(), func) === position ||
-          argumentsPassing(node, func, position).length > 0,
-      ),
+      (callsContinuation(node, func, continuations) ||
+        continuations.some(
+          (position) => argumentsPassing(node, func, position).length > 0,
+        )),
   );
   return new Set([
     ...ending.map(({ node }) => node),
     ...handingOn.map(({ node }) => node),
   ]);
+}
+
+/** Whether `call` calls a continuation `func` was given. */
+export function callsContinuation(
+  call: CallExpression,
+  func: FunctionRoot,
+  continuations: readonly number[],
+): boolean {
+  const position = parameterPositionOf(call.getExpression(), func);
+  return position !== null && continuations.includes(position);
 }
 
 /**
