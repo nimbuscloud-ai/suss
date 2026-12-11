@@ -122,6 +122,17 @@ function callHeaderOf(call: RbNode, block: RbNode): ConditionHandle<RbNode> {
   };
 }
 
+/**
+ * The test of whether a call that may not run its block ran it. Only the
+ * library knows, so the test has no expression for the run to read.
+ */
+function blockRanTest(call: RbNode, block: RbNode): ConditionHandle<RbNode> {
+  return {
+    sourceText: `${callHeaderOf(call, block).sourceText} runs its block`,
+    expression: null,
+  };
+}
+
 /** The keywords that end one run of a block or a loop. */
 const LOOP_EXITS = new Set(["break", "next", "redo"]);
 
@@ -935,8 +946,9 @@ class Lowerer {
    * or not. Without a raise in the block, every path through it already
    * reaches that code, and the try has no handler. A call a pack lists
    * runs its block once, so the block's statements are the try's own,
-   * unless a `next` or `break` ends the block early. A project method may
-   * run its block any number of times.
+   * unless a `next` or `break` ends the block early. One that runs it once
+   * or not at all puts the try under a test the run can't read. A project
+   * method may run its block any number of times.
    */
   private lowerCallWithBlock(
     node: RbNode,
@@ -954,14 +966,29 @@ class Lowerer {
     if (suppression === null) {
       return loop();
     }
-    const once = suppression.runsBlockOnce && !endsOwnRun(block);
-    return {
+    const tried = (
+      tryBody: StatementBlock<RbNode>,
+    ): StructuredStatement<RbNode> => ({
       kind: "try",
       lines: rangeOf(node),
-      tryBody: once ? this.lowerBlock(body) : [loop()],
+      tryBody,
       handlers: this.exitKindOf(block) === "throw" ? [[]] : [],
       elseBody: null,
       finallyBody: null,
+      exitKind: this.exitKindOf(node),
+    });
+    if (suppression.runsBlock === "anyNumberOfTimes" || endsOwnRun(block)) {
+      return tried([loop()]);
+    }
+    const once = tried(this.lowerBlock(body));
+    if (suppression.runsBlock === "always") {
+      return once;
+    }
+    return {
+      kind: "if",
+      condition: blockRanTest(node, block),
+      thenBody: [once],
+      elseBody: null,
       exitKind: this.exitKindOf(node),
     };
   }

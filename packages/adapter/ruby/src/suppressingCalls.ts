@@ -46,6 +46,14 @@ export interface SuppressedClasses {
   readonly doubt?: string;
 }
 
+/**
+ * How often a call runs its block. A pack says `"always"` or
+ * `"sometimes"`, and a project method may run it any number of times.
+ */
+export type BlockRuns =
+  | NonNullable<RbSuppressingCall["runsBlock"]>
+  | "anyNumberOfTimes";
+
 /** What a call rescues from the block it runs. */
 export interface Suppression {
   /**
@@ -54,8 +62,7 @@ export interface Suppression {
    * than one place.
    */
   readonly everyOf: readonly SuppressedClasses[];
-  /** Whether the call runs its block once, as a call a pack lists does. A project method may run it any number of times. */
-  readonly runsBlockOnce: boolean;
+  readonly runsBlock: BlockRuns;
   /** Why the call may not rescue anything, from the first run that says. */
   readonly doubt?: string;
 }
@@ -80,6 +87,7 @@ export function emitSuppressingCallFacts(
       call.method,
       call.withoutReceiver === true ? "bare" : "any",
       applies === true ? "" : applies.doubt,
+      call.runsBlock ?? "always",
     ]);
     if (call.classes === "arguments") {
       db.add(SUPPRESSES_LISTED, [call.method]);
@@ -144,6 +152,7 @@ interface ListedCall {
   readonly classes: readonly string[];
   readonly listsClasses: boolean;
   readonly anyReceiver: boolean;
+  readonly runsBlock: BlockRuns;
   /** Set when every entry for the method may not apply. */
   readonly doubt?: string;
 }
@@ -198,7 +207,7 @@ function tableFrom(db: Database): RunTable {
 
 function listedCallsIn(db: Database): Map<string, ListedCall> {
   const listed = new Map<string, ListedCall>();
-  for (const [method, receiver, doubt] of db.facts(SUPPRESSING_CALL)) {
+  for (const [method, receiver, doubt, runs] of db.facts(SUPPRESSING_CALL)) {
     const name = String(method);
     const before = listed.get(name);
     const pooledDoubt =
@@ -211,8 +220,11 @@ function listedCallsIn(db: Database): Map<string, ListedCall> {
         ]),
       ],
       listsClasses: db.has(SUPPRESSES_LISTED, [name]),
-      // Two packs that disagree leave the call matching on any receiver.
+      // Two packs that disagree leave the call matching on any receiver,
+      // and running its block sometimes.
       anyReceiver: before?.anyReceiver === true || receiver === "any",
+      runsBlock:
+        before?.runsBlock === "sometimes" ? "sometimes" : (runs as BlockRuns),
       ...(pooledDoubt === "" ? {} : { doubt: pooledDoubt }),
     });
   }
@@ -342,7 +354,7 @@ function listedAt(
     listedBy: entry.listsClasses ? [call] : [],
     ...doubt,
   };
-  return { everyOf: [classes], runsBlockOnce: true, ...doubt };
+  return { everyOf: [classes], runsBlock: entry.runsBlock, ...doubt };
 }
 
 /** What a project method rescues from the block it's handed, through the calls each run of the block is under. */
@@ -376,7 +388,7 @@ function wrapperSuppression(
     ? null
     : {
         everyOf,
-        runsBlockOnce: false,
+        runsBlock: "anyNumberOfTimes" as const,
         ...(doubt === undefined ? {} : { doubt }),
       };
   table.answers.set(key, found);

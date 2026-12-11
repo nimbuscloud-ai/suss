@@ -361,8 +361,8 @@ export interface RbBodyBlock {
 }
 
 /**
- * A call that runs its block once, under a rescue of some classes, and
- * doesn't raise them again, as ActiveRecord's `transaction` does with
+ * A call that runs its block under a rescue of some classes, and doesn't
+ * raise them again, as ActiveRecord's `transaction` does with
  * `ActiveRecord::Rollback`. A raise of one of them in the block, or in a
  * method the block calls, stops at the call, and the code after the call
  * runs either way. The call matches on its method name, whatever its
@@ -378,6 +378,12 @@ export interface RbSuppressingCall {
   classes: string[] | "arguments";
   /** Set for a method a project calls without a receiver, as it calls one of Kernel's. */
   withoutReceiver?: boolean;
+  /**
+   * How often a call runs its block: `"always"` once, the default, or
+   * `"sometimes"` once or not at all, as `find_or_create_by` runs it only
+   * when it creates a record.
+   */
+  runsBlock?: "always" | "sometimes";
   /**
    * The version of a gem the entry applies from, compared on its major
    * and minor numbers against the version the project's Gemfile.lock

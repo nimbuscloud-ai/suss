@@ -1076,6 +1076,39 @@ describe("ruby lowering feeds the shared path engine", () => {
         "render(1)": ["not loop exited via throw: atomically", "catch"],
       });
     });
+
+    it("reads a call that runs its block sometimes as a try under a test it can't read", async () => {
+      const findOrCreate: RubyPack = {
+        ...TRANSACTIONS,
+        suppressingCalls: [
+          {
+            method: "find_or_create_by",
+            classes: ["ActiveRecord::Rollback"],
+            runsBlock: "sometimes",
+          },
+        ],
+      };
+      const ran = "Ledger.find_or_create_by(name: name) runs its block";
+      expect(
+        await endingsWithPacks(
+          [findOrCreate],
+          [],
+          "  Ledger.find_or_create_by(name: name) do",
+          "    return render(1) if full",
+          "    raise ActiveRecord::Rollback if dry_run",
+          "  end",
+          "  render(2)",
+        ),
+      ).toEqual({
+        "render(1)": [`${ran} and full`],
+        "raise ActiveRecord::Rollback": [`${ran} and not full and dry_run`],
+        "render(2)": [
+          `${ran} and not full and not dry_run`,
+          `${ran} and catch`,
+          `not ${ran}`,
+        ],
+      });
+    });
   });
 
   it("reads a statement a while modifier repeats as a loop", async () => {
