@@ -387,16 +387,16 @@ describe("the suss MCP server", () => {
       name: "suss_check",
       arguments: {},
     });
-    const { findings } = checked.structuredContent as {
-      findings: Array<Record<string, unknown>>;
+    const { groups } = checked.structuredContent as {
+      groups: Array<Record<string, unknown>>;
     };
-    expect(findings.length).toBeGreaterThan(0);
+    expect(groups.length).toBeGreaterThan(0);
 
     const result = await client.callTool({
       name: "suss_feedback",
       arguments: {
         kind: "wrong-finding",
-        finding: findings[0],
+        finding: groups[0],
         library: "@acme/ledger-native",
         what: "loadOrder reads currency, and the handler in src/app.ts sends it on another branch.",
       },
