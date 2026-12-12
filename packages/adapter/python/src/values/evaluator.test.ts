@@ -23,6 +23,7 @@ import { settledConditionOf } from "../paths/settledConditions.js";
 import { bindModule } from "../scope.js";
 import {
   bindEvaluator,
+  constructionSitesOf,
   evaluatedValue,
   forgetEvaluations,
   parameterDefaults,
@@ -773,6 +774,149 @@ describe("a parameter annotated as a few strings", () => {
     expect(pathOf(evaluatedValue(subjectInFunction(tree.rootNode)))).toBe(
       "record.{kind}",
     );
+  });
+});
+
+describe("a parameter its callers fill", () => {
+  /** The `subject = ...` line inside `pick`, evaluated against the project's facts. */
+  async function pickedIn(source: string): Promise<Value> {
+    const { db, parsed } = await projectValues({ "app.py": source });
+    const pick = functionsIn(parsed[0]?.root as PyNode).find(
+      (fn) => field(fn, "name")?.text === "pick",
+    ) as PyNode;
+    return evaluatedValue(subjectNodeIn(field(pick, "body") as PyNode), db);
+  }
+
+  const pick = ["def pick(code):", "    subject = code", "    return subject"];
+
+  it("reads a hole when one caller passes a value nothing settles", async () => {
+    const value = await pickedIn(
+      [
+        "from flask import request",
+        "",
+        ...pick,
+        "",
+        "def from_request():",
+        "    return pick(request.code)",
+        "",
+        "def fixed():",
+        "    return pick(200)",
+        "",
+      ].join("\n"),
+    );
+    expect(value.kind).toBe("hole");
+  });
+
+  it("reads a hole when one caller passes a dict and another a value nothing settles", async () => {
+    const { db, parsed } = await projectValues({
+      "app.py": [
+        "from flask import request",
+        "",
+        "def pick(options):",
+        '    subject = options["code"]',
+        "    return subject",
+        "",
+        "def from_request():",
+        "    return pick(request.options)",
+        "",
+        "def fixed():",
+        '    return pick({"code": "closed"})',
+        "",
+      ].join("\n"),
+    });
+    const pick = functionsIn(parsed[0]?.root as PyNode)[0] as PyNode;
+    const value = evaluatedValue(
+      subjectNodeIn(field(pick, "body") as PyNode),
+      db,
+    );
+    expect(value.kind).toBe("hole");
+  });
+
+  it("reads a hole when a caller further out passes a value nothing settles", async () => {
+    const value = await pickedIn(
+      [
+        "from flask import request",
+        "",
+        ...pick,
+        "",
+        "def relay(n):",
+        "    return pick(n)",
+        "",
+        "def from_request():",
+        "    return relay(request.code)",
+        "",
+        "def fixed():",
+        "    return pick(200)",
+        "",
+      ].join("\n"),
+    );
+    expect(value.kind).toBe("hole");
+  });
+
+  it("reads the literal when both callers pass the same one", async () => {
+    const value = await pickedIn(
+      [
+        'CLOSED = "closed"',
+        "",
+        ...pick,
+        "",
+        "def first():",
+        "    return pick(CLOSED)",
+        "",
+        "def second():",
+        "    return pick(CLOSED)",
+        "",
+      ].join("\n"),
+    );
+    expect(literalOf(value)).toBe("closed");
+  });
+
+  it("reads the literal through a caller that passes on its own parameter", async () => {
+    const value = await pickedIn(
+      [
+        ...pick,
+        "",
+        "def relay(n):",
+        "    return pick(n)",
+        "",
+        "def fixed():",
+        '    return relay("closed")',
+        "",
+      ].join("\n"),
+    );
+    expect(literalOf(value)).toBe("closed");
+  });
+
+  it("reads each construction's own argument under its site", async () => {
+    const { db, parsed } = await projectValues({
+      "app.py": [
+        "from flask import request",
+        "",
+        "class Client:",
+        "    def __init__(self, base):",
+        "        self.base = base",
+        "",
+        "    def url(self):",
+        "        subject = self.base",
+        "        return subject",
+        "",
+        "def fixed():",
+        '    return Client("/a")',
+        "",
+        "def from_request():",
+        "    return Client(request.base)",
+        "",
+      ].join("\n"),
+    });
+    const url = functionsIn(parsed[0]?.root as PyNode).find(
+      (fn) => field(fn, "name")?.text === "url",
+    ) as PyNode;
+    const node = subjectNodeIn(field(url, "body") as PyNode);
+    const sites = constructionSitesOf(node, db);
+    expect(
+      sites.map((site) => literalOf(evaluatedValue(node, db, site))),
+    ).toEqual(["/a", null]);
+    expect(evaluatedValue(node, db).kind).toBe("hole");
   });
 });
 

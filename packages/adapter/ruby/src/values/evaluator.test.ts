@@ -1727,6 +1727,119 @@ describe("reading a value under one construction", () => {
   });
 });
 
+describe("a parameter its callers fill", () => {
+  /**
+   * The `subject = ...` line inside `Picker.pick`, evaluated against the
+   * project's facts, with `callers` written in a class beside it.
+   */
+  async function pickedIn(callers: string): Promise<Value> {
+    const { db, parsed } = await projectValues({
+      "app/orders.rb": [
+        "module Picker",
+        "  def self.pick(code)",
+        "    subject = code",
+        "  end",
+        "",
+        "  def self.relay(n)",
+        "    pick(n)",
+        "  end",
+        "end",
+        "",
+        "class Orders",
+        callers,
+        "end",
+      ].join("\n"),
+    });
+    const root = (parsed[0] as EvaluatedFile).root;
+    const pick = [...methodDefinitionsIn("orders.rb", root).values()].find(
+      (one) => field(one, "name")?.text === "pick",
+    ) as RbNode;
+    return evaluatedValue(subjectNodeIn(field(pick, "body") as RbNode), db);
+  }
+
+  it("reads a hole when one caller passes a value nothing settles", async () => {
+    const value = await pickedIn(
+      [
+        "  def from_request",
+        "    Picker.pick(@code)",
+        "  end",
+        "",
+        "  def fixed",
+        '    Picker.pick("closed")',
+        "  end",
+      ].join("\n"),
+    );
+    expect(value.kind).toBe("hole");
+  });
+
+  it("reads a hole when a caller further out passes a value nothing settles", async () => {
+    const value = await pickedIn(
+      [
+        "  def from_request",
+        "    Picker.relay(@code)",
+        "  end",
+        "",
+        "  def fixed",
+        '    Picker.pick("closed")',
+        "  end",
+      ].join("\n"),
+    );
+    expect(value.kind).toBe("hole");
+  });
+
+  it("reads the literal when both callers pass the same one", async () => {
+    const value = await pickedIn(
+      [
+        '  CLOSED = "closed"',
+        "",
+        "  def first",
+        "    Picker.pick(CLOSED)",
+        "  end",
+        "",
+        "  def second",
+        "    Picker.pick(CLOSED)",
+        "  end",
+      ].join("\n"),
+    );
+    expect(literalOf(value)).toBe("closed");
+  });
+
+  it("reads the literal through a caller that passes on its own parameter", async () => {
+    const value = await pickedIn(
+      ["  def fixed", '    Picker.relay("closed")', "  end"].join("\n"),
+    );
+    expect(literalOf(value)).toBe("closed");
+  });
+
+  it("reads each construction's own argument under its site", async () => {
+    const { db, parsed } = await projectValues({
+      "app/client.rb": [
+        "class Client",
+        "  def initialize(base)",
+        "    @base = base",
+        "  end",
+        "",
+        "  def url",
+        '    subject = "#{@base}/items"',
+        "  end",
+        "end",
+        "",
+        'USERS = Client.new("/users")',
+        "OTHERS = Client.new(@base)",
+      ].join("\n"),
+    });
+    const root = (parsed[0] as EvaluatedFile).root;
+    const url = [...methodDefinitionsIn("client.rb", root).values()].find(
+      (one) => field(one, "name")?.text === "url",
+    ) as RbNode;
+    const node = subjectNodeIn(field(url, "body") as RbNode);
+    const sites = constructionSitesOf(node, db);
+    expect(
+      sites.map((site) => pathOf(evaluatedValue(node, db, undefined, site))),
+    ).toEqual(["/users/items", "{base}/items"]);
+  });
+});
+
 describe("what a parameter takes when a caller passes nothing", () => {
   it("reads a positional default and a keyword's, and quotes one worked out at run time", async () => {
     const tree = await parseRuby(
