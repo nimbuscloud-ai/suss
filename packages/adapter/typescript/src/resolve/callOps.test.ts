@@ -1104,6 +1104,40 @@ describe("reading inside an argument", () => {
   });
 });
 
+describe("reading an argument through a parameter its callers fill", () => {
+  /** The ops for `deck.send(command)` inside `play`, with `callers` written after it. */
+  const opsInPlay = (callers: string): CallOps =>
+    opsForCall(
+      `
+      import Deck from "tapedeck";
+      declare const deck: Deck;
+      declare const request: { command: unknown };
+      export function play(command: unknown) {
+        return deck.send(command);
+      }
+      ${callers}
+    `,
+      "first",
+    );
+
+  it("reads the object every caller passes", () => {
+    const ops = opsInPlay(
+      'export function first() { return play({ Side: "a" }); }',
+    );
+
+    expect(ops.propertyAt(0, "Side", "reference")).toBe("a");
+  });
+
+  it("says nothing about the object when another caller passes a value nothing settles", () => {
+    const ops = opsInPlay(
+      `export function first() { return play({ Side: "a" }); }
+       export function second() { return play(request.command); }`,
+    );
+
+    expect(ops.propertyAt(0, "Side", "reference")).toBeNull();
+  });
+});
+
 describe("reading a value an argument states", () => {
   it("reads the entries of an object, the items of a list, and a string", () => {
     const ops = opsForLastCall(`

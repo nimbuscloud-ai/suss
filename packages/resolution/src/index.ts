@@ -1464,6 +1464,25 @@ const STATED_RULES = [
     ],
   ),
 
+  // The parameters an answer of `isWrittenAs` can come through. It stops
+  // at a call the walk reaches, as `isWrittenAs` does, since that call is
+  // the answer and a reader asks about it separately.
+  rule("writtenThroughParameter", [v("p"), v("p")], [lit("parameter", v("p"))]),
+  rule(
+    "writtenThroughParameter",
+    [v("x"), v("p")],
+    [lit("reaches", v("x"), v("p"), VALUE_STEP), lit("parameter", v("p"))],
+  ),
+  rule(
+    "writtenThroughParameter",
+    [v("x"), v("p")],
+    [
+      lit("invokes", v("x"), v("f")),
+      lit("returnsValue", v("f"), v("ret")),
+      lit("writtenThroughParameter", v("ret"), v("p")),
+    ],
+  ),
+
   // The fallbacks, `a || b`, a value passes on the way to what it is
   // written as. A reader of values takes one whole when every answer came
   // through it, so the reader's own `||` decides which branches count.
@@ -2535,10 +2554,38 @@ function callReturnAnswers(asking: string): Rule[] {
 }
 
 /**
+ * For a value asked about, every argument a call passes to a parameter
+ * its answers come through, the ones of those the rules read as
+ * something, and the ones that are a parameter of the caller. The reader
+ * refuses a single answer when an argument is none of those, for the
+ * same reason as `callReturnAnswers`.
+ */
+function argumentAnswers(asking: string): Rule[] {
+  const passed = [
+    lit(asking, v("x")),
+    lit("writtenThroughParameter", v("x"), v("p")),
+    lit("passesArgument", v("r"), v("p"), v("a")),
+  ];
+  return [
+    rule("wantedArgumentPassed", [v("x"), v("a")], passed),
+    rule(
+      "wantedArgumentSettled",
+      [v("x"), v("a")],
+      [...passed, lit("isWrittenAs", v("a"), v("z"))],
+    ),
+    rule(
+      "wantedArgumentParam",
+      [v("x"), v("a")],
+      [...passed, lit("refersToParam", v("a"), v("q"))],
+    ),
+  ];
+}
+
+/**
  * What a value is written as, and what reading it needs besides: the
  * fallbacks the walk passed, the members a property read finds or sees
- * overridden, and the returns a call's answers come through, for the
- * values `asking` lists.
+ * overridden, and the returns and arguments a value's answers come
+ * through, for the values `asking` lists.
  */
 function writtenAnswers(asking: string): Rule[] {
   return [
@@ -2548,6 +2595,7 @@ function writtenAnswers(asking: string): Rule[] {
       [lit(asking, v("x")), lit("isWrittenAs", v("x"), v("z"))],
     ),
     ...callReturnAnswers(asking),
+    ...argumentAnswers(asking),
     rule(
       "wantedFallbackBehind",
       [v("x"), v("f")],

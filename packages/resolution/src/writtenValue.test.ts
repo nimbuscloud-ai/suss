@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
+import { stateCallsOutsideTests } from "./handWrittenFacts.js";
+import { askResolution } from "./program.js";
 import {
   answersFromTestsLeftOut,
   fallbackAroundOne,
@@ -320,5 +322,104 @@ describe("the expression each of a batch of keys was written as", () => {
     expect([
       ...writtenValuesByKey(db, ["f.py#app", "f.py#api"], () => {}),
     ]).toEqual([["f.py#api", "f.py:21-26"]]);
+  });
+});
+
+describe("a parameter its callers fill", () => {
+  /**
+   * `pick(code)`, read at `pick#read`, with a call into it for each
+   * argument given. An argument starting `lit` is a literal, one naming
+   * `relay#n` is `relay`'s own parameter, and anything else is a name
+   * nothing in the run writes.
+   */
+  function picked(
+    passed: readonly string[],
+    relayed: readonly string[] = [],
+  ): Database {
+    const db = new Database();
+    db.add("func", ["pick"]);
+    db.add("paramOf", ["pick", "0", "pick#code"]);
+    db.add("binds", ["pick#read", "pick#code"]);
+    db.add("func", ["relay"]);
+    db.add("paramOf", ["relay", "0", "relay#n"]);
+    const calls = [
+      ...passed.map((argument) => ["pick", argument] as const),
+      ...relayed.map((argument) => ["relay", argument] as const),
+    ];
+    calls.forEach(([callee, argument], i) => {
+      db.add("call", [`call${i}`, `callee${i}`]);
+      db.add("binds", [`callee${i}`, callee]);
+      db.add("callArg", [`call${i}`, "0", argument]);
+      if (argument.startsWith("lit")) {
+        db.add("writtenValue", [argument]);
+      }
+    });
+    stateCallsOutsideTests(db);
+    return db;
+  }
+
+  const read = (db: Database): string | null => {
+    const ask = (keys: readonly string[]): void => {
+      askResolution(db, keys, "wanted");
+    };
+    ask(["pick#read"]);
+    return writtenValueOf(db, "pick#read", ask);
+  };
+
+  it("has no single value when one caller passes something nothing settles", () => {
+    expect(read(picked(["lit200", "request.code"]))).toBeNull();
+  });
+
+  it("still lists what the other callers passed", () => {
+    const db = picked(["lit200", "request.code"]);
+    read(db);
+    expect(writtenValuesOf(db, "pick#read", () => {})).toEqual(["lit200"]);
+  });
+
+  it("is the one value every caller passes", () => {
+    expect(read(picked(["lit200"]))).toBe("lit200");
+  });
+
+  it("is what a caller passing on its own parameter is passed", () => {
+    expect(read(picked(["relay#n"], ["lit200"]))).toBe("lit200");
+  });
+
+  it("has no single value when a caller further out passes something nothing settles", () => {
+    expect(read(picked(["relay#n", "lit200"], ["request.code"]))).toBeNull();
+  });
+
+  it("takes no claim from a parameter of a function nothing calls", () => {
+    expect(read(picked(["relay#n", "lit200"]))).toBe("lit200");
+  });
+
+  it("still gives a subject reader what the other callers passed", () => {
+    const db = picked(["lit200", "request.code"]);
+    read(db);
+    const askSubjects = (keys: readonly string[]): void => {
+      askResolution(db, keys, "wantedSubject");
+    };
+    askSubjects(["pick#read"]);
+    expect([
+      ...writtenValuesByKey(
+        db,
+        ["pick#read"],
+        askSubjects,
+        "wantedSubjectWritten",
+      ),
+    ]).toEqual([["pick#read", "lit200"]]);
+  });
+
+  it("leaves a batch's other keys alone", () => {
+    const db = picked(["lit200", "request.code"]);
+    db.add("func", ["other"]);
+    db.add("binds", ["other#read", "lit7"]);
+    db.add("writtenValue", ["lit7"]);
+    const ask = (keys: readonly string[]): void => {
+      askResolution(db, keys, "wanted");
+    };
+    ask(["pick#read", "other#read"]);
+    expect([
+      ...writtenValuesByKey(db, ["pick#read", "other#read"], ask),
+    ]).toEqual([["other#read", "lit7"]]);
   });
 });
