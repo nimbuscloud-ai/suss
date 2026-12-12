@@ -387,7 +387,7 @@ function findingWordsOf(
     one: UnreadPart,
   ) => UnreadFindingWords;
   const words = worder(part);
-  if (kind !== "readFailed") {
+  if (part.kind !== "readFailed" || part.remedy !== undefined) {
     return words;
   }
   return {
