@@ -37,7 +37,8 @@ export interface EffectSite {
   /**
    * For a call in an `except` or `rescue` clause or in a try's `else`,
    * the lines of that try's other clauses. A path that ends in one of
-   * those did not run the call.
+   * those did not run the call. An adapter can add other lines that a
+   * path reaches only when the call's clause didn't run.
    */
   otherClauses?: readonly LineRange[] | undefined;
 }

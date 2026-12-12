@@ -17,7 +17,7 @@ import { Node } from "ts-morph";
 
 import { handOffAt } from "@suss/extractor";
 
-import { lineRangeOf } from "./lines.js";
+import { endLineOf, lineRangeOf } from "./lines.js";
 import { inCallerTerms } from "./responseHandOff.js";
 import { resolveSubject } from "./subjects.js";
 import {
@@ -32,11 +32,12 @@ import type { ValueRef } from "@suss/behavioral-ir";
 import type {
   EffectSite,
   HandOffCall,
+  LineRange,
   RawBranch,
   StatusWritePattern,
   TerminalPattern,
 } from "@suss/extractor";
-import type { CallExpression, Expression } from "ts-morph";
+import type { Block, CallExpression, Expression } from "ts-morph";
 import type { FunctionRoot } from "./conditions.js";
 import type { InvocationEffectLocation } from "./resolve/invocationEffects.js";
 import type { ResolveCallee } from "./terminals/helperResolution.js";
@@ -164,11 +165,49 @@ function handedTo(
   const passed = parametersPassed(helper, call, func);
   const handed = handOffAt(
     call,
-    site,
+    skippingReturningCatches(site, call, func),
     withoutReturnsThatSend(read).map((branch) => inCallerTerms(branch, passed)),
     lineRangeOf(call),
   );
   return { ...handed, site: { ...handed.site, writesResponse: true } };
+}
+
+/**
+ * Adds to the site the lines after each `try` whose `catch` contains the
+ * call and ends in a return. A path that reaches those lines skipped the
+ * catch but doesn't say so, and filling in the catch's guard there would
+ * put the function's paths where they can't run.
+ */
+function skippingReturningCatches(
+  site: EffectSite,
+  call: Node,
+  func: FunctionRoot,
+): EffectSite {
+  const past = linesPastReturningCatches(call, func);
+  return past.length === 0
+    ? site
+    : { ...site, otherClauses: [...(site.otherClauses ?? []), ...past] };
+}
+
+function linesPastReturningCatches(
+  call: Node,
+  func: FunctionRoot,
+): LineRange[] {
+  const ancestors = call.getAncestors();
+  const end = endLineOf(func);
+  return ancestors
+    .slice(0, ancestors.indexOf(func))
+    .flatMap((ancestor) =>
+      Node.isCatchClause(ancestor) && endsInReturn(ancestor.getBlock())
+        ? [{ start: endLineOf(ancestor.getParentOrThrow()) + 1, end }]
+        : [],
+    );
+}
+
+/** A throw can land in a catch further out and go on past the try, so only a return counts. */
+function endsInReturn(block: Block): boolean {
+  const last = block.getStatements().at(-1);
+  return last !== undefined && Node.isReturnStatement(last);
 }
 
 /**

@@ -300,6 +300,44 @@ describe("a project function the handler hands its response object to", () => {
     expect(statusesOf(branchesOf(source, { patterns: [wrapped] }))).toEqual([]);
     expect(statusesOf(branchesOf(source))).toEqual(["fn(req, res)"]);
   });
+
+  it("doesn't run a function called in a catch that returns on the paths past the try", () => {
+    const branches = branchesOf(`
+      declare function decorate(res: any): void;
+      declare const store: { load(id: string): Promise<any> };
+      function sendFailure(res: any, error: any) {
+        if (error.code === 404) {
+          decorate(res);
+          return;
+        }
+        res.status(500).json({ error: error.message });
+      }
+      export async function handler(req: any, res: any) {
+        let item;
+        try {
+          item = await store.load(req.query.id);
+        } catch (error) {
+          return sendFailure(res, error);
+        }
+        if (item.hidden) {
+          return;
+        }
+        res.json(item);
+      }
+    `);
+    const tests = (branch: RawBranch) =>
+      branch.conditions.map(
+        ({ polarity, sourceText }) =>
+          `${polarity === "negative" ? "!" : ""}${sourceText}`,
+      );
+    expect(
+      branches.map((branch) => [statusesOf([branch])[0], tests(branch)]),
+    ).toEqual([
+      [500, ["catch", "!error.code === 404"]],
+      [200, ["!item.hidden"]],
+      ["sendFailure(res, error)", ["catch", "error.code === 404"]],
+    ]);
+  });
 });
 
 describe("a response handed to a library suss can't follow", () => {
