@@ -132,6 +132,16 @@ function statusesOf(branches: RawBranch[]): unknown[] {
     );
 }
 
+function statusesWithTests(branches: RawBranch[]): unknown[][] {
+  return branches.map((branch) => [
+    statusesOf([branch])[0],
+    branch.conditions.map(
+      ({ polarity, sourceText }) =>
+        `${polarity === "negative" ? "!" : ""}${sourceText}`,
+    ),
+  ]);
+}
+
 describe("a project function the handler hands its response object to", () => {
   it("ends the handler at the call on the paths where the function sends", () => {
     const branches = branchesOf(`
@@ -325,17 +335,43 @@ describe("a project function the handler hands its response object to", () => {
         res.json(item);
       }
     `);
-    const tests = (branch: RawBranch) =>
-      branch.conditions.map(
-        ({ polarity, sourceText }) =>
-          `${polarity === "negative" ? "!" : ""}${sourceText}`,
-      );
-    expect(
-      branches.map((branch) => [statusesOf([branch])[0], tests(branch)]),
-    ).toEqual([
+    expect(statusesWithTests(branches)).toEqual([
       [500, ["catch", "!error.code === 404"]],
       [200, ["!item.hidden"]],
       ["sendFailure(res, error)", ["catch", "error.code === 404"]],
+    ]);
+  });
+
+  it("lists once the sends in two catches of a function, which read the same in the handler", () => {
+    const branches = branchesOf(`
+      declare const worker: { prepare(body: any): Promise<any>; translate(value: any): any };
+      function respondWithError(res: any, message: string) {
+        res.status(500).json({ error: message });
+      }
+      async function handle(req: any, res: any) {
+        let first;
+        try {
+          first = await worker.prepare(req.body);
+        } catch (error) {
+          respondWithError(res, String(error));
+          return;
+        }
+        let second;
+        try {
+          second = worker.translate(first);
+        } catch (error) {
+          respondWithError(res, String(error));
+          return;
+        }
+        res.json(second);
+      }
+      export async function handler(req: any, res: any) {
+        await handle(req, res);
+      }
+    `);
+    expect(statusesWithTests(branches)).toEqual([
+      [500, ["catch"]],
+      [200, []],
     ]);
   });
 });

@@ -199,6 +199,25 @@ describe("splitAtHandOffs", () => {
     expect(split[2]?.effects).toEqual(skipped.effects);
   });
 
+  it("lists once two helper paths that read the same at the call", () => {
+    const caught = condition("catch", "positive", "catchBlock");
+    const site = handOff(11, [
+      branch("throw", lines(3), [caught], false),
+      branch("throw", lines(6), [caught], false),
+      branch("return", lines(8), [caught], false),
+      branch("return", lines(9), [caught], false),
+      branch("return", lines(10), [], true),
+    ]);
+
+    const split = splitAtHandOffs([caller, reaching(site, [])], [site]);
+
+    expect(outline(split)).toEqual([
+      "throw@11 [catch]",
+      "return@12 [catch]",
+      "return@12 []",
+    ]);
+  });
+
   it("reads the paths an adapter files under a hand-off's ending as the paths that reach its call", () => {
     const { call, site } = handOffAt(
       "check(resp)",

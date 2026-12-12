@@ -332,6 +332,10 @@ export function splitAtHandOffs(
   branches: readonly RawBranch[],
   written: readonly HandOffSite[],
 ): RawBranch[] {
+  if (written.length === 0) {
+    return [...branches];
+  }
+
   const sites = written.map((site) => ({
     ...site,
     preconditions: guardsAsReached(
@@ -359,7 +363,24 @@ export function splitAtHandOffs(
         .map((helper) => endedThrough(branch, helper, site.at)),
     );
   });
-  return [...ended, ...continued];
+  return withoutCopies([...ended, ...continued]);
+}
+
+/**
+ * Two helper paths can come out the same in the caller, which sees each
+ * one at the call. The sends in two catches do, since every catch is
+ * tested as `catch`. Each such branch is kept once.
+ */
+function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
+  const seen = new Set<string>();
+  return branches.filter((branch) => {
+    const key = JSON.stringify(branch);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
