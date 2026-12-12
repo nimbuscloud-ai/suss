@@ -196,6 +196,30 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
   { ecosystem: "rubygems", dependency: "grape", sides: [REST_PROVIDER] },
 ];
 
+const ECOSYSTEM_LANGUAGE: Record<Ecosystem, Language | null> = {
+  npm: "typescript",
+  pypi: "python",
+  rubygems: "ruby",
+  go: null,
+  crates: null,
+};
+
+/**
+ * The libraries `init` recognizes as having no pack yet, with the name
+ * reports spell them under and the language their ecosystem uses.
+ */
+export function recognizedWithoutPackEntries(): ReadonlyArray<{
+  name: string;
+  dependency: string;
+  language: Language | null;
+}> {
+  return RECOGNIZED_WITHOUT_A_PACK.map((entry) => ({
+    name: entry.label ?? entry.dependency,
+    dependency: entry.dependency,
+    language: ECOSYSTEM_LANGUAGE[entry.ecosystem],
+  }));
+}
+
 /** The sides code that uses a library without a pack could be, by the name init reports it under. */
 export function sidesOfLibraryWithoutPack(name: string): readonly PackSide[] {
   return (

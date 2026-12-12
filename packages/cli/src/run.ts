@@ -40,6 +40,7 @@ import { parseConfidenceFlag } from "./confidenceFilter.js";
 import { contract } from "./contract.js";
 import { corroborate } from "./corroborateCommand.js";
 import { extract, languageOfRun } from "./extract.js";
+import { feedbackCommand } from "./feedback/feedbackCommand.js";
 import { inspectFlow } from "./flow.js";
 import { initInteractive } from "./initInteractive.js";
 import { inspectDiff, inspectDir } from "./inspect.js";
@@ -106,6 +107,7 @@ Usage:
   suss intent outcomes --from <intent-directory> [--json]
   suss intent check <change-list> --before <dir | file> --after <dir | file> [--prompts <file>] [--json]
   suss intent keep <change-list> --dir <dir | file> --audience <text> [--into <directory>]
+  suss feedback [wrong-finding | missed-bug | support-request | crash] [--library <name>] [--language <lang>] [--finding-kind <kind>] [--severity <level>] [--json]
   suss --version
 
 Commands:
@@ -149,6 +151,9 @@ Commands:
             and after, and says which entries are done and which
             changes that weren't asked for. "intent keep" writes a change
             list's entries as boundary intent documents.
+  feedback  Draft a problem report and print the link to its GitHub form.
+            Posts nothing. Without a kind, it lists all four with a link
+            each.
 
 Options (init, extract, inspect, check, ask, map):
   --cache-dir      Where suss keeps its extraction cache, instead of .suss in
@@ -446,6 +451,14 @@ Options (intent keep):
   --into           Folder the docs go in. Default: intent/. A doc that
                    is already there is left alone.
 
+Options (feedback):
+  --library        Library, framework or pack the report is about. Enters
+                   the link only when suss already knows the name
+  --language       Language the code is in: typescript, python or ruby
+  --finding-kind   Finding kind the report is about, for a wrong finding
+  --severity       Severity of the finding: error, warning or info
+  --json           Write the draft and links as JSON instead of prose
+
 Exit codes:
   check exits 1 when a finding reaches --fail-on (error by default), or
   when --fail-on-unpaired or --fail-on-unreadable fires. It exits 3 when
@@ -574,8 +587,11 @@ async function dispatch(args: string[]): Promise<number> {
   if (command === "map") {
     return await runMap(rest);
   }
+  if (command === "feedback") {
+    return await feedbackCommand(rest);
+  }
   process.stderr.write(
-    `There is no "${command}" command. suss has init, extract, inspect, check, ask, map, contract, corroborate, infer, and intent.\n`,
+    `There is no "${command}" command. suss has init, extract, inspect, check, ask, map, contract, corroborate, infer, intent, and feedback.\n`,
   );
   process.stderr.write(`${USAGE}\n`);
   return 1;

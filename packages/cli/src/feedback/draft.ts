@@ -11,11 +11,12 @@ import type { Language } from "../language.js";
 export const REMOVE_WHAT_IS_PRIVATE =
   "Parts of this draft can come from your code or your machine. Remove anything you do not want public before you paste it.";
 
-/** A finding as `check` reports it, from whatever fields it has. */
+/** A finding as `check` or `suss_check` reports it, from whatever fields it has. */
 export function findingText(finding: unknown): string | null {
   const kind = stringAt(finding, ["kind"]);
   const description = stringAt(finding, ["description"]);
-  if (kind === null && description === null) {
+  const cause = stringAt(finding, ["cause"]);
+  if (kind === null && description === null && cause === null) {
     return null;
   }
   const severity = stringAt(finding, ["severity"]);
@@ -24,9 +25,11 @@ export function findingText(finding: unknown): string | null {
       .filter((part) => part !== null)
       .join(" "),
     description,
+    cause === null ? null : `cause: ${cause}`,
     stringAt(finding, ["remedy"]),
     sideText("provider", finding),
     sideText("consumer", finding),
+    ...groupAtLines(finding, description),
   ]
     .filter((line) => line !== null && line.length > 0)
     .join("\n");
@@ -65,6 +68,7 @@ export function filesOf(finding: unknown, summary: unknown): string[] {
   return [
     stringAt(finding, ["provider", "location", "file"]),
     stringAt(finding, ["consumer", "location", "file"]),
+    ...groupAtFiles(finding),
     stringAt(summary, ["location", "file"]),
   ].filter((file) => file !== null);
 }
@@ -142,6 +146,56 @@ function sideText(side: string, finding: unknown): string | null {
   }
   const line = numberAt(finding, [side, "location", "range", "start"]);
   return `${side}: ${file}${line === null ? "" : `:${line}`}`;
+}
+
+/** Entries from a `suss_check` group's `at` list, when an agent passes a group directly. */
+function groupAtLines(
+  finding: unknown,
+  topDescription: string | null,
+): string[] {
+  const entries = valueAt(finding, ["at"]);
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+  const lines: string[] = [];
+  for (const entry of entries) {
+    const boundary = stringAt(entry, ["boundary"]);
+    const description = stringAt(entry, ["description"]);
+    const provider = stringAt(entry, ["provider"]);
+    const consumer = stringAt(entry, ["consumer"]);
+    if (boundary !== null) {
+      lines.push(`boundary: ${boundary}`);
+    }
+    if (description !== null && description !== topDescription) {
+      lines.push(description);
+    }
+    if (provider !== null) {
+      lines.push(`provider: ${provider}`);
+    }
+    if (consumer !== null) {
+      lines.push(`consumer: ${consumer}`);
+    }
+  }
+  return lines;
+}
+
+/** File paths from a `suss_check` group's `at` sides, used only to pick the language. */
+function groupAtFiles(finding: unknown): string[] {
+  const entries = valueAt(finding, ["at"]);
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+  const files: string[] = [];
+  for (const entry of entries) {
+    for (const side of ["provider", "consumer"]) {
+      const text = stringAt(entry, [side]);
+      const match = text === null ? null : /\(([^()]+):\d+\)$/.exec(text);
+      if (match?.[1] !== undefined) {
+        files.push(match[1]);
+      }
+    }
+  }
+  return files;
 }
 
 function valueAt(value: unknown, keys: readonly string[]): unknown {

@@ -146,6 +146,49 @@ describe("a wrong finding", () => {
       ].join("\n"),
     );
   });
+
+  it("drafts a group from suss_check and infers the language from its at entries", () => {
+    const group = {
+      kind: "boundaryFieldUnknown",
+      severity: "error",
+      confidence: "high",
+      count: 1,
+      description:
+        "loadWidget reads color, which GET /widgets/:id never returns.",
+      at: [
+        {
+          boundary: "GET /widgets/:id",
+          provider: "src/widgets.py::get_widget (src/widgets.py:4)",
+          consumer: "src/client.py::load_widget (src/client.py:12)",
+        },
+      ],
+    };
+    const report = feedbackFor(
+      "wrong-finding",
+      { finding: group },
+      known,
+      HERE,
+    );
+
+    expect(query(report.link)).toEqual({
+      template: "wrong_finding.yml",
+      title: "Wrong finding: boundaryFieldUnknown (error)",
+      "finding-kind": "boundaryFieldUnknown",
+      severity: "error",
+      language: "Python",
+      version: "0.41.0",
+      node: "22",
+      os: "macOS",
+    });
+    const finding = report.sections.find((s) => s.id === "finding")?.text ?? "";
+    expect(finding).toContain("boundary: GET /widgets/:id");
+    expect(finding).toContain(
+      "provider: src/widgets.py::get_widget (src/widgets.py:4)",
+    );
+    expect(finding).toContain(
+      "consumer: src/client.py::load_widget (src/client.py:12)",
+    );
+  });
 });
 
 describe("a missed bug", () => {
@@ -261,6 +304,48 @@ describe("a support request", () => {
     expect(report.offer.split("\n")[0]).toBe(
       `To ask suss to read a library it has no pack for, first search the Ideas category and vote if someone asked already: ${report.search}`,
     );
+  });
+
+  it("recognizes libraries init knows have no pack yet across all three languages", () => {
+    const flask = feedbackFor(
+      "support-request",
+      { library: "flask" },
+      known,
+      HERE,
+    );
+    expect(query(flask.link)).toMatchObject({
+      library: "flask",
+      language: "Python",
+    });
+    expect(flask.search).toContain("flask");
+
+    const koa = feedbackFor("support-request", { library: "koa" }, known, HERE);
+    expect(query(koa.link)).toMatchObject({
+      library: "koa",
+      language: "TypeScript",
+    });
+
+    const sinatra = feedbackFor(
+      "support-request",
+      { library: "sinatra" },
+      known,
+      HERE,
+    );
+    expect(query(sinatra.link)).toMatchObject({
+      library: "sinatra",
+      language: "Ruby",
+    });
+
+    const drf = feedbackFor(
+      "support-request",
+      { library: "djangorestframework" },
+      known,
+      HERE,
+    );
+    expect(query(drf.link)).toMatchObject({
+      library: "Django REST framework",
+      language: "Python",
+    });
   });
 });
 

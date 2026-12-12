@@ -12,6 +12,7 @@
  * run finding of its own kind under `run`.
  */
 
+import { feedbackFor } from "./feedback/feedbackFor.js";
 import { hasReadableSource } from "./language.js";
 
 import type { RunFinding, RunFindingKind } from "@suss/behavioral-ir";
@@ -89,7 +90,8 @@ export function emptyProjectFinding(root: string): RunFinding {
       severity: "info",
       description: `suss does not cover ${root}. It has no TypeScript, JavaScript, Python or Ruby source, so there is nothing to compare.`,
       remedy:
-        "Nothing to do here. To check a spec in this repository, read it with `suss contract`.",
+        "Nothing to do here. To check a spec in this repository, read it with `suss contract`.\n" +
+        feedbackFor("support-request").offer,
     };
   }
   return {
@@ -97,6 +99,7 @@ export function emptyProjectFinding(root: string): RunFinding {
     severity: "error",
     description: `suss didn't find anything in ${root} that matches a pack. There is nothing to read or compare.`,
     remedy:
-      "Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.",
+      "Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.\n" +
+      feedbackFor("support-request").offer,
   };
 }

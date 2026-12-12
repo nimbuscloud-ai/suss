@@ -8,6 +8,8 @@
  * case, and the link shows suss's spelling, never the caller's.
  */
 
+import { recognizedWithoutPackEntries } from "../init.js";
+
 import type { Language } from "../language.js";
 
 export interface KnownLibrary {
@@ -22,11 +24,32 @@ export type KnownLibraries = ReadonlyMap<string, KnownLibrary>;
 /** What a caller that never loaded the list gets: every library name is left out of the link. */
 export const NO_KNOWN_LIBRARIES: KnownLibraries = new Map();
 
+let withoutPack: KnownLibraries | null = null;
 let loaded: Promise<KnownLibraries> | null = null;
 
 /**
- * Loads every built-in pack's declaration once per process. The packs are
- * imported only here, so a crash report, which has no library in it,
+ * The libraries `init` recognizes as having no pack yet. Available
+ * synchronously so `ask` and `check` can offer support requests for
+ * them without importing every built-in pack.
+ */
+export function knownLibrariesWithoutPack(): KnownLibraries {
+  if (withoutPack !== null) {
+    return withoutPack;
+  }
+  const known = new Map<string, KnownLibrary>();
+  for (const entry of recognizedWithoutPackEntries()) {
+    const value: KnownLibrary = { name: entry.name, language: entry.language };
+    known.set(entry.dependency.toLowerCase(), value);
+    known.set(entry.name.toLowerCase(), value);
+  }
+  withoutPack = known;
+  return known;
+}
+
+/**
+ * Loads every built-in pack's declaration once per process, together
+ * with the libraries `init` recognizes as having no pack yet. The packs
+ * are imported only here, so a crash report, which has no library in it,
  * never waits on them.
  */
 export function loadKnownLibraries(): Promise<KnownLibraries> {
@@ -37,7 +60,7 @@ export function loadKnownLibraries(): Promise<KnownLibraries> {
 async function readKnownLibraries(): Promise<KnownLibraries> {
   const { BUILTIN_FRAMEWORKS, builtinDeclarations, languageOfPack } =
     await import("../extract.js");
-  const known = new Map<string, KnownLibrary>();
+  const known = new Map<string, KnownLibrary>(knownLibrariesWithoutPack());
   const add = (name: string, language: Language): void => {
     const key = name.toLowerCase();
     if (!known.has(key)) {

@@ -109,6 +109,15 @@ function hostileCase(seed: number): {
         exportName: null,
       },
     },
+    cause: `${unit} in ${file} returns ${field}`,
+    at: [
+      {
+        boundary: `GET ${route}`,
+        description: `${unit} reads ${field} from ${route}`,
+        provider: `${relativeFile}::${unit} (${file}:3)`,
+        consumer: `${file}::${camel()} (${relativeFile}:12)`,
+      },
+    ],
   };
   const error = pick<unknown>([
     Object.assign(new Error(`Cannot read ${field} of ${table}`), {
