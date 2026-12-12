@@ -101,6 +101,7 @@ function renderGroup(group) {
       : []),
     ...howToAcceptGroup(first.group),
     `  When this kind of finding is expected: ${CATALOG}#${first.kind.toLowerCase()}`,
+    '  If this finding looks wrong, call suss_feedback with kind "wrong-finding" to draft a report and show the link to the developer.',
   ];
 }
 
@@ -175,6 +176,7 @@ export function renderFinding(finding) {
     ...sideLines(finding),
     ...howToAccept(finding),
     `  When this kind of finding is expected: ${CATALOG}#${finding.kind.toLowerCase()}`,
+    '  If this finding looks wrong, call suss_feedback with kind "wrong-finding" to draft a report and show the link to the developer.',
   ];
 }
 
