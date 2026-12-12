@@ -1957,6 +1957,73 @@ asking where each key comes from. So `declaredTypesOf` returns every
 key it found, and the adapter applies the single-answer policy to what
 those keys refer to.
 
+## A value the callers pass
+
+The argument step gives a parameter what each call passes it, and an
+argument the rules read as nothing adds no answer:
+
+```python
+def pick(code):
+    return Response(status=code)
+
+def from_request():
+    return pick(request.code)
+
+def fixed():
+    return pick(200)
+```
+
+`isWrittenAs` gives `code` one answer, `200`, so a single-answer reader
+would take 200 for every caller. Written values follow the same rule as
+types. A value has no single written value when a parameter it comes
+through has a caller passing an argument that settles on nothing.
+
+`writtenThroughParameter(x, p)` lists the parameters an `isWrittenAs`
+answer for `x` can come through. It takes the value steps from `x`, and
+the step from a call into its function's returns, which are the two
+ways `isWrittenAs` reaches an answer. It stops at a call the walk
+reaches, as `isWrittenAs` does: that call is the answer, and a reader
+asks about it separately.
+
+Each written-as question then lists, for the value it asks about,
+every argument a call passes to one of those parameters
+(`wantedArgumentPassed`), the arguments the rules read as something
+(`wantedArgumentSettled`), and the arguments that are a parameter of the
+caller (`wantedArgumentParam`). `writtenAnswersFor` gives the value no
+answer when an argument is in the first and in neither of the others.
+The check is in the reader for the same reason as the check on a call's
+returns: the demand rewrite refuses the negation a rule would need.
+
+A caller that passes on its own parameter makes no claim, as for types.
+The difference from types is that every parameter on the way is
+checked, and not only the direct callers. Each one is reached from the
+value by the same steps, so its callers' arguments come up in the same
+question. `relay(n)` passing `n` to `pick` adds nothing about `pick`'s
+`code`, and the calls into `relay` are checked in turn. When nothing in
+the run calls `relay`, its `n` adds nothing at all, the same as for
+types.
+
+A test calling production code fills nothing, since `passesArgument`
+already leaves it out, so a stand-in a test passes never makes a
+production parameter unread.
+
+Four readers are left as they were. A read under one allocation site
+(`writtenAnswersUnder`) takes the argument of that site's own call.
+`writtenValuesOf` reads through `eachWrittenAnswerFor`, which keeps
+every argument that settled, for a caller that wants each expression a
+value can be. A parameter whose callers all settle reads as what they
+pass, so one caller passing a literal still gives that literal.
+
+The subject question is the fourth. It asks which object a receiver is,
+so a recognizer can say a call is a storage read, and an adapter asks
+it beside a `writtenValuesOf` read of every construction a caller
+passes. Refusing one of the two while the other keeps the construction
+makes the answer depend on which reader runs. Measured, it also cost
+more than it saved: a helper's `db_session.query(...)`, whose one
+caller builds a session and whose other caller opens one from a
+project context manager, lost its storage read. So only the
+written-value relation, `wantedIsWrittenAs`, gets the check.
+
 ## The anchor behind a receiver
 
 Sometimes a pack needs the call itself back, and a yes or no is not

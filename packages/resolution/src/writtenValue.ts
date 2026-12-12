@@ -1,5 +1,9 @@
 import { spanFileOf } from "./nodeKey.js";
-import { writtenAnswersFor, writtenAnswersUnder } from "./singleAnswer.js";
+import {
+  eachWrittenAnswerFor,
+  writtenAnswersFor,
+  writtenAnswersUnder,
+} from "./singleAnswer.js";
 
 import type { Database } from "@suss/datalog";
 
@@ -206,7 +210,8 @@ export function writtenValuesOf(
   ask: Ask,
   relation: string = WRITTEN_AS,
 ): string[] {
-  const settled = settledByKey(db, [key], ask, relation).get(key) ?? [];
+  const settled =
+    settledByKey(db, [key], ask, relation, eachWrittenAnswerFor).get(key) ?? [];
   return settled.length > 0 ? settled : writesLeft(db, key);
 }
 
@@ -232,16 +237,19 @@ export function writtenValuesByKey(
   return one;
 }
 
-/** What the rules settled each key on, with a call to a project function followed to what it returns. */
+/**
+ * What the rules settled each key on, with a call to a project function
+ * followed to what it returns. `answers` reads one key's answers, and a
+ * reader that lists each one passes the reader that keeps them all.
+ */
 function settledByKey(
   db: Database,
   keys: readonly string[],
   ask: Ask,
   relation: string,
+  answers: typeof writtenAnswersFor = writtenAnswersFor,
 ): Map<string, string[]> {
-  const direct = new Map(
-    keys.map((key) => [key, writtenAnswersFor(db, relation, key)]),
-  );
+  const direct = new Map(keys.map((key) => [key, answers(db, relation, key)]));
 
   const throughCalls = [...direct.values()]
     .flat()
