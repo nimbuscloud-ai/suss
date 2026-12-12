@@ -346,6 +346,40 @@ export function classesRaisedAgain(
   };
 }
 
+/**
+ * Each class a raise may raise, with a null for one the run can't read:
+ * what a `rescue` caught when the raise raises that again, and otherwise
+ * the class written after `raise`, read in the modules around `at`.
+ */
+export function classesRaisedAt(
+  raise: RbNode,
+  at: RbNode,
+  exceptions: RunExceptions,
+  facts: Database | undefined,
+  rescueFacts: Database | undefined = facts,
+): Array<RaisedException | null> {
+  const again = classesRaisedAgain(raise, at, exceptions, rescueFacts);
+  if (again !== null) {
+    return classesOrUnread(again);
+  }
+  const ref = raisedClassRef(raise, nestingAt(at), facts);
+  return [ref === null ? null : exceptions.read(ref)];
+}
+
+/** Each class once, as one the error may be under, and a null for a class the run couldn't read. */
+function classesOrUnread(read: HandlerClasses): Array<RaisedException | null> {
+  const byName = new Map(
+    read.classes.map((one) => [
+      one.name,
+      { ...one, orSubclass: true as const },
+    ]),
+  );
+  return [
+    ...byName.values(),
+    ...(read.someUnread || byName.size === 0 ? [null] : []),
+  ];
+}
+
 /** Whether a clause writes the name it gives what it caught, by assigning it or through a clause inside that catches into the same name. */
 function rebindsCaught(clause: RbNode): boolean {
   const caught = caughtName(clause);
