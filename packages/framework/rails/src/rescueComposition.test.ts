@@ -527,6 +527,70 @@ end
       ["throw", null, false],
     ]);
   });
+
+  it("matches a rescue_from splat of concatenated constant arrays", async () => {
+    const files: Record<string, string> = {
+      "config/routes.rb": `
+Rails.application.routes.draw do
+  resources :parcels, only: [:show]
+  resources :depots, only: [:show]
+end
+`,
+      "app/models/upstream.rb": `
+module Upstream
+  class Timeout < StandardError; end
+  class Reset < StandardError; end
+  class Other < StandardError; end
+
+  CLIENT_ERRORS = [Timeout].freeze
+  SERVER_ERRORS = [Reset].freeze
+  ALL_ERRORS = (CLIENT_ERRORS + SERVER_ERRORS).freeze
+end
+`,
+      "app/controllers/parcels_controller.rb": `
+class ParcelsController < ActionController::Base
+  rescue_from(*Upstream::ALL_ERRORS, with: :unavailable)
+
+  def show
+    raise Upstream::Reset if down?
+    head :ok
+  end
+
+  private
+
+  def unavailable
+    head :service_unavailable
+  end
+end
+`,
+      "app/controllers/depots_controller.rb": `
+class DepotsController < ActionController::Base
+  rescue_from(*Upstream::ALL_ERRORS, with: :unavailable)
+
+  def show
+    raise Upstream::Other if down?
+    head :ok
+  end
+
+  private
+
+  def unavailable
+    head :service_unavailable
+  end
+end
+`,
+    };
+    const summaries = await extractRailsProject(files);
+    expect(outcomesOfShow(summaries, "ParcelsController")).toEqual([
+      [200, null, false],
+      ["throw", null, false],
+      [503, "unavailable", false],
+    ]);
+    expect(outcomesOfShow(summaries, "DepotsController")).toEqual([
+      [200, null, false],
+      ["throw", null, false],
+    ]);
+  });
 });
 
 describe("a rescue_from for a class under the one an action raises again", () => {
