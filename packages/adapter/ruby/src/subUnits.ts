@@ -225,6 +225,9 @@ function subUnitStructure(
     reading.facts,
     undefined,
     raiseEndings(node, reading.facts, reading.exceptions),
+    undefined,
+    [],
+    reading.exceptions,
   ) ?? [onlyReturn(range)];
   return {
     identity: {

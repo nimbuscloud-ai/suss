@@ -15,6 +15,7 @@ import type {
   RaisedAgain,
   UnreadSubclasses,
 } from "@suss/behavioral-ir";
+import type { RawBranch } from "./index.js";
 
 /** What the run knows of the class of one exception, and of the statuses it sets. */
 export interface ExceptionRead {
@@ -224,6 +225,39 @@ export function handedOnBy(
   );
 }
 
+/** Whether a branch's raise leaves the unit, past the handlers the adapter found around it. */
+export function raiseLeaves(
+  branch: Pick<RawBranch, "terminal" | "raised" | "caughtBy">,
+): Answer {
+  if (branch.caughtBy === undefined) {
+    return "yes";
+  }
+  return getsOut(branch.caughtBy, exceptionOfBranch(branch), "thrown");
+}
+
+/** Whether the `catch` among these handlers that catches the branch's throw passes it to a function the caller passed in. */
+export function throwHandedOn(
+  branch: Pick<RawBranch, "terminal" | "raised">,
+  caughtBy: readonly (readonly CaughtBy[])[],
+): boolean {
+  return handedOnBy(caughtBy, exceptionOfBranch(branch));
+}
+
+function exceptionOfBranch(
+  branch: Pick<RawBranch, "terminal" | "raised">,
+): ExceptionRead {
+  const ancestry = branch.terminal.exceptionAncestry;
+  return (
+    branch.raised ?? {
+      exceptionType: branch.terminal.exceptionType,
+      exceptionAncestors: ancestry?.ancestors,
+      ancestryIncomplete: ancestry?.incomplete,
+      mayBeSubclass: branch.terminal.mayBeSubclass,
+      ...branch.terminal.libraries,
+    }
+  );
+}
+
 /** The exception has to get past the innermost `try`, and then past each one outside it. */
 function getsPastAll(
   around: readonly CaughtBy[],
@@ -248,6 +282,28 @@ function getsPast(
   }
   const past = getsPastClauses(one.clauses, exception);
   return sees === "may" && past === "no" ? "maybe" : past;
+}
+
+/**
+ * Which of one try's handlers may catch an exception raised in its body,
+ * by their place among `clauses`, and whether one surely does. The first
+ * clause that surely catches it is the last that may run.
+ */
+export function handlersCatching(
+  clauses: readonly CaughtClasses[],
+  exception: ExceptionRead,
+): { handlers: number[]; surely: boolean } {
+  const handlers: number[] = [];
+  for (const [at, clause] of clauses.entries()) {
+    const caught = catchMatch(clause, exception);
+    if (caught !== "no") {
+      handlers.push(at);
+    }
+    if (caught === "yes") {
+      return { handlers, surely: true };
+    }
+  }
+  return { handlers, surely: false };
 }
 
 /** The first clause that catches the exception is the only one that runs. */

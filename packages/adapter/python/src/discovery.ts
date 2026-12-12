@@ -1826,6 +1826,7 @@ export function recognizedBodyEffects(
   const siteOf = effectSitesIn(
     field(definitionNode, "body"),
     found.map((one) => one.at),
+    facts,
   );
   return {
     effects: found.map(({ effect, at }) => ({ effect, site: siteOf(at) })),

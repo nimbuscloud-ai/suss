@@ -304,7 +304,8 @@ end
     ],
     ["Finder.new(params[:id]).listed\nhead :ok", ["200"]],
     ["Finder.new(params[:id]).others\nhead :ok", ["200", "throw", "410"]],
-    ["raise Lost\nrescue Missing\nhead :conflict", ["409"]],
+    // The rescue's general path and the path from `raise Lost` both respond.
+    ["raise Lost\nrescue Missing\nhead :conflict", ["409", "409"]],
     [
       "raise Lost\nrescue ArgumentError\nhead :conflict",
       ["409", "throw", "410"],

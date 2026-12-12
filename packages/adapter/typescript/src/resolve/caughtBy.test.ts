@@ -141,6 +141,10 @@ describe("what gets out of the handlers around a call", () => {
       "try { await read(); } catch (e) { if (given) throw e; return 1; }",
     ],
     ["maybe", "try { await read(); } catch (e) { e = wrap(e); throw e; }"],
+    [
+      "maybe",
+      "try { await read(); } catch (e) { if (given) e = new Error(); throw e; }",
+    ],
     ["maybe", "try { await read(); } catch (e) { try { throw e; } catch {} }"],
     ["maybe", "try { await read(); } finally { if (given) return 1; }"],
     [
@@ -190,8 +194,10 @@ describe("what gets out of the handlers around a call", () => {
     ["maybe", "err = e;", "if (err && given) throw err;"],
     ["maybe", "if (given) err = e;", "if (err) throw err;"],
     ["maybe", "err = e;", "if (err) throw err; err = wrap(1);"],
+    ["maybe", "e = wrap(e); err = e;", "if (err) throw err;"],
     ["no", "err = e;", "if (err) throw new Error();"],
     ["no", "handle(e);", "if (err) throw err;"],
+    ["no", "e = new Error(); err = e;", "if (err) throw err;"],
   ])(
     "lets %s out of a catch that keeps the error with %j, then runs %j",
     (expected, handler, after) => {

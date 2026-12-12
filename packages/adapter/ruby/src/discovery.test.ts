@@ -1730,4 +1730,57 @@ describe("discoverUnits: controller actions", () => {
     );
     expect(calleesOf(unauthorized)).not.toContain("clear_session");
   });
+
+  it("keeps a call a rescued raise jumped over off the rescue's path, past two tests and out of a block", async () => {
+    const pack = railsTestPack({
+      routesFor: () => [],
+      responseStatusCalls: [{ name: "render", statusKeyword: "status" }],
+      statusCodeNames: { ok: 200, bad_request: 400 },
+    });
+    const units = await discoverActions(
+      [
+        "class OrdersController < ApplicationController",
+        "  def create",
+        "    begin",
+        "      if params[:a]",
+        '        raise ArgumentError, "bad" if params[:b]',
+        "      end",
+        "      params[:items].each do |item|",
+        '        raise ArgumentError, "empty" if item[:empty]',
+        "      end",
+        "      Order.create!(name: params[:name])",
+        "    rescue ArgumentError",
+        "      render json: {}, status: :bad_request",
+        "      return",
+        "    end",
+        "    render json: {}, status: :ok",
+        "  end",
+        "end",
+      ].join("\n"),
+      pack,
+    );
+
+    const create = units.find((u) => u.identity.name === "create");
+    const responses = (create?.branches ?? []).flatMap((branch) => {
+      const reading = branch.statusCodeReading?.reading;
+      if (reading?.kind !== "written") {
+        return [];
+      }
+      const tests = branch.conditions.map(
+        (c) => `${c.polarity === "negative" ? "!" : ""}${c.sourceText}`,
+      );
+      const creates = branch.effects.some(
+        (e) => e.type === "invocation" && e.callee === "Order.create!",
+      );
+      return [`${reading.value} [${tests.join(", ")}] creates: ${creates}`];
+    });
+    expect(responses).toEqual([
+      "400 [catch] creates: true",
+      "400 [params[:a], params[:b]] creates: false",
+      "400 [params[:a], !params[:b], some iteration of: params[:items].each, item[:empty]] creates: false",
+      "400 [!params[:a], some iteration of: params[:items].each, item[:empty]] creates: false",
+      "200 [params[:a], !params[:b], !loop exited via throw: params[:items].each] creates: true",
+      "200 [!params[:a], !loop exited via throw: params[:items].each] creates: true",
+    ]);
+  });
 });

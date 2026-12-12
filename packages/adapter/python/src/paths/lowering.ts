@@ -13,6 +13,7 @@ import { caseArmOf, caseArmText, matchesAnything } from "./caseArms.js";
 
 import type {
   CaseGroup,
+  CaughtIn,
   ConditionHandle,
   ExitKind,
   StatementBlock,
@@ -29,6 +30,11 @@ const EXIT_KINDS: Record<string, "return" | "throw" | "break" | "continue"> = {
 
 /** A body written in one of these belongs to the function it declares. */
 const NESTED_FUNCTION_TYPES = new Set(["function_definition", "lambda"]);
+
+/** The tries around a raise whose handlers may catch it, innermost first. */
+export type Catchers = (raise: PyNode) => readonly CaughtIn[];
+
+const CAUGHT_NOWHERE: Catchers = () => [];
 
 export interface PythonLowering {
   statements: StatementBlock<PyNode>;
@@ -85,7 +91,7 @@ function elseClauseOf(node: PyNode): PyNode | null {
   return children(node).find((child) => child.type === "else_clause") ?? null;
 }
 
-const LOOP_TYPES = new Set(["while_statement", "for_statement"]);
+export const LOOP_TYPES = new Set(["while_statement", "for_statement"]);
 
 function loopHeader(loop: PyNode): PyNode | null {
   return field(loop, loop.type === "while_statement" ? "condition" : "right");
@@ -178,7 +184,21 @@ class Lowerer {
   constructor(
     private readonly terminals: ReadonlyMap<number, PyNode>,
     private readonly thrown: NodeSet,
+    private readonly catchers: Catchers,
   ) {}
+
+  private raiseAt(
+    node: PyNode,
+    exitKind: ExitKind,
+  ): StructuredStatement<PyNode> {
+    const caughtIn = this.catchers(node);
+    return {
+      kind: "exit",
+      exit: "throw",
+      exitKind,
+      ...(caughtIn.length === 0 ? {} : { caughtIn }),
+    };
+  }
 
   private attach(
     statement: StructuredStatement<PyNode>,
@@ -469,6 +489,7 @@ class Lowerer {
 
     return {
       kind: "try",
+      site: node.id,
       lines: rangeOf(node),
       tryBody: this.lowerBlock(field(node, "body")),
       handlers: excepts.map((clause) => this.lowerBlock(childBlock(clause))),
@@ -509,12 +530,16 @@ class Lowerer {
     // A call that raises inside the library ends the unit the same as a
     // `raise`. The caller passes those calls in, because the pack lists them.
     if (this.thrown.has(node)) {
-      return this.attach({ kind: "exit", exit: "throw", exitKind: "throw" }, [
+      return this.attach(this.raiseAt(node, "throw"), [node]);
+    }
+
+    const exit = EXIT_KINDS[node.type];
+    if (exit === "throw") {
+      return this.attach(this.raiseAt(node, exitKindOf(node, this.thrown)), [
         node,
       ]);
     }
 
-    const exit = EXIT_KINDS[node.type];
     if (exit !== undefined) {
       return this.attach(
         { kind: "exit", exit, exitKind: exitKindOf(node, this.thrown) },
@@ -568,15 +593,19 @@ class Lowerer {
  *
  * `thrown` is the set of statements and calls that end the unit without
  * being written as a `raise`, such as a call to Flask's `abort`.
+ * `catchers` says which `except` clauses may catch each raise, so the
+ * path to it goes on into them.
  */
 export function lowerPythonBody(
   body: PyNode | null,
   terminals: readonly PyNode[],
   thrown: NodeSet = new NodeSet(),
+  catchers: Catchers = CAUGHT_NOWHERE,
 ): PythonLowering {
   const lowerer = new Lowerer(
     new Map(terminals.map((terminal) => [terminal.id, terminal])),
     thrown,
+    catchers,
   );
   return {
     statements: lowerer.lowerBlock(body),

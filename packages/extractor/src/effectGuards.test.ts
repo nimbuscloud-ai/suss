@@ -84,6 +84,16 @@ describe("firesOn", () => {
     expect(firesOn(inFirst, endingAt(12))).toBe(true);
     expect(firesOn(inFirst, endingAt(9, [], { start: 2, end: 11 }))).toBe(true);
   });
+
+  it("keeps a call a throw jumped over off the handler's branch, unless a loop around the terminal may have run it", () => {
+    const handled = { ...endingAt(9), skipped: [{ start: 4, end: 6 }] };
+
+    expect(firesOn({ line: 5 }, handled)).toBe(false);
+    expect(firesOn({ line: 3 }, handled)).toBe(true);
+    expect(
+      firesOn({ line: 5 }, { ...handled, loopAround: { start: 2, end: 10 } }),
+    ).toBe(true);
+  });
 });
 
 describe("readsOn", () => {
@@ -125,6 +135,11 @@ describe("readsOn", () => {
   it("keeps a read written after the terminal off it", () => {
     expect(readsOn({ line: 9 }, endingAt(5), onStatus)).toBe(false);
     expect(readsOn({ line: 4 }, endingAt(5), onStatus)).toBe(true);
+  });
+
+  it("keeps a read a throw jumped over off the handler's branch", () => {
+    const handled = { ...endingAt(9), skipped: [{ start: 4, end: 6 }] };
+    expect(readsOn({ line: 5 }, handled, onStatus)).toBe(false);
   });
 });
 

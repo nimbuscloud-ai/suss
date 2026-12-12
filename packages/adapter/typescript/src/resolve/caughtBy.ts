@@ -348,16 +348,14 @@ function raisedAgainInBlock(
   const returns = ownDescendants(block, SyntaxKind.ReturnStatement);
   const symbol =
     caughtName === undefined ? undefined : symbolBehind(caughtName);
-  const spelled = throws.filter((one) => isName(one.getExpression(), raised));
-  // The writes to a name don't say a later one replaces the caught name, so its own throws are left to the reading above.
-  const throughValue = throws.filter(
-    (one) =>
-      !isName(one.getExpression(), caught) &&
-      heldIn(one.getExpression(), symbol) !== "never",
-  );
-  const thrownAgain = throws.filter(
-    (one) => spelled.includes(one) || throughValue.includes(one),
-  );
+  const held = (one: Node): Held => {
+    const thrown = Node.isThrowStatement(one) ? one.getExpression() : undefined;
+    if (symbol === undefined) {
+      return isName(thrown, caught) ? "surely" : "never";
+    }
+    return heldIn(thrown, symbol);
+  };
+  const thrownAgain = throws.filter((one) => held(one) !== "never");
   const rejectedAgain = returns.filter((one) =>
     rejectsWith(one.getExpression(), raised),
   );
@@ -378,10 +376,7 @@ function raisedAgainInBlock(
   ];
   const unsure = new Set<Node>([
     ...handedOn,
-    ...(derived ? spelled : []),
-    ...throughValue.filter(
-      (one) => heldIn(one.getExpression(), symbol) === "sometimes",
-    ),
+    ...thrownAgain.filter((one) => held(one) === "sometimes"),
   ]);
   try {
     return raisesAgainOf<ConditionNode, Node>({
@@ -412,17 +407,90 @@ function heldIn(
     return "never";
   }
   if (isCaught(expression, caught)) {
+    return caughtAt(expression, caught);
+  }
+  // The placeholder a local starts as doesn't count against what it is set to later.
+  const values = valuesWrittenTo(expression).filter(
+    (value) => isCaught(value, caught) || !isNotYetPlaceholder(value),
+  );
+  return values.length === 0
+    ? "never"
+    : heldAcross(
+        values.map((value) =>
+          isCaught(value, caught) ? caughtAt(value, caught) : "never",
+        ),
+      );
+}
+
+/**
+ * What a read of the catch variable itself gives, once the clause may
+ * have written it again. The last write by one of the clause's own
+ * statements before the read decides it, along with any written under a
+ * test after that. `e = new Error()` replaces what was caught, and
+ * `e = wrap(e)` may hand it back.
+ */
+function caughtAt(read: Node, caught: TsSymbol): Held {
+  const block = catchBlockOf(read, caught);
+  const writes = block === undefined ? [] : writesBefore(block, caught, read);
+  if (block === undefined || writes.length === 0) {
     return "surely";
   }
-  const values = valuesWrittenTo(expression);
-  if (!values.some((value) => isCaught(value, caught))) {
-    return "never";
+  const own = new Set<Node>(block.getStatements());
+  const lastOwn = writes.reduce(
+    (last, write, at) => (own.has(write.getParentOrThrow()) ? at : last),
+    -1,
+  );
+  const reaching = lastOwn === -1 ? writes : writes.slice(lastOwn);
+  return heldAcross([
+    ...(lastOwn === -1 ? ["surely" as const] : []),
+    ...reaching
+      .flatMap((write) => eitherSideOf(write.getRight()))
+      .map((side) => writtenFrom(side, caught)),
+  ]);
+}
+
+function writtenFrom(value: Node, caught: TsSymbol): Held {
+  if (isCaught(value, caught)) {
+    return "surely";
   }
-  return values.every(
-    (value) => isCaught(value, caught) || isNotYetPlaceholder(value),
-  )
-    ? "surely"
-    : "sometimes";
+  const madeFrom = value
+    .getDescendantsOfKind(SyntaxKind.Identifier)
+    .some((used) => symbolBehind(used) === caught);
+  return madeFrom ? "sometimes" : "never";
+}
+
+/** What a read gives when it may be any of these values. */
+function heldAcross(values: readonly Held[]): Held {
+  if (values.every((one) => one === "surely")) {
+    return "surely";
+  }
+  return values.every((one) => one === "never") ? "never" : "sometimes";
+}
+
+/** The block of the catch whose variable this read reads, which scoping puts around the read. */
+function catchBlockOf(read: Node, caught: TsSymbol): Block | undefined {
+  const clause = read.getFirstAncestor((one) => caughtSymbolOf(one) === caught);
+  return Node.isCatchClause(clause) ? clause.getBlock() : undefined;
+}
+
+function caughtSymbolOf(clause: Node): TsSymbol | undefined {
+  const name = Node.isCatchClause(clause)
+    ? clause.getVariableDeclaration()?.getNameNode()
+    : undefined;
+  return Node.isIdentifier(name) ? symbolBehind(name) : undefined;
+}
+
+/** The assignments to the catch variable written in its block before the read. */
+function writesBefore(block: Block, caught: TsSymbol, read: Node) {
+  return ownDescendants(block, SyntaxKind.BinaryExpression).filter((one) => {
+    const target = peelSyntax(one.getLeft());
+    return (
+      one.getOperatorToken().getKind() === SyntaxKind.EqualsToken &&
+      Node.isIdentifier(target) &&
+      symbolBehind(target) === caught &&
+      one.getEnd() <= read.getStart()
+    );
+  });
 }
 
 /** The values a local takes, when this is a read of a `let` or `var` the run can read every write to. */
@@ -685,6 +753,26 @@ export function rethrowsWhatCallsRaise(node: Node, func: Node): boolean {
     ...(tried?.getDescendantsOfKind(SyntaxKind.NewExpression) ?? []),
   ];
   return calls.length > 0 && calls.every(runsReadCode);
+}
+
+/** The `try` whose catch caught what this throw throws, when it surely throws that. */
+export function rethrownTry(node: Node, func: Node): Node | undefined {
+  if (!Node.isThrowStatement(node)) {
+    return undefined;
+  }
+  for (const clause of node.getAncestors()) {
+    if (
+      clause === func ||
+      Node.isFunctionLikeDeclaration(clause) ||
+      Node.isArrowFunction(clause)
+    ) {
+      return undefined;
+    }
+    if (heldIn(node.getExpression(), caughtSymbolOf(clause)) === "surely") {
+      return clause.getParent();
+    }
+  }
+  return undefined;
 }
 
 function runsReadCode(call: CallExpression | NewExpression): boolean {

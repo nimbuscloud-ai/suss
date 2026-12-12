@@ -80,6 +80,17 @@ function outline(unit: RawCodeStructure | undefined): string[] {
   );
 }
 
+/** Each branch as `outline` gives it, with the calls that run on it. */
+function withCalls(unit: RawCodeStructure | undefined): string[] {
+  return outline(unit).map((line, at) => {
+    const effects = unit?.branches[at]?.effects ?? [];
+    const calls = effects.flatMap((effect) =>
+      effect.type === "invocation" ? [effect.callee] : [],
+    );
+    return `${line} | ${calls.join(", ")}`;
+  });
+}
+
 /** The method and path of the first unit. */
 function boundary(units: RawCodeStructure[]): {
   method: string | null;
@@ -636,15 +647,102 @@ describe("a method that calls a request method", () => {
       ].join("\n"),
     );
 
-    // The raise in the begin block is caught there, so it ends no path.
+    // The raise in the begin block is caught there, so its path goes on through the rescue to the return.
     expect(outline(units[0])).toEqual([
       "throw positive response.status == 404",
       "return negative response.status == 404 & positive catch",
+      "return negative response.status == 404",
     ]);
     expect(units[0]?.branches[0]?.terminal).toMatchObject({
       exceptionType: "NotFound",
       message: "no orders",
     });
+  });
+
+  it("ends a raise the rescue catches on the rescue's value, under the raise's test", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load",
+        "    begin",
+        '      response = HttpClient.get("/orders")',
+        '      raise ArgumentError, "bad status" unless response.status == 200',
+        "      response.body",
+        "    rescue ArgumentError",
+        "      nil",
+        "    end",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "return ",
+      "return positive response.status == 200",
+      "return positive catch",
+      "return negative response.status == 200",
+    ]);
+  });
+
+  it("gives a raise of what the rescue caught the class of the raise that reached the rescue", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load",
+        '    response = HttpClient.get("/orders")',
+        '    raise NotFound, "no orders" if response.status == 404',
+        "    response.body",
+        "  rescue NotFound => e",
+        "    log(e)",
+        "    raise e",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "throw positive catch",
+      "throw positive response.status == 404",
+      "return negative response.status == 404",
+    ]);
+    expect(units[0]?.branches[1]?.terminal).toMatchObject({
+      exceptionType: "NotFound",
+      message: "no orders",
+      location: { start: 8, end: 8 },
+    });
+  });
+
+  it("leaves the calls a rescued raise jumped over off the rescue's path, past two tests and out of a block", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load(cache)",
+        "    begin",
+        '      response = HttpClient.get("/orders")',
+        "      if response.status >= 400",
+        '        raise ArgumentError, "bad status" if response.status != 404',
+        "      end",
+        "      response.body.each do |order|",
+        '        raise ArgumentError, "empty order" if order.nil?',
+        "      end",
+        "      cache.store(response)",
+        "      response",
+        "    rescue ArgumentError",
+        "      return nil",
+        "    end",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(withCalls(units[0])).toEqual([
+      "return positive catch | HttpClient.get, cache.store",
+      "return positive response.status >= 400 & positive response.status != 404 | HttpClient.get",
+      "return positive response.status >= 400 & negative response.status != 404 & positive some iteration of: response.body.each & positive order.nil? | HttpClient.get",
+      "return negative response.status >= 400 & positive some iteration of: response.body.each & positive order.nil? | HttpClient.get",
+      "return positive response.status >= 400 & negative response.status != 404 & negative loop exited via throw: response.body.each | HttpClient.get, cache.store",
+      "return negative response.status >= 400 & negative loop exited via throw: response.body.each | HttpClient.get, cache.store",
+    ]);
   });
 
   it("reads the status test in a helper the caller hands the response to", async () => {

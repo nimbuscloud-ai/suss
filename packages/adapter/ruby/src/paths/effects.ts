@@ -21,14 +21,16 @@ import {
   spanOf,
   statementsOf,
 } from "../ast.js";
+import { catchersIn } from "../caughtBy.js";
 import { claimedBodyOf, claimedIn, isClaimed } from "../claims.js";
+import { RUBY_EXCEPTIONS } from "../exceptionClasses.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import {
   isBareMethodCall,
   localNamesIn,
   localsVisibleIn,
 } from "./bareCalls.js";
-import { lowerRubyBody } from "./lowering.js";
+import { type Catchers, lowerRubyBody } from "./lowering.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -221,6 +223,8 @@ export interface ReadableBody {
   readonly runsNow?: (node: RbNode) => boolean;
   /** The pack's format switch, when the body is an action or a filter. Its arms then guard the calls in them. */
   readonly formatSwitch?: RbFormatSwitch | undefined;
+  /** Which `rescue` clauses may catch each raise in the body. */
+  readonly catchers?: Catchers;
 }
 
 /** What a reader knows about the run, and about the method, when it asks for a method's body. */
@@ -239,9 +243,13 @@ export function methodBody(
   { facts, formatSwitch }: MethodBodyOptions = {},
 ): ReadableBody | null {
   const switched = formatSwitch === undefined ? {} : { formatSwitch };
+  // Ruby's own classes are enough here: a class the run reads further may
+  // be caught on fewer paths, and those paths are the branches' own.
+  const catchers = catchersIn(definitionNode, RUBY_EXCEPTIONS, facts);
+  const caught = catchers === undefined ? {} : { catchers };
   const ownBody = claimedBodyOf(definitionNode, facts);
   if (ownBody !== null) {
-    return { ...ownBody, ...switched };
+    return { ...ownBody, ...switched, ...caught };
   }
   const body = statementsOf(definitionNode);
   if (body === null) {
@@ -255,6 +263,7 @@ export function methodBody(
     stops: OWN_BODY_TYPES,
     ...(claimed === undefined ? {} : { claimed }),
     ...switched,
+    ...caught,
   };
 }
 
@@ -510,6 +519,7 @@ function sitesIn(
       lowerRubyBody(body, terminals, {
         claimed: read.claimed,
         formatSwitch: read.formatSwitch,
+        catchers: read.catchers,
       }),
     firstLine: (node) => rangeOf(node).start,
   });

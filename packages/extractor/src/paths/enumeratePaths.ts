@@ -17,6 +17,7 @@ import { CATCH_ENTRY_TEXT } from "@suss/behavioral-ir";
 
 import type {
   CaseGroup,
+  CaughtIn,
   ConditionInfo,
   ConditionSource,
   ExitKind,
@@ -57,7 +58,72 @@ interface PathCond<Cond> {
    * condition: the caller's handle for it, from `marksByStmt`.
    */
   readonly mark?: unknown;
+  /**
+   * Set on a step that records where one of a try's handlers caught a
+   * throw on the path. It is left out of the conditions and out of the
+   * comparisons that merge paths.
+   */
+  readonly caughtAt?: CaughtAt<Cond>;
 }
+
+interface CaughtAt<Cond> {
+  readonly thrown: StructuredStatement<Cond>;
+  readonly caught: CaughtIn;
+}
+
+/**
+ * The step a path gets when a try's handlers catch a throw on it. Each
+ * throw has one per try, so two paths with the same caught throw can
+ * still merge.
+ */
+function caughtThrowStep<Cond, Terminal>(
+  thrown: StructuredStatement<Cond>,
+  caught: CaughtIn,
+  ctx: Ctx<Cond, Terminal>,
+): PathCond<Cond> {
+  const bySite =
+    ctx.caughtThrowSteps.get(thrown) ?? new Map<unknown, PathCond<Cond>>();
+  ctx.caughtThrowSteps.set(thrown, bySite);
+  const known = bySite.get(caught.site);
+  if (known !== undefined) {
+    return known;
+  }
+  const step = untestedStep<Cond>({ caughtAt: { thrown, caught } });
+  bySite.set(caught.site, step);
+  return step;
+}
+
+function isCaughtThrow<Cond>(cond: PathCond<Cond>): boolean {
+  return cond.caughtAt !== undefined;
+}
+
+function withoutCaughtThrows<Cond>(path: PathCond<Cond>[]): PathCond<Cond>[] {
+  return path.some(isCaughtThrow)
+    ? path.filter((cond) => !isCaughtThrow(cond))
+    : path;
+}
+
+/** The throws a handler caught on the path, in order. */
+function caughtThrowsOn<Cond, Terminal>(
+  path: readonly PathCond<Cond>[],
+  ctx: Ctx<Cond, Terminal>,
+): readonly CaughtThrow<Terminal>[] {
+  const found: CaughtThrow<Terminal>[] = [];
+  for (const cond of path) {
+    if (cond.caughtAt !== undefined) {
+      const { thrown, caught } = cond.caughtAt;
+      found.push({
+        thrown: ctx.terminalsByStmt.get(thrown) ?? [],
+        site: caught.site,
+        surely: caught.surely,
+        ...(caught.skipped === undefined ? {} : { skipped: caught.skipped }),
+      });
+    }
+  }
+  return found.length === 0 ? NO_CAUGHT_THROWS : found;
+}
+
+const NO_CAUGHT_THROWS: readonly never[] = [];
 
 interface SwitchArm<Cond> {
   readonly switchStmt: StructuredStatement<Cond>;
@@ -175,7 +241,24 @@ function classify<Cond>(
 }
 
 const isCondition = <Cond>(step: PathCond<Cond>): boolean =>
-  step.mark === undefined;
+  step.mark === undefined && step.caughtAt === undefined;
+
+/** A step with no test of its own, which a path keeps to record what it passed. */
+function untestedStep<Cond>(
+  what: Pick<PathCond<Cond>, "mark" | "caughtAt">,
+): PathCond<Cond> {
+  return {
+    info: {
+      sourceText: "",
+      polarity: "positive",
+      source: "explicit",
+      expression: null,
+    },
+    branchStmt: null,
+    oppositeExit: null,
+    ...what,
+  };
+}
 
 /** The marks a path passed, in the order it passed them. */
 function marksOn<Cond, Terminal>(path: PathCond<Cond>[]): Terminal[] {
@@ -197,17 +280,7 @@ function markStep<Cond, Terminal>(
   if (known !== undefined) {
     return known;
   }
-  const step: PathCond<Cond> = {
-    info: {
-      sourceText: "",
-      polarity: "positive",
-      source: "explicit",
-      expression: null,
-    },
-    branchStmt: null,
-    oppositeExit: null,
-    mark,
-  };
+  const step = untestedStep<Cond>({ mark });
   ctx.markSteps.set(mark, step);
   return step;
 }
@@ -292,16 +365,28 @@ interface EngineState<Cond, Terminal> {
   byTerminal: Map<Terminal, ConditionInfo<Cond>[][]>;
   /** The marks on each path in `byTerminal`, at the same index. */
   marks: Map<Terminal, Terminal[][]>;
+  /** The throws a handler caught on each path in `byTerminal`, at the same index. */
+  caughtThrows: Map<Terminal, (readonly CaughtThrow<Terminal>[])[]>;
   fallthrough: ConditionInfo<Cond>[][];
   pathCount: number;
-  /**
-   * One collector per callback body currently being walked, innermost
-   * last. A return or a throw inside a callback leaves the callback and
-   * not the unit, so its path goes here and the enclosing flow picks it
-   * up again once the callback is done.
-   */
-  callbackExits: PathCond<Cond>[][][];
+  /** The callback bodies and try bodies being walked, innermost last. */
+  open: OpenBody<Cond>[];
 }
+
+/**
+ * A body a path can leave by something other than its end. A return or a
+ * throw inside a callback leaves the callback and not the unit, so its
+ * path goes to `exits`, and the enclosing flow picks it up again once the
+ * callback is done. A throw in a try body that one of the try's handlers
+ * may catch goes to that handler's list in `caught`.
+ */
+type OpenBody<Cond> =
+  | { readonly kind: "callback"; readonly exits: PathCond<Cond>[][] }
+  | {
+      readonly kind: "try";
+      readonly site: unknown;
+      readonly caught: PathCond<Cond>[][][];
+    };
 
 interface Ctx<Cond, Terminal> {
   readonly terminalsByStmt: ReadonlyMap<
@@ -314,6 +399,11 @@ interface Ctx<Cond, Terminal> {
     readonly Terminal[]
   >;
   readonly markSteps: Map<Terminal, PathCond<Cond>>;
+  /** The step a path gets when a try catches each throw, per try. */
+  readonly caughtThrowSteps: Map<
+    StructuredStatement<Cond>,
+    Map<unknown, PathCond<Cond>>
+  >;
   readonly state: EngineState<Cond, Terminal>;
   readonly isAncestorOrSelf: (
     a: StructuredStatement<Cond>,
@@ -355,6 +445,9 @@ function recordTerminal<Cond, Terminal>(
   const marks = ctx.state.marks.get(terminal) ?? [];
   marks.push(marksOn(path));
   ctx.state.marks.set(terminal, marks);
+  const caughtThrows = ctx.state.caughtThrows.get(terminal) ?? [];
+  caughtThrows.push(caughtThrowsOn(path, ctx));
+  ctx.state.caughtThrows.set(terminal, caughtThrows);
 }
 
 /** Whether this statement's subtree contains any of the caller's terminals. */
@@ -366,6 +459,14 @@ function containsTerminal<Cond, Terminal>(
     return true;
   }
   return childrenOf(stmt).some((child) => containsTerminal(ctx, child));
+}
+
+/** Whether a throw in the statement may go into a handler, which then runs from that throw's path. */
+function containsCaughtThrow<Cond>(stmt: StructuredStatement<Cond>): boolean {
+  if (stmt.kind === "exit" && (stmt.caughtIn?.length ?? 0) > 0) {
+    return true;
+  }
+  return childrenOf(stmt).some(containsCaughtThrow);
 }
 
 // ---------------------------------------------------------------------------
@@ -472,10 +573,10 @@ function stepLoop<Cond, Terminal>(
 ): PathCond<Cond>[][] {
   const bodyExit = exitKindOfList(stmt.body);
 
-  if (containsTerminal(ctx, stmt)) {
-    // A terminal in the body gets the path so far, an opaque "some iteration"
-    // condition (the loop may never run), and its own branching. The call
-    // records terminals on ctx.state, so its continuations are dropped here.
+  if (containsTerminal(ctx, stmt) || containsCaughtThrow(stmt)) {
+    // A terminal in the body, or a handler a throw there goes into, gets the
+    // path so far, an opaque "some iteration" condition (the loop may never
+    // run), and its own branching. The continuations are dropped here.
     enumerate(ctx, stmt.body, [
       ...path,
       loopIterationCond(stmt.condition.sourceText),
@@ -511,14 +612,24 @@ function stepTry<Cond, Terminal>(
     throw new UnmodeledFlow("finally block with exits or terminals");
   }
 
-  const unraised = enumerate(
-    ctx,
-    [...stmt.tryBody, ...(stmt.elseBody ?? [])],
-    path,
-  );
+  const open: Extract<OpenBody<Cond>, { kind: "try" }> = {
+    kind: "try",
+    site: stmt.site,
+    caught: stmt.handlers.map(() => []),
+  };
+  ctx.state.open.push(open);
+  let tried: PathCond<Cond>[][];
+  try {
+    tried = enumerate(ctx, stmt.tryBody, path);
+  } finally {
+    ctx.state.open.pop();
+  }
+  // The handlers don't cover the else body, so it runs with the try closed.
+  const unraised =
+    stmt.elseBody === null ? tried : enumerateFrom(ctx, stmt.elseBody, tried);
   const catchPath = [...path, catchEntryCond<Cond>()];
-  const handled = stmt.handlers.flatMap((handler) =>
-    enumerate(ctx, handler, catchPath),
+  const handled = stmt.handlers.flatMap((handler, at) =>
+    enumerateFrom(ctx, handler, [catchPath, ...(open.caught[at] ?? [])]),
   );
   const ran = [...unraised, ...withoutRepeats(handled)];
   if (!finallyEnds || stmt.finallyBody === null) {
@@ -555,11 +666,7 @@ function withoutRepeats<Cond>(paths: PathCond<Cond>[][]): PathCond<Cond>[][] {
   }
   const kept: PathCond<Cond>[][] = [];
   for (const path of paths) {
-    const repeats = kept.some(
-      (other) =>
-        other.length === path.length &&
-        other.every((cond, at) => cond === path[at]),
-    );
+    const repeats = kept.some((other) => samePath(other, path));
     if (!repeats) {
       kept.push(path);
     }
@@ -570,20 +677,35 @@ function withoutRepeats<Cond>(paths: PathCond<Cond>[][]): PathCond<Cond>[][] {
 /**
  * Return, throw, break, and continue all end their path. Inside a
  * callback, a return or a throw ends the callback rather than the unit,
- * so the path is handed to the callback's collector and the enclosing
- * flow resumes from it.
+ * so the path goes to the callback's collector and the enclosing flow
+ * resumes from it. A throw a handler may catch goes into that handler
+ * with its path, and goes no further out when one surely catches it.
  */
 function stepExit<Cond, Terminal>(
   stmt: Extract<StructuredStatement<Cond>, { kind: "exit" }>,
   path: PathCond<Cond>[],
   ctx: Ctx<Cond, Terminal>,
 ): PathCond<Cond>[][] {
-  const collector = ctx.state.callbackExits[ctx.state.callbackExits.length - 1];
-  if (
-    collector !== undefined &&
-    (stmt.exit === "return" || stmt.exit === "throw")
-  ) {
-    collector.push(path);
+  const leaves = stmt.exit === "return" || stmt.exit === "throw";
+  for (const body of [...ctx.state.open].reverse()) {
+    if (body.kind === "callback") {
+      if (leaves) {
+        body.exits.push(path);
+      }
+      return [];
+    }
+
+    const caught = stmt.caughtIn?.find((one) => one.site === body.site);
+    if (stmt.exit !== "throw" || caught === undefined) {
+      continue;
+    }
+
+    for (const handler of caught.handlers) {
+      body.caught[handler]?.push([...path, caughtThrowStep(stmt, caught, ctx)]);
+    }
+    if (caught.surely) {
+      return [];
+    }
   }
   return [];
 }
@@ -633,12 +755,12 @@ function stepCallback<Cond, Terminal>(
   path: PathCond<Cond>[],
 ): PathCond<Cond>[][] {
   const exits: PathCond<Cond>[][] = [];
-  ctx.state.callbackExits.push(exits);
+  ctx.state.open.push({ kind: "callback", exits });
   let fellThrough: PathCond<Cond>[][];
   try {
     fellThrough = enumerate(ctx, body, path);
   } finally {
-    ctx.state.callbackExits.pop();
+    ctx.state.open.pop();
   }
   const out = [...fellThrough, ...exits];
   return out.length === 0 ? [path] : out;
@@ -738,6 +860,42 @@ function soleDisagreement<Cond>(
 function mergeRejoined<Cond>(
   paths: PathCond<Cond>[][],
   keepsArms: KeepsArms<Cond> = KEEPS_NO_ARMS,
+): PathCond<Cond>[][] {
+  if (!paths.some((path) => path.some(isCaughtThrow))) {
+    return mergeConditions(paths, keepsArms);
+  }
+  // A path merged from several, or the same as another, also covers one
+  // that ran what a caught throw skipped, so only a path left as it was
+  // keeps its caught throws.
+  const marked = new Map<PathCond<Cond>[], PathCond<Cond>[]>();
+  const conditions = paths.map((path) => {
+    const only = withoutCaughtThrows(path);
+    if (only !== path) {
+      marked.set(only, path);
+    }
+    return only;
+  });
+  return mergeConditions(conditions, keepsArms).map((path) => {
+    const original = marked.get(path);
+    return original === undefined ||
+      conditions.some((other) => other !== path && samePath(other, path))
+      ? path
+      : original;
+  });
+}
+
+function samePath<Cond>(
+  one: readonly PathCond<Cond>[],
+  other: readonly PathCond<Cond>[],
+): boolean {
+  return (
+    one.length === other.length && one.every((cond, at) => cond === other[at])
+  );
+}
+
+function mergeConditions<Cond>(
+  paths: PathCond<Cond>[][],
+  keepsArms: KeepsArms<Cond>,
 ): PathCond<Cond>[][] {
   // Every pass that merges leaves fewer paths, so this ends. One merge can
   // make the next possible, as in an else-if chain merging from its last
@@ -929,7 +1087,13 @@ function isArmOf<Cond>(
 function withRejoined<Cond>(paths: PathCond<Cond>[][]): PathCond<Cond>[][] {
   const walked = withoutRepeats(paths);
   const merged = mergeRejoined(walked);
-  return merged.length === walked.length ? walked : [...merged, ...walked];
+  if (merged.length === walked.length) {
+    return walked;
+  }
+  const rejoined = merged.filter(
+    (path) => !walked.some((one) => samePath(one, path)),
+  );
+  return [...rejoined, ...walked];
 }
 
 /** Whether every path through these statements ends before what is written after them. */
@@ -960,7 +1124,16 @@ function enumerate<Cond, Terminal>(
   stmts: StatementBlock<Cond>,
   prefix: PathCond<Cond>[],
 ): PathCond<Cond>[][] {
-  let frontiers: PathCond<Cond>[][] = [[...prefix]];
+  return enumerateFrom(ctx, stmts, [[...prefix]]);
+}
+
+/** The same, for several paths that reach the statements at once. */
+function enumerateFrom<Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  stmts: StatementBlock<Cond>,
+  starts: PathCond<Cond>[][],
+): PathCond<Cond>[][] {
+  let frontiers = starts;
 
   for (const stmt of stmts) {
     const nextFrontiers: PathCond<Cond>[][] = [];
@@ -1021,12 +1194,32 @@ export interface StructuredPathConditionsResult<Cond, Terminal> {
   byTerminal: Map<Terminal, ConditionInfo<Cond>[][]>;
   /** The marks each path in `byTerminal` passed, in order, at the same index. */
   marks: Map<Terminal, Terminal[][]>;
+  /**
+   * The throws a handler caught on each path, at the same index as the
+   * path in `byTerminal`. What a throw skipped in its try body did not run
+   * on that path.
+   */
+  caughtThrows: Map<Terminal, (readonly CaughtThrow<Terminal>[])[]>;
   /** Condition lists for paths that fall through the end of the body. */
   fallthrough: ConditionInfo<Cond>[][];
   /** The marks each path in `fallthrough` passed, at the same index. */
   fallthroughMarks: Terminal[][];
+  /** The throws a handler caught on each path in `fallthrough`, at the same index. */
+  fallthroughCaughtThrows: (readonly CaughtThrow<Terminal>[])[];
   /** Where each terminal is written, for the terminals inside a loop or a cleanup body. */
   placement: Map<Terminal, TerminalPlacement>;
+}
+
+/** A throw that one of a try's handlers caught, and so went into that handler with its path. */
+export interface CaughtThrow<Terminal> {
+  /** The caller's terminals at the throw. */
+  readonly thrown: readonly Terminal[];
+  /** The `site` of the try. */
+  readonly site: unknown;
+  /** Whether one of its handlers surely caught it, so it went no further out. */
+  readonly surely: boolean;
+  /** The lines of the try body the throw jumped over, from its `CaughtIn`. */
+  readonly skipped?: LineRange;
 }
 
 /** Which loop and which try a terminal is written in, as effect placement reads them. */
@@ -1177,32 +1370,38 @@ export function enumerateStructuredPaths<Cond, Terminal>(
   const state: EngineState<Cond, Terminal> = {
     byTerminal: new Map(),
     marks: new Map(),
+    caughtThrows: new Map(),
     fallthrough: [],
     pathCount: 0,
-    callbackExits: [],
+    open: [],
   };
   const ctx: Ctx<Cond, Terminal> = {
     terminalsByStmt: input.terminalsByStmt,
     keepsArms: input.keepsArms ?? KEEPS_NO_ARMS,
     marksByStmt: input.marksByStmt ?? new Map(),
     markSteps: new Map(),
+    caughtThrowSteps: new Map(),
     state,
     isAncestorOrSelf,
   };
 
   const continuations = withRejoined(enumerate(ctx, input.statements, []));
   const fallthroughMarks: Terminal[][] = [];
+  const fallthroughCaughtThrows: (readonly CaughtThrow<Terminal>[])[] = [];
   for (const path of continuations) {
     chargeBudget(state);
     state.fallthrough.push(classify(path, null, isAncestorOrSelf));
     fallthroughMarks.push(marksOn(path));
+    fallthroughCaughtThrows.push(caughtThrowsOn(path, ctx));
   }
 
   return {
     byTerminal: state.byTerminal,
     marks: state.marks,
+    caughtThrows: state.caughtThrows,
     fallthrough: state.fallthrough,
     fallthroughMarks,
+    fallthroughCaughtThrows,
     placement: placeTerminals(input, parentOf),
   };
 }
@@ -1255,8 +1454,10 @@ export function enumerateOrDegrade<Cond, Terminal>(
     return {
       byTerminal,
       marks,
+      caughtThrows: new Map(),
       fallthrough: [[marker]],
       fallthroughMarks: [[]],
+      fallthroughCaughtThrows: [[]],
       placement: placeTerminals(input),
       degraded: reason,
     };

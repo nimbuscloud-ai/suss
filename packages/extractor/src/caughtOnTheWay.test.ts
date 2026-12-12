@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { catchMatch, getsOut, handedOnBy } from "./caughtOnTheWay.js";
+import {
+  catchMatch,
+  getsOut,
+  handedOnBy,
+  handlersCatching,
+} from "./caughtOnTheWay.js";
 
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { Answer, Arrival, ExceptionRead } from "./caughtOnTheWay.js";
@@ -456,5 +461,33 @@ describe("handedOnBy", () => {
 
   it.each(cases)("%s", (_name, caughtBy, handedOn) => {
     expect(handedOnBy(caughtBy, MISSING)).toBe(handedOn);
+  });
+});
+
+describe("handlersCatching", () => {
+  it("lists each clause that may catch it, up to the first that surely does", () => {
+    const clauses = [
+      { catches: ["KeyError"] },
+      { catches: ["Base"], mayCatchUnreadClasses: true },
+      { catches: ["NotFound"] },
+      {},
+    ];
+    expect(handlersCatching(clauses, MISSING)).toEqual({
+      handlers: [2],
+      surely: true,
+    });
+    expect(handlersCatching(clauses, UNREAD)).toEqual({
+      handlers: [0, 1, 2, 3],
+      surely: true,
+    });
+  });
+
+  it("is not sure when no clause surely catches it", () => {
+    expect(
+      handlersCatching(
+        [{ catches: ["KeyError"] }, { mayCatchAny: true }],
+        MISSING,
+      ),
+    ).toEqual({ handlers: [1], surely: false });
   });
 });
