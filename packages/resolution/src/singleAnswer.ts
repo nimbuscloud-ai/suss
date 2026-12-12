@@ -11,7 +11,9 @@
  * A written-as question also sets aside a key's match against itself,
  * since a call is written as itself. A function does come to itself, so
  * the other questions keep that row. A call is written as nothing when
- * one of its function's returns settles on nothing. DESIGN.md has the detail.
+ * one of its function's returns settles on nothing, and so is a value
+ * that comes through a parameter some caller passes such a thing.
+ * DESIGN.md has the detail.
  */
 
 import type { Database } from "@suss/datalog";
@@ -46,11 +48,38 @@ export function answersFor(
 }
 
 /**
+ * Where the written-value question puts its answers. Only that question
+ * lists the arguments a value comes through, and a subject reader asking
+ * which object a receiver is takes every construction a caller passes,
+ * the way `writtenValuesOf` does.
+ */
+const WRITTEN_VALUES = "wantedIsWrittenAs";
+
+/**
  * `answersFor`, for a written-as question, with the key's match against
  * itself set aside. A call has no answer when the function it runs has a
- * return the rules read as nothing.
+ * return the rules read as nothing. A written value has none when a
+ * parameter it comes through is passed something the rules read as
+ * nothing.
  */
 export function writtenAnswersFor(
+  db: Database,
+  relation: string,
+  key: string,
+): string[] {
+  if (relation === WRITTEN_VALUES && hasUnreadArgument(db, key)) {
+    return [];
+  }
+  return eachWrittenAnswerFor(db, relation, key);
+}
+
+/**
+ * `writtenAnswersFor` with every caller's argument that settled kept,
+ * even when another caller's did not, for a reader that wants each
+ * expression a value can be and decides for itself what a missing one
+ * means.
+ */
+export function eachWrittenAnswerFor(
   db: Database,
   relation: string,
   key: string,
@@ -140,6 +169,26 @@ function hasUnsettledReturn(db: Database, key: string): boolean {
     db.lookup("wantedSettledReturn", 0, key).map((row) => String(row[1])),
   );
   return returns.some((row) => !settled.has(String(row[1])));
+}
+
+/**
+ * Whether a parameter the value comes through has a caller passing an
+ * argument the rules read as nothing. The callers whose arguments did
+ * settle would otherwise speak for every caller, and `pick(200)` would
+ * decide `pick`'s parameter for a caller passing a request field. An
+ * argument that is the caller's own parameter makes no claim, since its
+ * own callers are checked the same way.
+ */
+function hasUnreadArgument(db: Database, key: string): boolean {
+  const passed = db.lookup("wantedArgumentPassed", 0, key);
+  if (passed.length === 0) {
+    return false;
+  }
+  const read = new Set([
+    ...answerColumn(db, "wantedArgumentSettled", key),
+    ...answerColumn(db, "wantedArgumentParam", key),
+  ]);
+  return passed.some((row) => !read.has(String(row[1])));
 }
 
 function answerColumn(db: Database, relation: string, key: string): string[] {

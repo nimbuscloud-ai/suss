@@ -822,6 +822,46 @@ describe("a parameter its own function writes again", () => {
   });
 });
 
+describe("a parameter its callers fill", () => {
+  /** What `send` is given inside `pick`, with `callers` written beside it. */
+  function sent(callers: string): Value {
+    const file = createTestProject().createSourceFile(
+      "/repo.ts",
+      `declare const request: { code: string };
+       declare function send(code: string): void;
+       const CLOSED = "closed";
+       function pick(code: string) { send(code); }
+       function relay(n: string) { pick(n); }
+       ${callers}`,
+    );
+    const [code] = file
+      .getFunctionOrThrow("pick")
+      .getDescendantsOfKind(SyntaxKind.CallExpression)
+      .filter((call) => call.getExpression().getText() === "send")
+      .flatMap((call) => call.getArguments());
+    if (code === undefined) {
+      throw new Error("the source sends nothing");
+    }
+    return evaluatedValue(code, new ResolutionStore());
+  }
+
+  it("reads a hole when one caller passes a value nothing settles", () => {
+    expect(sent('pick(request.code); pick("closed");').kind).toBe("hole");
+  });
+
+  it("reads a hole when a caller further out passes a value nothing settles", () => {
+    expect(sent('relay(request.code); pick("closed");').kind).toBe("hole");
+  });
+
+  it("reads the literal when both callers pass the same one", () => {
+    expect(literalOf(sent("pick(CLOSED); pick(CLOSED);"))).toBe("closed");
+  });
+
+  it("reads the literal through a caller that passes on its own parameter", () => {
+    expect(literalOf(sent('relay("closed");'))).toBe("closed");
+  });
+});
+
 describe("what a parameter takes when a caller passes nothing", () => {
   it("reads a default beside a parameter and inside a destructure, and quotes one worked out at run time", () => {
     const project = createTestProject();

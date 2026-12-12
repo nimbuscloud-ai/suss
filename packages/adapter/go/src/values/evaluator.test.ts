@@ -506,6 +506,79 @@ func Read() {
   });
 });
 
+describe("a parameter its callers fill", () => {
+  it("doesn't settle a test of a parameter when another caller passes a field nothing settles", async () => {
+    const at = await project({
+      "shop/match.go": `package shop
+
+func use(values ...any) {}
+
+type match struct{ boundary string }
+
+func allows(boundary string) {
+	use(boundary == "")
+}
+
+func fromMatch(m match) { allows(m.boundary) }
+
+func open() { allows("") }
+`,
+    });
+
+    expect(
+      valueAt(at, "shop/match.go", `boundary == "")`, "binary_expression"),
+    ).toBe("{value}");
+  });
+
+  it("doesn't settle a nil test when one caller passes nil and another a field", async () => {
+    const at = await project({
+      "shop/attrs.go": `package shop
+
+func use(values ...any) {}
+
+type command struct{}
+
+type flags struct{ Attrs map[string]string }
+
+func attrs(cmd command, extra map[string]string) {
+	use(extra == nil)
+}
+
+func plain(cmd command) { attrs(cmd, nil) }
+
+func withFlags(cmd command, f flags) { attrs(cmd, f.Attrs) }
+`,
+    });
+
+    expect(
+      valueAt(at, "shop/attrs.go", "extra == nil", "binary_expression"),
+    ).toBe("{value}");
+  });
+
+  it("settles the test when every caller passes the same constant", async () => {
+    const at = await project({
+      "shop/match.go": `package shop
+
+func use(values ...any) {}
+
+const open = ""
+
+func allows(boundary string) {
+	use(boundary == "")
+}
+
+func first() { allows(open) }
+
+func second() { allows(open) }
+`,
+    });
+
+    expect(
+      valueAt(at, "shop/match.go", `boundary == "")`, "binary_expression"),
+    ).toBe("true");
+  });
+});
+
 describe("the sound reader", () => {
   it("keeps a slice settled when a callee appends to its own copy", async () => {
     const at = await project({
