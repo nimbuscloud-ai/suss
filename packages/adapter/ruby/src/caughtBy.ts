@@ -87,7 +87,8 @@ export function handlersIn(
 
 /**
  * Which `rescue` clauses may catch each raise in a method, for the
- * lowering, by the class the raise is written with.
+ * lowering, by the class the raise is written with. A raise that a
+ * suppressing call around it surely stops goes into none outside the call.
  */
 export function catchersIn(
   method: RbNode,
@@ -102,24 +103,54 @@ export function catchersIn(
     const ref = raisedClassRef(raise, reading.nesting, facts);
     const exception =
       ref === null ? UNREAD_CLASS : raisedClassOf(exceptions.read(ref));
-    return rescuesAround(raise, (one) => one.id === method.id).flatMap(
-      ({ at, clauses }) => {
-        if (clauses.length === 0 || runsLater(raise, at)) {
-          return [];
-        }
-        const { handlers, surely } = handlersCatching(
-          clauses.map((clause) => clauseOf(clause, reading)),
-          exception,
-        );
-        return handlers.length === 0
-          ? []
-          : [{ site: at.id, handlers, surely, ...jumpedOverIn(raise, at) }];
-      },
-    );
+    const stopsAt = callStopping(raise, method, reading);
+    return rescuesAround(
+      raise,
+      (one) => one.id === method.id || one.id === stopsAt?.id,
+    ).flatMap(({ at, clauses }) => {
+      if (clauses.length === 0 || runsLater(raise, at)) {
+        return [];
+      }
+      const { handlers, surely } = handlersCatching(
+        clauses.map((clause) => clauseOf(clause, reading)),
+        exception,
+      );
+      return handlers.length === 0
+        ? []
+        : [{ site: at.id, handlers, surely, ...jumpedOverIn(raise, at) }];
+    });
   };
 }
 
 const UNREAD_CLASS: ExceptionRead = { exceptionType: null };
+
+/** The innermost call around a raise that surely stops it, so a `rescue` outside the call never sees the raise. */
+function callStopping(
+  raise: RbNode,
+  method: RbNode,
+  reading: Reading,
+): RbNode | null {
+  const raised = classesRaisedAt(
+    raise,
+    method,
+    reading.exceptions,
+    reading.facts,
+  ).map((one) => (one === null ? UNREAD_CLASS : raisedClassOf(one)));
+  const suppresses = (call: RbNode): boolean =>
+    suppressionAt(call, reading.facts) !== null;
+  const stopping = handlersOver(
+    raise,
+    (one) => one.id === method.id,
+    suppresses,
+  ).find(
+    ({ at }) =>
+      at.type === "call" &&
+      suppresses(at) &&
+      mayNotSee(raise, at, reading).thrown === undefined &&
+      raised.every((one) => catchMatch(clauseOf(at, reading), one) === "yes"),
+  );
+  return stopping?.at ?? null;
+}
 
 function readingOf(
   method: RbNode,

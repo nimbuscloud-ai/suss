@@ -682,6 +682,30 @@ end
     ]);
   });
 
+  it("doesn't walk what the transaction stops into a rescue around it", async () => {
+    const summaries = await ledgerSummaries(
+      `    begin
+      Ledger.transaction do
+        raise ActiveRecord::Rollback if params[:dry_run]
+      end
+    rescue StandardError
+      head :internal_server_error
+      return
+    end`,
+      "",
+    );
+    expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+      [500, null, false],
+      [200, null, false],
+      [200, null, false],
+    ]);
+    expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+      ["catch"],
+      ["!truthinessCheck"],
+      ["catch"],
+    ]);
+  });
+
   it("stops at the transaction whose block calls the method that raises it, with one path after it", async () => {
     const summaries = await ledgerSummaries(
       `    Ledger.transaction do

@@ -539,6 +539,33 @@ describe("a call a pack lists from a version of a gem", () => {
     ]);
   });
 
+  it("leaves a raise it may not stop to the rescue around it", async () => {
+    const source = [
+      "def show",
+      "begin",
+      "  Order.find_or_create_by(name: name) do",
+      "    raise ActiveRecord::Rollback if bad",
+      "  end",
+      "rescue StandardError",
+      "  nil",
+      "end",
+      "end",
+    ].join("\n");
+    const root = (await parseRuby(source)).rootNode as unknown as RbNode;
+    const facts = factsForFile({
+      file: "f.rb",
+      root,
+      packs: [FIND_OR_CREATE],
+    });
+    const method = root.descendantsOfType("method")[0] as RbNode;
+    const raise = root
+      .descendantsOfType("call")
+      .find((node) => field(node as RbNode, "method")?.text === "raise");
+    expect(
+      catchersIn(method, RUBY_EXCEPTIONS, facts)?.(raise as RbNode),
+    ).toMatchObject([{ handlers: [0] }]);
+  });
+
   it("passes the doubt to a project method that runs its block inside the call", async () => {
     const prelude =
       "def ensure_order\n  Order.find_or_create_by(id: 1) { yield }\nend";
@@ -723,11 +750,15 @@ async function raisedAgainWithFacts(
 
 describe("the Ruby rescues a raise goes into, and the lines it jumps over", () => {
   /** For each raise in the method, in order, the rescues that may catch it. */
-  async function catchersOfEachRaise(body: string): Promise<unknown[]> {
+  async function catchersOfEachRaise(
+    body: string,
+    packs: RubyPack[] = [],
+  ): Promise<unknown[]> {
     const root = (await parseRuby(`def show\n${body}\nend\n`))
       .rootNode as unknown as RbNode;
     const method = root.descendantsOfType("method")[0] as RbNode;
-    const catchers = catchersIn(method);
+    const facts = factsForFile({ file: "f.rb", root, packs });
+    const catchers = catchersIn(method, RUBY_EXCEPTIONS, facts);
     return root
       .descendantsOfType("call")
       .filter((node) => field(node as RbNode, "method")?.text === "raise")
@@ -759,6 +790,27 @@ describe("the Ruby rescues a raise goes into, and the lines it jumps over", () =
     expect(raises).toEqual([
       [{ handlers: [0], surely: true, skipped: { start: 5, end: 7 } }],
       [],
+      [],
+      [{ handlers: [0], surely: true, skipped: undefined }],
+    ]);
+  });
+
+  it("goes into no rescue outside a call that surely stops the raise first", async () => {
+    const raises = await catchersOfEachRaise(
+      [
+        "begin",
+        "  Ledger.transaction do",
+        "    raise ActiveRecord::Rollback unless ok",
+        "    raise KeyError if missing",
+        "  end",
+        "rescue StandardError",
+        "  nil",
+        "end",
+      ].join("\n"),
+      [TRANSACTIONS],
+    );
+
+    expect(raises).toEqual([
       [],
       [{ handlers: [0], surely: true, skipped: undefined }],
     ]);
