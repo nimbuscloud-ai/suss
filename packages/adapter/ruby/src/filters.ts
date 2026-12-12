@@ -20,9 +20,10 @@ import {
 } from "./ancestry.js";
 import { children, field, rangeOf, readCallArgs, spanOf } from "./ast.js";
 import { caughtClassesOf } from "./caughtBy.js";
+import { classesListedIn } from "./listedClasses.js";
 import { withSlotSources } from "./provenance.js";
 import { responseBranches, withEffectsThatRun } from "./responseStatus.js";
-import { constantRefCandidates, nestingAt } from "./scope.js";
+import { nestingAt } from "./scope.js";
 import { stringValueOf } from "./values/evaluator.js";
 import { namesOf } from "./values/literals.js";
 
@@ -41,11 +42,11 @@ import type {
   ReachedBody,
 } from "./ancestry.js";
 import type { Range } from "./ast.js";
+import type { ListedClasses } from "./listedClasses.js";
 import type { ControllerActions, RbControllerFilter } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { HandlerClasses, RaisesRead } from "./raisedStatuses.js";
 import type { RespondingHelper } from "./responseStatus.js";
-import type { ConstantRef } from "./scope.js";
 
 /** One filter the ancestry declares, resolved to its method. */
 export interface ControllerFilter {
@@ -66,15 +67,8 @@ export interface ControllerFilter {
   readonly rescues: Rescues;
 }
 
-/**
- * For a handler the library runs after a raise, the exception classes it
- * is declared for. `someUnread` says one of them is not a constant the
- * run can read, such as `*NETWORK_ERRORS`, so the handler may catch anything.
- */
-export interface Rescues {
-  readonly refs: readonly ConstantRef[];
-  readonly someUnread: boolean;
-}
+/** For a handler the library runs after a raise, the exception classes it is declared for. */
+export type Rescues = ListedClasses;
 
 const RESCUES_NOTHING: Rescues = { refs: [], someUnread: false };
 
@@ -522,29 +516,21 @@ function inlineHandler(
 }
 
 /**
- * The classes a handler is declared for, each written as a constant or,
- * as Rails also accepts, as a string with the class's name.
+ * The classes a handler is declared for, each written as a constant, a
+ * splat of a list of them, or, as Rails also accepts, a string with the
+ * class's name.
  */
 function rescuedClasses(
   args: ReturnType<typeof readCallArgs>,
   nesting: readonly string[],
   facts: Database | undefined,
 ): Rescues {
-  const refs: ConstantRef[] = [];
-  let someUnread = args.positional.length === 0;
-  for (const arg of args.positional) {
-    const candidates = constantRefCandidates(arg, nesting);
-    const named = candidates.length === 0 ? stringValueOf(arg, facts) : null;
-    if (candidates.length === 0 && named === null) {
-      someUnread = true;
-      continue;
-    }
-    refs.push({
-      text: arg.text,
-      candidates: named === null ? candidates : [named],
-    });
+  if (args.positional.length === 0) {
+    return { refs: [], someUnread: true };
   }
-  return { refs, someUnread };
+  return classesListedIn(args.positional, nesting, facts, {
+    acceptStrings: true,
+  });
 }
 
 function methodNamesOf(
