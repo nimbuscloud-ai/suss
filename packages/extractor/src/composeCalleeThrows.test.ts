@@ -766,6 +766,30 @@ describe("handlers around a call", () => {
       { type: "literal", value: 404 },
     ]);
     expect(uncertainOf(composed?.transitions[1])).toBe(true);
+    expect(composed?.transitions[1]?.confidence).toBeUndefined();
+  });
+
+  it("marks a raise low confidence with the reason a try around the call may not see it", () => {
+    const mayNotSee: CaughtBy[][] = [
+      [
+        {
+          clauses: [{ catches: ["NotFound"] }],
+          thrown: "may",
+          reason: "the gem's version wasn't read",
+        },
+      ],
+    ];
+    const [composed] = composeUnits([
+      routeCalling(callsUnder("find", mayNotSee)),
+      raisesMissing("find"),
+    ]);
+
+    expect(uncertainOf(composed?.transitions[1])).toBe(true);
+    expect(composed?.transitions[1]?.confidence).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "the gem's version wasn't read",
+    });
   });
 
   it("stops a raise at a try in the helper between the route and the one that raises", () => {

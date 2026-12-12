@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { factsForFile, parseRuby } from "@suss/adapter-ruby";
 
 import {
+  ACTIVE_RECORD_SUPPRESSING_CALLS,
   activeRecordClassBodies,
   activeRecordFramework,
   activeRecordRawSql,
@@ -123,6 +124,7 @@ describe("the ActiveRecord pack", () => {
       "included",
       "with_options",
     ]);
+    expect(composed.suppressingCalls).toEqual(ACTIVE_RECORD_SUPPRESSING_CALLS);
   });
 
   it("keeps a storage pattern the pack already had", () => {
@@ -175,6 +177,32 @@ describe("the ActiveRecord pack", () => {
     expect(pack.discovery).toEqual([]);
     expect(pack.storage).toHaveLength(1);
     expect(pack.rawSql).toHaveLength(1);
+    expect(pack.suppressingCalls?.map((call) => call.method)).toEqual([
+      "transaction",
+      "with_lock",
+      "with_transaction_returning_status",
+      "create_or_find_by",
+      "create_or_find_by!",
+      "find_or_create_by",
+      "find_or_create_by!",
+    ]);
+  });
+
+  it("lists find_or_create_by from 7.2, where its block first runs inside a transaction", () => {
+    const fromVersions = ACTIVE_RECORD_SUPPRESSING_CALLS.flatMap((call) =>
+      call.from === undefined ? [] : [[call.method, call.from]],
+    );
+    expect(fromVersions).toEqual([
+      ["find_or_create_by", { gem: "activerecord", version: "7.2" }],
+      ["find_or_create_by!", { gem: "activerecord", version: "7.2" }],
+    ]);
+  });
+
+  it("says find_or_create_by runs its block only sometimes, since it doesn't when it finds a record", () => {
+    const sometimes = ACTIVE_RECORD_SUPPRESSING_CALLS.filter(
+      (call) => call.runsBlock === "sometimes",
+    ).map((call) => call.method);
+    expect(sometimes).toEqual(["find_or_create_by", "find_or_create_by!"]);
   });
 });
 

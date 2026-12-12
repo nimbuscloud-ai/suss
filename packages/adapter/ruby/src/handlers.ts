@@ -31,9 +31,6 @@ const RUBY_JUMPS: JumpSyntax<RbNode> = {
   lastLine: (node) => rangeOf(node).end,
 };
 
-/** ActiveSupport's `suppress(KeyError) { ... }`, which rescues what its block raises. */
-const SUPPRESSING_METHOD = "suppress";
-
 type Around = HandlersAround<RbNode, RbNode>;
 
 /** The rescues that cover a node, innermost first, up to the body `stopsAt` says it runs in. */
@@ -47,41 +44,59 @@ export function rescuesAround(
 /**
  * The same, with everything else a raise passes on its way out: the
  * `ensure` of each body, which covers its `rescue` and `else` as well,
- * and a call that suppresses what its block raises.
+ * and a call that `suppresses` says rescues what its block raises.
  */
 export function handlersOver(
   node: RbNode,
   stopsAt: (node: RbNode) => boolean,
+  suppresses: (call: RbNode) => boolean,
 ): Around[] {
   return handlersAround(node, {
     parentOf,
     stopsAt,
     clausesOver: (parent, child) => [
       ...rescuesOver(parent, child),
-      ...(suppresses(parent, child) ? [parent] : []),
+      ...(runsBlock(parent, child) && suppresses(parent) ? [parent] : []),
       ...ensuresOver(parent, child),
     ],
   });
 }
 
-/** The lines the raise jumps over to reach the rescues of `at`, a body `rescuesAround` found. */
+/** Whether the call a block is written with runs it at most once, so the block is no loop. */
+export type RunsOnce = (block: RbNode) => boolean;
+
+/**
+ * The lines the raise jumps over to reach the handlers of `at`: the
+ * rescues of a body `rescuesAround` found, or a call that rescues what
+ * its block raises.
+ */
 export function jumpedOverIn(
   raise: RbNode,
   at: RbNode,
+  runsOnce: RunsOnce = () => false,
 ): Pick<CaughtIn, "skipped"> {
   const skipped = linesJumpedOver(
     raise,
     (node) => node.id === at.id,
     lastRescuedLine(at),
-    RUBY_JUMPS,
+    {
+      ...RUBY_JUMPS,
+      isLoop: (node) =>
+        RUBY_JUMPS.isLoop(node) &&
+        !(BLOCK_TYPES.has(node.type) && runsOnce(node)),
+    },
   );
   return skipped === undefined ? {} : { skipped };
 }
 
-/** The last line of the part of a body that its own rescues cover. */
+/** The last line of the part of a body that its own rescues cover, or of the block a call rescues. */
 function lastRescuedLine(at: RbNode): number {
   if (at.type === "rescue_modifier") {
     return rangeOf(field(at, "body") ?? at).end;
+  }
+  if (at.type === "call") {
+    const block = field(at, "block");
+    return block === null ? 0 : rangeOf(field(block, "body") ?? block).end;
   }
   return partsOf(at)
     .filter((part) => !AFTER_CATCH.has(part.type))
@@ -107,13 +122,9 @@ function ensuresOver(parent: RbNode, child: RbNode): RbNode[] {
     : partsOf(parent).filter((part) => part.type === "ensure");
 }
 
-function suppresses(parent: RbNode, child: RbNode): boolean {
-  return (
-    parent.type === "call" &&
-    BLOCK_TYPES.has(child.type) &&
-    field(parent, "receiver") === null &&
-    field(parent, "method")?.text === SUPPRESSING_METHOD
-  );
+/** Whether `child` is the block written with the call `parent`. */
+function runsBlock(parent: RbNode, child: RbNode): boolean {
+  return parent.type === "call" && BLOCK_TYPES.has(child.type);
 }
 
 function partsOf(node: RbNode): RbNode[] {

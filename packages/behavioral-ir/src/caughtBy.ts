@@ -94,6 +94,8 @@ export const CaughtBySchema = z.object({
   clauses: z.array(CatchClauseSchema),
   /** Whether the clauses see an error the code throws as it runs. Absent means they do. */
   thrown: z.enum(["may", "no"]).optional(),
+  /** Why they may not see it, set only when `thrown` is "may" and the adapter can say. */
+  reason: z.string().optional(),
   /** Whether they see the error a promise the call returns rejects with. Absent means they do. */
   rejected: z.enum(["may", "no"]).optional(),
 });

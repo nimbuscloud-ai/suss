@@ -86,6 +86,26 @@ unless a model declares another. `columnArguments` lists the reads that
 take the columns they want as symbols, so `pluck(:name, :email)` comes
 out with those two as its fields.
 
+`suppressingCalls` says that `transaction` rescues
+`ActiveRecord::Rollback` from its block and doesn't raise it again. So
+do the calls that run their block in a transaction: `with_lock`,
+`with_transaction_returning_status`, `create_or_find_by` and
+`create_or_find_by!`. A `raise ActiveRecord::Rollback` in the block, or
+in a method the block calls, stops at the call, no `rescue_from` sees
+it, and the code after the call runs. The call matches on its name and
+its block, on any receiver, unless it settles to a method the project
+defines. A project method that runs its block inside `transaction`
+counts the same way.
+
+`find_or_create_by` and `find_or_create_by!` are listed from
+`activerecord` 7.2. Before 7.2 they passed their block to `create`,
+outside any transaction, and from 7.2 to `create_or_find_by`. They run
+the block only when they create a record, so their entries say
+`runsBlock: "sometimes"`. The Ruby
+adapter reads the version from the project's `Gemfile.lock`. Without
+one, a Rollback raised in their block may be stopped, and the outcome
+says that at low confidence.
+
 Every identifier here is ActiveRecord's own, and
 [vocabulary.json](./vocabulary.json) records where in the library each
 one comes from.

@@ -95,7 +95,7 @@ import {
   type WrittenDefault,
 } from "./envReads.js";
 import { rubyInErbTemplate } from "./erbTemplate.js";
-import { RunExceptions } from "./exceptionClasses.js";
+import { bindRunExceptions, RunExceptions } from "./exceptionClasses.js";
 import { exitSites, markExitCodeFunctions } from "./exits.js";
 import { factSourceOf, rubyFactSource } from "./factSource.js";
 import {
@@ -106,6 +106,7 @@ import {
 } from "./facts/constants.js";
 import { emitDefinedMethod, emitValueFacts, nodeId } from "./facts/values.js";
 import { emitRequireFacts } from "./facts.js";
+import { projectGemfileLock } from "./gemfileLock.js";
 import { jobDeclarationsIn } from "./jobs.js";
 import { moduleExportUnits, settleRubyModules } from "./moduleSurface.js";
 import {
@@ -137,6 +138,10 @@ import { stampRubyServedBeside } from "./servedBeside.js";
 import { stdlibReads } from "./stdlib/dispatch.js";
 import { pooledStorage } from "./storage.js";
 import { startSubUnits, subUnitSummaries } from "./subUnits.js";
+import {
+  emitSuppressingCallFacts,
+  lockedVersionsStamp,
+} from "./suppressingCalls.js";
 import {
   emitGroupFacts,
   exampleReads,
@@ -181,6 +186,7 @@ import type { StoredDependencies, StoredFacts } from "@suss/resolution";
 import type { BodyBlocks, Range } from "./ast.js";
 import type { DefinedMethod } from "./classBodies.js";
 import type { ReachSeed } from "./discovery.js";
+import type { GemfileLock } from "./gemfileLock.js";
 import type {
   LibraryException,
   RbInflections,
@@ -346,7 +352,11 @@ export class RunFacts {
   /** The test classes the run's test files define, once every file is in. Undefined when no pack reads test classes. */
   classTests: ClassTestIndex | undefined;
 
-  constructor(db: Database, packs: readonly RubyPack[]) {
+  constructor(
+    db: Database,
+    packs: readonly RubyPack[],
+    lock: GemfileLock | null = null,
+  ) {
     this.db = db;
     this.packs = packs;
     this.bodyBlocks = bodyBlocksIn(packs);
@@ -360,6 +370,11 @@ export class RunFacts {
     emitPresenceMethodFacts(
       db,
       packs.map((pack) => pack.presenceMethods ?? {}),
+    );
+    emitSuppressingCallFacts(
+      db,
+      packs.flatMap((pack) => pack.suppressingCalls ?? []),
+      lock,
     );
   }
 
@@ -470,6 +485,8 @@ export interface FileFactsOptions {
   file: string;
   root: RbNode;
   packs: readonly RubyPack[];
+  /** The project's Gemfile.lock, for a pack entry that applies from a version of a gem. */
+  lock?: GemfileLock | null;
 }
 
 /**
@@ -480,7 +497,11 @@ export interface FileFactsOptions {
  * file resolves there but not here.
  */
 export function factsForFile(options: FileFactsOptions): Database {
-  const facts = new RunFacts(new Database(), options.packs);
+  const facts = new RunFacts(
+    new Database(),
+    options.packs,
+    options.lock ?? null,
+  );
   facts.addFile(options.file, options.root);
   facts.finish();
   return facts.db;
@@ -667,6 +688,7 @@ export async function extractRubyProject(
             : null)),
   );
   const layer = createCacheLayer<RubyFileRecord>(cacheDir);
+  const lock = projectGemfileLock(summaryRootOf(options));
   const packsDigest = `${adapterStamp.packsDigest(
     options.packs.map((pack) =>
       pack.version !== undefined
@@ -678,7 +700,7 @@ export async function extractRubyProject(
     workspaceRoot: options.workspaceRoot,
     projectRoot: options.projectRoot,
     modules: settleRubyModules(options.modules),
-  })}`;
+  })}|${lockedVersionsStamp(options.packs, lock)}`;
   const input: CacheInput = {
     files: cacheDir === null ? [] : walked.files,
     adapterPacksDigest:
@@ -749,6 +771,7 @@ export async function extractRubyProject(
         cache,
         { plan, records },
         beforeLookup,
+        lock,
       );
     } catch (error) {
       if (!(error instanceof ReplayFailed)) {
@@ -757,7 +780,7 @@ export async function extractRubyProject(
     }
   }
   options.onCacheDiagnostic?.(lookup.diagnostic);
-  return runRuby(options, walked, cache, null, beforeLookup);
+  return runRuby(options, walked, cache, null, beforeLookup, lock);
 }
 
 /** A stored seed with its node found again in this run's trees. */
@@ -801,6 +824,7 @@ async function runRuby(
   cache: RunCache,
   previous: Previous | null,
   beforeLookup: ReadonlyMap<string, PackTally>,
+  lock: GemfileLock | null,
 ): Promise<ExtractRubyResult> {
   const { timer, cacheDir } = cache;
   const db = new Database();
@@ -838,7 +862,7 @@ async function runRuby(
 
   // Facts are emitted for every file before discovery starts, because the
   // storage recognizer asks during discovery which file defines a constant.
-  const facts = new RunFacts(db, options.packs);
+  const facts = new RunFacts(db, options.packs, lock);
   const { parsed, bodyBlocks, definedMethods } = facts;
   for (const file of walked.files) {
     await timer.timeAsync("parse", async () => {
@@ -895,6 +919,7 @@ async function runRuby(
     reachContext.ancestries,
     libraryExceptions ?? {},
   );
+  bindRunExceptions(db, exceptions);
   // Facts keep the absolute path because they are joined on it. Only a
   // summary's `location.file` is shortened.
   const displayPathOf = (file: string): string =>

@@ -436,6 +436,49 @@ Each name under `calls` declares one of three things:
 
 The Python and Ruby adapters read it.
 
+### `suppressingCalls`
+
+```typescript
+suppressingCalls?: Array<{
+  method: string;
+  classes: string[] | "arguments";
+  withoutReceiver?: boolean;
+  runsBlock?: "always" | "sometimes";
+  from?: { gem: string; version: string };
+}>
+```
+
+`suppressingCalls` lists the calls that rescue some classes their block raises and don't raise them again. ActiveRecord's `transaction` is one:
+
+```ruby
+Ledger.transaction do
+  raise ActiveRecord::Rollback if params[:dry_run]
+end
+render json: { result: "done" }
+```
+
+The `raise` stops at `transaction`, so no `rescue_from` gets it, and the `render` runs whether the block raised or not.
+
+| Field | What it does |
+|---|---|
+| `method` | The method as a project writes it. The call matches on this name and a block written with it. |
+| `classes` | The classes it rescues, by their full names, or `"arguments"` for a call that takes them as arguments. |
+| `withoutReceiver` | Set for a call a project writes without a receiver. Without it, the call matches on any receiver. |
+| `runsBlock` | How often the call runs its block: `"always"` once, the default, or `"sometimes"` once or not at all. For `"sometimes"` the code after the call also comes out on a path where the block didn't run, under a test such as `Ledger.find_or_create_by(name: name) runs its block`. |
+| `from` | The gem version the entry applies from, compared on major and minor against the version in the project's `Gemfile.lock`. Before that version the call rescues nothing. |
+
+A raise of another class leaves the block as before.
+
+A call that settles to a method the project defines is read as that method, whatever its name. A project method counts as a suppressing call too when every place it runs its block is inside one, by `yield`, by calling the block parameter, or by handing the block on as `&block`, `&` or `...`. That composes, so a method that runs its block inside such a method counts as well.
+
+When the project has no `Gemfile.lock`, or the lock doesn't list the gem, an entry with `from` may or may not apply. The raise still leaves the block, marked as one a handler may catch, and its outcome is low confidence with the reason:
+
+```
+suss couldn't read which version of activerecord the project locks, and only 7.2 and later stop ActiveRecord::Rollback raised in the block of find_or_create_by
+```
+
+The ActiveRecord pack lists `transaction`, `with_lock`, `with_transaction_returning_status`, `create_or_find_by` and `create_or_find_by!` with `ActiveRecord::Rollback`. It lists `find_or_create_by` and `find_or_create_by!` from `activerecord` 7.2, since before 7.2 they ran their block outside any transaction, and with `runsBlock: "sometimes"`, since they run it only when they create a record. The Ruby adapter lists ActiveSupport's `suppress(KeyError) { ... }` itself, with `classes: "arguments"`, since ActiveSupport reaches an app through other gems. Only the Ruby adapter reads it.
+
 ### `words`
 
 ```typescript

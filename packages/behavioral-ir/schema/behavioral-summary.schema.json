@@ -1388,6 +1388,9 @@
                                 "type": "string",
                                 "enum": ["may", "no"]
                               },
+                              "reason": {
+                                "type": "string"
+                              },
                               "rejected": {
                                 "type": "string",
                                 "enum": ["may", "no"]

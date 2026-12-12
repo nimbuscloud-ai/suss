@@ -29,7 +29,8 @@ import {
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
 
-import { raiseLeaves } from "./caughtOnTheWay.js";
+import { raiseLeaves, whyRaiseMayLeave } from "./caughtOnTheWay.js";
+import { lowConfidence } from "./composeWrappers.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
 import { unreachableOf } from "./settledConditions.js";
@@ -1079,6 +1080,10 @@ export function assembleSummary(
         ...(leaves === "maybe" ? { catchUncertain: true } : {}),
         ...(handedOn ? { handedOn: true } : {}),
       });
+    }
+    const why = leaves === "maybe" ? whyRaiseMayLeave(rawBranch) : undefined;
+    if (why !== undefined) {
+      transition.confidence = lowConfidence(why);
     }
     return [transition];
   });

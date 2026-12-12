@@ -18,7 +18,7 @@ import { catchMatch, raiseLeaves } from "@suss/extractor";
 import { rangeOf } from "./ast.js";
 import {
   caughtClassesOf,
-  classesRaisedAgain,
+  classesRaisedAt,
   handlersIn,
   librariesOf,
   raisedClassOf,
@@ -31,8 +31,7 @@ import {
   RUBY_EXCEPTIONS,
   unreadException,
 } from "./exceptionClasses.js";
-import { raisedClassRef, raisesIn } from "./raises.js";
-import { nestingAt } from "./scope.js";
+import { raisesIn } from "./raises.js";
 
 import type { CaughtBy, Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -285,33 +284,14 @@ export function raisesRead(
   if (calls.length === 0) {
     return [];
   }
-  const nesting = nestingAt(method);
   const around = handlersIn(method, exceptions, rescueFacts);
-  return calls.flatMap((call) => {
-    const again = classesRaisedAgain(call, method, exceptions, rescueFacts);
-    const ref = again === null ? raisedClassRef(call, nesting, facts) : null;
-    const classes =
-      again === null
-        ? [ref === null ? null : exceptions.read(ref)]
-        : classesOrUnread(again);
-    return classes.map((exception) => ({
-      call,
-      exception,
-      under: underHandlers([around(call)], exception),
-    }));
-  });
-}
-
-/** Each class once, as one the error may be under, and a null for a class the run couldn't read. */
-function classesOrUnread(read: HandlerClasses): Array<RaisedException | null> {
-  const byName = new Map(
-    read.classes.map((one) => [
-      one.name,
-      { ...one, orSubclass: true as const },
-    ]),
+  return calls.flatMap((call) =>
+    classesRaisedAt(call, method, exceptions, facts, rescueFacts).map(
+      (exception) => ({
+        call,
+        exception,
+        under: underHandlers([around(call)], exception),
+      }),
+    ),
   );
-  return [
-    ...byName.values(),
-    ...(read.someUnread || byName.size === 0 ? [null] : []),
-  ];
 }

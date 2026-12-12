@@ -145,6 +145,8 @@ export interface RubyPack {
   loaders?: RbLoaderPattern[];
   /** Calls in a class or module body whose block runs as part of that body. */
   bodyBlocks?: RbBodyBlock[];
+  /** Calls that rescue some classes their block raises and don't raise them again. */
+  suppressingCalls?: RbSuppressingCall[];
   /** Words and rules the project added to the library's inflector. They are tried before the adapter's defaults. */
   inflections?: RbInflections;
   /** Methods the library offers that hand back the argument at `argument`, keyed on the module the callee comes from. */
@@ -356,6 +358,38 @@ export interface RbBodyBlock {
    * only to modules, such as `included do`, then counts inside it.
    */
   moduleBody?: boolean;
+}
+
+/**
+ * A call that runs its block under a rescue of some classes, and doesn't
+ * raise them again, as ActiveRecord's `transaction` does with
+ * `ActiveRecord::Rollback`. A raise of one of them in the block, or in a
+ * method the block calls, stops at the call, and the code after the call
+ * runs either way. The call matches on its method name, whatever its
+ * receiver, unless the call resolves to a method the project defines.
+ */
+export interface RbSuppressingCall {
+  /** The method as a project writes it, `transaction`. */
+  method: string;
+  /**
+   * The classes it rescues, by their full names, or `"arguments"` for a
+   * call that takes them as its arguments, as `suppress(KeyError)` does.
+   */
+  classes: string[] | "arguments";
+  /** Set for a method a project calls without a receiver, as it calls one of Kernel's. */
+  withoutReceiver?: boolean;
+  /**
+   * How often a call runs its block: `"always"` once, the default, or
+   * `"sometimes"` once or not at all, as `find_or_create_by` runs it only
+   * when it creates a record.
+   */
+  runsBlock?: "always" | "sometimes";
+  /**
+   * The version of a gem the entry applies from, compared on its major
+   * and minor numbers against the version the project's Gemfile.lock
+   * locks. Where the lock can't be read, the call may rescue the classes.
+   */
+  from?: { gem: string; version: string };
 }
 
 /**

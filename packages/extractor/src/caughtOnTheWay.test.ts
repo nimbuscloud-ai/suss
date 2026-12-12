@@ -5,6 +5,7 @@ import {
   getsOut,
   handedOnBy,
   handlersCatching,
+  whyMaybeCaught,
 } from "./caughtOnTheWay.js";
 
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
@@ -429,6 +430,54 @@ describe("getsOut", () => {
 
   it.each(cases)("%s", (_name, caughtBy, arrival, exception, answer) => {
     expect(getsOut(caughtBy, exception, arrival)).toBe(answer);
+  });
+});
+
+describe("whyMaybeCaught", () => {
+  const WHY = "the gem's version wasn't read";
+  const mayNotSee: CaughtBy = {
+    clauses: [{ catches: ["NotFound"] }],
+    thrown: "may",
+    reason: WHY,
+  };
+  const cases: Array<
+    [string, CaughtBy[][] | undefined, Arrival, string | undefined]
+  > = [
+    [
+      "a handler that may not see it gives its reason",
+      [[mayNotSee]],
+      "thrown",
+      WHY,
+    ],
+    [
+      "a try inside that surely lets it out passes the question on",
+      [[tryOf({ catches: ["KeyError"] }), mayNotSee]],
+      "thrown",
+      WHY,
+    ],
+    [
+      "a handler before it that may catch it for another reason decides",
+      [[tryOf({ mayCatchAny: true }), mayNotSee]],
+      "thrown",
+      undefined,
+    ],
+    [
+      "a handler that may not see it for a reason it didn't give has none",
+      [[{ clauses: [{ catches: ["NotFound"] }], thrown: "may" }]],
+      "thrown",
+      undefined,
+    ],
+    [
+      "a rejection doesn't take the reason given for a throw",
+      [[{ ...mayNotSee, rejected: "may" }]],
+      "rejected",
+      undefined,
+    ],
+    ["a call with no handlers has none", undefined, "thrown", undefined],
+  ];
+
+  it.each(cases)("%s", (_name, caughtBy, arrival, reason) => {
+    expect(whyMaybeCaught(caughtBy, MISSING, arrival)).toBe(reason);
   });
 });
 

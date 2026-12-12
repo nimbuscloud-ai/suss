@@ -5,6 +5,7 @@
  */
 
 import {
+  catchMatch,
   handlersCatching,
   leavesOnEveryPath,
   raisesAgainOf,
@@ -23,13 +24,22 @@ import {
   statementsOf,
 } from "./ast.js";
 import { decidesPresence, presenceMethodsIn } from "./defaulted.js";
-import { classesOf, RUBY_EXCEPTIONS } from "./exceptionClasses.js";
+import {
+  classesOf,
+  RUBY_EXCEPTIONS,
+  runExceptionsOf,
+} from "./exceptionClasses.js";
 import { handlersOver, jumpedOverIn, rescuesAround } from "./handlers.js";
 import { isBareMethodCall, localsVisibleIn } from "./paths/bareCalls.js";
 import { caseArmOf } from "./paths/caseArms.js";
-import { type Catchers, lowerRubyBody } from "./paths/lowering.js";
+import {
+  type Catchers,
+  lowerRubyBody,
+  runsBlockOnce,
+} from "./paths/lowering.js";
 import { constructedClass, raisedClassRef } from "./raises.js";
 import { constantRefCandidates, nestingAt } from "./scope.js";
+import { suppressingNamesIn, suppressionAt } from "./suppressingCalls.js";
 import { writtenNodeOf, writtenNodesOf } from "./values/evaluator.js";
 
 import type {
@@ -41,6 +51,7 @@ import type {
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  CaughtIn,
   CaughtTest,
   ExceptionRead,
   RaiseAfter,
@@ -64,8 +75,8 @@ export type HandlersIn = (node: RbNode) => CaughtBy[];
 
 const NO_HANDLERS: HandlersIn = () => [];
 
-/** The words a method with a handler has in it, so one without them is not walked. */
-const HANDLER_WORDS = /\b(?:rescue|ensure|suppress)\b/;
+/** The words a method with a handler has in it, beside the suppressing calls' names, so one without them is not walked. */
+const HANDLER_WORDS = /\b(?:rescue|ensure)\b/;
 
 /** The handlers written in a method, or in a block or lambda a pack claims. */
 export function handlersIn(
@@ -80,8 +91,11 @@ export function handlersIn(
 }
 
 /**
- * Which `rescue` clauses may catch each raise in a method, for the
- * lowering, by the class the raise is written with.
+ * Which handlers may catch each raise in a method, for the lowering: the
+ * `rescue` clauses around it, by the class the raise is written with,
+ * and the calls that rescue what their block raises. The raise goes no
+ * further out than a handler that surely catches it, so a `rescue`
+ * outside a call that surely stops it never sees it.
  */
 export function catchersIn(
   method: RbNode,
@@ -92,28 +106,96 @@ export function catchersIn(
   if (reading === null) {
     return undefined;
   }
+  const suppresses = (call: RbNode): boolean =>
+    suppressionAt(call, facts) !== null;
   return (raise) => {
     const ref = raisedClassRef(raise, reading.nesting, facts);
     const exception =
       ref === null ? UNREAD_CLASS : raisedClassOf(exceptions.read(ref));
-    return rescuesAround(raise, (one) => one.id === method.id).flatMap(
-      ({ at, clauses }) => {
-        if (clauses.length === 0 || runsLater(raise, at)) {
-          return [];
-        }
-        const { handlers, surely } = handlersCatching(
-          clauses.map((clause) => clauseOf(clause, reading)),
-          exception,
-        );
-        return handlers.length === 0
-          ? []
-          : [{ site: at.id, handlers, surely, ...jumpedOverIn(raise, at) }];
-      },
+    const caught: CaughtIn[] = [];
+    const around = handlersOver(
+      raise,
+      (one) => one.id === method.id,
+      suppresses,
     );
+    for (const { at, clauses } of around) {
+      if (runsLater(raise, at)) {
+        continue;
+      }
+      const into =
+        at.type === "call"
+          ? stoppedBy(raise, at, method, reading)
+          : rescuedBy(clauses, exception, reading);
+      if (into === null) {
+        continue;
+      }
+      caught.push({
+        site: at.id,
+        ...into,
+        ...jumpedOverIn(raise, at, (block) => runsOnce(block, facts)),
+      });
+      if (into.surely) {
+        break;
+      }
+    }
+    return caught;
   };
 }
 
 const UNREAD_CLASS: ExceptionRead = { exceptionType: null };
+
+type Catching = Pick<CaughtIn, "handlers" | "surely">;
+
+/** The `rescue` clauses of a body that may catch a raise of this class, or null when none may. */
+function rescuedBy(
+  clauses: readonly RbNode[],
+  exception: ExceptionRead,
+  reading: Reading,
+): Catching | null {
+  const rescues = clauses.filter((one) => one.type !== "ensure");
+  const { handlers, surely } = handlersCatching(
+    rescues.map((clause) => clauseOf(clause, reading)),
+    exception,
+  );
+  return handlers.length === 0 ? null : { handlers, surely };
+}
+
+/**
+ * Whether a call that rescues what its block raises may stop the raise,
+ * as the empty handler the lowering gives it: surely when it rescues
+ * every class the raise may raise and the run knows the call applies.
+ */
+function stoppedBy(
+  raise: RbNode,
+  call: RbNode,
+  method: RbNode,
+  reading: Reading,
+): Catching | null {
+  const rescued = clauseOf(call, reading);
+  const matches = classesRaisedAt(
+    raise,
+    method,
+    reading.exceptions,
+    reading.facts,
+  ).map((one) =>
+    catchMatch(rescued, one === null ? UNREAD_CLASS : raisedClassOf(one)),
+  );
+  if (matches.every((one) => one === "no")) {
+    return null;
+  }
+  const applies = mayNotSee(raise, call, reading).thrown === undefined;
+  return {
+    handlers: [0],
+    surely: applies && matches.every((one) => one === "yes"),
+  };
+}
+
+/** Whether a block is one a suppressing call runs at most once, as the lowering reads it. */
+function runsOnce(block: RbNode, facts: Database | undefined): boolean {
+  const suppression =
+    block.parent === null ? null : suppressionAt(block.parent, facts);
+  return suppression !== null && runsBlockOnce(suppression, block);
+}
 
 function readingOf(
   method: RbNode,
@@ -121,7 +203,7 @@ function readingOf(
   facts: Database | undefined,
 ): Reading | null {
   const body = statementsOf(method);
-  if (body === null || !HANDLER_WORDS.test(body.text)) {
+  if (body === null || !mentionsHandler(body.text, facts)) {
     return null;
   }
   return {
@@ -132,6 +214,18 @@ function readingOf(
     body,
     facts,
   };
+}
+
+function mentionsHandler(text: string, facts: Database | undefined): boolean {
+  if (HANDLER_WORDS.test(text)) {
+    return true;
+  }
+  for (const method of suppressingNamesIn(facts)) {
+    if (text.includes(method)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Each call, its effect saying which handlers the call is under. */
@@ -163,9 +257,13 @@ function handlersAt(
   method: RbNode,
   reading: Reading,
 ): CaughtBy[] {
-  const around = handlersOver(node, (one) => one.id === method.id);
+  const around = handlersOver(
+    node,
+    (one) => one.id === method.id,
+    (call) => suppressionAt(call, reading.facts) !== null,
+  );
   return around.flatMap(({ at, clauses }): CaughtBy[] => {
-    const late = runsLater(node, at) ? { thrown: "may" as const } : {};
+    const late = mayNotSee(node, at, reading);
     // An `ensure` runs after the rescues of its body, whichever of them ran.
     const cleanup = clauses.filter((one) => one.type === "ensure");
     const rescues = clauses.filter((one) => one.type !== "ensure");
@@ -176,6 +274,19 @@ function handlersAt(
         ...late,
       }));
   });
+}
+
+/** Whether the handler at `at` may not see what `node` raises, and why when the run can say. */
+function mayNotSee(
+  node: RbNode,
+  at: RbNode,
+  reading: Reading,
+): Pick<CaughtBy, "thrown" | "reason"> {
+  const doubt = suppressionAt(at, reading.facts)?.doubt;
+  if (doubt !== undefined) {
+    return { thrown: "may", reason: doubt };
+  }
+  return runsLater(node, at) ? { thrown: "may" } : {};
 }
 
 /** Whether a lambda is between the two, so the code may run once the handler is over. */
@@ -316,6 +427,65 @@ export function classesRaisedAgain(
   };
 }
 
+/**
+ * Each class a raise may raise, with a null for one the run can't read:
+ * what a `rescue` caught when the raise raises that again, and otherwise
+ * the class written after `raise`, read in the modules around `at`.
+ */
+export function classesRaisedAt(
+  raise: RbNode,
+  at: RbNode,
+  exceptions: RunExceptions,
+  facts: Database | undefined,
+  rescueFacts: Database | undefined = facts,
+): Array<RaisedException | null> {
+  const again = classesRaisedAgain(raise, at, exceptions, rescueFacts);
+  if (again !== null) {
+    return classesOrUnread(again);
+  }
+  const ref = raisedClassRef(raise, nestingAt(at), facts);
+  return [ref === null ? null : exceptions.read(ref)];
+}
+
+/** Each class once, as one the error may be under, and a null for a class the run couldn't read. */
+function classesOrUnread(read: HandlerClasses): Array<RaisedException | null> {
+  const byName = new Map(
+    read.classes.map((one) => [
+      one.name,
+      { ...one, orSubclass: true as const },
+    ]),
+  );
+  return [
+    ...byName.values(),
+    ...(read.someUnread || byName.size === 0 ? [null] : []),
+  ];
+}
+
+/**
+ * Whether a suppressing call may rescue what one of these raises in its
+ * block raises: a class it lists or one under it, or a class the run
+ * can't read.
+ */
+export function mayRescueAny(
+  call: RbNode,
+  raises: readonly RbNode[],
+  facts: Database | undefined,
+): boolean {
+  const exceptions = runExceptionsOf(facts);
+  const rescued = caughtClassesOf(
+    suppressedClasses(call, { exceptions, nesting: nestingAt(call), facts }),
+  );
+  return raises.some((raise) =>
+    classesRaisedAt(raise, call, exceptions, facts).some(
+      (exception) =>
+        catchMatch(
+          rescued,
+          exception === null ? UNREAD_CLASS : raisedClassOf(exception),
+        ) !== "no",
+    ),
+  );
+}
+
 /** Whether a clause writes the name it gives what it caught, by assigning it or through a clause inside that catches into the same name. */
 function rebindsCaught(clause: RbNode): boolean {
   const caught = caughtName(clause);
@@ -413,12 +583,73 @@ const CLAUSES: Record<
     ...caughtClassesOf(rescuedClasses(clause, reading)),
     ...raisedAgainIn(clause, field(clause, "handler"), reading),
   }),
-  // `suppress(KeyError) { ... }`
-  call: (clause, reading) => {
-    const { positional } = readCallArgs(field(clause, "arguments"));
-    return caughtClassesOf(classesListed(positional, reading));
-  },
+  call: (clause, reading) =>
+    caughtClassesOf(suppressedClasses(clause, reading)),
 };
+
+/** The classes a suppressing call rescues from its block: those a pack lists, and those `suppress(KeyError)` takes as arguments. */
+function suppressedClasses(call: RbNode, reading: ListReading): HandlerClasses {
+  const runs = (suppressionAt(call, reading.facts)?.everyOf ?? []).map(
+    (run) => {
+      const listed = run.listedBy.map((one) =>
+        classesListed(classArguments(one), {
+          ...reading,
+          nesting: nestingAt(one),
+        }),
+      );
+      return {
+        classes: [
+          ...run.classes.map((name) =>
+            reading.exceptions.read({ text: name, candidates: [name] }),
+          ),
+          ...listed.flatMap((one) => one.classes),
+        ],
+        someUnread: listed.some((one) => one.someUnread),
+      };
+    },
+  );
+  return caughtByEvery(runs);
+}
+
+const NOTHING_CAUGHT: HandlerClasses = { classes: [], someUnread: false };
+
+/** The classes each of these lists catches, whether as written or under a class another list has. */
+function caughtByEvery(lists: readonly HandlerClasses[]): HandlerClasses {
+  const [first, ...rest] = lists;
+  return rest.reduce(caughtByBoth, first ?? NOTHING_CAUGHT);
+}
+
+function caughtByBoth(
+  kept: HandlerClasses,
+  list: HandlerClasses,
+): HandlerClasses {
+  return {
+    classes: [
+      ...kept.classes.filter((one) =>
+        list.classes.some((other) => isUnder(one, other)),
+      ),
+      ...list.classes.filter((one) =>
+        kept.classes.some(
+          (other) => isUnder(one, other) && !isUnder(other, one),
+        ),
+      ),
+    ],
+    someUnread: kept.someUnread || list.someUnread,
+  };
+}
+
+function isUnder(one: ExceptionClass, other: ExceptionClass): boolean {
+  return one.name === other.name || one.ancestors.includes(other.name);
+}
+
+/** A call's positional arguments, without the block it hands on, as `suppress(KeyError, &block)` does. */
+function classArguments(call: RbNode): RbNode[] {
+  return readCallArgs(field(call, "arguments")).positional.filter(
+    (argument) =>
+      argument.type !== "block_argument" &&
+      argument.type !== "forward_argument",
+  );
+}
 
 /** What reading the classes a clause lists takes. */
 type ListReading = Pick<Reading, "exceptions" | "nesting" | "facts">;
@@ -480,9 +711,10 @@ function spreadClasses(
 }
 
 /** An `ensure` that leaves the method drops whatever was raised, on the paths where it does. */
-function ensureClause(clause: RbNode): CatchClause {
+function ensureClause(clause: RbNode, reading: Reading): CatchClause {
   const { statements } = lowerRubyBody(clause, exitsFrom(clause), {
     endings: true,
+    facts: reading.facts,
   });
   return leavesOnEveryPath(statements)
     ? {}
@@ -528,7 +760,10 @@ function raisedAgainIn(
     ...exitsFrom(body),
   ];
   const raisesAgain = raisesAgainOf({
-    ...lowerRubyBody(body, [...again, ...otherEnds], { endings: true }),
+    ...lowerRubyBody(body, [...again, ...otherEnds], {
+      endings: true,
+      facts: reading.facts,
+    }),
     again,
     otherEnds,
     // After `e = wrap(e)`, a `raise e` may or may not raise what was rescued.
@@ -630,7 +865,10 @@ function raiseAfter(
   const over = clause.parent?.endIndex ?? clause.endIndex;
   const presence = presenceMethodsIn(reading.facts);
   return {
-    ...lowerRubyBody(reading.body, [raise, ...otherEnds], { endings: true }),
+    ...lowerRubyBody(reading.body, [raise, ...otherEnds], {
+      endings: true,
+      facts: reading.facts,
+    }),
     raise,
     otherEnds,
     afterHandler: (condition) => condition.startIndex >= over,

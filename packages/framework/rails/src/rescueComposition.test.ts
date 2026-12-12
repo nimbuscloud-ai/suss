@@ -5,7 +5,7 @@ import { withActiveRecord } from "@suss/framework-activerecord";
 
 import { extractRailsProject } from "./__fixtures__/railsProject.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, Predicate } from "@suss/behavioral-ir";
 
 const ROUTES = `
 Rails.application.routes.draw do
@@ -178,6 +178,31 @@ function outcomesOfShow(
       wrapper?.catchUncertain === true,
     ];
   });
+}
+
+/** The conditions on each outcome of one controller's `show`, as they're written. */
+function conditionsOfShow(
+  summaries: readonly BehavioralSummary[],
+  controller: string,
+): string[][] {
+  const show = summaries.find(
+    (summary) =>
+      summary.kind === "handler" &&
+      summary.identity.exportPath?.join(".") === `${controller}.show`,
+  );
+  return (show?.transitions ?? []).map((transition) =>
+    transition.conditions.map(conditionText),
+  );
+}
+
+function conditionText(condition: Predicate): string {
+  if (condition.type === "negation") {
+    return `!${conditionText(condition.operand)}`;
+  }
+
+  return "sourceText" in condition && typeof condition.sourceText === "string"
+    ? condition.sourceText
+    : condition.type;
 }
 
 describe("rescue_from composed onto each route", () => {
@@ -576,4 +601,374 @@ end
     expect(outcomes).toContainEqual([409, "rescue_from#1", false]);
     expect(outcomes.map((one) => one[1])).not.toContain("rescue_from#0");
   });
+
+  /** The outcomes of `show`, with ActiveRecord's pack in the run, when it runs `body`. */
+  async function inLedger(body: string, helpers = ""): Promise<unknown[]> {
+    return outcomesOfShow(
+      await ledgerSummaries(body, helpers),
+      "LedgersController",
+    );
+  }
+
+  /** The ledger app's summaries, with ActiveRecord locked at `lockedAt` and its one `rescue_from` for `rescued`. */
+  async function ledgerSummaries(
+    body: string,
+    helpers: string,
+    {
+      lockedAt,
+      rescued = "ActiveRecord::ActiveRecordError",
+    }: { lockedAt?: string; rescued?: string } = {},
+  ): Promise<BehavioralSummary[]> {
+    const lock =
+      lockedAt === undefined
+        ? {}
+        : { "Gemfile.lock": gemfileLockWith(lockedAt) };
+    const files: Record<string, string> = {
+      ...lock,
+      "config/routes.rb": `
+Rails.application.routes.draw do
+  resources :ledgers, only: [:show]
+end
+`,
+      "app/models/application_record.rb": `
+class ApplicationRecord < ActiveRecord::Base
+  self.abstract_class = true
+end
+`,
+      "app/models/ledger.rb": `
+class Ledger < ApplicationRecord
+end
+`,
+      "app/controllers/ledgers_controller.rb": `
+class LedgersController < ActionController::Base
+  rescue_from ${rescued} do
+    head :conflict
+  end
+
+  def show
+${body}
+    render json: { result: "done" }
+  end
+
+  private
+
+  def settle
+    raise ActiveRecord::Rollback if params[:dry_run]
+  end
+${helpers}
+end
+`,
+    };
+    return extractRailsProject(files, {
+      packFrom: (rails) =>
+        withActiveRecord(rails, { storageSystem: "postgresql" }),
+    });
+  }
+
+  // The path from the raise and the one past it join after the transaction, as they do after a rescue.
+  it("stops at the transaction whose block raises it, and renders after it either way", async () => {
+    const summaries = await ledgerSummaries(
+      `    Ledger.transaction do
+      raise ActiveRecord::Rollback if params[:dry_run]
+    end`,
+      "",
+    );
+    expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+      [200, null, false],
+      [200, null, false],
+    ]);
+    expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+      [],
+      ["catch"],
+    ]);
+  });
+
+  it("carries the test the raise was under past the transaction, so a later test of it isn't read both ways", async () => {
+    const summaries = await ledgerSummaries(
+      `    ok = params[:ok]
+    Ledger.transaction do
+      raise ActiveRecord::Rollback unless ok
+      Ledger.first
+    end
+    return head(:conflict) unless ok`,
+      "",
+    );
+    expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+      ["!truthinessCheck"],
+      ["catch", "!truthinessCheck"],
+      ["truthinessCheck"],
+      ["catch", "truthinessCheck"],
+    ]);
+  });
+
+  it("doesn't walk what the transaction stops into a rescue around it", async () => {
+    const summaries = await ledgerSummaries(
+      `    begin
+      Ledger.transaction do
+        raise ActiveRecord::Rollback if params[:dry_run]
+      end
+    rescue StandardError
+      head :internal_server_error
+      return
+    end`,
+      "",
+    );
+    expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+      [500, null, false],
+      [200, null, false],
+      [200, null, false],
+    ]);
+    expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+      ["catch"],
+      [],
+      ["catch"],
+    ]);
+  });
+
+  it("stops at the transaction whose block calls the method that raises it, with one path after it", async () => {
+    const summaries = await ledgerSummaries(
+      `    Ledger.transaction do
+      settle
+    end`,
+      "",
+    );
+    expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+      [200, null, false],
+    ]);
+    expect(conditionsOfShow(summaries, "LedgersController")).toEqual([[]]);
+  });
+
+  it("stops at a record's with_lock, which runs its block in a transaction", async () => {
+    const outcomes = await inLedger(`    Ledger.new.with_lock do
+      settle
+    end`);
+    expect(outcomes).toEqual([[200, null, false]]);
+  });
+
+  it("still reaches the handler from a call outside the transaction", async () => {
+    const outcomes = await inLedger(`    Ledger.transaction do
+      Ledger.first
+    end
+    settle`);
+    expect(outcomes).toContainEqual([409, "rescue_from#0", false]);
+  });
+
+  it("still reaches the handler from a class the transaction doesn't rescue, with no catch path after it", async () => {
+    const summaries = await ledgerSummaries(
+      `    Ledger.transaction do
+      raise ActiveRecord::RecordNotFound if params[:missing]
+    end`,
+      "",
+    );
+    const outcomes = outcomesOfShow(summaries, "LedgersController");
+    expect(outcomes).toContainEqual([409, "rescue_from#0", false]);
+    expect(outcomes).toContainEqual([200, null, false]);
+    expect(conditionsOfShow(summaries, "LedgersController")).not.toContainEqual(
+      ["catch"],
+    );
+  });
+
+  describe("through a helper of the controller that runs its block in a transaction", () => {
+    const atomically = `
+  def atomically
+    Ledger.transaction { yield }
+  end
+`;
+
+    it("stops what a method the block calls raises", async () => {
+      const summaries = await ledgerSummaries(
+        `    atomically do
+      settle
+    end`,
+        atomically,
+      );
+      expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+        [200, null, false],
+      ]);
+      expect(conditionsOfShow(summaries, "LedgersController")).toEqual([[]]);
+    });
+
+    // A helper may run its block more than once, so the block stays a loop inside the try, and the raise's path keeps the loop's test.
+    it("stops what the block raises, and renders after it either way", async () => {
+      const summaries = await ledgerSummaries(
+        `    atomically do
+      raise ActiveRecord::Rollback if params[:dry_run]
+    end`,
+        atomically,
+      );
+      expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+        ["!loop exited via throw: atomically"],
+        ["catch"],
+        ["some iteration of: atomically", "truthinessCheck"],
+      ]);
+      expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+        [200, null, false],
+        [200, null, false],
+        [200, null, false],
+      ]);
+    });
+  });
+
+  it.each([
+    "Ledger.create_or_find_by(name: params[:name])",
+    "Ledger.create_or_find_by!(name: params[:name])",
+    "Ledger.new.with_transaction_returning_status",
+  ])("stops at %s, which runs its block in a transaction", async (call) => {
+    const outcomes = await inLedger(`    ${call} do
+      raise ActiveRecord::Rollback if params[:dry_run]
+    end`);
+    expect(outcomes).toEqual([
+      [200, null, false],
+      [200, null, false],
+    ]);
+  });
+
+  // The handler here is for Rollback alone, so a 409 means the Rollback got out.
+  describe("in a find_or_create_by block, which runs in a transaction from ActiveRecord 7.2", () => {
+    const rescued = "ActiveRecord::Rollback";
+    const findOrCreate = (
+      bang: "" | "!",
+    ) => `    Ledger.find_or_create_by${bang}(name: params[:name]) do
+      raise ActiveRecord::Rollback if params[:dry_run]
+    end`;
+    const statusesWith = async (bang: "" | "!", lockedAt: string) =>
+      outcomesOfShow(
+        await ledgerSummaries(findOrCreate(bang), "", { lockedAt, rescued }),
+        "LedgersController",
+      ).map(([status]) => status);
+
+    it.each(["", "!"] as const)(
+      "reaches the handler with ActiveRecord locked at 6.1, where the block runs before the transaction (find_or_create_by%s)",
+      async (bang) => {
+        expect(await statusesWith(bang, "6.1.7.10")).toContain(409);
+      },
+    );
+
+    it.each(["", "!"] as const)(
+      "stops there with ActiveRecord locked at 7.2 (find_or_create_by%s)",
+      async (bang) => {
+        expect(await statusesWith(bang, "7.2.3.1")).not.toContain(409);
+      },
+    );
+
+    it.each(["", "!"] as const)(
+      "may stop there without a Gemfile.lock, and says why on the handler's outcome (find_or_create_by%s)",
+      async (bang) => {
+        const summaries = await ledgerSummaries(findOrCreate(bang), "", {
+          rescued,
+        });
+        expect(outcomesOfShow(summaries, "LedgersController")).toContainEqual([
+          409,
+          "rescue_from#0",
+          true,
+        ]);
+        expect(reasonsOfShow(summaries)).toContainEqual([
+          409,
+          `suss couldn't read which version of activerecord the project locks, and only 7.2 and later stop ActiveRecord::Rollback raised in the block of find_or_create_by${bang}`,
+        ]);
+      },
+    );
+
+    // A helper's raises are worked out without the path they took, so the reason stops at the helper for now.
+    it("leaves the reason out when the block is in a helper the route calls", async () => {
+      const summaries = await ledgerSummaries(
+        "    ensure_ledger",
+        `
+  def ensure_ledger
+${findOrCreate("")}
+  end
+`,
+        { rescued },
+      );
+      expect(outcomesOfShow(summaries, "LedgersController")).toContainEqual([
+        409,
+        "rescue_from#0",
+        true,
+      ]);
+      expect(
+        reasonsOfShow(summaries).filter(([status]) => status === 409),
+      ).toEqual([[409, null]]);
+    });
+
+    // The paths through the block, the raise's included, join the one where it didn't run after the call.
+    it("renders once after the call, with the calls in the block under the test of whether it ran", async () => {
+      const summaries = await ledgerSummaries(
+        `    Ledger.find_or_create_by(name: params[:name]) do
+      Ledger.create(name: "opening")
+      raise ActiveRecord::Rollback if params[:dry_run]
+    end`,
+        "",
+        { lockedAt: "7.2.3.1", rescued },
+      );
+      const ran =
+        "Ledger.find_or_create_by(name: params[:name]) runs its block";
+      expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+        [],
+        [ran, "catch"],
+      ]);
+      expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+        [200, null, false],
+        [200, null, false],
+      ]);
+      expect(callsOfShow(summaries)[0]).toEqual([
+        ["Ledger.find_or_create_by", []],
+        ["Ledger.create", [ran]],
+      ]);
+    });
+  });
 });
+
+/** The calls each outcome of LedgersController's `show` makes, in order, each beside the tests it runs under. */
+function callsOfShow(
+  summaries: readonly BehavioralSummary[],
+): Array<Array<[string, string[]]>> {
+  const show = summaries.find(
+    (summary) =>
+      summary.kind === "handler" &&
+      summary.identity.exportPath?.join(".") === "LedgersController.show",
+  );
+  return (show?.transitions ?? []).map((transition) =>
+    transition.effects.flatMap(
+      (effect): Array<[string, string[]]> =>
+        effect.type === "invocation"
+          ? [[effect.callee, (effect.preconditions ?? []).map(conditionText)]]
+          : [],
+    ),
+  );
+}
+
+/** Each outcome of LedgersController's `show` as its status, beside the reason it's low confidence, if it is. */
+function reasonsOfShow(
+  summaries: readonly BehavioralSummary[],
+): Array<[unknown, string | null]> {
+  const show = summaries.find(
+    (summary) =>
+      summary.kind === "handler" &&
+      summary.identity.exportPath?.join(".") === "LedgersController.show",
+  );
+  return (show?.transitions ?? []).map((transition) => [
+    transition.output.type === "response" &&
+    transition.output.statusCode?.type === "literal"
+      ? transition.output.statusCode.value
+      : transition.output.type,
+    transition.confidence?.level === "low"
+      ? (transition.confidence.reason ?? null)
+      : null,
+  ]);
+}
+
+/** A Gemfile.lock that locks ActiveRecord at this version. */
+function gemfileLockWith(activeRecord: string): string {
+  return [
+    "GEM",
+    "  remote: https://rubygems.org/",
+    "  specs:",
+    `    activerecord (${activeRecord})`,
+    `      activesupport (= ${activeRecord})`,
+    `    activesupport (${activeRecord})`,
+    "",
+    "DEPENDENCIES",
+    "  activerecord",
+    "",
+  ].join("\n");
+}
