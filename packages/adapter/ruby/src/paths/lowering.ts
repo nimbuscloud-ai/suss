@@ -40,6 +40,7 @@ import type {
 } from "@suss/extractor";
 import type { RbFormatSwitch } from "../pack.js";
 import type { RbNode } from "../parser.js";
+import type { Suppression } from "../suppressingCalls.js";
 
 /**
  * A `return` written in a block belongs to the method the block is written
@@ -330,6 +331,18 @@ function attachedBlockOf(call: RbNode): RbNode | null {
       (child): child is RbNode => child !== null && BLOCK_TYPES.has(child.type),
     ) ?? null
   );
+}
+
+/**
+ * Whether a suppressing call runs its block at most once, so the block's
+ * statements are the call's own and not a loop's: a call a pack lists,
+ * unless a `next` or `break` ends the block early.
+ */
+export function runsBlockOnce(
+  suppression: Suppression,
+  block: RbNode,
+): boolean {
+  return suppression.runsBlock !== "anyNumberOfTimes" && !endsOwnRun(block);
 }
 
 /** Whether a `next`, `break` or `redo` in the block ends a run of the block itself, and not of a loop inside it. */
@@ -986,18 +999,21 @@ class Lowerer {
     if (suppression === null) {
       return loop();
     }
+    // A raise finds the handler by the try's site, so a try without a handler gets no site.
+    const handled = this.mayRescueFrom(node, block);
     const tried = (
       tryBody: StatementBlock<RbNode>,
     ): StructuredStatement<RbNode> => ({
       kind: "try",
+      ...(handled ? { site: node.id } : {}),
       lines: rangeOf(node),
       tryBody,
-      handlers: this.mayRescueFrom(node, block) ? [[]] : [],
+      handlers: handled ? [[]] : [],
       elseBody: null,
       finallyBody: null,
       exitKind: this.exitKindOf(node),
     });
-    if (suppression.runsBlock === "anyNumberOfTimes" || endsOwnRun(block)) {
+    if (!runsBlockOnce(suppression, block)) {
       return tried([loop()]);
     }
     const once = tried(this.lowerBlock(body));

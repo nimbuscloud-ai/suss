@@ -539,7 +539,7 @@ describe("a call a pack lists from a version of a gem", () => {
     ]);
   });
 
-  it("leaves a raise it may not stop to the rescue around it", async () => {
+  it("walks a raise it may not stop into its own handler, and on into the rescue around it", async () => {
     const source = [
       "def show",
       "begin",
@@ -558,12 +558,18 @@ describe("a call a pack lists from a version of a gem", () => {
       packs: [FIND_OR_CREATE],
     });
     const method = root.descendantsOfType("method")[0] as RbNode;
-    const raise = root
-      .descendantsOfType("call")
-      .find((node) => field(node as RbNode, "method")?.text === "raise");
+    const calls = root.descendantsOfType("call") as RbNode[];
+    const raise = calls.find((node) => field(node, "method")?.text === "raise");
+    const call = calls.find(
+      (node) => field(node, "method")?.text === "find_or_create_by",
+    );
+    const begin = root.descendantsOfType("begin")[0] as RbNode;
     expect(
       catchersIn(method, RUBY_EXCEPTIONS, facts)?.(raise as RbNode),
-    ).toMatchObject([{ handlers: [0] }]);
+    ).toMatchObject([
+      { site: call?.id, handlers: [0], surely: false },
+      { site: begin.id, handlers: [0], surely: false },
+    ]);
   });
 
   it("passes the doubt to a project method that runs its block inside the call", async () => {
@@ -753,8 +759,9 @@ describe("the Ruby rescues a raise goes into, and the lines it jumps over", () =
   async function catchersOfEachRaise(
     body: string,
     packs: RubyPack[] = [],
+    after = "",
   ): Promise<unknown[]> {
-    const root = (await parseRuby(`def show\n${body}\nend\n`))
+    const root = (await parseRuby(`def show\n${body}\nend\n${after}`))
       .rootNode as unknown as RbNode;
     const method = root.descendantsOfType("method")[0] as RbNode;
     const facts = factsForFile({ file: "f.rb", root, packs });
@@ -795,12 +802,13 @@ describe("the Ruby rescues a raise goes into, and the lines it jumps over", () =
     ]);
   });
 
-  it("goes into no rescue outside a call that surely stops the raise first", async () => {
+  it("goes into the call that surely stops the raise, skipping the rest of its block, and no rescue outside it", async () => {
     const raises = await catchersOfEachRaise(
       [
         "begin",
         "  Ledger.transaction do",
         "    raise ActiveRecord::Rollback unless ok",
+        "    save",
         "    raise KeyError if missing",
         "  end",
         "rescue StandardError",
@@ -811,7 +819,24 @@ describe("the Ruby rescues a raise goes into, and the lines it jumps over", () =
     );
 
     expect(raises).toEqual([
-      [],
+      [{ handlers: [0], surely: true, skipped: { start: 5, end: 6 } }],
+      [{ handlers: [0], surely: true, skipped: { start: 7, end: 7 } }],
+    ]);
+  });
+
+  it("skips nothing in the block of a project method, which may run it again", async () => {
+    const raises = await catchersOfEachRaise(
+      [
+        "atomically do",
+        "  raise ActiveRecord::Rollback unless ok",
+        "  save",
+        "end",
+      ].join("\n"),
+      [TRANSACTIONS],
+      "def atomically\n  Ledger.transaction { yield }\nend\n",
+    );
+
+    expect(raises).toEqual([
       [{ handlers: [0], surely: true, skipped: undefined }],
     ]);
   });

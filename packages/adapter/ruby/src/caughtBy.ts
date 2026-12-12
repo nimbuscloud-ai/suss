@@ -32,7 +32,11 @@ import {
 import { handlersOver, jumpedOverIn, rescuesAround } from "./handlers.js";
 import { isBareMethodCall, localsVisibleIn } from "./paths/bareCalls.js";
 import { caseArmOf } from "./paths/caseArms.js";
-import { type Catchers, lowerRubyBody } from "./paths/lowering.js";
+import {
+  type Catchers,
+  lowerRubyBody,
+  runsBlockOnce,
+} from "./paths/lowering.js";
 import { constructedClass, raisedClassRef } from "./raises.js";
 import { constantRefCandidates, nestingAt } from "./scope.js";
 import { suppressingNamesIn, suppressionAt } from "./suppressingCalls.js";
@@ -47,6 +51,7 @@ import type {
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  CaughtIn,
   CaughtTest,
   ExceptionRead,
   RaiseAfter,
@@ -86,9 +91,11 @@ export function handlersIn(
 }
 
 /**
- * Which `rescue` clauses may catch each raise in a method, for the
- * lowering, by the class the raise is written with. A raise that a
- * suppressing call around it surely stops goes into none outside the call.
+ * Which handlers may catch each raise in a method, for the lowering: the
+ * `rescue` clauses around it, by the class the raise is written with,
+ * and the calls that rescue what their block raises. The raise goes no
+ * further out than a handler that surely catches it, so a `rescue`
+ * outside a call that surely stops it never sees it.
  */
 export function catchersIn(
   method: RbNode,
@@ -99,57 +106,95 @@ export function catchersIn(
   if (reading === null) {
     return undefined;
   }
+  const suppresses = (call: RbNode): boolean =>
+    suppressionAt(call, facts) !== null;
   return (raise) => {
     const ref = raisedClassRef(raise, reading.nesting, facts);
     const exception =
       ref === null ? UNREAD_CLASS : raisedClassOf(exceptions.read(ref));
-    const stopsAt = callStopping(raise, method, reading);
-    return rescuesAround(
+    const caught: CaughtIn[] = [];
+    const around = handlersOver(
       raise,
-      (one) => one.id === method.id || one.id === stopsAt?.id,
-    ).flatMap(({ at, clauses }) => {
-      if (clauses.length === 0 || runsLater(raise, at)) {
-        return [];
+      (one) => one.id === method.id,
+      suppresses,
+    );
+    for (const { at, clauses } of around) {
+      if (runsLater(raise, at)) {
+        continue;
       }
-      const { handlers, surely } = handlersCatching(
-        clauses.map((clause) => clauseOf(clause, reading)),
-        exception,
-      );
-      return handlers.length === 0
-        ? []
-        : [{ site: at.id, handlers, surely, ...jumpedOverIn(raise, at) }];
-    });
+      const into =
+        at.type === "call"
+          ? stoppedBy(raise, at, method, reading)
+          : rescuedBy(clauses, exception, reading);
+      if (into === null) {
+        continue;
+      }
+      caught.push({
+        site: at.id,
+        ...into,
+        ...jumpedOverIn(raise, at, (block) => runsOnce(block, facts)),
+      });
+      if (into.surely) {
+        break;
+      }
+    }
+    return caught;
   };
 }
 
 const UNREAD_CLASS: ExceptionRead = { exceptionType: null };
 
-/** The innermost call around a raise that surely stops it, so a `rescue` outside the call never sees the raise. */
-function callStopping(
+type Catching = Pick<CaughtIn, "handlers" | "surely">;
+
+/** The `rescue` clauses of a body that may catch a raise of this class, or null when none may. */
+function rescuedBy(
+  clauses: readonly RbNode[],
+  exception: ExceptionRead,
+  reading: Reading,
+): Catching | null {
+  const rescues = clauses.filter((one) => one.type !== "ensure");
+  const { handlers, surely } = handlersCatching(
+    rescues.map((clause) => clauseOf(clause, reading)),
+    exception,
+  );
+  return handlers.length === 0 ? null : { handlers, surely };
+}
+
+/**
+ * Whether a call that rescues what its block raises may stop the raise,
+ * as the empty handler the lowering gives it: surely when it rescues
+ * every class the raise may raise and the run knows the call applies.
+ */
+function stoppedBy(
   raise: RbNode,
+  call: RbNode,
   method: RbNode,
   reading: Reading,
-): RbNode | null {
-  const raised = classesRaisedAt(
+): Catching | null {
+  const rescued = clauseOf(call, reading);
+  const matches = classesRaisedAt(
     raise,
     method,
     reading.exceptions,
     reading.facts,
-  ).map((one) => (one === null ? UNREAD_CLASS : raisedClassOf(one)));
-  const suppresses = (call: RbNode): boolean =>
-    suppressionAt(call, reading.facts) !== null;
-  const stopping = handlersOver(
-    raise,
-    (one) => one.id === method.id,
-    suppresses,
-  ).find(
-    ({ at }) =>
-      at.type === "call" &&
-      suppresses(at) &&
-      mayNotSee(raise, at, reading).thrown === undefined &&
-      raised.every((one) => catchMatch(clauseOf(at, reading), one) === "yes"),
+  ).map((one) =>
+    catchMatch(rescued, one === null ? UNREAD_CLASS : raisedClassOf(one)),
   );
-  return stopping?.at ?? null;
+  if (matches.every((one) => one === "no")) {
+    return null;
+  }
+  const applies = mayNotSee(raise, call, reading).thrown === undefined;
+  return {
+    handlers: [0],
+    surely: applies && matches.every((one) => one === "yes"),
+  };
+}
+
+/** Whether a block is one a suppressing call runs at most once, as the lowering reads it. */
+function runsOnce(block: RbNode, facts: Database | undefined): boolean {
+  const suppression =
+    block.parent === null ? null : suppressionAt(block.parent, facts);
+  return suppression !== null && runsBlockOnce(suppression, block);
 }
 
 function readingOf(

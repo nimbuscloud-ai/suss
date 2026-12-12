@@ -62,24 +62,41 @@ export function handlersOver(
   });
 }
 
-/** The lines the raise jumps over to reach the rescues of `at`, a body `rescuesAround` found. */
+/** Whether the call a block is written with runs it at most once, so the block is no loop. */
+export type RunsOnce = (block: RbNode) => boolean;
+
+/**
+ * The lines the raise jumps over to reach the handlers of `at`: the
+ * rescues of a body `rescuesAround` found, or a call that rescues what
+ * its block raises.
+ */
 export function jumpedOverIn(
   raise: RbNode,
   at: RbNode,
+  runsOnce: RunsOnce = () => false,
 ): Pick<CaughtIn, "skipped"> {
   const skipped = linesJumpedOver(
     raise,
     (node) => node.id === at.id,
     lastRescuedLine(at),
-    RUBY_JUMPS,
+    {
+      ...RUBY_JUMPS,
+      isLoop: (node) =>
+        RUBY_JUMPS.isLoop(node) &&
+        !(BLOCK_TYPES.has(node.type) && runsOnce(node)),
+    },
   );
   return skipped === undefined ? {} : { skipped };
 }
 
-/** The last line of the part of a body that its own rescues cover. */
+/** The last line of the part of a body that its own rescues cover, or of the block a call rescues. */
 function lastRescuedLine(at: RbNode): number {
   if (at.type === "rescue_modifier") {
     return rangeOf(field(at, "body") ?? at).end;
+  }
+  if (at.type === "call") {
+    const block = field(at, "block");
+    return block === null ? 0 : rangeOf(field(block, "body") ?? block).end;
   }
   return partsOf(at)
     .filter((part) => !AFTER_CATCH.has(part.type))

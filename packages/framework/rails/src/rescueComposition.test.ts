@@ -665,6 +665,7 @@ end
     });
   }
 
+  // The path from the raise and the one past it join after the transaction, as they do after a rescue.
   it("stops at the transaction whose block raises it, and renders after it either way", async () => {
     const summaries = await ledgerSummaries(
       `    Ledger.transaction do
@@ -677,8 +678,26 @@ end
       [200, null, false],
     ]);
     expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
-      ["!truthinessCheck"],
+      [],
       ["catch"],
+    ]);
+  });
+
+  it("carries the test the raise was under past the transaction, so a later test of it isn't read both ways", async () => {
+    const summaries = await ledgerSummaries(
+      `    ok = params[:ok]
+    Ledger.transaction do
+      raise ActiveRecord::Rollback unless ok
+      Ledger.first
+    end
+    return head(:conflict) unless ok`,
+      "",
+    );
+    expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+      ["!truthinessCheck"],
+      ["catch", "!truthinessCheck"],
+      ["truthinessCheck"],
+      ["catch", "truthinessCheck"],
     ]);
   });
 
@@ -701,7 +720,7 @@ end
     ]);
     expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
       ["catch"],
-      ["!truthinessCheck"],
+      [],
       ["catch"],
     ]);
   });
@@ -769,7 +788,7 @@ end
       expect(conditionsOfShow(summaries, "LedgersController")).toEqual([[]]);
     });
 
-    // A helper may run its block more than once, so the block stays a loop inside the try.
+    // A helper may run its block more than once, so the block stays a loop inside the try, and the raise's path keeps the loop's test.
     it("stops what the block raises, and renders after it either way", async () => {
       const summaries = await ledgerSummaries(
         `    atomically do
@@ -777,13 +796,15 @@ end
     end`,
         atomically,
       );
-      expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
-        [200, null, false],
-        [200, null, false],
-      ]);
       expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
         ["!loop exited via throw: atomically"],
         ["catch"],
+        ["some iteration of: atomically", "truthinessCheck"],
+      ]);
+      expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+        [200, null, false],
+        [200, null, false],
+        [200, null, false],
       ]);
     });
   });
@@ -869,7 +890,8 @@ ${findOrCreate("")}
       ).toEqual([[409, null]]);
     });
 
-    it("renders after the call on the paths through the block and on the one where it didn't run, with the write in the block only on the first", async () => {
+    // The paths through the block, the raise's included, join the one where it didn't run after the call.
+    it("renders once after the call, with the calls in the block under the test of whether it ran", async () => {
       const summaries = await ledgerSummaries(
         `    Ledger.find_or_create_by(name: params[:name]) do
       Ledger.create(name: "opening")
@@ -880,37 +902,37 @@ ${findOrCreate("")}
       );
       const ran =
         "Ledger.find_or_create_by(name: params[:name]) runs its block";
+      expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
+        [],
+        [ran, "catch"],
+      ]);
       expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
         [200, null, false],
         [200, null, false],
-        [200, null, false],
       ]);
-      expect(conditionsOfShow(summaries, "LedgersController")).toEqual([
-        [ran, "!truthinessCheck"],
-        [ran, "catch"],
-        [`!${ran}`],
-      ]);
-      expect(writesOfShow(summaries)).toEqual([
-        ["Ledger.find_or_create_by", "Ledger.create"],
-        ["Ledger.find_or_create_by", "Ledger.create"],
-        ["Ledger.find_or_create_by"],
+      expect(callsOfShow(summaries)[0]).toEqual([
+        ["Ledger.find_or_create_by", []],
+        ["Ledger.create", [ran]],
       ]);
     });
   });
 });
 
-/** The calls each outcome of LedgersController's `show` makes to the database, in order, up to their arguments. */
-function writesOfShow(summaries: readonly BehavioralSummary[]): string[][] {
+/** The calls each outcome of LedgersController's `show` makes, in order, each beside the tests it runs under. */
+function callsOfShow(
+  summaries: readonly BehavioralSummary[],
+): Array<Array<[string, string[]]>> {
   const show = summaries.find(
     (summary) =>
       summary.kind === "handler" &&
       summary.identity.exportPath?.join(".") === "LedgersController.show",
   );
   return (show?.transitions ?? []).map((transition) =>
-    transition.effects.flatMap((effect) =>
-      effect.type === "interaction" && effect.callee !== undefined
-        ? [effect.callee.split("(")[0] ?? ""]
-        : [],
+    transition.effects.flatMap(
+      (effect): Array<[string, string[]]> =>
+        effect.type === "invocation"
+          ? [[effect.callee, (effect.preconditions ?? []).map(conditionText)]]
+          : [],
     ),
   );
 }
