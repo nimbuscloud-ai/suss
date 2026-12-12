@@ -323,6 +323,26 @@ describe("ActiveSupport's suppress, which rescues the classes it's given", () =>
     expect(await leavesWithPacks(body, raised, [])).toBe(answer);
   });
 
+  it("reads classes spread from a splatted constant", async () => {
+    const errors = "ERRORS = [IOError, KeyError].freeze";
+    expect(
+      await leavesWithPacks(
+        "suppress(*ERRORS) { read }",
+        "KeyError",
+        [],
+        errors,
+      ),
+    ).toBe("no");
+    expect(
+      await leavesWithPacks(
+        "suppress(*ERRORS) { read }",
+        "TypeError",
+        [],
+        errors,
+      ),
+    ).toBe("yes");
+  });
+
   it("covers a project method that runs its block inside it", async () => {
     const quietly = "def quietly\n  suppress(KeyError) { yield }\nend";
     const body = "quietly do\n  read\nend";
