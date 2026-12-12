@@ -449,6 +449,7 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     raiseEndings(method, reading.facts, reading.exceptions),
     undefined,
     handOffs.map(({ call, site }) => ({ call, terminal: site.ending })),
+    reading.exceptions,
   ) ?? [returnBranch(rangeOf(method), effects)];
   const found =
     reading.reads === undefined

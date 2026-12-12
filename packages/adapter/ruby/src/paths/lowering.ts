@@ -29,6 +29,7 @@ import {
 
 import type {
   CaseGroup,
+  CaughtIn,
   ConditionHandle,
   ExitKind,
   StatementBlock,
@@ -92,7 +93,12 @@ export interface RubyLoweringOptions {
    * runs whichever side the path goes on from.
    */
   readonly endings?: boolean;
+  /** Which `rescue` clauses may catch each raise, so the path to it goes on into them. */
+  readonly catchers?: Catchers | undefined;
 }
+
+/** The begins around a raise whose rescues may catch it, innermost first. */
+export type Catchers = (raise: RbNode) => readonly CaughtIn[];
 
 function handleOf(node: RbNode | null): ConditionHandle<RbNode> {
   return node === null
@@ -729,6 +735,7 @@ class Lowerer {
 
     return {
       kind: "try",
+      site: node.id,
       lines: rangeOf(node),
       tryBody: this.lowerAll(
         written.filter((child) => !TRY_CLAUSES.has(child.type)),
@@ -758,6 +765,7 @@ class Lowerer {
   private lowerRescueModifier(node: RbNode): StructuredStatement<RbNode> {
     return {
       kind: "try",
+      site: node.id,
       lines: rangeOf(node),
       tryBody: this.lowerAll(fieldsOf(node, ["body"])),
       handlers: [this.lowerAll(fieldsOf(node, ["handler"]))],
@@ -905,8 +913,15 @@ class Lowerer {
   lower(node: RbNode): StructuredStatement<RbNode> {
     const exit = this.exitOf(node);
     if (exit !== null) {
+      const caughtIn =
+        exit === "throw" ? (this.options.catchers?.(node) ?? []) : [];
       const statement = this.attach(
-        { kind: "exit", exit, exitKind: this.exitKindOf(node) },
+        {
+          kind: "exit",
+          exit,
+          exitKind: this.exitKindOf(node),
+          ...(caughtIn.length === 0 ? {} : { caughtIn }),
+        },
         [node],
       );
       // One in a branch inside the value already ended the path it is on.

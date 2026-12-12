@@ -59,7 +59,7 @@ export function withResponseReads(
   }
   const reading = responseReading(reads);
   const placeOf = placesInResponse(found, reading);
-  const siteOf = effectSitesIn(body, found);
+  const siteOf = effectSitesIn(body, found, reads.facts);
   const placed = found.flatMap((node) => {
     const place = placeOf(node);
     return place !== null &&

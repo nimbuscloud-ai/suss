@@ -29,12 +29,7 @@ import {
   withWrapperMetadata,
 } from "@suss/behavioral-ir";
 
-import {
-  type Answer,
-  type ExceptionRead,
-  getsOut,
-  handedOnBy,
-} from "./caughtOnTheWay.js";
+import { raiseLeaves } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
 import { unreachableOf } from "./settledConditions.js";
@@ -73,7 +68,10 @@ import type {
   WrapperReference,
 } from "@suss/behavioral-ir";
 import type { FailureDelivery, RedirectDelivery } from "./framework.js";
-import type { ConditionSource } from "./paths/structuredStatement.js";
+import type {
+  ConditionSource,
+  LineRange,
+} from "./paths/structuredStatement.js";
 import type { DefaultedReading, Reading } from "./reading.js";
 
 export { requestBindingFrom, type SourcesOfValues } from "./bindingFrom.js";
@@ -86,6 +84,9 @@ export {
   catchMatch,
   classLibrariesOf,
   type ExceptionRead,
+  handlersCatching,
+  raiseLeaves,
+  throwHandedOn,
 } from "./caughtOnTheWay.js";
 export { claimBinding } from "./claimBinding.js";
 export { clientResponseOf } from "./clientResponse.js";
@@ -180,6 +181,11 @@ export { IdMap, IdSet } from "./paths/nodeIdentity.js";
 export { EnclosingNodes } from "./paths/nodeReads.js";
 export { SKIP_CHILDREN, walkDescendants } from "./paths/nodeWalk.js";
 export {
+  type JumpSyntax,
+  linesJumpedOver,
+  skippedBy,
+} from "./paths/skippedLines.js";
+export {
   type CallsInBody,
   enumerateWithCalls,
   type StatementReading,
@@ -216,6 +222,7 @@ export {
   type ResponseReading,
   readShapeOf,
 } from "./responseReads.js";
+export { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
 export { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
 export { statusFromThrownFields } from "./thrownStatus.js";
@@ -327,6 +334,7 @@ export type {
 } from "./framework.js";
 export type { LanguageAdapter } from "./languageAdapter.js";
 export type {
+  CaughtThrow,
   KeepsArms,
   StructuredPathConditionsInput,
   StructuredPathConditionsResult,
@@ -337,6 +345,7 @@ export type { ParsedNode } from "./paths/nodeReads.js";
 export type { ChildrenOf, NodeVisitor } from "./paths/nodeWalk.js";
 export type {
   CaseGroup,
+  CaughtIn,
   ConditionHandle,
   ConditionInfo,
   ConditionSource,
@@ -553,11 +562,16 @@ export interface RawBranch {
    * pass before this path reached the terminal.
    */
   loopAround?: { start: number; end: number };
+  /**
+   * The lines a throw jumped over on this path, from the throw to the end
+   * of the try body whose handler it went to. Nothing written there ran.
+   */
+  skipped?: readonly LineRange[];
   /** The class of what the branch raises: the response that raising it sends, or a throw. */
   raised?: RaisedClass;
   /**
    * The handlers around each place the branch raises. A branch they surely
-   * catch is dropped, so set this only where the handler's path covers it.
+   * catch is dropped, and the paths into the handler carry its conditions.
    */
   caughtBy?: CaughtBy[][];
   /** On a path through an error handler, what it asks of the error it was handed. */
@@ -1115,39 +1129,6 @@ export function assembleSummary(
     ...(raw.rejects === true ? { rejects: true as const } : {}),
     ...(metadata !== null ? { metadata } : {}),
   };
-}
-
-/** Whether a branch's raise leaves the unit, past the handlers the adapter found around it. */
-export function raiseLeaves(
-  branch: Pick<RawBranch, "terminal" | "raised" | "caughtBy">,
-): Answer {
-  if (branch.caughtBy === undefined) {
-    return "yes";
-  }
-  return getsOut(branch.caughtBy, exceptionOfBranch(branch), "thrown");
-}
-
-/** Whether the `catch` among these handlers that catches the branch's throw passes it to a function the caller passed in. */
-export function throwHandedOn(
-  branch: Pick<RawBranch, "terminal" | "raised">,
-  caughtBy: readonly (readonly CaughtBy[])[],
-): boolean {
-  return handedOnBy(caughtBy, exceptionOfBranch(branch));
-}
-
-function exceptionOfBranch(
-  branch: Pick<RawBranch, "terminal" | "raised">,
-): ExceptionRead {
-  const ancestry = branch.terminal.exceptionAncestry;
-  return (
-    branch.raised ?? {
-      exceptionType: branch.terminal.exceptionType,
-      exceptionAncestors: ancestry?.ancestors,
-      ancestryIncomplete: ancestry?.incomplete,
-      mayBeSubclass: branch.terminal.mayBeSubclass,
-      ...branch.terminal.libraries,
-    }
-  );
 }
 
 /** Each semantics family gets its own key space under `metadata`, so HTTP and

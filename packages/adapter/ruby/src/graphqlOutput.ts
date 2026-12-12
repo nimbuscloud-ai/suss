@@ -530,6 +530,8 @@ export function resolverBranches(read: ResolverRead): RawBranch[] {
     raiseEndings(method, facts, read.exceptions),
     (statement, location) =>
       endingAt(valuesReturnedAt(method, statement)[0], location),
+    [],
+    read.exceptions,
   ) ?? [
     {
       conditions: [],

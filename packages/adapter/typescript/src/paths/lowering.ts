@@ -17,6 +17,7 @@ import {
 
 import {
   type CaseGroup,
+  type CaughtIn,
   type ConditionHandle,
   type ExitKind,
   type StatementBlock,
@@ -40,6 +41,7 @@ import {
 } from "../walk/rawDescent.js";
 import { peelValue } from "../walk/unwrap.js";
 import { caseArmOf, caseArmText } from "./caseArms.js";
+import { jumpedOverIn } from "./skippedLines.js";
 
 import type { ConditionNode } from "../conditions.js";
 
@@ -332,6 +334,7 @@ function buildStructured(
     const finallyBlock = stmt.getFinallyBlock();
     return {
       kind: "try",
+      site: stmt,
       lines: lineRangeOf(stmt),
       tryBody: lowerList(stmt.getTryBlock().getStatements(), ctx),
       handlers:
@@ -351,7 +354,12 @@ function buildStructured(
     return { kind: "exit", exit: "return", exitKind };
   }
   if (Node.isThrowStatement(stmt)) {
-    return { kind: "exit", exit: "throw", exitKind };
+    return {
+      kind: "exit",
+      exit: "throw",
+      exitKind,
+      caughtIn: catchesAround(stmt, ctx.func),
+    };
   }
   if (Node.isBreakStatement(stmt)) {
     return { kind: "exit", exit: "break", exitKind };
@@ -361,6 +369,34 @@ function buildStructured(
   }
 
   return { kind: "opaque", exitKind };
+}
+
+/** The tries around a throw whose `catch` catches it, innermost first. A `catch` catches anything. */
+function catchesAround(stmt: Node, func: Node): CaughtIn[] {
+  const found: CaughtIn[] = [];
+  let child = stmt;
+  let parent = stmt.getParent();
+  while (
+    parent !== undefined &&
+    child !== func &&
+    !OWN_SCOPE_KINDS.has(child.getKind())
+  ) {
+    if (
+      Node.isTryStatement(parent) &&
+      parent.getTryBlock() === child &&
+      parent.getCatchClause() !== undefined
+    ) {
+      found.push({
+        site: parent,
+        handlers: [0],
+        surely: true,
+        ...jumpedOverIn(stmt, parent),
+      });
+    }
+    child = parent;
+    parent = parent.getParent();
+  }
+  return found;
 }
 
 /**

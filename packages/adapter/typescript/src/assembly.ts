@@ -17,10 +17,12 @@ import {
 } from "ts-morph";
 
 import {
+  carryRethrows,
   classTestsOn,
   firesOn,
   handOffAt,
   runsBefore,
+  skippedBy,
   splitAtHandOffs,
   throwHandedOn,
   withSettledCondition,
@@ -39,6 +41,7 @@ import {
   caughtTestOf,
   type HandlersIn,
   handlersIn,
+  rethrownTry,
   rethrowsWhatCallsRaise,
 } from "./resolve/caughtBy.js";
 import { raisedClassOf } from "./resolve/exceptionClasses.js";
@@ -75,6 +78,8 @@ import type { Effect, HandedError } from "@suss/behavioral-ir";
 import type {
   AccessRecognizer,
   BodyContent,
+  BranchOnPath,
+  CaughtThrow,
   EffectSite,
   HandOffCall,
   InvocationRecognizer,
@@ -112,11 +117,9 @@ const preconditionsOf = (effect: RawEffect): RawCondition[] | undefined =>
   effect.type === "invocation" ? effect.preconditions : undefined;
 
 /**
- * The class a throw throws, and the handlers around it. A throw without a
- * status keeps its branch whatever catches it, because the branch is the
- * only place its condition is recorded, so its class is recorded only
- * where it leaves the function. A throw of what a catch caught is marked
- * where the calls in its `try` pass on what they raise.
+ * The class a throw throws, and the handlers around it. A throw of what a
+ * catch caught is marked where the calls in its `try` pass on what they
+ * raise.
  */
 function underHandlers(
   node: Node,
@@ -128,6 +131,7 @@ function underHandlers(
     return {};
   }
   const caughtBy = handlers.around(node);
+  const under = caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] };
   const raised = raisedClassOf(node.getExpression());
   const thrown: Pick<RawBranch, "raised"> =
     raised === null
@@ -146,21 +150,12 @@ function underHandlers(
   const passedToNext =
     caughtBy.length > 0 && throwHandedOn({ terminal, ...thrown }, [caughtBy]);
   const handedOn = passedToNext ? { handedOn: true as const } : {};
-  if (
-    terminal.statusCode !== null ||
-    terminal.statusWhenUncaught !== undefined
-  ) {
-    return {
-      ...thrown,
-      ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
-      ...handedOn,
-    };
+  const hasStatus =
+    terminal.statusCode !== null || terminal.statusWhenUncaught !== undefined;
+  if (!hasStatus && rethrowsWhatCallsRaise(node, func)) {
+    return { raisedAtCalls: true, ...under, ...handedOn };
   }
-
-  if (caughtBy.length > 0) {
-    return handedOn;
-  }
-  return rethrowsWhatCallsRaise(node, func) ? { raisedAtCalls: true } : thrown;
+  return { ...thrown, ...under, ...handedOn };
 }
 
 /** Which parameter an error handler takes the error in, from the terminals the adapter reads it with. */
@@ -488,18 +483,16 @@ export function extractRawBranches(
     errorParameter:
       errorPosition === undefined ? null : { func, position: errorPosition },
   }).filter((site) => !writesTerminal(site.node, matched));
-  const { byTerminal, placement, marks, conditionalMarks } =
-    computePathConditions(
-      func,
-      [
-        ...terminals.map(({ node }) => node),
-        ...handOffs.map(({ call }) => call),
-      ],
-      barriers,
-      endings,
-      keepsArms,
-      writes.map(({ node }) => node),
-    );
+  const paths = computePathConditions(
+    func,
+    [...terminals.map(({ node }) => node), ...handOffs.map(({ call }) => call)],
+    barriers,
+    endings,
+    keepsArms,
+    writes.map(({ node }) => node),
+  );
+  const { byTerminal, placement, marks, conditionalMarks } = paths;
+  const caughtOn = paths.caughtThrows ?? new Map<Node, CaughtThrow<Node>[][]>();
   // A path through a send suss read doesn't also send one it didn't read.
   const sends = sendsOf(terminals);
   const nothingSentOn = (unread: Node[]) =>
@@ -521,8 +514,10 @@ export function extractRawBranches(
     .filter(({ terminal }) => terminal.unreadSend === true)
     .map(({ node }) => node);
   if (unreadNodes.length > 0) {
-    for (const [node, paths] of nothingSentOn(unreadNodes).byTerminal) {
-      byTerminal.set(node, paths);
+    const nothingSent = nothingSentOn(unreadNodes);
+    for (const [node, unsent] of nothingSent.byTerminal) {
+      byTerminal.set(node, unsent);
+      caughtOn.set(node, nothingSent.caughtThrows?.get(node) ?? []);
     }
   }
 
@@ -580,29 +575,32 @@ export function extractRawBranches(
       if (pathResult.fallthrough.length > 0) {
         terminals.push(synthetic);
         byTerminal.set(synthetic.node, pathResult.fallthrough);
+        caughtOn.set(synthetic.node, pathResult.fallthroughCaughtThrows ?? []);
       }
     }
   }
 
   const settled = new Map<Node, SettledCondition | null>();
   const handlers = handlersIn(func);
-  const branchesAt = (
+  const placedAt = (
     node: Node,
     terminal: RawTerminal,
     whenAlso?: RawCondition,
     sendsWrittenStatus = false,
-  ): RawBranch[] => {
+  ): BranchOnPath<Node>[] => {
     // A terminal that no path from the entry reaches doesn't make a
     // branch, since a terminal that cannot fire is not behavior.
     const conditionLists = byTerminal.get(node) ?? [];
     const marksOnPaths = marks.get(node) ?? [];
+    const caughtOnPaths = caughtOn.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
     const raise = underHandlers(node, terminal, handlers, func);
     const branchOn = (
       infos: ConditionInfo[],
+      caughtThrows: readonly CaughtThrow<Node>[],
       sent: RawTerminal,
       alsoWhen: readonly (RawCondition | undefined)[],
-    ): RawBranch => {
+    ): BranchOnPath<Node> => {
       const fromError =
         sent.statusCode?.type === "dynamic"
           ? sent.statusCode.fromError
@@ -626,39 +624,49 @@ export function extractRawBranches(
         ),
         ...alsoWhen.flatMap((one) => (one === undefined ? [] : [one])),
       ];
-      return {
+      const branch: RawBranch = {
         conditions,
         terminal: sent,
         effects: [] as RawEffect[],
         location: sent.location,
         ...(loopAround === undefined ? {} : { loopAround }),
+        ...skippedBy(caughtThrows),
         isDefault: isDefaultConditionList(infos),
         ...raise,
         ...(handed === null ? {} : { handedError: handed }),
       };
+      return { branch, terminal: node, caughtThrows };
     };
-    return conditionLists.flatMap((infos, at): RawBranch[] => {
+    return conditionLists.flatMap((infos, at): BranchOnPath<Node>[] => {
+      const caughtThrows = caughtOnPaths[at] ?? [];
       const written = sendsWrittenStatus
         ? statusesAfter(marksOnPaths[at] ?? [])
         : [];
       if (written.length === 0) {
-        return [branchOn(infos, terminal, [whenAlso])];
+        return [branchOn(infos, caughtThrows, terminal, [whenAlso])];
       }
       return written.map((status) =>
-        branchOn(infos, { ...terminal, statusCode: status.statusCode }, [
-          whenAlso,
-          status.whenAlso,
-        ]),
+        branchOn(
+          infos,
+          caughtThrows,
+          { ...terminal, statusCode: status.statusCode },
+          [whenAlso, status.whenAlso],
+        ),
       );
     });
   };
-  const rawBranches: RawBranch[] = terminals.flatMap((found) =>
-    branchesAt(
-      found.node,
-      found.terminal,
-      found.whenAlso,
-      found.sendsWrittenStatus === true,
+  const branchesAt = (node: Node, terminal: RawTerminal): RawBranch[] =>
+    placedAt(node, terminal).map(({ branch }) => branch);
+  const rawBranches = carryRethrows(
+    terminals.flatMap((found) =>
+      placedAt(
+        found.node,
+        found.terminal,
+        found.whenAlso,
+        found.sendsWrittenStatus === true,
+      ),
     ),
+    (node) => rethrownTry(node, func),
   );
 
   // Two branches with the same conditions, terminal and location are

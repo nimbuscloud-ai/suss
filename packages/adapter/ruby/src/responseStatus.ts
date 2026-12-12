@@ -14,12 +14,14 @@
 
 import {
   absentReading,
+  carryRethrows,
   effectsFiringOn,
   enumerateWithCalls,
   handOffAt,
   MAX_HELPER_PATHS,
   onHelperNamesAsText,
   reachingEnd,
+  skippedBy,
   splitAtHandOffs,
   unreadableReading,
   withSettledCondition,
@@ -38,7 +40,9 @@ import {
   readCallArgs,
   statementsOf,
 } from "./ast.js";
+import { catchersIn, rethrownBegin } from "./caughtBy.js";
 import { claimedIn, claimingMethodOf } from "./claims.js";
+import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { isBareMethodCall, localNamesIn } from "./paths/bareCalls.js";
 import { effectSitesIn, methodBody } from "./paths/effects.js";
 import { lowerRubyBody } from "./paths/lowering.js";
@@ -60,6 +64,8 @@ import { evaluatedValue } from "./values/evaluator.js";
 import type { Effect, Predicate, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  BranchOnPath,
+  CaughtThrow,
   ConditionInfo,
   HandOffCall,
   KeepsArms,
@@ -73,6 +79,7 @@ import type {
 } from "@suss/extractor";
 import type { Range } from "./ast.js";
 import type { UnderHandlers } from "./caughtBy.js";
+import type { RunExceptions } from "./exceptionClasses.js";
 import type { ControllerActions, RbStatusCall, RbStatusWrite } from "./pack.js";
 import type { RbNode } from "./parser.js";
 import type { RaiseRead, RaisesRead } from "./raisedStatuses.js";
@@ -524,6 +531,11 @@ interface Outcome {
   loopAround?: Range | undefined;
   /** True for a path that reached no response call of its own. */
   fellThrough?: boolean;
+  skipped?: RawBranch["skipped"];
+}
+
+function skippedOf(outcome: Outcome): Pick<RawBranch, "skipped"> {
+  return outcome.skipped === undefined ? {} : { skipped: outcome.skipped };
 }
 
 /** `fallthrough` says what a path that writes no response of its own does. A filter hands the request on, and an action responds with the library's default. */
@@ -709,6 +721,7 @@ function branchOf(
       effects: [],
       location: outcome.location,
       ...loopAroundOf(outcome),
+      ...skippedOf(outcome),
       isDefault: outcome.conditions.length === 0,
     },
     body,
@@ -735,6 +748,7 @@ function handsOnBranch(outcome: Outcome, body: PlacedBodyEffects): RawBranch {
       effects: [],
       location: outcome.location,
       ...loopAroundOf(outcome),
+      ...skippedOf(outcome),
       isDefault: outcome.conditions.length === 0,
     },
     body,
@@ -765,6 +779,7 @@ export function returnPathBranches(
   raises: readonly EndingCall[] = [],
   endingOfReturn: ReturnEnding = returnWithoutValue,
   reached: readonly EndingCall[] = [],
+  exceptions: RunExceptions = RUBY_EXCEPTIONS,
 ): RawBranch[] | null {
   const body = statementsOf(method);
   if (body === null) {
@@ -787,6 +802,7 @@ export function returnPathBranches(
     ...clauseEnds,
   ];
   const claimed = claimedIn(method, facts);
+  const catchers = catchersIn(method, exceptions, facts);
   // The lowering already knows a raise leaves the method, so only an
   // exit call is passed as one that ends it.
   const enumerated = enumerateWithCalls({
@@ -798,6 +814,7 @@ export function returnPathBranches(
         responseCalls: exitCalls,
         claimed,
         endings: true,
+        catchers,
       }),
     keepsArms,
   });
@@ -812,71 +829,89 @@ export function returnPathBranches(
     facts,
     settled: new Map(),
   };
-  const branches: RawBranch[] = [];
+  const branches: BranchOnPath<RbNode | null>[] = [];
   const push = (
-    paths: readonly ConditionInfo<RbNode>[][],
+    reached: PathsReached,
     terminal: RawTerminal,
     at: RbNode | null,
-    under: UnderHandlers = {},
+    ending?: EndingCall,
+    raise: RbNode | null = null,
   ): void => {
     const placement = at === null ? undefined : enumerated.placement.get(at);
-    for (const path of paths) {
+    reached.paths.forEach((path, index) => {
       const conditions = path.map((condition) =>
         conditionOf(condition, reading),
       );
-      branches.push(
-        withEffectsThatRun(
-          {
-            conditions,
-            terminal,
-            effects: [],
-            location: terminal.location,
-            ...loopAroundOf({ loopAround: placement?.loopAround }),
-            ...under,
-            isDefault: conditions.length === 0,
-          },
-          { effects },
-        ),
+      const caughtThrows = reached.caughtThrows[index] ?? [];
+      const branch = withEffectsThatRun(
+        {
+          conditions,
+          terminal,
+          effects: [],
+          location: terminal.location,
+          ...loopAroundOf({ loopAround: placement?.loopAround }),
+          ...skippedBy(caughtThrows),
+          ...ending?.under,
+          isDefault: conditions.length === 0,
+        },
+        { effects },
       );
-    }
+      branches.push({ branch, terminal: raise, caughtThrows });
+    });
   };
+  const pathsTo = (key: RbNode): PathsReached => ({
+    paths: enumerated.byTerminal.get(key) ?? [],
+    caughtThrows: enumerated.caughtThrows.get(key) ?? [],
+  });
 
   for (const statement of returns) {
     push(
-      enumerated.byTerminal.get(statement) ?? [],
+      pathsTo(statement),
       endingOfReturn(statement, rangeOf(statement)),
       statement,
     );
   }
-  for (const ending of [...exits, ...raises]) {
+  for (const ending of exits) {
+    push(pathsTo(ending.call), ending.terminal, ending.call, ending);
+  }
+  for (const ending of raises) {
     push(
-      enumerated.byTerminal.get(ending.call) ?? [],
+      pathsTo(ending.call),
       ending.terminal,
       ending.call,
-      ending.under,
+      ending,
+      ending.call,
     );
   }
   for (const rescue of clauseEnds.length === 0 ? [] : rescues) {
-    push(
-      enumerated.byTerminal.get(rescue) ?? [],
-      endingOfReturn(rescue, rangeOf(rescue)),
-      rescue,
-    );
+    push(pathsTo(rescue), endingOfReturn(rescue, rangeOf(rescue)), rescue);
   }
   push(
     clauseEnds.length === 0
-      ? enumerated.fallthrough
-      : (enumerated.byTerminal.get(body) ?? []),
+      ? {
+          paths: enumerated.fallthrough,
+          caughtThrows: enumerated.fallthroughCaughtThrows,
+        }
+      : pathsTo(body),
     endingOfReturn(null, rangeOf(method)),
     null,
   );
   reached.forEach((one, index) => {
     const key = enumerated.keys[index];
     if (key !== undefined) {
-      push(enumerated.byTerminal.get(key) ?? [], one.terminal, key);
+      push(pathsTo(key), one.terminal, key);
     }
   });
-  return branches.length === 0 ? null : branches;
+  const carried = carryRethrows(branches, (raise) =>
+    raise === null ? undefined : rethrownBegin(raise, facts),
+  );
+  return carried.length === 0 ? null : carried;
+}
+
+/** The paths to one terminal, and the throws a handler caught on each. */
+interface PathsReached {
+  paths: readonly ConditionInfo<RbNode>[][];
+  caughtThrows: readonly (readonly CaughtThrow<RbNode>[])[];
 }
 
 /** Each class a raise may raise, as the body's reading has it, or one the source computes when the reading has none. */
@@ -986,6 +1021,7 @@ export function responseBranches(
         formatSwitch: pattern.formatSwitch,
         claimed,
         endings: true,
+        catchers: options.raises?.catchers,
       }),
   });
   const homes = enumerated.lowered.terminalHome;
@@ -1036,6 +1072,7 @@ export function responseBranches(
         : undefined;
     const loopAround = enumerated.placement.get(terminal)?.loopAround;
     const passed = enumerated.marks.get(terminal) ?? [];
+    const caught = enumerated.caughtThrows.get(terminal) ?? [];
     for (const [at, path] of (
       enumerated.byTerminal.get(terminal) ?? []
     ).entries()) {
@@ -1045,6 +1082,7 @@ export function responseBranches(
         ...(body === undefined ? {} : { body }),
         location: rangeOf(terminal),
         loopAround,
+        ...skippedBy(caught[at]),
         // A bare `return` wrote no response, so a filter that takes it
         // hands the request on the same as one that reaches its end.
         ...(responder === undefined ? { fellThrough: true } : {}),
@@ -1061,14 +1099,16 @@ export function responseBranches(
       ),
       location: rangeOf(method),
       fellThrough: true,
+      ...skippedBy(enumerated.fallthroughCaughtThrows[at]),
     });
   }
 
   const read = options.raises;
   const placed: PlacedBodyEffects = { effects, extraEffects };
-  const raised = raises.flatMap((call) => {
+  const raisedOnPaths = raises.flatMap((call) => {
     const loopAround = enumerated.placement.get(call)?.loopAround;
     const paths = enumerated.byTerminal.get(call) ?? [];
+    const caughtOnPaths = enumerated.caughtThrows.get(call) ?? [];
     return raisedAt(read, call).flatMap(({ exception, under }) => {
       const terminal = raisedTerminal(
         pattern,
@@ -1076,23 +1116,28 @@ export function responseBranches(
         read?.handlers ?? [],
         rangeOf(call),
       );
-      return paths.map(
-        (path): RawBranch =>
-          withEffectsThatRun(
-            {
-              conditions: conditionsOf(path),
-              terminal,
-              effects: [],
-              location: terminal.location,
-              ...loopAroundOf({ loopAround }),
-              ...under,
-              isDefault: false,
-            },
-            placed,
-          ),
-      );
+      return paths.map((path, index): BranchOnPath<RbNode> => {
+        const caughtThrows = caughtOnPaths[index] ?? [];
+        const branch = withEffectsThatRun(
+          {
+            conditions: conditionsOf(path),
+            terminal,
+            effects: [],
+            location: terminal.location,
+            ...loopAroundOf({ loopAround }),
+            ...skippedBy(caughtThrows),
+            ...under,
+            isDefault: false,
+          },
+          placed,
+        );
+        return { branch, terminal: call, caughtThrows };
+      });
     });
   });
+  const raised = carryRethrows(raisedOnPaths, (call) =>
+    rethrownBegin(call, options.facts),
+  );
 
   if (outcomes.length === 0 && raised.length === 0) {
     return null;
@@ -1106,12 +1151,15 @@ export function responseBranches(
       key === undefined ? undefined : enumerated.placement.get(key)?.loopAround;
     const paths =
       key === undefined ? [] : (enumerated.byTerminal.get(key) ?? []);
+    const caught =
+      key === undefined ? [] : (enumerated.caughtThrows.get(key) ?? []);
     return paths.map(
-      (path): RawBranch => ({
+      (path, at): RawBranch => ({
         conditions: conditionsOf(path),
         ...reachingEnd(site),
         effects: [],
         ...loopAroundOf({ loopAround }),
+        ...skippedBy(caught[at]),
         isDefault: false,
       }),
     );

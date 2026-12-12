@@ -5158,6 +5158,76 @@ describe("response property semantics", () => {
     );
     expect(hasTruthiness).toBe(true);
   });
+
+  describe("a client's throw into the catch around it", () => {
+    /** Each transition as its output, line, condition kinds and the calls on it. */
+    async function outlineOf(source: string): Promise<string[]> {
+      const project = createTestProject();
+      project.createSourceFile("consumer.ts", source);
+      const adapter = createTypeScriptAdapter({
+        project,
+        frameworks: [fetchPackWithSemantics],
+      });
+      const [summary] = await adapter.extractAll();
+      return (summary?.transitions ?? []).map((t) => {
+        const output =
+          t.output.type === "throw"
+            ? `throw ${t.output.exceptionType ?? "?"}`
+            : t.output.type;
+        const conditions = t.conditions.map((c) => c.type).join(",");
+        const calls = t.effects.flatMap((e) =>
+          e.type === "invocation" ? [e.callee] : [],
+        );
+        return `${output} @${t.location.start} [${conditions}] ${calls.join(",")}`;
+      });
+    }
+
+    it("ends the failed response on the catch's return, without the reads the throw skipped", async () => {
+      const outline = await outlineOf(`
+      export async function loadUser() {
+        try {
+          const res = await fetch("/users/1");
+          if (!res.ok) {
+            throw new Error("request failed");
+          }
+          return await res.json();
+        } catch {
+          return null;
+        }
+      }
+    `);
+
+      expect(outline).toEqual([
+        "return @8 [negation] fetch,res.json",
+        "return @10 [opaque] fetch,res.json",
+        "return @10 [negation] fetch",
+      ]);
+    });
+
+    it("gives a rethrow of what was caught the class of the throw that reached the catch", async () => {
+      const outline = await outlineOf(`
+      class NotFound extends Error {}
+      export async function loadUser() {
+        try {
+          const res = await fetch("/users/1");
+          if (res.status === 404) {
+            throw new NotFound("missing");
+          }
+          return await res.json();
+        } catch (error) {
+          console.error(error);
+          throw error;
+        }
+      }
+    `);
+
+      expect(outline).toEqual([
+        "return @9 [negation] fetch,res.json",
+        "throw error @12 [opaque] fetch,res.json,console.error",
+        "throw NotFound @12 [comparison] fetch,console.error",
+      ]);
+    });
+  });
 });
 
 describe("a client called as a function with one config object", () => {

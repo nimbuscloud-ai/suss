@@ -51,7 +51,7 @@ export interface PlacedEffect<E> {
 /** What the branch test reads off a branch. */
 export type BranchEnding = Pick<
   RawBranch,
-  "conditions" | "terminal" | "loopAround"
+  "conditions" | "terminal" | "loopAround" | "skipped"
 >;
 
 /**
@@ -67,13 +67,21 @@ export function firesOn(site: EffectSite, branch: BranchEnding): boolean {
   }
   if (
     !guardsHoldOn(site.preconditions, branch.conditions) ||
-    endsInAnotherClause(site, branch)
+    endsInAnotherClause(site, branch) ||
+    skippedOn(site, branch)
   ) {
     return false;
   }
   return runsBefore(
     site.cleansUpFrom ?? site.line,
     branch.terminal.location.end,
+  );
+}
+
+/** Whether a throw on the branch jumped over the line the call is written on. */
+function skippedOn(site: EffectSite, branch: BranchEnding): boolean {
+  return (branch.skipped ?? []).some(
+    (lines) => site.line >= lines.start && site.line <= lines.end,
   );
 }
 
@@ -97,6 +105,7 @@ export function readsOn(
   return (
     (site.preconditions ?? []).every(holds) &&
     !endsInAnotherClause(site, branch) &&
+    !skippedOn(site, branch) &&
     runsBefore(site.cleansUpFrom ?? site.line, branch.terminal.location.end)
   );
 }

@@ -89,6 +89,18 @@ export interface LineRange {
   readonly end: number;
 }
 
+/** A try whose handlers may catch a throw written in its body, and which of them. */
+export interface CaughtIn {
+  /** The `site` of the try. */
+  readonly site: unknown;
+  /** The handlers that may catch it, by their place in the try's `handlers`. */
+  readonly handlers: readonly number[];
+  /** Whether one of them surely catches it, so it goes no further out. */
+  readonly surely: boolean;
+  /** The lines in the try body the throw jumps over on its way to the handlers, when the language reads them. */
+  readonly skipped?: LineRange;
+}
+
 /**
  * One statement in the unit's control flow, already lowered out of the
  * source language. `kind` says which construct it is, `condition` (where
@@ -137,10 +149,18 @@ export type StructuredStatement<Cond = unknown> =
        * nothing before it can leave, and otherwise the unit degrades.
        */
       readonly finallyBody: StatementBlock<Cond> | null;
+      /** The language's own node for the try, which a throw's `caughtIn` refers to it by. */
+      readonly site?: unknown;
     })
   | (LoweredStatementParts<Cond> & {
       readonly kind: "exit";
       readonly exit: "return" | "throw" | "break" | "continue";
+      /**
+       * For a throw, the tries around it whose handlers may catch it,
+       * innermost first. A path that ends here goes on into each handler
+       * listed, with the conditions it had at the throw.
+       */
+      readonly caughtIn?: readonly CaughtIn[];
     })
   | (LoweredStatementParts<Cond> & {
       /** Anything else: expression statements, declarations, and any statement the enumeration does not branch on. */

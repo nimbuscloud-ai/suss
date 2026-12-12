@@ -53,6 +53,7 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import {
+  type CaughtThrow,
   enumerateStructuredPaths,
   type KeepsArms,
   PathBudgetExceeded,
@@ -100,6 +101,9 @@ export interface PathConditionsResult {
   fallthrough: TerminalPaths;
   /** The marks each path in `fallthrough` passed, in order, at the same index. */
   fallthroughMarks: Node[][];
+  /** The throws a handler caught on each path, at the same place as the path. */
+  caughtThrows?: Map<Node, (readonly CaughtThrow<Node>[])[]>;
+  fallthroughCaughtThrows?: (readonly CaughtThrow<Node>[])[];
   /** The loop around each terminal written in one, keyed by terminal node. */
   placement: Map<Node, TerminalPlacement>;
   /**
@@ -311,6 +315,8 @@ function composeExpressionLevel(
     marks: result.marks,
     fallthrough: result.fallthrough,
     fallthroughMarks: result.fallthroughMarks,
+    caughtThrows: result.caughtThrows,
+    fallthroughCaughtThrows: result.fallthroughCaughtThrows,
     placement: result.placement,
   };
 }

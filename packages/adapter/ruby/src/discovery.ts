@@ -46,7 +46,7 @@ import {
   declaredName,
   enclosingClassKey,
 } from "./baseClass.js";
-import { handlersIn, withHandlers } from "./caughtBy.js";
+import { catchersIn, handlersIn, withHandlers } from "./caughtBy.js";
 import { askClientCallReads, clientCallUnits } from "./clientCalls.js";
 import { createConstantFileCache } from "./constantPath.js";
 import { rubyModuleOps } from "./declaredDiscovery.js";
@@ -955,7 +955,10 @@ function raisesReadIn(
   for (const raise of raisesRead(method, bodyRead.exceptions, bodyRead.facts)) {
     raised.set(raise.call, [...(raised.get(raise.call) ?? []), raise]);
   }
-  return { raised };
+  return {
+    raised,
+    catchers: catchersIn(method, bodyRead.exceptions, bodyRead.facts),
+  };
 }
 
 /**
