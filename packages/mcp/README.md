@@ -43,6 +43,7 @@ In a host that reads a config file:
 | `suss_stub_draft` | A draft stub for a package suss cannot read into, built from how this project calls it. |
 | `suss_intent_outcomes` | Every outcome the boundary intent documents declare, as the `link` a PRD scenario writes. |
 | `suss_status` | Which commands ran, which failed, whether the project has a `suss.json`, and what the reads didn't read, one line each, the same lines `suss check` prints under "Not read". |
+| `suss_feedback` | A draft report about suss for the user to file, and the link to its GitHub form: a wrong finding, a missed bug, a library suss has no pack for, or a crash. It posts nothing, and the link doesn't carry anything from the code. A server that stops with an error prints the crash report link on stderr instead. |
 
 Every tool is read-only, so a host doesn't need to prompt before calling one.
 
@@ -83,8 +84,7 @@ first edit does not pay for it.
 
 A large TypeScript program takes gigabytes: the server raises its own
 heap the way the CLI does, and lets the programs go after 30 minutes
-with no build. The next build costs what a CLI run with a warm cache
-costs.
+with no build. The next build costs what a CLI run with a warm cache costs.
 
 ## The plugin's socket
 

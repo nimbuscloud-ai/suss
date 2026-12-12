@@ -140,7 +140,7 @@ At the end, the check lists every output block it did not run, with the reason. 
 
 ## Reporting bugs
 
-Open an issue using the templates in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). For a bug, a tsconfig plus a handful of TS files is usually enough to reproduce it.
+Open an issue with one of the forms in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/): a wrong finding, a missed bug, a crash, or a general bug report. `suss feedback <kind>` drafts the report and prints a link that fills in the suss version and the other fields that come from suss, never from your code. To ask suss to read a library it has no pack for, search the [Ideas discussions](https://github.com/nimbuscloud-ai/suss/discussions/categories/ideas) and vote for the request, or start one. For a bug, a tsconfig plus a handful of files with made-up names is usually enough to reproduce it. [Report a problem](docs/guides/report-a-problem.md) has the details.
 
 ## Code of conduct and license
 

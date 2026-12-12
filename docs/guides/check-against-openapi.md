@@ -219,6 +219,8 @@ Compared 1 boundary.
 2 findings: 1 error, 1 warning, 0 info
 
 suss met a call it could not follow in one unit, of 2, so that one is described in part. `suss inspect` says which calls.
+
+If a finding here is wrong, report it. Nothing is posted until you submit the form: https://github.com/nimbuscloud-ai/suss/issues/new?template=wrong_finding.yml&title=Wrong+finding%3A+&version=0.41.0&node=22&os=macOS
 ```
 
 A status the handler produces that the document leaves out is an error, because a client written against the document has no branch for it.
@@ -298,6 +300,8 @@ Compared 1 boundary.
 6 findings: 2 error, 4 warning, 0 info
 
 suss met a call it could not follow in one unit, of 3, so that one is described in part. `suss inspect` says which calls.
+
+If a finding here is wrong, report it. Nothing is posted until you submit the form: https://github.com/nimbuscloud-ai/suss/issues/new?template=wrong_finding.yml&title=Wrong+finding%3A+&version=0.41.0&node=22&os=macOS
 ```
 
 Three pairs produced six findings. Each of the two runs above found two, and the other two come from the pair neither of them had, the handler against the client:

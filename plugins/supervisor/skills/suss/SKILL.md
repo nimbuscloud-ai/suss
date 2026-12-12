@@ -25,6 +25,7 @@ Use the tools of the suss MCP server when the host has them. Otherwise run the C
 | Check what this branch introduced | `suss_check` with `base: "origin/main"` | `npx @suss/cli check --base origin/main --json` |
 | See which boundaries paired | `suss_boundaries` | `pairs` and `unmatched` in `check --json` |
 | Find out why answers look thin | `suss_status` | `unread` in `check --json` |
+| Report a wrong finding, missed bug or crash | `suss_feedback` | `npx @suss/cli feedback <kind>` |
 
 If the repository has no `suss.json`, run `npx @suss/cli init --write` once and show the developer what it printed. It writes the packs suss found, so later runs read the same ones.
 
@@ -79,6 +80,6 @@ The kinds that come up most:
 
 ## When suss looks wrong
 
-If an answer disagrees with code you can read, tell the developer what you asked, what suss said and what the code shows. Never open an issue or a pull request on suss yourself.
+If an answer disagrees with code you can read, tell the developer what you asked, what suss said and what the code shows. Call `suss_feedback` (or `npx @suss/cli feedback`) to draft a report and show the link to the developer. Never open an issue or a pull request on suss yourself.
 
 The full command reference is at https://github.com/nimbuscloud-ai/suss/blob/main/AGENTS.md.

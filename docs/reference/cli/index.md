@@ -25,6 +25,7 @@ npm install --save-dev @suss/cli
 | [`corroborate`](/reference/cli/corroborate) | Source, through the express or fastify packs | Summaries annotated with what running the code showed |
 | [`infer`](/reference/cli/infer) | Observed calls, summaries, or curated intent docs | A YAML draft for you to finish |
 | [`intent`](/reference/cli/intent) | Intent docs, or a change list and the summaries from before and after a change | Outcome ids, verdicts on each change, or intent docs kept from a change list |
+| [`feedback`](/guides/report-a-problem) | A kind (`wrong-finding`, `missed-bug`, `support-request` or `crash`) and optional flags | A draft report and the link to its GitHub form, as text or JSON; posts nothing |
 
 `extract`, `inspect`, `check` and `map` run without any arguments. Each one reads `suss.json`, or picks the packs `init` would pick when there is no file, and prints the commands it ran to stderr. `ask` does the same when it's given a question without any summaries.
 
@@ -58,6 +59,7 @@ suss infer prd --from <intent-directory> [-o <directory> | --into <directory>]
 suss intent outcomes --from <intent-directory> [--json]
 suss intent check <change-list> --before <dir | file> --after <dir | file> [--prompts <file>] [--json]
 suss intent keep <change-list> --dir <dir | file> --audience <text> [--into <directory>]
+suss feedback [wrong-finding | missed-bug | support-request | crash] [--library <name>] [--language <lang>] [--finding-kind <kind>] [--severity <level>] [--json]
 suss --version
 ```
 

@@ -204,7 +204,8 @@ describe("formatExtractionReport", () => {
     );
 
     expect(output).toContain("didn't recognize any boundaries");
-    expect(output).toContain("opening an issue");
+    expect(output).toContain("Nothing is posted until you submit the form");
+    expect(output).toContain("template=missed_bug.yml");
   });
 
   it("calls an assembly failure a bug in suss", () => {

@@ -59,6 +59,7 @@ export const sidebar: SidebarItem[] = [
       },
       { text: "Accept a finding", link: "/guides/accept-a-finding" },
       { text: "Troubleshooting", link: "/guides/fix-an-empty-run" },
+      { text: "Report a problem", link: "/guides/report-a-problem" },
       {
         text: "Teach suss a dependency",
         link: "/guides/teach-a-dependency",

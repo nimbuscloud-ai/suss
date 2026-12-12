@@ -13,6 +13,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { askForReports, unreadProjectOffer } from "./feedback.mjs";
 import { confidenceArgs, editResult, saysAnything } from "./policy.mjs";
 import { whyItFailed } from "./suss.mjs";
 
@@ -123,8 +124,8 @@ async function drain(session, run) {
 
 /**
  * Reads the project before any edit. When suss cannot read it at all,
- * the session is switched off with the reason, since every later
- * comparison would fail the same way.
+ * the session is switched off with the reason and the links to report
+ * it, since every later comparison would fail the same way.
  *
  * @param {Session} session
  * @param {RunSuss} run
@@ -133,8 +134,9 @@ async function takeBaseline(session, run) {
   const queued = session.editCount();
   const extracted = await run(["extract", "--out-dir", session.freshNext()]);
   if (session.snapshotFiles("next").length === 0) {
+    const offer = unreadProjectOffer(await askForReports(run));
     session.disable(
-      `suss could not read this project, so it is not checking edits in this session. ${whyItFailed(extracted)}`,
+      `suss could not read this project, so it is not checking edits in this session. ${whyItFailed(extracted)}${offer}`,
     );
     return;
   }

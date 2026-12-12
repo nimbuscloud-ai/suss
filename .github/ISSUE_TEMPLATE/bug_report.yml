@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in suss does not work as it should, and it is not a wrong finding, a missed bug or a crash.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Title the issue with the symptom in plain words: what you see go wrong. "A hand-typed suppression rule for a message-bus boundary never matches" is clear in a list of issues, and "fix normalizeRuleBoundary" is not. Remove anything you do not want public before you submit.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The smallest code that shows it, with made-up names in place of your own, and the suss command you ran. A few files pasted inline is usually enough.
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What suss printed, such as a summary, a finding or an error.
+      render: text
+  - type: input
+    id: library
+    attributes:
+      label: Library or framework
+      placeholder: express
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: TypeScript
+  - type: input
+    id: version
+    attributes:
+      label: suss version
+      description: What `suss --version` prints.
+      placeholder: 0.41.0
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      placeholder: "22"
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS

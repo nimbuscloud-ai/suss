@@ -368,6 +368,15 @@ runs:
           diff="$diff.cut"
         fi
 
+        # The report links come from the installed suss, which fills in
+        # only its own version and where it ran. A release from before
+        # `suss feedback` prints none, and the comment leaves the line out.
+        feedback=""
+        if reports=$(suss feedback --json 2>/dev/null); then
+          # shellcheck disable=SC2016 # the ${} belongs to node's template
+          feedback=$(printf '%s' "$reports" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(`<sub>Is a finding here wrong? [Report it](${r["wrong-finding"].link}). Did suss miss a bug in this change? [Report that](${r["missed-bug"].link}). Each link fills in only the suss version and where it ran, and nothing is posted until you submit the form.</sub>`)' 2>/dev/null) || feedback=""
+        fi
+
         if [ "$CHANGED" = "0" ]; then
           heading="This pull request doesn't change any unit's behavior"
         elif [ "$CHANGED" = "1" ]; then
@@ -393,6 +402,10 @@ runs:
             echo
           fi
           echo "<sub>Read by [suss](https://github.com/nimbuscloud-ai/suss) at ${HEAD_SHA:0:7}. The summaries it compared are the \`$ARTIFACT\` artifact of [the run]($RUN_URL); \`suss inspect after.json\` on them says where suss could not follow a call.</sub>"
+          if [ -n "$feedback" ]; then
+            echo
+            echo "$feedback"
+          fi
         } > "$body"
 
         existing=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" \

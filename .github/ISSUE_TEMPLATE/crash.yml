@@ -1,0 +1,52 @@
+name: Crash
+description: suss stopped with an error or a stack trace.
+title: "Crash: "
+labels: ["bug", "crash"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        When suss crashes it prints a link to this form that fills in its version, your Node version and your operating system. Nothing from your code is filled in for you. A stack trace can have paths from your machine in it, so remove anything you do not want public before you submit. [Report a problem](https://suss.sh/guides/report-a-problem) says what goes where.
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      description: The suss command, or the agent's tool call, that failed.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: The error
+      description: The error and the stack trace suss printed.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The smallest code that makes suss crash, with made-up names in place of your own.
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: TypeScript
+  - type: input
+    id: version
+    attributes:
+      label: suss version
+      description: What `suss --version` prints.
+      placeholder: 0.41.0
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      placeholder: "22"
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS

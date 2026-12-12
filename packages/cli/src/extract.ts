@@ -56,6 +56,7 @@ import { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "@suss/ir-core";
 
 import { testFilesListedIn } from "./coveringTests.js";
 import { renderDiagnosis } from "./diagnosis.js";
+import { feedbackFor } from "./feedback/feedbackFor.js";
 import {
   filesOutsideNestedRepositories,
   formatMissingSubmodules,
@@ -1814,13 +1815,13 @@ const EMPTY_STAGE_COPY: Record<
     problem: `suss read ${report.filesWalked} ${report.filesWalked === 1 ? "file" : "files"} but didn't recognize any boundaries in them.`,
     cause:
       "Your code probably declares its boundaries in a shape this pack does not describe yet.",
-    fix: { advice: "Worth opening an issue with an example." },
+    fix: { advice: feedbackFor("missed-bug").offer },
   }),
   assembly: (report) => ({
     problem: `suss recognized ${totalUnits(report)} boundaries but didn't build any summaries from them.`,
     cause: "That is a bug in suss.",
     fix: {
-      advice: "Please open an issue with the code shape that triggered it.",
+      advice: feedbackFor("crash").offer,
     },
   }),
 };

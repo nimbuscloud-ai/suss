@@ -21,7 +21,9 @@ suss run code from a repository it is reading, and a way to make it
 write outside the directory it was pointed at.
 
 A crash or a wrong summary is a bug. Report those in the issue
-tracker, where more people can help.
+tracker, where more people can help. [Report a
+problem](docs/guides/report-a-problem.md) says how, and what a report
+link fills in.
 
 ## Which versions
 

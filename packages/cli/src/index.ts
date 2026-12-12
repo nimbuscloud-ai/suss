@@ -55,6 +55,23 @@ export {
 } from "./corroborateCommand.js";
 export { testFilesListedIn } from "./coveringTests.js";
 export { extract } from "./extract.js";
+export { feedbackCommand } from "./feedback/feedbackCommand.js";
+export {
+  type DraftSection,
+  FEEDBACK_KINDS,
+  type Feedback,
+  type FeedbackFacts,
+  type FeedbackKind,
+  type FilledField,
+  feedbackAfterFindings,
+  feedbackFor,
+  parseFeedbackKind,
+} from "./feedback/feedbackFor.js";
+export { renderFeedback } from "./feedback/feedbackText.js";
+export {
+  type KnownLibraries,
+  loadKnownLibraries,
+} from "./feedback/knownLibraries.js";
 export {
   type InteractiveInitOptions,
   initInteractive,

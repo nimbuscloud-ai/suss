@@ -1,0 +1,68 @@
+name: Wrong finding
+description: suss reported a problem your code does not have, or described one wrongly.
+title: "Wrong finding: "
+labels: ["bug", "wrong finding"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `suss feedback wrong-finding` prints a draft of this form and a link that fills in the fields suss knows about itself: its version, the finding kind, and the like. Nothing from your code is filled in for you. Remove anything you do not want public before you submit. [Report a problem](https://suss.sh/guides/report-a-problem) says what goes where.
+  - type: textarea
+    id: finding
+    attributes:
+      label: The finding
+      description: The finding as suss printed it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is wrong
+      description: What the code does instead, and how you know.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The smallest code that gets the same finding, with made-up names in place of your own, and the suss command you ran.
+  - type: input
+    id: finding-kind
+    attributes:
+      label: Finding kind
+      placeholder: boundaryFieldUnknown
+  - type: input
+    id: severity
+    attributes:
+      label: Severity
+      placeholder: error
+  - type: input
+    id: library
+    attributes:
+      label: Library or framework
+      description: The framework or pack the finding came from, if you know it.
+      placeholder: express
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: TypeScript
+  - type: input
+    id: version
+    attributes:
+      label: suss version
+      description: What `suss --version` prints.
+      placeholder: 0.41.0
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      placeholder: "22"
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS

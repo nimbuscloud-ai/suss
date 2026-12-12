@@ -52,6 +52,7 @@ import {
   leftOutLine,
 } from "./confidenceFilter.js";
 import { coveringTestLookup } from "./coveringTests.js";
+import { feedbackAfterFindings, feedbackFor } from "./feedback/feedbackFor.js";
 import { behaviorDiffText } from "./inspect.js";
 import { languageOfFile } from "./language.js";
 import { recordsUnfollowedCall } from "./map/mapReach.js";
@@ -287,7 +288,8 @@ function twoFileRunFindings(
       remedy:
         "Check that the extract or contract that wrote the file found what you expected. " +
         "Run `suss extract --explain` with the same packs to see how far each pack got. " +
-        "Pass --allow-empty when an empty side is expected.",
+        "Pass --allow-empty when an empty side is expected.\n" +
+        feedbackFor("support-request").offer,
     },
   ];
 }
@@ -384,7 +386,14 @@ function findingWordsOf(
   const worder = UNREAD_FINDING_WORDS[kind] as (
     one: UnreadPart,
   ) => UnreadFindingWords;
-  return worder(part);
+  const words = worder(part);
+  if (part.kind !== "readFailed" || part.remedy !== undefined) {
+    return words;
+  }
+  return {
+    ...words,
+    remedy: `${words.remedy}\n${feedbackFor("crash").offer}`,
+  };
 }
 
 /**
@@ -726,7 +735,8 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
       renderUnreadArtifacts(sourceFile, result.unmatched) +
       renderIntentSection(intent) +
       renderNotRead(notRead) +
-      renderRunFindings(run)
+      renderRunFindings(run) +
+      renderFeedbackOffer(reported)
     );
   };
 
@@ -992,7 +1002,7 @@ function renderChange(
       ),
     );
   }
-  return `${lines.join("\n")}\n${renderRunFindings(run)}`;
+  return `${lines.join("\n")}\n${renderRunFindings(run)}${renderFeedbackOffer(since.added)}`;
 }
 
 /**
@@ -1072,7 +1082,7 @@ function runFindings(
   }
   return [
     summaries.length === 0
-      ? NOTHING_READ
+      ? nothingReadFinding()
       : {
           kind: "nothingPaired",
           severity: "error",
@@ -1082,21 +1092,25 @@ function runFindings(
           remedy:
             "Check that both sides of at least one boundary are in the directory. " +
             "A provider extracted from code needs its consumer extracted too, or its contract read with `suss contract`. " +
-            "`suss inspect --dir` over the same files lists the boundaries each side claims, and two spellings of one boundary is the usual cause.",
+            "`suss inspect --dir` over the same files lists the boundaries each side claims, and two spellings of one boundary is the usual cause.\n" +
+            feedbackFor("support-request").offer,
         },
   ];
 }
 
-const NOTHING_READ: RunFinding = {
-  kind: "nothingPaired",
-  severity: "error",
-  description:
-    "Didn't read any summaries, so there was nothing to pair or compare.",
-  remedy:
-    "Whatever wrote the summaries didn't recognize anything in what it read. " +
-    "Run `suss extract --explain` with the same packs to see how far each pack got. " +
-    "The usual cause is a pack that read the files and didn't recognize a boundary in them.",
-};
+function nothingReadFinding(): RunFinding {
+  return {
+    kind: "nothingPaired",
+    severity: "error",
+    description:
+      "Didn't read any summaries, so there was nothing to pair or compare.",
+    remedy:
+      "Whatever wrote the summaries didn't recognize anything in what it read. " +
+      "Run `suss extract --explain` with the same packs to see how far each pack got. " +
+      "The usual cause is a pack that read the files and didn't recognize a boundary in them.\n" +
+      feedbackFor("support-request").offer,
+  };
+}
 
 function unreadableFindings(
   asked: boolean,
@@ -1171,7 +1185,7 @@ function renderRunFindings(findings: readonly RunFinding[]): string {
   return findings
     .map(
       (one) =>
-        `\n${one.severity}: ${one.kind}\n  ${one.description}\n  ${one.remedy}\n`,
+        `\n${one.severity}: ${one.kind}\n  ${one.description}\n  ${one.remedy.replace(/\n/g, "\n  ")}\n`,
     )
     .join("");
 }
@@ -1375,7 +1389,8 @@ function emitFindings(
     ? `${JSON.stringify(twoFileJson(findings, run), null, 2)}\n`
     : renderFindings(findings, scopeOf(options)) +
       linesOf(leftOutLine(every.length - findings.length)) +
-      renderRunFindings(run);
+      renderRunFindings(run) +
+      renderFeedbackOffer(findings);
 
   writeReport(rendered, options.output);
 
@@ -1523,6 +1538,11 @@ export function renderFindings(
   lines.push(...notShownLines(ordered, shown));
 
   return `${lines.join("\n")}\n`;
+}
+
+function renderFeedbackOffer(findings: readonly unknown[]): string {
+  const offer = feedbackAfterFindings(findings);
+  return offer === null ? "" : `\n${offer}\n`;
 }
 
 /** The findings one cause explains, with the rule that accepts them, as a report lists them. */

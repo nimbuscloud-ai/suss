@@ -1,0 +1,39 @@
+title: "Read "
+labels: ["pack request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search this category for the library before you start a request, and if someone has asked already, vote for that request with a thumbs up. Votes decide which packs come next. `suss feedback support-request --library <name>` prints that search and a draft of this form. Remove anything you do not want public before you submit.
+  - type: input
+    id: library
+    attributes:
+      label: Library or framework
+      description: The library, framework or file format suss should read.
+      placeholder: flask
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: Python
+  - type: textarea
+    id: use
+    attributes:
+      label: How your code uses it
+      description: A few lines that show how your code calls it, with made-up names in place of your own.
+    validations:
+      required: true
+  - type: textarea
+    id: said
+    attributes:
+      label: What suss said
+      description: The line where suss said it could not read this, if there was one.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: suss version
+      description: What `suss --version` prints.
+      placeholder: 0.41.0

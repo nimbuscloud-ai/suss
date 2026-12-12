@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Question or discussion
-    url: https://github.com/nimbuscloud-ai/suss/discussions
-    about: For open-ended questions, design discussions, or "is this a bug?"
+  - name: Ask suss to read a library, framework or file format
+    url: https://github.com/nimbuscloud-ai/suss/discussions/categories/ideas
+    about: Search the Ideas category for it first and vote for the request if it is there. Votes decide which packs come next.
+  - name: Ask a question
+    url: https://github.com/nimbuscloud-ai/suss/discussions/categories/q-a
+    about: For a question about using suss, or when you are not sure whether something is a bug.
