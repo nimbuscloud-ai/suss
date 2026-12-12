@@ -885,6 +885,29 @@ describe("a function that calls a request function", () => {
     ]);
   });
 
+  it("returns once on each path past a hand-off under a guard at the end of the caller", async () => {
+    const units = await unitsIn(
+      [
+        ...checkResponse,
+        "def load(strict):",
+        '    response = httpclient.get("/orders")',
+        "    if strict:",
+        "        check_response(response)",
+      ].join("\n"),
+    );
+
+    expect(outline(units[0])).toEqual([
+      "throw positive strict & positive resp.status_code >= 400",
+      "return positive strict & negative resp.status_code >= 400",
+      "return negative strict",
+    ]);
+    expect(units[0]?.branches.map(({ isDefault }) => isDefault)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
   it("ends a path at the hand-off with what the caller did before the call, and nothing after it", async () => {
     const units = await unitsIn(
       [

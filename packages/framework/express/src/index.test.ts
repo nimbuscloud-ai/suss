@@ -1854,6 +1854,26 @@ describe("expressFramework: a project function the handler hands the response to
     `);
     expect(statuses).toEqual({ "/orders/:id": [404] });
   });
+
+  it("sends what a second function sends once, and goes on where neither sends", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      function sendMissing(out: any) {
+        out.status(404).json({ error: "missing" });
+      }
+      function check(res: any, id: any) {
+        if (!id) {
+          sendMissing(res);
+        }
+      }
+      const app = express();
+      app.get("/orders", (req, res) => {
+        check(res, req.query.id);
+        res.json({ ok: true });
+      });
+    `);
+    expect(statuses).toEqual({ "/orders": [404, 200] });
+  });
 });
 
 describe("expressFramework: a stream piped into the response", () => {

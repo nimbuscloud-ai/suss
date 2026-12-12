@@ -171,6 +171,34 @@ describe("splitAtHandOffs", () => {
     expect(split.map((path) => path.isDefault)).toEqual([false, false, true]);
   });
 
+  it("lists once an arm the engine listed beside the path that rejoins after the guard", () => {
+    const retry = condition("retry", "positive");
+    const notRetried = condition("retry", "negative");
+    const site = handOff(11, check, [retry]);
+    const skipped = {
+      ...branch("return", lines(12), [notRetried], false),
+      effects: [call("skip", 11)],
+    };
+
+    const split = splitAtHandOffs(
+      [
+        caller,
+        branch("return", lines(12), [retry], false),
+        skipped,
+        reaching(site, [retry]),
+      ],
+      [site],
+    );
+
+    expect(outline(split)).toEqual([
+      "throw@11 [retry, bad]",
+      "return@12 [retry, !bad]",
+      "return@12 [!retry]",
+    ]);
+    expect(split.map((path) => path.isDefault)).toEqual([false, false, true]);
+    expect(split[2]?.effects).toEqual(skipped.effects);
+  });
+
   it("reads the paths an adapter files under a hand-off's ending as the paths that reach its call", () => {
     const { call, site } = handOffAt(
       "check(resp)",

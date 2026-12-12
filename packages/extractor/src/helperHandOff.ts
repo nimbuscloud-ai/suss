@@ -219,6 +219,12 @@ export function handOffEnding(at: { start: number; end: number }): RawTerminal {
   };
 }
 
+/** A branch past the hand-offs, and whether a guard it said nothing about was filled in on the way. */
+interface PastHandOffs {
+  branch: RawBranch;
+  filledIn: boolean;
+}
+
 /**
  * The branch taken past each hand-off call on it, from `from` up to
  * `until`, along the helper paths that return. When the branch says
@@ -230,7 +236,8 @@ function pastHandOffs(
   sites: readonly HandOffSite[],
   from: number,
   until: number,
-): RawBranch[] {
+  filledIn = false,
+): PastHandOffs[] {
   for (let index = from; index < until; index++) {
     const site = sites[index] as HandOffSite;
     if (!firesOn(site, branch)) {
@@ -253,9 +260,64 @@ function pastHandOffs(
         .map((helper) => returnedThrough(ran, helper)),
       ...withoutTheCall(branch, unstated),
     ];
-    return paths.flatMap((path) => pastHandOffs(path, sites, index + 1, until));
+    return paths.flatMap((path) =>
+      pastHandOffs(
+        path,
+        sites,
+        index + 1,
+        until,
+        filledIn || unstated.length > 0,
+      ),
+    );
   }
-  return [branch];
+  return [{ branch, filledIn }];
+}
+
+/**
+ * The path engine lists the path that rejoins after a test beside each
+ * arm of the test. Filling in a guard the rejoined path says nothing
+ * about gives back an arm already listed. That behaviour is kept once,
+ * where it first came, as the arm's own copy, and on the default path
+ * when any copy is.
+ */
+function withoutArmsListedTwice(paths: readonly PastHandOffs[]): RawBranch[] {
+  if (!paths.some(({ filledIn }) => filledIn)) {
+    return paths.map(({ branch }) => branch);
+  }
+  const keyed = paths.map((path) => ({
+    ...path,
+    key: behaviourKey(path.branch),
+  }));
+  const groups = new Map<string, PastHandOffs[]>();
+  for (const { key, ...path } of keyed) {
+    groups.set(key, [...(groups.get(key) ?? []), path]);
+  }
+  const placed = new Set<string>();
+  return keyed.flatMap(({ key, branch }) => {
+    const group = groups.get(key) ?? [];
+    if (group.length < 2 || !group.some(({ filledIn }) => filledIn)) {
+      return [branch];
+    }
+    if (placed.has(key)) {
+      return [];
+    }
+    placed.add(key);
+    const own = group.find(({ filledIn }) => !filledIn) ?? { branch };
+    return [
+      {
+        ...own.branch,
+        isDefault: group.some((copy) => copy.branch.isDefault),
+      },
+    ];
+  });
+}
+
+/** What a branch does and when, with its tests in any order. */
+function behaviourKey(branch: RawBranch): string {
+  const tests = branch.conditions
+    .map((condition) => `${condition.polarity}:${condition.sourceText}`)
+    .sort();
+  return JSON.stringify([branch.terminal, branch.location, tests]);
 }
 
 /**
@@ -280,19 +342,21 @@ export function splitAtHandOffs(
   const siteEndedBy = new Map(
     sites.map((site, index) => [site.ending, index] as const),
   );
-  const continued = branches
-    .filter((branch) => !siteEndedBy.has(branch.terminal))
-    .flatMap((branch) => pastHandOffs(branch, sites, 0, sites.length));
+  const continued = withoutArmsListedTwice(
+    branches
+      .filter((branch) => !siteEndedBy.has(branch.terminal))
+      .flatMap((branch) => pastHandOffs(branch, sites, 0, sites.length)),
+  );
   const ended = branches.flatMap((reaching) => {
     const index = siteEndedBy.get(reaching.terminal);
     const site = index === undefined ? undefined : sites[index];
     if (index === undefined || site === undefined) {
       return [];
     }
-    return pastHandOffs(reaching, sites, 0, index).flatMap((path) =>
+    return pastHandOffs(reaching, sites, 0, index).flatMap(({ branch }) =>
       site.helper
         .filter((helper) => endsCaller(site, helper))
-        .map((helper) => endedThrough(path, helper, site.at)),
+        .map((helper) => endedThrough(branch, helper, site.at)),
     );
   });
   return [...ended, ...continued];

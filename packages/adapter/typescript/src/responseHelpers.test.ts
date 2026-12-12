@@ -452,6 +452,27 @@ describe("a stream piped into the response", () => {
   });
 });
 
+describe("a function that hands the response on to another", () => {
+  it("sends what the inner function sends once, and goes on in the handler where neither sends", () => {
+    const branches = branchesOf(`
+      function sendMissing(res: any) {
+        res.status(404).json({ error: "missing" });
+      }
+      function check(res: any, id: any) {
+        if (!id) {
+          sendMissing(res);
+        }
+      }
+      export function handler(req: any, res: any) {
+        check(res, req.query.id);
+        res.json({ ok: true });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([404, 200]);
+    expect(branches.map(({ isDefault }) => isDefault)).toEqual([false, true]);
+  });
+});
+
 describe("a test in the function that the call's arguments settle", () => {
   it.each([
     ["!== undefined", "if (code !== undefined) { res.status(code); }"],
