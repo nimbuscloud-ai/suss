@@ -39,13 +39,13 @@ A link opens a public form, so it fills in only values that tell a stranger noth
 - the operating system family: macOS, Linux or Windows
 - the language: TypeScript, Python or Ruby
 - a finding kind and severity, such as `boundaryFieldUnknown` and `error`
-- a library or pack name, but only when suss already knows the name, because one of its packs reads that library
+- a library or pack name, but only when suss already knows the name, because one of its packs reads that library or `init` recognizes it as one without a pack
 
-Each value is checked against a list suss keeps itself. Anything not on its list is left out of the link. A link never contains a file path, a route, a table name, a function name, a finding's description or any of your code, whatever the command was given. A private package such as `@acme-internal/ledger` is not on any list, so it never reaches a link.
+Each value is checked against a list suss keeps itself. Anything not on its list is left out of the link. A link never contains a file path, a route, a table name, a function name, a finding's description or any of your code, whatever the command was given. A private package such as `@acme-internal/ledger` isn't on any list, so it never reaches a link.
 
-The draft can quote the finding as suss printed it, or the stack trace from a crash, because those help someone reproduce the problem. They can have names and paths from your code in them, so the draft says to remove anything you do not want public before you paste it into the form. Nothing in the draft goes anywhere unless you paste it.
+The draft can quote the finding as suss printed it, or the stack trace from a crash, because those help someone reproduce the problem. They can have names and paths from your code in them, so the draft says to remove anything you don't want public before you paste it into the form. Nothing in the draft goes anywhere unless you paste it.
 
-When you pass `--library` with a name suss does not know, the link leaves it out and the draft keeps it under "Library or framework". Type it into the form yourself if you are happy for it to be public.
+When you pass `--library` with a name suss doesn't know, the link leaves it out and the draft keeps it under "Library or framework". Type it into the form yourself if you're happy for it to be public.
 
 ## Write a reproduction with made-up names
 

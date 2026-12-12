@@ -7,6 +7,8 @@ description: Every finding suss can report, what it means, and what to do about 
 
 Look up the kind a run reported, then open its entry to decide whether it's a bug. A run puts each finding in one of three lists, and a parser that reads only `findings` misses the other two.
 
+If a finding is wrong for your code, run `npx @suss/cli feedback wrong-finding` or see [Report a problem](/guides/report-a-problem).
+
 ## Every kind
 
 ### The `findings` list
