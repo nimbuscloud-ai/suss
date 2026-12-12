@@ -5,9 +5,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
-import { readWrapperMetadata } from "@suss/behavioral-ir";
+import { CATCH_ENTRY_TEXT, readWrapperMetadata } from "@suss/behavioral-ir";
 
 import { fastapiFramework } from "./index.js";
+
+import type { Predicate, Transition } from "@suss/behavioral-ir";
 
 let dir: string | undefined;
 
@@ -58,6 +60,29 @@ def find_again(item):
 
 /** What a route with this body responds with, each marked when a handler around it may stop it. */
 async function responses(body: string): Promise<string[]> {
+  return (await transitionsOf(body)).map(statusOf);
+}
+
+/** Each response, as in `responses`, beside the conditions on its path. */
+async function outcomes(body: string): Promise<[string, Predicate[]][]> {
+  return (await transitionsOf(body)).map((transition) => [
+    statusOf(transition),
+    transition.conditions,
+  ]);
+}
+
+function statusOf(transition: Transition): string {
+  const { output } = transition;
+  const status =
+    output.type === "response" && output.statusCode?.type === "literal"
+      ? String(output.statusCode.value)
+      : output.type;
+  return readWrapperMetadata(transition)?.catchUncertain === true
+    ? `${status} maybe`
+    : status;
+}
+
+async function transitionsOf(body: string): Promise<Transition[]> {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-fastapi-raises-"));
   const indented = body
     .split("\n")
@@ -92,16 +117,7 @@ ${indented}
     workspaceRoot: dir,
   });
   const view = summaries.find((one) => one.identity.name === "view");
-  return (view?.transitions ?? []).map((transition) => {
-    const { output } = transition;
-    const status =
-      output.type === "response" && output.statusCode?.type === "literal"
-        ? String(output.statusCode.value)
-        : output.type;
-    return readWrapperMetadata(transition)?.catchUncertain === true
-      ? `${status} maybe`
-      : status;
-  });
+  return [...(view?.transitions ?? [])];
 }
 
 const under = (listed: string, call = "find(x)") =>
@@ -171,15 +187,70 @@ describe("what a helper raises under a try in a FastAPI route", () => {
 describe("what a FastAPI route raises under a try of its own", () => {
   const raising = (listed: string, handler = "return None") =>
     `try:\n    if x:\n        raise HTTPException(404)\n    return x\nexcept ${listed}:\n    ${handler}`;
+  const x: Predicate = {
+    type: "truthinessCheck",
+    subject: { type: "unresolved", sourceText: "x" },
+    negated: false,
+  };
+  const notX: Predicate = { type: "negation", operand: x };
+  // Every handler also opens on the path where something else in the try
+  // body raised, beside the path from each raise that goes into it.
+  const caught: Predicate = {
+    type: "opaque",
+    sourceText: CATCH_ENTRY_TEXT,
+    reason: "complexExpression",
+  };
 
-  it.each([
-    [raising("HTTPException"), ["200", "200"]],
-    [raising("Alias"), ["200", "200"]],
-    [raising("KeyError"), ["404", "200", "200"]],
-    [raising("given()"), ["404 maybe", "200", "200"]],
-    [raising("HTTPException", "raise"), ["404", "200"]],
-    [raising("Exception", "raise HTTPException(500)"), ["200", "500"]],
+  it.each<[string, [string, Predicate[]][]]>([
+    [
+      raising("HTTPException"),
+      [
+        ["200", [notX]],
+        ["200", [caught]],
+        ["200", [x]],
+      ],
+    ],
+    [
+      raising("Alias"),
+      [
+        ["200", [notX]],
+        ["200", [caught]],
+        ["200", [x]],
+      ],
+    ],
+    [
+      raising("KeyError"),
+      [
+        ["404", [x]],
+        ["200", [notX]],
+        ["200", [caught]],
+      ],
+    ],
+    [
+      raising("given()"),
+      [
+        ["404 maybe", [x]],
+        ["200", [notX]],
+        ["200", [caught]],
+        ["200", [x]],
+      ],
+    ],
+    [
+      raising("HTTPException", "raise"),
+      [
+        ["404", [x]],
+        ["200", [notX]],
+      ],
+    ],
+    [
+      raising("Exception", "raise HTTPException(500)"),
+      [
+        ["200", [notX]],
+        ["500", [caught]],
+        ["500", [x]],
+      ],
+    ],
   ])("reads %j", async (body, expected) => {
-    expect(await responses(body)).toEqual(expected);
+    expect(await outcomes(body)).toEqual(expected);
   });
 });
