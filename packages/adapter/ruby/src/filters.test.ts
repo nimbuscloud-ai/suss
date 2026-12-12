@@ -781,6 +781,24 @@ end
     });
   });
 
+  it("keeps the classes it can read beside a splat it can't", async () => {
+    const filters = await filtersOf(`
+class OrdersController < ApplicationController
+  rescue_from(*NETWORK_ERRORS, Timeout::Error, with: :unavailable)
+
+  def unavailable
+  end
+end
+`);
+
+    expect(
+      filters.map((one) => [
+        one.rescues.refs.map((ref) => ref.candidates.at(-1)),
+        one.rescues.someUnread,
+      ]),
+    ).toEqual([[["Timeout::Error"], true]]);
+  });
+
   it("throws on the path through a filter that raises", async () => {
     const filters = await filtersOf(`
 class OrdersController < ApplicationController
