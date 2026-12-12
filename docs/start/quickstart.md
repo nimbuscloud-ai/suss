@@ -300,6 +300,8 @@ Providers without a client to compare against:
   boundary: prisma (postgresql)
 ────────────────────────────────────────────────────────────
 2 findings: 0 error, 2 warning, 0 info
+
+If a finding here is wrong, report it. Nothing is posted until you submit the form: https://github.com/nimbuscloud-ai/suss/issues/new?template=wrong_finding.yml&title=Wrong+finding%3A+&version=0.41.0&node=22&os=macOS
 ```
 
 Two boundaries had both sides in this run:

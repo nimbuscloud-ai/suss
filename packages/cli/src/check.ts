@@ -735,7 +735,8 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
       renderUnreadArtifacts(sourceFile, result.unmatched) +
       renderIntentSection(intent) +
       renderNotRead(notRead) +
-      renderRunFindings(run)
+      renderRunFindings(run) +
+      renderFeedbackOffer(reported)
     );
   };
 
@@ -1001,7 +1002,7 @@ function renderChange(
       ),
     );
   }
-  return `${lines.join("\n")}\n${renderRunFindings(run)}`;
+  return `${lines.join("\n")}\n${renderRunFindings(run)}${renderFeedbackOffer(since.added)}`;
 }
 
 /**
@@ -1388,7 +1389,8 @@ function emitFindings(
     ? `${JSON.stringify(twoFileJson(findings, run), null, 2)}\n`
     : renderFindings(findings, scopeOf(options)) +
       linesOf(leftOutLine(every.length - findings.length)) +
-      renderRunFindings(run);
+      renderRunFindings(run) +
+      renderFeedbackOffer(findings);
 
   writeReport(rendered, options.output);
 
@@ -1534,12 +1536,13 @@ export function renderFindings(
   lines.push(findingCountLine(countFindings(allFindings)));
   lines.push(...sharedCauseCountLines(groups));
   lines.push(...notShownLines(ordered, shown));
-  const offer = feedbackAfterFindings(allFindings);
-  if (offer !== null) {
-    lines.push("", offer);
-  }
 
   return `${lines.join("\n")}\n`;
+}
+
+function renderFeedbackOffer(findings: readonly unknown[]): string {
+  const offer = feedbackAfterFindings(findings);
+  return offer === null ? "" : `\n${offer}\n`;
 }
 
 /** The findings one cause explains, with the rule that accepts them, as a report lists them. */

@@ -28,6 +28,7 @@ import {
   type ConfidenceFilter,
   leftOutLine,
 } from "./confidenceFilter.js";
+import { feedbackAfterFindings } from "./feedback/feedbackFor.js";
 import {
   collapseTouches,
   type ResolvedTarget,
@@ -264,6 +265,11 @@ function renderScoped(target: ResolvedTarget, view: ScopedView): string {
 
   if (view.gaps.length > 0) {
     lines.push("", ...renderGaps(view.gaps));
+  }
+
+  const offer = feedbackAfterFindings(view.findings);
+  if (offer !== null) {
+    lines.push("", offer);
   }
 
   return `${lines.join("\n")}\n`;
