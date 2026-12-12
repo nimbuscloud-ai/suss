@@ -52,6 +52,7 @@ checkout except where you give `-o`.
 | The findings a branch introduced | `suss check --base origin/main` |
 | To read what the summaries say | `suss inspect` |
 | One question about one boundary | `suss ask` |
+| A draft report and link for a wrong finding, missed bug, crash or library request | `suss feedback` |
 
 A normal run is `extract`, then `contract` once for every spec, then
 `check` over the directory both of them wrote to:
@@ -197,7 +198,10 @@ boundaries.
 from how the project calls it. `suss_intent_outcomes` lists the
 outcomes the boundary intent documents declare, as the `link` a PRD
 scenario writes. `suss_status` reports which commands the server ran,
-which of them failed, and what the reads didn't read.
+which of them failed, and what the reads didn't read. `suss_feedback`
+drafts a report about a wrong finding, a missed bug, a crash or a
+library suss has no pack for, and returns the link to its GitHub form
+without posting anything.
 
 The server extracts again whenever a source file changes. What it
 returns describes the tree as it is now, even if `extract` hasn't run

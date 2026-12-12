@@ -62,6 +62,14 @@ function parsedFlags(): Map<string, Set<string>> {
     "map",
     [...map.matchAll(OPTION_NAME)].map((m) => (m[1] ?? m[2]) as string),
   );
+  const feedback = fs.readFileSync(
+    path.join(here, "feedback/feedbackCommand.ts"),
+    "utf8",
+  );
+  add(
+    "feedback",
+    [...feedback.matchAll(OPTION_NAME)].map((m) => (m[1] ?? m[2]) as string),
+  );
   // A bare check, map and the extract that writes a folder take the read limits.
   for (const command of ["check", "map", "extract"]) {
     add(command, Object.keys(READ_LIMIT_OPTIONS));

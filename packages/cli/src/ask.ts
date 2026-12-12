@@ -23,9 +23,11 @@ import {
   readStorageContractMetadata,
   settlingSuffix,
   summaryIdentifier,
+  unreadLine,
   unsettledSummaryId,
 } from "@suss/behavioral-ir";
 import {
+  boundaryKeyOf,
   ownBoundariesOf,
   providesKeyOf,
   type ReachedTouch,
@@ -50,6 +52,8 @@ import {
   WHY_SHAPES,
 } from "./askWhy.js";
 import { writeReport } from "./check.js";
+import { feedbackFor } from "./feedback/feedbackFor.js";
+import { knownLibrariesWithoutPack } from "./feedback/knownLibraries.js";
 import { readSummariesFromDir } from "./inspect.js";
 import { loadedSummaries } from "./loadedSummaries.js";
 import { reachTargetOf } from "./reachTarget.js";
@@ -71,6 +75,7 @@ import type {
   Relation,
   TypeShape,
   UnreadPartOf,
+  UnreadSide,
   ValueRef,
 } from "@suss/behavioral-ir";
 import type { CallFacts } from "@suss/checker";
@@ -419,20 +424,113 @@ function notHere(
   loaded: LoadedSummaries,
 ): Answer {
   const unconfigured = packConfigNeeds(loaded);
+  const support = hints.length > 0 ? [] : unreadSupportNeeds(loaded, null);
+  const fallback =
+    hints.length === 0 &&
+    unconfigured.length === 0 &&
+    support.length === 0 &&
+    nothingPairedIn(loaded.summaries)
+      ? [feedbackFor("support-request").offer]
+      : [];
+  const explained = [...hints, ...unconfigured, ...support];
   return {
     shape,
     subject,
     headline: `There is nothing at ${subject} in these summaries.`,
     items: [],
     needs:
-      hints.length > 0 || unconfigured.length > 0
-        ? [...hints, ...unconfigured]
+      explained.length > 0
+        ? explained
         : [
             `Extract the code that goes through ${subject}, or read its deploy template in with suss contract, then ask again.`,
+            ...fallback,
           ],
     caveats: [],
     found: false,
   };
+}
+
+/**
+ * Support-request offers for libraries, file formats or folders the run
+ * recorded it could not read, when they could serve or call the side the
+ * question asked about.
+ */
+function unreadSupportNeeds(
+  loaded: LoadedSummaries,
+  wanted: UnreadSide | null,
+): string[] {
+  const known = knownLibrariesWithoutPack();
+  const seenLibraries = new Set<string>();
+  const lines: string[] = [];
+  let genericOffer = false;
+
+  const matches = (sides: readonly UnreadSide[]): boolean =>
+    wanted === null ||
+    sides.length === 0 ||
+    sides.some(
+      (side) =>
+        side.semantics === wanted.semantics && side.role === wanted.role,
+    );
+
+  for (const part of loaded.unread) {
+    if (!matches(part.sides)) {
+      continue;
+    }
+    if (part.kind === "libraryWithoutPack") {
+      if (seenLibraries.has(part.library)) {
+        continue;
+      }
+      seenLibraries.add(part.library);
+      lines.push(
+        `${unreadLine(part)}\n${feedbackFor("support-request", { library: part.library }, known).offer}`,
+      );
+    } else if (part.kind === "formatNotRead") {
+      lines.push(unreadLine(part));
+      genericOffer = true;
+    } else if (part.kind === "projectNoPackRead") {
+      lines.push(
+        `${unreadLine(part)}\n${feedbackFor("support-request", part.language === undefined ? {} : { language: part.language }, known).offer}`,
+      );
+    }
+  }
+
+  if (genericOffer) {
+    lines.push(feedbackFor("support-request", {}, known).offer);
+  }
+  return lines;
+}
+
+/** Whether no boundary in these summaries has both a provider and a consumer. */
+function nothingPairedIn(summaries: ReadonlyArray<BehavioralSummary>): boolean {
+  const providers = new Set<string>();
+  const consumers = new Set<string>();
+  for (const { touched } of touchesOfUnits(summaries)) {
+    const key = boundaryKeyOf(touched.binding);
+    if (key === null) {
+      continue;
+    }
+    if (touched.relation === "provides") {
+      if (consumers.has(key)) {
+        return false;
+      }
+      providers.add(key);
+    } else {
+      if (providers.has(key)) {
+        return false;
+      }
+      consumers.add(key);
+    }
+  }
+  return true;
+}
+
+/** What a boundary's semantics and missing role ask of an unread part. */
+function wantedSideOf(
+  touches: ReadonlyArray<TargetTouch>,
+  role: UnreadSide["role"],
+): UnreadSide | null {
+  const semantics = touches[0]?.touched.binding.semantics.name;
+  return semantics === undefined ? null : { semantics, role };
 }
 
 /**
@@ -516,6 +614,10 @@ function answerDeclares(subject: string, loaded: LoadedSummaries): Answer {
     };
   }
 
+  const missingProviderNeeds =
+    providers.length === 0
+      ? unreadSupportNeeds(loaded, wantedSideOf(touches, "provider"))
+      : [];
   return {
     shape: "declares",
     subject,
@@ -525,6 +627,13 @@ function answerDeclares(subject: string, loaded: LoadedSummaries): Answer {
       providers.length === 0
         ? `There is no summary here that provides ${label}. Read the schema or deploy template that declares it: suss contract --from terraform <path> -o summaries/infra.json`
         : `${summaryIdentifier(providers[0])} provides ${label} but doesn't declare anything about it. Whatever suss read it from does not say what the boundary serves.`,
+      ...missingProviderNeeds,
+      ...(providers.length === 0 &&
+      missingProviderNeeds.length === 0 &&
+      packConfigNeeds(loaded).length === 0 &&
+      nothingPairedIn(summaries)
+        ? [feedbackFor("support-request").offer]
+        : []),
     ],
     caveats: gapCaveats(touches.map((touch) => touch.summary)),
     found: true,
@@ -681,12 +790,24 @@ export function answerAtBoundary(
     listed,
   });
   if (items.length === 0) {
+    const unconfigured = packConfigNeeds(loaded);
+    const support = unreadSupportNeeds(
+      loaded,
+      wantedSideOf(touches, "consumer"),
+    );
+    const fallback =
+      hints.length === 0 &&
+      unconfigured.length === 0 &&
+      support.length === 0 &&
+      nothingPairedIn(summaries)
+        ? [feedbackFor("support-request").offer]
+        : [];
     return {
       shape,
       subject,
       headline: `There is nothing in these summaries that ${shape} ${label}.`,
       items: [],
-      needs: [...servedBy, ...hints, ...packConfigNeeds(loaded)],
+      needs: [...servedBy, ...hints, ...unconfigured, ...support, ...fallback],
       caveats: hidden,
       found: true,
     };

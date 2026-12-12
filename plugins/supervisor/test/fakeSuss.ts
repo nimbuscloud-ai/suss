@@ -29,7 +29,25 @@ export interface FakeScript {
   diff?: string;
   /** The JSON diff reports a module line and no boundary, as when only the modules a call crosses changed. */
   onlyModulesMoved?: boolean;
+  /** `feedback` is missing, as in a release from before it. */
+  feedbackMissing?: boolean;
 }
+
+/** What the stand-in's `feedback --json` prints, a report per kind as the CLI shapes them. */
+export const FAKE_REPORTS = {
+  crash: {
+    link: "https://github.com/nimbuscloud-ai/suss/issues/new?template=crash.yml",
+    search: null,
+    offer:
+      "This looks like a bug in suss. Report it: https://github.com/nimbuscloud-ai/suss/issues/new?template=crash.yml",
+  },
+  "support-request": {
+    link: "https://github.com/nimbuscloud-ai/suss/discussions/new?category=ideas",
+    search:
+      "https://github.com/nimbuscloud-ai/suss/discussions/categories/ideas",
+    offer: "Search the Ideas category first.",
+  },
+};
 
 const BIN = `import fs from "node:fs";
 import path from "node:path";
@@ -82,6 +100,14 @@ const commands = {
       return 1;
     }
     process.stdout.write(JSON.stringify(script.intent));
+    return 0;
+  },
+  feedback: async () => {
+    if (script.feedbackMissing === true) {
+      process.stderr.write('There is no "feedback" command.\\n');
+      return 1;
+    }
+    process.stdout.write(${JSON.stringify(JSON.stringify(FAKE_REPORTS))});
     return 0;
   },
 };

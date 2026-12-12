@@ -14,6 +14,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { FEEDBACK_KINDS } from "@suss/cli";
+
+import { FEEDBACK_DESCRIPTION, feedbackTool } from "./feedbackTool.js";
 import { LiveSocket } from "./liveSocket.js";
 import { Project } from "./project.js";
 import {
@@ -190,6 +193,49 @@ export function createServer(options: ServerOptions): {
       inputSchema: {},
     },
     () => attempt("suss_status", () => statusTool(project)),
+  );
+
+  server.registerTool(
+    "suss_feedback",
+    {
+      title: "Draft a report about suss for the user",
+      description: FEEDBACK_DESCRIPTION,
+      annotations: READ_ONLY,
+      inputSchema: {
+        kind: z
+          .enum(FEEDBACK_KINDS)
+          .describe("Which of the four kinds, as listed above."),
+        finding: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe(
+            "For a wrong finding, the finding as suss_check returned it.",
+          ),
+        library: z
+          .string()
+          .optional()
+          .describe(
+            'The library, framework or file format the report is about, as the project depends on it: "flask", "@angular/common".',
+          ),
+        language: z
+          .string()
+          .optional()
+          .describe('"typescript", "python" or "ruby".'),
+        what: z
+          .string()
+          .optional()
+          .describe(
+            "What went wrong, in the user's words or yours. It goes in the draft and never in the link.",
+          ),
+        error: z
+          .string()
+          .optional()
+          .describe(
+            "For a crash, the error text the suss tool returned. It goes in the draft and never in the link.",
+          ),
+      },
+    },
+    (args) => attempt("suss_feedback", () => feedbackTool(args)),
   );
 
   return { server, project, live };

@@ -86,6 +86,7 @@ describe("renderEditReport", () => {
     expect(report).toContain(
       "  confidence: low, because part of the handler could not be read",
     );
+    expect(report).toContain('call suss_feedback with kind "wrong-finding"');
   });
 });
 

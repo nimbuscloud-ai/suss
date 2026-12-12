@@ -1321,7 +1321,12 @@ describe("suss ask what calls", () => {
       found: true,
       headline: "There is nothing in these summaries that calls GET /editions.",
       items: [],
-      needs: [`GET /editions is provided by ${summaryIdentifier(route)}.`],
+      needs: [
+        `GET /editions is provided by ${summaryIdentifier(route)}.`,
+        expect.stringContaining(
+          "https://github.com/nimbuscloud-ai/suss/discussions/categories/ideas",
+        ),
+      ],
     });
   });
 

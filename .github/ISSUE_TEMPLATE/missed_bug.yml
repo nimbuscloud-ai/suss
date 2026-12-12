@@ -1,0 +1,56 @@
+name: Missed bug
+description: Your code has a bug suss did not report, or suss left out something it should have read.
+title: "Missed bug: "
+labels: ["bug", "missed bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `suss feedback missed-bug` prints a draft of this form and a link that fills in the fields suss knows about itself: its version, the language, and the like. Nothing from your code is filled in for you. Remove anything you do not want public before you submit. [Report a problem](https://suss.sh/guides/report-a-problem) says what goes where.
+  - type: textarea
+    id: missed
+    attributes:
+      label: What suss missed
+      description: What the code does that suss did not report, and where you expected suss to report it.
+    validations:
+      required: true
+  - type: textarea
+    id: said
+    attributes:
+      label: What suss said
+      description: What suss said instead, if anything, such as an ask answer, a check report, or `suss inspect` output for the unit.
+      render: text
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The smallest code that shows the bug, with made-up names in place of your own, and the suss command you ran.
+  - type: input
+    id: library
+    attributes:
+      label: Library or framework
+      description: The framework or pack the code goes through, if you know it.
+      placeholder: express
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: TypeScript
+  - type: input
+    id: version
+    attributes:
+      label: suss version
+      description: What `suss --version` prints.
+      placeholder: 0.41.0
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      placeholder: "22"
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS

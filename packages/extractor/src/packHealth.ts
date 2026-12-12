@@ -206,7 +206,7 @@ function helpersThatMatchedNothing(
   return packs.flatMap((funnel) =>
     funnel.helpersUnmatched.map((helper) => ({
       label: funnel.pack,
-      detail: `${helper} didn't match any call in this run, so whatever it registers is missing. suss read that helper out of the project and then failed to match a call to it, which is a bug in suss rather than in your code.`,
+      detail: `${helper} didn't match any call in this run, so whatever it registers is missing. suss read that helper out of the project and then failed to match a call to it, which is a bug in suss rather than in your code. Run \`suss feedback crash\` to report it.`,
     })),
   );
 }

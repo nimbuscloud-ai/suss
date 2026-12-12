@@ -46,8 +46,9 @@ describe("the run findings the record makes", () => {
         severity: "warning",
         description:
           "`suss extract --lang python --dir services/api -f gadgets` ran out of its 4096 MB heap, so the summaries it would have written are missing from this check.",
-        remedy:
-          "Run that command by itself to see the whole error, and fix what it says. Then run the check again.",
+        remedy: expect.stringMatching(
+          /^Run that command by itself to see the whole error, and fix what it says\. Then run the check again\.\nThis looks like a bug in suss\. Report it with the error above\. Nothing is posted until you submit the form: https:\/\/github\.com\/nimbuscloud-ai\/suss\/issues\/new\?template=crash\.yml/,
+        ),
       },
       {
         kind: "packNeedsConfig",

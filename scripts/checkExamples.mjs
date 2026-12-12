@@ -261,6 +261,10 @@ function normalize(text, project) {
   return normalized
     .replace(/\bin \d+(?:\.\d+)?s\b/g, "in Ns")
     .replace(/\b\d+(?:\.\d+)?ms\b/g, "Nms")
+    .replace(
+      /(&version=)[^&\s]+(&node=)\d+(&os=)(?:macOS|Linux|Windows|other)/g,
+      "$1<version>$2<node>$3<os>",
+    )
     .split("\n")
     .map((line) => line.trimEnd())
     .join("\n")

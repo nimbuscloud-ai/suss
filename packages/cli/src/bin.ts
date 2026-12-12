@@ -25,7 +25,21 @@ async function run(): Promise<void> {
         ? (err.stack ?? `Error: ${err.message}`)
         : `Error: ${String(err)}`;
     process.stderr.write(`${detail}\n`);
+    process.stderr.write(await crashOffer(err));
     process.exitCode = 1;
+  }
+}
+
+/**
+ * runCli lets through only errors that are suss's own, so every one ends
+ * with the crash report link. A failure here must not hide the stack.
+ */
+async function crashOffer(error: unknown): Promise<string> {
+  try {
+    const { feedbackFor } = await import("./feedback/feedbackFor.js");
+    return `\n${feedbackFor("crash", { error }).offer}\n`;
+  } catch {
+    return "";
   }
 }
 

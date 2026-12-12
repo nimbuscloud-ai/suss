@@ -78,7 +78,9 @@ Severity says how the run would exit, not what to do. Read the finding's own tex
 
 Pass a boundary to narrow to one thing when a whole-project report is too much.
 
-Pass base, a git ref such as "origin/main", to review a change: suss reads the commit the branch left it at and keeps the findings that are new since then and touch a file the change edited, a unit whose behavior moved, or a boundary that changed. "resolved" lists the findings the change made go away. Each finding names the file and line on both sides.`;
+Pass base, a git ref such as "origin/main", to review a change: suss reads the commit the branch left it at and keeps the findings that are new since then and touch a file the change edited, a unit whose behavior moved, or a boundary that changed. "resolved" lists the findings the change made go away. Each finding names the file and line on both sides.
+
+If a finding looks wrong, or if suss missed a bug the code has, call suss_feedback to draft a report and get the link to its form. Nothing is posted.`;
 
 export const INSPECT_DESCRIPTION = `List the boundaries in this codebase, split into the ones with both sides and the ones with only one.
 
@@ -456,7 +458,7 @@ export async function attempt(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return failure(
-      `${what} failed: ${message}\n\nCall suss_status to see whether this project extracted at all. A project without a suss.json doesn't have anything to read.`,
+      `${what} failed: ${message}\n\nCall suss_status to see whether this project extracted at all. A project without a suss.json doesn't have anything to read. If this looks like a bug in suss, call suss_feedback with kind "crash" to draft a report and get the link to its form.`,
     );
   }
 }
