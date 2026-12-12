@@ -52,6 +52,7 @@ export {
 } from "./facts/constants.js";
 export { emitValueFacts, nodeId, readKey } from "./facts/values.js";
 export { RubyWhySession } from "./facts/why.js";
+export { readGemfileLock } from "./gemfileLock.js";
 export { pluralize, singularize } from "./inflect.js";
 export {
   parseRuby,
@@ -107,6 +108,7 @@ export type {
   RubyValueHandle,
   RubyWhySessionOptions,
 } from "./facts/why.js";
+export type { GemfileLock } from "./gemfileLock.js";
 export type {
   ControllerActions,
   ControllerRoute,
@@ -133,6 +135,7 @@ export type {
   RbRowCall,
   RbStatusCall,
   RbStoragePattern,
+  RbSuppressingCall,
   RbTestCases,
   RbTestClasses,
   RubyDiscoveryPattern,

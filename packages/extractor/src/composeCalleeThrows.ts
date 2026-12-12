@@ -30,6 +30,7 @@ import {
   classLibrariesOf,
   type ExceptionRead,
   handedOnBy,
+  whyMaybeCaught,
   withoutClassLibraries,
 } from "./caughtOnTheWay.js";
 import {
@@ -73,6 +74,8 @@ interface AtCall {
   sure: boolean;
   /** Set where the status sent is a fallback over a value suss didn't read, or the framework may not hand the throw on. */
   doubt?: ConfidenceInfo;
+  /** Why a handler around the call may catch it, when the adapter said. */
+  whyMaybeCaught?: string;
 }
 
 /** A route's error handlers: every one registered, and the ones the run has a summary for. */
@@ -163,7 +166,12 @@ function withCalleeThrows(
         dropping.add(under);
       }
       const atCall = outputsAtCall(past, caller);
-      for (const { output, raised: thrown, sure, doubt } of atCall) {
+      for (const { output, raised: thrown, sure, ...unsure } of atCall) {
+        const doubt =
+          unsure.doubt ??
+          (unsure.whyMaybeCaught === undefined
+            ? undefined
+            : lowConfidence(unsure.whyMaybeCaught));
         const handedOn =
           rejections !== undefined &&
           output.type === "throw" &&
@@ -221,9 +229,20 @@ function raisesPast(
 ): HelperRaise[] {
   return raises.flatMap((raise) => {
     const answer = raiseGetsOut(effect.caughtBy, raise);
-    return answer === "no"
-      ? []
-      : [{ ...raise, sure: raise.sure && answer === "yes" }];
+    if (answer === "no") {
+      return [];
+    }
+    const why =
+      answer === "maybe" && raise.exception !== null
+        ? whyMaybeCaught(effect.caughtBy, raise.exception, raise.arrival)
+        : undefined;
+    return [
+      {
+        ...raise,
+        sure: raise.sure && answer === "yes",
+        ...(why === undefined ? {} : { whyMaybeCaught: why }),
+      },
+    ];
   });
 }
 
@@ -255,11 +274,13 @@ function outputsAtCall(
       const before = byKey.get(key);
       const sure = raise.sure || before?.sure === true;
       const kept = before === undefined || before.doubt !== undefined;
+      const why = before?.whyMaybeCaught ?? raise.whyMaybeCaught;
       byKey.set(key, {
         output,
         ...(raised ? { raised } : {}),
         sure,
         ...(kept && doubt !== undefined ? { doubt } : {}),
+        ...(sure || why === undefined ? {} : { whyMaybeCaught: why }),
       });
     }
   }

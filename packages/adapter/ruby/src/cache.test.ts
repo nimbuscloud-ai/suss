@@ -991,3 +991,82 @@ describe("a cached run over an action whose rescue lists the parent of what it r
     expect(replayed.summaries).toEqual(fresh.summaries);
   });
 });
+
+describe("a cached run over an action that raises in the block of a call a pack lists from a gem version", () => {
+  const packs = (): RubyPack[] => [
+    {
+      ...railsTestPack({
+        root: path.join(tmpDir, "app", "controllers"),
+        routesFor: (controller, action) => [
+          { method: "GET", path: `/${controller}/${action}` },
+        ],
+        responseStatusCalls: [
+          { name: "head", statusArgument: 0, statusKeyword: "status" },
+        ],
+        statusCodeNames: { ok: 200 },
+      }),
+      suppressingCalls: [
+        {
+          method: "find_or_create_by",
+          classes: ["ActiveRecord::Rollback"],
+          runsBlock: "sometimes",
+          from: { gem: "activerecord", version: "7.2" },
+        },
+      ],
+    },
+  ];
+
+  function ledgerProject(): void {
+    write(
+      "app/controllers/application_controller.rb",
+      "class ApplicationController\nend\n",
+    );
+    write(
+      "app/controllers/ledgers_controller.rb",
+      "class LedgersController < ApplicationController\n  def show\n    Ledger.find_or_create_by(name: params[:name]) do\n      raise ActiveRecord::Rollback\n    end\n    head :ok\n  end\nend\n",
+    );
+  }
+
+  const lockActiveRecordAt = (version: string) =>
+    write(
+      "Gemfile.lock",
+      `GEM\n  remote: https://rubygems.org/\n  specs:\n    activerecord (${version})\n\nDEPENDENCIES\n  activerecord\n`,
+    );
+
+  const run = (cacheDir?: null) =>
+    extractRubyProject({
+      files: findRubyFiles(tmpDir),
+      packs: packs(),
+      projectRoot: tmpDir,
+      ...(cacheDir === null ? { cacheDir } : {}),
+    });
+
+  const outputs = (summaries: readonly BehavioralSummary[]) =>
+    summaries
+      .filter((one) => one.identity.name === "show")
+      .flatMap((one) => one.transitions)
+      .map(({ output }) => output.type);
+
+  it("reads the version from the project's Gemfile.lock", async () => {
+    ledgerProject();
+    lockActiveRecordAt("6.1.7.10");
+    const before = await run(null);
+    lockActiveRecordAt("7.2.3.1");
+    const after = await run(null);
+
+    expect(outputs(before.summaries)).toContain("throw");
+    expect(outputs(after.summaries)).not.toContain("throw");
+  });
+
+  it("gives what a run without the cache gives after the locked version changes", async () => {
+    ledgerProject();
+    lockActiveRecordAt("7.2.3.1");
+    await run();
+    lockActiveRecordAt("6.1.7.10");
+    const replayed = await run();
+    const fresh = await run(null);
+
+    expect(outputs(fresh.summaries)).toContain("throw");
+    expect(replayed.summaries).toEqual(fresh.summaries);
+  });
+});

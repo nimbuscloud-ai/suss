@@ -1589,6 +1589,30 @@ describe("assembleSummary: handlers around a raise", () => {
     expect(
       readWrapperMetadata(summary.transitions[0] as Transition)?.catchUncertain,
     ).toBe(true);
+    expect(summary.transitions[0]?.confidence).toBeUndefined();
+  });
+
+  it("marks a raise low confidence with the reason a handler may not see it", () => {
+    const summary = assembleSummary(
+      raisesUnder([
+        [
+          {
+            clauses: [{ catches: ["NotFound"] }],
+            thrown: "may",
+            reason: "the gem's version wasn't read",
+          },
+        ],
+      ]),
+    );
+    const [raised] = summary.transitions;
+    expect(readWrapperMetadata(raised as Transition)?.catchUncertain).toBe(
+      true,
+    );
+    expect(raised?.confidence).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "the gem's version wasn't read",
+    });
   });
 
   it("asks about the class the branch says it raised, over the terminal's", () => {

@@ -58,6 +58,7 @@ import {
 } from "../ast.js";
 import { spellsAName } from "../paths/bareCalls.js";
 import { compoundName } from "../scope.js";
+import { callsAroundHandedBlockRun, handedBlockOf } from "./handedBlocks.js";
 import {
   BLOCK_WRAPPERS,
   CONSTRUCTOR,
@@ -93,6 +94,7 @@ import type { Database } from "@suss/datalog";
 import type { ChainReads, NameWrite } from "@suss/resolution";
 import type { BodyBlocks } from "../ast.js";
 import type { RbNode } from "../parser.js";
+import type { HandedBlock } from "./handedBlocks.js";
 import type { LocalWrite, NameWrites } from "./locals.js";
 
 /**
@@ -2315,11 +2317,13 @@ function emitMethodFacts(emitter: Emitter, method: RbNode): string {
   const expressionFacts = new RowBuffer();
   const collecting: Emitter = { ...inside, heldRows: expressionFacts };
   const blocks: OpenBlocks = { filePath: emitter.filePath, keys: [] };
+  const taking = methodTakingBlock(emitter.filePath, funcKey, method);
   const visit: ExpressionVisit = (child, type, parent) => {
     const site = callSiteAt(inside, child, type, parent);
     emitBodyFact(bodyFacts, inside, funcKey, child, type, site);
     emitExpressionFact(collecting, child, type, parent, site);
     emitBlockCalls(collecting, blocks, type, site);
+    emitHandedBlockRun(bodyFacts, taking, child);
   };
   const endless = endlessExpression(method, body);
   if (endless === null) {
@@ -2433,6 +2437,52 @@ function emitBodyFact(
       rows.add("bodyCalls", [funcKey, callee]);
     }
     rows.add("makesCall", [funcKey, site.key]);
+  }
+}
+
+/** A named method that can be handed a block, as the walk over its body sees it. */
+interface MethodTakingBlock {
+  readonly filePath: string;
+  readonly funcKey: string;
+  readonly method: RbNode;
+  readonly name: string;
+  readonly handed: HandedBlock;
+}
+
+function methodTakingBlock(
+  filePath: string,
+  funcKey: string,
+  method: RbNode,
+): MethodTakingBlock | null {
+  const handed = handedBlockOf(method);
+  const name = field(method, "name")?.text;
+  if (handed === null || name === undefined) {
+    return null;
+  }
+  return { filePath, funcKey, method, name, handed };
+}
+
+/**
+ * States each place a method's body runs the block the method was
+ * handed, with the method's name and the calls that run is under.
+ */
+function emitHandedBlockRun(
+  rows: RowBuffer,
+  taking: MethodTakingBlock | null,
+  child: RbNode,
+): void {
+  if (taking === null) {
+    return;
+  }
+  const under = callsAroundHandedBlockRun(child, taking.method, taking.handed);
+  if (under === null) {
+    return;
+  }
+  const runKey = nodeId(taking.filePath, child);
+  rows.add("runsHandedBlock", [taking.funcKey, taking.name]);
+  rows.add("runsHandedBlockAt", [taking.funcKey, runKey]);
+  for (const call of under) {
+    rows.add("runsHandedBlockUnder", [runKey, nodeId(taking.filePath, call)]);
   }
 }
 

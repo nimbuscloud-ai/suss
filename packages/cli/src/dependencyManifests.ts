@@ -19,6 +19,7 @@ import path from "node:path";
 import { parsePipRequirementsLine } from "pip-requirements-js";
 
 import { readTomlFile, tableAt } from "@suss/adapter-python";
+import { readGemfileLock } from "@suss/adapter-ruby";
 import {
   absentReading,
   unreadableReading,
@@ -549,7 +550,7 @@ function nameOfRequirement(requirement: string): string | null {
 export function readRubyDependencies(root: string): DeclaredDependencies {
   const lock = path.join(root, "Gemfile.lock");
   if (fs.existsSync(lock)) {
-    return readGemfileLock(root, lock);
+    return gemsAskedForIn(root, lock);
   }
 
   if (fs.existsSync(path.join(root, "Gemfile"))) {
@@ -569,28 +570,14 @@ export function readRubyDependencies(root: string): DeclaredDependencies {
 }
 
 /**
- * Reads only the DEPENDENCIES section, because the GEM section also lists
- * transitive gems the project never asked for.
+ * Reads only the gems the Gemfile asks for, because the lock also lists
+ * the gems they pull in, which the project never asked for.
  */
-function readGemfileLock(root: string, file: string): DeclaredDependencies {
+function gemsAskedForIn(root: string, file: string): DeclaredDependencies {
   const where = path.relative(root, file);
-  const contents = fs.readFileSync(file, "utf8");
-  const named: DeclaredDependency[] = [];
-
-  let inside = false;
-  for (const line of contents.split(/\r?\n/)) {
-    if (/^\S/.test(line)) {
-      inside = line.trim() === "DEPENDENCIES";
-      continue;
-    }
-    if (!inside) {
-      continue;
-    }
-    const gem = line.trim().match(/^([A-Za-z0-9_.-]+)/);
-    if (gem?.[1] !== undefined) {
-      named.push({ name: gem[1], where });
-    }
-  }
-
-  return { named, unread: [] };
+  const { dependencies } = readGemfileLock(fs.readFileSync(file, "utf8"));
+  return {
+    named: dependencies.map((name) => ({ name, where })),
+    unread: [],
+  };
 }

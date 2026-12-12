@@ -13,6 +13,7 @@
  */
 
 import type { UnreadSubclasses } from "@suss/behavioral-ir";
+import type { Database } from "@suss/datalog";
 import type { Ancestry } from "./ancestry.js";
 import type { LibraryException } from "./pack.js";
 import type { ConstantRef } from "./scope.js";
@@ -123,6 +124,24 @@ export class RunExceptions {
 
 /** What a body is read with when no run is around it: Ruby's own classes, and every other one unread. */
 export const RUBY_EXCEPTIONS = new RunExceptions(new Map(), {});
+
+/** The classes each run reads its raises against, per database. */
+const exceptionsByDb = new WeakMap<Database, RunExceptions>();
+
+/** Say which classes the run reads its raises against, for a reader that has only `db`. */
+export function bindRunExceptions(
+  db: Database,
+  exceptions: RunExceptions,
+): void {
+  exceptionsByDb.set(db, exceptions);
+}
+
+/** The classes the run that states `db` reads, or Ruby's own without one. */
+export function runExceptionsOf(db: Database | undefined): RunExceptions {
+  return (
+    (db === undefined ? undefined : exceptionsByDb.get(db)) ?? RUBY_EXCEPTIONS
+  );
+}
 
 /** The exception class a library or Ruby itself defines, by its full name. */
 export function listedException(

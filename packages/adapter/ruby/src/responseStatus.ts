@@ -815,6 +815,7 @@ export function returnPathBranches(
         claimed,
         endings: true,
         catchers,
+        facts,
       }),
     keepsArms,
   });
@@ -1022,6 +1023,7 @@ export function responseBranches(
         claimed,
         endings: true,
         catchers: options.raises?.catchers,
+        facts: options.facts,
       }),
   });
   const homes = enumerated.lowered.terminalHome;

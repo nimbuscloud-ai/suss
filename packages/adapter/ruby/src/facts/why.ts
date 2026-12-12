@@ -18,6 +18,7 @@ import { Database } from "@suss/datalog";
 import { explainResolvedKey, RESOLUTION_RULES } from "@suss/resolution";
 
 import { children, enclosingDefinition, field } from "../ast.js";
+import { projectGemfileLock } from "../gemfileLock.js";
 import { parseRubySync } from "../parser.js";
 import { findRubyFiles, RunFacts } from "../project.js";
 import { parametersOf, paramNameOf } from "./locals.js";
@@ -148,7 +149,11 @@ export class RubyWhySession {
     this.root = path.resolve(options.dir);
     // An extract measures from this root too, so both read the same files as tests.
     readTestFilesFrom(this.db, this.root);
-    const facts = new RunFacts(this.db, options.packs ?? []);
+    const facts = new RunFacts(
+      this.db,
+      options.packs ?? [],
+      projectGemfileLock(this.root),
+    );
 
     for (const file of findRubyFiles(this.root)) {
       const source = fs.readFileSync(file, "utf8");

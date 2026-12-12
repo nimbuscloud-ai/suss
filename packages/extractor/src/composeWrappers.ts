@@ -465,16 +465,32 @@ function thrownBy(
     if (rejections?.reachHandlers === "no") {
       return [];
     }
+    const doubt = doubtOfThrow(t, rejections);
     return [
       {
         exception: exceptionOf(t),
         sure: !mayBeCaught(t),
-        ...(rejections === undefined
-          ? {}
-          : { doubt: lowConfidence(rejections.reason) }),
+        ...(doubt === undefined ? {} : { doubt }),
       },
     ];
   });
+}
+
+/**
+ * Why a handler's outcome for this throw may not happen: the framework
+ * may not hand the throw on, or a handler before it may catch it, for
+ * the reason the throw already gives.
+ */
+function doubtOfThrow(
+  transition: Transition,
+  rejections: RejectionReach | undefined,
+): ConfidenceInfo | undefined {
+  if (rejections !== undefined) {
+    return lowConfidence(rejections.reason);
+  }
+  return mayBeCaught(transition) && transition.confidence?.level === "low"
+    ? transition.confidence
+    : undefined;
 }
 
 function mayBeCaught(transition: Transition): boolean {
