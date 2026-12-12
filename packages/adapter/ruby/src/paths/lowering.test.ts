@@ -994,7 +994,7 @@ describe("ruby lowering feeds the shared path engine", () => {
       ).toEqual({ "render(1)": ["done"], "render(2)": ["not done"] });
     });
 
-    it("keeps a raise of a class the entry doesn't list, for the handlers to decide", async () => {
+    it("gives the code after the call no catch path when the block raises only a class the entry doesn't list", async () => {
       expect(
         await listed(
           "  Ledger.transaction do",
@@ -1004,8 +1004,35 @@ describe("ruby lowering feeds the shared path engine", () => {
         ),
       ).toEqual({
         "raise KeyError": ["missing"],
+        "render(1)": ["not missing"],
+      });
+    });
+
+    it("gives it a catch path when the block raises a class it can't read", async () => {
+      expect(
+        await listed(
+          "  Ledger.transaction do",
+          "    raise build_error if missing",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({
+        "raise build_error": ["missing"],
         "render(1)": ["not missing", "catch"],
       });
+    });
+
+    it("gives it no catch path when the block raises only through a project method", async () => {
+      expect(
+        await endingsWithPacks(
+          [TRANSACTIONS],
+          ["def settle", "  raise ActiveRecord::Rollback if dry_run", "end"],
+          "  Ledger.transaction do",
+          "    settle",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({ "render(1)": [""] });
     });
 
     it("reads suppress with two classes the same way", async () => {

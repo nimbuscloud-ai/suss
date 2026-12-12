@@ -1554,3 +1554,65 @@ describe("the facts for a single parsed file", () => {
     );
   });
 });
+
+describe("a transaction block that raises a class the project defines", () => {
+  const packs = (): RubyPack[] => [
+    {
+      ...railsTestPack({
+        root: path.join(tmpDir, "app", "controllers"),
+        routesFor: (controller, action) => [
+          { method: "GET", path: `/${controller}/${action}` },
+        ],
+        responseStatusCalls: [
+          { name: "head", statusArgument: 0, statusKeyword: "status" },
+        ],
+        statusCodeNames: { ok: 200 },
+      }),
+      suppressingCalls: [
+        { method: "transaction", classes: ["ActiveRecord::Rollback"] },
+      ],
+    },
+  ];
+
+  /** Each outcome of the action, with whether it's on the path where the transaction stopped a raise. */
+  async function outcomesRaising(errorClass: string): Promise<string[]> {
+    write(
+      "app/controllers/application_controller.rb",
+      "class ApplicationController\nend\n",
+    );
+    write("app/errors/errors.rb", errorClass);
+    const raised = errorClass.split(" ")[1];
+    write(
+      "app/controllers/ledgers_controller.rb",
+      `class LedgersController < ApplicationController\n  def show\n    Ledger.transaction do\n      raise ${raised} if params[:bad]\n    end\n    head :ok\n  end\nend\n`,
+    );
+    const { summaries } = await extractRubyProject({
+      files: findRubyFiles(tmpDir),
+      packs: packs(),
+      projectRoot: tmpDir,
+    });
+    return summaries
+      .filter((one) => one.identity.name === "show")
+      .flatMap((one) => one.transitions)
+      .map(({ output, conditions }) => {
+        const caught = conditions.some(
+          (one) => one.type === "opaque" && one.sourceText === "catch",
+        );
+        return `${output.type}${caught ? " after catch" : ""}`;
+      })
+      .sort();
+  }
+
+  it("gives the code after the block no catch path for a class the transaction doesn't rescue", async () => {
+    expect(await outcomesRaising("class Oops < StandardError; end\n")).toEqual([
+      "response",
+      "throw",
+    ]);
+  });
+
+  it("gives it a catch path for a class under the one the transaction rescues", async () => {
+    expect(
+      await outcomesRaising("class Abort < ActiveRecord::Rollback; end\n"),
+    ).toEqual(["response", "response after catch"]);
+  });
+});

@@ -5,6 +5,7 @@
  */
 
 import {
+  catchMatch,
   handlersCatching,
   leavesOnEveryPath,
   raisesAgainOf,
@@ -23,7 +24,11 @@ import {
   statementsOf,
 } from "./ast.js";
 import { decidesPresence, presenceMethodsIn } from "./defaulted.js";
-import { classesOf, RUBY_EXCEPTIONS } from "./exceptionClasses.js";
+import {
+  classesOf,
+  RUBY_EXCEPTIONS,
+  runExceptionsOf,
+} from "./exceptionClasses.js";
 import { handlersOver, jumpedOverIn, rescuesAround } from "./handlers.js";
 import { isBareMethodCall, localsVisibleIn } from "./paths/bareCalls.js";
 import { caseArmOf } from "./paths/caseArms.js";
@@ -378,6 +383,31 @@ function classesOrUnread(read: HandlerClasses): Array<RaisedException | null> {
     ...byName.values(),
     ...(read.someUnread || byName.size === 0 ? [null] : []),
   ];
+}
+
+/**
+ * Whether a suppressing call may rescue what one of these raises in its
+ * block raises: a class it lists or one under it, or a class the run
+ * can't read.
+ */
+export function mayRescueAny(
+  call: RbNode,
+  raises: readonly RbNode[],
+  facts: Database | undefined,
+): boolean {
+  const exceptions = runExceptionsOf(facts);
+  const rescued = caughtClassesOf(
+    suppressedClasses(call, { exceptions, nesting: nestingAt(call), facts }),
+  );
+  return raises.some((raise) =>
+    classesRaisedAt(raise, call, exceptions, facts).some(
+      (exception) =>
+        catchMatch(
+          rescued,
+          exception === null ? UNREAD_CLASS : raisedClassOf(exception),
+        ) !== "no",
+    ),
+  );
 }
 
 /** Whether a clause writes the name it gives what it caught, by assigning it or through a clause inside that catches into the same name. */

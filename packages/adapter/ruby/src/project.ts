@@ -95,7 +95,7 @@ import {
   type WrittenDefault,
 } from "./envReads.js";
 import { rubyInErbTemplate } from "./erbTemplate.js";
-import { RunExceptions } from "./exceptionClasses.js";
+import { bindRunExceptions, RunExceptions } from "./exceptionClasses.js";
 import { exitSites, markExitCodeFunctions } from "./exits.js";
 import { factSourceOf, rubyFactSource } from "./factSource.js";
 import {
@@ -919,6 +919,7 @@ async function runRuby(
     reachContext.ancestries,
     libraryExceptions ?? {},
   );
+  bindRunExceptions(db, exceptions);
   // Facts keep the absolute path because they are joined on it. Only a
   // summary's `location.file` is shortened.
   const displayPathOf = (file: string): string =>

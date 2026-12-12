@@ -682,11 +682,17 @@ end
     ]);
   });
 
-  it("stops at the transaction whose block calls the method that raises it", async () => {
-    const outcomes = await inLedger(`    Ledger.transaction do
+  it("stops at the transaction whose block calls the method that raises it, with one path after it", async () => {
+    const summaries = await ledgerSummaries(
+      `    Ledger.transaction do
       settle
-    end`);
-    expect(outcomes).toEqual([[200, null, false]]);
+    end`,
+      "",
+    );
+    expect(outcomesOfShow(summaries, "LedgersController")).toEqual([
+      [200, null, false],
+    ]);
+    expect(conditionsOfShow(summaries, "LedgersController")).toEqual([[]]);
   });
 
   it("stops at a record's with_lock, which runs its block in a transaction", async () => {
@@ -704,12 +710,19 @@ end
     expect(outcomes).toContainEqual([409, "rescue_from#0", false]);
   });
 
-  it("still reaches the handler from a class the transaction doesn't rescue", async () => {
-    const outcomes = await inLedger(`    Ledger.transaction do
+  it("still reaches the handler from a class the transaction doesn't rescue, with no catch path after it", async () => {
+    const summaries = await ledgerSummaries(
+      `    Ledger.transaction do
       raise ActiveRecord::RecordNotFound if params[:missing]
-    end`);
+    end`,
+      "",
+    );
+    const outcomes = outcomesOfShow(summaries, "LedgersController");
     expect(outcomes).toContainEqual([409, "rescue_from#0", false]);
     expect(outcomes).toContainEqual([200, null, false]);
+    expect(conditionsOfShow(summaries, "LedgersController")).not.toContainEqual(
+      ["catch"],
+    );
   });
 
   describe("through a helper of the controller that runs its block in a transaction", () => {

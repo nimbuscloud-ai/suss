@@ -19,6 +19,7 @@ import {
   rangeOf,
   readCallArgs,
 } from "../ast.js";
+import { mayRescueAny } from "../caughtBy.js";
 import { suppressionAt } from "../suppressingCalls.js";
 import { isBareMethodCall, localNamesIn } from "./bareCalls.js";
 import {
@@ -483,6 +484,25 @@ class Lowerer {
     return node.type === "return" || sawReturn ? "return" : null;
   }
 
+  private mayRescueFrom(call: RbNode, block: RbNode): boolean {
+    const raises = this.raisesWithin(block);
+    return raises.length > 0 && mayRescueAny(call, raises, this.options.facts);
+  }
+
+  /** The raises written in a node, except those inside a lambda, a nested definition or a claimed block. */
+  private raisesWithin(node: RbNode): RbNode[] {
+    return children(node).flatMap((child) => {
+      if (
+        child === null ||
+        CAPTURES_RETURN.has(child.type) ||
+        this.claimed.has(child.id)
+      ) {
+        return [];
+      }
+      return this.raisesAt(child) ? [child] : this.raisesWithin(child);
+    });
+  }
+
   /** The block written with this call, unless a pack claims it as a unit of its own. */
   private blockRunBy(call: RbNode): RbNode | null {
     const block = attachedBlockOf(call);
@@ -943,12 +963,12 @@ class Lowerer {
    * A call with a block runs it any number of times, as a loop does. A
    * call that rescues what its block raises lowers to a try whose handler
    * is empty, since the code after the call runs whether the block raised
-   * or not. Without a raise in the block, every path through it already
-   * reaches that code, and the try has no handler. A call a pack lists
-   * runs its block once, so the block's statements are the try's own,
-   * unless a `next` or `break` ends the block early. One that runs it once
-   * or not at all puts the try under a test the run can't read. A project
-   * method may run its block any number of times.
+   * or not. Without a raise in the block of a class the call may rescue,
+   * the try has no handler. A call a pack lists runs its block once, so
+   * the block's statements are the try's own, unless a `next` or `break`
+   * ends the block early. One that runs it once or not at all puts the try
+   * under a test the run can't read. A project method may run its block
+   * any number of times.
    */
   private lowerCallWithBlock(
     node: RbNode,
@@ -972,7 +992,7 @@ class Lowerer {
       kind: "try",
       lines: rangeOf(node),
       tryBody,
-      handlers: this.exitKindOf(block) === "throw" ? [[]] : [],
+      handlers: this.mayRescueFrom(node, block) ? [[]] : [],
       elseBody: null,
       finallyBody: null,
       exitKind: this.exitKindOf(node),
