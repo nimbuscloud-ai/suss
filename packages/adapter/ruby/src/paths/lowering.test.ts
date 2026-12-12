@@ -1022,6 +1022,21 @@ describe("ruby lowering feeds the shared path engine", () => {
       });
     });
 
+    it("gives it a catch path when the block raises again a Rollback its own rescue caught", async () => {
+      expect(
+        await listed(
+          "  Ledger.transaction do",
+          "    begin",
+          "      settle",
+          "    rescue ActiveRecord::Rollback",
+          "      raise",
+          "    end",
+          "  end",
+          "  render(1)",
+        ),
+      ).toEqual({ "render(1)": ["", "catch"] });
+    });
+
     it("gives it no catch path when the block raises only through a project method", async () => {
       expect(
         await endingsWithPacks(
