@@ -2007,14 +2007,14 @@ A test calling production code fills nothing, since `passesArgument`
 already leaves it out, so a stand-in a test passes never makes a
 production parameter unread.
 
-Four readers are left as they were. A read under one allocation site
+Three readers are left as they were. A read under one allocation site
 (`writtenAnswersUnder`) takes the argument of that site's own call.
 `writtenValuesOf` reads through `eachWrittenAnswerFor`, which keeps
 every argument that settled, for a caller that wants each expression a
 value can be. A parameter whose callers all settle reads as what they
 pass, so one caller passing a literal still gives that literal.
 
-The subject question is the fourth. It asks which object a receiver is,
+The subject question is the third. It asks which object a receiver is,
 so a recognizer can say a call is a storage read, and an adapter asks
 it beside a `writtenValuesOf` read of every construction a caller
 passes. Refusing one of the two while the other keeps the construction
