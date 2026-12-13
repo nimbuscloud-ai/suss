@@ -1113,7 +1113,7 @@ describe("Evaluator", () => {
       ).toEqual(unwrittenId);
     });
 
-    it("leaves the memo to runs with every parameter read through its calls", () => {
+    it("reads it as unwritten after a run that read it through its call", () => {
       const target = template("/users/", name("id", lit("7")));
       const own = fn(["id"], [ret(target)]);
       module([expr(own)]);
@@ -1133,6 +1133,94 @@ describe("Evaluator", () => {
       expect(
         literalOf(force(evaluator.evaluate(target, { openParameters: own }))),
       ).toBe("/users/7");
+    });
+
+    // The function written inside `own` reads `x` through the state `own`
+    // ran to, which is where a memo could hand one run the other's value.
+    function bindsFromItsParameter(): {
+      readonly target: TestNode;
+      readonly own: TestNode;
+      readonly inner: TestNode;
+    } {
+      const target = template("/users/", name("x"));
+      const inner = fn([], [ret(target)]);
+      const own = fn(
+        ["id"],
+        [declare({ x: name("id", lit("7")) }), expr(inner)],
+      );
+      module([expr(own)]);
+      return { target, own, inner };
+    }
+
+    const unwrittenX = [
+      { kind: "text", options: ["/users/"] },
+      { kind: "hole", name: "x", range: "one" },
+    ];
+
+    it("gives a read with them open and a read through the call their own answers, in either order", () => {
+      const openFirst = bindsFromItsParameter();
+      const first = new Evaluator(testLowering);
+      expect(
+        piecesOf(
+          force(
+            first.evaluate(openFirst.target, {
+              openParameters: openFirst.own,
+            }),
+          ),
+        ),
+      ).toEqual(unwrittenX);
+      expect(literalOf(force(first.evaluate(openFirst.target)))).toBe(
+        "/users/7",
+      );
+
+      const callFirst = bindsFromItsParameter();
+      const second = new Evaluator(testLowering);
+      expect(literalOf(force(second.evaluate(callFirst.target)))).toBe(
+        "/users/7",
+      );
+      expect(
+        piecesOf(
+          force(
+            second.evaluate(callFirst.target, {
+              openParameters: callFirst.own,
+            }),
+          ),
+        ),
+      ).toEqual(unwrittenX);
+    });
+
+    it("keeps runs with different functions open apart", () => {
+      const { target, own, inner } = bindsFromItsParameter();
+      const evaluator = new Evaluator(testLowering);
+      expect(
+        piecesOf(force(evaluator.evaluate(target, { openParameters: own }))),
+      ).toEqual(unwrittenX);
+      expect(
+        literalOf(force(evaluator.evaluate(target, { openParameters: inner }))),
+      ).toBe("/users/7");
+      expect(
+        piecesOf(force(evaluator.evaluate(target, { openParameters: own }))),
+      ).toEqual(unwrittenX);
+    });
+
+    it("runs none of the function's statements again for a second read with it open", () => {
+      let statements = 0;
+      const counting: Lowering<TestNode> = {
+        ...testLowering,
+        statement: (n) => {
+          statements += 1;
+          return testLowering.statement(n);
+        },
+      };
+      const { target, own } = bindsFromItsParameter();
+      const evaluator = new Evaluator(counting);
+      force(evaluator.evaluate(target, { openParameters: own }));
+      const afterFirst = statements;
+      expect(afterFirst).toBeGreaterThan(0);
+      expect(
+        piecesOf(force(evaluator.evaluate(target, { openParameters: own }))),
+      ).toEqual(unwrittenX);
+      expect(statements).toBe(afterFirst);
     });
   });
 

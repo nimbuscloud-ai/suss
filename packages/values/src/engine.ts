@@ -161,6 +161,32 @@ interface Outcome {
   readonly completes: boolean;
 }
 
+/**
+ * What runs that read parameters the same way remember for each other.
+ * A value kept here may still be lazy, and forcing it reads parameters
+ * the way the run that is forcing it does, so two runs that read them
+ * differently never share one.
+ */
+interface Memo {
+  readonly stateAfterStatement: Map<unknown, State>;
+  readonly outerByNode: Map<unknown, Value>;
+  readonly writtenByNode: Map<unknown, Value>;
+}
+
+function emptyMemo(): Memo {
+  return {
+    stateAfterStatement: new Map(),
+    outerByNode: new Map(),
+    writtenByNode: new Map(),
+  };
+}
+
+/** The memo of the function a run last read with its parameters open. */
+interface OpenMemo {
+  readonly fn: unknown;
+  readonly memo: Memo;
+}
+
 /** A call's arguments: the positional ones in order and the keyword ones by name. */
 interface Arguments {
   readonly positional: Value[];
@@ -199,8 +225,9 @@ export interface EvaluateOptions<N = unknown> {
   /**
    * A function whose own parameters read as unwritten, as a reader that
    * describes the function for every caller needs. Otherwise a parameter
-   * reads as what the project's calls pass it. None of the run is
-   * memoized, and the result comes back with nothing in it left lazy.
+   * reads as what the project's calls pass it. Runs with the same
+   * function open share a memo kept apart from the one every other run
+   * uses, and the result comes back with nothing in it left lazy.
    */
   readonly openParameters?: N;
 }
@@ -229,9 +256,17 @@ export class Evaluator<N extends object> {
   private readonly sound: boolean;
   /** Whether the current `evaluate` call ran out of statements. */
   private exhausted = false;
-  private readonly stateAfterStatement = new Map<unknown, State>();
-  private readonly outerByNode = new Map<unknown, Value>();
-  private readonly writtenByNode = new Map<unknown, Value>();
+  /** The memo every run without open parameters shares. */
+  private readonly shared = emptyMemo();
+  /** The memo the current run reads and writes. */
+  private memo: Memo = this.shared;
+  /**
+   * Only the last function opened keeps its memo. A caller asks about
+   * one function's expressions together, and keeping a memo for every
+   * function would keep all their states in memory until the project is
+   * done.
+   */
+  private lastOpened: OpenMemo | undefined;
   /**
    * What each allocation a deferred call made contained when the call
    * returned, and which deferred call that was. A read can force the
@@ -291,9 +326,10 @@ export class Evaluator<N extends object> {
   }
 
   /**
-   * Whether this run may write to the memos. Every caller shares the
-   * memos, and a value computed with a call site's bindings, under an
-   * allocation site or with parameters open is true for one caller only.
+   * Whether this run may write to the memo. Every run that reads
+   * parameters the same way shares it, and a value computed with a call
+   * site's bindings or under an allocation site is true for one caller
+   * only.
    */
   private remembers(
     bindings: ReadonlyMap<string, Value> | null = null,
@@ -301,8 +337,7 @@ export class Evaluator<N extends object> {
     return (
       bindings === null &&
       this.underSite === undefined &&
-      this.givenById === undefined &&
-      this.openParameters === undefined
+      this.givenById === undefined
     );
   }
 
@@ -388,7 +423,7 @@ export class Evaluator<N extends object> {
     if (!this.exhausted) {
       return value;
     }
-    this.stateAfterStatement.clear();
+    this.memo.stateAfterStatement.clear();
     return hole("value");
   }
 
@@ -454,12 +489,23 @@ export class Evaluator<N extends object> {
 
   private withOpenParameters<T>(fn: N, run: () => T): T {
     const previous = this.openParameters;
+    const previousMemo = this.memo;
     this.openParameters = fn;
+    this.memo = this.memoOpenTo(fn);
     try {
       return run();
     } finally {
       this.openParameters = previous;
+      this.memo = previousMemo;
     }
+  }
+
+  private memoOpenTo(fn: N): Memo {
+    const id = this.idOf(fn);
+    if (this.lastOpened === undefined || this.lastOpened.fn !== id) {
+      this.lastOpened = { fn: id, memo: emptyMemo() };
+    }
+    return this.lastOpened.memo;
   }
 
   /** A hole for a parameter of the function the current run reads with its parameters open. */
@@ -528,7 +574,9 @@ export class Evaluator<N extends object> {
     const body = shape === null ? [] : statementsOf(shape.body);
     // The memo keeps this function's states with every arm joined.
     const memo =
-      !picking && this.remembers(bindings) ? this.stateAfterStatement : null;
+      !picking && this.remembers(bindings)
+        ? this.memo.stateAfterStatement
+        : null;
     return this.runPath(body, site.path, state, site.root, depth, memo);
   }
 
@@ -1454,7 +1502,7 @@ export class Evaluator<N extends object> {
    */
   private outer(node: N, name: string, throughScopes: boolean): Value {
     const id = this.idOf(node);
-    const cached = this.remembers() ? this.outerByNode.get(id) : undefined;
+    const cached = this.remembers() ? this.memo.outerByNode.get(id) : undefined;
     if (cached !== undefined) {
       return cached;
     }
@@ -1466,7 +1514,7 @@ export class Evaluator<N extends object> {
       name,
     );
     if (this.remembers()) {
-      this.outerByNode.set(id, value);
+      this.memo.outerByNode.set(id, value);
     }
     return value;
   }
@@ -1505,13 +1553,15 @@ export class Evaluator<N extends object> {
     if (this.computing.has(id)) {
       return this.unwritten(node);
     }
-    const cached = this.remembers() ? this.writtenByNode.get(id) : undefined;
+    const cached = this.remembers()
+      ? this.memo.writtenByNode.get(id)
+      : undefined;
     if (cached !== undefined) {
       return cached;
     }
     const value = this.writtenValue(node, id, ask, shape);
     if (this.remembers()) {
-      this.writtenByNode.set(id, value);
+      this.memo.writtenByNode.set(id, value);
     }
     return value;
   }
