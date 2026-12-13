@@ -16,10 +16,12 @@
 import { predicateRefs, replacePredicateRefs } from "@suss/behavioral-ir";
 
 import {
+  conditionKey,
   type EffectSite,
   firesOn,
   guardsAsReached,
   inLoopAround,
+  oppositeKey,
   unstatedGuards,
 } from "./effectGuards.js";
 
@@ -376,6 +378,7 @@ export function splitAtHandOffs(
 
   const sites = written.map((site) => ({
     ...site,
+    helper: withReturnsMerged(site),
     preconditions: guardsAsReached(
       site.preconditions,
       branches.filter((branch) => branch.terminal === site.ending),
@@ -402,6 +405,81 @@ export function splitAtHandOffs(
     );
   });
   return withoutCopies([...ended, ...continued]);
+}
+
+/**
+ * For a helper that writes the response itself, its paths with each two
+ * that return and differ only in which way one test went made into one
+ * without that test, as the path engine merges the two arms of a test
+ * that rejoin. The caller goes on the same way past either, and a copy of
+ * each would double its paths at every call. A helper that reads a
+ * response keeps them apart, since a test on the response there is what
+ * the caller handles.
+ */
+function withReturnsMerged(site: HandOffSite): readonly RawBranch[] {
+  if (site.writesResponse !== true) {
+    return site.helper;
+  }
+  const ends = site.helper.filter((helper) => endsCaller(site, helper));
+  let returns = site.helper.filter((helper) => !endsCaller(site, helper));
+  for (
+    let merged = mergedOnce(returns);
+    merged !== null;
+    merged = mergedOnce(returns)
+  ) {
+    returns = merged;
+  }
+  return [...ends, ...returns];
+}
+
+/** The paths with the first two that merge made into one, or null when no two do. */
+function mergedOnce(paths: readonly RawBranch[]): RawBranch[] | null {
+  for (const [at, one] of paths.entries()) {
+    for (const [after, other] of paths.slice(at + 1).entries()) {
+      const merged = mergedPair(one, other);
+      if (merged !== null) {
+        const otherAt = at + 1 + after;
+        return [
+          ...paths.slice(0, at),
+          merged,
+          ...paths.slice(at + 1, otherAt),
+          ...paths.slice(otherAt + 1),
+        ];
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * One path for two that read the same fields and take the same tests the
+ * same way, apart from at most one test each takes the other way. Null
+ * when they differ in anything more.
+ */
+function mergedPair(one: RawBranch, other: RawBranch): RawBranch | null {
+  if (
+    one.conditions.length !== other.conditions.length ||
+    JSON.stringify(one.expectedInput ?? null) !==
+      JSON.stringify(other.expectedInput ?? null)
+  ) {
+    return null;
+  }
+  const otherKeys = new Set(other.conditions.map(conditionKey));
+  const differing = one.conditions.filter(
+    (condition) => !otherKeys.has(conditionKey(condition)),
+  );
+  const [test] = differing;
+  if (
+    differing.length > 1 ||
+    (test !== undefined && !otherKeys.has(oppositeKey(test)))
+  ) {
+    return null;
+  }
+  return {
+    ...one,
+    conditions: one.conditions.filter((condition) => condition !== test),
+    isDefault: one.isDefault || other.isDefault,
+  };
 }
 
 /**

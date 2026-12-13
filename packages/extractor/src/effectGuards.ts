@@ -16,10 +16,11 @@ import type { RawBranch, RawCondition } from "./index.js";
 import type { LineRange } from "./paths/structuredStatement.js";
 
 /** The spelling of a condition that two lists are compared by. */
-const keyOf = (condition: RawCondition): string =>
+export const conditionKey = (condition: RawCondition): string =>
   `${condition.polarity}:${condition.sourceText}`;
 
-const opposite = (condition: RawCondition): string =>
+/** The spelling of the same test taken the other way. */
+export const oppositeKey = (condition: RawCondition): string =>
   `${condition.polarity === "positive" ? "negative" : "positive"}:${condition.sourceText}`;
 
 /** Where the call or read behind an effect is written. */
@@ -104,11 +105,11 @@ export function readsOn(
   branch: BranchEnding,
   decidesResponse: (guard: RawCondition) => boolean,
 ): boolean {
-  const onBranch = new Set(branch.conditions.map(keyOf));
+  const onBranch = new Set(branch.conditions.map(conditionKey));
   const holds = (guard: RawCondition): boolean =>
     decidesResponse(guard)
-      ? onBranch.has(keyOf(guard))
-      : !onBranch.has(opposite(guard));
+      ? onBranch.has(conditionKey(guard))
+      : !onBranch.has(oppositeKey(guard));
   return (
     (site.preconditions ?? []).every(holds) &&
     !endsInAnotherClause(site, branch) &&
@@ -140,9 +141,9 @@ export function guardsHoldOn(
   if (preconditions === undefined || preconditions.length === 0) {
     return true;
   }
-  const onBranch = new Set(conditions.map(keyOf));
+  const onBranch = new Set(conditions.map(conditionKey));
   return preconditions.every(
-    (precondition) => !onBranch.has(opposite(precondition)),
+    (precondition) => !onBranch.has(oppositeKey(precondition)),
   );
 }
 
@@ -161,11 +162,11 @@ export function unstatedGuards(
   preconditions: readonly RawCondition[] | undefined,
   conditions: readonly RawCondition[],
 ): RawCondition[] {
-  const onBranch = new Set(conditions.map(keyOf));
+  const onBranch = new Set(conditions.map(conditionKey));
   return (preconditions ?? []).filter(
     (precondition) =>
-      !onBranch.has(keyOf(precondition)) &&
-      !onBranch.has(opposite(precondition)),
+      !onBranch.has(conditionKey(precondition)) &&
+      !onBranch.has(oppositeKey(precondition)),
   );
 }
 
@@ -183,11 +184,11 @@ export function guardsAsReached(
   }
   const stated = new Map<string, RawCondition>();
   for (const condition of reaching.flatMap((branch) => branch.conditions)) {
-    if (!stated.has(keyOf(condition))) {
-      stated.set(keyOf(condition), condition);
+    if (!stated.has(conditionKey(condition))) {
+      stated.set(conditionKey(condition), condition);
     }
   }
-  return preconditions.map((guard) => stated.get(keyOf(guard)) ?? guard);
+  return preconditions.map((guard) => stated.get(conditionKey(guard)) ?? guard);
 }
 
 /** Whether the branch's terminal is in a clause that runs instead of the one the call is in. */

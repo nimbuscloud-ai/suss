@@ -8,6 +8,8 @@ import { createTestProject } from "@suss/test-project";
 
 import { extractRawBranches } from "./assembly.js";
 import { ResolutionStore } from "./facts/store.js";
+import { extractInvocationEffects } from "./resolve/invocationEffects.js";
+import { responseHelperCalls } from "./responseHelpers.js";
 
 import type {
   RawBranch,
@@ -84,22 +86,27 @@ interface Reading {
   patterns?: TerminalPattern[];
 }
 
-/** The branches of one function in the source, read with Express's patterns. */
-function branchesOf(
-  source: string,
-  { continuation = false, name = "handler", patterns = [] }: Reading = {},
-): RawBranch[] {
+function functionNamed(source: string, name: string): FunctionRoot {
   const project = createTestProject();
   project.createSourceFile("/handler.ts", source);
-  const handler = project
+  const found = project
     .getSourceFiles()
     .flatMap((file) =>
       file.getDescendantsOfKind(SyntaxKind.FunctionDeclaration),
     )
     .find((fn) => fn.getName() === name) as FunctionRoot | undefined;
-  if (handler === undefined) {
+  if (found === undefined) {
     throw new Error(`the fixture needs a function named ${name}`);
   }
+  return found;
+}
+
+/** The branches of one function in the source, read with Express's patterns. */
+function branchesOf(
+  source: string,
+  { continuation = false, name = "handler", patterns = [] }: Reading = {},
+): RawBranch[] {
+  const handler = functionNamed(source, name);
   const store = new ResolutionStore();
   return extractRawBranches(
     handler,
@@ -396,6 +403,92 @@ describe("a project function the handler hands its response object to", () => {
       }
     `);
     expect(statusesOf(branches)).toEqual([422, 400, 200]);
+  });
+
+  it("goes on once past each call to a function that returns two ways the handler can't tell apart", () => {
+    const names = "abcdefghijkl".split("");
+    const branches = branchesOf(`
+      function requireParam(res: any, value: unknown, name: string): string | null {
+        if (value === undefined) {
+          res.status(400).json({ error: name });
+          return null;
+        }
+        if (typeof value !== "string") {
+          return String(value);
+        }
+        return value;
+      }
+      export function handler(req: any, res: any) {
+        ${names
+          .map(
+            (name) => `
+        const ${name} = requireParam(res, req.query.${name}, "${name}");
+        if (${name} === null) {
+          return;
+        }`,
+          )
+          .join("")}
+        res.json({ ${names.join(", ")} });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([...names.map(() => 400), 200]);
+  });
+
+  it("leaves the response unread at a function that sends on some paths, past the paths a caller takes on", () => {
+    const kinds = Array.from({ length: 17 }, (_, at) => `k${at}`);
+    const branches = branchesOf(`
+      function pick(res: any, kind: string) {
+        if (!kind) {
+          res.status(400).json({});
+          return 0;
+        }
+        ${kinds.map((kind, at) => `if (kind === "${kind}") { return ${at}; }`).join("\n")}
+        return -1;
+      }
+      export function handler(req: any, res: any) {
+        pick(res, req.query.kind);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(["pick(res, req.query.kind)"]);
+  });
+
+  it("reads a function once for the calls in a handler that pass it the same", () => {
+    const handler = functionNamed(
+      `
+      function sendError(res: any, status: number) {
+        res.status(status).json({});
+      }
+      export function handler(req: any, res: any) {
+        if (req.query.a) {
+          sendError(res, 400);
+          return;
+        }
+        if (req.query.b) {
+          sendError(res, 400);
+          return;
+        }
+        sendError(res, 404);
+      }
+    `,
+      "handler",
+    );
+    const store = new ResolutionStore();
+    const passed: string[] = [];
+    responseHelperCalls(handler, extractInvocationEffects(handler), new Set(), {
+      patterns: EXPRESS,
+      statusWrites: STATUS_WRITES,
+      resolveCallee: (callee) => store.resolveCallable(callee),
+      within: undefined,
+      continuations: [],
+      readHelper: (_helper, _patterns, _writes, call) => {
+        passed.push(
+          [...call.substitutions.values()].map((v) => v.getText()).join(", "),
+        );
+        return { branches: [], unfollowed: [] };
+      },
+      siteOf: (invocation) => ({ line: invocation.line }),
+    });
+    expect(passed).toEqual(["res, 400", "res, 404"]);
   });
 });
 

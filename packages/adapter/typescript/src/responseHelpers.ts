@@ -15,7 +15,7 @@
 
 import { Node } from "ts-morph";
 
-import { handOffAt } from "@suss/extractor";
+import { handOffAt, MAX_HELPER_PATHS } from "@suss/extractor";
 
 import { endLineOf, lineRangeOf } from "./lines.js";
 import { inCallerTerms } from "./responseHandOff.js";
@@ -79,11 +79,7 @@ export interface ResponseHelperReading {
 export interface ResponseHelperCalls {
   /** Each call to a project function that sends on some path. */
   handOffs: HandOffCall<Node>[];
-  /**
-   * Each call that hands the response object to code suss can't follow:
-   * a library, a function value, a call back into a function being read,
-   * a helper more than four deep, or a helper that itself makes such a call.
-   */
+  /** Each call that hands the response object to code suss can't follow, the kinds the terminals README lists. */
   unfollowed: Node[];
 }
 
@@ -106,6 +102,7 @@ export function responseHelperCalls(
   if (onResponse.length === 0) {
     return found;
   }
+  const reads = reading.within?.reads ?? new Map<string, HelperRead>();
   for (const invocation of invocations) {
     const call = invocation.node;
     // A call to the continuation settles the path, and a wrapper's call to
@@ -130,23 +127,35 @@ export function responseHelperCalls(
       found.unfollowed.push(call);
       continue;
     }
-    const read = reading.readHelper(
-      helper,
-      [...patternsInHelper(reading.patterns, call, func), ...PASSES_BACK],
-      reading.statusWrites.flatMap((write) => movedToHelper(write, call, func)),
-      {
-        substitutions: bindArguments(
-          call.getArguments() as Expression[],
-          helper.getParameters(),
-          reading.within?.substitutions,
-        ),
-        reading: [...depth, func],
-      },
+    const patterns = [
+      ...patternsInHelper(reading.patterns, call, func),
+      ...PASSES_BACK,
+    ];
+    const writes = reading.statusWrites.flatMap((write) =>
+      movedToHelper(write, call, func),
     );
-    if (read.unfollowed.length > 0) {
+    const within: HelperCall = {
+      substitutions: bindArguments(
+        call.getArguments() as Expression[],
+        helper.getParameters(),
+        reading.within?.substitutions,
+      ),
+      reading: [...depth, func],
+      reads,
+    };
+    const read = readOnce(
+      reads,
+      readKey(helper, patterns, writes, within),
+      () => reading.readHelper(helper, patterns, writes, within),
+    );
+    const helperSends = read.branches.some(
+      (branch) => branch.terminal.kind === "response",
+    );
+    const tooMany = helperSends && tooManyToSplice(read.branches);
+    if (read.unfollowed.length > 0 || tooMany) {
       found.unfollowed.push(call);
     }
-    if (read.branches.some((branch) => branch.terminal.kind === "response")) {
+    if (helperSends && !tooMany) {
       found.handOffs.push(
         handedTo(helper, call, func, read.branches, reading.siteOf(invocation)),
       );
@@ -154,6 +163,54 @@ export function responseHelperCalls(
   }
   return found;
 }
+
+/**
+ * Whether a function that sends on some paths and returns on others has
+ * more paths than a caller takes on, as a client's or a Ruby caller's
+ * helper can. Every path that returns is a copy of the caller's paths.
+ */
+function tooManyToSplice(read: readonly RawBranch[]): boolean {
+  return (
+    read.length > MAX_HELPER_PATHS &&
+    read.some((branch) => branch.terminal.kind !== "response")
+  );
+}
+
+/**
+ * The read an earlier call in the unit made of the same function with the
+ * same patterns, status writes and arguments, which comes out the same, or
+ * a new read.
+ */
+function readOnce(
+  reads: Map<string, HelperRead>,
+  key: string,
+  read: () => HelperRead,
+): HelperRead {
+  const known = reads.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const made = read();
+  reads.set(key, made);
+  return made;
+}
+
+function readKey(
+  helper: FunctionRoot,
+  patterns: readonly TerminalPattern[],
+  writes: readonly StatusWritePattern[],
+  within: HelperCall,
+): string {
+  return JSON.stringify([
+    [helper, ...within.reading].map(placeOf),
+    patterns,
+    writes,
+    [...within.substitutions].map(([name, value]) => [name, value.getText()]),
+  ]);
+}
+
+const placeOf = (node: Node): string =>
+  `${node.getSourceFile().getFilePath()}:${node.getStart()}`;
 
 function handedTo(
   helper: FunctionRoot,

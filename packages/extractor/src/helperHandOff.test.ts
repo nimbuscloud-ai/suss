@@ -366,6 +366,37 @@ describe("splitAtHandOffs", () => {
     ]);
   });
 
+  it("goes on once past each call to a helper that returns two ways differing in one test, however many calls there are", () => {
+    const missing = condition("value === undefined", "positive");
+    const present = condition("value === undefined", "negative");
+    const text = (polarity: RawCondition["polarity"]) =>
+      condition('typeof value !== "string"', polarity);
+    const helper = [
+      branch("response", lines(3), [missing], false),
+      branch("return", lines(6), [present, text("positive")], false),
+      branch("return", lines(8), [present, text("negative")], true),
+    ];
+    const sites = Array.from(
+      { length: 20 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, helper),
+        writesResponse: true,
+      }),
+    );
+    const sent = branch("response", lines(40), [], true);
+
+    const split = splitAtHandOffs(
+      [sent, ...sites.map((site) => reaching(site, []))],
+      sites,
+    );
+
+    expect(split).toHaveLength(21);
+    expect(outline(split.slice(0, 2))).toEqual([
+      "response@10 [value === undefined]",
+      "response@11 [!value === undefined, value === undefined]",
+    ]);
+  });
+
   it("drops the branch past a call whose helper always throws, except where the call did not run", () => {
     const always = [branch("throw", lines(3), [], false)];
     const plain = handOff(11, always);
