@@ -702,6 +702,8 @@ describe("nestjsRestFramework: a handler that takes the response object", () => 
     const fastify = await runAdapter(fastifyDir, { projectRoot: fastifyDir });
     expect(statusesOf(fastify, "ExportsController.start")).toEqual([202]);
     expect(statusesOf(fastify, "ExportsController.missing")).toEqual([404]);
+    expect(statusesOf(fastify, "ExportsController.archive")).toEqual([206]);
+    expect(unreadStatusesOf(fastify, "ExportsController.archive")).toEqual([]);
   }, 60_000);
 
   it("reads @Res() as Express's at low confidence when no package.json names a platform", async () => {

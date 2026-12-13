@@ -20,6 +20,7 @@ import { isOnParameter } from "./terminals/shared.js";
 
 import type {
   InputMappingPattern,
+  ParameterAddress,
   RawParameter,
   StatusWritePattern,
   TerminalPattern,
@@ -42,6 +43,25 @@ export function rolePositionsOf(
   return positions;
 }
 
+/**
+ * An address with its role replaced by the position that role has in
+ * this unit. Null when none of the unit's parameters has the role.
+ */
+export function addressAtRoles<A extends ParameterAddress>(
+  address: A,
+  roles: RolePositions,
+): A | null {
+  if (address.parameterRole === undefined) {
+    return address;
+  }
+  const position = roles.get(address.parameterRole);
+  if (position === undefined) {
+    return null;
+  }
+  const { parameterRole: _role, ...rest } = address;
+  return { ...rest, parameterPosition: position } as A;
+}
+
 /** The terminals with each parameter role replaced by its position in this unit. */
 export function terminalsAtRoles(
   terminals: readonly TerminalPattern[],
@@ -49,15 +69,11 @@ export function terminalsAtRoles(
 ): TerminalPattern[] {
   return terminals.flatMap((pattern) => {
     const { match } = pattern;
-    if (!isOnParameter(match) || match.parameterRole === undefined) {
+    if (!isOnParameter(match)) {
       return [pattern];
     }
-    const position = roles.get(match.parameterRole);
-    if (position === undefined) {
-      return [];
-    }
-    const { parameterRole: _role, ...rest } = match;
-    return [{ ...pattern, match: { ...rest, parameterPosition: position } }];
+    const moved = addressAtRoles(match, roles);
+    return moved === null ? [] : [{ ...pattern, match: moved }];
   });
 }
 
@@ -67,15 +83,8 @@ export function statusWritesAtRoles(
   roles: RolePositions,
 ): StatusWritePattern[] {
   return writes.flatMap((write) => {
-    if (write.parameterRole === undefined) {
-      return [write];
-    }
-    const position = roles.get(write.parameterRole);
-    if (position === undefined) {
-      return [];
-    }
-    const { parameterRole: _role, ...rest } = write;
-    return [{ ...rest, parameterPosition: position }];
+    const moved = addressAtRoles(write, roles);
+    return moved === null ? [] : [moved];
   });
 }
 

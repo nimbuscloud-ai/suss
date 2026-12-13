@@ -146,19 +146,21 @@ interface UnsentPaths {
 }
 
 /**
- * The call a path last handed the response object to code suss can't
- * follow, written on one line, or null when it made none.
+ * The statement through which a path last handed the response object to
+ * code suss can't follow, written on one line, or null when it made none.
  */
 export function lastUnfollowedText(
   passed: readonly Node[],
   unfollowed: ReadonlySet<Node>,
 ): string | null {
   const last = passed.filter((mark) => unfollowed.has(mark)).at(-1);
-  if (last === undefined || !Node.isCallExpression(last)) {
+  if (last === undefined) {
     return null;
   }
   const text = last.getText();
-  return text.includes("\n") ? `${last.getExpression().getText()}(...)` : text;
+  return text.includes("\n") && Node.isCallExpression(last)
+    ? `${last.getExpression().getText()}(...)`
+    : text;
 }
 
 function unsentWays(

@@ -1,12 +1,14 @@
 import { z } from "zod";
 
 import { httpRouteDiscovery, routeHelperIndex } from "@suss/extractor";
+import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import type {
   ParameterAddress,
   PatternPack,
   StatusWritePattern,
   TerminalPattern,
+  UnreadSendPattern,
 } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
@@ -24,10 +26,16 @@ const METHODS = [
 // A Fastify handler gets the reply second.
 const REPLY: ParameterAddress = { parameterPosition: 1 };
 
+/** Node's own response, which Fastify's reply has as `reply.raw`. */
+function rawUnder(reply: ParameterAddress): ParameterAddress {
+  return { ...reply, parameterProperty: "raw" };
+}
+
 /**
- * What a handler sends through Fastify's reply. Nest on Fastify hands a
- * handler the same reply through `@Res()`, so its pack reads these at the
- * parameter with that role.
+ * What a handler sends through Fastify's reply, and through Node's own
+ * response under it. Nest on Fastify hands a handler the same reply
+ * through `@Res()`, so its pack reads these at the parameter with that
+ * role.
  */
 export function fastifyReplyTerminals(
   reply: ParameterAddress,
@@ -83,12 +91,15 @@ export function fastifyReplyTerminals(
         defaultStatusCode: 302,
       },
     },
+    ...nodeResponseTerminals(rawUnder(reply)),
   ];
 }
 
 /**
  * `reply.code(201)` on a line of its own sets the status of what the
- * handler sends or returns after it.
+ * handler sends or returns after it. Fastify keeps one status for the
+ * reply and `reply.raw`: `code` writes `reply.raw.statusCode`, and
+ * `send` sends that, so a write on either counts for a send on either.
  */
 export function fastifyStatusWrites(
   reply: ParameterAddress,
@@ -107,6 +118,29 @@ export function fastifyStatusWrites(
       statusArgument: 0,
     },
     { type: "parameterPropertyWrite", ...reply, property: "statusCode" },
+    ...nodeStatusWrites(rawUnder(reply)),
+  ];
+}
+
+/**
+ * The ways a handler tells Fastify the reply goes out somewhere else, so
+ * Fastify sends nothing for what the handler returns. A handler returns
+ * or awaits the reply after sending it in a callback, and calls
+ * `reply.hijack()`, or sets `reply.sent = true` on Fastify 4, before
+ * sending through `reply.raw` itself.
+ */
+export function fastifyUnreadSends(
+  reply: ParameterAddress,
+): UnreadSendPattern[] {
+  return [
+    // return reply, return await reply
+    { match: { type: "parameterReturn", ...reply } },
+    // await reply;
+    { match: { type: "parameterAwait", ...reply } },
+    // reply.hijack()
+    { match: { type: "parameterMethodCall", ...reply, method: "hijack" } },
+    // reply.sent = true
+    { match: { type: "parameterPropertyWrite", ...reply, property: "sent" } },
   ];
 }
 
@@ -167,6 +201,8 @@ export function fastifyFramework(
     ],
 
     statusWrites: fastifyStatusWrites(REPLY),
+
+    unreadSends: fastifyUnreadSends(REPLY),
 
     inputMapping: {
       type: "positionalParams",

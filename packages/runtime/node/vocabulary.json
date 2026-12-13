@@ -13,6 +13,8 @@
   "stream": "Node: the core module exporting pipeline, imported as node:stream, stream, or their promises sub-path",
   "pipeline": "Node: stream function piping a source into a destination, such as a response",
   "pipe": "Node: Readable#pipe, piping a stream into a destination, such as a response",
+  "end": "node:http: ServerResponse#end, sending the response with or without a body",
+  "writeHead": "node:http: ServerResponse#writeHead, setting the status code and headers",
   "__dirname": "Node: CommonJS module global holding the directory",
   "__filename": "Node: CommonJS module global holding the file path",
   "lambda": "AWS deployment target, AWS Lambda",

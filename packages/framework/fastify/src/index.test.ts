@@ -342,3 +342,220 @@ describe("fastifyFramework: a project function the handler hands the reply to", 
     ).toEqual([404]);
   });
 });
+
+/** What each route sends, by path: its statuses, with the text of one suss didn't read, and its confidence. */
+async function routesIn(
+  app: string,
+): Promise<Record<string, { statuses: unknown[]; level: string }>> {
+  const project = createTestProject();
+  project.createSourceFile("app.ts", app);
+  const summaries = await createTypeScriptAdapter({
+    project,
+    frameworks: [fastifyFramework()],
+  }).extractAll();
+  return Object.fromEntries(
+    summaries.flatMap((one) => {
+      const semantics = one.identity.boundaryBinding?.semantics;
+      if (semantics?.name !== "rest") {
+        return [];
+      }
+      const statuses = one.transitions.flatMap((t) => {
+        const status =
+          t.output.type === "response" ? t.output.statusCode : null;
+        if (status?.type === "literal") {
+          return [status.value];
+        }
+        return status !== null && "sourceText" in status
+          ? [status.sourceText]
+          : [];
+      });
+      return [[semantics.path, { statuses, level: one.confidence.level }]];
+    }),
+  );
+}
+
+describe("fastifyFramework: a reply sent somewhere else", () => {
+  it("keeps only the 401 on a guarded path that returns the reply after sending", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "app.ts",
+      `
+        import Fastify from "fastify";
+        const app = Fastify();
+        app.get("/guarded", async (request, reply) => {
+          if (!request.headers.authorization) {
+            reply.code(401).send({ error: "auth" });
+            return reply;
+          }
+          return { ok: true };
+        });
+      `,
+    );
+    const [route] = await createTypeScriptAdapter({
+      project,
+      frameworks: [fastifyFramework()],
+    }).extractAll();
+    expect(
+      route?.transitions.map((t) => [
+        t.output.type === "response" && t.output.statusCode?.type === "literal"
+          ? t.output.statusCode.value
+          : null,
+        t.output.type === "response" ? t.output.body?.type : null,
+        t.conditions.length,
+      ]),
+    ).toEqual([
+      [401, "record", 1],
+      [200, "record", 1],
+    ]);
+    expect(route?.confidence.level).toBe("high");
+  });
+
+  it("adds nothing for a reply returned or awaited after a send", async () => {
+    const routes = await routesIn(`
+      import Fastify from "fastify";
+      const app = Fastify();
+      app.get("/returned", async (request, reply) => {
+        reply.code(404).send({ error: "missing" });
+        return reply;
+      });
+      app.get("/returned-await", async (request, reply) => {
+        reply.code(409).send({ error: "taken" });
+        return await reply;
+      });
+      app.get("/awaited", async (request, reply) => {
+        reply.code(202).send({ queued: true });
+        await reply;
+      });
+    `);
+    expect(routes).toEqual({
+      "/returned": { statuses: [404], level: "high" },
+      "/returned-await": { statuses: [409], level: "high" },
+      "/awaited": { statuses: [202], level: "high" },
+    });
+  });
+
+  it("reads the sends in a callback before the reply is returned", async () => {
+    const routes = await routesIn(`
+      import { readFile } from "node:fs";
+      import Fastify from "fastify";
+      const app = Fastify();
+      app.get("/file", async (request, reply) => {
+        readFile("a.txt", (err, data) => {
+          if (err) {
+            reply.code(500).send({ error: "read" });
+            return;
+          }
+          reply.send(data);
+        });
+        return reply;
+      });
+    `);
+    expect(routes["/file"]).toEqual({ statuses: [500, 200], level: "high" });
+  });
+
+  it("leaves the response unread where the reply goes out elsewhere and nothing was sent", async () => {
+    const routes = await routesIn(`
+      import Fastify from "fastify";
+      const app = Fastify();
+      app.get("/returned", async (request, reply) => {
+        return reply;
+      });
+      app.get("/awaited", async (request, reply) => {
+        await reply;
+      });
+      app.get("/hijacked", async (request, reply) => {
+        reply.hijack();
+      });
+      app.get("/marked-sent", async (request, reply) => {
+        reply.sent = true;
+      });
+    `);
+    expect(routes).toEqual({
+      "/returned": { statuses: ["reply"], level: "low" },
+      "/awaited": { statuses: ["await reply"], level: "low" },
+      "/hijacked": { statuses: ["reply.hijack()"], level: "low" },
+      "/marked-sent": { statuses: ["reply.sent = true"], level: "low" },
+    });
+  });
+
+  it("reads a send through reply.raw after the handler takes the reply over", async () => {
+    const routes = await routesIn(`
+      import Fastify from "fastify";
+      const app = Fastify();
+      app.get("/hijacked", async (request, reply) => {
+        reply.hijack();
+        reply.raw.end("done");
+      });
+      app.get("/marked-sent", async (request, reply) => {
+        reply.sent = true;
+        reply.raw.writeHead(201);
+        reply.raw.end("made");
+      });
+    `);
+    expect(routes).toEqual({
+      "/hijacked": { statuses: [200], level: "high" },
+      "/marked-sent": { statuses: [201], level: "high" },
+    });
+  });
+
+  it("reads a stream piped into reply.raw, and leaves the response unread where a library takes it", async () => {
+    const routes = await routesIn(`
+      import { pipeline } from "node:stream/promises";
+      import Fastify from "fastify";
+      declare const source: NodeJS.ReadableStream;
+      declare function someLibrary(req: unknown, res: unknown): void;
+      const app = Fastify();
+      app.get("/piped", async (request, reply) => {
+        source.pipe(reply.raw);
+      });
+      app.get("/pipeline", async (request, reply) => {
+        await pipeline(source, reply.raw);
+      });
+      app.get("/library", async (request, reply) => {
+        someLibrary(request.raw, reply.raw);
+      });
+    `);
+    expect(routes).toEqual({
+      "/piped": { statuses: [200], level: "high" },
+      "/pipeline": { statuses: [200], level: "high" },
+      "/library": {
+        statuses: ["someLibrary(request.raw, reply.raw)"],
+        level: "low",
+      },
+    });
+  });
+
+  it("reads a project function handed reply.raw with Node's own response methods", async () => {
+    const routes = await routesIn(`
+      import Fastify from "fastify";
+      function made(res: any) {
+        res.statusCode = 201;
+        res.end("made");
+      }
+      const app = Fastify();
+      app.get("/made", async (request, reply) => {
+        made(reply.raw);
+      });
+    `);
+    expect(routes["/made"]).toEqual({ statuses: [201], level: "high" });
+  });
+
+  it("keeps one status for the reply and reply.raw, as Fastify's code writes reply.raw.statusCode", async () => {
+    const routes = await routesIn(`
+      import Fastify from "fastify";
+      const app = Fastify();
+      app.get("/code-then-raw", async (request, reply) => {
+        reply.code(201);
+        reply.raw.end();
+      });
+      app.get("/raw-then-send", async (request, reply) => {
+        reply.raw.statusCode = 404;
+        return reply.send({ error: "missing" });
+      });
+    `);
+    expect(routes).toEqual({
+      "/code-then-raw": { statuses: [201], level: "high" },
+      "/raw-then-send": { statuses: [404], level: "high" },
+    });
+  });
+});

@@ -65,6 +65,7 @@ import {
   libraryEnvReadMarkers,
   mergeReadShapes,
   type PackRecognizer,
+  type ParameterAddress,
   type PartialPlan,
   type PatternPack,
   packRecognizers,
@@ -93,6 +94,7 @@ import {
   stampModules,
   storedPathsOfRun,
   type TerminalPattern,
+  type UnreadSendPattern,
 } from "@suss/extractor";
 import { joinedPath } from "@suss/recognize";
 import {
@@ -217,6 +219,7 @@ import { moduleInitSummary, unreadModuleInitSummary } from "./moduleInit.js";
 import { moduleSurfacePack, settleTypeScriptModules } from "./moduleSurface.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
 import {
+  addressAtRoles,
   responseTakenBy,
   rolePositionsOf,
   statusWritesAtRoles,
@@ -944,15 +947,22 @@ function pastFrameworkValue(
   }
   return terminals.map((pattern) => {
     const { match } = pattern;
-    return isOnParameter(match) &&
-      match.parameterPosition !== undefined &&
-      match.parameterPosition >= at
-      ? {
-          ...pattern,
-          match: { ...match, parameterPosition: match.parameterPosition + 1 },
-        }
+    return isOnParameter(match)
+      ? { ...pattern, match: addressPastFrameworkValue(match, at) }
       : pattern;
   });
+}
+
+/** One address, one parameter further along when it is at or past the framework's value. */
+function addressPastFrameworkValue<A extends ParameterAddress>(
+  address: A,
+  at: number | undefined,
+): A {
+  return at !== undefined &&
+    address.parameterPosition !== undefined &&
+    address.parameterPosition >= at
+    ? { ...address, parameterPosition: address.parameterPosition + 1 }
+    : address;
 }
 
 /**
@@ -993,15 +1003,25 @@ function statusWritesFor(
     ...(platformRead(pack)?.statusWrites ?? []),
   ];
   return statusWritesAtRoles(
-    declared.map((write) =>
-      at !== undefined &&
-      write.parameterPosition !== undefined &&
-      write.parameterPosition >= at
-        ? { ...write, parameterPosition: write.parameterPosition + 1 }
-        : write,
-    ),
+    declared.map((write) => addressPastFrameworkValue(write, at)),
     roles,
   );
+}
+
+/** The pack's unread sends as they read in this unit, shifted and placed as its status writes are. */
+function unreadSendsFor(
+  unit: DiscoveredUnit,
+  pack: PatternPack,
+  roles: RolePositions,
+): UnreadSendPattern[] {
+  if (unit.terminals !== undefined) {
+    return [];
+  }
+  const at = frameworkValueAt(unit);
+  return (pack.unreadSends ?? []).flatMap(({ match }) => {
+    const moved = addressAtRoles(addressPastFrameworkValue(match, at), roles);
+    return moved === null ? [] : [{ match: moved }];
+  });
 }
 
 /** The same shift, for the role the pack gives each parameter. */
@@ -1221,6 +1241,7 @@ function readCodeStructure(
     statusWritesFor(unit, pack, parameters.roles),
     undefined,
     continuationsOf(unit, pack),
+    unreadSendsFor(unit, pack, parameters.roles),
   );
   let branches = extracted.branches;
   const unmatchedReturns = countUnmatchedReturns(

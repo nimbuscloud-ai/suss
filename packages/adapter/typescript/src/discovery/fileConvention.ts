@@ -58,9 +58,10 @@ export function discoverFileConventions(
     { handlersInsideCalls: true },
   ).map((unit) =>
     // A layer a factory puts around a route serves no route of its own,
-    // so it is read with no binding to state.
+    // so it is read with no binding to state. It takes what the route
+    // takes, so it is read with the route's terminals.
     unit.factoryContinuation === undefined
-      ? { ...unit, routeFile: sourceFile }
-      : { ...unit, pattern: { kind, match } },
+      ? { ...unit, ...match.unit, routeFile: sourceFile }
+      : { ...unit, ...match.unit, pattern: { kind, match } },
   );
 }

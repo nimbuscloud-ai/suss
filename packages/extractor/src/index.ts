@@ -328,6 +328,8 @@ export type {
   TestCasesMatch,
   TransparentWrapper,
   UnitSpec,
+  UnreadSendMatch,
+  UnreadSendPattern,
   VersionPlacement,
   WrapperMethodRegistration,
   WrapperOptionRegistration,

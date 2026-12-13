@@ -27,10 +27,13 @@ reads. It covers:
 - **Sub-units** for the callbacks passed to a scheduling call, so what
   runs later is described as its own unit. A call made inside another
   callback, such as a `.then` or a React effect, gets one too.
-- **Response pipes**, exported as `responsePipes(address)`: the
-  `pipeline(file, res)` and `file.pipe(res)` calls that send a stream
-  through a handler's response object. The Express pack and the Next.js
-  pack's pages handlers read them at their response parameter.
+- **Node's own response object**, exported as
+  `nodeResponseTerminals(address)` and `nodeStatusWrites(address)`. The
+  first reads `res.end(body)` and a stream sent with
+  `pipeline(file, res)` or `file.pipe(res)`. The second reads the status
+  set with `res.writeHead(404)` or `res.statusCode = 404`. Express and
+  the Next.js pack's pages handlers read them at their response
+  parameter, and Fastify reads them at `reply.raw`.
 
 The pack does not discover any units of its own. Everything above fires
 on units another pack already found, so run it alongside a pack that
