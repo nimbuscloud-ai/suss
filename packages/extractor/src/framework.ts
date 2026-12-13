@@ -64,6 +64,13 @@ export type DiscoveryMatch =
       type: "fileConvention";
       filePattern: string; // glob
       exportNames: string[];
+      /**
+       * What every unit is read with beyond its function and name, when
+       * the pack's own terminals and input mapping do not fit it: a
+       * Next.js app-router handler returns a response where a pages
+       * handler writes to the response object it is handed.
+       */
+      unit?: Pick<UnitSpec, "terminals" | "inputMapping">;
     }
   | {
       /**
