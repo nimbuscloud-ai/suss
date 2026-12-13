@@ -22,6 +22,10 @@ async function runAdapter(): Promise<BehavioralSummary[]> {
   return await adapter.extractAll();
 }
 
+function isRoute(summary: BehavioralSummary): boolean {
+  return summary.identity.boundaryBinding?.semantics.name === "rest";
+}
+
 function routeOf(summary: BehavioralSummary): string {
   const binding = summary.identity.boundaryBinding;
   if (binding === null || binding.semantics.name !== "rest") {
@@ -41,6 +45,40 @@ function statusesOf(summary: BehavioralSummary): number[] {
     }
   }
   return codes.sort((a, b) => a - b);
+}
+
+/** The status each transition of each route's handler sends, in transition order. */
+function statusCodesByRoute(
+  summaries: readonly BehavioralSummary[],
+): Record<string, unknown[]> {
+  return Object.fromEntries(
+    summaries
+      .filter(isRoute)
+      .map((one) => [
+        routeOf(one),
+        one.transitions.map((t) =>
+          t.output.type === "response" ? t.output.statusCode : null,
+        ),
+      ]),
+  );
+}
+
+function literal(value: number): { type: "literal"; value: number } {
+  return { type: "literal", value };
+}
+
+async function extract(
+  files: Record<string, string>,
+): Promise<BehavioralSummary[]> {
+  const project = createTestProject();
+  for (const [file, text] of Object.entries(files)) {
+    project.createSourceFile(file, text);
+  }
+  const adapter = createTypeScriptAdapter({
+    project,
+    frameworks: [nextjsFramework()],
+  });
+  return await adapter.extractAll();
 }
 
 describe("nextjsFramework: pack shape", () => {
@@ -195,6 +233,80 @@ describe("a route handler that returns through a helper", () => {
   });
 });
 
+describe("an app-router handler that hands its route context on", () => {
+  const ROUTE = "GET /api/teams/{id}";
+
+  function routeFile(call: string): string {
+    return `
+      import { NextResponse } from "next/server";
+      import { record } from "audit-log";
+      import { execute } from "../../../../lib/execute";
+
+      export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
+        const { id } = await context.params;
+        if (id === "none") {
+          return NextResponse.json({ error: "missing" }, { status: 404 });
+        }
+        const result = await ${call};
+        if (result === null) {
+          return NextResponse.json({ error: "denied" }, { status: 403 });
+        }
+        return result.response;
+      }
+    `;
+  }
+
+  it("keeps its own statuses when a function it passes the context to hands it to a callback", async () => {
+    const summaries = await extract({
+      "/lib/execute.ts": `
+        type RouteContext = { params: Promise<{ id: string }> };
+        type Result = { response: Response } | null;
+
+        export async function execute(
+          handler: (args: { req: Request; context: RouteContext }) => Promise<Result>,
+          req: Request,
+          context: RouteContext,
+        ): Promise<Result> {
+          return await handler({ req, context });
+        }
+      `,
+      "/app/api/teams/[id]/route.ts": routeFile(
+        "execute(record, req, context)",
+      ),
+    });
+
+    expect(statusCodesByRoute(summaries)).toEqual({
+      [ROUTE]: [literal(404), literal(403)],
+    });
+  });
+
+  it("keeps its own statuses when it passes the context inside an object to a function that hands it to a callback", async () => {
+    const summaries = await extract({
+      "/lib/execute.ts": `
+        type RouteContext = { params: Promise<{ id: string }> };
+        type Result = { response: Response } | null;
+
+        export async function execute({
+          context,
+          handler,
+        }: {
+          context: RouteContext;
+          handler: (context: RouteContext) => Promise<Result>;
+        }): Promise<Result> {
+          return await handler(context);
+        }
+      `,
+      "/app/api/teams/[id]/route.ts": routeFile(
+        "execute({ context, handler: record })",
+      ),
+    });
+
+    expect(statusCodesByRoute(summaries)).toEqual({
+      [ROUTE]: [literal(404), literal(403)],
+    });
+  });
+});
+
 describe("a pages API route that sets the status before res.json", () => {
   it("sends the status set on a line of its own", async () => {
     const project = createTestProject();
@@ -292,16 +404,8 @@ describe("a pages API route that hands its response on", () => {
       frameworks: [nextjsFramework()],
     }).extractAll();
 
-    const sent = Object.fromEntries(
-      summaries.map((one) => [
-        routeOf(one),
-        one.transitions.map((t) =>
-          t.output.type === "response" ? t.output.statusCode : null,
-        ),
-      ]),
-    );
-    expect(sent).toEqual({
-      "* /api/file": [{ type: "literal", value: 200 }],
+    expect(statusCodesByRoute(summaries)).toEqual({
+      "* /api/file": [literal(200)],
       "* /api/rendered": [
         { type: "unresolved", sourceText: "render(req, res)" },
       ],
@@ -310,20 +414,6 @@ describe("a pages API route that hands its response on", () => {
 });
 
 describe("server actions", () => {
-  async function extract(
-    files: Record<string, string>,
-  ): Promise<BehavioralSummary[]> {
-    const project = createTestProject();
-    for (const [file, text] of Object.entries(files)) {
-      project.createSourceFile(file, text);
-    }
-    const adapter = createTypeScriptAdapter({
-      project,
-      frameworks: [nextjsFramework()],
-    });
-    return await adapter.extractAll();
-  }
-
   function actionsOf(summaries: BehavioralSummary[]): string[] {
     return summaries
       .filter((one) => one.kind === "action")

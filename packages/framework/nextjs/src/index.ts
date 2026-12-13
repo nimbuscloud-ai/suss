@@ -25,7 +25,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "3";
+const VERSION = "4";
 
 const ROUTE_METHODS = [
   "GET",
@@ -68,6 +68,62 @@ const PAGES_ROUTES: Extract<
  * `NextResponse` terminals check for this module.
  */
 const NEXT_SERVER = ["next/server"];
+
+/**
+ * An app-router handler returns its response. It takes the route context
+ * second, where a pages handler takes the response object, so it is read
+ * with these alone and none of the pages patterns on that parameter.
+ */
+const APP_TERMINALS: TerminalPattern[] = [
+  {
+    // NextResponse.json(body, { status })
+    kind: "response",
+    match: {
+      type: "functionCall",
+      functionName: "NextResponse.json",
+      requiresImport: NEXT_SERVER,
+    },
+    extraction: {
+      body: { from: "argument", position: 0 },
+      statusCode: { from: "argumentProperty", position: 1, name: "status" },
+      defaultStatusCode: 200,
+    },
+  },
+  {
+    // Response.json(body, { status }), the platform's own, which a
+    // handler can call without an import.
+    kind: "response",
+    match: { type: "functionCall", functionName: "Response.json" },
+    extraction: {
+      body: { from: "argument", position: 0 },
+      statusCode: { from: "argumentProperty", position: 1, name: "status" },
+      defaultStatusCode: 200,
+    },
+  },
+  {
+    // new Response(body, { status }), which a handler returns for a
+    // body that is not JSON, such as a stream or plain text.
+    kind: "response",
+    match: { type: "functionCall", functionName: "Response" },
+    extraction: {
+      body: { from: "argument", position: 0 },
+      statusCode: { from: "argumentProperty", position: 1, name: "status" },
+      defaultStatusCode: 200,
+    },
+  },
+  {
+    // NextResponse.redirect(url) sends a 307 by default. Another status
+    // goes in an init object, which this pack does not read yet.
+    kind: "response",
+    match: {
+      type: "functionCall",
+      functionName: "NextResponse.redirect",
+      requiresImport: NEXT_SERVER,
+    },
+    extraction: { defaultStatusCode: 307 },
+  },
+  { kind: "throw", match: { type: "throwExpression" }, extraction: {} },
+];
 
 /**
  * A server action returns a value where a route handler sends a response,
@@ -169,7 +225,6 @@ function configFilesFor(files: readonly string[]): string[] {
   return [...found].sort();
 }
 
-/** The functions a `"use server"` directive turns into server actions, each bound by its module and name. */
 /** `res.status(404).json(body)` in a pages handler: the status it passes. */
 function pagesSendAfterStatus(method: string): TerminalPattern {
   return {
@@ -203,6 +258,7 @@ function pagesSend(method: string): TerminalPattern {
   };
 }
 
+/** The functions a `"use server"` directive turns into server actions, each bound by its module and name. */
 const SERVER_ACTIONS: DeclaredDiscoveryPattern = {
   kind: "action",
   match: {
@@ -234,6 +290,7 @@ export function nextjsFramework(): PatternPack {
           type: "fileConvention",
           filePattern: "**/app/**/route.{ts,tsx,js,jsx,mts,mjs}",
           exportNames: ROUTE_METHODS,
+          unit: { terminals: APP_TERMINALS },
         },
         bindingExtraction: {
           method: { type: "fromExportName" },
@@ -257,54 +314,11 @@ export function nextjsFramework(): PatternPack {
       SERVER_ACTIONS,
     ],
 
+    // Only a pages handler is read with these, since the other units bring
+    // their own. A pages handler in the edge runtime returns a Response
+    // the way an app handler does, so it gets the app terminals too.
     terminals: [
-      {
-        // NextResponse.json(body, { status })
-        kind: "response",
-        match: {
-          type: "functionCall",
-          functionName: "NextResponse.json",
-          requiresImport: NEXT_SERVER,
-        },
-        extraction: {
-          body: { from: "argument", position: 0 },
-          statusCode: { from: "argumentProperty", position: 1, name: "status" },
-          defaultStatusCode: 200,
-        },
-      },
-      {
-        // Response.json(body, { status }), the platform's own, which a
-        // handler can call without an import.
-        kind: "response",
-        match: { type: "functionCall", functionName: "Response.json" },
-        extraction: {
-          body: { from: "argument", position: 0 },
-          statusCode: { from: "argumentProperty", position: 1, name: "status" },
-          defaultStatusCode: 200,
-        },
-      },
-      {
-        // new Response(body, { status }), which a handler returns for a
-        // body that is not JSON, such as a stream or plain text.
-        kind: "response",
-        match: { type: "functionCall", functionName: "Response" },
-        extraction: {
-          body: { from: "argument", position: 0 },
-          statusCode: { from: "argumentProperty", position: 1, name: "status" },
-          defaultStatusCode: 200,
-        },
-      },
-      {
-        // NextResponse.redirect(url) sends a 307 by default. Another status
-        // goes in an init object, which this pack does not read yet.
-        kind: "response",
-        match: {
-          type: "functionCall",
-          functionName: "NextResponse.redirect",
-          requiresImport: NEXT_SERVER,
-        },
-        extraction: { defaultStatusCode: 307 },
-      },
+      ...APP_TERMINALS,
       // A pages handler writes to the response object passed to it, as
       // an Express handler does.
       pagesSendAfterStatus("json"),
@@ -315,11 +329,6 @@ export function nextjsFramework(): PatternPack {
       // A pages handler's response is Node's, so `res.end()` and a stream
       // piped into it send it.
       ...nodeResponseTerminals({ parameterPosition: 1 }),
-      {
-        kind: "throw",
-        match: { type: "throwExpression" },
-        extraction: {},
-      },
     ],
 
     // A pages handler can set the status on a line of its own and send
