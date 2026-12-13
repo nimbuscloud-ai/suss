@@ -74,8 +74,8 @@ interface Entry {
 }
 
 export interface DefinitionTable extends DefinitionSink {
-  /** Every definition a reader can reach, or null when there are none. */
-  collected(): Record<string, TypeShape> | null;
+  /** Every definition a reader can reach from the types `named`, or null when there are none. */
+  collected(named: ReadonlySet<string>): Record<string, TypeShape> | null;
 }
 
 export function createDefinitionTable(): DefinitionTable {
@@ -120,24 +120,84 @@ export function createDefinitionTable(): DefinitionTable {
     },
     // Sorted because the walk meets types in the checker's union order,
     // which changes between runs.
-    collected: () => {
-      const kept = new Map<string, TypeShape>();
-      for (const key of [...entries.keys()].sort(compareText)) {
-        const taken = entries.get(key)?.taken ?? null;
-        if (taken !== null) {
-          kept.set(key, taken.shape);
+    collected: (named) => {
+      const written = new Map<string, TypeShape>();
+      for (const [key, entry] of entries) {
+        if (entry.taken !== null) {
+          written.set(key, entry.taken.shape);
         }
       }
+      const kept = reachedFrom(named, written);
       if (kept.size === 0) {
         return null;
       }
       const out: Record<string, TypeShape> = {};
-      for (const [key, shape] of kept) {
-        out[key] = withKeysLeftOutDropped(shape, kept);
+      for (const key of [...kept.keys()].sort(compareText)) {
+        out[key] = withKeysLeftOutDropped(kept.get(key) as TypeShape, kept);
       }
       return out;
     },
   };
+}
+
+/** The written definitions that `named` refers to, directly or through other definitions. */
+function reachedFrom(
+  named: ReadonlySet<string>,
+  written: ReadonlyMap<string, TypeShape>,
+): Map<string, TypeShape> {
+  const reached = new Map<string, TypeShape>();
+  const pending = [...named];
+  while (pending.length > 0) {
+    const key = pending.pop() as string;
+    const shape = written.get(key);
+    if (shape === undefined || reached.has(key)) {
+      continue;
+    }
+    reached.set(key, shape);
+    pending.push(...namedIn(shape));
+  }
+  return reached;
+}
+
+/**
+ * The definition keys of every ref in `value`. It looks through plain
+ * objects and arrays only, which is all a shape or a unit's structure is
+ * made of, and never into a syntax node a caller's value may hold.
+ */
+export function namedIn(value: unknown): Set<string> {
+  const named = new Set<string>();
+  const seen = new WeakSet<object>();
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!isPlainData(node) || seen.has(node)) {
+      continue;
+    }
+    seen.add(node);
+    if (
+      !Array.isArray(node) &&
+      node.type === "ref" &&
+      typeof node.def === "string"
+    ) {
+      named.add(node.def);
+    }
+    for (const inner of Array.isArray(node) ? node : Object.values(node)) {
+      pending.push(inner);
+    }
+  }
+  return named;
+}
+
+function isPlainData(
+  node: unknown,
+): node is Record<string, unknown> | unknown[] {
+  if (node === null || typeof node !== "object") {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(node);
+  return (
+    Array.isArray(node) || prototype === Object.prototype || prototype === null
+  );
 }
 
 /**
@@ -230,7 +290,10 @@ export function withDefinitions<T>(read: () => T): {
   const outer = current;
   current = table;
   try {
-    return { value: read(), definitions: table.collected() };
+    // A read can meet types in a shape it then throws away, such as what a
+    // helper returns to a caller that goes on past it.
+    const value = read();
+    return { value, definitions: table.collected(namedIn(value)) };
   } finally {
     current = outer;
   }

@@ -497,3 +497,36 @@ describe("honoFramework, c.status on a line of its own", () => {
     expect(statuses).toEqual([[201], [302]]);
   });
 });
+
+describe("honoFramework, a project function the handler hands the context to", () => {
+  it("reads the response the function sends at whichever argument it takes the context", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app.ts",
+      `
+        import { Hono } from "hono";
+        function notFound(message: string, c: any) {
+          return c.json({ message }, 404);
+        }
+        const app = new Hono();
+        app.get("/orders/:id", (c) => notFound("no such order", c));
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [honoFramework()],
+      cacheDir: null,
+    }).extractAll();
+    const route = summaries.filter((one) => one.kind === "handler");
+    expect(
+      route.flatMap((one) =>
+        one.transitions.map((t) =>
+          t.output.type === "response" &&
+          t.output.statusCode?.type === "literal"
+            ? t.output.statusCode.value
+            : null,
+        ),
+      ),
+    ).toEqual([404]);
+  });
+});

@@ -1025,39 +1025,42 @@ describe("expressFramework: the status of a thrown error", () => {
   });
 });
 
-describe("expressFramework: a status set before the response is sent", () => {
-  /** Each route's statuses by path, with the text of a status suss couldn't settle. */
-  async function statusesByPath(
-    app: string,
-  ): Promise<Record<string, unknown[]>> {
-    const project = createTestProject();
-    project.createSourceFile("app.ts", app);
-    const adapter = createTypeScriptAdapter({
-      project,
-      frameworks: [expressFramework()],
-    });
-    const summaries = await adapter.extractAll();
-    return Object.fromEntries(
-      summaries.flatMap((one) => {
-        const semantics = one.identity.boundaryBinding?.semantics;
-        if (semantics?.name !== "rest") {
-          return [];
-        }
-        const statuses = one.transitions.flatMap((t) => {
-          const status =
-            t.output.type === "response" ? t.output.statusCode : null;
-          if (status?.type === "literal") {
-            return [status.value];
-          }
-          return status !== null && "sourceText" in status
-            ? [status.sourceText]
-            : [];
-        });
-        return [[semantics.path, statuses]];
-      }),
-    );
-  }
+/** The summaries of an app written in one file. */
+async function summariesOfApp(app: string): Promise<BehavioralSummary[]> {
+  const project = createTestProject();
+  project.createSourceFile("app.ts", app);
+  const adapter = createTypeScriptAdapter({
+    project,
+    frameworks: [expressFramework()],
+  });
+  return await adapter.extractAll();
+}
 
+/** What each transition sends: its status, or the text of a status suss couldn't settle. */
+function statusesOf(summary: BehavioralSummary): unknown[] {
+  return summary.transitions.flatMap((t) => {
+    const status = t.output.type === "response" ? t.output.statusCode : null;
+    if (status?.type === "literal") {
+      return [status.value];
+    }
+    return status !== null && "sourceText" in status ? [status.sourceText] : [];
+  });
+}
+
+/** Each route's statuses by path, with the text of a status suss couldn't settle. */
+async function statusesByPath(app: string): Promise<Record<string, unknown[]>> {
+  const summaries = await summariesOfApp(app);
+  return Object.fromEntries(
+    summaries.flatMap((one) => {
+      const semantics = one.identity.boundaryBinding?.semantics;
+      return semantics?.name === "rest"
+        ? [[semantics.path, statusesOf(one)]]
+        : [];
+    }),
+  );
+}
+
+describe("expressFramework: a status set before the response is sent", () => {
   it("sends the status written on a line before the response, in each arm that writes one", async () => {
     const statuses = await statusesByPath(`
       import express from "express";
@@ -1732,5 +1735,335 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
       "response 410",
       "response 500 low",
     ]);
+  });
+});
+
+describe("expressFramework: a project function the handler hands the response to", () => {
+  const SEND_ERROR = `
+    function sendError(res: any, status: number, message: string) {
+      res.status(status).json({ error: message });
+    }
+  `;
+
+  it("sends what the function sends, wherever the call is written", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      ${SEND_ERROR}
+      const app = express();
+      app.get("/statement", (req, res) => {
+        if (!req.query.id) {
+          sendError(res, 400, "id");
+          return;
+        }
+        res.json({ ok: true });
+      });
+      app.get("/ends-on", (req, res) => {
+        sendError(res, 404, "missing");
+      });
+      app.get("/returned", (req, res) => {
+        if (!req.query.id) {
+          return sendError(res, 404, "missing");
+        }
+        res.json({ ok: true });
+      });
+    `);
+    expect(statuses).toEqual({
+      "/statement": [400, 200],
+      "/ends-on": [404],
+      "/returned": [404, 200],
+    });
+  });
+
+  it("reads the body the function sends with what the call passed it", async () => {
+    const summaries = await summariesOfApp(`
+      import express from "express";
+      ${SEND_ERROR}
+      const app = express();
+      app.get("/missing", (req, res) => {
+        sendError(res, 404, "missing");
+      });
+    `);
+    const [sent] = summaries
+      .filter((one) => one.kind === "handler")
+      .flatMap((one) => one.transitions);
+    expect(sent?.output.type === "response" && sent.output.body).toEqual({
+      type: "record",
+      properties: { error: { type: "literal", value: "missing" } },
+    });
+  });
+
+  it("goes on past a function that sends on some paths, and past one that only sets a header", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      function guard(req: any, res: any): boolean {
+        if (!req.user) {
+          res.status(401).end();
+          return false;
+        }
+        return true;
+      }
+      function noStore(res: any) {
+        res.set("cache-control", "no-store");
+      }
+      const app = express();
+      app.get("/guarded", (req, res) => {
+        if (!guard(req, res)) {
+          return;
+        }
+        res.json({ ok: true });
+      });
+      app.get("/header", (req, res) => {
+        noStore(res);
+        res.json({ ok: true });
+      });
+    `);
+    expect(statuses).toEqual({ "/guarded": [401, 200], "/header": [200] });
+  });
+
+  it("reads a send under a test in its own statement in the function, and goes on past it otherwise", async () => {
+    const summaries = await summariesOfApp(`
+      import express from "express";
+      function guard(res: any, user: unknown) {
+        !user && res.status(401).json({});
+      }
+      const app = express();
+      app.get("/guarded", (req: any, res) => {
+        guard(res, req.user);
+        res.json({ ok: true });
+      });
+    `);
+    const [route] = summaries.filter((one) => one.kind === "handler");
+    expect(route === undefined ? [] : statusesOf(route)).toEqual([401, 200]);
+    const [refused, sent] = route?.transitions ?? [];
+    expect(refused?.conditions).toMatchObject([
+      { type: "truthinessCheck", negated: true },
+    ]);
+    expect(sent?.isDefault).toBe(true);
+  });
+
+  it("finds the response at whichever argument the function takes it", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      function notFound(message: string, response: any) {
+        response.status(404).json({ message });
+      }
+      const app = express();
+      app.get("/orders/:id", (req, res) => {
+        notFound("no such order", res);
+      });
+    `);
+    expect(statuses).toEqual({ "/orders/:id": [404] });
+  });
+
+  it("sends what a second function sends once, and goes on where neither sends", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      function sendMissing(out: any) {
+        out.status(404).json({ error: "missing" });
+      }
+      function check(res: any, id: any) {
+        if (!id) {
+          sendMissing(res);
+        }
+      }
+      const app = express();
+      app.get("/orders", (req, res) => {
+        check(res, req.query.id);
+        res.json({ ok: true });
+      });
+    `);
+    expect(statuses).toEqual({ "/orders": [404, 200] });
+  });
+});
+
+describe("expressFramework: a stream piped into the response", () => {
+  it("sends the status written before the pipe, or 200, with a body suss didn't read", async () => {
+    const summaries = await summariesOfApp(`
+      import express from "express";
+      import { createReadStream } from "node:fs";
+      import stream from "stream";
+      import { pipeline } from "stream/promises";
+      import * as streams from "node:stream/promises";
+      const app = express();
+      app.get("/pipeline", async (req, res) => {
+        await pipeline(createReadStream("a"), res);
+      });
+      app.get("/pipe", (req, res) => {
+        res.status(206);
+        createReadStream("a").pipe(res);
+      });
+      app.get("/namespace", (req, res) => {
+        stream.pipeline(createReadStream("a"), res, () => {});
+      });
+      app.get("/node-promises", async (req, res) => {
+        await streams.pipeline(createReadStream("a"), res);
+      });
+    `);
+    expect(summaries.map(statusesOf)).toEqual([[200], [206], [200], [200]]);
+    expect(
+      summaries.flatMap((one) =>
+        one.transitions.map(
+          (t) => t.output.type === "response" && t.output.body,
+        ),
+      ),
+    ).toEqual([
+      { type: "unknown" },
+      { type: "unknown" },
+      { type: "unknown" },
+      { type: "unknown" },
+    ]);
+  });
+
+  it("reads a pipeline only from Node's stream module, and leaves the response of another package's unread", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      import { createReadStream } from "node:fs";
+      import { pipeline } from "stream-json";
+      const app = express();
+      app.get("/parsed", (req, res) => {
+        pipeline(createReadStream("a"), res);
+      });
+    `);
+    expect(statuses).toEqual({
+      "/parsed": ['pipeline(createReadStream("a"), res)'],
+    });
+  });
+
+  it("leaves the response of a promisified pipeline unread, named after the call", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      import { createReadStream } from "node:fs";
+      import { pipeline } from "node:stream";
+      import { promisify } from "node:util";
+      const pipe = promisify(pipeline);
+      const app = express();
+      app.get("/promisified", async (req, res) => {
+        await pipe(createReadStream("a"), res);
+      });
+    `);
+    expect(statuses).toEqual({
+      "/promisified": ['pipe(createReadStream("a"), res)'],
+    });
+  });
+
+  it("reads a project class's own pipe method as a function the handler hands the response to", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      class Report {
+        pipe(res: any) {
+          res.status(202).json({ queued: true });
+        }
+      }
+      const app = express();
+      app.get("/report", (req, res) => {
+        new Report().pipe(res);
+      });
+    `);
+    expect(statuses).toEqual({ "/report": [202] });
+  });
+});
+
+describe("expressFramework: a response handed to code suss can't follow", () => {
+  it("leaves an unread response named after the call on a path that sends nothing else", async () => {
+    const summaries = await summariesOfApp(`
+      import express from "express";
+      import { render } from "some-renderer";
+      const app = express();
+      app.get("/page", (req, res) => {
+        if (!req.query.id) {
+          return res.status(400).json({ error: "id" });
+        }
+        render(String(req.query.id), res);
+      });
+    `);
+    const [page] = summaries;
+    expect(page && statusesOf(page)).toEqual([
+      400,
+      "render(String(req.query.id), res)",
+    ]);
+    expect(page?.confidence).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "it sends its response through code suss didn't read",
+    });
+  });
+
+  it("adds nothing to a path that sends after the call", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      const app = express();
+      app.get("/logged", (req, res) => {
+        console.log(res);
+        res.json({ ok: true });
+      });
+    `);
+    expect(statuses).toEqual({ "/logged": [200] });
+  });
+
+  it("names the unread response after a project function that hands the response on itself", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      import { render } from "some-renderer";
+      function streamFile(res: any, path: string) {
+        render(path, res);
+      }
+      const app = express();
+      app.get("/file", (req, res) => {
+        streamFile(res, "a");
+      });
+    `);
+    expect(statuses).toEqual({ "/file": ['streamFile(res, "a")'] });
+  });
+});
+
+describe("expressFramework: a path that hands on the continuation", () => {
+  it("adds no unread response to a middleware that hands the continuation to a library", async () => {
+    const summaries = await summariesOfApp(`
+      import express from "express";
+      import multer from "multer";
+      const upload = multer();
+      const app = express();
+      app.use((req, res, next) => {
+        upload.single("f")(req, res, next);
+      });
+    `);
+    const middleware = summaries.filter((one) => one.kind === "middleware");
+    expect(middleware.map((one) => one.transitions.length)).toEqual([0]);
+  });
+
+  it("reads the 400 a middleware sends in a library's callback, and not yet the next() it calls there", async () => {
+    const summaries = await summariesOfApp(`
+      import express from "express";
+      import multer from "multer";
+      const upload = multer();
+      const app = express();
+      app.use((req, res, next) => {
+        upload.single("f")(req, res, (err: unknown) => {
+          if (err) {
+            return res.status(400).json({ error: "upload" });
+          }
+          next();
+        });
+      });
+    `);
+    const middleware = summaries.filter((one) => one.kind === "middleware");
+    expect(middleware.map(statusesOf)).toEqual([[400]]);
+  });
+
+  it("reads only the sends of the callback a route hands to a library with the continuation", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      import passport from "passport";
+      const app = express();
+      app.post("/login", (req, res, next) => {
+        passport.authenticate("local", (err: unknown, user: unknown) => {
+          if (err) {
+            return res.status(500).json({ error: "auth" });
+          }
+          res.json({ user });
+        })(req, res, next);
+      });
+    `);
+    expect(statuses).toEqual({ "/login": [500, 200] });
   });
 });

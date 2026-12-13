@@ -150,6 +150,7 @@
   "pairWithAll": "suss: graphqlUnboundClients value, pair an unbound operation with every resolver that serves it",
   "param": "suss: what a name the source fills in at run time is written as",
   "parameter": "expression kind the extractor records",
+  "parameterArgumentCall": "suss: TerminalMatch variant tag",
   "parameterMethodCall": "suss: TerminalMatch variant tag",
   "parameterPropertyWrite": "suss: StatusWritePattern variant tag, an assignment to a property of a handler parameter",
   "parent": "suss: sub-unit name part, the name of the unit the callback is written in",

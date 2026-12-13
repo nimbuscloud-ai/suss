@@ -36,11 +36,13 @@ import {
   onlyValueOf,
   valuesReplacedIn,
 } from "../facts/assignments.js";
+import { passedFor } from "../helperArguments.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo, type ProgramMemo } from "../programMemo.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { propertyWrittenAs } from "../walk/propertyName.js";
 import { peelParens, peelSyntax } from "../walk/unwrap.js";
+import { isTrueWithArguments } from "./boundConditions.js";
 
 import type {
   ArrowFunction,
@@ -54,12 +56,13 @@ import type {
   NumericLiteral,
   ObjectBindingPattern,
   ObjectLiteralExpression,
-  ParameterDeclaration,
   PropertyAccessExpression,
   StringLiteral,
   Node as TsNode,
 } from "ts-morph";
+import type { FunctionRoot } from "../conditions.js";
 import type { ReplacedValues } from "../facts/assignments.js";
+import type { Substitutions } from "../helperArguments.js";
 
 export type HelperResolution =
   | {
@@ -74,8 +77,7 @@ export type HelperResolution =
        * passed 200.
        */
       returnValues: ObjectLiteralExpression[];
-      /** Parameter name to the argument the caller passed for it. */
-      substitutions: Map<string, Expression>;
+      substitutions: Substitutions;
     }
   /**
    * The callee is not a function in this project, so there is nothing to
@@ -107,7 +109,7 @@ export function resolveHelperReturn(
 
   const substitutions = bindArguments(
     call.getArguments() as Expression[],
-    helper.params,
+    helper.fn,
   );
   const returnValues = helper.returnValues.filter((value) =>
     branchCanRun(value, substitutions),
@@ -119,23 +121,17 @@ export function resolveHelperReturn(
 }
 
 /**
- * Can the branch this return statement is in run, given what the caller
- * passed? False means it cannot, so the branch is dead at this call
- * site. True covers both "it runs" and "cannot tell", which come to the
- * same instruction: keep the branch.
- *
- * Only a comparison between a bound parameter and a number is decided,
- * which is what a status guard looks like. Anything else keeps its
- * branch: dropping one wrongly loses behaviour, while keeping one
- * needlessly costs an extra transition.
+ * Whether the branch this return in the helper is in can run with what
+ * the caller passed. True also covers "can't tell", since either way the
+ * branch is kept.
  */
 export function branchCanRun(
   returnValue: TsNode,
-  substitutions: ReadonlyMap<string, Expression>,
+  substitutions: Substitutions,
 ): boolean {
   for (const guard of guardsAbove(returnValue)) {
-    const holds = evaluateComparison(guard.condition, substitutions);
-    if (holds !== null && holds !== guard.whenTrue) {
+    const isTrue = isTrueWithArguments(guard.condition, substitutions);
+    if (isTrue !== null && isTrue !== guard.whenTrue) {
       return false;
     }
   }
@@ -220,54 +216,10 @@ function alwaysReturns(statement: TsNode): boolean {
   return last !== undefined && alwaysReturns(last);
 }
 
-const COMPARISONS: Record<string, (a: number, b: number) => boolean> = {
-  ">": (a, b) => a > b,
-  ">=": (a, b) => a >= b,
-  "<": (a, b) => a < b,
-  "<=": (a, b) => a <= b,
-  "===": (a, b) => a === b,
-  "==": (a, b) => a === b,
-  "!==": (a, b) => a !== b,
-  "!=": (a, b) => a !== b,
-};
-
-/**
- * A comparison between a bound parameter and a number, worked out. Null
- * for anything else.
- */
-function evaluateComparison(
-  condition: TsNode,
-  substitutions: ReadonlyMap<string, Expression>,
-): boolean | null {
-  if (!Node.isBinaryExpression(condition)) {
-    return null;
-  }
-
-  const left = numberFor(condition.getLeft(), substitutions);
-  const right = numberFor(condition.getRight(), substitutions);
-  if (left === null || right === null) {
-    return null;
-  }
-
-  const compare = COMPARISONS[condition.getOperatorToken().getText()];
-  return compare === undefined ? null : compare(left, right);
-}
-
-function numberFor(
-  node: TsNode,
-  substitutions: ReadonlyMap<string, Expression>,
-): number | null {
-  const resolved =
-    Node.isIdentifier(node) && substitutions.has(node.getText())
-      ? (substitutions.get(node.getText()) as TsNode)
-      : node;
-  return Node.isNumericLiteral(resolved) ? resolved.getLiteralValue() : null;
-}
-
 type LocalHelper =
   | {
       kind: "local";
-      params: ParameterDeclaration[];
+      fn: HelperFunction;
       returnValues: ObjectLiteralExpression[];
     }
   | { kind: "external" }
@@ -340,7 +292,11 @@ function localHelperFor(
     const returnValues = returnedObjects(found.fn);
     return returnValues.length === 0
       ? { kind: "unreadable" }
-      : { kind: "local", params: found.fn.getParameters(), returnValues };
+      : {
+          kind: "local",
+          fn: found.fn,
+          returnValues,
+        };
   });
 }
 
@@ -559,11 +515,11 @@ function enclosingFunctionOf(node: TsNode): TsNode | undefined {
  */
 export function bindArguments(
   callArgs: ReadonlyArray<Expression>,
-  params: ReadonlyArray<ParameterDeclaration>,
-  outer?: ReadonlyMap<string, Expression>,
-): Map<string, Expression> {
+  helper: FunctionRoot,
+  outer?: Substitutions,
+): Substitutions {
   const bound = new Map<string, Expression>();
-  for (const [index, param] of params.entries()) {
+  for (const [index, param] of helper.getParameters().entries()) {
     if (param.isRestParameter()) {
       break;
     }
@@ -584,7 +540,7 @@ export function bindArguments(
       bound.set(param.getName(), supplied);
     }
   }
-  return bound;
+  return { helper, byParameter: bound };
 }
 
 /** Whether the helper goes on to read what its caller wrote out, by which values its writes replace. */
@@ -631,7 +587,7 @@ function bindProperties(
   pattern: ObjectBindingPattern,
   supplied: Expression | undefined,
   bound: Map<string, Expression>,
-  outer: ReadonlyMap<string, Expression> | undefined,
+  outer: Substitutions | undefined,
 ): void {
   const object = supplied === undefined ? null : peelSyntax(supplied);
   if (
@@ -676,10 +632,7 @@ function valueWrittenFor(
 /** A parameter of the caller is replaced by the value passed for it. */
 function inCallerTerms(
   value: Expression,
-  outer: ReadonlyMap<string, Expression> | undefined,
+  outer: Substitutions | undefined,
 ): Expression {
-  if (outer === undefined || !Node.isIdentifier(value)) {
-    return value;
-  }
-  return outer.get(value.getText()) ?? value;
+  return passedFor(value, outer) ?? value;
 }

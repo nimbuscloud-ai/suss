@@ -36,6 +36,8 @@ export interface ConditionInfo<Cond> {
   readonly polarity: "positive" | "negative";
   readonly source: ConditionSource;
   readonly expression: Cond | null;
+  /** For a `catch`, the lines of the try whose handler the path entered, since every catch prints the same. */
+  readonly handlerOf?: LineRange;
 }
 
 /** A statement list: an if arm, a loop body, a try/catch/finally block. */

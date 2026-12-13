@@ -35,6 +35,7 @@ import type {
 } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
+export { responsePipes } from "./responsePipes.js";
 export { runtimeReadMatches } from "./runtimeReads.js";
 export { schemaReadMatches } from "./schemaReads.js";
 export { streamWriteRecognizers } from "./streamWrites.js";

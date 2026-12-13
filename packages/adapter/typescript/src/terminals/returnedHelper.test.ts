@@ -51,40 +51,11 @@ const EXPRESS: TerminalPattern[] = [
   },
 ];
 
-/** How the Hono pack declares `c.json(body, status)`. */
-const HONO_JSON: TerminalPattern = {
-  kind: "response",
-  match: {
-    type: "parameterMethodCall",
-    parameterPosition: 0,
-    methodChain: ["json"],
-  },
-  extraction: {
-    statusCode: { from: "argument", position: 1 },
-    body: { from: "argument", position: 0 },
-    defaultStatusCode: 200,
-  },
-};
-
 /** How the Fastify pack takes any other returned value as a 200. */
 const FASTIFY_RETURN: TerminalPattern = {
   kind: "response",
   match: { type: "returnStatement", excludeCallReturns: true },
   extraction: { defaultStatusCode: 200 },
-};
-
-/** How the Fastify pack declares `reply.code(n).send(body)`. */
-const FASTIFY_CODE_SEND: TerminalPattern = {
-  kind: "response",
-  match: {
-    type: "parameterMethodCall",
-    parameterPosition: 1,
-    methodChain: ["code", "send"],
-  },
-  extraction: {
-    statusCode: { from: "argument", position: 0 },
-    body: { from: "argument", position: 0 },
-  },
 };
 
 /** The handler's terminals, with every file given and helpers resolved through the store. */
@@ -151,12 +122,9 @@ describe("a return through a project function that builds the response", () => {
       [NEW_RESPONSE],
     );
 
-    // Each of the helper's two returns at each call site. The assembly
-    // pass keeps one per status and line.
+    // A string body can't take the helper's second return.
     expect(statusesOf(found)).toEqual([
       { type: "literal", value: 401 },
-      { type: "literal", value: 401 },
-      { type: "literal", value: 200 },
       { type: "literal", value: 200 },
     ]);
     expect(found[0]?.terminal.body?.shape).toEqual({
@@ -179,10 +147,7 @@ describe("a return through a project function that builds the response", () => {
       [NEW_RESPONSE],
     );
 
-    expect(statusesOf(found)).toEqual([
-      { type: "literal", value: 410 },
-      { type: "literal", value: 410 },
-    ]);
+    expect(statusesOf(found)).toEqual([{ type: "literal", value: 410 }]);
   });
 
   it("reads the status a response is built with under a quoted key", () => {
@@ -304,52 +269,6 @@ describe("a return through a project function that builds the response", () => {
     expect(statusesOf(found)).toEqual([{ type: "literal", value: 410 }]);
   });
 
-  it("reads a helper's write to the response the caller handed it", () => {
-    const found = terminalsOf(
-      {
-        "/route.ts": `
-          function sendError(res: any, status: number, message: string) {
-            return res.status(status).json({ error: message });
-          }
-          export function handler(req: any, res: any) {
-            if (!req.user) {
-              return sendError(res, 404, "missing");
-            }
-            res.json({ ok: true });
-          }
-        `,
-      },
-      EXPRESS,
-    );
-
-    expect(statusesOf(found)).toEqual([
-      { type: "literal", value: 404 },
-      { type: "literal", value: 200 },
-    ]);
-    expect(found[0]?.terminal.body?.shape).toEqual({
-      type: "record",
-      properties: { error: { type: "literal", value: "missing" } },
-    });
-  });
-
-  it("finds the handed response at whichever argument the helper takes it", () => {
-    const found = terminalsOf(
-      {
-        "/route.ts": `
-          function notFound(message: string, c: any) {
-            return c.json({ message }, 404);
-          }
-          export function handler(c: any) {
-            return notFound("no such order", c);
-          }
-        `,
-      },
-      [HONO_JSON],
-    );
-
-    expect(statusesOf(found)).toEqual([{ type: "literal", value: 404 }]);
-  });
-
   it("leaves a helper alone when the caller did not hand it the response", () => {
     const found = terminalsOf(
       {
@@ -401,23 +320,5 @@ describe("a return through a project function that builds the response", () => {
 
     expect(statusesOf(found)).toEqual([{ type: "literal", value: 200 }]);
     expect(found[0]?.node.getKind()).toBe(SyntaxKind.ReturnStatement);
-  });
-
-  it("reads the helper's reply before a catch-all return takes the call as a 200", () => {
-    const found = terminalsOf(
-      {
-        "/route.ts": `
-          function notFound(reply: any) {
-            return reply.code(404).send({ error: "not found" });
-          }
-          export function handler(request: any, reply: any) {
-            return notFound(reply);
-          }
-        `,
-      },
-      [FASTIFY_CODE_SEND, FASTIFY_RETURN],
-    );
-
-    expect(statusesOf(found)).toEqual([{ type: "literal", value: 404 }]);
   });
 });

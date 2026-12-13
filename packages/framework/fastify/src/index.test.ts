@@ -308,3 +308,37 @@ describe("fastifyFramework: a code set before the reply is sent", () => {
     expect(statuses).toEqual([[404], [201], [202]]);
   });
 });
+
+describe("fastifyFramework: a project function the handler hands the reply to", () => {
+  it("reads the function's reply before the catch-all return takes the call as a 200", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "app.ts",
+      `
+        import Fastify from "fastify";
+        function notFound(reply: any) {
+          return reply.code(404).send({ error: "not found" });
+        }
+        const app = Fastify();
+        app.get("/missing", async (request, reply) => {
+          return notFound(reply);
+        });
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [fastifyFramework()],
+    }).extractAll();
+    const route = summaries.filter((one) => one.kind === "handler");
+    expect(
+      route.flatMap((one) =>
+        one.transitions.map((t) =>
+          t.output.type === "response" &&
+          t.output.statusCode?.type === "literal"
+            ? t.output.statusCode.value
+            : null,
+        ),
+      ),
+    ).toEqual([404]);
+  });
+});

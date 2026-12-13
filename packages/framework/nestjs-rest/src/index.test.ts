@@ -577,16 +577,32 @@ describe("nestjsRestFramework: a handler that takes the response object", () => 
     });
   });
 
-  it("keeps the effects of a path that hands the response to code suss didn't read", () => {
-    const download = summaryOf(summaries, "ExportsController.download");
-    expect(unreadStatusesOf(summaries, "ExportsController.download")).toEqual([
-      "res",
+  it("reads what a method of its own the handler hands the response to sends", () => {
+    expect(statusesOf(summaries, "ExportsController.download")).toEqual([201]);
+    expect(unreadStatusesOf(summaries, "ExportsController.download")).toEqual(
+      [],
+    );
+  });
+
+  it("names the unread response after the call that hands the response to code suss can't follow, and keeps that path's effects", () => {
+    const rendered = summaryOf(summaries, "ExportsController.rendered");
+    expect(unreadStatusesOf(summaries, "ExportsController.rendered")).toEqual([
+      "this.renderer.render(file, res)",
     ]);
-    const callees = download.transitions.flatMap((t) =>
+    const callees = rendered.transitions.flatMap((t) =>
       t.effects.flatMap((e) => (e.type === "invocation" ? [e.callee] : [])),
     );
     expect(callees).toEqual(
-      expect.arrayContaining(["this.store.open", "this.stream"]),
+      expect.arrayContaining(["this.store.open", "this.renderer.render"]),
+    );
+  });
+
+  it("runs a method a catch hands the response to on the path that a throw in the try sends there", () => {
+    expect(statusesOf(summaries, "ExportsController.granted")).toEqual([
+      302, 302, 302,
+    ]);
+    expect(unreadStatusesOf(summaries, "ExportsController.granted")).toEqual(
+      [],
     );
   });
 

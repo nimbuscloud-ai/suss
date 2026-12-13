@@ -1,10 +1,10 @@
 // shared.ts: types shared between every terminal matcher.
 
-import { Node, type ParameterDeclaration } from "ts-morph";
+import { type CallExpression, Node, type ParameterDeclaration } from "ts-morph";
 
 import { passesValueThrough, peelValue } from "../walk/unwrap.js";
 
-import type { RawCondition, RawTerminal } from "@suss/extractor";
+import type { RawCondition, RawTerminal, TerminalMatch } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
 
 export interface FoundTerminal {
@@ -57,6 +57,33 @@ export function parameterPositionOf(
   const params = func.getParameters() as ParameterDeclaration[];
   const position = params.indexOf(declaration as ParameterDeclaration);
   return position === -1 ? null : position;
+}
+
+/** The positions of the arguments at which `call` passes `func`'s parameter at `position`. */
+export function argumentsPassing(
+  call: CallExpression,
+  func: FunctionRoot,
+  position: number,
+): number[] {
+  return call
+    .getArguments()
+    .flatMap((argument, at) =>
+      parameterPositionOf(peelValue(argument), func) === position ? [at] : [],
+    );
+}
+
+/** A terminal match written on one of the unit's parameters, such as the response object. */
+export type OnParameter = Extract<
+  TerminalMatch,
+  { type: "parameterMethodCall" | "parameterArgumentCall" }
+>;
+
+/** Whether a match says which parameter it reads, so moving that parameter moves the match. */
+export function isOnParameter(match: TerminalMatch): match is OnParameter {
+  return (
+    match.type === "parameterMethodCall" ||
+    match.type === "parameterArgumentCall"
+  );
 }
 
 /** The name a parameter binds, or null when there is none there or it is taken apart. */
