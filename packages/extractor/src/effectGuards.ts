@@ -77,9 +77,14 @@ export type BranchEnding = Pick<
  * has to be written no later than the terminal ends.
  */
 export function firesOn(site: EffectSite, branch: BranchEnding): boolean {
-  if (inLoopAround(site, branch)) {
-    return true;
-  }
+  return inLoopAround(site, branch) || firesOnLastPass(site, branch);
+}
+
+/** Whether the effect written at `site` can run before `branch` reaches its terminal, leaving out an earlier pass of a loop around both. */
+export function firesOnLastPass(
+  site: EffectSite,
+  branch: BranchEnding,
+): boolean {
   if (
     !guardsHoldOn(site.preconditions, branch.conditions) ||
     endsInAnotherClause(site, branch) ||

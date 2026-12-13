@@ -349,6 +349,19 @@ describe("splitAtHandOffs", () => {
     ]);
   });
 
+  it("goes on only past the call in the loop around a branch that states the call ran on the last pass", () => {
+    const ok = condition("item.ok", "positive");
+    const site = handOff(11, check, [ok]);
+    const ranLast = {
+      ...branch("return", lines(12), [ok], false),
+      loopAround: { start: 10, end: 13 },
+    };
+
+    expect(outline(splitAtHandOffs([ranLast], [site]))).toEqual([
+      "return@12 [item.ok, !bad]",
+    ]);
+  });
+
   it("keeps a branch that ends in the loop around a call to a helper that always sends, as the copy where the call didn't run", () => {
     const sends = branch("response", lines(3), [], false);
     const site: HandOffSite = {

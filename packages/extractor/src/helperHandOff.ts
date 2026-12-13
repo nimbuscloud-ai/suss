@@ -19,6 +19,7 @@ import {
   conditionKey,
   type EffectSite,
   firesOn,
+  firesOnLastPass,
   guardsAsReached,
   inLoopAround,
   oppositeKey,
@@ -257,14 +258,16 @@ function pastHandOffs(
  * The branch past one hand-off call: along each helper path that returns
  * where the call ran, and unchanged where it didn't. A call in the loop
  * around the branch's ending may have run on an earlier pass or not,
- * whatever the branch says about the last one.
+ * unless the branch states that it ran on the last one.
  */
 function pastOneHandOff(
   site: HandOffSite,
   branch: RawBranch,
 ): { paths: RawBranch[]; filledIn: boolean } {
   const returned = site.helper.filter((helper) => !endsCaller(site, helper));
-  if (inLoopAround(site, branch)) {
+  const unstated = guardsInDoubt(site, branch);
+  const ranOnLastPass = unstated.length === 0 && firesOnLastPass(site, branch);
+  if (inLoopAround(site, branch) && !ranOnLastPass) {
     return {
       paths: [
         ...returned.map((helper) => returnedThrough(branch, helper)),
@@ -273,7 +276,6 @@ function pastOneHandOff(
       filledIn: false,
     };
   }
-  const unstated = guardsInDoubt(site, branch);
   const ran =
     unstated.length === 0
       ? branch
