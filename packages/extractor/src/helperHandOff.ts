@@ -243,32 +243,50 @@ function pastHandOffs(
     if (!firesOn(site, branch)) {
       continue;
     }
-    const unstated = guardsInDoubt(site, branch);
-    const ran =
-      unstated.length === 0
-        ? branch
-        : {
-            ...branch,
-            conditions: [...branch.conditions, ...unstated],
-            isDefault: false,
-          };
-    const paths = [
-      ...site.helper
-        .filter((helper) => !endsCaller(site, helper))
-        .map((helper) => returnedThrough(ran, helper)),
-      ...withoutTheCall(branch, unstated),
-    ];
-    return paths.flatMap((path) =>
-      pastHandOffs(
-        path,
-        sites,
-        index + 1,
-        until,
-        filledIn || unstated.length > 0,
-      ),
+    const past = pastOneHandOff(site, branch);
+    return past.paths.flatMap((path) =>
+      pastHandOffs(path, sites, index + 1, until, filledIn || past.filledIn),
     );
   }
   return [{ branch, filledIn }];
+}
+
+/**
+ * The branch past one hand-off call: along each helper path that returns
+ * where the call ran, and unchanged where it didn't. A call in the loop
+ * around the branch's ending may have run on an earlier pass or not,
+ * whatever the branch says about the last one.
+ */
+function pastOneHandOff(
+  site: HandOffSite,
+  branch: RawBranch,
+): { paths: RawBranch[]; filledIn: boolean } {
+  const returned = site.helper.filter((helper) => !endsCaller(site, helper));
+  if (inLoopAround(site, branch)) {
+    return {
+      paths: [
+        ...returned.map((helper) => returnedThrough(branch, helper)),
+        branch,
+      ],
+      filledIn: false,
+    };
+  }
+  const unstated = guardsInDoubt(site, branch);
+  const ran =
+    unstated.length === 0
+      ? branch
+      : {
+          ...branch,
+          conditions: [...branch.conditions, ...unstated],
+          isDefault: false,
+        };
+  return {
+    paths: [
+      ...returned.map((helper) => returnedThrough(ran, helper)),
+      ...withoutTheCall(branch, unstated),
+    ],
+    filledIn: unstated.length > 0,
+  };
 }
 
 /**
@@ -278,9 +296,6 @@ function pastHandOffs(
  * `catch`.
  */
 function guardsInDoubt(site: HandOffSite, branch: RawBranch): RawCondition[] {
-  if (inLoopAround(site, branch)) {
-    return [];
-  }
   const unstated = unstatedGuards(site.preconditions, branch.conditions);
   return endsInCatch(site, branch)
     ? unstated.filter(({ source }) => source !== "catchBlock")

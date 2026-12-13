@@ -374,6 +374,29 @@ describe("a project function the handler hands its response object to", () => {
       [200, []],
     ]);
   });
+
+  it("keeps a send in a loop that also hands the response to a function", () => {
+    const branches = branchesOf(`
+      declare function valid(item: unknown): boolean;
+      function sendError(res: any, status: number, message: string) {
+        res.status(status).json({ error: message });
+      }
+      export function handler(req: any, res: any) {
+        for (const item of req.body.items) {
+          if (!item.id) {
+            res.status(400).json({ error: "id" });
+            return;
+          }
+          if (!valid(item)) {
+            sendError(res, 422, "bad");
+            return;
+          }
+        }
+        res.json({ ok: true });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([422, 400, 200]);
+  });
 });
 
 describe("a response handed to a library suss can't follow", () => {

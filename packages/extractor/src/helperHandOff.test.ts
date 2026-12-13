@@ -310,12 +310,34 @@ describe("splitAtHandOffs", () => {
     expect(splitAtHandOffs([notRetried], [site])).toEqual([notRetried]);
   });
 
-  it("splits no guard for a call inside the loop around the ending, where it may have run on an earlier pass", () => {
+  it("keeps a branch in the loop around a call both where the call ran on an earlier pass and where it didn't", () => {
     const site = handOff(11, check, [condition("item.ok", "positive")]);
     const inLoop = { ...caller, loopAround: { start: 10, end: 13 } };
 
     expect(outline(splitAtHandOffs([inLoop], [site]))).toEqual([
       "return@12 [!bad]",
+      "return@12 []",
+    ]);
+  });
+
+  it("keeps a branch that ends in the loop around a call to a helper that always sends, as the copy where the call didn't run", () => {
+    const sends = branch("response", lines(3), [], false);
+    const site: HandOffSite = {
+      ...handOff(12, [sends], [condition("valid(item)", "negative")]),
+      writesResponse: true,
+    };
+    const missingId = {
+      ...branch(
+        "response",
+        lines(10),
+        [condition("item.id", "negative")],
+        false,
+      ),
+      loopAround: { start: 9, end: 14 },
+    };
+
+    expect(outline(splitAtHandOffs([missingId], [site]))).toEqual([
+      "response@10 [!item.id]",
     ]);
   });
 
