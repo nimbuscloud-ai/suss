@@ -23,6 +23,7 @@ import {
 
 import {
   force,
+  hole,
   mayBeReplaced,
   mayHaveUnread,
   settledConstantOf,
@@ -46,6 +47,13 @@ type Fields = Record<string, number | null>;
 
 /** The key standing for every field, where any of them may be set to something unread. */
 const ANY_FIELD = "*";
+
+/**
+ * Bound in place of an argument no field can reach. The parameter keeps
+ * a binding, so a run that passes it on to `super(...)` reads this
+ * instead of asking where the parameter's value comes from.
+ */
+const NOT_EVALUATED: Value = hole("value");
 
 /** What the run read of the statuses a thrown value sets. */
 export interface StatusFieldsRead {
@@ -157,10 +165,82 @@ function builtFields(
   if (named === null || !isProjectClass(named) || named.declaration === null) {
     return { [ANY_FIELD]: null };
   }
-  const args = (made.getArguments() ?? []).map((one) =>
-    Node.isSpreadElement(one) ? undefined : evaluatedValue(one, resolution),
+  const args = argumentValues(
+    made.getArguments() ?? [],
+    positionsRead(named.declaration),
+    (one) => evaluatedValue(one, resolution),
   );
   return classFields(named.declaration, args, resolution, new Set());
+}
+
+/** Each argument's value, evaluated only at a position a field can read. A spread gives undefined, since the run can't tell which parameters it fills. */
+function argumentValues(
+  passed: readonly Node[],
+  read: ReadonlySet<number>,
+  evaluate: (argument: Node) => Value,
+): (Value | undefined)[] {
+  return passed.map((one, position) => {
+    if (Node.isSpreadElement(one)) {
+      return undefined;
+    }
+    return read.has(position) ? evaluate(one) : NOT_EVALUATED;
+  });
+}
+
+/**
+ * The positions of the constructor's arguments that can reach a field.
+ * A parameter does when it is a parameter property, or when the
+ * constructor reads it anywhere other than as a whole `super(...)`
+ * argument at a position the base doesn't read, such as a message passed
+ * on to `Error`. Evaluating an argument can mean reading other files, so
+ * the rest are never evaluated. A class without a constructor passes
+ * every argument on to its base.
+ */
+export function positionsRead(
+  declaration: ClassDeclaration,
+  seen: ReadonlySet<ClassDeclaration> = new Set(),
+): ReadonlySet<number> {
+  const within = new Set(seen).add(declaration);
+  const base = projectBaseOf(declaration);
+  const baseReads =
+    base === null || within.has(base)
+      ? new Set<number>()
+      : positionsRead(base, within);
+  const init = constructorOf(declaration);
+  if (init === undefined) {
+    return baseReads;
+  }
+
+  const passedOn = new Set(
+    (superCallIn(init)?.getArguments() ?? []).filter(
+      (one, position) => Node.isIdentifier(one) && !baseReads.has(position),
+    ),
+  );
+  const namesRead = new Set(
+    (init.getBody()?.getDescendantsOfKind(SyntaxKind.Identifier) ?? [])
+      .filter((one) => !passedOn.has(one))
+      .map((one) => one.getText()),
+  );
+  const read = new Set<number>();
+  init.getParameters().forEach((parameter, position) => {
+    if (parameter.isParameterProperty() || namesRead.has(parameter.getName())) {
+      read.add(position);
+    }
+  });
+  return read;
+}
+
+/** The class a class extends when the project declares it, else null. */
+function projectBaseOf(declaration: ClassDeclaration): ClassDeclaration | null {
+  const written = declaration.getExtends()?.getExpression();
+  const base = written === undefined ? null : classNamed(written);
+  return base !== null && isProjectClass(base) ? base.declaration : null;
+}
+
+function constructorOf(
+  declaration: ClassDeclaration,
+): ConstructorDeclaration | undefined {
+  return declaration.getConstructors().find((one) => one.hasBody());
 }
 
 function classFields(
@@ -170,7 +250,7 @@ function classFields(
   seen: Set<ClassDeclaration>,
 ): Fields {
   seen.add(declaration);
-  const init = declaration.getConstructors().find((one) => one.hasBody());
+  const init = constructorOf(declaration);
   const bindings =
     init === undefined
       ? new Map<string, Value>()
@@ -236,11 +316,10 @@ function baseFields(declaration: ClassDeclaration, built: Built): Fields {
   if (init === undefined) {
     return classFields(base.declaration, built.args, resolution, seen);
   }
-  const passed = superCallIn(init)?.getArguments() ?? [];
-  const baseArgs = passed.map((one) =>
-    Node.isSpreadElement(one)
-      ? undefined
-      : evaluatedValueUnder(one, resolution, built.bindings),
+  const baseArgs = argumentValues(
+    superCallIn(init)?.getArguments() ?? [],
+    positionsRead(base.declaration, seen),
+    (one) => evaluatedValueUnder(one, resolution, built.bindings),
   );
   return classFields(base.declaration, baseArgs, resolution, seen);
 }

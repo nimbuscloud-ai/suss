@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
-import { statusFieldsOf, statusFieldsRead } from "./thrownStatuses.js";
+import {
+  positionsRead,
+  statusFieldsOf,
+  statusFieldsRead,
+} from "./thrownStatuses.js";
 import { thrownValueOf } from "./thrownValue.js";
 
 function thrownExpressionIn(code: string, path = "/app/errors.ts") {
@@ -223,6 +227,82 @@ describe("statusFieldsOf and thrownValueOf", () => {
       }
     `);
     expect(statusFieldsOf(overridden, undefined)).toEqual({ status: 404 });
+  });
+
+  it("reads the status without evaluating a message the constructors only pass on to Error", () => {
+    const expr = thrownExpressionIn(`
+      declare function describe(id: string): string;
+      class AppError extends Error {
+        status: number;
+        constructor(message: string, status: number, { hint }: { hint?: string } = {}) {
+          super(message);
+          this.status = status;
+        }
+      }
+      class NotFound extends AppError {
+        constructor(message: string, options: { hint?: string }) {
+          super(message, 404, options);
+        }
+      }
+      function f(id: string) {
+        throw new NotFound(describe(id), { hint: describe("hint") });
+      }
+    `);
+    expect(statusFieldsOf(expr, undefined)).toEqual({ status: 404 });
+
+    const file = expr.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("NotFound"))]).toEqual([]);
+    expect([...positionsRead(file.getClassOrThrow("AppError"))]).toEqual([1]);
+  });
+
+  it("evaluates an argument a constructor reads outside its super call, or stores as a parameter property", () => {
+    const expr = thrownExpressionIn(`
+      class AppError extends Error {
+        constructor(message: string, public status: number, detail: string) {
+          super(message);
+          this.detail = detail;
+        }
+      }
+      class Logged extends AppError {
+        constructor(message: string) {
+          super(message, 500, message);
+        }
+      }
+      function f() {
+        throw new Logged("boom");
+      }
+    `);
+    const file = expr.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("AppError"))]).toEqual([
+      1, 2,
+    ]);
+    expect([...positionsRead(file.getClassOrThrow("Logged"))]).toEqual([0]);
+  });
+
+  it("follows an argument to the base parameter that reads it, through a reordered super call or no constructor", () => {
+    const reordered = thrownExpressionIn(`
+      class HttpError extends Error {
+        constructor(message: string, public status: number) { super(message); }
+      }
+      class Rejected extends HttpError {
+        constructor(status: number, message: string) { super(message, status); }
+      }
+      function f() {
+        throw new Rejected(409, "taken");
+      }
+    `);
+    expect(statusFieldsOf(reordered, undefined)).toEqual({ status: 409 });
+
+    const passedThrough = thrownExpressionIn(`
+      class HttpError extends Error {
+        constructor(message: string, public status: number) { super(message); }
+      }
+      class Rejected extends HttpError {}
+      function f() {
+        throw new Rejected("taken", 422);
+      }
+    `);
+    expect(statusFieldsOf(passedThrough, undefined)).toEqual({ status: 422 });
   });
 
   it("ignores spread constructor args, unknown bases, and library classes", () => {
