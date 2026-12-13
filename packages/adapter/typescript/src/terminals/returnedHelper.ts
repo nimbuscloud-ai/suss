@@ -111,7 +111,8 @@ export function tryMatchReturnedHelper(
   return read(helper, inHelper, { substitutions, reading: [...reading, func] })
     .filter(
       (found) =>
-        found.node === helper || branchCanRun(found.node, substitutions),
+        found.node === helper ||
+        branchCanRun(found.node, substitutions, helper),
     )
     .map(({ terminal }) => ({
       node: site.anchor,

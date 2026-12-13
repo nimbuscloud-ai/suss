@@ -796,6 +796,29 @@ describe("a test in the function that the call's arguments settle", () => {
     expect(statusesOf(branchesOf(source("Object")))).toEqual([206, 200]);
   });
 
+  it("leaves a test on a callback's parameter alone where it has the name of one of the function's own", () => {
+    const branches = branchesOf(`
+      import { readFile } from "node:fs";
+      function readAndSend(res: any, data?: string) {
+        if (data !== undefined) {
+          res.json(data);
+          return;
+        }
+        readFile("x", "utf8", (err: unknown, data?: string) => {
+          if (data === undefined) {
+            res.status(500).json({ error: "read" });
+            return;
+          }
+          res.status(201).json(data);
+        });
+      }
+      export function handler(req: any, res: any) {
+        readAndSend(res, undefined);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([500, 201]);
+  });
+
   it("keeps both paths when the call passes a value from the request", () => {
     const branches = branchesOf(`
       function sendWith(res: any, code?: number) {

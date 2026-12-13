@@ -111,7 +111,7 @@ export function resolveHelperReturn(
     helper.params,
   );
   const returnValues = helper.returnValues.filter((value) =>
-    branchCanRun(value, substitutions),
+    branchCanRun(value, substitutions, helper.fn),
   );
 
   return returnValues.length === 0
@@ -120,15 +120,17 @@ export function resolveHelperReturn(
 }
 
 /**
- * Whether the branch this return is in can run with what the caller passed.
- * True also covers "can't tell", since either way the branch is kept.
+ * Whether the branch this return in `helper` is in can run with what the
+ * caller passed. True also covers "can't tell", since either way the
+ * branch is kept.
  */
 export function branchCanRun(
   returnValue: TsNode,
   substitutions: ReadonlyMap<string, Expression>,
+  helper: TsNode,
 ): boolean {
   for (const guard of guardsAbove(returnValue)) {
-    const isTrue = isTrueWithArguments(guard.condition, substitutions);
+    const isTrue = isTrueWithArguments(guard.condition, substitutions, helper);
     if (isTrue !== null && isTrue !== guard.whenTrue) {
       return false;
     }
@@ -217,6 +219,7 @@ function alwaysReturns(statement: TsNode): boolean {
 type LocalHelper =
   | {
       kind: "local";
+      fn: HelperFunction;
       params: ParameterDeclaration[];
       returnValues: ObjectLiteralExpression[];
     }
@@ -290,7 +293,12 @@ function localHelperFor(
     const returnValues = returnedObjects(found.fn);
     return returnValues.length === 0
       ? { kind: "unreadable" }
-      : { kind: "local", params: found.fn.getParameters(), returnValues };
+      : {
+          kind: "local",
+          fn: found.fn,
+          params: found.fn.getParameters(),
+          returnValues,
+        };
   });
 }
 

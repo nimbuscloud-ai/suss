@@ -121,7 +121,7 @@ A helper that returns another helper's call is followed again, up to four deep, 
 | `typeof x === "string"` and the other equalities | a literal |
 | `x instanceof C` | an object literal, for any class but `Object` |
 
-A literal is a number, string, boolean, `null`, `undefined`, object, array or function written out. An object or array literal is never undefined or null. Any other test keeps both of its arms.
+A literal is a number, string, boolean, `null`, `undefined`, object, array or function written out. An object or array literal is never undefined or null. Any other test keeps both of its arms. A name takes the call's argument only when it resolves to the helper's own parameter, so a callback inside the helper with a parameter of the same name tests its own value.
 
 ## A function the handler hands its response object to
 
