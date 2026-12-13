@@ -5,13 +5,12 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { numberValueOf, stringValueOf } from "../discovery/resolveValue.js";
-import { parameterBinding } from "../discovery/shared.js";
+import { passedFor } from "../helperArguments.js";
 import { peelParens } from "../walk/unwrap.js";
 
-import type { BinaryExpression, Expression, Node as TsNode } from "ts-morph";
+import type { BinaryExpression, Node as TsNode } from "ts-morph";
 import type { ConditionInfo } from "../conditions.js";
-
-type Substitutions = ReadonlyMap<string, Expression>;
+import type { Substitutions } from "../helperArguments.js";
 
 type LiteralKind =
   | "undefined"
@@ -69,17 +68,16 @@ const EQUALITIES: Record<string, { strict: boolean; equal: boolean }> = {
 /** A name in a test, as what the call passed when it is one of the helper's parameters. */
 type Bind = (node: TsNode) => TsNode;
 
-/** Whether `condition` in `helper` is true with the call's arguments, or null when they don't settle it. */
+/** Whether `condition` in the helper is true with the call's arguments, or null when they don't settle it. */
 export function isTrueWithArguments(
   condition: TsNode,
   substitutions: Substitutions,
-  helper: TsNode,
 ): boolean | null {
   const test = peelParens(condition);
   if (!Node.isBinaryExpression(test)) {
     return null;
   }
-  const bind: Bind = (node) => bound(node, substitutions, helper);
+  const bind: Bind = (node) => bound(node, substitutions);
   return (
     numberComparison(test, bind) ??
     nullishCheck(test, bind) ??
@@ -88,36 +86,23 @@ export function isTrueWithArguments(
   );
 }
 
-/** False when the call's arguments make one of a path's tests in `helper` come out the other way. */
+/** False when the call's arguments make one of a path's tests in the helper come out the other way. */
 export function pathCanRun(
   conditions: readonly ConditionInfo[],
   substitutions: Substitutions,
-  helper: TsNode,
 ): boolean {
   return conditions.every(({ expression, polarity }) => {
     const isTrue =
       expression === null
         ? null
-        : isTrueWithArguments(expression, substitutions, helper);
+        : isTrueWithArguments(expression, substitutions);
     return isTrue === null || isTrue === (polarity === "positive");
   });
 }
 
-/**
- * A parameter of the helper becomes what the call passed for it. A name
- * that resolves elsewhere stays, such as a callback's parameter of the
- * same name.
- */
-function bound(
-  node: TsNode,
-  substitutions: Substitutions,
-  helper: TsNode,
-): TsNode {
+function bound(node: TsNode, substitutions: Substitutions): TsNode {
   const peeled = peelParens(node);
-  const passed =
-    parameterBinding(peeled)?.getParent() === helper
-      ? substitutions.get(peeled.getText())
-      : undefined;
+  const passed = passedFor(peeled, substitutions);
   return passed === undefined ? peeled : peelParens(passed);
 }
 

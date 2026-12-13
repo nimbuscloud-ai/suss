@@ -12,6 +12,7 @@ import {
   type ParameterDeclaration,
   type SourceFile,
   SyntaxKind,
+  type Symbol as TsSymbol,
   type VariableDeclaration,
 } from "ts-morph";
 
@@ -508,16 +509,26 @@ export function namesAParameter(value: Node): boolean {
   return parameterNamedBy(value) !== null;
 }
 
-/** The parameter a name is bound to, directly or by destructuring it, or null when it is bound to something else. */
+/** The parameter a name or a shorthand property is bound to, directly or by destructuring it, or null when it is bound to something else. */
 export function parameterBinding(value: Node): ParameterDeclaration | null {
-  const declaration = Node.isIdentifier(value)
-    ? value.getSymbol()?.getDeclarations()?.[0]
-    : undefined;
+  const declaration = variableNamedBy(value)?.getDeclarations()?.[0];
   if (declaration === undefined) {
     return null;
   }
   const outermost = outsideDestructuring(declaration);
   return Node.isParameterDeclaration(outermost) ? outermost : null;
+}
+
+/** The name of `{ status }` is the property's own symbol, and the variable it reads is its value symbol. */
+function variableNamedBy(value: Node): TsSymbol | undefined {
+  const shorthand = Node.isIdentifier(value) ? value.getParent() : value;
+  if (
+    shorthand !== undefined &&
+    Node.isShorthandPropertyAssignment(shorthand)
+  ) {
+    return shorthand.getValueSymbol();
+  }
+  return Node.isIdentifier(value) ? value.getSymbol() : undefined;
 }
 
 function outsideDestructuring(node: Node): Node {

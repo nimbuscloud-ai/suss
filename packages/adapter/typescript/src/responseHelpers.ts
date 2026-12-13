@@ -17,6 +17,7 @@ import { Node } from "ts-morph";
 
 import { handOffAt, MAX_HELPER_PATHS } from "@suss/extractor";
 
+import { namesTakenAgainIn } from "./helperArguments.js";
 import { endLineOf, lineRangeOf } from "./lines.js";
 import { inCallerTerms } from "./responseHandOff.js";
 import { resolveSubject } from "./subjects.js";
@@ -137,7 +138,7 @@ export function responseHelperCalls(
     const within: HelperCall = {
       substitutions: bindArguments(
         call.getArguments() as Expression[],
-        helper.getParameters(),
+        helper,
         reading.within?.substitutions,
       ),
       reading: [...depth, func],
@@ -205,7 +206,10 @@ function readKey(
     [helper, ...within.reading].map(placeOf),
     patterns,
     writes,
-    [...within.substitutions].map(([name, value]) => [name, value.getText()]),
+    [...within.substitutions.byParameter].map(([name, value]) => [
+      name,
+      value.getText(),
+    ]),
   ]);
 }
 
@@ -220,10 +224,13 @@ function handedTo(
   site: EffectSite,
 ): HandOffCall<Node> {
   const passed = parametersPassed(helper, call, func);
+  const takenAgain = namesTakenAgainIn(helper);
   const handed = handOffAt(
     call,
     inItsCatches(site, call, func),
-    withoutReturnsThatSend(read).map((branch) => inCallerTerms(branch, passed)),
+    withoutReturnsThatSend(read).map((branch) =>
+      inCallerTerms(branch, passed, takenAgain),
+    ),
     lineRangeOf(call),
   );
   return { ...handed, site: { ...handed.site, writesResponse: true } };

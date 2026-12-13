@@ -35,6 +35,7 @@ import { conditionPicking, statusChoicesOf } from "./statusBranches.js";
 import type { RawTerminal, TerminalPattern } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
+import type { Substitutions } from "../helperArguments.js";
 import type { OriginatesFrom } from "../resolve/invocationEffects.js";
 import type { FoundTerminal } from "./shared.js";
 
@@ -237,7 +238,7 @@ function terminalFromReturnedObject(
   anchor: Node,
   pattern: TerminalPattern,
   match: Extract<TerminalPattern["match"], { type: "returnShape" }>,
-  substitutions?: ReadonlyMap<string, Expression>,
+  substitutions?: Substitutions,
   resolution?: ResolutionStore,
 ): FoundTerminal | null {
   const required = match.requiredProperties;
@@ -307,7 +308,7 @@ export function tryMatchParameterMethodCall(
   pattern: TerminalPattern,
   match: Extract<TerminalPattern["match"], { type: "parameterMethodCall" }>,
   resolution?: ResolutionStore,
-  substitutions?: ReadonlyMap<string, Expression>,
+  substitutions?: Substitutions,
 ): FoundTerminal[] {
   if (!Node.isCallExpression(node)) {
     return [];
@@ -667,7 +668,7 @@ export function tryMatchFunctionCall(
   match: Extract<TerminalPattern["match"], { type: "functionCall" }>,
   resolution?: ResolutionStore,
   originatesFrom?: OriginatesFrom,
-  substitutions?: ReadonlyMap<string, Expression>,
+  substitutions?: Substitutions,
 ): FoundTerminal | null {
   // `new Response(body, init)` builds a response the same way
   // `Response.json(body, init)` does, so a pack that declares `Response`

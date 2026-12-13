@@ -385,15 +385,12 @@ export interface RawBranchResult {
 
 /** The terminals a helper can reach with what its caller passed it. */
 function reachableWith(
-  helper: FunctionRoot,
   within: HelperCall | undefined,
   found: FoundTerminal[],
 ): FoundTerminal[] {
   return within === undefined
     ? found
-    : found.filter(({ node }) =>
-        branchCanRun(node, within.substitutions, helper),
-      );
+    : found.filter(({ node }) => branchCanRun(node, within.substitutions));
 }
 
 /**
@@ -509,7 +506,6 @@ export function extractRawBranches(
   const keepsArms = keepsArmsIn?.(func);
   const walk = () => ({
     terminals: reachableWith(
-      func,
       within,
       findTerminals(
         func,
@@ -840,10 +836,7 @@ export function extractRawBranches(
     };
     const unreadOn = unreadText.get(node) ?? [];
     return conditionLists.flatMap((infos, at): BranchOnPath<Node>[] => {
-      if (
-        within !== undefined &&
-        !pathCanRun(infos, within.substitutions, func)
-      ) {
+      if (within !== undefined && !pathCanRun(infos, within.substitutions)) {
         return [];
       }
       const caughtThrows = caughtOnPaths[at] ?? [];

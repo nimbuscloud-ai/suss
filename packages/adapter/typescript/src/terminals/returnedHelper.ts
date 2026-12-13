@@ -33,13 +33,14 @@ import type { TerminalPattern } from "@suss/extractor";
 import type { CallExpression, Expression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
+import type { Substitutions } from "../helperArguments.js";
 import type { OriginatesFrom } from "../resolve/invocationEffects.js";
 import type { HelperRead } from "../responseHelpers.js";
 import type { FoundTerminal } from "./shared.js";
 
 /** A helper being read for one call: what its parameters were passed, and the functions read on the way to it. */
 export interface HelperCall {
-  substitutions: ReadonlyMap<string, Expression>;
+  substitutions: Substitutions;
   reading: readonly Node[];
   /** The reads of functions the unit hands its response to, kept for a later call that passes the same. */
   reads?: Map<string, HelperRead>;
@@ -101,7 +102,7 @@ export function tryMatchReturnedHelper(
   }
   const substitutions = bindArguments(
     site.call.getArguments() as Expression[],
-    helper.getParameters(),
+    helper,
     lookups.within?.substitutions,
   );
   const location = {
@@ -111,8 +112,7 @@ export function tryMatchReturnedHelper(
   return read(helper, inHelper, { substitutions, reading: [...reading, func] })
     .filter(
       (found) =>
-        found.node === helper ||
-        branchCanRun(found.node, substitutions, helper),
+        found.node === helper || branchCanRun(found.node, substitutions),
     )
     .map(({ terminal }) => ({
       node: site.anchor,

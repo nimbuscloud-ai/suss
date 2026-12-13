@@ -13,6 +13,7 @@ import {
 
 import { settledConstantOf } from "@suss/values";
 
+import { passedFor } from "../helperArguments.js";
 import { extractShape, extractShapeWithArguments } from "../shapes/shapes.js";
 import { encodedIn } from "../values/encoded.js";
 import { evaluatedValue } from "../values/evaluator.js";
@@ -23,6 +24,7 @@ import { statusFromError } from "./errorStatus.js";
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { RawTerminal, TerminalExtraction } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
+import type { Substitutions } from "../helperArguments.js";
 import type { ErrorParameter } from "./errorStatus.js";
 
 /** Unwrap `expr as const` / `expr as Type` to the inner expression. */
@@ -65,7 +67,7 @@ export interface ExtractionContext {
    * against `json(statusCode, body)` binds `statusCode` to `200`, so the
    * same property extraction reads the caller's values.
    */
-  substitutions?: ReadonlyMap<string, Expression>;
+  substitutions?: Substitutions;
   /**
    * The store the evaluator reads names through. Status extraction uses
    * it so a named constant resolves to its number, through however many
@@ -86,10 +88,7 @@ export function substituted(
   value: Expression,
   ctx: Pick<ExtractionContext, "substitutions">,
 ): Expression {
-  if (ctx.substitutions === undefined || !Node.isIdentifier(value)) {
-    return value;
-  }
-  return ctx.substitutions.get(value.getText()) ?? value;
+  return passedFor(value, ctx.substitutions) ?? value;
 }
 
 function withoutSubstitutions(ctx: ExtractionContext): ExtractionContext {
@@ -226,7 +225,7 @@ function statusFromProperty(
   // the pack default instead would put a number on the summary that the
   // handler never sends, so it stays dynamic unless a caller passed it.
   if (Node.isShorthandPropertyAssignment(prop)) {
-    const passed = ctx.substitutions?.get(prop.getName());
+    const passed = passedFor(prop, ctx.substitutions);
     return passed === undefined
       ? { type: "dynamic", sourceText: prop.getName() }
       : statusWrittenAs(passed, ctx);
@@ -317,7 +316,7 @@ function extractStatusCodeFromRule(
           if (prop.getName() === sc.name) {
             // `{ statusCode }` inside a helper refers to one of its
             // parameters, so the caller's argument is the status.
-            const resolved = ctx.substitutions?.get(prop.getName());
+            const resolved = passedFor(prop, ctx.substitutions);
             if (resolved !== undefined) {
               return statusWrittenAs(resolved, ctx);
             }
@@ -400,7 +399,7 @@ export function extractBody(ctx: ExtractionContext): RawTerminal["body"] {
           if (prop.getName() === b.name) {
             // `{ body }` inside a helper refers to one of its parameters, so
             // the caller's argument is the payload.
-            const resolved = ctx.substitutions?.get(prop.getName());
+            const resolved = passedFor(prop, ctx.substitutions);
             if (resolved !== undefined) {
               const target =
                 b.unwrapJsonStringify === true

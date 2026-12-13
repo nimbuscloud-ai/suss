@@ -19,6 +19,7 @@ import { predicateRefs } from "@suss/behavioral-ir";
 import { MAX_HELPER_PATHS, mergeReadShapes } from "@suss/extractor";
 
 import { recordFileDependency } from "./depTracking.js";
+import { namesTakenAgainIn } from "./helperArguments.js";
 import { substitutePredicate } from "./predicates.js";
 import {
   collectParameterFieldAccesses,
@@ -115,10 +116,11 @@ export function helperPathsFor(
   options: ResponseHandOffOptions,
 ): RawBranch[] | null {
   const fields = fieldsReadInHelper(helper, read, passed, options);
+  const takenAgain = namesTakenAgainIn(helper);
   const branches = read.map((branch, index) => {
     const expectedInput = fields[index] ?? null;
     return {
-      ...inCallerTerms(branch, passed),
+      ...inCallerTerms(branch, passed, takenAgain),
       ...(expectedInput === null ? {} : { expectedInput }),
     };
   });
@@ -257,21 +259,33 @@ function sameNode(a: Node, b: Node): boolean {
   );
 }
 
-/** A helper's branch with each test on a parameter turned into a test on what the caller passed it. */
+/**
+ * A helper's branch with each test on a parameter turned into a test on
+ * what the caller passed it. A test on a name taken again inside the helper keeps only its text.
+ */
 export function inCallerTerms(
   branch: RawBranch,
   passed: Map<string, ValueRef>,
+  takenAgain: ReadonlySet<string>,
 ): RawBranch {
   return {
     ...branch,
     conditions: branch.conditions.map((condition) => ({
       ...condition,
       structured:
-        condition.structured === null
+        condition.structured === null ||
+        testsAnyOf(condition.structured, takenAgain)
           ? null
           : substitutePredicate(condition.structured, passed),
     })),
   };
+}
+
+function testsAnyOf(predicate: Predicate, names: ReadonlySet<string>): boolean {
+  return predicateRefs(predicate).some((ref) => {
+    const root = rootOf(ref);
+    return root.type === "input" && names.has(root.inputRef);
+  });
 }
 
 function readsResponse(

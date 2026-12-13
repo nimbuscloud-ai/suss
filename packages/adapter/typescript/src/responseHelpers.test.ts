@@ -520,7 +520,9 @@ describe("a project function the handler hands its response object to", () => {
       continuations: [],
       readHelper: (_helper, _patterns, _writes, call) => {
         passed.push(
-          [...call.substitutions.values()].map((v) => v.getText()).join(", "),
+          [...call.substitutions.byParameter.values()]
+            .map((v) => v.getText())
+            .join(", "),
         );
         return { branches: [], unfollowed: [] };
       },
@@ -822,6 +824,44 @@ describe("a test in the function that the call's arguments settle", () => {
       }
     `);
     expect(statusesOf(branches)).toEqual([500, 201]);
+    const onData = branches
+      .flatMap(({ conditions }) => conditions)
+      .filter(({ sourceText }) => sourceText.includes("data"));
+    expect(onData.length).toBeGreaterThan(0);
+    expect(onData.map(({ structured }) => structured)).toEqual(
+      onData.map(() => null),
+    );
+  });
+
+  it("reads a status a callback passes under its own parameter's name as the callback's", () => {
+    const branches = branchesOf(`
+      declare function withCode(run: (code: number) => void): void;
+      function respond(res: any, code: number) {
+        withCode((code: number) => {
+          res.status(code).json({ ok: true });
+        });
+      }
+      export function handler(req: any, res: any) {
+        respond(res, 201);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual(["code"]);
+  });
+
+  it("passes a callback's own parameter on to the next function as the callback's", () => {
+    const branches = branchesOf(`
+      declare function withCode(run: (code: number) => void): void;
+      function send(res: any, code: number) {
+        res.status(code).json({ ok: true });
+      }
+      function respond(res: any, code: number) {
+        withCode((code: number) => send(res, code));
+      }
+      export function handler(req: any, res: any) {
+        respond(res, 201);
+      }
+    `);
+    expect(statusesOf(branches)).not.toContain(201);
   });
 
   it("tests a name the function destructures out of its parameter with what the call passed", () => {

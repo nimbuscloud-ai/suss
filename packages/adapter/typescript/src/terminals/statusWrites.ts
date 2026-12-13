@@ -30,6 +30,7 @@ import type {
 import type { Expression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
+import type { Substitutions } from "../helperArguments.js";
 import type { DescentBarriers } from "../walk/descent.js";
 import type { ErrorParameter } from "./errorStatus.js";
 
@@ -52,8 +53,8 @@ export interface StatusWriteReading {
   barriers: DescentBarriers;
   resolution: ResolutionStore | undefined;
   errorParameter: ErrorParameter | null;
-  /** In a function read for one call, each parameter to what that call passed. */
-  substitutions?: ReadonlyMap<string, Expression>;
+  /** In a function read for one call, what that call passed for its parameters. */
+  substitutions?: Substitutions;
 }
 
 const WRITE_KINDS = withDescentStops(

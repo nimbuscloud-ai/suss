@@ -121,7 +121,7 @@ A helper that returns another helper's call is followed again, up to four deep, 
 | `typeof x === "string"` and the other equalities | a literal |
 | `x instanceof C` | an object literal, for any class but `Object` |
 
-A literal is a number, string, boolean, `null`, `undefined`, object, array or function written out. An object or array literal is never undefined or null. Any other test keeps both of its arms. A name takes the call's argument only when it resolves to the helper's own parameter, so a callback inside the helper with a parameter of the same name tests its own value.
+A literal is a number, string, boolean, `null`, `undefined`, object, array or function written out. An object or array literal is never undefined or null. Any other test keeps both of its arms. A name takes the call's argument only when it resolves to the helper's own parameter, so a callback inside the helper with a parameter of the same name keeps its own value. A test, a status, a body and an argument passed on to another helper all look the name up through `helperArguments.ts:passedFor`. A test written into the caller's summary has no syntax behind it to resolve. There, a test on a name that a callback inside the helper declares again keeps only its text, since suss can't tell which of the two it tests.
 
 ## A function the handler hands its response object to
 

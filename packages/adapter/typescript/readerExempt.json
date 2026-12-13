@@ -20,7 +20,7 @@
   "src/discovery/registrationLoop.ts": "tryExpandLoop, loopVariableName, readRouteSpec",
   "src/discovery/registrationTemplate.ts": "declaredInModule",
   "src/discovery/resolverMap.ts": "writtenSdl",
-  "src/discovery/shared.ts": "couldStillNameAFunction, namesAParameter",
+  "src/discovery/shared.ts": "couldStillNameAFunction, namesAParameter, parameterBinding",
   "src/discovery/wrapperFactory.ts": "factoryStopOf",
   "src/parameterReads.ts": "pathAbove, parameterReads",
   "src/paths/lowering.ts": "ownExpressionsOf",
