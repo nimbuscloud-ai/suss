@@ -833,6 +833,28 @@ describe("a test in the function that the call's arguments settle", () => {
     );
   });
 
+  it("goes on once past each call to a function that sends on one path and returns on two", () => {
+    const names = Array.from({ length: 12 }, (_, at) => `v${at}`);
+    const branches = branchesOf(`
+      function parseNumber(res: any, raw: unknown, fallback: number): number | null {
+        if (raw === undefined) {
+          return fallback;
+        }
+        const n = Number(raw);
+        if (Number.isNaN(n)) {
+          res.status(400).json({ error: "not a number" });
+          return null;
+        }
+        return n;
+      }
+      export function handler(req: any, res: any) {
+        ${names.map((name) => `const ${name} = parseNumber(res, req.query.${name}, 1);\nif (${name} === null) { return; }`).join("\n")}
+        res.json({ ok: true });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([...names.map(() => 400), 200]);
+  });
+
   it("reads a status a callback passes under its own parameter's name as the callback's", () => {
     const branches = branchesOf(`
       declare function withCode(run: (code: number) => void): void;

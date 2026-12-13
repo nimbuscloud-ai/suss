@@ -439,22 +439,77 @@ describe("splitAtHandOffs", () => {
     ]);
   });
 
-  it("keeps apart the returning paths of a helper that sends where they differ in more than one test", () => {
+  it("goes on once past each call to a helper that sends, along every path it returns on, however many calls there are", () => {
+    const missing = condition("raw === undefined", "positive");
+    const given = condition("raw === undefined", "negative");
+    const nan = (polarity: RawCondition["polarity"]) =>
+      condition("Number.isNaN(n)", polarity);
+    const parseNumber = [
+      branch("return", lines(3), [missing], false),
+      branch("response", lines(6), [given, nan("positive")], false),
+      branch("return", lines(8), [given, nan("negative")], true),
+    ];
+    const sites = Array.from(
+      { length: 20 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, parseNumber),
+        writesResponse: true,
+      }),
+    );
+    const sent = branch("response", lines(40), [], true);
+
+    const split = splitAtHandOffs(
+      [sent, ...sites.map((site) => reaching(site, []))],
+      sites,
+    );
+
+    expect(split).toHaveLength(21);
+    expect(outline(split.slice(0, 2))).toEqual([
+      "response@10 [!raw === undefined, Number.isNaN(n)]",
+      "response@11 [!raw === undefined, Number.isNaN(n)]",
+    ]);
+    expect(outline(split.slice(-1))).toEqual(["response@40 []"]);
+  });
+
+  it("goes on past a helper that sends under only the tests every path it returns on takes", () => {
+    const kept = condition("value !== null", "positive");
     const shape = (polarity: RawCondition["polarity"]) =>
       condition("Array.isArray(value)", polarity);
-    const size = (polarity: RawCondition["polarity"]) =>
-      condition("value.length > 10", polarity);
     const helper = [
-      branch("return", lines(4), [shape("positive"), size("positive")], false),
-      branch("return", lines(6), [shape("negative"), size("negative")], false),
-      branch("return", lines(8), [shape("negative")], true),
+      branch("return", lines(4), [kept, shape("positive")], false),
+      branch(
+        "return",
+        lines(6),
+        [kept, condition("strict", "positive"), shape("negative")],
+        true,
+      ),
     ];
     const site: HandOffSite = { ...handOff(11, helper), writesResponse: true };
 
     expect(outline(splitAtHandOffs([caller], [site]))).toEqual([
-      "return@12 [Array.isArray(value), value.length > 10]",
-      "return@12 [!Array.isArray(value), !value.length > 10]",
-      "return@12 [!Array.isArray(value)]",
+      "return@12 [value !== null]",
+    ]);
+  });
+
+  it("goes on once past the calls on a branch with more ways through them than the split lists", () => {
+    const sends = [
+      branch("response", lines(3), [failed], false),
+      branch("return", lines(4), [condition("bad", "negative")], true),
+    ];
+    const sites = Array.from(
+      { length: 5 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, sends, [condition(`item.f${at}`, "positive")]),
+        writesResponse: true,
+      }),
+    );
+    const inLoop = {
+      ...branch("return", lines(20), [], true),
+      loopAround: { start: 9, end: 21 },
+    };
+
+    expect(outline(splitAtHandOffs([inLoop], sites))).toEqual([
+      "return@20 [unmodeled control flow (more than 16 ways past the calls that hand off the response)]",
     ]);
   });
 

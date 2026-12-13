@@ -22,9 +22,9 @@ import {
   firesOnLastPass,
   guardsAsReached,
   inLoopAround,
-  oppositeKey,
   unstatedGuards,
 } from "./effectGuards.js";
+import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
 
 import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
@@ -34,6 +34,10 @@ import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
  * and multiplying every caller path by it would bury the caller's own.
  */
 export const MAX_HELPER_PATHS = 16;
+
+/** Past this many ways through the calls on one branch, the calls are past what the split can list. */
+const MAX_WAYS = 16;
+const TOO_MANY_WAYS = `more than ${MAX_WAYS} ways past the calls that hand off the response`;
 
 /**
  * A throw or an exit in the helper ends the caller at the call, and so
@@ -232,26 +236,46 @@ interface PastHandOffs {
  * The branch taken past each hand-off call on it, from `from` up to
  * `until`, along the helper paths that return. When the branch says
  * nothing about a guard on the call, the call runs only where the guard
- * is true, and the branch goes on unchanged where it is false.
+ * is true, and the branch goes on unchanged where it is false. Past
+ * `MAX_WAYS` ways the branch goes on once, under a test that says so.
  */
 function pastHandOffs(
   branch: RawBranch,
   sites: readonly HandOffSite[],
   from: number,
   until: number,
-  filledIn = false,
 ): PastHandOffs[] {
+  let ways: PastHandOffs[] = [{ branch, filledIn: false }];
   for (let index = from; index < until; index++) {
     const site = sites[index] as HandOffSite;
-    if (!firesOn(site, branch)) {
-      continue;
+    ways = ways.flatMap((way) => pastSite(site, way));
+    if (ways.length > MAX_WAYS) {
+      return [{ branch: withTooManyWays(branch), filledIn: false }];
     }
-    const past = pastOneHandOff(site, branch);
-    return past.paths.flatMap((path) =>
-      pastHandOffs(path, sites, index + 1, until, filledIn || past.filledIn),
-    );
   }
-  return [{ branch, filledIn }];
+  return ways;
+}
+
+function pastSite(site: HandOffSite, way: PastHandOffs): PastHandOffs[] {
+  if (!firesOn(site, way.branch)) {
+    return [way];
+  }
+  const past = pastOneHandOff(site, way.branch);
+  const filledIn = way.filledIn || past.filledIn;
+  return past.paths.map((branch) => ({ branch, filledIn }));
+}
+
+function withTooManyWays(branch: RawBranch): RawBranch {
+  const { sourceText, polarity, source } =
+    unmodeledFlowCondition<never>(TOO_MANY_WAYS);
+  return {
+    ...branch,
+    conditions: [
+      ...branch.conditions,
+      { sourceText, polarity, source, structured: null },
+    ],
+    isDefault: false,
+  };
 }
 
 /**
@@ -380,7 +404,7 @@ export function splitAtHandOffs(
 
   const sites = written.map((site) => ({
     ...site,
-    helper: withReturnsMerged(site),
+    helper: withReturnsTogether(site),
     preconditions: guardsAsReached(
       site.preconditions,
       branches.filter((branch) => branch.terminal === site.ending),
@@ -410,76 +434,38 @@ export function splitAtHandOffs(
 }
 
 /**
- * For a helper that writes the response itself, its paths with each two
- * that return and differ only in which way one test went made into one
- * without that test, as the path engine merges the two arms of a test
- * that rejoin. The caller goes on the same way past either, and a copy of
- * each would double its paths at every call. A helper that reads a
- * response keeps them apart, since a test on the response there is what
- * the caller handles.
+ * For a helper that writes the response itself, its paths that return
+ * made into one. The caller goes on the same way past each, so it goes on
+ * once, under the tests every one of them takes, and its own tests on
+ * what came back split it from there. A helper that reads a response
+ * keeps them apart, since a test on the response there is what the
+ * caller handles.
  */
-function withReturnsMerged(site: HandOffSite): readonly RawBranch[] {
+function withReturnsTogether(site: HandOffSite): readonly RawBranch[] {
   if (site.writesResponse !== true) {
     return site.helper;
   }
   const ends = site.helper.filter((helper) => endsCaller(site, helper));
-  let returns = site.helper.filter((helper) => !endsCaller(site, helper));
-  for (
-    let merged = mergedOnce(returns);
-    merged !== null;
-    merged = mergedOnce(returns)
-  ) {
-    returns = merged;
-  }
-  return [...ends, ...returns];
-}
-
-/** The paths with the first two that merge made into one, or null when no two do. */
-function mergedOnce(paths: readonly RawBranch[]): RawBranch[] | null {
-  for (const [at, one] of paths.entries()) {
-    for (const [after, other] of paths.slice(at + 1).entries()) {
-      const merged = mergedPair(one, other);
-      if (merged !== null) {
-        const otherAt = at + 1 + after;
-        return [
-          ...paths.slice(0, at),
-          merged,
-          ...paths.slice(at + 1, otherAt),
-          ...paths.slice(otherAt + 1),
-        ];
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * One path for two that read the same fields and take the same tests the
- * same way, apart from at most one test each takes the other way. Null
- * when they differ in anything more.
- */
-function mergedPair(one: RawBranch, other: RawBranch): RawBranch | null {
-  if (
-    one.conditions.length !== other.conditions.length ||
-    JSON.stringify(one.expectedInput ?? null) !==
-      JSON.stringify(other.expectedInput ?? null)
-  ) {
-    return null;
-  }
-  const otherKeys = new Set(other.conditions.map(conditionKey));
-  const differing = one.conditions.filter(
-    (condition) => !otherKeys.has(conditionKey(condition)),
+  const [first, ...rest] = site.helper.filter(
+    (helper) => !endsCaller(site, helper),
   );
-  const [test] = differing;
-  if (
-    differing.length > 1 ||
-    (test !== undefined && !otherKeys.has(oppositeKey(test)))
-  ) {
-    return null;
-  }
+  return first === undefined ? ends : [...ends, rest.reduce(together, first)];
+}
+
+/** One path that goes back to the caller for two, under the tests both take. */
+function together(one: RawBranch, other: RawBranch): RawBranch {
+  const { expectedInput: _own, ...rest } = one;
+  const expectedInput = mergeReadShapes(
+    one.expectedInput ?? null,
+    other.expectedInput ?? null,
+  );
+  const otherKeys = new Set(other.conditions.map(conditionKey));
   return {
-    ...one,
-    conditions: one.conditions.filter((condition) => condition !== test),
+    ...rest,
+    ...(expectedInput === null ? {} : { expectedInput }),
+    conditions: one.conditions.filter((condition) =>
+      otherKeys.has(conditionKey(condition)),
+    ),
     isDefault: one.isDefault || other.isDefault,
   };
 }
