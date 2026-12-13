@@ -1,8 +1,9 @@
 import { SyntaxKind } from "ts-morph";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
+import { ResolutionStore } from "../facts/store.js";
 import {
   positionsRead,
   statusFieldsOf,
@@ -328,6 +329,42 @@ describe("statusFieldsOf and thrownValueOf", () => {
       }
     `);
     expect(statusFieldsOf(libError, undefined)).toBeUndefined();
+  });
+});
+
+describe("statusFieldsOf with the resolution store", () => {
+  it("settles a status field from an enum member argument without asking the store what was written to it", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app/codes.ts",
+      'export enum Status { Gone = 410 }\nexport enum Code { Gone = "GONE" }',
+    );
+    const file = project.createSourceFile(
+      "/app/errors.ts",
+      `
+      import { Code, Status } from "./codes";
+      class HttpError extends Error {
+        constructor(public status: number, public code: Code) { super(); }
+      }
+      function f() {
+        throw new HttpError(Status.Gone, Code.Gone);
+      }
+    `,
+    );
+    const thrown = file
+      .getFirstDescendantByKindOrThrow(SyntaxKind.ThrowStatement)
+      .getExpression();
+    const store = new ResolutionStore();
+    const asked = vi.spyOn(store, "resolveEvaluatedValue");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: { status: 410 },
+      unread: ["code"],
+    });
+    const enumReads = asked.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => /^(Status|Code)(\.Gone)?$/.test(text));
+    expect(enumReads).toEqual([]);
   });
 });
 

@@ -13,10 +13,11 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { recordFileDependency } from "../depTracking.js";
 import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
 import { referencedSymbol } from "../facts/extract.js";
 import { catchesAround } from "../resolve/handlers.js";
-import { hasBody } from "../resolve/unfollowedCall.js";
+import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
 import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelSyntax, peelValue } from "../walk/unwrap.js";
@@ -126,6 +127,12 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
         return null;
       }
 
+      // Nothing can write to an enum or one of its members, so the store
+      // has nothing to find, and its declared type is the value.
+      if (readsAnEnum(read)) {
+        return null;
+      }
+
       const target = parameterReadBefore(read) ?? read;
       if (site !== undefined) {
         return resolution.resolveEvaluatedValueUnder(target, site);
@@ -181,6 +188,41 @@ function startsAtDefaultedParameter(value: Node): boolean {
     declared.getInitializer() !== undefined &&
     Node.isParameterDeclaration(takenApartBy(declared))
   );
+}
+
+/**
+ * Whether a read is of an enum, as `Code` in `Code.GONE` is, or of one of
+ * its members. The value then comes from the file that declares the enum,
+ * so a change to that file has to reach whatever read it.
+ */
+function readsAnEnum(read: Node): boolean {
+  const name = Node.isPropertyAccessExpression(read)
+    ? read.getNameNode()
+    : read;
+  if (!Node.isIdentifier(name)) {
+    return false;
+  }
+  const symbol = referencedSymbol(name);
+  const declarations =
+    (symbol?.isAlias() === true
+      ? symbol.getAliasedSymbol()
+      : symbol
+    )?.getDeclarations() ?? [];
+  if (
+    declarations.length === 0 ||
+    !declarations.every(
+      (one) => Node.isEnumDeclaration(one) || Node.isEnumMember(one),
+    )
+  ) {
+    return false;
+  }
+  for (const declaration of declarations) {
+    const file = declaration.getSourceFile();
+    if (!isInExternalCode(file)) {
+      recordFileDependency(file.getFilePath());
+    }
+  }
+  return true;
 }
 
 /**
