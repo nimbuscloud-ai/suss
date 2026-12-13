@@ -287,6 +287,8 @@ export class Evaluator<N extends object> {
   private forkRun: ForkRun<N> | undefined;
   /** What each fork tests, by `idOf`, worked out once. */
   private readonly forkTests = new Map<unknown, ForkTest | null>();
+  /** The names each function reads from its enclosing scopes, by `idOf`, worked out once. */
+  private readonly freeNames = new Map<unknown, readonly string[]>();
   private readonly methodRows: ReadonlyMap<
     string,
     readonly Extract<Row, { kind: "method" }>[]
@@ -1968,7 +1970,23 @@ export class Evaluator<N extends object> {
   }
 
   private escapeFreeNames(fn: N, state: State): void {
-    this.escapeNames(this.lowering.freeNamesOf(fn), state);
+    this.escapeNames(this.freeNamesOf(fn), state);
+  }
+
+  /**
+   * The lowering walks the function's whole body to find them, and a
+   * statement that passes a callback runs again in every inlined call
+   * and in every run the memo doesn't cover.
+   */
+  private freeNamesOf(fn: N): readonly string[] {
+    const id = this.idOf(fn);
+    const known = this.freeNames.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    const names = this.lowering.freeNamesOf(fn);
+    this.freeNames.set(id, names);
+    return names;
   }
 
   private escapeNames(names: readonly string[], state: State): void {

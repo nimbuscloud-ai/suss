@@ -718,6 +718,33 @@ describe("Evaluator", () => {
       ]);
     });
 
+    it("walks a callback's body once when the statement passing it runs again", () => {
+      let walks = 0;
+      const counting: Lowering<TestNode> = {
+        ...testLowering,
+        freeNamesOf: (f) => {
+          walks += 1;
+          return testLowering.freeNamesOf(f);
+        },
+      };
+      const callback = fn([], [expr(call(name("parts"), "push", [lit("b")]))], {
+        freeNames: ["parts"],
+      });
+      const helper = fn(
+        [],
+        [expr(call(null, "later", [callback])), ret(lit("/x"))],
+      );
+      const target = op(
+        "+",
+        call(null, "helper", [], { calls: helper }),
+        call(null, "helper", [], { calls: helper }),
+      );
+      module([helper, expr(target)]);
+      const evaluator = new Evaluator(counting);
+      expect(literalOf(force(evaluator.evaluate(target)))).toBe("/x/x");
+      expect(walks).toBe(1);
+    });
+
     it("forgets a string written to a field of something it cannot see", () => {
       const target = name("p");
       module([
