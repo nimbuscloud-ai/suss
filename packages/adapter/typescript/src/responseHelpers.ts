@@ -17,6 +17,7 @@ import { Node } from "ts-morph";
 
 import { handOffAt, MAX_HELPER_PATHS } from "@suss/extractor";
 
+import { declarationsOfNamesIn } from "./discovery/shared.js";
 import { namesTakenAgainIn } from "./helperArguments.js";
 import { endLineOf, lineRangeOf } from "./lines.js";
 import { inCallerTerms } from "./responseHandOff.js";
@@ -209,6 +210,7 @@ function readKey(
     [...within.substitutions.byParameter].map(([name, value]) => [
       name,
       value.getText(),
+      declarationsOfNamesIn(value).map(placeOf),
     ]),
   ]);
 }

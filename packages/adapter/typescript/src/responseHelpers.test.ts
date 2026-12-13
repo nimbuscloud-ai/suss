@@ -864,6 +864,24 @@ describe("a test in the function that the call's arguments settle", () => {
     expect(statusesOf(branches)).not.toContain(201);
   });
 
+  it("reads a function again for a call that passes a name written alike but declared elsewhere", () => {
+    const branches = branchesOf(`
+      function send(res: any, code: number) {
+        res.status(code).json({ ok: true });
+      }
+      export function handler(req: any, res: any) {
+        if (req.query.a) {
+          const code = 400;
+          send(res, code);
+          return;
+        }
+        const code = 404;
+        send(res, code);
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([400, 404]);
+  });
+
   it("tests a name the function destructures out of its parameter with what the call passed", () => {
     const branches = branchesOf(`
       function reply(res: any, { strict }: { strict?: boolean }) {
