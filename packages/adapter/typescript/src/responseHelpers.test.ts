@@ -10,6 +10,7 @@ import { extractRawBranches } from "./assembly.js";
 import { ResolutionStore } from "./facts/store.js";
 import { extractInvocationEffects } from "./resolve/invocationEffects.js";
 import { responseHelperCalls } from "./responseHelpers.js";
+import { withDefinitions } from "./shapes/definitions.js";
 
 import type {
   RawBranch,
@@ -102,10 +103,14 @@ function functionNamed(source: string, name: string): FunctionRoot {
 }
 
 /** The branches of one function in the source, read with Express's patterns. */
-function branchesOf(
+function branchesOf(source: string, reading: Reading = {}): RawBranch[] {
+  return structureOf(source, reading).branches;
+}
+
+function structureOf(
   source: string,
   { continuation = false, name = "handler", patterns = [] }: Reading = {},
-): RawBranch[] {
+): ReturnType<typeof extractRawBranches> {
   const handler = functionNamed(source, name);
   const store = new ResolutionStore();
   return extractRawBranches(
@@ -124,7 +129,7 @@ function branchesOf(
     STATUS_WRITES,
     undefined,
     continuation ? [2] : [],
-  ).branches;
+  );
 }
 
 function statusesOf(branches: RawBranch[]): unknown[] {
@@ -833,6 +838,32 @@ describe("a test in the function that the call's arguments settle", () => {
       }
     `);
     expect(statusesOf(branches)).toEqual([200]);
+  });
+
+  it("writes down no type of a send in a function the handler leaves unread", () => {
+    const kinds = Array.from({ length: 17 }, (_, at) => `k${at}`);
+    const read = withDefinitions(() =>
+      structureOf(`
+        interface Problem { detail: string }
+        declare function problemWith(detail: string): Problem;
+        function pick(res: any, kind: string) {
+          if (!kind) {
+            res.status(400).json(problemWith("kind"));
+            return 0;
+          }
+          ${kinds.map((kind, at) => `if (kind === "${kind}") { return ${at}; }`).join("\n")}
+          return -1;
+        }
+        export function handler(req: any, res: any) {
+          pick(res, req.query.kind);
+        }
+      `),
+    );
+
+    expect(statusesOf(read.value.branches)).toEqual([
+      "pick(res, req.query.kind)",
+    ]);
+    expect(read.definitions).toBeNull();
   });
 
   it("keeps both paths when the call passes a value from the request", () => {
