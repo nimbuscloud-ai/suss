@@ -199,12 +199,16 @@ const loopCompletedCond = <Cond>(
   );
 
 /** The catch entry condition, stable across languages so transition IDs stay stable. */
-const catchEntryCond = <Cond>(): PathCond<Cond> =>
-  fixedCond<Cond>(
+function catchEntryCond<Cond>(tried: LineRange | undefined): PathCond<Cond> {
+  const entered = fixedCond<Cond>(
     { sourceText: CATCH_ENTRY_TEXT, expression: null },
     "positive",
     "catchBlock",
   );
+  return tried === undefined
+    ? entered
+    : { ...entered, info: { ...entered.info, handlerOf: tried } };
+}
 
 /**
  * Settle the condition sources for one terminal. A condition whose branch
@@ -627,7 +631,7 @@ function stepTry<Cond, Terminal>(
   // The handlers don't cover the else body, so it runs with the try closed.
   const unraised =
     stmt.elseBody === null ? tried : enumerateFrom(ctx, stmt.elseBody, tried);
-  const catchPath = [...path, catchEntryCond<Cond>()];
+  const catchPath = [...path, catchEntryCond<Cond>(stmt.lines)];
   const handled = stmt.handlers.flatMap((handler, at) =>
     enumerateFrom(ctx, handler, [catchPath, ...(open.caught[at] ?? [])]),
   );

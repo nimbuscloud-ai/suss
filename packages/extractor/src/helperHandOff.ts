@@ -484,13 +484,18 @@ function mergedPair(one: RawBranch, other: RawBranch): RawBranch | null {
 
 /**
  * Two helper paths can come out the same in the caller, which sees each
- * one at the call. The sends in two catches do, since every catch is
- * tested as `catch`. Each such branch is kept once.
+ * one at the call. The sends in two catches do, since every catch prints
+ * as `catch`. Each such branch is kept once.
  */
 function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
   const seen = new Set<string>();
   return branches.filter((branch) => {
-    const key = JSON.stringify(branch);
+    const key = JSON.stringify({
+      ...branch,
+      conditions: branch.conditions.map(
+        ({ handlerOf: _handlerOf, ...printed }) => printed,
+      ),
+    });
     if (seen.has(key)) {
       return false;
     }

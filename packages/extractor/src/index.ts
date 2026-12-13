@@ -438,6 +438,12 @@ export interface RawCondition {
    * is, so it does not count as code suss could not read.
    */
   testedByFramework?: true;
+  /**
+   * For a `catch`, the file and lines of the try whose handler the path
+   * entered. Every catch prints as `catch`, and the split compares two by
+   * this. It never reaches the summary.
+   */
+  handlerOf?: LineRange & { file: string };
 }
 
 export interface RawTerminal {

@@ -12,10 +12,11 @@ import {
   Node,
 } from "ts-morph";
 
+import { lineRangeOf } from "./lines.js";
 import { caseArmOf, caseArmText } from "./paths/caseArms.js";
 import { predicateOfCondition } from "./predicates.js";
 
-import type { RawCondition } from "@suss/extractor";
+import type { LineRange, RawCondition } from "@suss/extractor";
 
 /**
  * A function a unit is built on. A constructor is one, since `new
@@ -46,6 +47,8 @@ export interface ConditionInfo {
   source: RawCondition["source"];
   /** The AST node for the condition. Null for catch clauses and loop markers. */
   expression: ConditionNode | null;
+  /** For a `catch`, the lines of the try it handles, since every catch prints the same. */
+  handlerOf?: LineRange;
 }
 
 // ---------------------------------------------------------------------------
@@ -133,9 +136,10 @@ export function collectAncestorConditionInfosBelow(
         );
       }
     } else if (Node.isCatchClause(current)) {
-      result.unshift(
-        makeConditionInfo("catch", "positive", "catchBlock", null),
-      );
+      result.unshift({
+        ...makeConditionInfo("catch", "positive", "catchBlock", null),
+        handlerOf: lineRangeOf(current.getParentOrThrow()),
+      });
     } else if (parent !== undefined && Node.isConditionalExpression(parent)) {
       const expr = parent.getCondition();
       const inTrue = isAncestorOrSelf(parent.getWhenTrue(), current);
@@ -217,5 +221,13 @@ export function conditionInfoToRawCondition(
     structured,
     polarity: info.polarity,
     source: info.source,
+    ...(info.handlerOf === undefined
+      ? {}
+      : {
+          handlerOf: {
+            ...info.handlerOf,
+            file: unit.getSourceFile().getFilePath(),
+          },
+        }),
   };
 }

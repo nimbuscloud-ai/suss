@@ -382,6 +382,39 @@ describe("a project function the handler hands its response object to", () => {
     ]);
   });
 
+  it("keeps a send in one catch on the path where a function called in another catch didn't run", () => {
+    const branches = branchesOf(`
+      declare function loadA(): Promise<object>;
+      declare function loadB(): Promise<object>;
+      function sendFailure(res: any, error: unknown) {
+        res.status(500).json({ error: String(error) });
+      }
+      export async function handler(req: any, res: any) {
+        let a: object | null = null;
+        try {
+          a = await loadA();
+        } catch (e) {
+          sendFailure(res, e);
+        }
+        try {
+          await loadB();
+        } catch (e) {
+          res.status(503).json({});
+          return;
+        }
+        if (res.headersSent) {
+          return;
+        }
+        res.json({ a });
+      }
+    `);
+    expect(statusesWithTests(branches)).toEqual([
+      [500, ["catch"]],
+      [503, ["catch", "!catch"]],
+      [200, ["!res.headersSent", "!catch"]],
+    ]);
+  });
+
   it("keeps a send in a loop that also hands the response to a function", () => {
     const branches = branchesOf(`
       declare function valid(item: unknown): boolean;

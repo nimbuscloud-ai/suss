@@ -240,6 +240,35 @@ describe("splitAtHandOffs", () => {
     ]);
   });
 
+  it("runs a call in one catch on no path through another, though both print as catch", () => {
+    const caught = (start: number): RawCondition => ({
+      ...condition("catch", "positive", "catchBlock"),
+      handlerOf: { file: "/app.ts", start, end: start + 4 },
+    });
+    const site: HandOffSite = {
+      ...handOff(11, [branch("response", lines(3), [], false)], [caught(9)]),
+      writesResponse: true,
+    };
+    const sent = (conditions: RawCondition[]) =>
+      branch("response", lines(14), conditions, false);
+
+    const split = splitAtHandOffs(
+      [
+        sent([]),
+        sent([caught(2)]),
+        sent([caught(2), caught(9)]),
+        reaching(site, [caught(9)]),
+      ],
+      [site],
+    );
+
+    expect(outline(split)).toEqual([
+      "response@11 [catch]",
+      "response@14 [!catch]",
+      "response@14 [catch, !catch]",
+    ]);
+  });
+
   it("reads the paths an adapter files under a hand-off's ending as the paths that reach its call", () => {
     const { call, site } = handOffAt(
       "check(resp)",

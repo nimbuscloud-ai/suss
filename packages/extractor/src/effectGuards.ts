@@ -17,11 +17,18 @@ import type { LineRange } from "./paths/structuredStatement.js";
 
 /** The spelling of a condition that two lists are compared by. */
 export const conditionKey = (condition: RawCondition): string =>
-  `${condition.polarity}:${condition.sourceText}`;
+  `${condition.polarity}:${testKey(condition)}`;
 
 /** The spelling of the same test taken the other way. */
 export const oppositeKey = (condition: RawCondition): string =>
-  `${condition.polarity === "positive" ? "negative" : "positive"}:${condition.sourceText}`;
+  `${condition.polarity === "positive" ? "negative" : "positive"}:${testKey(condition)}`;
+
+/** What a condition tests, with the try a `catch` handles, since every catch prints the same. */
+function testKey({ sourceText, handlerOf }: RawCondition): string {
+  return handlerOf === undefined
+    ? sourceText
+    : `${sourceText}@${handlerOf.file}:${handlerOf.start}-${handlerOf.end}`;
+}
 
 /** Where the call or read behind an effect is written. */
 export interface EffectSite {
