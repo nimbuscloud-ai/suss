@@ -16,11 +16,19 @@ import type { RawBranch, RawCondition } from "./index.js";
 import type { LineRange } from "./paths/structuredStatement.js";
 
 /** The spelling of a condition that two lists are compared by. */
-const keyOf = (condition: RawCondition): string =>
-  `${condition.polarity}:${condition.sourceText}`;
+export const conditionKey = (condition: RawCondition): string =>
+  `${condition.polarity}:${testKey(condition)}`;
 
-const opposite = (condition: RawCondition): string =>
-  `${condition.polarity === "positive" ? "negative" : "positive"}:${condition.sourceText}`;
+/** The spelling of the same test taken the other way. */
+export const oppositeKey = (condition: RawCondition): string =>
+  `${condition.polarity === "positive" ? "negative" : "positive"}:${testKey(condition)}`;
+
+/** What a condition tests, with the try a `catch` handles, since every catch prints the same. */
+function testKey({ sourceText, handlerOf }: RawCondition): string {
+  return handlerOf === undefined
+    ? sourceText
+    : `${sourceText}@${handlerOf.file}:${handlerOf.start}-${handlerOf.end}`;
+}
 
 /** Where the call or read behind an effect is written. */
 export interface EffectSite {
@@ -37,9 +45,16 @@ export interface EffectSite {
   /**
    * For a call in an `except` or `rescue` clause or in a try's `else`,
    * the lines of that try's other clauses. A path that ends in one of
-   * those did not run the call.
+   * those did not run the call. An adapter can add other lines that a
+   * path reaches only when the call's clause didn't run.
    */
   otherClauses?: readonly LineRange[] | undefined;
+  /**
+   * For a call in a `catch`, that catch's lines. A path that ends there
+   * went through the catch, though a path that a throw in the `try` sent
+   * there doesn't test `catch`.
+   */
+  catchLines?: LineRange | undefined;
 }
 
 /** An effect, and where it was written. */
@@ -62,9 +77,14 @@ export type BranchEnding = Pick<
  * has to be written no later than the terminal ends.
  */
 export function firesOn(site: EffectSite, branch: BranchEnding): boolean {
-  if (inLoopAround(site, branch)) {
-    return true;
-  }
+  return inLoopAround(site, branch) || firesOnLastPass(site, branch);
+}
+
+/** Whether the effect written at `site` can run before `branch` reaches its terminal, leaving out an earlier pass of a loop around both. */
+export function firesOnLastPass(
+  site: EffectSite,
+  branch: BranchEnding,
+): boolean {
   if (
     !guardsHoldOn(site.preconditions, branch.conditions) ||
     endsInAnotherClause(site, branch) ||
@@ -97,11 +117,11 @@ export function readsOn(
   branch: BranchEnding,
   decidesResponse: (guard: RawCondition) => boolean,
 ): boolean {
-  const onBranch = new Set(branch.conditions.map(keyOf));
+  const onBranch = new Set(branch.conditions.map(conditionKey));
   const holds = (guard: RawCondition): boolean =>
     decidesResponse(guard)
-      ? onBranch.has(keyOf(guard))
-      : !onBranch.has(opposite(guard));
+      ? onBranch.has(conditionKey(guard))
+      : !onBranch.has(oppositeKey(guard));
   return (
     (site.preconditions ?? []).every(holds) &&
     !endsInAnotherClause(site, branch) &&
@@ -133,9 +153,9 @@ export function guardsHoldOn(
   if (preconditions === undefined || preconditions.length === 0) {
     return true;
   }
-  const onBranch = new Set(conditions.map(keyOf));
+  const onBranch = new Set(conditions.map(conditionKey));
   return preconditions.every(
-    (precondition) => !onBranch.has(opposite(precondition)),
+    (precondition) => !onBranch.has(oppositeKey(precondition)),
   );
 }
 
@@ -154,11 +174,11 @@ export function unstatedGuards(
   preconditions: readonly RawCondition[] | undefined,
   conditions: readonly RawCondition[],
 ): RawCondition[] {
-  const onBranch = new Set(conditions.map(keyOf));
+  const onBranch = new Set(conditions.map(conditionKey));
   return (preconditions ?? []).filter(
     (precondition) =>
-      !onBranch.has(keyOf(precondition)) &&
-      !onBranch.has(opposite(precondition)),
+      !onBranch.has(conditionKey(precondition)) &&
+      !onBranch.has(oppositeKey(precondition)),
   );
 }
 
@@ -176,11 +196,11 @@ export function guardsAsReached(
   }
   const stated = new Map<string, RawCondition>();
   for (const condition of reaching.flatMap((branch) => branch.conditions)) {
-    if (!stated.has(keyOf(condition))) {
-      stated.set(keyOf(condition), condition);
+    if (!stated.has(conditionKey(condition))) {
+      stated.set(conditionKey(condition), condition);
     }
   }
-  return preconditions.map((guard) => stated.get(keyOf(guard)) ?? guard);
+  return preconditions.map((guard) => stated.get(conditionKey(guard)) ?? guard);
 }
 
 /** Whether the branch's terminal is in a clause that runs instead of the one the call is in. */

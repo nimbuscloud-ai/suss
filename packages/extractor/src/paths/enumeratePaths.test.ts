@@ -400,6 +400,28 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
     ]);
   });
 
+  it("gives a catch the lines of its try, which tell two catches apart", () => {
+    const first = thr();
+    const second = thr();
+    const statements = [
+      { ...mkTry([opq()], [[first]], null), lines: { start: 2, end: 6 } },
+      { ...mkTry([opq()], [[second]], null), lines: { start: 7, end: 11 } },
+    ];
+    const terminalsByStmt = new Map<S, string[]>([
+      [first, ["first"]],
+      [second, ["second"]],
+    ]);
+
+    const result = enumerateStructuredPaths({ statements, terminalsByStmt });
+
+    const handlers = (terminal: string) =>
+      (result.byTerminal.get(terminal) ?? []).map((path) =>
+        path.map((condition) => condition.handlerOf),
+      );
+    expect(handlers("first")).toEqual([[{ start: 2, end: 6 }]]);
+    expect(handlers("second")).toEqual([[{ start: 7, end: 11 }]]);
+  });
+
   it("a catch that falls through splits the after-try terminal per route", () => {
     const log1 = opq();
     const log2 = opq();

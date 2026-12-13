@@ -929,6 +929,44 @@ describe("discoverUnits: controller actions", () => {
     ).toBeNull();
   });
 
+  it("renders once on each path past a helper called under a guard at the end of the action", async () => {
+    const pack = railsTestPack({
+      routesFor: () => [],
+      responseStatusCalls: [{ name: "render", statusKeyword: "status" }],
+      statusCodeNames: { forbidden: 403 },
+    });
+    const units = await discoverActions(
+      [
+        "class OrdersController < ApplicationController",
+        "  def edit",
+        "    check_owner(current_user) if strict?",
+        "  end",
+        "  private",
+        "  def check_owner(user)",
+        "    render json: {}, status: :forbidden unless user.owner?",
+        "  end",
+        "end",
+      ].join("\n"),
+      pack,
+    );
+    const edit = units.find((unit) => unit.identity.name === "edit");
+    expect(
+      edit?.branches.map((branch) => {
+        const reading = branch.statusCodeReading?.reading;
+        const status =
+          reading?.kind === "written" ? reading.value : reading?.kind;
+        const when = branch.conditions.map(
+          (one) => `${one.polarity === "negative" ? "!" : ""}${one.sourceText}`,
+        );
+        return `${status} [${when.join(" & ")}] ${branch.isDefault ? "default" : ""}`;
+      }),
+    ).toEqual([
+      "403 [strict? & !user.owner?] ",
+      "absent [strict? & user.owner?] ",
+      "absent [!strict?] default",
+    ]);
+  });
+
   describe("an action that asks whether it already responded", () => {
     const pack = railsTestPack({
       routesFor: () => [],

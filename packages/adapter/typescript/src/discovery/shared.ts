@@ -12,6 +12,7 @@ import {
   type ParameterDeclaration,
   type SourceFile,
   SyntaxKind,
+  type Symbol as TsSymbol,
   type VariableDeclaration,
 } from "ts-morph";
 
@@ -506,6 +507,46 @@ function declarationCouldHoldAFunction(
  */
 export function namesAParameter(value: Node): boolean {
   return parameterNamedBy(value) !== null;
+}
+
+/** The parameter a name or a shorthand property is bound to, directly or by destructuring it, or null when it is bound to something else. */
+export function parameterBinding(value: Node): ParameterDeclaration | null {
+  const declaration = variableNamedBy(value)?.getDeclarations()?.[0];
+  if (declaration === undefined) {
+    return null;
+  }
+  const outermost = outsideDestructuring(declaration);
+  return Node.isParameterDeclaration(outermost) ? outermost : null;
+}
+
+/** Where each name in a value is declared, so two values written alike in different scopes can be told apart. */
+export function declarationsOfNamesIn(value: Node): Node[] {
+  const names = Node.isIdentifier(value)
+    ? [value]
+    : value.getDescendantsOfKind(SyntaxKind.Identifier);
+  return names.flatMap(
+    (name) => variableNamedBy(name)?.getDeclarations()?.slice(0, 1) ?? [],
+  );
+}
+
+/** The name of `{ status }` is the property's own symbol, and the variable it reads is its value symbol. */
+function variableNamedBy(value: Node): TsSymbol | undefined {
+  const shorthand = Node.isIdentifier(value) ? value.getParent() : value;
+  if (
+    shorthand !== undefined &&
+    Node.isShorthandPropertyAssignment(shorthand)
+  ) {
+    return shorthand.getValueSymbol();
+  }
+  return Node.isIdentifier(value) ? value.getSymbol() : undefined;
+}
+
+function outsideDestructuring(node: Node): Node {
+  return Node.isBindingElement(node) ||
+    Node.isObjectBindingPattern(node) ||
+    Node.isArrayBindingPattern(node)
+    ? outsideDestructuring(node.getParentOrThrow())
+    : node;
 }
 
 /** The parameter a name is bound to, or null when it is bound to something else. */

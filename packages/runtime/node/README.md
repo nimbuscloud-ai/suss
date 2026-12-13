@@ -27,6 +27,10 @@ reads. It covers:
 - **Sub-units** for the callbacks passed to a scheduling call, so what
   runs later is described as its own unit. A call made inside another
   callback, such as a `.then` or a React effect, gets one too.
+- **Response pipes**, exported as `responsePipes(address)`: the
+  `pipeline(file, res)` and `file.pipe(res)` calls that send a stream
+  through a handler's response object. The Express pack and the Next.js
+  pack's pages handlers read them at their response parameter.
 
 The pack does not discover any units of its own. Everything above fires
 on units another pack already found, so run it alongside a pack that

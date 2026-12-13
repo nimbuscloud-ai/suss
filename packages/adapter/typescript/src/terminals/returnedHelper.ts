@@ -27,19 +27,23 @@ import {
   tryMatchFunctionCall,
   tryMatchParameterMethodCall,
 } from "./returns.js";
-import { parameterPositionOf } from "./shared.js";
+import { argumentsPassing, isOnParameter } from "./shared.js";
 
 import type { TerminalPattern } from "@suss/extractor";
 import type { CallExpression, Expression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
+import type { Substitutions } from "../helperArguments.js";
 import type { OriginatesFrom } from "../resolve/invocationEffects.js";
+import type { HelperRead } from "../responseHelpers.js";
 import type { FoundTerminal } from "./shared.js";
 
 /** A helper being read for one call: what its parameters were passed, and the functions read on the way to it. */
 export interface HelperCall {
-  substitutions: ReadonlyMap<string, Expression>;
+  substitutions: Substitutions;
   reading: readonly Node[];
+  /** The reads of functions the unit hands its response to, kept for a later call that passes the same. */
+  reads?: Map<string, HelperRead>;
 }
 
 /** What the caller's terminals are read with, so the helper's are read the same way. */
@@ -78,7 +82,11 @@ export function tryMatchReturnedHelper(
   if (site === null || reading.length >= MAX_HELPER_DEPTH) {
     return [];
   }
-  const inHelper = patternsInHelper(patterns, site.call, func);
+  // A helper that sends through the caller's response object is read as
+  // a hand-off wherever the call is written, returned or not.
+  const inHelper = patternsInHelper(patterns, site.call, func).filter(
+    ({ match }) => !isOnParameter(match),
+  );
   // A function the caller was given runs whatever its own caller passed,
   // such as the handler a wrapper calls, which composition splices in.
   if (
@@ -94,7 +102,7 @@ export function tryMatchReturnedHelper(
   }
   const substitutions = bindArguments(
     site.call.getArguments() as Expression[],
-    helper.getParameters(),
+    helper,
     lookups.within?.substitutions,
   );
   const location = {
@@ -150,31 +158,46 @@ type InHelper = (
   func: FunctionRoot,
 ) => TerminalPattern[];
 
+/** A pattern on the caller's response parameter, at each helper parameter the call passes it to. */
+const onHelperParameter: InHelper = (pattern, call, func) => {
+  const { match } = pattern;
+  if (!isOnParameter(match)) {
+    return [];
+  }
+  return movedToHelper(match, call, func).map((moved) => ({
+    ...pattern,
+    match: moved,
+  }));
+};
+
 /**
  * How each kind of response pattern applies inside the helper. One on a
- * call by name applies as it is. One on a method of the caller's
- * response parameter applies at each argument where the call passes that
- * parameter, and not at all when the call does not pass it.
+ * call by name applies as it is. One on the caller's response parameter
+ * applies at each argument where the call passes that parameter, and not
+ * at all when the call does not pass it.
  */
 const IN_HELPER: Partial<Record<TerminalPattern["match"]["type"], InHelper>> = {
   functionCall: (pattern) => [pattern],
-  parameterMethodCall: (pattern, call, func) => {
-    const { match } = pattern;
-    if (match.type !== "parameterMethodCall") {
-      return [];
-    }
-    return call
-      .getArguments()
-      .flatMap((argument, position) =>
-        parameterPositionOf(peelValue(argument), func) ===
-        match.parameterPosition
-          ? [{ ...pattern, match: { ...match, parameterPosition: position } }]
-          : [],
-      );
-  },
+  parameterMethodCall: onHelperParameter,
+  parameterArgumentCall: onHelperParameter,
 };
 
-function patternsInHelper(
+/**
+ * A pattern on one of the caller's parameters, moved to each parameter of
+ * the helper that the call passes it to. None when the call doesn't pass it.
+ */
+export function movedToHelper<
+  P extends { parameterPosition?: number | undefined },
+>(pattern: P, call: CallExpression, func: FunctionRoot): P[] {
+  if (pattern.parameterPosition === undefined) {
+    return [];
+  }
+  return argumentsPassing(call, func, pattern.parameterPosition).map(
+    (position) => ({ ...pattern, parameterPosition: position }),
+  );
+}
+
+export function patternsInHelper(
   patterns: readonly TerminalPattern[],
   call: CallExpression,
   func: FunctionRoot,

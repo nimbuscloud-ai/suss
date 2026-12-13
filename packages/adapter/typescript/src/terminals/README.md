@@ -12,6 +12,7 @@ It runs once per discovered unit, after discovery and before assembly. It receiv
 - `index.ts:functionMayFallThrough` detects an implicit fall-through at the end of a function body, where the last statement is not a return or throw.
 - `index.ts:makeFallthroughTerminal` builds the implicit-return terminal when it detects a fall-through and the pack opted into `functionFallthrough`.
 - `returns.ts:tryMatchReturnShape` matches `return { status, body }` patterns, the response-object terminal.
+- `argumentCall.ts:tryMatchParameterArgumentCall` matches a call that passes the response object to a library function that sends through it, `pipeline(file, res)` or `file.pipe(res)`.
 - `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message. It also reads the statuses the thrown value sets, as the next section describes.
 - `errorStatus.ts:statusFromError` reads a status an error handler sends off the error it was handed, `err.status || 500`.
 - `extract.ts` contains field-extraction helpers that the per-pattern matchers share, such as the status code from a constructor name or the body from a property name.
@@ -103,12 +104,41 @@ Nothing at the return matches the pack's `new Response(...)`, so on its own the 
 Which of the caller's patterns apply inside the helper:
 
 - A pattern on a call by name, such as `NextResponse.json` or `Response`, applies as it is.
-- A pattern on a method of the response object a handler was given, such as Express's `res.status(n).json(body)` or Hono's `c.json(body)`, applies at the helper's parameter that the caller passed that object to. A call that does not pass it gets nothing from the helper.
+- A pattern on the response object a handler was given, such as Express's `res.status(n).json(body)` or Hono's `c.json(body)`, is left out. A helper the caller passes that object to is read wherever the call is written, returned or not, as the next section describes.
 - A pattern that matches a returned object reads helpers itself, through `helperResolution.ts`, so it is not applied again here.
 - A pattern that takes any returned value as the response, as Fastify's and the Workers pack's do, is left out. It would take every value the helper returns. When the helper builds no response, that pattern still applies to the caller's return as before.
 - A throw is left out. A helper that throws makes the call throw wherever it is written.
 
 A helper that returns another helper's call is followed again, up to four deep, and a helper is never read while it is already being read. A call to a parameter of the function is not followed. The function behind it is whatever the caller passed, such as the handler a wrapper calls, which composition splices in. A branch of the helper that cannot run with the arguments this call passed is left out, by the same test the returned-object reader uses.
+
+`boundConditions.ts` decides a test only when the arguments settle it on their own:
+
+| Test | Decided when the tested value is |
+|---|---|
+| `>`, `<`, `===` and the rest between two values | two numbers |
+| `x === undefined`, `x !== undefined` | a literal |
+| `x == null`, `x != null` | a literal |
+| `typeof x === "string"` and the other equalities | a literal |
+| `x instanceof C` | an object literal, for any class but `Object` |
+
+A literal is a number, string, boolean, `null`, `undefined`, object, array or function written out. An object or array literal is never undefined or null. Any other test keeps both of its arms. A name takes the call's argument only when it resolves to the helper's own parameter, so a callback inside the helper with a parameter of the same name keeps its own value. A test, a status, a body and an argument passed on to another helper all look the name up through `helperArguments.ts:passedFor`. A test written into the caller's summary has no syntax behind it to resolve. There, a test on a name that a callback inside the helper declares again keeps only its text, since suss can't tell which of the two it tests.
+
+## A function the handler hands its response object to
+
+```ts
+if (!req.query.id) { sendError(res, 400, "id"); return; }
+if (!guard(req, res)) { return; }
+await pipeline(createReadStream(path), res);
+render(page, res);
+```
+
+`responseHelpers.ts:responseHelperCalls` looks at every call in the body that passes the response parameter, written anywhere. A call to a project function is read as the Ruby adapter reads a method that renders: the function's body is read with the caller's response patterns and status writes, moved to the parameter that takes the object, with each parameter replaced by what the call passed. Its returns and its end are read as paths that go back to the caller. The call becomes a hand-off with `writesResponse` set. `splitAtHandOffs` in the extractor ends the caller at the call on each path where the function sends, and goes on past it on each path where it returns. A function that never sends, such as one that sets a header, leaves the caller as it was. A call in the loop around a path may have run on an earlier pass or not, so the path goes on both ways. A path that states every guard on the call ran it on its last pass, and goes on only past it. When the function always sends, only the way where the call didn't run is left, as for a `400` sent in the loop before the call. The handler goes on once past the call along all the paths through the function that return, under the tests every one of them takes, since it goes on the same way past each. Its own tests on what came back split it from there. A handler that checks 20 parameters through `parseNumber(res, value, fallback)`, which returns on two paths and sends on one, then has 21 paths and not a million. Calls in a loop, or under guards the branch doesn't state, can still give more than 16 ways through the calls to functions that send. Past 16, the ways go on as one, under the tests all of them take and a test that says suss didn't list them, and the split goes on through the calls after, so a later call that always sends still ends the branch. The ways past a client's call to a helper that reads the response aren't counted, since each is a status the client handles. A function is read once for all the calls in one handler that pass it the same arguments. Two arguments are the same when they're written alike and each name in them is declared in the same place, so `code` set to 400 in one block and to 404 in another reads the function twice. Every catch prints as `catch`, so a call in one catch and a path through another compare by the try each catch handles, which the path engine and the guards on the call both record as `handlerOf`. A path through the function whose tests can't come out that way with this call's arguments is left out too, so `if (code !== undefined) res.status(code)` called with 204 has no path that skips the write.
+
+A pipe is a call the pack declares with `parameterArgumentCall`. `argumentCall.ts` matches it only when the callee isn't project code, so a project method called `pipe` is still read as a helper. Its body is `unknown`.
+
+A call suss can't follow is listed instead: a library, a function value, a call back into a function it is already reading, a function past four deep, a function with more than 16 paths that sends on some and returns on others, or a project function that itself makes such a call. The limit of 16 is the one the client hand-off and the Ruby adapter use. A function value includes a parameter the function was given, apart from two. A call to the continuation settles the path. A wrapper's call to the handler it wraps is a delegate terminal, and composition splices the handler in. `unreadSends.ts` runs the path engine with these calls and with what settles a path as marks. A send settles a path, and so do a call to the continuation and a call it is passed to. Assembly gives each path that passed one of these calls and that nothing settled a response at its return or at the end of the body. The response is unread, with the text of the last such call as its status. A Nest handler that takes `@Res()` already gets that response on every path nothing settled, and its text becomes the last such call too.
+
+The continuation is `wraps.continuationParam` for middleware and the pack's `asyncRejections.continuationParam` for a handler. A `next()` inside a callback settles a path here, though it isn't read as a delegate yet.
 
 ## Sibling modules
 

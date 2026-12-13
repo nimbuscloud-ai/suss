@@ -171,6 +171,104 @@ describe("splitAtHandOffs", () => {
     expect(split.map((path) => path.isDefault)).toEqual([false, false, true]);
   });
 
+  it("lists once an arm the engine listed beside the path that rejoins after the guard", () => {
+    const retry = condition("retry", "positive");
+    const notRetried = condition("retry", "negative");
+    const site = handOff(11, check, [retry]);
+    const skipped = {
+      ...branch("return", lines(12), [notRetried], false),
+      effects: [call("skip", 11)],
+    };
+
+    const split = splitAtHandOffs(
+      [
+        caller,
+        branch("return", lines(12), [retry], false),
+        skipped,
+        reaching(site, [retry]),
+      ],
+      [site],
+    );
+
+    expect(outline(split)).toEqual([
+      "throw@11 [retry, bad]",
+      "return@12 [retry, !bad]",
+      "return@12 [!retry]",
+    ]);
+    expect(split.map((path) => path.isDefault)).toEqual([false, false, true]);
+    expect(split[2]?.effects).toEqual(skipped.effects);
+  });
+
+  it("lists once two helper paths that read the same at the call", () => {
+    const caught = condition("catch", "positive", "catchBlock");
+    const site = handOff(11, [
+      branch("throw", lines(3), [caught], false),
+      branch("throw", lines(6), [caught], false),
+      branch("return", lines(8), [caught], false),
+      branch("return", lines(9), [caught], false),
+      branch("return", lines(10), [], true),
+    ]);
+
+    const split = splitAtHandOffs([caller, reaching(site, [])], [site]);
+
+    expect(outline(split)).toEqual([
+      "throw@11 [catch]",
+      "return@12 [catch]",
+      "return@12 []",
+    ]);
+  });
+
+  it("runs a call in a catch on a branch that ends in that catch, though a throw in the try sent it there", () => {
+    const caught = condition("catch", "positive", "catchBlock");
+    const missing = condition("missing", "positive");
+    const site = {
+      ...handOff(11, check, [caught]),
+      catchLines: { start: 10, end: 13 },
+    };
+
+    const split = splitAtHandOffs(
+      [
+        branch("return", lines(12), [missing], false),
+        reaching(site, [missing]),
+      ],
+      [site],
+    );
+
+    expect(outline(split)).toEqual([
+      "throw@11 [missing, bad]",
+      "return@12 [missing, !bad]",
+    ]);
+  });
+
+  it("runs a call in one catch on no path through another, though both print as catch", () => {
+    const caught = (start: number): RawCondition => ({
+      ...condition("catch", "positive", "catchBlock"),
+      handlerOf: { file: "/app.ts", start, end: start + 4 },
+    });
+    const site: HandOffSite = {
+      ...handOff(11, [branch("response", lines(3), [], false)], [caught(9)]),
+      writesResponse: true,
+    };
+    const sent = (conditions: RawCondition[]) =>
+      branch("response", lines(14), conditions, false);
+
+    const split = splitAtHandOffs(
+      [
+        sent([]),
+        sent([caught(2)]),
+        sent([caught(2), caught(9)]),
+        reaching(site, [caught(9)]),
+      ],
+      [site],
+    );
+
+    expect(outline(split)).toEqual([
+      "response@11 [catch]",
+      "response@14 [!catch]",
+      "response@14 [catch, !catch]",
+    ]);
+  });
+
   it("reads the paths an adapter files under a hand-off's ending as the paths that reach its call", () => {
     const { call, site } = handOffAt(
       "check(resp)",
@@ -241,12 +339,47 @@ describe("splitAtHandOffs", () => {
     expect(splitAtHandOffs([notRetried], [site])).toEqual([notRetried]);
   });
 
-  it("splits no guard for a call inside the loop around the ending, where it may have run on an earlier pass", () => {
+  it("keeps a branch in the loop around a call both where the call ran on an earlier pass and where it didn't", () => {
     const site = handOff(11, check, [condition("item.ok", "positive")]);
     const inLoop = { ...caller, loopAround: { start: 10, end: 13 } };
 
     expect(outline(splitAtHandOffs([inLoop], [site]))).toEqual([
       "return@12 [!bad]",
+      "return@12 []",
+    ]);
+  });
+
+  it("goes on only past the call in the loop around a branch that states the call ran on the last pass", () => {
+    const ok = condition("item.ok", "positive");
+    const site = handOff(11, check, [ok]);
+    const ranLast = {
+      ...branch("return", lines(12), [ok], false),
+      loopAround: { start: 10, end: 13 },
+    };
+
+    expect(outline(splitAtHandOffs([ranLast], [site]))).toEqual([
+      "return@12 [item.ok, !bad]",
+    ]);
+  });
+
+  it("keeps a branch that ends in the loop around a call to a helper that always sends, as the copy where the call didn't run", () => {
+    const sends = branch("response", lines(3), [], false);
+    const site: HandOffSite = {
+      ...handOff(12, [sends], [condition("valid(item)", "negative")]),
+      writesResponse: true,
+    };
+    const missingId = {
+      ...branch(
+        "response",
+        lines(10),
+        [condition("item.id", "negative")],
+        false,
+      ),
+      loopAround: { start: 9, end: 14 },
+    };
+
+    expect(outline(splitAtHandOffs([missingId], [site]))).toEqual([
+      "response@10 [!item.id]",
     ]);
   });
 
@@ -273,6 +406,156 @@ describe("splitAtHandOffs", () => {
       "throw@11 [!bad, bad]",
       "return@12 [!bad, !bad]",
     ]);
+  });
+
+  it("goes on once past each call to a helper that returns two ways differing in one test, however many calls there are", () => {
+    const missing = condition("value === undefined", "positive");
+    const present = condition("value === undefined", "negative");
+    const text = (polarity: RawCondition["polarity"]) =>
+      condition('typeof value !== "string"', polarity);
+    const helper = [
+      branch("response", lines(3), [missing], false),
+      branch("return", lines(6), [present, text("positive")], false),
+      branch("return", lines(8), [present, text("negative")], true),
+    ];
+    const sites = Array.from(
+      { length: 20 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, helper),
+        writesResponse: true,
+      }),
+    );
+    const sent = branch("response", lines(40), [], true);
+
+    const split = splitAtHandOffs(
+      [sent, ...sites.map((site) => reaching(site, []))],
+      sites,
+    );
+
+    expect(split).toHaveLength(21);
+    expect(outline(split.slice(0, 2))).toEqual([
+      "response@10 [value === undefined]",
+      "response@11 [!value === undefined, value === undefined]",
+    ]);
+  });
+
+  it("goes on once past each call to a helper that sends, along every path it returns on, however many calls there are", () => {
+    const missing = condition("raw === undefined", "positive");
+    const given = condition("raw === undefined", "negative");
+    const nan = (polarity: RawCondition["polarity"]) =>
+      condition("Number.isNaN(n)", polarity);
+    const parseNumber = [
+      branch("return", lines(3), [missing], false),
+      branch("response", lines(6), [given, nan("positive")], false),
+      branch("return", lines(8), [given, nan("negative")], true),
+    ];
+    const sites = Array.from(
+      { length: 20 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, parseNumber),
+        writesResponse: true,
+      }),
+    );
+    const sent = branch("response", lines(40), [], true);
+
+    const split = splitAtHandOffs(
+      [sent, ...sites.map((site) => reaching(site, []))],
+      sites,
+    );
+
+    expect(split).toHaveLength(21);
+    expect(outline(split.slice(0, 2))).toEqual([
+      "response@10 [!raw === undefined, Number.isNaN(n)]",
+      "response@11 [!raw === undefined, Number.isNaN(n)]",
+    ]);
+    expect(outline(split.slice(-1))).toEqual(["response@40 []"]);
+  });
+
+  it("goes on past a helper that sends under only the tests every path it returns on takes", () => {
+    const kept = condition("value !== null", "positive");
+    const shape = (polarity: RawCondition["polarity"]) =>
+      condition("Array.isArray(value)", polarity);
+    const helper = [
+      branch("return", lines(4), [kept, shape("positive")], false),
+      branch(
+        "return",
+        lines(6),
+        [kept, condition("strict", "positive"), shape("negative")],
+        true,
+      ),
+    ];
+    const site: HandOffSite = { ...handOff(11, helper), writesResponse: true };
+
+    expect(outline(splitAtHandOffs([caller], [site]))).toEqual([
+      "return@12 [value !== null]",
+    ]);
+  });
+
+  it("goes on once past the calls on a branch with more ways through them than the split lists, and says so once", () => {
+    const sends = [
+      branch("response", lines(3), [failed], false),
+      branch("return", lines(4), [condition("bad", "negative")], true),
+    ];
+    const sites = Array.from(
+      { length: 10 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, sends, [condition(`item.f${at}`, "positive")]),
+        writesResponse: true,
+      }),
+    );
+    const inLoop = {
+      ...branch("return", lines(30), [], true),
+      loopAround: { start: 9, end: 31 },
+    };
+
+    expect(outline(splitAtHandOffs([inLoop], sites))).toEqual([
+      "return@30 [unmodeled control flow (more than 16 ways past the calls that hand off the response)]",
+    ]);
+  });
+
+  it("drops a branch past a call that always sends, after more ways than the split lists", () => {
+    const sends = [
+      branch("response", lines(3), [failed], false),
+      branch("return", lines(4), [condition("bad", "negative")], true),
+    ];
+    const guarded = Array.from(
+      { length: 6 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, sends, [condition(`query.f${at}`, "positive")]),
+        writesResponse: true,
+      }),
+    );
+    const always: HandOffSite = {
+      ...handOff(17, [branch("response", lines(6), [], true)]),
+      writesResponse: true,
+    };
+    const past = branch("response", lines(20), [], true);
+
+    expect(splitAtHandOffs([past], [...guarded, always])).toEqual([]);
+  });
+
+  it("lists every way past calls to helpers that read a response, however many", () => {
+    const reads = (name: string) =>
+      Array.from({ length: 5 }, (_, at) =>
+        branch(
+          "return",
+          lines(3 + at),
+          [condition(`${name} ${at}`, "positive")],
+          at === 4,
+        ),
+      );
+    const sites = [handOff(10, reads("first")), handOff(11, reads("second"))];
+
+    const split = splitAtHandOffs([caller], sites);
+
+    expect(split).toHaveLength(25);
+    expect(outline(split).filter((line) => line.includes("unmodeled"))).toEqual(
+      [],
+    );
+  });
+
+  it("leaves the branches as they are where nothing hands off", () => {
+    expect(splitAtHandOffs([caller], [])).toEqual([caller]);
   });
 
   it("drops the branch past a call whose helper always throws, except where the call did not run", () => {

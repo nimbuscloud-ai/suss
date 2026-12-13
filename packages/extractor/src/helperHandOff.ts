@@ -16,12 +16,15 @@
 import { predicateRefs, replacePredicateRefs } from "@suss/behavioral-ir";
 
 import {
+  conditionKey,
   type EffectSite,
   firesOn,
+  firesOnLastPass,
   guardsAsReached,
   inLoopAround,
   unstatedGuards,
 } from "./effectGuards.js";
+import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
 
 import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
@@ -31,6 +34,10 @@ import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
  * and multiplying every caller path by it would bury the caller's own.
  */
 export const MAX_HELPER_PATHS = 16;
+
+/** Past this many ways through the calls to helpers that send, the copies the split makes are past what it can list. */
+const MAX_WAYS = 16;
+const TOO_MANY_WAYS = `more than ${MAX_WAYS} ways past the calls that hand off the response`;
 
 /**
  * A throw or an exit in the helper ends the caller at the call, and so
@@ -219,43 +226,190 @@ export function handOffEnding(at: { start: number; end: number }): RawTerminal {
   };
 }
 
+/** A branch past the hand-offs, and whether a guard it said nothing about was filled in on the way. */
+interface PastHandOffs {
+  branch: RawBranch;
+  filledIn: boolean;
+}
+
 /**
  * The branch taken past each hand-off call on it, from `from` up to
  * `until`, along the helper paths that return. When the branch says
  * nothing about a guard on the call, the call runs only where the guard
- * is true, and the branch goes on unchanged where it is false.
+ * is true, and the branch goes on unchanged where it is false. Each way
+ * past a helper that reads a response is listed, one for each status it
+ * handles. The ways past helpers that send are counted for each of those.
  */
 function pastHandOffs(
   branch: RawBranch,
   sites: readonly HandOffSite[],
   from: number,
   until: number,
-): RawBranch[] {
+): PastHandOffs[] {
+  let groups: PastHandOffs[][] = [[{ branch, filledIn: false }]];
   for (let index = from; index < until; index++) {
-    const site = sites[index] as HandOffSite;
-    if (!firesOn(site, branch)) {
-      continue;
-    }
-    const unstated = inLoopAround(site, branch)
-      ? []
-      : unstatedGuards(site.preconditions, branch.conditions);
-    const ran =
-      unstated.length === 0
-        ? branch
-        : {
-            ...branch,
-            conditions: [...branch.conditions, ...unstated],
-            isDefault: false,
-          };
-    const paths = [
-      ...site.helper
-        .filter((helper) => !endsCaller(site, helper))
-        .map((helper) => returnedThrough(ran, helper)),
-      ...withoutTheCall(branch, unstated),
-    ];
-    return paths.flatMap((path) => pastHandOffs(path, sites, index + 1, until));
+    groups = groupsPast(sites[index] as HandOffSite, groups);
   }
-  return [branch];
+  return groups.flat();
+}
+
+function groupsPast(
+  site: HandOffSite,
+  groups: readonly PastHandOffs[][],
+): PastHandOffs[][] {
+  if (site.writesResponse !== true) {
+    return groups.flatMap((ways) =>
+      ways.flatMap((way) => pastSite(site, way)).map((way) => [way]),
+    );
+  }
+  return groups.map((ways) =>
+    atMostMaxWays(ways.flatMap((way) => pastSite(site, way))),
+  );
+}
+
+function pastSite(site: HandOffSite, way: PastHandOffs): PastHandOffs[] {
+  if (!firesOn(site, way.branch)) {
+    return [way];
+  }
+  const past = pastOneHandOff(site, way.branch);
+  const filledIn = way.filledIn || past.filledIn;
+  return past.paths.map((branch) => ({ branch, filledIn }));
+}
+
+/** Past `MAX_WAYS`, the ways go on as one under the tests all of them take. */
+function atMostMaxWays(ways: PastHandOffs[]): PastHandOffs[] {
+  if (ways.length <= MAX_WAYS) {
+    return ways;
+  }
+  const one = ways.map(({ branch }) => branch).reduce(together);
+  return [{ branch: withTooManyWays(one), filledIn: false }];
+}
+
+function withTooManyWays(branch: RawBranch): RawBranch {
+  const { sourceText, polarity, source } =
+    unmodeledFlowCondition<never>(TOO_MANY_WAYS);
+  const marker: RawCondition = {
+    sourceText,
+    polarity,
+    source,
+    structured: null,
+  };
+  const marked = branch.conditions.some(
+    (condition) => conditionKey(condition) === conditionKey(marker),
+  );
+  return {
+    ...branch,
+    conditions: marked ? branch.conditions : [...branch.conditions, marker],
+    isDefault: false,
+  };
+}
+
+/**
+ * The branch past one hand-off call: along each helper path that returns
+ * where the call ran, and unchanged where it didn't. A call in the loop
+ * around the branch's ending may have run on an earlier pass or not,
+ * unless the branch states that it ran on the last one.
+ */
+function pastOneHandOff(
+  site: HandOffSite,
+  branch: RawBranch,
+): { paths: RawBranch[]; filledIn: boolean } {
+  const returned = site.helper.filter((helper) => !endsCaller(site, helper));
+  const unstated = guardsInDoubt(site, branch);
+  const ranOnLastPass = unstated.length === 0 && firesOnLastPass(site, branch);
+  if (inLoopAround(site, branch) && !ranOnLastPass) {
+    return {
+      paths: [
+        ...returned.map((helper) => returnedThrough(branch, helper)),
+        branch,
+      ],
+      filledIn: false,
+    };
+  }
+  const ran =
+    unstated.length === 0
+      ? branch
+      : {
+          ...branch,
+          conditions: [...branch.conditions, ...unstated],
+          isDefault: false,
+        };
+  return {
+    paths: [
+      ...returned.map((helper) => returnedThrough(ran, helper)),
+      ...withoutTheCall(branch, unstated),
+    ],
+    filledIn: unstated.length > 0,
+  };
+}
+
+/**
+ * The guards on the call that the branch states neither way, and so may
+ * not meet. A branch that ends in the call's `catch` went through it,
+ * even one that a throw in the `try` sent there and that doesn't test
+ * `catch`.
+ */
+function guardsInDoubt(site: HandOffSite, branch: RawBranch): RawCondition[] {
+  const unstated = unstatedGuards(site.preconditions, branch.conditions);
+  return endsInCatch(site, branch)
+    ? unstated.filter(({ source }) => source !== "catchBlock")
+    : unstated;
+}
+
+function endsInCatch(site: HandOffSite, branch: RawBranch): boolean {
+  const { start, end } = branch.terminal.location;
+  return (
+    site.catchLines !== undefined &&
+    start >= site.catchLines.start &&
+    end <= site.catchLines.end
+  );
+}
+
+/**
+ * The path engine lists the path that rejoins after a test beside each
+ * arm of the test. Filling in a guard the rejoined path says nothing
+ * about gives back an arm already listed. That behaviour is kept once,
+ * where it first came, as the arm's own copy, and on the default path
+ * when any copy is.
+ */
+function withoutArmsListedTwice(paths: readonly PastHandOffs[]): RawBranch[] {
+  if (!paths.some(({ filledIn }) => filledIn)) {
+    return paths.map(({ branch }) => branch);
+  }
+  const keyed = paths.map((path) => ({
+    ...path,
+    key: behaviourKey(path.branch),
+  }));
+  const groups = new Map<string, PastHandOffs[]>();
+  for (const { key, ...path } of keyed) {
+    groups.set(key, [...(groups.get(key) ?? []), path]);
+  }
+  const placed = new Set<string>();
+  return keyed.flatMap(({ key, branch }) => {
+    const group = groups.get(key) ?? [];
+    if (group.length < 2 || !group.some(({ filledIn }) => filledIn)) {
+      return [branch];
+    }
+    if (placed.has(key)) {
+      return [];
+    }
+    placed.add(key);
+    const own = group.find(({ filledIn }) => !filledIn) ?? { branch };
+    return [
+      {
+        ...own.branch,
+        isDefault: group.some((copy) => copy.branch.isDefault),
+      },
+    ];
+  });
+}
+
+/** What a branch does and when, with its tests in any order. */
+function behaviourKey(branch: RawBranch): string {
+  const tests = branch.conditions
+    .map((condition) => `${condition.polarity}:${condition.sourceText}`)
+    .sort();
+  return JSON.stringify([branch.terminal, branch.location, tests]);
 }
 
 /**
@@ -270,8 +424,13 @@ export function splitAtHandOffs(
   branches: readonly RawBranch[],
   written: readonly HandOffSite[],
 ): RawBranch[] {
+  if (written.length === 0) {
+    return [...branches];
+  }
+
   const sites = written.map((site) => ({
     ...site,
+    helper: withReturnsTogether(site),
     preconditions: guardsAsReached(
       site.preconditions,
       branches.filter((branch) => branch.terminal === site.ending),
@@ -280,22 +439,83 @@ export function splitAtHandOffs(
   const siteEndedBy = new Map(
     sites.map((site, index) => [site.ending, index] as const),
   );
-  const continued = branches
-    .filter((branch) => !siteEndedBy.has(branch.terminal))
-    .flatMap((branch) => pastHandOffs(branch, sites, 0, sites.length));
+  const continued = withoutArmsListedTwice(
+    branches
+      .filter((branch) => !siteEndedBy.has(branch.terminal))
+      .flatMap((branch) => pastHandOffs(branch, sites, 0, sites.length)),
+  );
   const ended = branches.flatMap((reaching) => {
     const index = siteEndedBy.get(reaching.terminal);
     const site = index === undefined ? undefined : sites[index];
     if (index === undefined || site === undefined) {
       return [];
     }
-    return pastHandOffs(reaching, sites, 0, index).flatMap((path) =>
+    return pastHandOffs(reaching, sites, 0, index).flatMap(({ branch }) =>
       site.helper
         .filter((helper) => endsCaller(site, helper))
-        .map((helper) => endedThrough(path, helper, site.at)),
+        .map((helper) => endedThrough(branch, helper, site.at)),
     );
   });
-  return [...ended, ...continued];
+  return withoutCopies([...ended, ...continued]);
+}
+
+/**
+ * For a helper that writes the response itself, its paths that return
+ * made into one. The caller goes on the same way past each, so it goes on
+ * once, under the tests every one of them takes, and its own tests on
+ * what came back split it from there. A helper that reads a response
+ * keeps them apart, since a test on the response there is what the
+ * caller handles.
+ */
+function withReturnsTogether(site: HandOffSite): readonly RawBranch[] {
+  if (site.writesResponse !== true) {
+    return site.helper;
+  }
+  const ends = site.helper.filter((helper) => endsCaller(site, helper));
+  const [first, ...rest] = site.helper.filter(
+    (helper) => !endsCaller(site, helper),
+  );
+  return first === undefined ? ends : [...ends, rest.reduce(together, first)];
+}
+
+/** One path that goes back to the caller for two, under the tests both take. */
+function together(one: RawBranch, other: RawBranch): RawBranch {
+  const { expectedInput: _own, ...rest } = one;
+  const expectedInput = mergeReadShapes(
+    one.expectedInput ?? null,
+    other.expectedInput ?? null,
+  );
+  const otherKeys = new Set(other.conditions.map(conditionKey));
+  return {
+    ...rest,
+    ...(expectedInput === null ? {} : { expectedInput }),
+    conditions: one.conditions.filter((condition) =>
+      otherKeys.has(conditionKey(condition)),
+    ),
+    isDefault: one.isDefault || other.isDefault,
+  };
+}
+
+/**
+ * Two helper paths can come out the same in the caller, which sees each
+ * one at the call. The sends in two catches do, since every catch prints
+ * as `catch`. Each such branch is kept once.
+ */
+function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
+  const seen = new Set<string>();
+  return branches.filter((branch) => {
+    const key = JSON.stringify({
+      ...branch,
+      conditions: branch.conditions.map(
+        ({ handlerOf: _handlerOf, ...printed }) => printed,
+      ),
+    });
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 /**

@@ -16,6 +16,7 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { propertyOf } from "./discovery/resolveValue.js";
+import { isOnParameter } from "./terminals/shared.js";
 
 import type {
   InputMappingPattern,
@@ -48,10 +49,7 @@ export function terminalsAtRoles(
 ): TerminalPattern[] {
   return terminals.flatMap((pattern) => {
     const { match } = pattern;
-    if (
-      match.type !== "parameterMethodCall" ||
-      match.parameterRole === undefined
-    ) {
+    if (!isOnParameter(match) || match.parameterRole === undefined) {
       return [pattern];
     }
     const position = roles.get(match.parameterRole);

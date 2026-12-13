@@ -33,6 +33,7 @@ import {
   SyntaxKind,
 } from "ts-morph";
 
+import { passedFor } from "../helperArguments.js";
 import { resolveNodeFromAst } from "../resolve/astResolve.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
@@ -41,6 +42,7 @@ import { shapeFromNodeType } from "./typeShapes.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type { ArrayLiteralExpression, SpreadElement } from "ts-morph";
+import type { Substitutions } from "../helperArguments.js";
 
 // Module-local recursion guard. `extractShape` and `resolveNodeFromAst`
 // can call each other transitively (extractShape → resolveNodeFromAst →
@@ -80,12 +82,12 @@ export function extractShape(node: Node): TypeShape | null {
  * recurses through a dozen shape functions, and threading a parameter
  * through all of them to serve one caller is worse than scoping it here.
  */
-let boundArguments: ReadonlyMap<string, Node> | null = null;
+let boundArguments: Substitutions | undefined;
 
 /** Extract a shape, resolving a helper's parameters to the caller's arguments. */
 export function extractShapeWithArguments(
   node: Node,
-  substitutions: ReadonlyMap<string, Node>,
+  substitutions: Substitutions,
 ): TypeShape | null {
   const previous = boundArguments;
   boundArguments = substitutions;
@@ -99,11 +101,9 @@ export function extractShapeWithArguments(
 function extractShapeInner(node: Node): TypeShape | null {
   const unwrapped = peelSyntax(node);
 
-  if (boundArguments !== null && Node.isIdentifier(unwrapped)) {
-    const argument = boundArguments.get(unwrapped.getText());
-    if (argument !== undefined && argument !== unwrapped) {
-      return extractShape(argument);
-    }
+  const argument = passedFor(unwrapped, boundArguments);
+  if (argument !== undefined && argument !== unwrapped) {
+    return extractShape(argument);
   }
 
   // Object / array literals: syntactic decomposition preserves literal

@@ -3,68 +3,108 @@
  * suss didn't read.
  *
  * A return, or the end of the body, gets that response only on a path
- * that sent nothing suss read. The sends are marks the path engine
- * records, and a send in a return counts as passed before the return.
- * A send on a line of its own, or in a callback, settles every path
- * through it, as the Express pack reads it. A send under a test in its
- * own statement, as in `missing && res.json(body)`, settles only the
- * paths where the test is true. Past eight ways for one path to skip its
- * sends, the path keeps the unread response once, under an opaque
- * condition saying none of them ran.
+ * nothing settled. A send suss read settles a path, as do a call to the
+ * continuation and a call it is handed to. A send in a return counts as
+ * passed before the return, and one on a line of its own or in a
+ * callback settles every path through it. One under a test in its own
+ * statement, `missing && res.json(body)`, settles only the paths where
+ * the test is true. Past eight ways for one path to skip its sends, the
+ * path keeps the unread response once, under an opaque condition.
  */
+
+import { Node } from "ts-morph";
 
 import { unmodeledFlowCondition } from "@suss/extractor";
 
+import { argumentsPassing, parameterPositionOf } from "./terminals/shared.js";
 import { crossesNestedFunctionScope } from "./walk/descent.js";
 
 import type { CaughtThrow } from "@suss/extractor";
-import type { Node } from "ts-morph";
+import type { CallExpression } from "ts-morph";
 import type { ConditionInfo, FunctionRoot } from "./conditions.js";
 import type {
   PathConditionsResult,
   TerminalPaths,
 } from "./paths/pathConditions.js";
+import type { InvocationEffectLocation } from "./resolve/invocationEffects.js";
 import type { FoundTerminal } from "./terminals/shared.js";
 
 const MAX_WAYS = 8;
 const TOO_MANY_WAYS = `none of the sends on this path ran, in more than ${MAX_WAYS} ways`;
 
-/** The sends suss read: every response terminal but the unread one. */
-export function sendsOf(terminals: readonly FoundTerminal[]): Set<Node> {
-  return new Set(
-    terminals
-      .filter(
-        ({ terminal }) =>
-          terminal.kind === "response" && terminal.unreadSend !== true,
-      )
-      .map(({ node }) => node),
+/**
+ * What settles a path, so it doesn't also send a response suss didn't
+ * read: a send suss read, a call to the continuation, or a call the
+ * continuation is handed to.
+ */
+export function settlingMarks(
+  terminals: readonly FoundTerminal[],
+  invocations: readonly InvocationEffectLocation[],
+  continuations: readonly number[],
+  func: FunctionRoot,
+): Set<Node> {
+  const ending = terminals.filter(
+    ({ terminal }) =>
+      terminal.kind === "delegate" ||
+      (terminal.kind === "response" && terminal.unreadSend !== true),
   );
+  const handingOn = invocations.filter(
+    ({ node }) =>
+      Node.isCallExpression(node) &&
+      (callsContinuation(node, func, continuations) ||
+        continuations.some(
+          (position) => argumentsPassing(node, func, position).length > 0,
+        )),
+  );
+  return new Set([
+    ...ending.map(({ node }) => node),
+    ...handingOn.map(({ node }) => node),
+  ]);
+}
+
+/** Whether `call` calls a continuation `func` was given. */
+export function callsContinuation(
+  call: CallExpression,
+  func: FunctionRoot,
+  continuations: readonly number[],
+): boolean {
+  const position = parameterPositionOf(call.getExpression(), func);
+  return position !== null && continuations.includes(position);
 }
 
 /**
  * The paths to each of `unread`, and off the end of the body, that sent
- * nothing suss read, each with the tests that kept every send it passed
- * from running. `pathsPassing` runs the path engine with `sends` as marks.
- * Each way past the sends keeps the throws a handler caught on its path.
+ * nothing suss read, with the tests that kept its sends from running, and
+ * the marks and caught throws of the path each way came from.
  */
 export function pathsWithNothingSent(
   unread: readonly Node[],
-  sends: ReadonlySet<Node>,
+  settling: ReadonlySet<Node>,
+  unfollowed: readonly Node[],
   pathsPassing: (marks: readonly Node[]) => PathConditionsResult,
   func: FunctionRoot,
 ): PathConditionsResult {
-  const result = pathsPassing([...sends]);
+  const result = pathsPassing([...settling, ...unfollowed]);
   const unsent = (
     paths: TerminalPaths,
     passed: readonly (readonly Node[])[],
     caught: readonly (readonly CaughtThrow<Node>[])[],
   ): UnsentPaths => {
     const ways = paths.map((path, at) =>
-      unsentWays(path, passed[at] ?? [], sends, result.conditionalMarks, func),
+      unsentWays(
+        path,
+        passed[at] ?? [],
+        settling,
+        result.conditionalMarks,
+        func,
+      ),
     );
     return {
-      paths: ways.flat(),
-      // Each way a path is split into is a path of its own, with its own array.
+      ways: ways.flat(),
+      // Each way a path is split into is a path of its own, with its own arrays.
+      marks: ways.flatMap((each, at) =>
+        each.map(() => [...(passed[at] ?? [])]),
+      ),
       caughtThrows: ways.flatMap((each, at) =>
         each.map(() => [...(caught[at] ?? [])]),
       ),
@@ -88,18 +128,37 @@ export function pathsWithNothingSent(
   );
   return {
     ...result,
-    byTerminal: new Map(toUnread.map(([node, kept]) => [node, kept.paths])),
+    byTerminal: new Map(toUnread.map(([node, kept]) => [node, kept.ways])),
+    marks: new Map(toUnread.map(([node, kept]) => [node, kept.marks])),
     caughtThrows: new Map(
       toUnread.map(([node, kept]) => [node, kept.caughtThrows]),
     ),
-    fallthrough: offTheEnd.paths,
+    fallthrough: offTheEnd.ways,
+    fallthroughMarks: offTheEnd.marks,
     fallthroughCaughtThrows: offTheEnd.caughtThrows,
   };
 }
 
 interface UnsentPaths {
-  paths: TerminalPaths;
+  ways: TerminalPaths;
+  marks: Node[][];
   caughtThrows: (readonly CaughtThrow<Node>[])[];
+}
+
+/**
+ * The call a path last handed the response object to code suss can't
+ * follow, written on one line, or null when it made none.
+ */
+export function lastUnfollowedText(
+  passed: readonly Node[],
+  unfollowed: ReadonlySet<Node>,
+): string | null {
+  const last = passed.filter((mark) => unfollowed.has(mark)).at(-1);
+  if (last === undefined || !Node.isCallExpression(last)) {
+    return null;
+  }
+  const text = last.getText();
+  return text.includes("\n") ? `${last.getExpression().getText()}(...)` : text;
 }
 
 function unsentWays(

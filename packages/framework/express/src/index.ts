@@ -5,6 +5,7 @@ import {
   routeHelperIndex,
   wrapperDiscovery,
 } from "@suss/extractor";
+import { responsePipes } from "@suss/runtime-node";
 
 import type {
   ParameterAddress,
@@ -151,6 +152,8 @@ export function expressResponseTerminals(
         defaultStatusCode: 302,
       },
     },
+    // Express's response is Node's, so a stream piped into it sends it.
+    ...responsePipes(response),
   ];
 }
 

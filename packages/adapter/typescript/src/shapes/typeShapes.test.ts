@@ -335,6 +335,29 @@ describe("shapeFromNodeType", () => {
         },
       });
     });
+
+    it("writes down only the types the read's value refers to", () => {
+      const [kept, dropped] = initializers(
+        `${chain(3)}`,
+        "interface Other { id: string }",
+        "declare const head: Link0;",
+        "declare const other: Other;",
+        "const kept = head;",
+        "const dropped = other;",
+      );
+
+      const read = withDefinitions(() => {
+        shapeFromNodeType(dropped);
+        return shapeFromNodeType(kept);
+      });
+
+      expect(namesIn(read.definitions)).toEqual([
+        "Link0",
+        "Link1",
+        "Link2",
+        "Link3",
+      ]);
+    });
   });
 });
 
