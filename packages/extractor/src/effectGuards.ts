@@ -41,6 +41,12 @@ export interface EffectSite {
    * path reaches only when the call's clause didn't run.
    */
   otherClauses?: readonly LineRange[] | undefined;
+  /**
+   * For a call in a `catch`, that catch's lines. A path that ends there
+   * went through the catch, though a path that a throw in the `try` sent
+   * there doesn't test `catch`.
+   */
+  catchLines?: LineRange | undefined;
 }
 
 /** An effect, and where it was written. */

@@ -597,6 +597,15 @@ describe("nestjsRestFramework: a handler that takes the response object", () => 
     );
   });
 
+  it("runs a method a catch hands the response to on the path that a throw in the try sends there", () => {
+    expect(statusesOf(summaries, "ExportsController.granted")).toEqual([
+      302, 302, 302,
+    ]);
+    expect(unreadStatusesOf(summaries, "ExportsController.granted")).toEqual(
+      [],
+    );
+  });
+
   it("adds no unread response to a path that already sent one", () => {
     expect(statusesOf(summaries, "ExportsController.checked")).toEqual([
       400, 201, 409,

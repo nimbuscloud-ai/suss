@@ -79,6 +79,20 @@ export class ExportsController {
     res.redirect(301, "/elsewhere");
   }
 
+  @Post("granted")
+  async granted(@Body() body: any, @Res() res: any) {
+    try {
+      if (!body.id) {
+        throw new Error("id");
+      }
+      await this.store.open();
+      res.redirect("/granted");
+    } catch (error) {
+      this.redirectToError(res, error);
+      return;
+    }
+  }
+
   private store = { open: async () => "file" };
 
   private declare renderer: Renderer;
@@ -86,5 +100,9 @@ export class ExportsController {
   private async stream(file: string, res: any) {
     res.write(file);
     res.end();
+  }
+
+  private redirectToError(res: any, error: unknown) {
+    res.redirect(`/error?reason=${String(error)}`);
   }
 }

@@ -243,9 +243,7 @@ function pastHandOffs(
     if (!firesOn(site, branch)) {
       continue;
     }
-    const unstated = inLoopAround(site, branch)
-      ? []
-      : unstatedGuards(site.preconditions, branch.conditions);
+    const unstated = guardsInDoubt(site, branch);
     const ran =
       unstated.length === 0
         ? branch
@@ -271,6 +269,31 @@ function pastHandOffs(
     );
   }
   return [{ branch, filledIn }];
+}
+
+/**
+ * The guards on the call that the branch states neither way, and so may
+ * not meet. A branch that ends in the call's `catch` went through it,
+ * even one that a throw in the `try` sent there and that doesn't test
+ * `catch`.
+ */
+function guardsInDoubt(site: HandOffSite, branch: RawBranch): RawCondition[] {
+  if (inLoopAround(site, branch)) {
+    return [];
+  }
+  const unstated = unstatedGuards(site.preconditions, branch.conditions);
+  return endsInCatch(site, branch)
+    ? unstated.filter(({ source }) => source !== "catchBlock")
+    : unstated;
+}
+
+function endsInCatch(site: HandOffSite, branch: RawBranch): boolean {
+  const { start, end } = branch.terminal.location;
+  return (
+    site.catchLines !== undefined &&
+    start >= site.catchLines.start &&
+    end <= site.catchLines.end
+  );
 }
 
 /**

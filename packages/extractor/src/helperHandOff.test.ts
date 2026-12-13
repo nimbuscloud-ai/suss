@@ -218,6 +218,28 @@ describe("splitAtHandOffs", () => {
     ]);
   });
 
+  it("runs a call in a catch on a branch that ends in that catch, though a throw in the try sent it there", () => {
+    const caught = condition("catch", "positive", "catchBlock");
+    const missing = condition("missing", "positive");
+    const site = {
+      ...handOff(11, check, [caught]),
+      catchLines: { start: 10, end: 13 },
+    };
+
+    const split = splitAtHandOffs(
+      [
+        branch("return", lines(12), [missing], false),
+        reaching(site, [missing]),
+      ],
+      [site],
+    );
+
+    expect(outline(split)).toEqual([
+      "throw@11 [missing, bad]",
+      "return@12 [missing, !bad]",
+    ]);
+  });
+
   it("reads the paths an adapter files under a hand-off's ending as the paths that reach its call", () => {
     const { call, site } = handOffAt(
       "check(resp)",

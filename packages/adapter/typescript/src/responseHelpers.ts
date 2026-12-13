@@ -37,7 +37,7 @@ import type {
   StatusWritePattern,
   TerminalPattern,
 } from "@suss/extractor";
-import type { Block, CallExpression, Expression } from "ts-morph";
+import type { Block, CallExpression, CatchClause, Expression } from "ts-morph";
 import type { FunctionRoot } from "./conditions.js";
 import type { InvocationEffectLocation } from "./resolve/invocationEffects.js";
 import type { ResolveCallee } from "./terminals/helperResolution.js";
@@ -165,7 +165,7 @@ function handedTo(
   const passed = parametersPassed(helper, call, func);
   const handed = handOffAt(
     call,
-    skippingReturningCatches(site, call, func),
+    inItsCatches(site, call, func),
     withoutReturnsThatSend(read).map((branch) => inCallerTerms(branch, passed)),
     lineRangeOf(call),
   );
@@ -173,35 +173,46 @@ function handedTo(
 }
 
 /**
- * Adds to the site the lines after each `try` whose `catch` contains the
- * call and ends in a return. A path that reaches those lines skipped the
- * catch but doesn't say so, and filling in the catch's guard there would
- * put the function's paths where they can't run.
+ * The site with what the catches around the call say about the paths
+ * through it, since the split fills in `catch` on a path that doesn't
+ * test it. A path that reaches the lines after a try whose catch ends in
+ * a return skipped that catch. A path that ends in the innermost catch
+ * went through it, even one a throw in the try sent there.
  */
-function skippingReturningCatches(
+function inItsCatches(
   site: EffectSite,
   call: Node,
   func: FunctionRoot,
 ): EffectSite {
-  const past = linesPastReturningCatches(call, func);
-  return past.length === 0
-    ? site
-    : { ...site, otherClauses: [...(site.otherClauses ?? []), ...past] };
+  const catches = catchesAround(call, func);
+  const past = catches
+    .filter((caught) => endsInReturn(caught.getBlock()))
+    .map((caught) => linesAfterTry(caught, func));
+  const innermost = catches[0];
+  return {
+    ...site,
+    ...(past.length === 0
+      ? {}
+      : { otherClauses: [...(site.otherClauses ?? []), ...past] }),
+    ...(innermost === undefined ? {} : { catchLines: lineRangeOf(innermost) }),
+  };
 }
 
-function linesPastReturningCatches(
-  call: Node,
-  func: FunctionRoot,
-): LineRange[] {
+/** The catch clauses the call is written in, innermost first. */
+function catchesAround(call: Node, func: FunctionRoot): CatchClause[] {
   const ancestors = call.getAncestors();
-  const end = endLineOf(func);
   return ancestors
     .slice(0, ancestors.indexOf(func))
-    .flatMap((ancestor) =>
-      Node.isCatchClause(ancestor) && endsInReturn(ancestor.getBlock())
-        ? [{ start: endLineOf(ancestor.getParentOrThrow()) + 1, end }]
-        : [],
+    .filter((ancestor): ancestor is CatchClause =>
+      Node.isCatchClause(ancestor),
     );
+}
+
+function linesAfterTry(caught: CatchClause, func: FunctionRoot): LineRange {
+  return {
+    start: endLineOf(caught.getParentOrThrow()) + 1,
+    end: endLineOf(func),
+  };
 }
 
 /** A throw can land in a catch further out and go on past the try, so only a return counts. */
