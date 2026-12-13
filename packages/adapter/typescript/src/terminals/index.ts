@@ -55,6 +55,21 @@ const NESTED_ESCAPING_MATCH_TYPES: ReadonlySet<
   TerminalPattern["match"]["type"]
 > = new Set(["parameterMethodCall", "parameterArgumentCall"]);
 
+type TerminalMatch = TerminalPattern["match"];
+
+/** The terminals a pattern of each match type finds at a node, none when it doesn't match there. */
+type Matchers = {
+  [K in TerminalMatch["type"]]: (
+    node: Node,
+    pattern: TerminalPattern & { match: Extract<TerminalMatch, { type: K }> },
+  ) => FoundTerminal[];
+};
+
+type MatchAny = (node: Node, pattern: TerminalPattern) => FoundTerminal[];
+
+const foundOrNone = (found: FoundTerminal | null): FoundTerminal[] =>
+  found === null ? [] : [found];
+
 /**
  * The kinds a matcher below can match, and the functions the walk stops
  * at. A matcher that starts accepting another kind has to be listed here.
@@ -109,6 +124,65 @@ export function findTerminals(
       resolveCallee,
       call,
     );
+  const matchers: Matchers = {
+    // A handler returning through a helper that branches gets one
+    // terminal per branch that helper can take at this call site.
+    returnShape: (node, pattern) =>
+      tryMatchReturnShape(
+        node,
+        pattern,
+        pattern.match,
+        resolution,
+        resolveCallee,
+      ),
+    // A status written as a choice fires once per arm.
+    parameterMethodCall: (node, pattern) =>
+      tryMatchParameterMethodCall(
+        node,
+        func,
+        pattern,
+        pattern.match,
+        resolution,
+        substitutions,
+      ),
+    returnStatement: (node, pattern) => {
+      const arms = tryMatchReturnedChoice(node, pattern, func, patterns);
+      return arms.length > 0
+        ? arms
+        : foundOrNone(tryMatchReturnStatement(node, pattern, func, patterns));
+    },
+    jsxReturn: (node, pattern) =>
+      foundOrNone(tryMatchJsxReturn(node, pattern, resolution)),
+    throwExpression: (node, pattern) =>
+      foundOrNone(
+        tryMatchThrowExpression(node, pattern, pattern.match, resolution),
+      ),
+    functionCall: (node, pattern) =>
+      foundOrNone(
+        tryMatchFunctionCall(
+          node,
+          pattern,
+          pattern.match,
+          resolution,
+          originatesFrom,
+          substitutions,
+        ),
+      ),
+    parameterCall: (node, pattern) =>
+      foundOrNone(tryMatchParameterCall(node, func, pattern, pattern.match)),
+    parameterArgumentCall: (node, pattern) =>
+      foundOrNone(
+        tryMatchParameterArgumentCall(
+          node,
+          func,
+          pattern,
+          pattern.match,
+          lookups,
+        ),
+      ),
+    // Assembly adds a fallthrough to a path that ends with no terminal.
+    functionFallthrough: () => [],
+  };
 
   forEachDescendantOfKinds(func, TERMINAL_KINDS, (node) => {
     if (isDescentStop(node, func, barriers)) {
@@ -131,84 +205,9 @@ export function findTerminals(
       if (nested && !NESTED_ESCAPING_MATCH_TYPES.has(pattern.match.type)) {
         continue;
       }
-      let found: FoundTerminal | null = null;
-
-      if (pattern.match.type === "returnShape") {
-        // One return can produce several terminals. A handler returning
-        // through a helper that branches gets one per branch that helper
-        // can take at this call site.
-        const matches = tryMatchReturnShape(
-          node,
-          pattern,
-          pattern.match,
-          resolution,
-          resolveCallee,
-        );
-        if (matches.length > 0) {
-          results.push(...matches);
-          break;
-        }
-        continue;
-      }
-      if (pattern.match.type === "parameterMethodCall") {
-        // One call can produce several terminals too. A status written
-        // as a choice fires once per arm.
-        const matches = tryMatchParameterMethodCall(
-          node,
-          func,
-          pattern,
-          pattern.match,
-          resolution,
-          substitutions,
-        );
-        if (matches.length > 0) {
-          results.push(...matches);
-          break;
-        }
-        continue;
-      }
-      if (pattern.match.type === "returnStatement") {
-        const arms = tryMatchReturnedChoice(node, pattern, func, patterns);
-        if (arms.length > 0) {
-          results.push(...arms);
-          break;
-        }
-        found = tryMatchReturnStatement(node, pattern, func, patterns);
-      } else if (pattern.match.type === "jsxReturn") {
-        found = tryMatchJsxReturn(node, pattern, resolution);
-      } else if (pattern.match.type === "throwExpression") {
-        found = tryMatchThrowExpression(
-          node,
-          pattern,
-          pattern.match,
-          resolution,
-        );
-      } else if (pattern.match.type === "functionCall") {
-        found = tryMatchFunctionCall(
-          node,
-          pattern,
-          pattern.match,
-          resolution,
-          originatesFrom,
-          substitutions,
-        );
-      } else if (pattern.match.type === "parameterCall") {
-        found = tryMatchParameterCall(node, func, pattern, pattern.match);
-      } else if (pattern.match.type === "parameterArgumentCall") {
-        found = tryMatchParameterArgumentCall(
-          node,
-          func,
-          pattern,
-          pattern.match,
-          lookups,
-        );
-      }
-      // `functionFallthrough` is not matched per-node: the assembly
-      // pass emits it as a branch-level fallback when no other
-      // terminal covers the function's default-path exit.
-
-      if (found !== null) {
-        results.push(found);
+      const matched = (matchers[pattern.match.type] as MatchAny)(node, pattern);
+      if (matched.length > 0) {
+        results.push(...matched);
         break;
       }
     }
