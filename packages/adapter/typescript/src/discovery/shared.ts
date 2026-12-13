@@ -508,6 +508,26 @@ export function namesAParameter(value: Node): boolean {
   return parameterNamedBy(value) !== null;
 }
 
+/** The parameter a name is bound to, directly or by destructuring it, or null when it is bound to something else. */
+export function parameterBinding(value: Node): ParameterDeclaration | null {
+  const declaration = Node.isIdentifier(value)
+    ? value.getSymbol()?.getDeclarations()?.[0]
+    : undefined;
+  if (declaration === undefined) {
+    return null;
+  }
+  const outermost = outsideDestructuring(declaration);
+  return Node.isParameterDeclaration(outermost) ? outermost : null;
+}
+
+function outsideDestructuring(node: Node): Node {
+  return Node.isBindingElement(node) ||
+    Node.isObjectBindingPattern(node) ||
+    Node.isArrayBindingPattern(node)
+    ? outsideDestructuring(node.getParentOrThrow())
+    : node;
+}
+
 /** The parameter a name is bound to, or null when it is bound to something else. */
 export function parameterNamedBy(value: Node): ParameterDeclaration | null {
   if (!Node.isIdentifier(value)) {

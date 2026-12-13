@@ -5,14 +5,10 @@
 import { Node, SyntaxKind } from "ts-morph";
 
 import { numberValueOf, stringValueOf } from "../discovery/resolveValue.js";
+import { parameterBinding } from "../discovery/shared.js";
 import { peelParens } from "../walk/unwrap.js";
 
-import type {
-  BinaryExpression,
-  Expression,
-  Identifier,
-  Node as TsNode,
-} from "ts-morph";
+import type { BinaryExpression, Expression, Node as TsNode } from "ts-morph";
 import type { ConditionInfo } from "../conditions.js";
 
 type Substitutions = ReadonlyMap<string, Expression>;
@@ -119,20 +115,10 @@ function bound(
 ): TsNode {
   const peeled = peelParens(node);
   const passed =
-    Node.isIdentifier(peeled) && isParameterOf(peeled, helper)
+    parameterBinding(peeled)?.getParent() === helper
       ? substitutions.get(peeled.getText())
       : undefined;
   return passed === undefined ? peeled : peelParens(passed);
-}
-
-/** Whether `name` resolves to a parameter of `helper`, or to a name destructured out of one. */
-function isParameterOf(name: Identifier, helper: TsNode): boolean {
-  return (name.getSymbol()?.getDeclarations() ?? []).some((declaration) => {
-    const parameter = Node.isParameterDeclaration(declaration)
-      ? declaration
-      : declaration.getFirstAncestorByKind(SyntaxKind.Parameter);
-    return parameter?.getParent() === helper;
-  });
 }
 
 function literalKindOf(node: TsNode): LiteralKind | null {
