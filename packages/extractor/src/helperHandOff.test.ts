@@ -439,6 +439,29 @@ describe("splitAtHandOffs", () => {
     ]);
   });
 
+  it("keeps apart the returning paths of a helper that sends where they differ in more than one test", () => {
+    const shape = (polarity: RawCondition["polarity"]) =>
+      condition("Array.isArray(value)", polarity);
+    const size = (polarity: RawCondition["polarity"]) =>
+      condition("value.length > 10", polarity);
+    const helper = [
+      branch("return", lines(4), [shape("positive"), size("positive")], false),
+      branch("return", lines(6), [shape("negative"), size("negative")], false),
+      branch("return", lines(8), [shape("negative")], true),
+    ];
+    const site: HandOffSite = { ...handOff(11, helper), writesResponse: true };
+
+    expect(outline(splitAtHandOffs([caller], [site]))).toEqual([
+      "return@12 [Array.isArray(value), value.length > 10]",
+      "return@12 [!Array.isArray(value), !value.length > 10]",
+      "return@12 [!Array.isArray(value)]",
+    ]);
+  });
+
+  it("leaves the branches as they are where nothing hands off", () => {
+    expect(splitAtHandOffs([caller], [])).toEqual([caller]);
+  });
+
   it("drops the branch past a call whose helper always throws, except where the call did not run", () => {
     const always = [branch("throw", lines(3), [], false)];
     const plain = handOff(11, always);
