@@ -491,26 +491,67 @@ describe("splitAtHandOffs", () => {
     ]);
   });
 
-  it("goes on once past the calls on a branch with more ways through them than the split lists", () => {
+  it("goes on once past the calls on a branch with more ways through them than the split lists, and says so once", () => {
     const sends = [
       branch("response", lines(3), [failed], false),
       branch("return", lines(4), [condition("bad", "negative")], true),
     ];
     const sites = Array.from(
-      { length: 5 },
+      { length: 10 },
       (_, at): HandOffSite => ({
         ...handOff(10 + at, sends, [condition(`item.f${at}`, "positive")]),
         writesResponse: true,
       }),
     );
     const inLoop = {
-      ...branch("return", lines(20), [], true),
-      loopAround: { start: 9, end: 21 },
+      ...branch("return", lines(30), [], true),
+      loopAround: { start: 9, end: 31 },
     };
 
     expect(outline(splitAtHandOffs([inLoop], sites))).toEqual([
-      "return@20 [unmodeled control flow (more than 16 ways past the calls that hand off the response)]",
+      "return@30 [unmodeled control flow (more than 16 ways past the calls that hand off the response)]",
     ]);
+  });
+
+  it("drops a branch past a call that always sends, after more ways than the split lists", () => {
+    const sends = [
+      branch("response", lines(3), [failed], false),
+      branch("return", lines(4), [condition("bad", "negative")], true),
+    ];
+    const guarded = Array.from(
+      { length: 6 },
+      (_, at): HandOffSite => ({
+        ...handOff(10 + at, sends, [condition(`query.f${at}`, "positive")]),
+        writesResponse: true,
+      }),
+    );
+    const always: HandOffSite = {
+      ...handOff(17, [branch("response", lines(6), [], true)]),
+      writesResponse: true,
+    };
+    const past = branch("response", lines(20), [], true);
+
+    expect(splitAtHandOffs([past], [...guarded, always])).toEqual([]);
+  });
+
+  it("lists every way past calls to helpers that read a response, however many", () => {
+    const reads = (name: string) =>
+      Array.from({ length: 5 }, (_, at) =>
+        branch(
+          "return",
+          lines(3 + at),
+          [condition(`${name} ${at}`, "positive")],
+          at === 4,
+        ),
+      );
+    const sites = [handOff(10, reads("first")), handOff(11, reads("second"))];
+
+    const split = splitAtHandOffs([caller], sites);
+
+    expect(split).toHaveLength(25);
+    expect(outline(split).filter((line) => line.includes("unmodeled"))).toEqual(
+      [],
+    );
   });
 
   it("leaves the branches as they are where nothing hands off", () => {

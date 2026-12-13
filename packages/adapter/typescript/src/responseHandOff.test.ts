@@ -392,6 +392,58 @@ describe("a client caller that hands its response to a helper", () => {
     ).toHaveLength(2);
   });
 
+  it("keeps every status two helpers handed the response test, one after the other", async () => {
+    const clients = await clientsIn({
+      "client.ts": `
+        async function ensureOk(resp: Response): Promise<void> {
+          if (resp.status === 401) {
+            throw new Error("auth");
+          }
+          if (resp.status === 404) {
+            console.warn("missing");
+            return;
+          }
+          if (resp.status === 409) {
+            console.warn("conflict");
+            return;
+          }
+          if (resp.status === 429) {
+            console.warn("slow");
+            return;
+          }
+          if (resp.status >= 500) {
+            console.warn("server");
+            return;
+          }
+        }
+        async function readBody(resp: Response): Promise<unknown> {
+          if (resp.status === 204) {
+            return null;
+          }
+          if (resp.status === 202) {
+            return "pending";
+          }
+          if (resp.status === 206) {
+            return "partial";
+          }
+          if (resp.status === 200) {
+            return resp.json();
+          }
+          return undefined;
+        }
+        export async function getThing(id: string) {
+          const resp = await fetch(\`/api/things/\${id}\`);
+          await ensureOk(resp);
+          return readBody(resp);
+        }
+      `,
+    });
+
+    const getThing = clients.get("getThing");
+    expect(outline(getThing)).toHaveLength(26);
+    expect(getThing?.confidence.level).toBe("high");
+  });
+
   it("leaves a helper call alone when it is handed something else", async () => {
     const clients = await clientsIn({
       "client.ts": `

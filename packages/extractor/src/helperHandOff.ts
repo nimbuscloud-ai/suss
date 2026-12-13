@@ -35,7 +35,7 @@ import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
  */
 export const MAX_HELPER_PATHS = 16;
 
-/** Past this many ways through the calls on one branch, the calls are past what the split can list. */
+/** Past this many ways through the calls to helpers that send, the copies the split makes are past what it can list. */
 const MAX_WAYS = 16;
 const TOO_MANY_WAYS = `more than ${MAX_WAYS} ways past the calls that hand off the response`;
 
@@ -236,8 +236,9 @@ interface PastHandOffs {
  * The branch taken past each hand-off call on it, from `from` up to
  * `until`, along the helper paths that return. When the branch says
  * nothing about a guard on the call, the call runs only where the guard
- * is true, and the branch goes on unchanged where it is false. Past
- * `MAX_WAYS` ways the branch goes on once, under a test that says so.
+ * is true, and the branch goes on unchanged where it is false. Each way
+ * past a helper that reads a response is listed, one for each status it
+ * handles. The ways past helpers that send are counted for each of those.
  */
 function pastHandOffs(
   branch: RawBranch,
@@ -245,15 +246,25 @@ function pastHandOffs(
   from: number,
   until: number,
 ): PastHandOffs[] {
-  let ways: PastHandOffs[] = [{ branch, filledIn: false }];
+  let groups: PastHandOffs[][] = [[{ branch, filledIn: false }]];
   for (let index = from; index < until; index++) {
-    const site = sites[index] as HandOffSite;
-    ways = ways.flatMap((way) => pastSite(site, way));
-    if (ways.length > MAX_WAYS) {
-      return [{ branch: withTooManyWays(branch), filledIn: false }];
-    }
+    groups = groupsPast(sites[index] as HandOffSite, groups);
   }
-  return ways;
+  return groups.flat();
+}
+
+function groupsPast(
+  site: HandOffSite,
+  groups: readonly PastHandOffs[][],
+): PastHandOffs[][] {
+  if (site.writesResponse !== true) {
+    return groups.flatMap((ways) =>
+      ways.flatMap((way) => pastSite(site, way)).map((way) => [way]),
+    );
+  }
+  return groups.map((ways) =>
+    atMostMaxWays(ways.flatMap((way) => pastSite(site, way))),
+  );
 }
 
 function pastSite(site: HandOffSite, way: PastHandOffs): PastHandOffs[] {
@@ -265,15 +276,30 @@ function pastSite(site: HandOffSite, way: PastHandOffs): PastHandOffs[] {
   return past.paths.map((branch) => ({ branch, filledIn }));
 }
 
+/** Past `MAX_WAYS`, the ways go on as one under the tests all of them take. */
+function atMostMaxWays(ways: PastHandOffs[]): PastHandOffs[] {
+  if (ways.length <= MAX_WAYS) {
+    return ways;
+  }
+  const one = ways.map(({ branch }) => branch).reduce(together);
+  return [{ branch: withTooManyWays(one), filledIn: false }];
+}
+
 function withTooManyWays(branch: RawBranch): RawBranch {
   const { sourceText, polarity, source } =
     unmodeledFlowCondition<never>(TOO_MANY_WAYS);
+  const marker: RawCondition = {
+    sourceText,
+    polarity,
+    source,
+    structured: null,
+  };
+  const marked = branch.conditions.some(
+    (condition) => conditionKey(condition) === conditionKey(marker),
+  );
   return {
     ...branch,
-    conditions: [
-      ...branch.conditions,
-      { sourceText, polarity, source, structured: null },
-    ],
+    conditions: marked ? branch.conditions : [...branch.conditions, marker],
     isDefault: false,
   };
 }

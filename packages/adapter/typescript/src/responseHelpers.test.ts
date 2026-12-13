@@ -855,6 +855,30 @@ describe("a test in the function that the call's arguments settle", () => {
     expect(statusesOf(branches)).toEqual([...names.map(() => 400), 200]);
   });
 
+  it("lists no send past a function that always sends, after more guarded calls than the split lists", () => {
+    const fields = ["a", "b", "c", "d", "e", "f"];
+    const branches = branchesOf(`
+      function requireField(res: any, value: unknown, name: string): boolean {
+        if (value === undefined) {
+          res.status(400).json({ error: name });
+          return false;
+        }
+        return true;
+      }
+      function sendDone(res: any) {
+        res.status(201).json({ done: true });
+      }
+      export function handler(req: any, res: any) {
+        ${fields.map((field) => `if (req.query.${field}) { requireField(res, req.query.x, "${field}"); }`).join("\n")}
+        sendDone(res);
+        if (res.headersSent) { return; }
+        res.status(202).json({ never: true });
+      }
+    `);
+    expect(statusesOf(branches)).toContain(201);
+    expect(statusesOf(branches)).not.toContain(202);
+  });
+
   it("reads a status a callback passes under its own parameter's name as the callback's", () => {
     const branches = branchesOf(`
       declare function withCode(run: (code: number) => void): void;

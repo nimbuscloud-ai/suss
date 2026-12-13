@@ -785,6 +785,43 @@ describe("a function that calls a request function", () => {
     expect(units[0]?.branches).toHaveLength(2);
   });
 
+  it("keeps every status two helpers handed the response test, one after the other", async () => {
+    const units = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def ensure_ok(resp):",
+        "    if resp.status_code == 404:",
+        "        return None",
+        "    if resp.status_code == 409:",
+        '        return "conflict"',
+        "    if resp.status_code == 429:",
+        '        return "retry"',
+        "    if resp.status_code >= 500:",
+        '        return "server"',
+        '    return "ok"',
+        "",
+        "def read_body(resp):",
+        "    if resp.status_code == 204:",
+        "        return None",
+        "    if resp.status_code == 202:",
+        '        return "pending"',
+        "    if resp.status_code == 206:",
+        '        return "partial"',
+        "    if resp.status_code == 200:",
+        "        return resp.json()",
+        "    return None",
+        "",
+        "def get_thing(thing_id):",
+        '    resp = httpclient.get(f"/things/{thing_id}")',
+        "    ensure_ok(resp)",
+        "    return read_body(resp)",
+      ].join("\n"),
+    );
+
+    expect(units[0]?.branches).toHaveLength(25);
+  });
+
   it("reads the status test in a helper handed the request call itself, awaited or not", async () => {
     const units = await unitsIn(
       [
