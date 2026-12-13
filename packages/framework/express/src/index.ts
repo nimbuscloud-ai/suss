@@ -5,7 +5,7 @@ import {
   routeHelperIndex,
   wrapperDiscovery,
 } from "@suss/extractor";
-import { responsePipes } from "@suss/runtime-node";
+import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import type {
   ParameterAddress,
@@ -124,16 +124,6 @@ export function expressResponseTerminals(
       },
     },
     {
-      // res.end(): the status set before it, or 200, with no body
-      kind: "response",
-      match: responseChain(response, "end"),
-      extraction: {
-        body: { from: "argument", position: 0 },
-        defaultStatusCode: 200,
-        sendsWrittenStatus: true,
-      },
-    },
-    {
       // res.sendStatus(N): sends status code with status text as body
       kind: "response",
       match: responseChain(response, "sendStatus"),
@@ -152,8 +142,9 @@ export function expressResponseTerminals(
         defaultStatusCode: 302,
       },
     },
-    // Express's response is Node's, so a stream piped into it sends it.
-    ...responsePipes(response),
+    // Express's response is Node's, so `res.end()` and a stream piped
+    // into it send it.
+    ...nodeResponseTerminals(response, { passThroughMethods: HEADER_SETTERS }),
   ];
 }
 
@@ -172,13 +163,7 @@ export function expressStatusWrites(
       statusArgument: 0,
       passThroughMethods: HEADER_SETTERS,
     },
-    {
-      type: "parameterMethodCall",
-      ...response,
-      method: "writeHead",
-      statusArgument: 0,
-    },
-    { type: "parameterPropertyWrite", ...response, property: "statusCode" },
+    ...nodeStatusWrites(response),
   ];
 }
 

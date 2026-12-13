@@ -703,6 +703,73 @@ describe("a function that hands the response on to another", () => {
   });
 });
 
+describe("a response handed to a function inside an object", () => {
+  it.each([
+    ["shorthand", "{ res, code: 1 }"],
+    ["a property set to it", "{ res: res, code: 1 }"],
+    ["a property after a spread", "{ ...extra, res }"],
+  ])(
+    "reads the function when the call passes the response as %s",
+    (_form, passed) => {
+      const branches = branchesOf(`
+      const extra = { code: 1 };
+      function sendMissing({ res }: any) {
+        res.status(404).json({ error: "missing" });
+      }
+      export function handler(req: any, res: any) {
+        sendMissing(${passed});
+      }
+    `);
+      expect(statusesOf(branches)).toEqual([404]);
+    },
+  );
+
+  it("reads the function under the name the call gives the response", () => {
+    const branches = branchesOf(`
+      function sendMissing({ out }: any) {
+        out.status(404).json({ error: "missing" });
+      }
+      export function handler(req: any, res: any) {
+        sendMissing({ out: res });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([404]);
+  });
+
+  it.each([
+    ["renames it", "{ res: out }: any", "out"],
+    ["keeps the rest", "{ res, ...rest }: any", "res"],
+    ["takes the whole object", "options: any", "options.res"],
+  ])(
+    "reads the response in a function that %s",
+    (_form, parameter, response) => {
+      const branches = branchesOf(`
+      function sendMissing(${parameter}) {
+        ${response}.status(404).json({ error: "missing" });
+      }
+      export function handler(req: any, res: any) {
+        sendMissing({ res, code: 1 });
+      }
+    `);
+      expect(statusesOf(branches)).toEqual([404]);
+    },
+  );
+
+  it("reads no response where a spread written after the property can replace it", () => {
+    const branches = branchesOf(`
+      declare const extra: { res?: unknown };
+      function sendMissing({ res }: any) {
+        res.status(404).json({ error: "missing" });
+      }
+      export function handler(req: any, res: any) {
+        sendMissing({ res, ...extra });
+        res.json({ ok: true });
+      }
+    `);
+    expect(statusesOf(branches)).toEqual([200]);
+  });
+});
+
 describe("a test in the function that the call's arguments settle", () => {
   it.each([
     ["!== undefined", "if (code !== undefined) { res.status(code); }"],

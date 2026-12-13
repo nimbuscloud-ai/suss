@@ -82,6 +82,7 @@ The rest of the pack's fields:
 | [`subUnits`](/packs/patterns/calls-and-hooks#sub-units) | units the runtime schedules from a parent's body |
 | [`exitCodeWrites`](/packs/patterns/terminals-and-inputs#process-exit) | where a program sets its exit code |
 | [`statusWrites`](/packs/patterns/terminals-and-inputs#statuswrites) | where a handler sets the status before it sends the response, `res.status(404);` |
+| [`unreadSends`](/packs/patterns/terminals-and-inputs#unreadsends) | where a handler says the response goes out somewhere else, `return reply` |
 | [`platforms`](/packs/patterns/terminals-and-inputs#platforms) | the libraries a framework runs on, and what a handler sends through each one's response object |
 | [`argumentParsers`](/packs/patterns/terminals-and-inputs#argumentparsers) | the flags a command-line parser declares |
 | [`requiresImport`](/packs/patterns/calls-and-hooks#requiresimport) | which files the pack applies to |
@@ -140,6 +141,7 @@ interface PatternPack {
   streamObjects?: string[];
   exitCodeWrites?: string[];
   statusWrites?: StatusWritePattern[];
+  unreadSends?: UnreadSendPattern[];
   platforms?: PlatformPatterns[];
   argumentParsers?: ArgumentParser[];
   libraryEnvVars?: Array<{ module: string; prefixes?: string[]; names?: string[] }>;

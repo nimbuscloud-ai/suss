@@ -16,6 +16,7 @@
 import { type CallExpression, Node } from "ts-morph";
 
 import { endLineOf, startLineOf } from "../lines.js";
+import { peelValue } from "../walk/unwrap.js";
 import {
   type ExtractionContext,
   extractStatusCode,
@@ -23,7 +24,7 @@ import {
 } from "./extract.js";
 import { projectFunctionCalled } from "./helperResolution.js";
 import { calleeSubject, importedFromAny } from "./returns.js";
-import { argumentsPassing, returnPositionOf } from "./shared.js";
+import { isAddressed, returnPositionOf } from "./shared.js";
 
 import type {
   RawTerminal,
@@ -55,8 +56,9 @@ export function tryMatchParameterArgumentCall(
 ): FoundTerminal | null {
   if (
     !Node.isCallExpression(node) ||
-    match.parameterPosition === undefined ||
-    argumentsPassing(node, func, match.parameterPosition).length === 0 ||
+    !node
+      .getArguments()
+      .some((argument) => isAddressed(peelValue(argument), func, match)) ||
     !callsDeclared(node, match.callee, lookups.originatesFrom) ||
     projectFunctionCalled(node, lookups.resolveCallee) !== null
   ) {

@@ -5,6 +5,9 @@
   "status": "fastify: reply method setting the status code, Express compatible alias",
   "send": "fastify: reply method sending a body",
   "redirect": "fastify: reply method sending a redirect",
+  "raw": "fastify: reply property holding Node's own response",
+  "hijack": "fastify: reply method telling Fastify the handler sends through reply.raw itself",
+  "sent": "fastify: reply property that Fastify 4 lets a handler set to true, the older spelling of hijack",
   "params": "fastify: request property with the path parameters the route matched",
   "request": "suss: input role",
   "reply": "suss: input role"

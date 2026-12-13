@@ -6,6 +6,8 @@
   "context": "suss: input role",
   "index": "Next.js: Pages Router index route basename",
   "json": "Next.js: NextResponse.json, and the Pages res method",
+  "send": "Next.js: the Pages res method sending a body",
+  "end": "node:http: ServerResponse#end, which a Pages handler calls after res.status(n)",
   "nextjs": "pack name, Next.js",
   "page": "Next.js: App Router page file basename",
   "pages": "Next.js: Pages Router source directory",

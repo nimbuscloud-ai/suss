@@ -188,7 +188,12 @@ Packs don't write these by hand. `routeHelperIndex` reads the helper's body befo
 #### `fileConvention`
 
 ```typescript
-{ type: "fileConvention"; filePattern: string; exportNames: string[] }
+{
+  type: "fileConvention";
+  filePattern: string;
+  exportNames: string[];
+  unit?: { terminals?: TerminalPattern[]; inputMapping?: InputMappingPattern };
+}
 ```
 
 `fileConvention` picks out units by where the file is and what it exports.
@@ -197,12 +202,13 @@ Packs don't write these by hand. `routeHelperIndex` reads the helper's body befo
 |---|---|---|
 | `filePattern` | A glob the file's path has to match. | required |
 | `exportNames` | The exports that are units. | required |
+| `unit` | The terminals and input mapping each unit is read with, when the pack's own don't fit. A closure that a project factory wraps around the export is read with them too. | unset, which uses the pack's own |
 
 ```ts
 { type: "fileConvention", filePattern: "**/pages/api/**/*", exportNames: ["default"] }
 ```
 
-Next.js uses it twice: `**/app/**/route.{ts,tsx,js,jsx,mts,mjs}` exporting `GET`, `POST` and the rest, and `**/pages/api/**/*` exporting `default`.
+Next.js uses it twice: `**/app/**/route.{ts,tsx,js,jsx,mts,mjs}` exporting `GET`, `POST` and the rest, and `**/pages/api/**/*` exporting `default`. An app-router handler returns a `Response`, and a pages handler writes to the response object it gets as its second parameter. The app-router pattern gives its units their own terminals through `unit`, and suss doesn't take the route context an app-router handler gets second for a response.
 
 #### `decoratedRoute`
 

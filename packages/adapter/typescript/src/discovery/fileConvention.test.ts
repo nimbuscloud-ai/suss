@@ -245,6 +245,100 @@ export default responder(exportOrders, "orders.export");`,
   });
 });
 
+describe("a pattern that says how its units are read", () => {
+  // The pack's own terminal reads every Response as a 200, so a status
+  // taken off the init object shows the pattern's terminals were used.
+  const pack: PatternPack = {
+    name: "convention-test",
+    protocol: "http",
+    languages: ["typescript"],
+    discovery: [
+      {
+        kind: "handler",
+        match: {
+          type: "fileConvention",
+          filePattern: ROUTE_FILES,
+          exportNames: ["GET"],
+          unit: {
+            terminals: [
+              {
+                kind: "response",
+                match: { type: "functionCall", functionName: "Response" },
+                extraction: {
+                  statusCode: {
+                    from: "argumentProperty",
+                    position: 1,
+                    name: "status",
+                  },
+                  defaultStatusCode: 200,
+                },
+              },
+            ],
+            inputMapping: { type: "allPositional" },
+          },
+        },
+        bindingExtraction: {
+          method: { type: "fromExportName" },
+          path: { type: "fromFilename", root: "app", dropBasenames: ["route"] },
+        },
+      },
+    ],
+    terminals: [
+      {
+        kind: "response",
+        match: { type: "functionCall", functionName: "Response" },
+        extraction: { defaultStatusCode: 200 },
+      },
+    ],
+    inputMapping: { type: "positionalParams", params: [] },
+  };
+
+  it("reads the route, and the closure a factory wraps it in, with the pattern's terminals and inputs", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/src/lib/guard.ts",
+      `
+export const guarded =
+  (handler: (req: Request) => Promise<Response>) =>
+  async (req: Request) => {
+    if (!req.headers.get("authorization")) {
+      return new Response("denied", { status: 401 });
+    }
+    return handler(req);
+  };`,
+    );
+    project.createSourceFile(
+      "/src/app/orders/route.ts",
+      `
+import { guarded } from "../../lib/guard";
+export const GET = guarded(async (req: Request) => new Response("made", { status: 201 }));`,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [pack],
+    }).extractAll();
+
+    const route = summaries.find(
+      (summary) => summary.identity.boundaryBinding?.semantics.name === "rest",
+    );
+    expect(
+      route?.transitions.map((transition) =>
+        transition.output.type === "response"
+          ? transition.output.statusCode
+          : null,
+      ),
+    ).toEqual([
+      { type: "literal", value: 401 },
+      { type: "literal", value: 201 },
+    ]);
+    expect(
+      route?.inputs.map((input) =>
+        input.type === "parameter" ? input.name : input.type,
+      ),
+    ).toEqual(["req"]);
+  });
+});
+
 describe("a route the file cannot supply", () => {
   it("leaves a unit unbound when its file sits outside the root", async () => {
     // The pattern still matches, since a project can keep an app

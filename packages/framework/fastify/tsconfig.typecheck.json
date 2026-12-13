@@ -19,6 +19,9 @@
     },
     {
       "path": "../../extractor/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../runtime/node/tsconfig.typecheck.json"
     }
   ]
 }

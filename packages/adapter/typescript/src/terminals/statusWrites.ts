@@ -19,7 +19,7 @@ import { isDescentStop, withDescentStops } from "../walk/descent.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
 import { statusWrittenAs, substituted } from "./extract.js";
 import { unwrapMethodChain } from "./returns.js";
-import { parameterPositionOf } from "./shared.js";
+import { isAddressed } from "./shared.js";
 import { conditionPicking, statusChoicesOf } from "./statusBranches.js";
 
 import type {
@@ -27,12 +27,13 @@ import type {
   RawTerminal,
   StatusWritePattern,
 } from "@suss/extractor";
-import type { Expression } from "ts-morph";
+import type { CallExpression, Expression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { Substitutions } from "../helperArguments.js";
 import type { DescentBarriers } from "../walk/descent.js";
 import type { ErrorParameter } from "./errorStatus.js";
+import type { AddressAt } from "./shared.js";
 
 /** One status a write sets, under the test that picks it when it is one arm of a choice. */
 export interface WrittenStatus {
@@ -133,30 +134,46 @@ function statusArgumentOf(
   pattern: Extract<StatusWritePattern, { type: "parameterMethodCall" }>,
   func: FunctionRoot,
 ): Expression | null {
-  const position = pattern.parameterPosition;
-  if (!Node.isCallExpression(node) || position === undefined) {
+  if (
+    !Node.isCallExpression(node) ||
+    !callsResponseMethod(node, pattern, func, pattern.passThroughMethods)
+  ) {
     return null;
   }
-  const chain = unwrapMethodChain(
-    node,
-    {
-      type: "parameterMethodCall",
-      parameterPosition: position,
-      methodChain: [pattern.method],
-      passThroughMethods: pattern.passThroughMethods ?? [],
-    },
-    func,
-  );
   const argument = node.getArguments()[pattern.statusArgument];
-  return chain === null || argument === undefined
-    ? null
-    : (argument as Expression);
+  return argument === undefined ? null : (argument as Expression);
+}
+
+/** Whether `call` is to the method `pattern` gives, on the response at its address. */
+export function callsResponseMethod(
+  call: CallExpression,
+  pattern: { method: string } & AddressAt,
+  func: FunctionRoot,
+  passThroughMethods: string[] = [],
+): boolean {
+  const { parameterPosition, parameterProperty } = pattern;
+  if (parameterPosition === undefined) {
+    return false;
+  }
+  return (
+    unwrapMethodChain(
+      call,
+      {
+        type: "parameterMethodCall",
+        parameterPosition,
+        ...(parameterProperty === undefined ? {} : { parameterProperty }),
+        methodChain: [pattern.method],
+        passThroughMethods,
+      },
+      func,
+    ) !== null
+  );
 }
 
 /** `res.statusCode = 404`: the value written, when the property is the pattern's and it belongs to the response. */
-function valueAssigned(
+export function valueAssigned(
   node: Node,
-  pattern: Extract<StatusWritePattern, { type: "parameterPropertyWrite" }>,
+  pattern: { property: string } & AddressAt,
   func: FunctionRoot,
 ): Expression | null {
   if (
@@ -168,8 +185,7 @@ function valueAssigned(
   const target = node.getLeft();
   return Node.isPropertyAccessExpression(target) &&
     target.getName() === pattern.property &&
-    parameterPositionOf(target.getExpression(), func) ===
-      pattern.parameterPosition
+    isAddressed(target.getExpression(), func, pattern)
     ? node.getRight()
     : null;
 }

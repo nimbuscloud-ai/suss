@@ -25,11 +25,7 @@ import {
   unreadSendMark,
 } from "./extract.js";
 import { type ResolveCallee, resolveHelperReturn } from "./helperResolution.js";
-import {
-  parameterPositionOf,
-  returnPositionOf,
-  unwrapValue,
-} from "./shared.js";
+import { isAddressed, returnPositionOf, unwrapValue } from "./shared.js";
 import { conditionPicking, statusChoicesOf } from "./statusBranches.js";
 
 import type { RawTerminal, TerminalPattern } from "@suss/extractor";
@@ -51,7 +47,7 @@ export function unwrapMethodChain(
   match: Extract<TerminalPattern["match"], { type: "parameterMethodCall" }>,
   func: FunctionRoot,
 ): { calls: CallExpression[] } | null {
-  const { methodChain, parameterPosition: paramPos } = match;
+  const { methodChain } = match;
   if (methodChain.length === 0) {
     return null;
   }
@@ -79,8 +75,8 @@ export function unwrapMethodChain(
     );
 
     if (i === 0) {
-      // The subject of the innermost method call must be a parameter identifier
-      if (parameterPositionOf(subject, func) !== paramPos) {
+      // The subject of the innermost method call must be the response
+      if (!isAddressed(subject, func, match)) {
         return null;
       }
     } else {

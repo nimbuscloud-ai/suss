@@ -13,6 +13,7 @@ It runs once per discovered unit, after discovery and before assembly. It receiv
 - `index.ts:makeFallthroughTerminal` builds the implicit-return terminal when it detects a fall-through and the pack opted into `functionFallthrough`.
 - `returns.ts:tryMatchReturnShape` matches `return { status, body }` patterns, the response-object terminal.
 - `argumentCall.ts:tryMatchParameterArgumentCall` matches a call that passes the response object to a library function that sends through it, `pipeline(file, res)` or `file.pipe(res)`.
+- `unreadSendSites.ts:findUnreadSendSites` finds the statements a pack lists in `unreadSends`, such as Fastify's `return reply`.
 - `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message. It also reads the statuses the thrown value sets, as the next section describes.
 - `errorStatus.ts:statusFromError` reads a status an error handler sends off the error it was handed, `err.status || 500`.
 - `extract.ts` contains field-extraction helpers that the per-pattern matchers share, such as the status code from a constructor name or the body from a property name.
@@ -139,6 +140,21 @@ A pipe is a call the pack declares with `parameterArgumentCall`. `argumentCall.t
 A call suss can't follow is listed instead: a library, a function value, a call back into a function it is already reading, a function past four deep, a function with more than 16 paths that sends on some and returns on others, or a project function that itself makes such a call. The limit of 16 is the one the client hand-off and the Ruby adapter use. A function value includes a parameter the function was given, apart from two. A call to the continuation settles the path. A wrapper's call to the handler it wraps is a delegate terminal, and composition splices the handler in. `unreadSends.ts` runs the path engine with these calls and with what settles a path as marks. A send settles a path, and so do a call to the continuation and a call it is passed to. Assembly gives each path that passed one of these calls and that nothing settled a response at its return or at the end of the body. The response is unread, with the text of the last such call as its status. A Nest handler that takes `@Res()` already gets that response on every path nothing settled, and its text becomes the last such call too.
 
 The continuation is `wraps.continuationParam` for middleware and the pack's `asyncRejections.continuationParam` for a handler. A `next()` inside a callback settles a path here, though it isn't read as a delegate yet.
+
+## A response that is a property of a parameter
+
+Fastify's reply has Node's own response as `reply.raw`. A pattern with `parameterProperty: "raw"` at position 1 matches `reply.raw.end()`. `shared.ts:isAddressed` is the one test of whether an expression is the response at a pattern's address, and every matcher on the response object goes through it. `shared.ts:addressesPassed` moves an address into a function the handler calls: `made(reply.raw)` puts the response at `made`'s parameter, and `done(reply)` keeps `raw` under `done`'s parameter. An object passed in moves it under the property that is the response: `send({ c, item })` puts it under `c` of `send`'s first parameter, which `isAddressed` finds as `opts.c` or as a name taken out with `({ c })` or `({ c: ctx })`. A property followed by a spread isn't read, since the spread can replace it.
+
+## A reply sent somewhere else
+
+```ts
+reply.code(401).send({ error: "auth" });
+return reply;
+```
+
+A Fastify handler returns or awaits its reply to say the reply goes out from a callback, and calls `reply.hijack()` to send through `reply.raw` itself. A pack lists these statements in `unreadSends`. `unreadSendSites.ts:findUnreadSendSites` finds each one in the body outside nested functions.
+
+A `return reply` that matched is never also read by the `returnStatement` terminal, whatever order the pack lists its patterns in. Assembly turns on the floor of unread responses for it, as for a call suss can't follow. On a path that a send settled, it adds nothing. On a path nothing settled, it is a response suss didn't read, with the text of the last call that handed the response on as its status, or the returned value's text. The other statements become marks like such a call, so the response at the next return or at the end of the body is unread and has the statement's text.
 
 ## Sibling modules
 
