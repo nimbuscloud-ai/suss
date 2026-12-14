@@ -1,5 +1,6 @@
 // The parameter list the lowering hands the evaluator. What the
 // evaluator then does with these names is covered in evaluator.test.ts.
+import { SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
@@ -113,5 +114,35 @@ describe("parameter lowering", () => {
     ).toEqual([
       { name: "prefix", path: ["prefix"], patternDefault: `{ prefix: "/" }` },
     ]);
+  });
+});
+
+describe("enum member lowering", () => {
+  it("lowers a member the checker gives a value to that literal, and keeps a computed member a member read", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/codes.ts",
+      [
+        "export enum Status { Gone = 410, Later = Gone + 1 }",
+        'export enum Code { Gone = "GONE" }',
+        'export enum Computed { Length = "abc".length }',
+      ].join("\n"),
+    );
+    const file = project.createSourceFile(
+      "/repo.ts",
+      'import { Code, Computed, Status } from "./codes";\nexport const reads = [Status.Gone, Status.Later, Code["Gone"], Computed.Length];',
+    );
+    const reads = file
+      .getVariableDeclarationOrThrow("reads")
+      .getInitializerIfKindOrThrow(SyntaxKind.ArrayLiteralExpression)
+      .getElements();
+    const lowering = typescriptLowering({ rows: [] });
+
+    expect(
+      reads.map((read) => {
+        const shape = lowering.expression(read);
+        return shape.kind === "literal" ? shape.value : shape.kind;
+      }),
+    ).toEqual([410, 411, "GONE", "member"]);
   });
 });
