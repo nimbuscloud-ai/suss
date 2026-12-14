@@ -366,6 +366,43 @@ describe("statusFieldsOf with the resolution store", () => {
       .filter((text) => /^(Status|Code)(\.Gone)?$/.test(text));
     expect(enumReads).toEqual([]);
   });
+
+  it("settles a base's status through a super call under a condition, without evaluating what the base passes on to Error", () => {
+    const thrown = thrownExpressionIn(`
+      class Conflict extends Error {
+        status: number;
+        constructor(message: string, public detail?: string) {
+          super(message);
+          this.status = 409;
+        }
+      }
+      class Taken extends Conflict {
+        constructor(name: string, detail?: string) {
+          if (detail === undefined) {
+            super(name);
+          } else {
+            super(name, detail);
+          }
+        }
+      }
+      function f(name: string) {
+        throw new Taken(name, "in use");
+      }
+    `);
+    const store = new ResolutionStore();
+    const asked = vi.spyOn(store, "resolveEvaluatedValue");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: { status: 409 },
+      unread: ["detail"],
+    });
+    const file = thrown.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("Taken"))]).toEqual([1]);
+    const nameReads = asked.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "name");
+    expect(nameReads).toEqual([]);
+  });
 });
 
 describe("statusFieldsRead", () => {

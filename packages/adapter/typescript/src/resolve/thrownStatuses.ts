@@ -14,6 +14,7 @@
  */
 
 import {
+  type CallExpression,
   type ClassDeclaration,
   type ConstructorDeclaration,
   type NewExpression,
@@ -192,28 +193,33 @@ function argumentValues(
  * A parameter does when it is a parameter property, or when the
  * constructor reads it anywhere other than as a whole `super(...)`
  * argument at a position the base doesn't read, such as a message passed
- * on to `Error`. Evaluating an argument can mean reading other files, so
- * the rest are never evaluated. A class without a constructor passes
- * every argument on to its base.
+ * on to `Error`. Every `super(...)` call counts, under a condition or not.
+ * Evaluating an argument can mean reading other files, so the rest are
+ * never evaluated. A class without a constructor passes every argument on
+ * to its base.
  */
 export function positionsRead(
   declaration: ClassDeclaration,
   seen: ReadonlySet<ClassDeclaration> = new Set(),
 ): ReadonlySet<number> {
   const within = new Set(seen).add(declaration);
-  const base = projectBaseOf(declaration);
+  const base = baseClassOf(declaration);
   const baseReads =
-    base === null || within.has(base)
-      ? new Set<number>()
-      : positionsRead(base, within);
+    base.read && !within.has(base.declaration)
+      ? positionsRead(base.declaration, within)
+      : new Set<number>();
   const init = constructorOf(declaration);
   if (init === undefined) {
     return baseReads;
   }
 
   const passedOn = new Set(
-    (superCallIn(init)?.getArguments() ?? []).filter(
-      (one, position) => Node.isIdentifier(one) && !baseReads.has(position),
+    superCallsIn(init).flatMap((call) =>
+      call
+        .getArguments()
+        .filter(
+          (one, position) => Node.isIdentifier(one) && !baseReads.has(position),
+        ),
     ),
   );
   const namesRead = new Set(
@@ -230,11 +236,39 @@ export function positionsRead(
   return read;
 }
 
-/** The class a class extends when the project declares it, else null. */
-function projectBaseOf(declaration: ClassDeclaration): ClassDeclaration | null {
+/**
+ * The class a class extends, when the run reads its constructor, or the
+ * fields a base it doesn't read sets: none for a built-in error or no
+ * base at all, and any field for a library class.
+ */
+type BaseClass =
+  | { read: true; declaration: ClassDeclaration }
+  | { read: false; fields: Fields };
+
+function baseClassOf(declaration: ClassDeclaration): BaseClass {
   const written = declaration.getExtends()?.getExpression();
-  const base = written === undefined ? null : classNamed(written);
-  return base !== null && isProjectClass(base) ? base.declaration : null;
+  if (written === undefined) {
+    return { read: false, fields: {} };
+  }
+  const base = classNamed(written);
+  if (base !== null && isBuiltinError(base)) {
+    return { read: false, fields: {} };
+  }
+  if (base === null || !isProjectClass(base) || base.declaration === null) {
+    return { read: false, fields: { [ANY_FIELD]: null } };
+  }
+  return { read: true, declaration: base.declaration };
+}
+
+/** Every `super(...)` call the constructor makes, under a condition or not. */
+function superCallsIn(init: ConstructorDeclaration): CallExpression[] {
+  return init
+    .getDescendantsOfKind(SyntaxKind.CallExpression)
+    .filter(
+      (call) =>
+        call.getExpression().getKind() === SyntaxKind.SuperKeyword &&
+        call.getFirstAncestorByKind(SyntaxKind.Constructor) === init,
+    );
 }
 
 function constructorOf(
@@ -298,16 +332,9 @@ interface Built {
 
 /** What the class's base sets, given what its `super(...)` passes, or every argument when it declares no constructor. */
 function baseFields(declaration: ClassDeclaration, built: Built): Fields {
-  const written = declaration.getExtends()?.getExpression();
-  if (written === undefined) {
-    return {};
-  }
-  const base = classNamed(written);
-  if (base !== null && isBuiltinError(base)) {
-    return {};
-  }
-  if (base === null || !isProjectClass(base) || base.declaration === null) {
-    return { [ANY_FIELD]: null };
+  const base = baseClassOf(declaration);
+  if (!base.read) {
+    return base.fields;
   }
   if (built.seen.has(base.declaration)) {
     return {};
