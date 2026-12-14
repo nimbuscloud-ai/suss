@@ -537,12 +537,12 @@ export class Evaluator<N extends object> {
     options: EvaluateOptions<N> = {},
     reading: Reading = ELSEWHERE,
   ): Value {
-    const shape = this.lowering.expression(node);
-    if (shape.kind === "literal") {
-      // A literal has the same value wherever it is written, so the
-      // statements before it are skipped. Most values callers ask for
-      // are literals.
-      return literalValue(shape.value);
+    if (this.readsNoNames(node)) {
+      // The value is the same wherever the expression is written, so the
+      // statements before it are skipped. Most values callers ask for are
+      // literals, or records and lists of them.
+      const state = emptyState();
+      return this.materialize(this.expression(node, state, 0), state);
     }
     const site = this.lowering.siteOf(node);
     const picking = reading === TARGET && this.forkRun !== undefined;
@@ -551,6 +551,34 @@ export class Evaluator<N extends object> {
         ? emptyState()
         : this.stateAt(site, options.bindings ?? null, 0, picking);
     return this.materialize(this.expression(node, state, 0), state);
+  }
+
+  /**
+   * Whether nothing in the expression reads a name, so no statement can
+   * change its value. A function, a getter, a spread or a computed key
+   * may read one, so each counts as reading names.
+   */
+  private readsNoNames(node: N): boolean {
+    const shape = this.lowering.expression(node);
+    if (shape.kind === "literal") {
+      return true;
+    }
+    if (shape.kind === "template") {
+      return shape.parts.every(
+        (part) => "text" in part || this.readsNoNames(part.expression),
+      );
+    }
+    if (shape.kind === "array") {
+      return shape.items.every(
+        (item) => item.kind === "value" && this.readsNoNames(item.node),
+      );
+    }
+    if (shape.kind === "record") {
+      return shape.fields.every(
+        (field) => field.kind === "field" && this.readsNoNames(field.value),
+      );
+    }
+    return false;
   }
 
   private stateAt(

@@ -407,6 +407,55 @@ describe("statusFieldsOf with the resolution store", () => {
     expect(earlierCalls).toEqual([]);
   });
 
+  const optionsErrorAfterLookup = (options: string): string => `
+    class HttpError extends Error {
+      statusCode: number;
+      constructor(opts: { statusCode: number; message?: string }) {
+        super(opts.message);
+        this.statusCode = opts.statusCode;
+      }
+    }
+    function lookup(where: { id: string }) {
+      return where.id.length > 0 ? where.id : undefined;
+    }
+    function f(id: string) {
+      const code = 404;
+      const found = lookup({ id });
+      if (found === undefined) {
+        throw new HttpError(${options});
+      }
+    }
+  `;
+
+  const lookupsResolvedFor = (code: string) => {
+    const thrown = thrownExpressionIn(code);
+    const store = new ResolutionStore();
+    const resolved = vi.spyOn(store, "resolveCallable");
+    const read = statusFieldsRead(thrown, store);
+    const lookups = resolved.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "lookup");
+    return { read, lookups };
+  };
+
+  it("settles a status field from an object of literals without running the statements before the throw", () => {
+    const { read, lookups } = lookupsResolvedFor(
+      optionsErrorAfterLookup("{ statusCode: 404 }"),
+    );
+
+    expect(read).toEqual({ fields: { statusCode: 404 }, unread: [] });
+    expect(lookups).toEqual([]);
+  });
+
+  it("runs the statements before the throw for an object that reads a name", () => {
+    const { read, lookups } = lookupsResolvedFor(
+      optionsErrorAfterLookup("{ statusCode: code }"),
+    );
+
+    expect(read).toEqual({ fields: { statusCode: 404 }, unread: [] });
+    expect(lookups.length).toBeGreaterThan(0);
+  });
+
   it("settles a base's status through a super call under a condition, without evaluating what the base passes on to Error", () => {
     const thrown = thrownExpressionIn(`
       class Conflict extends Error {
