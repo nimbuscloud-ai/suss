@@ -367,6 +367,46 @@ describe("statusFieldsOf with the resolution store", () => {
     expect(enumReads).toEqual([]);
   });
 
+  it("settles a status field from an enum member argument without running the statements before the throw", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app/codes.ts",
+      "export enum Status { Gone = 410 }",
+    );
+    const file = project.createSourceFile(
+      "/app/errors.ts",
+      `
+      import { Status } from "./codes";
+      class HttpError extends Error {
+        constructor(public status: number) { super(); }
+      }
+      function lookup(where: { id: string }) {
+        return where.id.length > 0 ? where.id : undefined;
+      }
+      function f(id: string) {
+        const found = lookup({ id });
+        if (found === undefined) {
+          throw new HttpError(Status.Gone);
+        }
+      }
+    `,
+    );
+    const thrown = file
+      .getFirstDescendantByKindOrThrow(SyntaxKind.ThrowStatement)
+      .getExpression();
+    const store = new ResolutionStore();
+    const resolved = vi.spyOn(store, "resolveCallable");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: { status: 410 },
+      unread: [],
+    });
+    const earlierCalls = resolved.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "lookup");
+    expect(earlierCalls).toEqual([]);
+  });
+
   it("settles a base's status through a super call under a condition, without evaluating what the base passes on to Error", () => {
     const thrown = thrownExpressionIn(`
       class Conflict extends Error {

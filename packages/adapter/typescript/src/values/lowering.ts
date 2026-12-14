@@ -129,7 +129,9 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
 
       // Nothing can write to an enum or one of its members, so the store
       // has nothing to find, and its declared type is the value.
-      if (readsAnEnum(read)) {
+      const enumRead = enumDeclarationsOf(read);
+      if (enumRead !== null) {
+        noteDeclaringFiles(enumRead);
         return null;
       }
 
@@ -191,16 +193,14 @@ function startsAtDefaultedParameter(value: Node): boolean {
 }
 
 /**
- * Whether a read is of an enum, as `Code` in `Code.GONE` is, or of one of
- * its members. The value then comes from the file that declares the enum,
- * so a change to that file has to reach whatever read it.
+ * The declarations behind a read of an enum, as `Code` in `Code.GONE` is,
+ * or of one of its members, written `Code.GONE` or `Code["GONE"]`. Null
+ * for a read of anything else.
  */
-function readsAnEnum(read: Node): boolean {
-  const name = Node.isPropertyAccessExpression(read)
-    ? read.getNameNode()
-    : read;
-  if (!Node.isIdentifier(name)) {
-    return false;
+function enumDeclarationsOf(read: Node): Node[] | null {
+  const name = memberNameOf(read);
+  if (name === undefined) {
+    return null;
   }
   const symbol = referencedSymbol(name);
   const declarations =
@@ -208,21 +208,61 @@ function readsAnEnum(read: Node): boolean {
       ? symbol.getAliasedSymbol()
       : symbol
     )?.getDeclarations() ?? [];
-  if (
-    declarations.length === 0 ||
-    !declarations.every(
+  return declarations.length > 0 &&
+    declarations.every(
       (one) => Node.isEnumDeclaration(one) || Node.isEnumMember(one),
     )
-  ) {
-    return false;
+    ? declarations
+    : null;
+}
+
+/** The node the checker resolves a name or a member read by: the name itself, the name after the dot, or a literal key. */
+function memberNameOf(read: Node): Node | undefined {
+  if (Node.isIdentifier(read)) {
+    return read;
   }
+  if (Node.isPropertyAccessExpression(read)) {
+    return read.getNameNode();
+  }
+  const key = Node.isElementAccessExpression(read)
+    ? read.getArgumentExpression()
+    : undefined;
+  return Node.isStringLiteral(key) ? key : undefined;
+}
+
+/** The value the checker works out for the enum member a read is, or undefined for a computed member or any other read. */
+function enumMemberValueOf(
+  read: Node,
+): { value: string | number; member: Node } | undefined {
+  // The object goes first, since its name is cheaper to look up than a
+  // member of its type, and most member reads are not of an enum.
+  if (
+    (!Node.isPropertyAccessExpression(read) &&
+      !Node.isElementAccessExpression(read)) ||
+    enumDeclarationsOf(read.getExpression()) === null
+  ) {
+    return undefined;
+  }
+  const [member, ...others] = enumDeclarationsOf(read) ?? [];
+  if (!Node.isEnumMember(member) || others.length > 0) {
+    return undefined;
+  }
+  const value = member.getValue();
+  return value === undefined ? undefined : { value, member };
+}
+
+/**
+ * Records each project file an enum read takes its value from. Nothing
+ * else ties the reading file to the declaring one, so without it a cached
+ * summary would keep an enum value that has since changed.
+ */
+function noteDeclaringFiles(declarations: readonly Node[]): void {
   for (const declaration of declarations) {
     const file = declaration.getSourceFile();
     if (!isInExternalCode(file)) {
       recordFileDependency(file.getFilePath());
     }
   }
-  return true;
 }
 
 /**
@@ -341,6 +381,13 @@ function expressionOf(
   }
   if (writesUndefined(node)) {
     return { kind: "literal", value: undefined };
+  }
+  // A member the checker works out a value for has it wherever it is
+  // read, so a run doesn't need the statements before the read.
+  const enumMember = enumMemberValueOf(node);
+  if (enumMember !== undefined) {
+    noteDeclaringFiles([enumMember.member]);
+    return { kind: "literal", value: enumMember.value };
   }
   if (Node.isIdentifier(node)) {
     return { kind: "name", text: node.getText() };
