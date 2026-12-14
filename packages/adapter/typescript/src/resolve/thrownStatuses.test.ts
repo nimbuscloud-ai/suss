@@ -1,9 +1,14 @@
 import { SyntaxKind } from "ts-morph";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
-import { statusFieldsOf, statusFieldsRead } from "./thrownStatuses.js";
+import { ResolutionStore } from "../facts/store.js";
+import {
+  positionsRead,
+  statusFieldsOf,
+  statusFieldsRead,
+} from "./thrownStatuses.js";
 import { thrownValueOf } from "./thrownValue.js";
 
 function thrownExpressionIn(code: string, path = "/app/errors.ts") {
@@ -225,6 +230,82 @@ describe("statusFieldsOf and thrownValueOf", () => {
     expect(statusFieldsOf(overridden, undefined)).toEqual({ status: 404 });
   });
 
+  it("reads the status without evaluating a message the constructors only pass on to Error", () => {
+    const expr = thrownExpressionIn(`
+      declare function describe(id: string): string;
+      class AppError extends Error {
+        status: number;
+        constructor(message: string, status: number, { hint }: { hint?: string } = {}) {
+          super(message);
+          this.status = status;
+        }
+      }
+      class NotFound extends AppError {
+        constructor(message: string, options: { hint?: string }) {
+          super(message, 404, options);
+        }
+      }
+      function f(id: string) {
+        throw new NotFound(describe(id), { hint: describe("hint") });
+      }
+    `);
+    expect(statusFieldsOf(expr, undefined)).toEqual({ status: 404 });
+
+    const file = expr.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("NotFound"))]).toEqual([]);
+    expect([...positionsRead(file.getClassOrThrow("AppError"))]).toEqual([1]);
+  });
+
+  it("evaluates an argument a constructor reads outside its super call, or stores as a parameter property", () => {
+    const expr = thrownExpressionIn(`
+      class AppError extends Error {
+        constructor(message: string, public status: number, detail: string) {
+          super(message);
+          this.detail = detail;
+        }
+      }
+      class Logged extends AppError {
+        constructor(message: string) {
+          super(message, 500, message);
+        }
+      }
+      function f() {
+        throw new Logged("boom");
+      }
+    `);
+    const file = expr.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("AppError"))]).toEqual([
+      1, 2,
+    ]);
+    expect([...positionsRead(file.getClassOrThrow("Logged"))]).toEqual([0]);
+  });
+
+  it("follows an argument to the base parameter that reads it, through a reordered super call or no constructor", () => {
+    const reordered = thrownExpressionIn(`
+      class HttpError extends Error {
+        constructor(message: string, public status: number) { super(message); }
+      }
+      class Rejected extends HttpError {
+        constructor(status: number, message: string) { super(message, status); }
+      }
+      function f() {
+        throw new Rejected(409, "taken");
+      }
+    `);
+    expect(statusFieldsOf(reordered, undefined)).toEqual({ status: 409 });
+
+    const passedThrough = thrownExpressionIn(`
+      class HttpError extends Error {
+        constructor(message: string, public status: number) { super(message); }
+      }
+      class Rejected extends HttpError {}
+      function f() {
+        throw new Rejected("taken", 422);
+      }
+    `);
+    expect(statusFieldsOf(passedThrough, undefined)).toEqual({ status: 422 });
+  });
+
   it("ignores spread constructor args, unknown bases, and library classes", () => {
     const spreadArgs = thrownExpressionIn(`
       class HttpError extends Error {
@@ -248,6 +329,207 @@ describe("statusFieldsOf and thrownValueOf", () => {
       }
     `);
     expect(statusFieldsOf(libError, undefined)).toBeUndefined();
+  });
+});
+
+describe("statusFieldsOf with the resolution store", () => {
+  it("settles a status field from an enum member argument without asking the store what was written to it", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app/codes.ts",
+      'export enum Status { Gone = 410 }\nexport enum Code { Gone = "GONE" }',
+    );
+    const file = project.createSourceFile(
+      "/app/errors.ts",
+      `
+      import { Code, Status } from "./codes";
+      class HttpError extends Error {
+        constructor(public status: number, public code: Code) { super(); }
+      }
+      function f() {
+        throw new HttpError(Status.Gone, Code.Gone);
+      }
+    `,
+    );
+    const thrown = file
+      .getFirstDescendantByKindOrThrow(SyntaxKind.ThrowStatement)
+      .getExpression();
+    const store = new ResolutionStore();
+    const asked = vi.spyOn(store, "resolveEvaluatedValue");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: { status: 410 },
+      unread: ["code"],
+    });
+    const enumReads = asked.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => /^(Status|Code)(\.Gone)?$/.test(text));
+    expect(enumReads).toEqual([]);
+  });
+
+  it("settles a status field from an enum member argument without running the statements before the throw", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app/codes.ts",
+      "export enum Status { Gone = 410 }",
+    );
+    const file = project.createSourceFile(
+      "/app/errors.ts",
+      `
+      import { Status } from "./codes";
+      class HttpError extends Error {
+        constructor(public status: number) { super(); }
+      }
+      function lookup(where: { id: string }) {
+        return where.id.length > 0 ? where.id : undefined;
+      }
+      function f(id: string) {
+        const found = lookup({ id });
+        if (found === undefined) {
+          throw new HttpError(Status.Gone);
+        }
+      }
+    `,
+    );
+    const thrown = file
+      .getFirstDescendantByKindOrThrow(SyntaxKind.ThrowStatement)
+      .getExpression();
+    const store = new ResolutionStore();
+    const resolved = vi.spyOn(store, "resolveCallable");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: { status: 410 },
+      unread: [],
+    });
+    const earlierCalls = resolved.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "lookup");
+    expect(earlierCalls).toEqual([]);
+  });
+
+  const optionsErrorAfterLookup = (options: string): string => `
+    class HttpError extends Error {
+      statusCode: number;
+      constructor(opts: { statusCode: number; message?: string }) {
+        super(opts.message);
+        this.statusCode = opts.statusCode;
+      }
+    }
+    function lookup(where: { id: string }) {
+      return where.id.length > 0 ? where.id : undefined;
+    }
+    function f(id: string) {
+      const code = 404;
+      const found = lookup({ id });
+      if (found === undefined) {
+        throw new HttpError(${options});
+      }
+    }
+  `;
+
+  const lookupsResolvedFor = (code: string) => {
+    const thrown = thrownExpressionIn(code);
+    const store = new ResolutionStore();
+    const resolved = vi.spyOn(store, "resolveCallable");
+    const read = statusFieldsRead(thrown, store);
+    const lookups = resolved.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "lookup");
+    return { read, lookups };
+  };
+
+  it("settles a status field from an object of literals without running the statements before the throw", () => {
+    const { read, lookups } = lookupsResolvedFor(
+      optionsErrorAfterLookup("{ statusCode: 404 }"),
+    );
+
+    expect(read).toEqual({ fields: { statusCode: 404 }, unread: [] });
+    expect(lookups).toEqual([]);
+  });
+
+  it("runs the statements before the throw for an object that reads a name", () => {
+    const { read, lookups } = lookupsResolvedFor(
+      optionsErrorAfterLookup("{ statusCode: code }"),
+    );
+
+    expect(read).toEqual({ fields: { statusCode: 404 }, unread: [] });
+    expect(lookups.length).toBeGreaterThan(0);
+  });
+
+  it("settles a base's status through a super call under a condition, without evaluating what the base passes on to Error", () => {
+    const thrown = thrownExpressionIn(`
+      class Conflict extends Error {
+        status: number;
+        constructor(message: string, public detail?: string) {
+          super(message);
+          this.status = 409;
+        }
+      }
+      class Taken extends Conflict {
+        constructor(name: string, detail?: string) {
+          if (detail === undefined) {
+            super(name);
+          } else {
+            super(name, detail);
+          }
+        }
+      }
+      function f(name: string) {
+        throw new Taken(name, "in use");
+      }
+    `);
+    const store = new ResolutionStore();
+    const asked = vi.spyOn(store, "resolveEvaluatedValue");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: { status: 409 },
+      unread: ["detail"],
+    });
+    const file = thrown.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("Taken"))]).toEqual([1]);
+    const nameReads = asked.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "name");
+    expect(nameReads).toEqual([]);
+  });
+
+  it("never evaluates an argument a subclass passes up to a base that only writes fields under a condition", () => {
+    const thrown = thrownExpressionIn(`
+      class BaseError extends Error {
+        extensions: Record<string, unknown>;
+        constructor(message: string, code?: string, extensions?: Record<string, unknown>) {
+          if (extensions === undefined) {
+            super(message);
+            this.extensions = { code };
+          } else {
+            super(message);
+            this.extensions = { ...extensions, code };
+          }
+        }
+      }
+      class InputError extends BaseError {
+        constructor(message: string, extensions?: Record<string, unknown>) {
+          super(message, "BAD_INPUT", extensions);
+        }
+      }
+      function fail(reason: string) {
+        throw new InputError(reason);
+      }
+    `);
+    const store = new ResolutionStore();
+    const asked = vi.spyOn(store, "resolveEvaluatedValue");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: undefined,
+      unread: ["extensions"],
+    });
+    const file = thrown.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("BaseError"))]).toEqual([]);
+    expect([...positionsRead(file.getClassOrThrow("InputError"))]).toEqual([]);
+    const passedUp = asked.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "reason" || text === "extensions");
+    expect(passedUp).toEqual([]);
   });
 });
 
