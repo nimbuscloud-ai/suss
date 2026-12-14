@@ -306,6 +306,57 @@ describe("statusFieldsOf and thrownValueOf", () => {
     expect(statusFieldsOf(passedThrough, undefined)).toEqual({ status: 422 });
   });
 
+  it("joins what a base sets through super calls under a condition", () => {
+    const base = `
+      class HttpError extends Error {
+        status: number;
+        constructor(message: string, status = 500) {
+          super(message);
+          this.status = status;
+        }
+      }
+    `;
+    const agreeing = thrownExpressionIn(`
+      ${base}
+      class Conflict extends HttpError {
+        constructor(message?: string) {
+          if (message === undefined) {
+            super("Conflict", 409);
+          } else {
+            super(message, 409);
+          }
+        }
+      }
+      function f() {
+        throw new Conflict();
+      }
+    `);
+    expect(statusFieldsRead(agreeing, undefined)).toEqual({
+      fields: { status: 409 },
+      unread: [],
+    });
+
+    const differing = thrownExpressionIn(`
+      ${base}
+      class Rejected extends HttpError {
+        constructor(gone: boolean) {
+          if (gone) {
+            super("Gone", 410);
+          } else {
+            super("Conflict", 409);
+          }
+        }
+      }
+      function f(gone: boolean) {
+        throw new Rejected(gone);
+      }
+    `);
+    expect(statusFieldsRead(differing, undefined)).toEqual({
+      fields: undefined,
+      unread: ["status"],
+    });
+  });
+
   it("ignores spread constructor args, unknown bases, and library classes", () => {
     const spreadArgs = thrownExpressionIn(`
       class HttpError extends Error {

@@ -23,8 +23,10 @@ import {
 } from "ts-morph";
 
 import {
+  constant,
   force,
   hole,
+  joinAll,
   mayBeReplaced,
   mayHaveUnread,
   settledConstantOf,
@@ -354,7 +356,11 @@ interface Built {
   seen: Set<ClassDeclaration>;
 }
 
-/** What the class's base sets, given what its `super(...)` passes, or every argument when it declares no constructor. */
+/**
+ * What the class's base sets, given what its `super(...)` passes, or
+ * every argument when it declares no constructor. Super calls under
+ * different conditions each read the base, and what they set is joined.
+ */
 function baseFields(declaration: ClassDeclaration, built: Built): Fields {
   const base = baseClassOf(declaration);
   if (!base.read) {
@@ -367,12 +373,46 @@ function baseFields(declaration: ClassDeclaration, built: Built): Fields {
   if (init === undefined) {
     return classFields(base.declaration, built.args, resolution, seen);
   }
-  const baseArgs = argumentValues(
-    superCallIn(init)?.getArguments() ?? [],
-    positionsRead(base.declaration, seen),
-    (one) => evaluatedValueUnder(one, resolution, built.bindings),
+  const read = positionsRead(base.declaration, seen);
+  const passed = superCallsIn(init).map((call) => call.getArguments());
+  const arms = (passed.length === 0 ? [[]] : passed).map((args) =>
+    classFields(
+      base.declaration,
+      argumentValues(args, read, (one) =>
+        evaluatedValueUnder(one, resolution, built.bindings),
+      ),
+      resolution,
+      new Set(seen),
+    ),
   );
-  return classFields(base.declaration, baseArgs, resolution, seen);
+  return arms.length === 1 ? (arms[0] ?? {}) : joinedFields(arms);
+}
+
+/**
+ * The fields of several arms that may run instead of one another. Each
+ * field's statuses are joined the way two arms of a condition join, so a
+ * status every arm sets stays, and a field the arms disagree on, or that
+ * one arm leaves alone, comes out unread.
+ */
+function joinedFields(arms: readonly Fields[]): Fields {
+  const joined: Fields = {};
+  for (const name of new Set(arms.flatMap((arm) => Object.keys(arm)))) {
+    setField(
+      joined,
+      name,
+      joinAll(arms.map((arm) => statusValueOf(arm, name))),
+    );
+  }
+  return joined;
+}
+
+/** A field's status as a value: a hole where the run didn't read it, and `undefined` where the arm sets no status. */
+function statusValueOf(fields: Fields, name: string): Value {
+  const status = fields[name];
+  if (status === undefined) {
+    return constant(undefined);
+  }
+  return status === null ? hole("value") : constant(status);
 }
 
 /** Each parameter a constructor binds by name, with the argument passed, else its default. */
@@ -400,22 +440,6 @@ function bound(
     }
   }
   return bindings;
-}
-
-function superCallIn(init: ConstructorDeclaration) {
-  for (const statement of init.getStatements()) {
-    const call = Node.isExpressionStatement(statement)
-      ? statement.getExpression()
-      : undefined;
-    if (
-      call !== undefined &&
-      Node.isCallExpression(call) &&
-      call.getExpression().getKind() === SyntaxKind.SuperKeyword
-    ) {
-      return call;
-    }
-  }
-  return undefined;
 }
 
 /**
