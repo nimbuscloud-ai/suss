@@ -403,6 +403,45 @@ describe("statusFieldsOf with the resolution store", () => {
       .filter((text) => text === "name");
     expect(nameReads).toEqual([]);
   });
+
+  it("never evaluates an argument a subclass passes up to a base that only writes fields under a condition", () => {
+    const thrown = thrownExpressionIn(`
+      class BaseError extends Error {
+        extensions: Record<string, unknown>;
+        constructor(message: string, code?: string, extensions?: Record<string, unknown>) {
+          if (extensions === undefined) {
+            super(message);
+            this.extensions = { code };
+          } else {
+            super(message);
+            this.extensions = { ...extensions, code };
+          }
+        }
+      }
+      class InputError extends BaseError {
+        constructor(message: string, extensions?: Record<string, unknown>) {
+          super(message, "BAD_INPUT", extensions);
+        }
+      }
+      function fail(reason: string) {
+        throw new InputError(reason);
+      }
+    `);
+    const store = new ResolutionStore();
+    const asked = vi.spyOn(store, "resolveEvaluatedValue");
+
+    expect(statusFieldsRead(thrown, store)).toEqual({
+      fields: undefined,
+      unread: ["extensions"],
+    });
+    const file = thrown.getSourceFile();
+    expect([...positionsRead(file.getClassOrThrow("BaseError"))]).toEqual([]);
+    expect([...positionsRead(file.getClassOrThrow("InputError"))]).toEqual([]);
+    const passedUp = asked.mock.calls
+      .map(([node]) => node.getText())
+      .filter((text) => text === "reason" || text === "extensions");
+    expect(passedUp).toEqual([]);
+  });
 });
 
 describe("statusFieldsRead", () => {

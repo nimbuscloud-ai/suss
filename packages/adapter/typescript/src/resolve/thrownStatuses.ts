@@ -190,13 +190,14 @@ function argumentValues(
 
 /**
  * The positions of the constructor's arguments that can reach a field.
- * A parameter does when it is a parameter property, or when the
- * constructor reads it anywhere other than as a whole `super(...)`
- * argument at a position the base doesn't read, such as a message passed
- * on to `Error`. Every `super(...)` call counts, under a condition or not.
- * Evaluating an argument can mean reading other files, so the rest are
- * never evaluated. A class without a constructor passes every argument on
- * to its base.
+ * A parameter does when it is a parameter property. Any other parameter
+ * does only when the constructor evaluates something with its parameters
+ * bound, and reads the parameter anywhere other than as a whole
+ * `super(...)` argument at a position the base doesn't read, such as a
+ * message passed on to `Error`. Every `super(...)` call counts, under a
+ * condition or not. Evaluating an argument can mean reading other files,
+ * so the rest are never evaluated. A class without a constructor passes
+ * every argument on to its base.
  */
 export function positionsRead(
   declaration: ClassDeclaration,
@@ -213,8 +214,9 @@ export function positionsRead(
     return baseReads;
   }
 
+  const supers = superCallsIn(init);
   const passedOn = new Set(
-    superCallsIn(init).flatMap((call) =>
+    supers.flatMap((call) =>
       call
         .getArguments()
         .filter(
@@ -223,9 +225,11 @@ export function positionsRead(
     ),
   );
   const namesRead = new Set(
-    (init.getBody()?.getDescendantsOfKind(SyntaxKind.Identifier) ?? [])
-      .filter((one) => !passedOn.has(one))
-      .map((one) => one.getText()),
+    evaluatesWithParameters(init, supers, baseReads)
+      ? (init.getBody()?.getDescendantsOfKind(SyntaxKind.Identifier) ?? [])
+          .filter((one) => !passedOn.has(one))
+          .map((one) => one.getText())
+      : [],
   );
   const read = new Set<number>();
   init.getParameters().forEach((parameter, position) => {
@@ -258,6 +262,26 @@ function baseClassOf(declaration: ClassDeclaration): BaseClass {
     return { read: false, fields: { [ANY_FIELD]: null } };
   }
   return { read: true, declaration: base.declaration };
+}
+
+/**
+ * Whether reading the class evaluates anything with the constructor's
+ * parameters bound. Only a write to `this` that always runs and a
+ * `super(...)` argument the base reads are evaluated that way, so a
+ * parameter read in a condition or in a write that may not run reaches
+ * no field on its own.
+ */
+function evaluatesWithParameters(
+  init: ConstructorDeclaration,
+  supers: readonly CallExpression[],
+  baseReads: ReadonlySet<number>,
+): boolean {
+  return (
+    thisWritesIn(init).some((write) => write.always) ||
+    supers.some((call) =>
+      call.getArguments().some((_, position) => baseReads.has(position)),
+    )
+  );
 }
 
 /** Every `super(...)` call the constructor makes, under a condition or not. */
@@ -408,25 +432,44 @@ function writesToThis(
   fields: Fields,
   read: (written: Node) => Value,
 ): void {
-  const topLevel = new Set<Node>(init.getStatements());
-  for (const write of init.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
-    const target = write.getLeft();
-    if (
-      write.getOperatorToken().getKind() !== SyntaxKind.EqualsToken ||
-      !Node.isPropertyAccessExpression(target) ||
-      target.getExpression().getKind() !== SyntaxKind.ThisKeyword
-    ) {
-      continue;
-    }
-
-    const statement = write.getParent();
-    const field = target.getName();
-    if (statement !== undefined && topLevel.has(statement)) {
-      setField(fields, field, read(write.getRight()));
+  for (const write of thisWritesIn(init)) {
+    if (write.always) {
+      setField(fields, write.field, read(write.value));
     } else {
-      fields[field] = null;
+      fields[write.field] = null;
     }
   }
+}
+
+/** A `this.field = value` in a constructor. It always runs when it is a statement at the top of the body. */
+interface ThisWrite {
+  field: string;
+  value: Node;
+  always: boolean;
+}
+
+function thisWritesIn(init: ConstructorDeclaration): ThisWrite[] {
+  const topLevel = new Set<Node>(init.getStatements());
+  return init
+    .getDescendantsOfKind(SyntaxKind.BinaryExpression)
+    .flatMap((write) => {
+      const target = write.getLeft();
+      if (
+        write.getOperatorToken().getKind() !== SyntaxKind.EqualsToken ||
+        !Node.isPropertyAccessExpression(target) ||
+        target.getExpression().getKind() !== SyntaxKind.ThisKeyword
+      ) {
+        return [];
+      }
+      const statement = write.getParent();
+      return [
+        {
+          field: target.getName(),
+          value: write.getRight(),
+          always: statement !== undefined && topLevel.has(statement),
+        },
+      ];
+    });
 }
 
 /**
