@@ -7,6 +7,371 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.42.0 (2026-12-14)
+
+0.42.0 makes the first report suss gives on a project shorter and easier to trust: findings that share a cause print once, each one says how sure suss is, the report lists what suss couldn't read, and a route's statuses follow an exception to the handler that catches it.
+
+### Background
+
+suss records what each route can respond with by walking its handler's paths, then adds what the code around the handler contributes: a middleware that sends 401, a helper that raises, an error handler that turns an exception into a 404. `check` compares that list with every client that calls the route and with any OpenAPI document that describes it. A status missing from the list hides a client that doesn't handle it, and a status the route can't send becomes a finding about code that works.
+
+This release follows an exception from where it's raised to the handler that catches it, whether that's a `catch` in the same function, a `rescue` around the call, or an error handler registered with the framework, and puts the status that handler sends on the route. Where suss can't settle a step, the finding it leads to keeps its severity and is marked low confidence with the reason. Before, suss either left such a finding out or reported it as certain.
+
+### Breaking changes
+
+#### Findings suss used to leave out now count
+
+When suss read one side of a boundary only in part, it used to leave the finding out or print a `lowConfidence` note in its place. Now it reports the finding at its own severity, marked low confidence with the reason, and `--fail-on` counts it ([#1693](https://github.com/nimbuscloud-ai/suss/pull/1693)). A CI run that passed on 0.41.0 can fail on 0.42.0. To gate only on the findings suss is sure of, pass `--confidence high` to `check`, which also leaves the low ones out of the report and says how many it left out. The Claude Code plugin reads `SUSS_SUPERVISOR_CONFIDENCE` and the inspect-diff Action takes a `confidence` input for the same thing.
+
+#### The MCP server's `suss_check` and `suss_boundaries`
+
+`suss_check` returns `groups`, one per shared cause, where it returned `findings`. `total` and `findingCounts` are still there, and it takes a `confidence` argument ([#1693](https://github.com/nimbuscloud-ai/suss/pull/1693)). `suss_boundaries` lists each boundary once and counts distinct boundaries, where it counted pairs ([#1733](https://github.com/nimbuscloud-ai/suss/pull/1733)).
+
+#### For programs that read summaries
+
+The summary format stays at version 7, and every new field is optional. Three changes reach a program that reads summaries:
+
+- A `nullCheck` condition can have `strictly` ([#1728](https://github.com/nimbuscloud-ai/suss/pull/1728)). Validate against this release's JSON schema, since 0.41.0's doesn't allow extra properties there.
+- A `service-call` effect leaves out `method` when suss couldn't read the method the call sends ([#1722](https://github.com/nimbuscloud-ai/suss/pull/1722)).
+- A FastAPI model's definition key ends in `:request` or `:response`, since a pydantic model can have different keys in each direction ([#1713](https://github.com/nimbuscloud-ai/suss/pull/1713)). A tool that looked a definition up by its old key won't find it.
+
+### Highlights
+
+#### Findings grouped by cause, each with a confidence
+
+A first `check` could print one cause dozens of times, at error, without saying which field differed, and the findings worth acting on got lost among them. `map`, `check` and the MCP server also counted the same findings three different ways. Now a report prints the findings one cause explains once, lists the fields a body differs at, gives each finding a confidence, and counts them with one tally every surface shares ([#1693](https://github.com/nimbuscloud-ai/suss/pull/1693)):
+
+```
+[ERROR] providerContractViolation at 3 boundaries
+  cause: the code may return null at properties the declared schema marks optional and never null
+  boundary: fastapi (http) GET /parcels/{parcel_id}
+    Handler returns a body on status 200 that does not match the declared schema: label: the code may return null, and the declared schema says a string, or nothing; weight: the code may return null, and the declared schema says an integer, or nothing
+    provider: app/parcels.py::get_parcel (app/parcels.py:12)
+    consumer: openapi:openapi.yaml::get_parcel (openapi:openapi.yaml:5)
+  ...
+  to silence it at all 3, add to the rules in .sussignore.yml:
+    - kind: providerContractViolation
+      cause: "shape openapi:openapi.yaml null-where-optional"
+      reason: TODO say why you accept this
+────────────────────────────────────────────────────────────
+[WARNING] unhandledProviderCase
+  Provider produces status 404 but no consumer branch handles it
+  confidence: low, because part of the consumer could not be read, so it may handle this status there
+  provider: app/parcels.py::get_parcel (app/parcels.py:12)
+  consumer: web/src/parcels.ts::loadParcel (web/src/parcels.ts:3)
+  boundary: fastapi (http) GET /parcels/{parcel_id}
+────────────────────────────────────────────────────────────
+4 findings: 3 error, 1 warning (1 low confidence), 0 info
+3 of them come from 1 shared cause, each printed once with the boundaries it reaches.
+```
+
+A group prints one `.sussignore` rule that accepts every finding in it, by the transition its outcome comes from or by the new `cause` key. A low-confidence finding prints its reason, such as a condition suss couldn't read or a key whose name it couldn't settle ([#1718](https://github.com/nimbuscloud-ai/suss/pull/1718)). `check --json` adds `counts` and marks each grouped finding with its `group`, and `map` counts boundaries and findings the way `check` does and filters its page by confidence. To start with the findings suss is sure of, pass `--confidence high`. It leaves the low-confidence findings out of `check`, `--at`, `--since`, `--base` and `map`.
+
+#### What suss didn't read
+
+A report used to say a call isn't served, or a field isn't read, without saying which parts of the project suss never looked at. A folder of Vue components, a project deeper than `init` looks, or a library without a pack went unmentioned. Now every read writes down what it didn't read, and `check` lists it after the findings ([#1710](https://github.com/nimbuscloud-ai/suss/pull/1710), [#1711](https://github.com/nimbuscloud-ai/suss/pull/1711), [#1729](https://github.com/nimbuscloud-ai/suss/pull/1729)):
+
+```
+$ suss check
+Compared 1 boundary.
+
+No findings. Every compared boundary agreed.
+
+Not read (4):
+  /work/shop/apps/api/tsconfig.json: the options it takes from @shop/tsconfig/base.json, because that doesn't resolve here. Install the project's dependencies, or point extends at a file that exists.
+  apps/web: 1 Vue single-file component, because suss doesn't read that format.
+  tools/admin/apps/console: a project the axios pack would read, because init doesn't look that deep. Run `suss init tools/admin/apps/console`.
+  apps/api: the code that uses koa, because suss has no pack for koa.
+```
+
+`check --json` gives the same parts under `unread`, each with its folder, its files and the sides of a boundary it could be on, and the MCP server's `suss_status` lists the same lines. A partial run that the cache serves reports the same parts a full run does. The checker doesn't use the list yet, and findings and exit codes stay as they were. Working out what no single read can see runs the lookups `init` runs, which adds a few seconds to a `check` on a large monorepo when every read comes from the cache.
+
+#### `suss init` writes suss into agent instruction files
+
+A coding agent had to be told about suss by hand, with instructions pasted from the docs. `suss init --write`, and the interactive `init` when you say yes, now writes a marked block into the instruction files coding agents read ([#1747](https://github.com/nimbuscloud-ai/suss/pull/1747)):
+
+```md
+<!-- suss:start -->
+## suss
+
+suss checks both sides of each boundary in this repository, such as a route and the code that calls it, or a table and the code that reads and writes it.
+...
+### What suss reads here
+
+- `apps/api`: express, prisma
+- `apps/web`: react, fetch; contract: `apps/api/openapi.yaml` (openapi)
+
+### Not read by suss
+
+- `apps/admin`: Vue single-file components, a format suss doesn't read
+<!-- suss:end -->
+```
+
+It writes `AGENTS.md`, and also `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.windsurfrules`, `.cursor/rules/suss.mdc` or an Antigravity plugin's rules when the repository already has that file or its folder. It skips a `CLAUDE.md` or `GEMINI.md` that only points at `AGENTS.md`, and creates `AGENTS.md` when the repository doesn't have any of these files. Running it again rewrites only the text between the markers, even when `suss.json` is already there and left alone. A script that runs `init --write` now changes these files too.
+
+The guided `init` also installs only `@suss/cli`, which includes every pack. It used to add a package for each pack, and npm has some of those only as stale copies or not at all ([#1752](https://github.com/nimbuscloud-ai/suss/pull/1752)).
+
+#### Statuses an error handler sends
+
+A route whose helper throws, in an app whose error handler turns the throw into a status, looked as if it only ever sent 200. suss now follows the throw to the error handler and puts the handler's status on the route ([#1730](https://github.com/nimbuscloud-ai/suss/pull/1730), [#1743](https://github.com/nimbuscloud-ai/suss/pull/1743), [#1748](https://github.com/nimbuscloud-ai/suss/pull/1748), [#1764](https://github.com/nimbuscloud-ai/suss/pull/1764)):
+
+```ts
+class NotFound extends Error {
+  status = 404;
+}
+
+function loadOrder(id: string) {
+  const order = orders.get(id);
+  if (!order) throw new NotFound(`no order ${id}`);
+  return order;
+}
+
+const api = express.Router();
+api.get("/orders/:id", (req, res) => {
+  res.json(loadOrder(req.params.id));
+});
+
+app.use("/api", api);
+app.use((err, req, res, next) => {
+  res.status(err.status || 500).json({ error: err.message });
+});
+```
+
+```
+0.41.0  GET /api/orders/:id  -> 200
+0.42.0  GET /api/orders/:id  -> 200
+                             -> 404 { error }   when loadOrder throws NotFound
+```
+
+In Express, suss reads a thrown error's `status` or `statusCode` and puts it into `res.status(err.status || 500)`. When it can't read the status a throw sets, the 500 is low confidence. Middleware and error handlers reach a route in the order they were registered, through each `app.use` that mounts a router. An uncaught throw gets Express's own 500, and on Express 4 an async route's throw stays a throw unless `express-async-errors`, `express-async-handler` or a `catch` that calls `next(err)` passes it on.
+
+In FastAPI and Flask, a handler registered with `@app.exception_handler`, `add_exception_handler`, `exception_handlers={...}` written in the call, `register_error_handler` or `@bp.app_errorhandler` catches the classes it lists and their subclasses, nearest class first. An `HTTPException` subclass sends the status its constructor passes up.
+
+A status set on a line of its own before the response is sent is kept too, where the response used to come out as the framework's default ([#1745](https://github.com/nimbuscloud-ai/suss/pull/1745)):
+
+```ts
+app.get("/coupons/:code", (req, res) => {
+  if (!coupons.has(req.params.code)) {
+    res.status(404);
+    return res.send("no such coupon");
+  }
+  res.send(coupons.get(req.params.code));
+});
+```
+
+0.41.0 read both responses as 200. suss now reads a status set this way in Express (`res.status`, `res.statusCode =`, `res.writeHead`), Fastify (`reply.code`, `reply.status`), Next.js pages, Hono (`c.status`), FastAPI (`response.status_code`), Flask (`make_response`) and Rails (`response.status =`, `self.status =`). A NestJS handler that takes a plain `@Res()` gets the status and body it sends through `res`, where suss used to take its return as the response ([#1749](https://github.com/nimbuscloud-ai/suss/pull/1749)).
+
+A handler that sends through a function of its own, such as `sendError(res, 400, "id is required")` written as a statement, used to lose that response, because suss read the helper only when the handler returned its call. suss now follows the response object into any project function it is passed to, up to four calls down, and reads a status the helper writes from its parameter as the value this call passed. In Express and Next.js pages handlers, `pipeline(file, res)` and `file.pipe(res)` read as sends. When the response goes into code suss can't follow, such as a library, and the path ends without a send, the route gets a response suss didn't read, named after that call ([#1760](https://github.com/nimbuscloud-ai/suss/pull/1760)).
+
+A Fastify handler that sends from a callback returns `reply` to tell Fastify to wait, and 0.41.0 read each `return reply` as a 200 with no body. suss now reads `return reply`, `await reply`, `reply.hijack()` and `reply.sent = true` as the reply going out somewhere else, and reads Node's own response at `reply.raw`. A path through one of them that sends nothing gets a response suss didn't read. Next.js pages handlers also read `res.send(body)`, `res.status(n).send(body)` and `res.status(n).end()` ([#1761](https://github.com/nimbuscloud-ai/suss/pull/1761)).
+
+Still not read: FastAPI's `exception_handlers=` when the dictionary is in a variable, a handler registered for a status code such as `@app.exception_handler(404)` catching `abort(404)`, and an Express router mounted inside a function whose parameter isn't typed.
+
+#### A throw reaches the handler that catches it
+
+suss used to treat most throws as the end of the function, even when a `catch`, an `except` or a `rescue` right there would catch them. A client that throws on a failed status inside its own `try` looked as if the failure escaped to its caller ([#1754](https://github.com/nimbuscloud-ai/suss/pull/1754)):
+
+```ts
+export async function loadInvoice(id: string): Promise<Invoice | null> {
+  try {
+    const res = await fetch(`/api/invoices/${id}`);
+    if (!res.ok) {
+      throw new Error(`status ${res.status}`);
+    }
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+```
+
+Now the throw goes into the `catch`, and `loadInvoice` returns null when `!res.ok`. A call written after the throw in the `try` no longer counts on the path through the `catch`, which used to put a success toast on the path where the request failed. The same change runs through all three languages:
+
+- A `try` with several `except` clauses, or a Ruby method with its own `rescue`, keeps every handler and the `else`. A Rails action with a method-level `rescue` used to come out as always sending the rescue's status ([#1717](https://github.com/nimbuscloud-ai/suss/pull/1717)).
+- A `rescue` or `except` around a call catches what the helper raises before `rescue_from` or an app-wide handler sees it ([#1724](https://github.com/nimbuscloud-ai/suss/pull/1724)).
+- `raise e` raises again the class the clause lists, or any class under it, and a handler for a subclass may catch it ([#1750](https://github.com/nimbuscloud-ai/suss/pull/1750)).
+- Rails reads the classes in `rescue_from *HTTP_ERRORS` and `rescue *ERRORS`, where it took such a handler to catch anything ([#1724](https://github.com/nimbuscloud-ai/suss/pull/1724), [#1758](https://github.com/nimbuscloud-ai/suss/pull/1758)). A controller finds the parents of an exception class defined anywhere in the project, such as `lib/errors.rb` ([#1751](https://github.com/nimbuscloud-ai/suss/pull/1751)).
+
+ActiveRecord's `transaction`, `with_lock` and `create_or_find_by` stop a `Rollback` raised in their block, and so does ActiveSupport's `suppress(KeyError) { ... }`. `find_or_create_by` does from ActiveRecord 7.2, which suss reads from `Gemfile.lock` ([#1757](https://github.com/nimbuscloud-ai/suss/pull/1757)):
+
+```ruby
+class TransfersController < ApplicationController
+  rescue_from ActiveRecord::ActiveRecordError do
+    head :conflict
+  end
+
+  def create
+    Transfer.transaction do
+      @transfer = Transfer.create(transfer_params)
+      raise ActiveRecord::Rollback if params[:dry_run]
+    end
+    head :created
+  end
+end
+```
+
+`create` sends 201 whether or not the block raises, and doesn't send the 409. Still not read: a bare `raise` inside a `rescue`, which doesn't say a class, and a `Rollback` raised in a model callback that `save` or `update` runs.
+
+#### FastAPI bodies and OpenAPI documents
+
+suss took each pydantic attribute's name as its key. A model with `alias_generator=to_camel` then disagreed with the TypeScript client that reads `trackingCode`. It also read `response_model` only when it was a bare name. Now each model is read with the keys pydantic sends in a response and accepts in a request, and what the handler returns is read the way the route's response model sends it ([#1713](https://github.com/nimbuscloud-ai/suss/pull/1713)):
+
+```python
+class ApiModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+class Shipment(ApiModel):
+    tracking_code: str
+    weight_grams: int | None = None
+    internal_note: str = Field(exclude=True)
+
+@app.get("/shipments", response_model=list[Shipment])
+def list_shipments():
+    shipments = load_shipments()
+    return shipments
+```
+
+```
+0.41.0  GET /shipments  -> 200 shipments
+0.42.0  GET /shipments  -> 200 [Shipment]
+        Shipment:response  { trackingCode: text, weightGrams: integer | null }
+```
+
+A FastAPI `JSONResponse` sends its `content`, and a returned dict whose fields come from locals gets their values, such as `"done" | "pending"` for a status set in an `if` ([#1721](https://github.com/nimbuscloud-ai/suss/pull/1721)). When the project writes its own alias generator, which suss doesn't run, a finding about one of those keys is low confidence with that reason ([#1718](https://github.com/nimbuscloud-ai/suss/pull/1718)).
+
+OpenAPI 3.0 ignores every key written beside a `$ref`, which means a 3.0 document can't say that a field written as a bare `$ref` may be null, and FastAPI writes an optional nested model that way. suss took it to mean never null and reported every handler that returns null there. Now suss leaves null unstated in those places, and in a Swagger 2.0 schema without `x-nullable`, and `suss inspect` prints `null (unstated)`. A 3.1 type list is a union, a required `readOnly` field is optional in a request, and a required `writeOnly` field is optional in a response ([#1714](https://github.com/nimbuscloud-ai/suss/pull/1714)).
+
+A client that read a field under a nullable object or a `oneOf` got a warning with a blank field name, `Consumer reads  on status 200`. Now suss checks each variant: a field every variant has is covered, a field missing from every variant is reported, and a field only some have is low confidence unless the client's tests leave only the variants that have it. A read off a value the provider allows to be null, when the client doesn't check for null first, is a new `misreadProviderResponse` error at low confidence ([#1716](https://github.com/nimbuscloud-ai/suss/pull/1716), [#1728](https://github.com/nimbuscloud-ai/suss/pull/1728)).
+
+Still not read: query models taken through `Depends`, and a returned local that comes from a method returning a `Response`, which suss takes for the response model.
+
+#### Report a problem from where suss runs
+
+suss's output didn't say where to report a wrong finding or a crash. `suss feedback` drafts a report and prints a link to the GitHub form for it, for a wrong finding, a missed bug, a library suss doesn't have a pack for, or a crash ([#1755](https://github.com/nimbuscloud-ai/suss/pull/1755)). A crash now ends with the link:
+
+```
+Error: Cannot read properties of undefined (reading 'transitions')
+    at ...
+
+This looks like a bug in suss. Report it with the error above. Nothing is posted until you submit the form: https://github.com/nimbuscloud-ai/suss/issues/new?template=crash.yml&title=Crash%3A+&version=0.42.0&node=22&os=macOS
+```
+
+`check` prints one line after its findings with the form for a wrong finding. A run that doesn't pair anything, a project that doesn't match a pack, and an `ask` that needs a library suss doesn't have a pack for offer a support request, after a search of the existing requests to vote on. The MCP server has a `suss_feedback` tool, and the Claude Code plugin and the inspect-diff Action print the same links. suss doesn't post anything. A link fills in only values from lists suss keeps, such as its version, the OS family and a library one of its packs reads. It never fills in a path, a route or an identifier from your code.
+
+#### `inspect --at` and help for one command
+
+`suss inspect` printed every summary in the project, thousands of lines on a large app, and you couldn't ask it for one route. `inspect --at` takes the targets `check --at` and `ask` take: a route, a file, a file and line, a function, a table or a summary id ([#1698](https://github.com/nimbuscloud-ai/suss/pull/1698)):
+
+```
+$ suss inspect --at "GET /users/{id}"
+src/routes/users.ts
+└─ GET /users/{id}  (express handler | line 17)
+       if  !req.params.id
+         -> 400 { error }
+       elif  !db.findById()
+         -> 404 { error }
+           + db.findById
+       else
+         -> 200 { id, name, role }
+           + db.findById
+
+1 summary.
+```
+
+A bare `inspect` that prints more than 300 lines ends with a line pointing at `--at`. `suss <command> --help` prints that command's usage and flags, where it printed the whole manual, and `suss --help` still prints everything. The help now agrees with the reference pages, which it didn't for most commands ([#1701](https://github.com/nimbuscloud-ai/suss/pull/1701), [#1712](https://github.com/nimbuscloud-ai/suss/pull/1712)).
+
+#### Docs for building a pack
+
+`@suss/recognize`, the library the built-in packs are written with, has a Build a pack section in the docs ([#1735](https://github.com/nimbuscloud-ai/suss/pull/1735)). It walks through a pack for a made-up key-value client, from the declaration to `suss inspect` output, then gives a page for each kind of call (storage and SQL, HTTP requests, messages, invocations, callbacks, runtime reads) with TypeScript, Python and Ruby examples, and pages on route tables and on testing a pack:
+
+```ts
+const CALLS = storageCalls({
+  system: "stash",
+  client: declaredBy("stash-kv"),
+})
+  .methods({
+    get: { kind: "read", selector: { at: 0 } },
+    hset: { kind: "write", selector: { at: 0 }, fields: { at: 1 } },
+  })
+  .container(bucketOf)
+  .example('stash.get("ticket:42")');
+```
+
+#### Performance
+
+0.42.0 extracts 6 to 17% slower than 0.41.0. Most of the difference comes from features in this release: following a throw to the error handler that turns it into a status ([#1730](https://github.com/nimbuscloud-ai/suss/pull/1730)), reading a local by every write that reaches it ([#1744](https://github.com/nimbuscloud-ai/suss/pull/1744)), and keeping a function's own parameters as inputs when a summary traces where a value comes from ([#1753](https://github.com/nimbuscloud-ai/suss/pull/1753)).
+
+Before the release, the first and third of those cost far more than they do now. The first evaluated every argument of every project error a handler throws, running the code before each throw to do it. On a large NestJS server that added about 70 s. Now suss evaluates only the arguments a status field reads, and reads enum members and options made of literals without running anything. The third ran a function's statements again for every literal it traced. Those runs are now remembered. Both fixes write the same summaries as before ([#1762](https://github.com/nimbuscloud-ai/suss/pull/1762), [#1763](https://github.com/nimbuscloud-ai/suss/pull/1763)).
+
+These are CPU times (user plus sys) for `suss extract`, on one machine, with each version run in turn:
+
+| Project | 0.41.0 | 0.42.0 |
+|---|---:|---:|
+| A large public NestJS server with TypeORM, 8 GB heap | 266.1 s | 306.6 s |
+| A public NestJS server with TypeORM | 43.8 s | 51.3 s |
+| A public Next.js app | 86.8 s | 95.6 s |
+| A public Next.js app with Prisma | 108.4 s | 114.4 s |
+| A public NestJS GraphQL server with Prisma | 9.5 s | 10.1 s |
+| A public Rails app | 23.1 s | 24.8 s |
+| A public FastAPI app | 14.7 s | 15.6 s |
+
+A bare `suss check` on a monorepo is faster, because `init` reads the workspace once for each package's dependencies ([#1729](https://github.com/nimbuscloud-ai/suss/pull/1729)). On a public TypeScript monorepo with 28 packages, a second `check` on a warm cache took 67.6 s of wall time on 0.41.0 and takes 17.5 s on 0.42.0.
+
+The cache format changed ([#1711](https://github.com/nimbuscloud-ai/suss/pull/1711)), and the first run after upgrading reads every file again.
+
+### Fixes and improvements
+
+#### Findings and pairing
+
+- When a route returns one status in several situations, a client test that can't depend on the response, such as a prop or component state, no longer counts as telling them apart. Where suss used to say it couldn't compare them, `unhandledProviderCase` now says the client treats them all the same, at low confidence when suss can't tell whether a test reads the response ([#1746](https://github.com/nimbuscloud-ai/suss/pull/1746)).
+- A request whose options suss can't read, such as `fetch(url, load())`, no longer counts as a GET. It pairs with the route at its path when one method is served there, with every finding on it at low confidence, and otherwise it's listed under `unchecked.routes`. In Python and Ruby a call whose method suss can't read now gives a client, where before it didn't give one ([#1722](https://github.com/nimbuscloud-ai/suss/pull/1722)).
+- A request whose base URL comes from a name suss can't read, such as a constant set from `ENV.fetch("RELAY_URL", "")`, is marked as having an unread host. suss used to take the empty default and compare the call with the app's own routes ([#1676](https://github.com/nimbuscloud-ai/suss/pull/1676)).
+- A Python or Ruby route, which doesn't belong to a workspace, no longer takes a call away from another service that serves the same path. A route a deployment template declares pairs together with the handler it points at, and a React Router route no longer decides which service a call goes to ([#1692](https://github.com/nimbuscloud-ai/suss/pull/1692)).
+
+#### Every language
+
+- A call written under a guard, such as a Ruby modifier `if`, an `else`, an `except` or a `finally`, keeps that guard. In Ruby, `check_response(resp) if strict` used to raise on every path, and `update!(...) if params.key?(:email)` ran on every request ([#1715](https://github.com/nimbuscloud-ai/suss/pull/1715)).
+- A parameter that one caller fills with something suss can't read no longer settles on what the other callers pass. A status, URL or condition that came from the other callers is left open ([#1759](https://github.com/nimbuscloud-ai/suss/pull/1759)).
+- When a summary traces a value to where it comes from, a function's own parameter stays an input. suss used to take the one call in the project as what every caller passes, as in `Order.create(admin: !!flag)` called once with `false` ([#1753](https://github.com/nimbuscloud-ai/suss/pull/1753)).
+
+#### TypeScript
+
+- A local written more than once is read by what its writes leave. `let status = "pending"; if (paid) status = "done";` sends `"done"` or `"pending"`, where suss said `"pending"` at full confidence. A parameter a function writes again is no longer taken as what its caller passed ([#1706](https://github.com/nimbuscloud-ai/suss/pull/1706), [#1744](https://github.com/nimbuscloud-ai/suss/pull/1744)).
+- A destructuring that renames or nests, such as `const { id: label } = row` or `const { data: session } = useSession()`, reads the property it takes, where suss read the property named after the local ([#1700](https://github.com/nimbuscloud-ai/suss/pull/1700)).
+- A `switch` without a `default` no longer makes the code after it look unreachable, which marked a route's 404 as one that can never happen ([#1702](https://github.com/nimbuscloud-ai/suss/pull/1702)).
+- An array built with a spread, such as `[...byId.values()]`, has the items the spread adds, where it had the iterator as its item ([#1684](https://github.com/nimbuscloud-ai/suss/pull/1684)).
+- NestJS: a handler that takes a plain `@Res()` gets the status and body it sends through `res`, and `res.redirect(url)` keeps its 302 under a route status. A handler that passes `res` to a helper gives a response whose status suss couldn't read, at low confidence ([#1749](https://github.com/nimbuscloud-ai/suss/pull/1749)).
+
+#### Python
+
+- A test of a list or a dict that something else may have filled, such as `errors` after `first, second = check_rows(rows, errors)`, is left open. suss used to mark the branch as one that can't run, which dropped the route's 400 ([#1708](https://github.com/nimbuscloud-ai/suss/pull/1708)).
+- FastAPI: `include_router(make_router(), prefix="/api")` follows the function to the router it returns, and a route decorated on a helper's router parameter, where two places call the helper, is served under each router ([#1678](https://github.com/nimbuscloud-ai/suss/pull/1678), [#1680](https://github.com/nimbuscloud-ai/suss/pull/1680)).
+
+#### Ruby and Rails
+
+- A method whose result another call is made on, such as `connection` in `connection.exec_params(...)`, is followed, and its environment reads and database calls show up ([#1726](https://github.com/nimbuscloud-ai/suss/pull/1726)).
+- The arms of a `respond_to` block exclude each other, and a call in the `html` arm no longer shows up on the `json` response. `format.any(:html, :atom)` is a named arm, where suss took it for the catch-all and dropped the arm after it ([#1727](https://github.com/nimbuscloud-ai/suss/pull/1727)).
+- A project `scope` and `where.not` return the model's relation, and `Asset.ready.find(id)` is an `Asset`. A method that `define_method` creates from a class method, such as a concern's `class_methods` macro, is followed ([#1731](https://github.com/nimbuscloud-ai/suss/pull/1731)).
+- A body field that falls back over a value suss can't read, such as `ENV["REGION"] || "us"`, `ENV.fetch("REGION", "us")` or `params[:region] || "us"`, is `unknown` or `"us"`, where it was `"us"` alone ([#1719](https://github.com/nimbuscloud-ai/suss/pull/1719)).
+- `ENV["X"].present?` and `.blank?` count as code that handles the variable being unset, as `if ENV["X"]` already did ([#1742](https://github.com/nimbuscloud-ai/suss/pull/1742)).
+- A bare call no longer goes to a `def` written inside a block, such as a helper inside `RSpec.describe ... do` that happened to share a model method's name ([#1720](https://github.com/nimbuscloud-ai/suss/pull/1720)).
+
+#### CLI, init and MCP
+
+- The text suss prints and stores is reworded in plainer sentences, in the CLI, finding descriptions, the MCP tools, the map page and the plugin. JSON keys, rule ids, cause keys and finding kinds are the same, and `.sussignore` rules still match ([#1709](https://github.com/nimbuscloud-ai/suss/pull/1709)).
+- `suss init` reads a monorepo's workspace once for each package's dependencies, where it read it again for every lookup, which made it several times faster on a large monorepo before an install ([#1729](https://github.com/nimbuscloud-ai/suss/pull/1729)).
+- Two MCP servers of different versions on one repository no longer crash `suss_status` ([#1733](https://github.com/nimbuscloud-ai/suss/pull/1733)).
+- For pack authors: a pack declaration can state the sides of boundaries it reads with `sides`, which the Not read list uses. Terminals gain `statusWrites` and `sendsWrittenStatus`, Ruby packs `suppressingCalls`, and request packs `leavesArgumentsAlone`. All of them are optional ([#1710](https://github.com/nimbuscloud-ai/suss/pull/1710), [#1745](https://github.com/nimbuscloud-ai/suss/pull/1745), [#1757](https://github.com/nimbuscloud-ai/suss/pull/1757), [#1722](https://github.com/nimbuscloud-ai/suss/pull/1722)).
+
+#### Docs
+
+- The guides, reference and theory pages are reworded the way people talk, with plain headings, tables for reference and shorter paragraphs. Each CLI reference page opens with a run and a flag table. The findings catalog and the pack patterns reference are split into a page per category, and old links still go to the right heading ([#1683](https://github.com/nimbuscloud-ai/suss/pull/1683), [#1687](https://github.com/nimbuscloud-ai/suss/pull/1687), [#1689](https://github.com/nimbuscloud-ai/suss/pull/1689), [#1690](https://github.com/nimbuscloud-ai/suss/pull/1690), [#1694](https://github.com/nimbuscloud-ai/suss/pull/1694), [#1695](https://github.com/nimbuscloud-ai/suss/pull/1695), [#1696](https://github.com/nimbuscloud-ai/suss/pull/1696), [#1697](https://github.com/nimbuscloud-ai/suss/pull/1697), [#1699](https://github.com/nimbuscloud-ai/suss/pull/1699), [#1701](https://github.com/nimbuscloud-ai/suss/pull/1701), [#1712](https://github.com/nimbuscloud-ai/suss/pull/1712), [#1736](https://github.com/nimbuscloud-ai/suss/pull/1736), [#1737](https://github.com/nimbuscloud-ai/suss/pull/1737), [#1738](https://github.com/nimbuscloud-ai/suss/pull/1738), [#1739](https://github.com/nimbuscloud-ai/suss/pull/1739), [#1741](https://github.com/nimbuscloud-ai/suss/pull/1741)).
+- A Map page links to the example maps, the README and quickstart open with `npx @suss/cli check`, and the agent setup page and suss.sh/setup.md have an Antigravity tab ([#1681](https://github.com/nimbuscloud-ai/suss/pull/1681), [#1732](https://github.com/nimbuscloud-ai/suss/pull/1732), [#1734](https://github.com/nimbuscloud-ai/suss/pull/1734), [#1740](https://github.com/nimbuscloud-ai/suss/pull/1740)).
+
+#### Go, Rust and gRPC
+
+- Groundwork for Go, Rust and gRPC is in: a parser and project reader for Go and for Rust, the route table forms their routers use, and an `rpc` boundary. suss doesn't run the Go or Rust adapters yet and doesn't publish them, and the four gRPC packs (`grpc-js`, `connect`, `grpcio`, `grpc-ruby`) don't read anything yet ([#1677](https://github.com/nimbuscloud-ai/suss/pull/1677), [#1678](https://github.com/nimbuscloud-ai/suss/pull/1678), [#1679](https://github.com/nimbuscloud-ai/suss/pull/1679), [#1680](https://github.com/nimbuscloud-ai/suss/pull/1680), [#1682](https://github.com/nimbuscloud-ai/suss/pull/1682), [#1691](https://github.com/nimbuscloud-ai/suss/pull/1691), [#1703](https://github.com/nimbuscloud-ai/suss/pull/1703), [#1704](https://github.com/nimbuscloud-ai/suss/pull/1704), [#1705](https://github.com/nimbuscloud-ai/suss/pull/1705), [#1707](https://github.com/nimbuscloud-ai/suss/pull/1707), [#1756](https://github.com/nimbuscloud-ai/suss/pull/1756)).
+
 ## 0.41.0 (2026-11-30)
 
 0.41.0 finds more of the places where a client and a server disagree: a call to a route its service no longer serves, a response field the client reads that the route never sends, requests that used to be folded into another request or made through a generated client, and statuses a route sends from the helpers it calls.
