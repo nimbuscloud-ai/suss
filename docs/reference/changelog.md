@@ -315,7 +315,9 @@ These are CPU times (user plus sys) for `suss extract`, on one machine, with eac
 | A public Rails app | 23.1 s | 24.8 s |
 | A public FastAPI app | 14.7 s | 15.6 s |
 
-A bare `suss check` on a monorepo is faster, because `init` reads the workspace once for each package's dependencies ([#1729](https://github.com/nimbuscloud-ai/suss/pull/1729)). On a public TypeScript monorepo with 28 packages, a second `check` on a warm cache took 67.6 s of wall time on 0.41.0 and takes 17.5 s on 0.42.0.
+Without a `suss.json`, a bare `suss check` on a monorepo is faster, because `init` reads the workspace once for each package's dependencies ([#1729](https://github.com/nimbuscloud-ai/suss/pull/1729)). On a public TypeScript monorepo with 28 packages, a second `check` on a warm cache took 67.6 s of wall time on 0.41.0 and takes 17.5 s on 0.42.0.
+
+With a `suss.json`, a second `check` is slower. To write the "Not read" list, `check` now looks through the workspace for what the file leaves out, which 0.41.0 didn't do. On the same monorepo that change took the check from 11.2 s to 18.2 s.
 
 The cache format changed ([#1711](https://github.com/nimbuscloud-ai/suss/pull/1711)), and the first run after upgrading reads every file again.
 
