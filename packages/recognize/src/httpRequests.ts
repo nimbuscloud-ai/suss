@@ -3,13 +3,14 @@
  *
  *   requests.get("https://api.example.com/orders")
  *   session.request("POST", url)
- *   Faraday.new(url: "https://api.example.com/v1").get("orders")
+ *   client.post(url).json(&order).send()
  *
  * A chain says what the requests are made on, which methods send one and
  * where each takes its method and URL, where the client's construction
- * states a base URL, and what a caller can read off the response. The
- * adapter makes the function the call is written in a client of each
- * request the chain finds, so the chain doesn't record an effect itself.
+ * states a base URL, and what a caller can read off the response. A
+ * method can build a request that a later call sends, as `.send()` does
+ * above. The adapter makes the function the request is sent from a
+ * client of it, so the chain doesn't record an effect itself.
  */
 
 import { chainStart } from "./chain.js";
@@ -17,12 +18,12 @@ import { chainStart } from "./chain.js";
 import type { ClientResponse } from "@suss/extractor";
 import type {
   BaseJoin,
+  BuiltRequestDeclaration,
   Chain,
   HttpRequestEnding,
   Link,
   MethodMeaning,
   OneArgument,
-  RequestDeclaration,
   RequestMethod,
   SentAsNamed,
   UrlArgument,
@@ -73,12 +74,13 @@ export type BaseUrlPick = OneArgument & {
 /**
  * A methods table entry for each verb, each sending its method and
  * taking the URL where `url` says: `{ get: "GET", post: "POST" }`.
- * `declared` is added to every entry.
+ * `declared` is added to every entry, as the later call that sends a
+ * builder's request is for each of its verbs.
  */
 export function verbs(
   table: Readonly<Record<string, string>>,
   url: UrlArgument,
-  declared: RequestDeclaration = {},
+  declared: BuiltRequestDeclaration = {},
 ): Record<string, SentAsNamed> {
   return Object.fromEntries(
     Object.entries(table).map(([name, sends]) => [

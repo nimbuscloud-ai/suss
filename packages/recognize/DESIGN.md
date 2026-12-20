@@ -2521,6 +2521,64 @@ TypeScript reads a wrapper's library call again under each caller's
 values, and keeps one client unit per function, the first in the
 table's order.
 
+### A request a later call sends
+
+Some libraries build a request in one call and send it in another:
+
+```rust
+client.post(url).json(&order).send()
+```
+
+```python
+session.send(requests.Request("POST", url).prepare())
+```
+
+An entry says which later call sends its request with `sentBy`. `{
+chained: "send" }` is a call made on the request, or on a call chained
+after it. `{ passedTo: "send", at: 0 }` is a call that is passed the
+request as an argument, as `client.Do(req)` is. The hook makes no claim
+at the call that built the request. It makes the claim at the end call,
+because the response is that call's value, so the adapter reads what the
+caller does with the response off the call it was handed, the same as
+for a call that sends its own request. The claim says so with
+`read.sentLater`, since the places it gives for the URL and the method
+are arguments of the call that built the request.
+
+From a chained end the hook walks back through the receivers. From a
+passed end it starts at the call the argument was made by and walks
+back from there, which passes `.prepare()`. A receiver kept in a name
+assigned more than once is followed through each call it was written
+as, so `req = req.query(q)` in one branch still reaches the request
+call, once. The walk stops at the first call the table lists, and keeps
+it only when that entry says this end sends it. It gives up after 24
+calls. When a passed end is called on the client and the walk reaches
+no request call, as `client.Do(req)` does with a `req` the function was
+given, the claim is a request with its method and URL unread, so the
+function is still a client. A chained end gets no such claim, because
+its receiver is the request and can't say whether it came from the
+client. The hook's `entries` lists each end's method after the table's
+own, since TypeScript asks the hook only about a call whose method is
+listed there.
+
+`parts` says which calls set a part of the request other than its
+method and URL: `{ json: "body", query: "query", header: "headers",
+bearer_auth: "auth" }`. The hook reads the calls that set a part made
+on the request call's receiver before it, as resty's
+`client.R().SetBody(b).Post(url)` does, and the calls made on the
+request after it: those between it and the end, or for an entry whose
+call sends the request, every call chained on it. The client's origin
+is asked of the first call before the request call that sets a part,
+and the base is read off that call's receiver. `body` says where the
+request call takes its body as an argument. A body the program encoded
+first is read through `ValueOps.encoded`, which hands back the value
+that went into the encoder and the encoder's codec. The claim lists
+each part under `read.parts` with the call that set it and the value it
+was passed.
+
+`sentBy` and `parts` belong to each entry, since one library can have
+both kinds: `reqwest::get(url)` sends at once, and `client.get(url)`
+waits for `.send()`.
+
 ## A read of a runtime object
 
 `runtimeReads` records a read of an object the runtime provides and
