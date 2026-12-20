@@ -64,8 +64,15 @@ describe("literalValue", () => {
     ["'\\q'", "a char with an escape rustc doesn't have"],
     ['"\\q"', "a string with an escape rustc doesn't have"],
     ['"\\u{110000}"', "a code point past Unicode"],
+    ['"\\u0041"', "a \\u escape without braces"],
+    ["b'é'", "a byte literal that is more than one byte"],
+    ["1e999", "a float past what a number can be"],
   ])("gives null for %s, %s", (text) => {
     expect(literalValue(literal(text))).toBeNull();
+  });
+
+  it("reads a string that ends with a line continuation", () => {
+    expect(literalValue(literal('"parcel\\\n   "'))).toBe("parcel");
   });
 });
 
@@ -73,6 +80,11 @@ describe("unquoteRust", () => {
   it("gives null for text that isn't a string literal, or has hashes without r", () => {
     expect(unquoteRust("tracking")).toBeNull();
     expect(unquoteRust('#"tracking"#')).toBeNull();
+  });
+
+  it("gives null for a \\x escape without two hex digits", () => {
+    expect(unquoteRust('"\\xZZ"')).toBeNull();
+    expect(unquoteRust('"\\x4"')).toBeNull();
   });
 
   it("reads only strings as strings", () => {

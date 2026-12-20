@@ -277,6 +277,21 @@ describe("attributes the reader doesn't handle", () => {
     expect(shapes?.serialized).toEqual({ type: "unknown" });
     expect(shapes?.unread).toEqual(["serde", 'rename(sideways = "x")']);
   });
+
+  it.each([
+    ["rename = 7", "rename = 7"],
+    ["rename(serialize = 7)", "rename(serialize = 7)"],
+  ])(
+    "leaves a type unknown when a serde word's value isn't a string, as in %s",
+    (written, unread) => {
+      const shapes = shapesOf([
+        "#[derive(Serialize)]",
+        `struct Leg { #[serde(${written})] at: u8 }`,
+      ]);
+      expect(shapes?.serialized).toEqual({ type: "unknown" });
+      expect(shapes?.unread).toEqual([unread]);
+    },
+  );
 });
 
 describe("type forms", () => {
@@ -294,6 +309,87 @@ describe("type forms", () => {
     expect(
       shapesOf(["#[derive(Serialize)]", "struct Marker;"])?.serialized,
     ).toEqual(NULL);
+  });
+
+  it("reads a transparent tuple struct as its field, and a transparent struct with two fields as unknown", () => {
+    expect(
+      shapesOf([
+        "#[derive(Serialize)]",
+        "#[serde(transparent)]",
+        "struct Code(u16);",
+      ])?.serialized,
+    ).toEqual(INTEGER);
+    expect(
+      shapesOf([
+        "#[derive(Serialize)]",
+        "#[serde(transparent)]",
+        "struct Code { value: u16, check: u8 }",
+      ])?.serialized,
+    ).toEqual({ type: "unknown" });
+  });
+
+  it("leaves a tuple struct with more than one field unknown", () => {
+    expect(
+      shapesOf(["#[derive(Serialize)]", "struct Span(u32, u32);"])?.serialized,
+    ).toEqual({ type: "unknown" });
+  });
+
+  it("reads a type from another crate, and a generic type it doesn't know, as a reference to it", () => {
+    const shapes = shapesOf([
+      "#[derive(Serialize)]",
+      "struct Booking {",
+      "  at: chrono::DateTime<Utc>,",
+      "  id: uuid::Uuid,",
+      "  stops: Page<Stop>,",
+      "  window: timing::Option<u8>,",
+      "  span: (u32, u32),",
+      "}",
+    ]);
+    expect(shapes?.serialized).toEqual(
+      record({
+        at: { type: "ref", name: "DateTime" },
+        id: { type: "ref", name: "Uuid" },
+        stops: { type: "ref", name: "Page" },
+        window: { type: "ref", name: "Option" },
+        span: { type: "unknown" },
+      }),
+    );
+  });
+
+  it("renames a struct variant's fields by the variant's own rename_all over the enum's", () => {
+    const shapes = shapesOf([
+      "#[derive(Serialize)]",
+      '#[serde(rename_all_fields = "camelCase")]',
+      "enum Leg {",
+      '  #[serde(rename_all = "SCREAMING_SNAKE_CASE")] Rerouted { new_depot: String },',
+      "  Held { held_by: String },",
+      "}",
+    ]);
+    expect(shapes?.serialized).toEqual(
+      union(
+        record({ Rerouted: record({ NEW_DEPOT: TEXT }) }),
+        record({ Held: record({ heldBy: TEXT }) }),
+      ),
+    );
+  });
+
+  it("adds a spread for a flattened type that isn't a struct or an enum", () => {
+    const root = parseRustSync(
+      [
+        "type Extra = HashMap<String, String>;",
+        "#[derive(Serialize)]",
+        "struct Parcel { id: u64, #[serde(flatten)] extra: Extra }",
+        "",
+      ].join("\n"),
+    ).rootNode;
+    const itemOf = (type: string): RustNode | null =>
+      root.namedChildren.find((node) => node.type === type) ?? null;
+    const item = itemOf("struct_item");
+    const shapes =
+      item === null ? null : serdeShapes(item, () => itemOf("type_item"));
+    expect(shapes?.serialized).toEqual(
+      record({ id: INTEGER }, { spreads: [{ sourceText: "Extra" }] }),
+    );
   });
 
   it("reads an enum as externally tagged, renaming its variants", () => {

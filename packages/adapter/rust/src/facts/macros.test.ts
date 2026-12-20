@@ -50,6 +50,18 @@ fn track(base: &str, id: u64, leg: u8) -> String {
     ]);
   });
 
+  it("reads a hole written with an argument's position", async () => {
+    const at = await expressionFacts(
+      'fn label(id: u64) -> String { format!("{0}-{0}", id) }\n',
+    );
+    const call = 'format!("{0}-{0}", id)';
+    expect(at.rows("holeAt")).toEqual([
+      [call, "0", "id"],
+      [call, "2", "id"],
+    ]);
+    expect(at.rows("partAt")).toEqual([[call, "1", "-"]]);
+  });
+
   it("states no template for a format string with a width taken from an argument", async () => {
     const at = await expressionFacts(
       'fn pad(w: usize) -> String { format!("{:1$}", "box", w) }\n',
@@ -112,6 +124,20 @@ fn report(out: &mut Out, n: u32) { println!("{} parcels", n); write!(out, "{}", 
     ]);
   });
 
+  it("leaves vec! opaque when its tokens don't parse as a list", async () => {
+    const at = await expressionFacts(
+      "fn stops() -> Vec<Stop> { vec![north south] }\n",
+    );
+    expect(at.rows("holdsProperty")).toEqual([]);
+    expect(at.macros).toEqual([
+      expect.objectContaining({
+        path: "vec",
+        form: "opaque",
+        reason: "its tokens don't parse in the form its macro is read in",
+      }),
+    ]);
+  });
+
   it("reads only the value matches! tests, and none of stringify!'s tokens", async () => {
     const at = await expressionFacts(`
 fn arrived(leg: Leg) -> bool {
@@ -166,11 +192,25 @@ fn body(parcel: &Parcel) -> Value {
     expect(at.rows("writtenValue").flat()).toEqual(["doc!(id)"]);
   });
 
+  it("reads a key written as several tokens as a key the program works out", async () => {
+    const at = await expressionFacts(
+      "fn body(leg: &Leg) -> Value { doc!({ leg.code(): 1 }) }\n",
+      { macros: PACK_MACROS },
+    );
+    expect(at.rows("computedKeyAt")).toEqual([
+      ["doc!({ leg.code(): 1 })", "0", "leg.code()"],
+    ]);
+  });
+
   it.each([
     ["a value that isn't one expression", 'doc!({ "id": a b })'],
     ["a key that isn't one expression", "doc!({ (a b): 1 })"],
     ["an element that isn't one expression", "doc!([a b])"],
     ["an empty body", "doc!()"],
+    ["an entry without a colon", 'doc!({ "id" })'],
+    ["an entry without a key", "doc!({ : 1 })"],
+    ["two commas in an object", 'doc!({ "a": 1,, "b": 2 })'],
+    ["two commas in an array", "doc!([1,, 2])"],
   ])("leaves a JSON body opaque for %s", async (_what, call) => {
     const at = await expressionFacts(`fn body() -> Value { ${call} }\n`, {
       macros: PACK_MACROS,
@@ -203,6 +243,20 @@ fn body(parcel: &Parcel) -> Value {
       ["Courier::connect(DEPOT_URL)", "Courier::connect"],
     ]);
     expect(at.macros.map((read) => read.form)).toEqual(["items"]);
+  });
+
+  it("leaves items opaque when they don't parse", async () => {
+    const at = await expressionFacts(
+      "once_static! { static ref COURIER: = connect(); }\n",
+      { macros: PACK_MACROS },
+    );
+    expect(at.rows("call")).toEqual([]);
+    expect(at.macros).toEqual([
+      expect.objectContaining({
+        form: "opaque",
+        reason: "its tokens don't parse in the form its macro is read in",
+      }),
+    ]);
   });
 });
 

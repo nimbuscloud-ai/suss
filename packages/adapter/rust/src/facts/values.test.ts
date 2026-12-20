@@ -181,6 +181,20 @@ fn fee(zone: Zone) -> u32 {
     expect(at.rows("conditionalBranch")).toEqual([]);
   });
 
+  it("states no branch for an if branch that panics or returns", async () => {
+    const at = await expressionFacts(`
+fn rate(express: bool, weight: u32) -> u32 {
+    let fee = if express { panic!("closed") } else { 10 };
+    let late = if weight > 9 { return 0; } else { weight };
+    fee + late
+}
+`);
+    expect(at.rows("conditionalBranch").map(([, value]) => value)).toEqual([
+      "10",
+      "weight",
+    ]);
+  });
+
   it("falls back from an Option to the value unwrap_or gives", async () => {
     const at = await expressionFacts(`
 fn pick(a: Option<u32>, b: Option<u32>, c: Option<u32>, d: Option<u32>) {
@@ -261,6 +275,29 @@ fn weigh(scale: &Scale) -> u32 {
     );
     expect(at.rows("fallbackBranch")).toEqual([]);
     expect(at.rows("writtenValue").flat()).toEqual(["scale.read()"]);
+  });
+
+  it("states no value for a bare return, or a closure or a block that ends with a call statement", async () => {
+    const at = await expressionFacts(`
+fn ship(parcel: Parcel) {
+    if parcel.held { return; }
+    let log = || { record(parcel.id); };
+    let noted = { record(parcel.id); };
+}
+`);
+    expect(at.rows("returnsValue")).toEqual([]);
+    expect(at.rows("fallbackBranch")).toEqual([]);
+  });
+
+  it("states a closure written outside any function as a function inside none", async () => {
+    const at = await expressionFacts(
+      "static ZONES: Lazy<Vec<Zone>> = Lazy::new(|| load_zones());\n",
+    );
+    expect(at.rows("inlineFn").flat()).toEqual(["|| load_zones()"]);
+    expect(at.rows("containsFn")).toEqual([]);
+    expect(at.rows("returnsValue")).toEqual([
+      ["|| load_zones()", "load_zones()"],
+    ]);
   });
 });
 
