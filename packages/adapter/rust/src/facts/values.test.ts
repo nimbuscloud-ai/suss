@@ -1,0 +1,256 @@
+import { describe, expect, it } from "vitest";
+
+import { expressionFacts } from "../macros/__fixtures__/expressionFacts.js";
+
+describe("calls", () => {
+  const SOURCE = `
+fn dispatch(courier: &Courier, parcel: Parcel) -> Receipt {
+    let label = courier.label(parcel.id, "express");
+    courier.send(fetch_rate().await?, &label)
+}
+`;
+
+  it("states a call with its callee and each argument by position", async () => {
+    const at = await expressionFacts(SOURCE);
+    expect(at.rowsAt("call", 'courier.label(parcel.id, "express")')).toEqual([
+      ['courier.label(parcel.id, "express")', "courier.label"],
+    ]);
+    expect(at.rowsAt("callArg", 'courier.label(parcel.id, "express")')).toEqual(
+      [
+        ['courier.label(parcel.id, "express")', "0", "parcel.id"],
+        ['courier.label(parcel.id, "express")', "1", '"express"'],
+      ],
+    );
+  });
+
+  it("keys an argument through & and .await, and states ? as passing on its value", async () => {
+    const at = await expressionFacts(SOURCE);
+    expect(
+      at.rowsAt("callArg", "courier.send(fetch_rate().await?, &label)"),
+    ).toEqual([
+      ["courier.send(fetch_rate().await?, &label)", "0", "fetch_rate().await?"],
+      ["courier.send(fetch_rate().await?, &label)", "1", "label"],
+    ]);
+    expect(at.rowsAt("fallbackBranch", "fetch_rate().await?")).toEqual([
+      ["fetch_rate().await?", "fetch_rate()"],
+    ]);
+  });
+
+  it("calls a method through its field expression, and puts each call in the function", async () => {
+    const at = await expressionFacts(SOURCE);
+    expect(
+      at.rowsAt("call", "courier.send(fetch_rate().await?, &label)"),
+    ).toEqual([["courier.send(fetch_rate().await?, &label)", "courier.send"]]);
+    expect(at.rows("readsProperty")).toEqual([]);
+    expect(at.rows("makesCall").map(([, call]) => call)).toEqual([
+      'courier.label(parcel.id, "express")',
+      "courier.send(fetch_rate().await?, &label)",
+      "fetch_rate()",
+    ]);
+  });
+
+  it("knows a call in a test module or a method from one in plain code", async () => {
+    const at = await expressionFacts(`
+fn ship() { post_office(); }
+impl Depot { fn open(&self) { unlock(); } }
+#[cfg(test)]
+mod checks { fn rehearse() { dry_run(); } }
+#[test]
+fn drill() { practice(); }
+`);
+    expect(at.rows("callOutsideTests").flat()).toEqual([
+      "post_office()",
+      "unlock()",
+    ]);
+    expect(at.rows("callOutsideMethod").flat()).toEqual([
+      "post_office()",
+      "dry_run()",
+      "practice()",
+    ]);
+  });
+
+  it("puts every call of a test file in tests", async () => {
+    const at = await expressionFacts("fn ship() { post_office(); }\n", {
+      inTests: true,
+    });
+    expect(at.rows("call").flat()).toEqual(["post_office()", "post_office"]);
+    expect(at.rows("callOutsideTests")).toEqual([]);
+  });
+});
+
+describe("literals and collections", () => {
+  it("states a struct literal as a call of its type with each field", async () => {
+    const at = await expressionFacts(`
+fn build(weight: u32, base: Parcel) -> Parcel {
+    Parcel { weight, zone: Zone::North, ..base }
+}
+`);
+    const literal = "Parcel { weight, zone: Zone::North, ..base }";
+    expect(at.rowsAt("call", literal)).toEqual([[literal, "Parcel"]]);
+    expect(at.rowsAt("callArgCount", literal)).toEqual([[literal, "2"]]);
+    expect(at.rowsAt("holdsProperty", literal)).toEqual([
+      [literal, "weight", "weight"],
+      [literal, "zone", "Zone::North"],
+    ]);
+    expect(at.rowsAt("holdsUnderKey", literal)).toEqual([[literal, "base"]]);
+  });
+
+  it("states a tuple and an array by position, and a repeat by its element", async () => {
+    const at = await expressionFacts(`
+fn pack() { let pair = (1, "box"); let crates = [crate_a, crate_b]; let pallet = [0u8; 16]; }
+`);
+    expect(at.rowsAt("holdsProperty", '(1, "box")')).toEqual([
+      ['(1, "box")', "0", "1"],
+      ['(1, "box")', "1", '"box"'],
+    ]);
+    expect(at.rowsAt("writtenEntryAt", "[crate_a, crate_b]")).toEqual([
+      ["[crate_a, crate_b]", "0", "crate_a", "value"],
+      ["[crate_a, crate_b]", "1", "crate_b", "value"],
+    ]);
+    expect(at.rows("eachElement")).toEqual([["[0u8; 16]", "0u8"]]);
+  });
+
+  it("reads an entry under a written key, and any entry under a worked-out one", async () => {
+    const at = await expressionFacts(`
+fn look(rates: Rates, zone: usize) { let a = rates["north"]; let b = rates[zone]; let c = rates[1..3]; }
+`);
+    expect(at.rows("readsEntry")).toEqual([
+      ['rates["north"]', "rates", "north"],
+    ]);
+    expect(at.rows("readsKeyed")).toEqual([["rates[zone]", "rates", "zone"]]);
+    expect(at.rows("choosesWrittenEntry")).toEqual([["rates[zone]", "rates"]]);
+  });
+
+  it("states -x and !x as written values, and keys *x as x", async () => {
+    const at = await expressionFacts(
+      "fn net(gross: i32, held: bool, rate: &i32) -> i32 { let a = -gross; let b = !held; *rate }\n",
+    );
+    expect(at.rows("writtenValue").flat()).toEqual(["-gross", "!held"]);
+    expect(at.rows("returnsValue").map(([, value]) => value)).toEqual(["rate"]);
+  });
+
+  it("states what a comparison compares", async () => {
+    const at = await expressionFacts(
+      "fn heavy(w: u32) -> bool { w >= LIMIT && w + 1 != 0 }\n",
+    );
+    expect(at.rows("comparesWith")).toEqual([
+      ["w >= LIMIT", "w", ">=", "LIMIT"],
+      ["w + 1 != 0", "w + 1", "!=", "0"],
+    ]);
+  });
+});
+
+describe("branches", () => {
+  it("states each branch of an if and a match that gives a value", async () => {
+    const at = await expressionFacts(`
+fn fee(zone: Zone) -> u32 {
+    let base = if express { 20 } else { 10 };
+    match zone {
+        Zone::North => base,
+        Zone::South => { base + 5 }
+        Zone::Lost => return 0,
+        _ => panic!("no zone"),
+    }
+}
+`);
+    expect(
+      at.rowsAt("conditionalBranch", "if express { 20 } else { 10 }"),
+    ).toEqual([
+      ["if express { 20 } else { 10 }", "20"],
+      ["if express { 20 } else { 10 }", "10"],
+    ]);
+    expect(
+      at.rows("conditionalBranch").filter(([m]) => m?.startsWith("match")),
+    ).toEqual([
+      [expect.stringMatching(/^match/), "base"],
+      [expect.stringMatching(/^match/), "base + 5"],
+    ]);
+  });
+
+  it("states no branch for an if without an else", async () => {
+    const at = await expressionFacts("fn note() { if late { warn(); } }\n");
+    expect(at.rows("conditionalBranch")).toEqual([]);
+  });
+
+  it("falls back from an Option to the value unwrap_or gives", async () => {
+    const at = await expressionFacts(`
+fn pick(a: Option<u32>, b: Option<u32>, c: Option<u32>, d: Option<u32>) {
+    let w = a.unwrap_or(1);
+    let x = b.unwrap_or_else(|| 2);
+    let y = c.unwrap_or_default();
+    let z = d.unwrap_or_else(fallback_weight);
+}
+`);
+    expect(at.rows("fallbackBranch")).toEqual([
+      ["a.unwrap_or(1)", "a"],
+      ["a.unwrap_or(1)", "1"],
+      ["b.unwrap_or_else(|| 2)", "b"],
+      ["b.unwrap_or_else(|| 2)", "2"],
+      ["c.unwrap_or_default()", "c"],
+      ["c.unwrap_or_default()", "()"],
+      ["d.unwrap_or_else(fallback_weight)", "d"],
+      ["d.unwrap_or_else(fallback_weight)", "(fallback_weight)"],
+    ]);
+  });
+});
+
+describe("functions", () => {
+  it("states a closure and an async block as functions inside the one they are written in", async () => {
+    const at = await expressionFacts(`
+fn route(stops: Vec<Stop>) -> Plan {
+    let near = stops.iter().filter(|s| s.close).count();
+    let later = async move { near };
+    Plan::new(near)
+}
+`);
+    expect(at.rows("inlineFn").flat()).toEqual([
+      "|s| s.close",
+      "async move { near }",
+    ]);
+    expect(at.rows("func").flat()).toEqual(["async move { near }"]);
+    expect(at.rows("containsFn").map(([, inner]) => inner)).toEqual([
+      "|s| s.close",
+      "async move { near }",
+    ]);
+    expect(
+      at.rows("returnsValue").map(([fn, value]) => [fn?.slice(0, 8), value]),
+    ).toEqual([
+      ["fn route", "Plan::new(near)"],
+      ["|s| s.cl", "s.close"],
+      ["async mo", "near"],
+    ]);
+  });
+
+  it("states what return gives, and nothing for a fn with no return type", async () => {
+    const at = await expressionFacts(`
+fn first(stops: &[Stop]) -> Option<Stop> { if stops.is_empty() { return None; } Some(stops[0]) }
+fn log(stop: Stop) { record(stop) }
+`);
+    expect(at.rows("returnsValue").map(([, value]) => value)).toEqual([
+      "Some(stops[0])",
+      "None",
+    ]);
+  });
+
+  it("states a block and an unsafe block written as values as passing on their tail", async () => {
+    const at = await expressionFacts(`
+fn weigh(scale: &Scale) -> u32 {
+    let tare = { scale.zero(); scale.read() };
+    let raw = unsafe { scale.raw() };
+    tare + raw
+}
+`);
+    expect(at.rows("fallbackBranch")).toEqual([
+      ["{ scale.zero(); scale.read() }", "scale.read()"],
+      ["unsafe { scale.raw() }", "scale.raw()"],
+    ]);
+  });
+
+  it("gives no value for a block that ends with a statement, or an empty one", async () => {
+    const at = await expressionFacts(
+      "fn weigh(scale: &Scale) { let a = { let t = scale.read(); }; let b = {}; }\n",
+    );
+    expect(at.rows("fallbackBranch")).toEqual([]);
+    expect(at.rows("writtenValue").flat()).toEqual(["scale.read()"]);
+  });
+});
