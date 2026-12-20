@@ -15,6 +15,7 @@ import { nodeOfKey, noteKeyRead } from "@suss/resolution";
 import { Evaluator, force, literalOf, writtenLiteralOf } from "@suss/values";
 
 import { enclosingFunction, field } from "../ast.js";
+import { BUILTINS_READING_ARGUMENTS } from "../facts/languageWords.js";
 import {
   constructionSites,
   evaluatedAsOf,
@@ -37,10 +38,11 @@ import { pythonSoundLowering } from "./soundLowering.js";
 
 import type { ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { CallForks, RequestRecognizer } from "@suss/extractor";
+import type { CallForks } from "@suss/extractor";
 import type { Origin, Value } from "@suss/values";
 import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
+import type { ArgumentsLeftAloneBy } from "./argumentsLeftAlone.js";
 import type { EvaluationContext } from "./lowering.js";
 
 export interface EvaluatedFile {
@@ -64,21 +66,37 @@ const modulesByTree = new WeakMap<object, ModuleBinding>();
 
 /**
  * Register the parsed project, so reads through `db` can follow the
- * facts back to nodes. `argumentsLeftAloneBy` are the request
- * recognizers whose packs mark some calls as leaving their arguments
- * alone.
+ * facts back to nodes. `leftAloneBy` says which calls the run's packs
+ * mark as leaving their arguments alone.
  */
 export function bindEvaluator(
   db: Database,
   nodes: ProjectNodes,
-  argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
+  leftAloneBy: ArgumentsLeftAloneBy = NOTHING_LEFT_ALONE,
 ): void {
   for (const entry of nodes.files) {
     modulesByTree.set(entry.root.tree, entry.module);
   }
-  const bound = projectOver(db, nodes, argumentsLeftAloneBy);
+  const bound = projectOver(db, nodes, leftAloneBy);
   projects.set(db, bound);
   startEvaluators(db, bound.context);
+}
+
+const NOTHING_LEFT_ALONE: ArgumentsLeftAloneBy = { hooks: [], words: [] };
+
+/**
+ * Whether a call suss can't follow reads what it is given and writes
+ * none of it back: a builtin the language says so of, or a call one of
+ * the run's packs declares.
+ */
+export function readsArgumentsOnly(call: PyNode, db: Database): boolean {
+  const callee = field(call, "function");
+  const origin = callee === null ? null : calleeOrigin(callee);
+  return (
+    (origin?.module === "builtins" &&
+      BUILTINS_READING_ARGUMENTS.has(origin.name)) ||
+    projects.get(db)?.context.leavesArgumentsAlone?.(call) === true
+  );
 }
 
 function startEvaluators(db: Database, context: EvaluationContext): void {
@@ -515,7 +533,7 @@ interface BoundProject {
 function projectOver(
   db: Database,
   nodes: ProjectNodes,
-  argumentsLeftAloneBy: readonly RequestRecognizer[],
+  leftAloneBy: ArgumentsLeftAloneBy,
 ): BoundProject {
   const filesByRoot = new Map<number, EvaluatedFile>();
   const rootsByFile = new Map<string, PyNode>();
@@ -535,8 +553,9 @@ function projectOver(
   const context: EvaluationContext = {
     leavesArgumentsAlone: argumentsLeftAloneIn(
       db,
-      argumentsLeftAloneBy,
+      leftAloneBy,
       fileOf,
+      calleeOrigin,
     ),
     writtenTo: (node, site) => {
       const key = keyOf(node);

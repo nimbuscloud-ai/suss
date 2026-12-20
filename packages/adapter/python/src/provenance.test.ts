@@ -563,6 +563,14 @@ describe("what a route reads from the function around it", () => {
       "    def show(self):",
       "        return self.last",
       "",
+      "class Keeper:",
+      "    def __init__(self, box):",
+      "        box['last'] = 1",
+      "",
+      "class Reader:",
+      "    def __init__(self, box):",
+      "        self.seen = box.get('last')",
+      "",
     ]);
     const unit = await unitNamed(name, [app], [fastapiLike]);
     return unit.transitions
@@ -675,6 +683,12 @@ describe("what a route reads from the function around it", () => {
     ["append", "rows.append(1)", "rows"],
     ["update", "cache.update({})", "cache"],
     ["a function passed to a call", "list(map(bump, [1]))", "cache"],
+    [
+      "a call suss can't follow",
+      "from vendor import send; send(cache)",
+      "cache",
+    ],
+    ["a class whose __init__ writes through it", "Keeper(cache)", "cache"],
   ])(
     "leaves a captured value unresolved when the route hands it to %s",
     async (_, statement, name) => {
@@ -687,6 +701,8 @@ describe("what a route reads from the function around it", () => {
   it.each([
     ["a function that only reads it", "peek(cache)", "cache"],
     ["a method that only reads self", "box.show()", "box"],
+    ["a builtin that only reads it", "print(cache)", "cache"],
+    ["a class whose __init__ only reads it", "Reader(cache)", "cache"],
   ])(
     "reads a captured value handed to %s as state",
     async (_, statement, name) => {

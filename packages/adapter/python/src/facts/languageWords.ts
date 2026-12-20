@@ -23,6 +23,31 @@ export const BUILTINS_LEAVING_ARGUMENTS_ALONE: ReadonlySet<string> = new Set([
   "bool",
 ]);
 
+/**
+ * The builtins that read what they are given and write none of it back,
+ * though reading may run a dunder method the program defines, so the
+ * evaluator trusts only the stricter list above. Whether a run writes
+ * through a value reads both. A builtin that iterates its argument is
+ * left out, since iterating a generator moves it on.
+ */
+export const BUILTINS_READING_ARGUMENTS: ReadonlySet<string> = new Set([
+  ...BUILTINS_LEAVING_ARGUMENTS_ALONE,
+  ...CONVERTING_BUILTINS,
+  "isinstance",
+  "issubclass",
+  "hasattr",
+  "getattr",
+  "callable",
+  "repr",
+  "hash",
+  "id",
+  "type",
+  "print",
+  "format",
+  "abs",
+  "round",
+]);
+
 /** The builtin that reads an attribute by a name it is given. */
 export const ATTRIBUTE_GETTER = "getattr";
 

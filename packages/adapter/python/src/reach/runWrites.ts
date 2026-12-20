@@ -8,10 +8,12 @@
  * - `setattr` or `delattr` with the value first;
  * - a call of a function that writes through the parameter the value is
  *   passed as, a method's receiver included, as deep as a run's calls go;
- * - another name set to it, as in `box = cache`, written through.
- *
- * A call suss can't follow doesn't count as writing what it is passed.
+ * - another name set to it, as in `box = cache`, written through;
+ * - a call suss can't follow, unless the language or a pack says the
+ *   function leaves its arguments alone.
  */
+
+import { calleeOutcomeOf, memberOf, resolutionProgram } from "@suss/resolution";
 
 import {
   children,
@@ -32,9 +34,11 @@ import {
 import {
   moduleOf,
   nodeOfResolutionKey,
+  readsArgumentsOnly,
   resolutionKeyOf,
 } from "../values/evaluator.js";
 import { originOf } from "../values/origin.js";
+import { CONSTRUCTOR_METHOD } from "./resolveCallee.js";
 import { MOST_FUNCTIONS } from "./unitCalls.js";
 
 import type { Database } from "@suss/datalog";
@@ -75,11 +79,19 @@ const HAND_OFF_WRITES: {
 } = {
   receiver: ({ call, method }, walk) =>
     RECEIVER_WRITES.has(method) ||
-    writesThroughCall(call, walk, (fnKey) => receiverOf(fnKey, walk.facts)),
+    writesThroughCall(
+      call,
+      walk,
+      (fnKey) => receiverOf(fnKey, walk.facts),
+      () => false,
+    ),
   argument: ({ call, argument }, walk) =>
     setsAttributeOf(call, argument) ||
-    writesThroughCall(call, walk, (fnKey, fn) =>
-      parameterFor(argument, fnKey, fn, walk.facts),
+    writesThroughCall(
+      call,
+      walk,
+      (fnKey, fn) => parameterFor(argument, fnKey, fn, walk.facts),
+      () => !readsArgumentsOnly(call, walk.facts),
     ),
 };
 
@@ -111,15 +123,21 @@ function handOffWrites(handOff: HandOff, walk: Walk): boolean {
 
 /**
  * Whether the function a call settles on writes through the parameter
- * `parameterOf` picks, or a function written inside it does.
+ * `parameterOf` picks, or a function written inside it does. A call suss
+ * can't follow writes what `unread` says.
  */
 function writesThroughCall(
   call: PyNode,
   walk: Walk,
   parameterOf: (fnKey: string, fn: PyNode) => string | null,
+  unread: () => boolean,
 ): boolean {
-  const followed = followedFunction(call, walk.facts);
+  const followed = calledBy(call, walk.facts);
   if (followed === null) {
+    return unread();
+  }
+
+  if (followed === NOTHING_RUNS) {
     return false;
   }
 
@@ -145,10 +163,13 @@ function writesThroughOwnName(fn: PyNode, name: string, walk: Walk): boolean {
   );
 }
 
-function followedFunction(
-  call: PyNode,
-  facts: Database,
-): { key: string; node: PyNode } | null {
+/** What a call runs: a function suss follows, nothing at all, or null when suss can't tell. */
+type Called = { key: string; node: PyNode } | typeof NOTHING_RUNS | null;
+
+/** Calling a class that writes no `__init__` and has no base runs nothing of the program's. */
+const NOTHING_RUNS = "nothing";
+
+function calledBy(call: PyNode, facts: Database): Called {
   const callKey = resolutionKeyOf(call, facts);
   const [row] = callKey === null ? [] : facts.lookup("call", 0, callKey);
   if (row === undefined) {
@@ -158,8 +179,32 @@ function followedFunction(
   const callee = String(row[1]);
   resolveCalls(facts, [callee]);
   const key = settledFunction(facts, callee);
-  const node = key === null ? null : nodeOfResolutionKey(key, facts);
-  return key === null || node === null ? null : { key, node };
+  return key === null ? constructorRun(callee, facts) : functionAt(key, facts);
+}
+
+/** The `__init__` calling a class runs, its bases' included. */
+function constructorRun(callee: string, facts: Database): Called {
+  const made = calleeOutcomeOf(facts, callee);
+  if (made.kind !== "object") {
+    return null;
+  }
+
+  const init = memberOf(
+    facts,
+    made.key,
+    CONSTRUCTOR_METHOD,
+    resolutionProgram(),
+  );
+  if (init !== null) {
+    return functionAt(init, facts);
+  }
+
+  return facts.has("plainClass", [made.key]) ? NOTHING_RUNS : null;
+}
+
+function functionAt(key: string, facts: Database): Called {
+  const node = nodeOfResolutionKey(key, facts);
+  return node === null ? null : { key, node };
 }
 
 function receiverOf(fnKey: string, facts: Database): string | null {

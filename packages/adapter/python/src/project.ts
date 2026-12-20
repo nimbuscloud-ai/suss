@@ -144,6 +144,7 @@ import type {
 import type { ModuleBinding } from "./scope.js";
 import type { UnreadManifest } from "./sourceRoots.js";
 import type { StorageLookup } from "./storage.js";
+import type { ArgumentsLeftAloneBy } from "./values/argumentsLeftAlone.js";
 import type {
   DecoratorClosure,
   FormOf,
@@ -275,6 +276,14 @@ function reportUnresolvedProjectModules(
   }
 }
 
+/** The calls the run's packs say leave their arguments alone. */
+function leftAloneBy(packs: readonly PythonPack[]): ArgumentsLeftAloneBy {
+  return {
+    hooks: argumentsLeftAloneBy(packs),
+    words: pooledWords(packs).leavesArgumentsAlone,
+  };
+}
+
 /**
  * What the run's packs say about their own libraries, in the form
  * `addPackWords` takes, since the run does not read library source.
@@ -347,7 +356,7 @@ export function factsForFile(options: FileFactsOptions): Database {
       ],
       definitions,
     },
-    argumentsLeftAloneBy(options.packs),
+    leftAloneBy(options.packs),
   );
   bindEnvFacts(db, [envFactsIn(options.file, options.root, options.module)]);
   bindExceptions(db, options.packs);
@@ -611,7 +620,7 @@ async function runPython(
     bindEvaluator(
       db,
       { files: bound, definitions },
-      argumentsLeftAloneBy(options.packs),
+      leftAloneBy(options.packs),
     );
     bindEnvFacts(db, envFacts);
     bindExceptions(db, options.packs);
