@@ -111,6 +111,160 @@ export const LANGUAGE_CALLS_READING_ARGUMENTS: ReadonlySet<string> = new Set([
   "Math.sqrt",
 ]);
 
+const ARRAY_READS: ReadonlySet<string> = new Set([
+  "at",
+  "entries",
+  "every",
+  "filter",
+  "find",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "flat",
+  "flatMap",
+  "forEach",
+  "includes",
+  "indexOf",
+  "join",
+  "keys",
+  "lastIndexOf",
+  "map",
+  "reduce",
+  "reduceRight",
+  "slice",
+  "some",
+  "toLocaleString",
+  "toReversed",
+  "toSorted",
+  "toString",
+  "values",
+]);
+
+const MAP_READS: ReadonlySet<string> = new Set([
+  "entries",
+  "forEach",
+  "get",
+  "has",
+  "keys",
+  "values",
+]);
+
+const SET_READS: ReadonlySet<string> = new Set([
+  "entries",
+  "forEach",
+  "has",
+  "isDisjointFrom",
+  "isSubsetOf",
+  "isSupersetOf",
+  "keys",
+  "values",
+]);
+
+/**
+ * The methods of the built-in types that change neither the value they
+ * are called on nor what they are given, and keep none of what they are
+ * given, by the lib interface that declares them. Whether a run writes
+ * through a value is the only question that reads this. A callback one
+ * of them runs gets the value's elements, so that question still follows
+ * the callback. A string's `match`, `replace` and `search` and a RegExp's
+ * `test` and `exec` are left out, since they move a global RegExp's
+ * `lastIndex`. A promise's `then`, `catch` and `finally` keep the
+ * callbacks they are given, so `Promise` lists none.
+ */
+export const BUILT_IN_METHODS_LEAVING_VALUES_ALONE: ReadonlyMap<
+  string,
+  ReadonlySet<string>
+> = new Map([
+  ["Array", ARRAY_READS],
+  ["ReadonlyArray", ARRAY_READS],
+  ["Map", MAP_READS],
+  ["ReadonlyMap", MAP_READS],
+  ["Set", SET_READS],
+  ["ReadonlySet", SET_READS],
+  [
+    "String",
+    new Set([
+      "at",
+      "charAt",
+      "charCodeAt",
+      "codePointAt",
+      "concat",
+      "endsWith",
+      "includes",
+      "indexOf",
+      "isWellFormed",
+      "lastIndexOf",
+      "localeCompare",
+      "normalize",
+      "padEnd",
+      "padStart",
+      "repeat",
+      "slice",
+      "split",
+      "startsWith",
+      "substr",
+      "substring",
+      "toLocaleLowerCase",
+      "toLocaleUpperCase",
+      "toLowerCase",
+      "toString",
+      "toUpperCase",
+      "toWellFormed",
+      "trim",
+      "trimEnd",
+      "trimLeft",
+      "trimRight",
+      "trimStart",
+      "valueOf",
+    ]),
+  ],
+  [
+    "Object",
+    new Set([
+      "hasOwnProperty",
+      "isPrototypeOf",
+      "propertyIsEnumerable",
+      "toLocaleString",
+      "toString",
+      "valueOf",
+    ]),
+  ],
+  [
+    "Date",
+    new Set([
+      "getDate",
+      "getDay",
+      "getFullYear",
+      "getHours",
+      "getMilliseconds",
+      "getMinutes",
+      "getMonth",
+      "getSeconds",
+      "getTime",
+      "getTimezoneOffset",
+      "getUTCDate",
+      "getUTCDay",
+      "getUTCFullYear",
+      "getUTCHours",
+      "getUTCMilliseconds",
+      "getUTCMinutes",
+      "getUTCMonth",
+      "getUTCSeconds",
+      "toDateString",
+      "toISOString",
+      "toJSON",
+      "toLocaleDateString",
+      "toLocaleString",
+      "toLocaleTimeString",
+      "toString",
+      "toTimeString",
+      "toUTCString",
+      "valueOf",
+    ]),
+  ],
+  ["RegExp", new Set(["toString"])],
+]);
+
 /** The methods that convert the value they are called on. */
 export const CONVERTING_METHODS: ReadonlySet<string> = new Set(["toString"]);
 

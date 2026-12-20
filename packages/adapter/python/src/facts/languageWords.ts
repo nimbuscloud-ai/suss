@@ -87,6 +87,86 @@ export const BUILTINS_RETURNING_TYPE: ReadonlyMap<string, string> = new Map([
   ["chr", "str"],
 ]);
 
+const STRING_READS = [
+  "count",
+  "endswith",
+  "find",
+  "index",
+  "isalnum",
+  "isalpha",
+  "isascii",
+  "isdigit",
+  "islower",
+  "isspace",
+  "istitle",
+  "isupper",
+  "join",
+  "lower",
+  "lstrip",
+  "partition",
+  "removeprefix",
+  "removesuffix",
+  "replace",
+  "rfind",
+  "rindex",
+  "rpartition",
+  "rsplit",
+  "rstrip",
+  "split",
+  "splitlines",
+  "startswith",
+  "strip",
+  "upper",
+  "zfill",
+];
+
+const SET_READS: ReadonlySet<string> = new Set([
+  "isdisjoint",
+  "issubset",
+  "issuperset",
+]);
+
+/**
+ * The methods of the builtin types that change neither the value they
+ * are called on nor what they are given, and keep none of what they are
+ * given, by type. Whether a run writes through a value is the only
+ * question that reads this. A method that hands back part of the value,
+ * such as a dict's `get` or a list's `copy`, is left out, since that
+ * question doesn't follow what a call returns.
+ */
+export const BUILTIN_METHODS_LEAVING_VALUES_ALONE: ReadonlyMap<
+  string,
+  ReadonlySet<string>
+> = new Map([
+  [
+    "str",
+    new Set([
+      ...STRING_READS,
+      "capitalize",
+      "casefold",
+      "center",
+      "encode",
+      "expandtabs",
+      "format",
+      "format_map",
+      "isdecimal",
+      "isidentifier",
+      "isnumeric",
+      "isprintable",
+      "ljust",
+      "rjust",
+      "swapcase",
+      "title",
+      "translate",
+    ]),
+  ],
+  ["bytes", new Set([...STRING_READS, "decode", "hex"])],
+  ["list", new Set(["count", "index"])],
+  ["tuple", new Set(["count", "index"])],
+  ["set", SET_READS],
+  ["frozenset", SET_READS],
+]);
+
 /** The builtin that reads an attribute by a name it is given. */
 export const ATTRIBUTE_GETTER = "getattr";
 

@@ -2,15 +2,15 @@
  * Whether running a unit may write a name it captures from a function
  * around it, or write through it. A function of the run that writes the
  * name, or through one of its members, counts. So does a place where the
- * run hands the value on:
+ * run hands on a value whose type a call can change:
  *
  * - a method that changes what it is called on, as in `rows.append(x)`;
  * - `setattr` or `delattr` with the value first;
  * - a call of a function that writes through the parameter the value is
  *   passed as, a method's receiver included, as deep as a run's calls go;
  * - another name set to it, as in `box = cache`, written through;
- * - a call suss can't follow, unless the language or a pack says the
- *   function leaves its arguments alone.
+ * - a call or a method suss can't follow, unless the language or a pack
+ *   says it leaves the value alone.
  */
 
 import { calleeOutcomeOf, memberOf, resolutionProgram } from "@suss/resolution";
@@ -21,7 +21,11 @@ import {
   field,
   parameterIdentifier,
 } from "../ast.js";
-import { ATTRIBUTE_WRITERS, RECEIVER_WRITES } from "../facts/languageWords.js";
+import {
+  ATTRIBUTE_WRITERS,
+  BUILTIN_METHODS_LEAVING_VALUES_ALONE,
+  RECEIVER_WRITES,
+} from "../facts/languageWords.js";
 import { resolveCalls, settledFunction } from "../facts/resolve.js";
 import {
   bindsName,
@@ -37,7 +41,7 @@ import {
   readsArgumentsOnly,
   resolutionKeyOf,
 } from "../values/evaluator.js";
-import { heldTypeOf } from "../values/heldTypes.js";
+import { heldTypeAt, heldTypeOf } from "../values/heldTypes.js";
 import { originOf } from "../values/origin.js";
 import { CONSTRUCTOR_METHOD } from "./resolveCallee.js";
 import { MOST_FUNCTIONS } from "./unitCalls.js";
@@ -86,20 +90,22 @@ const HAND_OFF_WRITES: {
 } = {
   receiver: ({ call, method }, walk) =>
     RECEIVER_WRITES.has(method) ||
-    writesThroughCall(
-      call,
-      walk,
-      (fnKey) => receiverOf(fnKey, walk.facts),
-      () => false,
-    ),
+    (!runsBuiltinMethodLeavingValuesAlone(call) &&
+      writesThroughCall(
+        call,
+        walk,
+        (fnKey) => receiverOf(fnKey, walk.facts),
+        () => true,
+      )),
   argument: ({ call, argument }, walk) =>
     setsAttributeOf(call, argument) ||
-    writesThroughCall(
-      call,
-      walk,
-      (fnKey, fn) => parameterFor(argument, fnKey, fn, walk.facts),
-      () => !readsArgumentsOnly(call, walk.facts),
-    ),
+    (!runsBuiltinMethodLeavingValuesAlone(call) &&
+      writesThroughCall(
+        call,
+        walk,
+        (fnKey, fn) => parameterFor(argument, fnKey, fn, walk.facts),
+        () => !readsArgumentsOnly(call, walk.facts),
+      )),
 };
 
 function isWrittenThrough(fn: PyNode, name: string, walk: Walk): boolean {
@@ -130,6 +136,32 @@ function handOffWrites(handOff: HandOff, walk: Walk): boolean {
     walk: Walk,
   ) => boolean;
   return writes(handOff, walk);
+}
+
+/**
+ * Whether a call runs a method of a builtin type that leaves the value
+ * it is called on and its arguments alone, as `", ".join(names)` does.
+ * The value it is called on has to say which type it is.
+ */
+function runsBuiltinMethodLeavingValuesAlone(call: PyNode): boolean {
+  const callee = field(call, "function");
+  const receiver =
+    callee?.type === "attribute" ? field(callee, "object") : null;
+  const method = callee === null ? null : field(callee, "attribute");
+  const held = receiver === null ? null : heldTypeAt(receiver);
+  if (held === null || method === null) {
+    return false;
+  }
+
+  const types = [...held.types].filter((type) => type !== "None");
+  return (
+    types.length > 0 &&
+    types.every(
+      (type) =>
+        BUILTIN_METHODS_LEAVING_VALUES_ALONE.get(type)?.has(method.text) ===
+        true,
+    )
+  );
 }
 
 /**

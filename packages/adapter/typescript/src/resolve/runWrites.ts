@@ -2,15 +2,15 @@
  * Whether running a unit may write a local it captures from a function
  * around it, or write through it. A write to the name, or through one of
  * its members, counts when the run may run it. So does a place where the
- * run hands the value on:
+ * run hands on a value whose type isn't primitive:
  *
  * - a method that changes what it is called on, as in `list.push(x)`;
  * - `Object.assign` with the value as its target;
  * - a call or a `new` that writes through the parameter the value is
  *   passed as, or a method that writes through `this` when called on it;
  * - another local set to it, as in `const box = ref` or `box = ref`;
- * - a call suss can't read, unless the language or a pack says it leaves
- *   its arguments alone.
+ * - a call or a method suss can't read, unless the language or a pack
+ *   says it leaves the value alone.
  */
 
 import { Node, SyntaxKind } from "ts-morph";
@@ -28,6 +28,7 @@ import {
 } from "../facts/languageWords.js";
 import { localOf, referencesTo } from "../facts/localReads.js";
 import { leavesArgumentsAlone } from "../values/argumentsLeftAlone.js";
+import { runsBuiltInMethodLeavingValuesAlone } from "../values/builtInMethods.js";
 import { declaredPrimitive } from "../values/declaredType.js";
 import { isAssignedTo } from "../walk/nameWrites.js";
 import { climbSyntax, peelSyntax } from "../walk/unwrap.js";
@@ -76,7 +77,8 @@ interface Walk {
 /**
  * Where a value is handed on. `at` is null when the hand-off itself
  * needn't run. An argument's `index` is null after a spread, where the
- * parameter it fills can't be told.
+ * parameter it fills can't be told. `builtIn` is a call of a built-in
+ * method that leaves the value alone, where only a callback can write.
  */
 type HandOff =
   | { readonly kind: "write"; readonly at: Node }
@@ -86,6 +88,7 @@ type HandOff =
       readonly index: number | null;
     }
   | { readonly kind: "receiver"; readonly at: CallExpression }
+  | { readonly kind: "builtIn"; readonly at: CallExpression }
   | {
       readonly kind: "alias";
       readonly at: null;
@@ -103,7 +106,9 @@ const HAND_OFF_WRITES: {
   write: () => true,
   argument: ({ at, index }, _, walk) => writesArgument(at, index, walk),
   receiver: ({ at }, _, walk) =>
-    followedWrites(calledBy(at), walk, writesThroughThis, false),
+    followedWrites(calledBy(at), walk, writesThroughThis, true),
+  builtIn: ({ at }, _, walk) =>
+    at.getArguments().some((argument) => callbackWrites(argument, walk)),
   alias: ({ locals }, runs, walk) =>
     locals.some((alias) => isWrittenThrough(alias, runs, walk)),
 };
@@ -138,51 +143,54 @@ function isWrittenThrough(
 }
 
 function handOffsOf(local: LocalDeclaration): HandOff[] {
-  return referencesTo(local).flatMap((reference) => handOffAt(reference) ?? []);
+  return referencesTo(local).flatMap((reference) =>
+    handOffsFrom(climbSyntax(reference)),
+  );
 }
 
 /**
- * What the value read at `reference`, a name or `this`, is handed to
- * through its members: `ref.current.push(x)` hands `ref.current` to
- * `push`, and `this.last = id` writes through `this`.
+ * What the value at `start`, a name or `this`, is handed to through its
+ * members: `ref.current.push(x)` hands `ref.current` to `push`, and
+ * `this.last = id` writes through `this`. What a built-in method returns
+ * may share the value's elements, so it is followed the same way.
  */
-function handOffAt(reference: Node): HandOff | null {
-  let value: Node = climbSyntax(reference);
+function handOffsFrom(start: Node): HandOff[] {
+  let value = start;
   for (;;) {
     if (declaredPrimitive(value)) {
-      return null;
+      return [];
     }
 
     const parent = value.getParent();
     if (Node.isCallExpression(parent) || Node.isNewExpression(parent)) {
-      return argumentHandOff(parent, value);
+      return argumentHandOffs(parent, value);
     }
 
     // A name read inside a declaration is the value it sets, since the
     // declared name is never one of these references.
     if (Node.isVariableDeclaration(parent)) {
-      return { kind: "alias", at: null, locals: localsOf(parent) };
+      return [{ kind: "alias", at: null, locals: localsOf(parent) }];
     }
 
     if (isAssignedFrom(parent, value)) {
       const alias = localOf(parent.getLeft());
       return alias === null
-        ? null
-        : { kind: "alias", at: null, locals: [alias] };
+        ? []
+        : [{ kind: "alias", at: null, locals: [alias] }];
     }
 
     if (!isMemberOf(parent, value)) {
-      return null;
+      return [];
     }
 
     const member = climbSyntax(parent);
     if (isAssignedTo(member) || Node.isDeleteExpression(member.getParent())) {
-      return { kind: "write", at: member };
+      return [{ kind: "write", at: member }];
     }
 
     const call = member.getParent();
     if (Node.isCallExpression(call) && call.getExpression() === member) {
-      return receiverHandOff(call, parent);
+      return receiverHandOffs(call, parent);
     }
 
     value = member;
@@ -212,14 +220,26 @@ function isAssignedFrom(
   );
 }
 
-function receiverHandOff(
+function receiverHandOffs(
   call: CallExpression,
   callee: PropertyAccessExpression | ElementAccessExpression,
-): HandOff {
-  const changesReceiver =
+): HandOff[] {
+  if (
     Node.isPropertyAccessExpression(callee) &&
-    RECEIVER_WRITES.has(callee.getName());
-  return { kind: changesReceiver ? "write" : "receiver", at: call };
+    RECEIVER_WRITES.has(callee.getName())
+  ) {
+    return [{ kind: "write", at: call }];
+  }
+
+  if (runsBuiltInMethodLeavingValuesAlone(call)) {
+    return builtInHandOffs(call);
+  }
+
+  return [{ kind: "receiver", at: call }];
+}
+
+function builtInHandOffs(call: CallExpression): HandOff[] {
+  return [{ kind: "builtIn", at: call }, ...handOffsFrom(climbSyntax(call))];
 }
 
 function writesThroughThis(fn: CalledFunction, walk: Walk): boolean {
@@ -230,8 +250,8 @@ function writesThroughThis(fn: CalledFunction, walk: Walk): boolean {
   walk.receivers.add(fn);
   const own = Node.isArrowFunction(fn) ? thisScopeOf(fn) : fn;
   return fn.getDescendantsOfKind(SyntaxKind.ThisKeyword).some((self) => {
-    const handOff = thisScopeOf(self) === own ? handOffAt(self) : null;
-    return handOff !== null && handOffWrites(handOff, EVERYWHERE, walk);
+    const handOffs = thisScopeOf(self) === own ? handOffsFrom(self) : [];
+    return handOffs.some((handOff) => handOffWrites(handOff, EVERYWHERE, walk));
   });
 }
 
@@ -245,22 +265,60 @@ function thisScopeOf(node: Node): Node | undefined {
   );
 }
 
-function argumentHandOff(
+function argumentHandOffs(
   call: CallExpression | NewExpression,
   value: Node,
-): HandOff | null {
+): HandOff[] {
   const written = call.getArguments();
   const index = written.indexOf(value);
   if (index === -1) {
-    return null;
+    return [];
+  }
+
+  if (
+    Node.isCallExpression(call) &&
+    runsBuiltInMethodLeavingValuesAlone(call)
+  ) {
+    return builtInHandOffs(call);
   }
 
   const spread = written.findIndex(Node.isSpreadElement);
-  return {
-    kind: "argument",
-    at: call,
-    index: spread !== -1 && spread < index ? null : index,
-  };
+  return [
+    {
+      kind: "argument",
+      at: call,
+      index: spread !== -1 && spread < index ? null : index,
+    },
+  ];
+}
+
+/**
+ * Whether a callback a built-in method runs writes through what the
+ * method gives it, such as an element of the value. A function suss
+ * can't read counts as writing.
+ */
+function callbackWrites(argument: Node, walk: Walk): boolean {
+  const passed = peelSyntax(argument);
+  if (Node.isArrowFunction(passed) || Node.isFunctionExpression(passed)) {
+    return followedWrites(passed, walk, writesThroughParameters, true);
+  }
+
+  if (passed.getType().getCallSignatures().length === 0) {
+    return false;
+  }
+
+  const named = unitCallsStore()?.resolveCalledFunction(passed) ?? null;
+  return followedWrites(named, walk, writesThroughParameters, true);
+}
+
+function writesThroughParameters(fn: CalledFunction, walk: Walk): boolean {
+  return fn
+    .getParameters()
+    .some((parameter) =>
+      localsOf(parameter).some((local) =>
+        isWrittenThrough(local, EVERYWHERE, walk),
+      ),
+    );
 }
 
 /** Whether the call or `new` writes through the argument at `index`. */

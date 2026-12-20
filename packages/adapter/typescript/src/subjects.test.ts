@@ -1454,6 +1454,75 @@ describe("resolveSubject: a name the unit captures", () => {
   });
 
   it.each([
+    ["includes on it", "list.includes(other);"],
+    [
+      "filter on it, with a callback that only reads",
+      "list.filter((item) => item.done);",
+    ],
+    [
+      "map on it, then a read of what map returns",
+      "list.map((item) => item).length;",
+    ],
+    ["get on a Map of it", "byId.get(1);"],
+    [
+      "includes on another array, with it as the argument",
+      "[other].includes(list[0]);",
+    ],
+  ])("reads a captured value as state when the unit calls %s", (_, call) => {
+    expect(
+      seenIn(`const list: { done: boolean }[] = useThing();
+          const byId: Map<number, { done: boolean }> = useThing();
+          const other: { done: boolean } = useThing();
+          function onSave() { ${call} seen(list); seen(byId); }`),
+    ).toEqual([state("list"), state("byId")]);
+  });
+
+  it.each([
+    [
+      "a method suss can't read",
+      "const list: { save(): void } = useThing();",
+      "list.save();",
+    ],
+    [
+      "a method of a value whose type suss can't read",
+      "const list = useThing();",
+      "list.save();",
+    ],
+    [
+      "a built-in method whose callback writes through an element",
+      "const list: { done: boolean }[] = useThing();",
+      "list.forEach((item) => { item.done = true; });",
+    ],
+    [
+      "a built-in method whose callback suss can't read",
+      "const list: { done: boolean }[] = useThing();",
+      "list.map(format);",
+    ],
+    [
+      "a built-in method whose result is written through",
+      "const list: { done: boolean }[] = useThing();",
+      "list.find((item) => item.done)!.done = false;",
+    ],
+    [
+      "a built-in method that isn't listed",
+      "const list: { done: boolean }[] = useThing();",
+      "list.concat([]);",
+    ],
+    [
+      "reduce on another array, with a callback that writes through the value it starts from",
+      "const list: { done: boolean } = useThing();",
+      "[1].reduce((all: any) => { all.done = true; return all; }, list);",
+    ],
+  ])(
+    "leaves a captured value unresolved when the unit calls %s",
+    (_, declaration, call) => {
+      expect(
+        seenIn(`${declaration} function onSave() { ${call} seen(list); }`),
+      ).toEqual([unresolved("list")]);
+    },
+  );
+
+  it.each([
     [
       "a function that only reads it",
       "function show(box: any) { return box.current; } function onSave() { show(ref); seen(ref.current); }",
