@@ -13,7 +13,7 @@ describe("boundaryCounts", () => {
 
   it("reads a run that compared nothing", () => {
     const text =
-      "suss didn't compare anything.\n\n  313 boundaries had nothing to pair with, so nothing was checked.";
+      "suss didn't compare anything.\n\n  313 boundaries didn't have anything to pair with. suss didn't check anything across them.";
 
     expect(boundaryCounts(text)).toEqual({ paired: 0, total: 313 });
   });
