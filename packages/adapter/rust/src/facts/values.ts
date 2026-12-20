@@ -129,8 +129,12 @@ export function tailOf(block: RustNode): RustNode | null {
     : (valuesIn(last)[0] ?? null);
 }
 
-/** The standard library macros that never give a value, since they end the program or the path. */
-const DIVERGING_MACROS: ReadonlySet<string> = new Set([
+/**
+ * The standard library macros that never return: each one panics, which
+ * ends the path it is on. A call matches on the last segment of its path,
+ * the name `macroName` gives.
+ */
+export const ENDING_MACROS: ReadonlySet<string> = new Set([
   "panic",
   "unreachable",
   "todo",
@@ -163,7 +167,7 @@ export function givenValueOf(
     return null;
   }
   const macro = value.type === "macro_invocation" ? macroName(value) : null;
-  return macro !== null && DIVERGING_MACROS.has(macro)
+  return macro !== null && ENDING_MACROS.has(macro)
     ? null
     : valueKeyOf(ctx.path, value);
 }
