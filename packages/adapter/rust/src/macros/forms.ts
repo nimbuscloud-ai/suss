@@ -178,7 +178,7 @@ function leadingArguments(tree: RustNode, count: number): TakenText | null {
     : takenBetween(first, last);
 }
 
-const READERS: Record<MacroReading["form"], Reader | null> = {
+const READERS: Record<MacroReading["form"], Reader> = {
   argumentList: (invocation, tree, standard) => {
     const taken =
       standard?.expressions === undefined
@@ -215,7 +215,12 @@ const READERS: Record<MacroReading["form"], Reader | null> = {
       ? UNPARSED
       : { form: "items", items: root.namedChildren };
   },
-  opaque: null,
+  opaque: (_invocation, _tree, standard) =>
+    opaque(
+      standard === null
+        ? "no pack says how its tokens read, and they aren't in parentheses"
+        : "the standard library reads its tokens as text, not code",
+    ),
 };
 
 /** The form a macro call reads in: a pack's word, the standard library's, or the argument list when its tokens are in parentheses. */
@@ -250,13 +255,5 @@ export function readMacro(
     return opaque("its tokens have a syntax error");
   }
   const { form, standard } = formOf(macroPathOf(invocation), tree, declared);
-  const read = READERS[form];
-  if (read !== null) {
-    return read(invocation, tree, standard);
-  }
-  return opaque(
-    standard === null
-      ? "no pack says how its tokens read, and they aren't in parentheses"
-      : "the standard library reads its tokens as text, not code",
-  );
+  return READERS[form](invocation, tree, standard);
 }
