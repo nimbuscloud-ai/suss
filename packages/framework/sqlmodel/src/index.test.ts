@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
+import { pooledWords } from "@suss/extractor";
 import { fastapiRoutes, ROUTER_UNREAD } from "@suss/framework-fastapi";
 import { storageWords } from "@suss/framework-sqlalchemy";
 
@@ -87,7 +88,7 @@ describe("the SQLModel pack", () => {
   });
 
   it("states its words on the pack a run loads, and on a route pack it composes with", () => {
-    const words = storageWords(SQLMODEL_MODEL_CALLS);
+    const words = pooledWords([{ words: storageWords(SQLMODEL_MODEL_CALLS) }]);
     expect(sqlmodelFramework({ storageSystem: "postgresql" }).words).toEqual(
       words,
     );

@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
+import { pooledWords } from "@suss/extractor";
 
 import {
   modelWords,
@@ -88,7 +89,9 @@ describe("the SQLAlchemy pack", () => {
 
   it("carries its words and class bodies onto a route pack it composes with, and stamps its own build", () => {
     const composed = withSqlalchemy(routePack, { storageSystem: "sqlite" });
-    expect(composed.words).toEqual(storageWords(SQLALCHEMY_MODEL_CALLS));
+    expect(composed.words).toEqual(
+      pooledWords([{ words: storageWords(SQLALCHEMY_MODEL_CALLS) }]),
+    );
     expect(composed.words?.makesWhenCalled).toContainEqual({
       module: "sqlalchemy.orm",
       name: "sessionmaker",
