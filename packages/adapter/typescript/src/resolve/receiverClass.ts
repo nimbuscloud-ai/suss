@@ -57,12 +57,14 @@ export function candidateOnReceiver(
   const receiver = callee.getExpression();
   const name = callee.getName();
   const { scanning } = scan;
-  const own =
-    scanning === undefined
-      ? null
-      : ownForm(receiver, scanning, scan.resolution, 0);
   const selfClass =
     scan.runsOn ?? (scanning === undefined ? null : classOf(scanning));
+  // The receiver's form matters only when there is a class to look the
+  // member up on, and asking the store what a name was written as costs a question.
+  const own =
+    scanning === undefined || selfClass === null
+      ? null
+      : ownForm(receiver, scanning, scan.resolution, 0);
   if (own !== null && selfClass !== null) {
     return memberOn(selfClass, name, own);
   }
