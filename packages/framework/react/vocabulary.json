@@ -6,5 +6,6 @@
   "hydrateRoot": "react-dom/client: attaches to server-rendered markup",
   "memo": "react: wraps a component and hands back the component it was given",
   "react": "pack name, React",
-  "useCallback": "react: the hook that hands back the callback it was given"
+  "useCallback": "react: the hook that hands back the callback it was given",
+  "useState": "react: the hook whose setter stores a value and changes nothing in it"
 }
