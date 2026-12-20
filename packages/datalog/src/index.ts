@@ -1324,7 +1324,9 @@ function claimFact(db: Database, relation: string, key: FactKey): void {
     return;
   }
   for (const state of states.values()) {
-    state.derived.get(relation)?.delete(key);
+    if (state.derived.size > 0) {
+      state.derived.get(relation)?.delete(key);
+    }
   }
 }
 
@@ -1377,8 +1379,8 @@ const usesNegation = (rules: Rule[]): boolean =>
  * adds can never do that. So those runs start by clearing what they
  * derived.
  */
-function canResume(rules: Rule[], state: RuleSetState): boolean {
-  return !usesNegation(rules) && state.marks !== null;
+function canResume(shape: RuleSetShape, state: RuleSetState): boolean {
+  return !shape.usesNegation && state.marks !== null;
 }
 
 /** The facts added to each relation since the marks were taken. */
@@ -1498,6 +1500,7 @@ interface RuleSetShape {
   name: string;
   derivedRelations: string[];
   strata: Stratum[];
+  usesNegation: boolean;
 }
 
 const signatureOf = (rules: Rule[]): string => shapeOf(rules).signature;
@@ -1517,6 +1520,7 @@ function shapeOf(rules: Rule[]): RuleSetShape {
     name: [...derivedRelations].sort().join(", "),
     derivedRelations,
     strata: stratify(rules).map(planStratum),
+    usesNegation: usesNegation(rules),
   };
   shapes.set(rules, shape);
   return shape;
@@ -1567,12 +1571,14 @@ function runRules<Tag>(
   algebra?: TagAlgebra<Tag>,
   given?: RowBudget,
 ): Database {
+  const shape = shapeOf(rules);
   const {
     signature,
     name: ruleSetName,
     derivedRelations,
     strata,
-  } = shapeOf(rules);
+    usesNegation: hasNegation,
+  } = shape;
   const budget: RowBudget = given ?? {
     examined: 0,
     limit: Number.POSITIVE_INFINITY,
@@ -1592,7 +1598,7 @@ function runRules<Tag>(
   // A rule set with negation has one right answer for the facts in the
   // database right now, and an earlier run may have concluded things that
   // answer leaves out. Retract those and work it out from the base facts.
-  if (usesNegation(rules)) {
+  if (hasNegation) {
     for (const [relation, ledger] of state.derived) {
       db.retract(relation, ledger.values());
     }
@@ -1600,20 +1606,25 @@ function runRules<Tag>(
   }
 
   const derived = state.derived;
-  const noteDerived = (relation: string, tuple: Tuple): void => {
-    let ledger = derived.get(relation);
-    if (ledger === undefined) {
-      ledger = new Map();
-      derived.set(relation, ledger);
-    }
-    ledger.set(db.keyFor(relation, tuple), tuple);
-    addedHere?.push([relation, tuple]);
-  };
+  const noteDerived =
+    !hasNegation && addedHere === null
+      ? undefined
+      : (relation: string, tuple: Tuple): void => {
+          if (hasNegation) {
+            let ledger = derived.get(relation);
+            if (ledger === undefined) {
+              ledger = new Map();
+              derived.set(relation, ledger);
+            }
+            ledger.set(db.keyFor(relation, tuple), tuple);
+          }
+          addedHere?.push([relation, tuple]);
+        };
   const mergeStored =
     algebra === undefined ? undefined : storedMergeFor(algebra);
   // Taken before any stratum runs, so a later stratum's seed picks up
   // what the strata below it just derived.
-  const marks = canResume(rules, state) ? state.marks : undefined;
+  const marks = canResume(shape, state) ? state.marks : undefined;
 
   // Facts only arrive while the strata run, so a rule found able to
   // produce stays able for the rest of this evaluation.
@@ -1635,7 +1646,7 @@ function runRules<Tag>(
     const record = (relation: string, tuple: Tuple): void => {
       if (db.add(relation, tuple) === "added") {
         addTo(delta, relation, tuple);
-        noteDerived(relation, tuple);
+        noteDerived?.(relation, tuple);
       }
     };
 
@@ -1652,7 +1663,7 @@ function runRules<Tag>(
             }
             addTo(delta, relation, tuple);
             if (outcome === "added") {
-              noteDerived(relation, tuple);
+              noteDerived?.(relation, tuple);
             }
           };
 
