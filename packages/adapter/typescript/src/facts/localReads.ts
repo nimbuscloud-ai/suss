@@ -27,6 +27,20 @@ export function referencesTo(local: LocalDeclaration): Identifier[] {
   );
 }
 
+/** The local a name refers to, or null for anything else it may refer to. */
+export function localOf(name: Node): LocalDeclaration | null {
+  if (!Node.isIdentifier(name)) {
+    return null;
+  }
+
+  const [declaration] = referencedSymbol(name)?.getDeclarations() ?? [];
+  return Node.isVariableDeclaration(declaration) ||
+    Node.isBindingElement(declaration) ||
+    Node.isParameterDeclaration(declaration)
+    ? declaration
+    : null;
+}
+
 const identifiersByFile = createPerFileCache<Map<string, Identifier[]>>();
 
 function identifiersIn(sourceFile: SourceFile): Map<string, Identifier[]> {

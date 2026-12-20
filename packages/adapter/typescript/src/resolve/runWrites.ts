@@ -8,7 +8,7 @@
  * - `Object.assign` with the value as its target;
  * - a call or a `new` that writes through the parameter the value is
  *   passed as, or a method that writes through `this` when called on it;
- * - another local set to it, as in `const box = ref`, written through;
+ * - another local set to it, as in `const box = ref` or `box = ref`;
  * - a call suss can't read, unless the language or a pack says it leaves
  *   its arguments alone.
  */
@@ -26,7 +26,7 @@ import {
   OBJECT_ASSIGN,
   RECEIVER_WRITES,
 } from "../facts/languageWords.js";
-import { referencesTo } from "../facts/localReads.js";
+import { localOf, referencesTo } from "../facts/localReads.js";
 import { leavesArgumentsAlone } from "../values/argumentsLeftAlone.js";
 import { isAssignedTo } from "../walk/nameWrites.js";
 import { climbSyntax, peelSyntax } from "../walk/unwrap.js";
@@ -34,6 +34,7 @@ import { hasBody } from "./unfollowedCall.js";
 import { MOST_FUNCTIONS, mayRunIn, unitCallsStore } from "./unitCalls.js";
 
 import type {
+  BinaryExpression,
   CallExpression,
   ClassDeclaration,
   ClassExpression,
@@ -87,7 +88,7 @@ type HandOff =
   | {
       readonly kind: "alias";
       readonly at: null;
-      readonly declaration: VariableDeclaration;
+      readonly locals: readonly LocalDeclaration[];
     };
 
 /** Whether what a value is handed to writes through it. */
@@ -102,8 +103,8 @@ const HAND_OFF_WRITES: {
   argument: ({ at, index }, _, walk) => writesArgument(at, index, walk),
   receiver: ({ at }, _, walk) =>
     followedWrites(calledBy(at), walk, writesThroughThis, false),
-  alias: ({ declaration }, runs, walk) =>
-    localsOf(declaration).some((alias) => isWrittenThrough(alias, runs, walk)),
+  alias: ({ locals }, runs, walk) =>
+    locals.some((alias) => isWrittenThrough(alias, runs, walk)),
 };
 
 function handOffWrites(handOff: HandOff, runs: Runs, walk: Walk): boolean {
@@ -155,7 +156,14 @@ function handOffAt(reference: Node): HandOff | null {
     // A name read inside a declaration is the value it sets, since the
     // declared name is never one of these references.
     if (Node.isVariableDeclaration(parent)) {
-      return { kind: "alias", at: null, declaration: parent };
+      return { kind: "alias", at: null, locals: localsOf(parent) };
+    }
+
+    if (isAssignedFrom(parent, value)) {
+      const alias = localOf(parent.getLeft());
+      return alias === null
+        ? null
+        : { kind: "alias", at: null, locals: [alias] };
     }
 
     if (!isMemberOf(parent, value)) {
@@ -184,6 +192,18 @@ function isMemberOf(
     (Node.isPropertyAccessExpression(parent) ||
       Node.isElementAccessExpression(parent)) &&
     parent.getExpression() === value
+  );
+}
+
+/** `box = ref`, where `value` is what is assigned. */
+function isAssignedFrom(
+  parent: Node | undefined,
+  value: Node,
+): parent is BinaryExpression {
+  return (
+    Node.isBinaryExpression(parent) &&
+    parent.getOperatorToken().getKind() === SyntaxKind.EqualsToken &&
+    parent.getRight() === value
   );
 }
 

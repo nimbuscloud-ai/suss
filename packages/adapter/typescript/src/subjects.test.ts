@@ -1355,6 +1355,10 @@ describe("resolveSubject: a name the unit captures", () => {
       "a class suss can't read",
       "function onSave() { new Outside(ref); seen(ref.current); }",
     ],
+    [
+      "a local the unit sets to it later, written through",
+      "function onSave() { let box: any; box = ref; box.current = 1; seen(ref.current); }",
+    ],
   ])(
     "leaves a captured value unresolved when the unit hands it to %s",
     (_, body) => {
