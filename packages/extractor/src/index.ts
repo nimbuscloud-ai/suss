@@ -246,6 +246,7 @@ export type {
   CallbackArgumentMatch,
   CallbackMeaning,
   CallCases,
+  CallLeavingArgumentsAlone,
   CallNames,
   ChannelSource,
   ClassBodyArgument,
