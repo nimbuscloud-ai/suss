@@ -1203,6 +1203,17 @@ function hasNoNewRows(
   if (rows.length === 0 || constants === null) {
     return rows.length === 0;
   }
+  if (rows.length === 1) {
+    const tuple = rows[0] as Tuple;
+    const cols = constants.columns;
+    const vals = constants.values;
+    for (let k = 0; k < cols.length; k++) {
+      if (tuple[cols[k] as number] !== vals[k]) {
+        return true;
+      }
+    }
+    return false;
+  }
   const buckets = deltaBuckets.get(deltas)?.get(constants.bucketKey);
   return buckets !== undefined && !buckets.has(constants.values[0]);
 }
