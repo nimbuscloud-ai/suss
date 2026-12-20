@@ -211,9 +211,15 @@ where they start in the file. Two declarations that lead to one file are
 one module, as in `#[cfg(test)] pub mod util;` beside
 `#[cfg(not(test))] mod util;`.
 
-Predicates are compared only through `test`. Two declarations under
-`unix` and `not(unix)` are known to be two modules, and suss does not
-work out that a `use` under `#[cfg(unix)]` can only meet the first.
+A `use`, or code, under a `cfg` meets only the declarations whose `cfg`
+can be true with its own. suss tries every way the options in both can
+be set, up to twelve options, and past that settles `test` alone. Two
+spellings of one option count as one, so `unix` and
+`target_family = "unix"` are the same option. A target can't be both
+`unix` and `windows`, and a key a target has one value of, such as
+`target_os` or `target_pointer_width`, can't have two. So a `use` under
+`#[cfg(unix)]` meets the module under `unix` and not the one under
+`not(unix)` or `windows`, and code under neither meets both.
 
 ### Macros and `include!`
 
@@ -257,7 +263,8 @@ with `#[test]` or an attribute ending in `::test`, such as
 `#[tokio::test]`.
 
 `resolveUsePath(use, from, project)` resolves the first segment, in the
-module `from`:
+module `from`, and follows the path down through modules as far as it
+goes:
 
 - `crate`, `self` and any number of `super`: a module of the crate,
   followed down through child modules as far as the path goes.
@@ -301,10 +308,21 @@ matched as `ledger_core`. A published crate's manifest is not in the
 repository, so one whose library is named differently, such as
 `md-5`'s `md5`, comes out `unlisted`.
 
-`unlisted` also covers names the `use` takes from the module's own
-scope, which the adapter does not read yet: an enum whose variants a
-`use` brings in (`use Action::*`), and a name an earlier `use` brought
-in (`use unix as platform;` then `use platform::Socket;`).
+A first segment that is no module, crate or dependency is looked up in
+the module's own names: an item it declares, such as an enum
+`use Action::*` reads, then a name its own `use` declarations bring in,
+then a name a glob brings in. `use unix as platform;` and then
+`use platform::Socket;` leads to `unix::Socket`, and a glob is followed
+into the module it reads. Each glob is gone into once for each path, so
+globs that read each other end. The path leads to a module target with
+`via: "scope"`. A name none of these declare is `unlisted`.
+
+Rust rejects a `use` path whose first name could mean two different
+modules, so when a dependency has the name, the path goes to the
+dependency before an import or a function of that name. After
+`pub use uuid::{uuid, Uuid};`, which imports the macro `uuid`, the path
+`uuid::Uuid` still leads to the crate. A type or trait the module
+declares under that name comes first.
 
 In a 2015 edition crate, a `use` path starts at the crate root, with a
 leading `::` or without one. It leads to what the root declares, or else
@@ -340,3 +358,118 @@ Two forms are left out. An `extern crate` inside a function body counts
 only in that body, and is not read. And when every item or module of a
 name is under a `cfg` such as `unix`, rustc goes on to a dependency of
 that name on the other platforms. suss stops at what is declared.
+
+## Names
+
+`readRustFiles(project)` reads every crate's module tree and parses each
+file once. `emitRustFacts(db, project, read)` then states the facts the
+shared resolution rules read, so the rules work out which function a
+call runs, or which crate a name comes from, the same way they do for
+the other languages. A file that fails to read or parse is in
+`read.unread` with the reason, and the rest are still read.
+
+| what | key |
+|---|---|
+| a node | its file and span, `file:start-end` |
+| a module | its file, or `file#start` for `mod x { .. }` |
+| the module as test code sees it | the module's key with `@tests` added |
+
+A declaration only tests compile is exported to the module's test view
+alone, and the test view re-exports everything the module exports. Test
+code reads a module through its test view and other code through the
+module's own key, so normal code never resolves to a test declaration.
+A declaration is test code when it is under `#[cfg(test)]`, is a
+`#[test]` function, or is in a test file.
+
+### What a name refers to
+
+A name on its own is looked up from where it is read, outward:
+
+1. The latest `let` of the name in each block around it. A `let` is in
+   scope from the end of its statement, so `let total = total + 1;`
+   reads the `total` before it, and each `let` starts a new name.
+2. The parameters of the closure or function around it, and the names a
+   `match` arm, an `if let`, a `while let` or a `for` binds.
+3. The items and `use` declarations of the blocks around it.
+4. The type parameters of the items around it.
+5. The module: its items, then its `use` names, then the names its globs
+   bring in, then Rust's prelude (`Option`, `Some`, `Vec`, `String`,
+   `Ok` and the rest, the 2024 edition's `Future` too), then the name in
+   the one outside crate a glob reads, when there is exactly one. A
+   primitive type such as `usize` in `usize::try_from` is in
+   `std::primitive`.
+
+A function or an impl nested in a block sees the block's items and none
+of its locals. An identifier in a pattern binds a name unless it reads a
+constant, a static, a unit struct or a variant. An imported name with a
+capital letter is taken to be one of those. A path in a pattern, such
+as `Event::Idle`, always reads.
+
+The module lookup runs once for each crate and `cfg` the file is in,
+and every declaration it finds is kept. So a read under no `cfg` of a function
+declared once under `cfg(unix)` and once under `cfg(windows)` gets both.
+
+### Paths
+
+In `db::users::find`, `relay::routing::get` or `Basket::new`, each
+segment after the first reads its name off the one before it, and a
+segment that is a module or an outside path imports it whole. So
+`relay::routing::get(list)` comes from `relay::routing`'s `get`, the
+same as after `use relay::routing::get;`. A segment a module re-exports
+with `pub use` is followed through the re-export. `Self` is the type the
+impl around it is for, or the trait around it. A qualified path such as
+`<T as Trait>::f` is left unresolved.
+
+### `use` and re-exports
+
+| written | facts |
+|---|---|
+| `use relay::routing::get;` | the name imports `get` from `relay::routing` |
+| `use crate::store::Basket;` | the name imports `Basket` from the module `store` |
+| `use crate::store;` | the name imports the whole module |
+| `use Action::Run;` | the name is the variant |
+| `pub use x::y;` | the module re-exports `y` |
+| `pub use x::*;` | the module re-exports all of `x` |
+| `use x::y;` without `pub` | the module exports the name, for its child modules |
+| any item | the module exports it, private ones too, for its child modules |
+
+### Items and impl blocks
+
+| written | facts |
+|---|---|
+| `struct S { a: A }` | S is an object with the property `a`, and `a` is an `A` |
+| `struct P(u8, A)` | P has the properties `0` and `1` |
+| `enum E { V(A), W { b: B } }` | E has each variant, each variant extends E and has its fields by position or name |
+| `trait T: U { fn m(&self) {..} }` | T has `m` and extends `U` |
+| `impl S { fn m(&self) }`, in any file of the crate | S has `m` |
+| `impl T for S` | S extends T, and `extendsNamed` records `T` as written |
+| `impl<X> S<X>` | the same, for S |
+| `fn f(x: A) -> B` | f is a function, x its parameter 0 and an `A`, and f returns a `B` |
+| `self` | f's receiver, an instance of the impl's type or of the trait |
+| `type Output;` in a trait | the trait has `Output`, a type of its own |
+| `type Output = S;` in an impl | the impl's type has `Output`, which is S |
+| `const C: A = v`, `static` | C is v, and an `A` |
+| `type R = S` | R is S |
+| `type R = u8`, or a tuple | R is a type of its own |
+
+A written type loses `&`, `Box`, `Arc` and `Rc`, and `impl T` and
+`dyn T` are the trait. A method in an impl only tests compile is left
+off a type that has a method of the same name in other code. Every
+function and closure in test code is `functionInTests`.
+
+A local's writes are settled once its file is walked. One `let` with a
+value is the value. Assignments too go through `valueLeftByWrites` in
+@suss/resolution, which the other adapters share.
+
+### Left for later
+
+- A macro's tokens are skipped. `emitNameFactsIn(ctx, root)` walks a
+  tree parsed from them, and a read there looks names up from the code
+  around the macro.
+- A `for` binding gets no value, and a call's result gets no type.
+- `T::f()` on a type parameter, and a method on a trait object, are left
+  open.
+- A glob `use` inside a function body, such as `use Mode::*;`, brings in
+  nothing.
+- A member read off an alias of an outside type, such as `Json::String`
+  after `type Json = serde_json::Value;`, gets no origin.
