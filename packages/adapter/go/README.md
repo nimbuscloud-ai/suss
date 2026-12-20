@@ -7,8 +7,10 @@ its packages, which files are test code, and where each import's code
 is. It also states the facts that say which declaration each name in
 the source refers to, and what each expression is: what a call gives
 back, what a literal builds, and what an index, a receive or a type
-assertion reads. Route and client reading come in later releases, and
-the CLI does not call this package yet.
+assertion reads. A pack declared with `@suss/recognize` runs over those
+facts, so its route tables, requests and reads find the same things in
+Go as in the other languages. Units, responses and client summaries
+come in later releases, and the CLI does not call this package yet.
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -69,6 +71,39 @@ soundValueOf(errArgument, db);
 // every value it can have in any run, or a hole when the reader can't see every run
 ```
 
+To run a pack, bind the project once, then hand the pack runner the
+files and the pack:
+
+```ts
+import { relative } from "node:path";
+
+import {
+  bindGoProject,
+  goDeclaredEffectsAt,
+  goReadSites,
+  goRequestsAt,
+  goRouteSets,
+} from "@suss/adapter-go";
+
+bindGoProject(db, { files: read.files, facts });
+const files = read.files.map((parsed) => ({
+  parsed,
+  displayPath: relative("/path/to/app", parsed.path),
+}));
+goRouteSets(files, [pack], db);
+// each route table the pack declares, composed over every file
+goRequestsAt(call, file.path, [pack], db);
+// the method, path and host of each request the pack reads at a call
+goReadSites(fn).flatMap((site) => goDeclaredEffectsAt(site, file.path, [pack], db));
+// the storage, SQL and message effects the pack records in a function
+```
+
+`bindGoProject` also binds the evaluator, so a pack's URL, path or SQL
+text reads through the same values as `evaluatedValue`. The fact source
+it builds, `factSourceOf(db)`, is what `@suss/recognize/ops` reads, and
+[DESIGN.md](./DESIGN.md) lists the members Go states in its own words
+and the ones it leaves to the ops.
+
 Code outside the evaluator doesn't read a node's text to find out what
 a value is. When a spelling isn't read, add the case to the lowering in
 `src/values` or to the facts. [DESIGN.md](./DESIGN.md) says how each Go
@@ -82,7 +117,8 @@ and how to build it again.
 
 [DESIGN.md](./DESIGN.md) gives the rules for which files are read, which
 are test code, how an import resolves, how a name is keyed and looked
-up, what each expression is, and how a struct tag is read.
+up, what each expression is, how a struct tag is read, and what a pack
+reads through the fact source.
 
 Docs: <https://suss.sh>. Source and issues:
 <https://github.com/nimbuscloud-ai/suss>.

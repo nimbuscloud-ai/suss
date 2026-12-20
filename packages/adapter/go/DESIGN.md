@@ -695,3 +695,109 @@ or element. A route path built from a package constant is settled by
   `attrs(cmd, field.Attrs)` read the second parameter as nil. The rule
   is in `@suss/resolution`, and Python's evaluator gives the same
   answer for the same calls.
+
+## What a pack reads
+
+A pack declared with `@suss/recognize` asks the ops in
+`@suss/recognize/ops` about calls and values, and the ops ask the fact
+source. Go's fact source reads the facts above and asks the
+evaluator. `bindGoProject(db, project)` binds both once per database,
+and `factSourceOf(db)` gives the one fact source a run shares.
+
+A name has no node, so the fact source reads a name through the
+expression it was written as. It reads an argument where the call
+writes it, so a URL built from a loop variable evaluates with that
+variable as a hole, and the route table's loop replay binds it by name
+through `evaluatedWith`.
+
+### The members Go states in its own words
+
+| Member | What Go gives |
+|---|---|
+| `textOf` | The node's text, or the name for a name key. |
+| `literalOf`, `writesNothing` | A string, number, rune or bool literal, through the evaluator. `nil` writes nothing. |
+| `nameOf`, `evaluatedOf` | What the evaluator settles the value to. |
+| `evaluatedWith` | The same, with each hole of a bound name filled in. |
+| `argOf` | `nil`, a settled string, number or bool, a call with its arguments, or the expression as written. |
+| `formOf` | `function` for a func literal, `object` for a struct or map literal, `name` for a key with no node, and `other` for the rest. Go has no list form. |
+| `shapeOf`, `writtenItemsOf` | `object` for a struct or map literal, `list` for a slice or array literal, and a list's items. |
+| `typeShapeOf` | The JSON shape of a value as written, or of the one type a name is declared as. |
+| `encodedOf`, `decodedOf` | `json.Marshal`, `MarshalIndent` and `Unmarshal`, and `Encode` or `Decode` on what `json.NewEncoder` or `json.NewDecoder` built. |
+| `spellsGlobal`, `callsGlobal` | The import path, then each member read off it: `os.Stdout`, `net/http.DefaultClient`. A builtin such as `panic` is called by its own name, and only where no name hides it. |
+| `typedAs`, `valueTypedAs`, `declares` | The type a receiver or value is declared as, through a pointer, matched by the type's import path and name. |
+| `constructedClass` | The type a project function named `New` or `NewX` returns. |
+| `memberName` | Null for the members a range, an index, a receive or a multi-value result states. |
+| `urlOf`, `fieldReadingOf`, `partsOf` | The value as the call writes it, through the evaluator, under one construction when the ops ask for one. |
+| `importedFrom`, `importedAs`, `importSpecifierOf`, `declarationOf` | The import path a name is bound to, or that `things.Thing` reads `Thing` off, and the file and name the package declares it under. |
+| `constructionSitesOf`, `writtenUnder` | The struct literals that build a method's receiver type. |
+| `comesTo` | What the rules follow a value to, less the types it is an instance of, which the rules reach to find its methods. |
+| `forksOf`, `takingArms`, `splatsOf`, `givesBack`, `anchorCalls` | As in the other languages. A variadic argument `rest...` is the splat. |
+
+Go has no constructors. `T{..}` and `&T{..}` are a call to the type, so
+the ops read `T` as the class constructed. A project function whose
+name is `New` or starts with `New` and a capital constructs the `T` it
+returns, as `T`, `*T` or `(T, error)`. A library's `New` function
+returns a type the run can't see, so a pack lists it by its own name,
+as `constructedFrom({ from: ["github.com/go-chi/chi/v5"], named:
+["NewRouter"] })`.
+
+A struct's JSON shape follows its tags, read as the struct tags section
+above says: the tag's key replaces the field name, `omitempty` and `omitzero` make the
+field optional, `-` drops it, `,string` makes it text, and an embedded
+struct's fields join the outer one. `time.Time` is text and
+`json.RawMessage` is unknown. A pointer may be null.
+
+A Go function gives back its value before its error, so
+`body, err := json.Marshal(v)` encodes `v` into `body`. `encodedOf`
+follows a name to the call it is the first result of.
+
+### The members Go leaves to the ops
+
+| Member | Why Go leaves it out |
+|---|---|
+| `defaultedAt`, `fallbackOf` | Go writes a fallback as an `if` over a zero value or an error. That is the defaulted rule over failing exits, which L10 builds. |
+| `keysSupplied`, `globalsReaching`, `handedReaching` | These follow the environment and the output streams, which L10 builds in. |
+| `positionalCount` | Go has no keyword arguments, so every argument is positional and the ops' own count is right. |
+| `runtimePathOf` | The ops' default reads the path off `importedFrom` and the member reads, which `spellsGlobal` already spells. |
+| `classNameOf`, `classKeyOf`, `classBodyCalls` | Go has no class body. A struct's methods are written outside it. |
+| `dropped`, `returnedItemsOf` | Left unset, a router a function builds is never dropped and a call's returned collection says nothing. None of the Go packs planned so far reads either. |
+
+What a decode fills, as `json.NewDecoder(r.Body).Decode(&req)` fills
+`req`, is L8's member, and L9 reads a response through it.
+
+### The pack runner
+
+`pack.ts` runs a pack's declarations over Go's facts, the way the
+Python adapter's declared discovery does:
+
+- `goModuleOps(file, db)` is the module a pattern reads. Its exports
+  are the package-level names the file declares, and its body calls are
+  the calls outside every function, as in a package variable's value.
+- `goRouteSets(files, packs, db)` composes each declared route table
+  over every file.
+- `goDeclaredUnits(file, packs, db)` runs the declared discovery
+  patterns.
+- `goRequestsAt(call, file, packs, db)` runs the request hooks at a
+  call.
+- `goReadSites(fn)` lists a function's index, selector and call sites,
+  and `goDeclaredEffectsAt(site, file, packs, db)` runs the invocation
+  hooks at a call and the access hooks at every site.
+
+A hook that throws finds nothing, and the failure goes on its pack's
+tally. Terminals are not here: L8 reads them.
+
+### What a pack can't read yet
+
+- A struct literal states `holdsProperty` for each field but no
+  `writtenEntryAt`, so `ValueOps.property` and a route table of objects
+  read nothing off `Route{Path: "/x"}`. A map literal reads.
+- The facts state no `bodyCallAt`, so a callback's own statements, as
+  in `routes(func() { get("/x") })`, are not a route table's entries.
+  Entries made on a callback's parameter, as chi writes them, read.
+- A receiver's `instanceOf` is the type's name, and the rules find a
+  construction under the type spec the name binds. So a field a method
+  reads, as `r.base` in `func (r *Resource)`, does not read under each
+  struct literal that builds the type.
+- A call through a package's import, `alerts.Notify(deliver)`, does not
+  fill `Notify`'s parameter, since `callsFunction` has no rule for a
+  member read off a package. A call in the same package fills it.
