@@ -111,6 +111,7 @@ function capturedReads(
       mayBeWrittenBy(
         run.filter((fn) => isInside(fn, binding)),
         name,
+        binding,
         context.facts,
       );
     const read: ValueRef = written

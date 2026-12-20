@@ -2464,6 +2464,13 @@ export function namesSetTo(fn: PyNode, name: string): string[] {
     .map(([local]) => local);
 }
 
+/** The values a function's own statements set a name to, each null where the write states none, as a loop's target does. */
+export function valuesSetTo(fn: PyNode, name: string): (PyNode | null)[] {
+  return (scopeReadingOf(fn).writes.get(name) ?? []).map(
+    (write) => write.value,
+  );
+}
+
 /**
  * `body` is the function's body when the caller has already read it. The
  * caller's walks then reuse the children this reading fetched off the tree.

@@ -728,14 +728,14 @@ describe("reactFramework, a captured value handed to the setter useState returns
         import { useRef, useState } from "react";
         import { send } from "some-library";
         export function Panel() {
-          const latest = useRef<string | null>(null);
-          const other = useRef<string | null>(null);
-          const [, setLabel] = useState<string | null>(null);
+          const latest = useRef<{ id: string } | null>(null);
+          const other = useRef<{ id: string } | null>(null);
+          const [, setLabel] = useState<{ id: string } | null>(null);
           const onClick = () => {
             setLabel(latest.current);
             send(other.current);
-            if (latest.current === "x") { return; }
-            if (other.current === "x") { return; }
+            if (latest.current?.id === "x") { return; }
+            if (other.current?.id === "x") { return; }
           };
           return <button onClick={onClick}>Go</button>;
         }

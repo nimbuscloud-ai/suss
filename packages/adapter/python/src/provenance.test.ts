@@ -529,6 +529,7 @@ describe("what a route reads from the function around it", () => {
     const app = write("app/factory.py", [
       "from fastapi import FastAPI, HTTPException",
       "from app.config import read_settings, make_client",
+      "from vendor import send",
       "",
       "def create_app():",
       "    app = FastAPI()",
@@ -559,6 +560,12 @@ describe("what a route reads from the function around it", () => {
       "",
       "def peek(box):",
       "    return box.get('last')",
+      "",
+      "def log_text(text: str):",
+      "    send(text)",
+      "",
+      "def log_box(box):",
+      "    send(box)",
       "",
       "def loop(box):",
       "    loop(box)",
@@ -686,6 +693,8 @@ describe("what a route reads from the function around it", () => {
       [
         "rows = []",
         "box = Box()",
+        "label: str = read_settings()",
+        "total = len(read_settings())",
         "def bump(x): cache['hits'] = x",
         '@app.get("/handed")',
         "def handed():",
@@ -725,6 +734,11 @@ describe("what a route reads from the function around it", () => {
       "Failure(cache)",
       "cache",
     ],
+    [
+      "a function that passes it to a call suss can't follow",
+      "log_box(cache)",
+      "cache",
+    ],
   ])(
     "leaves a captured value unresolved when the route hands it to %s",
     async (_, statement, name) => {
@@ -741,6 +755,9 @@ describe("what a route reads from the function around it", () => {
     ["a builtin that only reads it", "print(cache)", "cache"],
     ["a class whose __init__ only reads it", "Reader(cache)", "cache"],
     ["a plain class with no __init__", "Plain(cache)", "cache"],
+    ["a call suss can't follow, when annotated str", "send(label)", "label"],
+    ["a call suss can't follow, when set from len", "send(total)", "total"],
+    ["a function whose parameter is annotated str", "log_text(cache)", "cache"],
   ])(
     "reads a captured value handed to %s as state",
     async (_, statement, name) => {

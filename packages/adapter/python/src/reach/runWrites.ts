@@ -37,6 +37,7 @@ import {
   readsArgumentsOnly,
   resolutionKeyOf,
 } from "../values/evaluator.js";
+import { heldTypeOf } from "../values/heldTypes.js";
 import { originOf } from "../values/origin.js";
 import { CONSTRUCTOR_METHOD } from "./resolveCallee.js";
 import { MOST_FUNCTIONS } from "./unitCalls.js";
@@ -45,17 +46,23 @@ import type { Database } from "@suss/datalog";
 import type { CallArgument } from "../facts/values.js";
 import type { PyNode } from "../parser.js";
 
-/** Whether one of these functions, each run with the unit, may write `name` from a function around them. */
+/**
+ * Whether one of these functions, each run with the unit, may write
+ * `name`, which `binding`, a function around them, binds.
+ */
 export function mayBeWrittenBy(
   run: readonly PyNode[],
   name: string,
+  binding: PyNode,
   facts: Database,
 ): boolean {
   const walk: Walk = { facts, seen: new WeakMap(), followed: 0 };
+  const throughValue = heldTypeOf(binding, name)?.immutable !== true;
   return run.some(
     (fn) =>
       !bindsName(fn, name) &&
-      (writesName(fn, name) || isWrittenThrough(fn, name, walk)),
+      (writesName(fn, name) ||
+        (throughValue && isWrittenThrough(fn, name, walk))),
   );
 }
 
@@ -104,6 +111,10 @@ function isWrittenThrough(fn: PyNode, name: string, walk: Walk): boolean {
   }
 
   seen.add(key);
+  if (bindsName(fn, name) && heldTypeOf(fn, name)?.immutable === true) {
+    return false;
+  }
+
   return (
     writesThroughName(fn, name) ||
     (handOffsIn(fn).get(name) ?? []).some((handOff) =>

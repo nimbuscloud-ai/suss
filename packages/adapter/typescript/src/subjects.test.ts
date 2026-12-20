@@ -1417,6 +1417,43 @@ describe("resolveSubject: a name the unit captures", () => {
   );
 
   it.each([
+    ["a string", "const id = useThing() as string;"],
+    ["a string or nothing", "const id: string | undefined = useThing();"],
+    ["a branded string", 'const id = useThing() as string & { brand: "id" };'],
+    ["a union of literals", 'const id: "a" | "b" | null = useThing();'],
+  ])(
+    "reads a captured value whose type is %s as state, whatever the unit hands it to",
+    (_, declaration) => {
+      expect(
+        seenIn(
+          `${declaration} function onSave() { format(id); id.trim(); seen(id); }`,
+        ),
+      ).toEqual([state("id")]);
+    },
+  );
+
+  it("reads a captured value as state when the unit hands on only a member of a primitive type", () => {
+    const label = (from: unknown) => ({
+      type: "derived",
+      from,
+      derivation: { type: "propertyAccess", property: "label" },
+    });
+    const declared =
+      "const box: { label: string; tags: string[] } = useThing();";
+
+    expect(
+      seenIn(
+        `${declared} function onSave() { format(box.label); seen(box.label); }`,
+      ),
+    ).toEqual([label(state("box"))]);
+    expect(
+      seenIn(
+        `${declared} function onSave() { format(box.tags); seen(box.label); }`,
+      ),
+    ).toEqual([label(unresolved("box"))]);
+  });
+
+  it.each([
     [
       "a function that only reads it",
       "function show(box: any) { return box.current; } function onSave() { show(ref); seen(ref.current); }",

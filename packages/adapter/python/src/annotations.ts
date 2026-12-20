@@ -386,7 +386,7 @@ export function genericTypeArgs(node: PyNode): PyNode[] {
 }
 
 /** `Outer[A, B]`, however the grammar parsed the brackets. */
-interface GenericForm {
+export interface GenericForm {
   node: PyNode;
   base: PyNode | null;
   /** The expressions inside the brackets, with the grammar's `type` wrapper taken off each. */
@@ -398,7 +398,7 @@ interface GenericForm {
  * position, and as a subscript when it is written as a value or through
  * a module, as in `typing.Optional[int]`. Null for any other node.
  */
-function genericFormOf(node: PyNode): GenericForm | null {
+export function genericFormOf(node: PyNode): GenericForm | null {
   if (node.type === "subscript") {
     return {
       node,
@@ -600,14 +600,14 @@ function enumMemberShape(
 }
 
 /** The modules whose generics the table reads when an annotation writes one through the module. */
-const TYPING_MODULES = new Set([
+export const TYPING_MODULES: ReadonlySet<string> = new Set([
   "typing",
   "typing_extensions",
   "collections.abc",
 ]);
 
 /** The outer name of a generic, through `typing.` or whatever name the file imported the module as. */
-function genericName(base: PyNode | null): string | null {
+export function genericName(base: PyNode | null): string | null {
   if (base?.type === "identifier") {
     return base.text;
   }

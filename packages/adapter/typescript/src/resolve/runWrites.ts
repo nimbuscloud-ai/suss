@@ -28,6 +28,7 @@ import {
 } from "../facts/languageWords.js";
 import { localOf, referencesTo } from "../facts/localReads.js";
 import { leavesArgumentsAlone } from "../values/argumentsLeftAlone.js";
+import { declaredPrimitive } from "../values/declaredType.js";
 import { isAssignedTo } from "../walk/nameWrites.js";
 import { climbSyntax, peelSyntax } from "../walk/unwrap.js";
 import { hasBody } from "./unfollowedCall.js";
@@ -148,6 +149,10 @@ function handOffsOf(local: LocalDeclaration): HandOff[] {
 function handOffAt(reference: Node): HandOff | null {
   let value: Node = climbSyntax(reference);
   for (;;) {
+    if (declaredPrimitive(value)) {
+      return null;
+    }
+
     const parent = value.getParent();
     if (Node.isCallExpression(parent) || Node.isNewExpression(parent)) {
       return argumentHandOff(parent, value);

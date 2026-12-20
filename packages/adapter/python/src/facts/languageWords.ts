@@ -48,6 +48,45 @@ export const BUILTINS_READING_ARGUMENTS: ReadonlySet<string> = new Set([
   "round",
 ]);
 
+/** The builtin types whose values no call can change. A tuple is one when each of its elements is. */
+export const IMMUTABLE_TYPES: ReadonlySet<string> = new Set([
+  "str",
+  "int",
+  "float",
+  "bool",
+  "bytes",
+  "None",
+]);
+
+/** The builtin types a value's annotation or literal can say it has. */
+export const BUILTIN_TYPES: ReadonlySet<string> = new Set([
+  ...IMMUTABLE_TYPES,
+  "tuple",
+  "list",
+  "dict",
+  "set",
+  "frozenset",
+]);
+
+/** What `typing` calls each builtin type it spells another way. */
+export const TYPING_BUILTIN_TYPES: ReadonlyMap<string, string> = new Map([
+  ["Tuple", "tuple"],
+  ["List", "list"],
+  ["Dict", "dict"],
+  ["Set", "set"],
+  ["FrozenSet", "frozenset"],
+]);
+
+/** The builtins that hand back a value of one builtin type whatever they are given, by that type. */
+export const BUILTINS_RETURNING_TYPE: ReadonlyMap<string, string> = new Map([
+  ["len", "int"],
+  ["hash", "int"],
+  ["id", "int"],
+  ["ord", "int"],
+  ["repr", "str"],
+  ["chr", "str"],
+]);
+
 /** The builtin that reads an attribute by a name it is given. */
 export const ATTRIBUTE_GETTER = "getattr";
 
