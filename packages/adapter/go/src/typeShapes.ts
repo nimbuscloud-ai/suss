@@ -390,11 +390,32 @@ const LITERAL_SHAPES: Record<string, LiteralReader> = {
   struct_type: (type, elements, reading) =>
     structShape(type, reading, writtenFields(elements)),
   map_type: (type, elements, reading) =>
-    stringKeyedRecord(elements, reading) ?? typeShapeIn(type, reading),
+    stringKeyedRecord(elements, reading, type.childForFieldName("value")) ??
+    typeShapeIn(type, reading),
   slice_type: listShape,
   array_type: listShape,
   implicit_length_array_type: listShape,
 };
+
+/**
+ * An item of a list or map literal. One written without its type, as
+ * `{Sku: "a"}` in `Lines{..}`, is a literal of the element type, which a
+ * named list or map type only gives through its declaration.
+ */
+function itemShape(
+  value: GoNode,
+  elementType: GoNode | null,
+  reading: Reading,
+): TypeShape {
+  if (
+    value.type !== "literal_value" ||
+    elementType === null ||
+    reading.depth > MAX_DEPTH
+  ) {
+    return writtenShapeIn(value, reading);
+  }
+  return literalShape(baseOfType(elementType), value, reading);
+}
 
 function listShape(
   type: GoNode,
@@ -405,7 +426,11 @@ function listShape(
   const written =
     first === undefined
       ? UNKNOWN
-      : writtenShapeIn(first.value, deeper(reading));
+      : itemShape(
+          first.value,
+          type.childForFieldName("element"),
+          deeper(reading),
+        );
   if (written.type !== "unknown") {
     return { type: "array", items: written };
   }
@@ -430,6 +455,7 @@ function writtenFields(elements: readonly Element[]): Map<string, GoNode> {
 function stringKeyedRecord(
   elements: readonly Element[],
   reading: Reading,
+  valueType: GoNode | null = null,
 ): TypeShape | null {
   const properties: Record<string, TypeShape> = {};
   for (const element of elements) {
@@ -437,7 +463,7 @@ function stringKeyedRecord(
     if (key === null) {
       return null;
     }
-    properties[key] = writtenShapeIn(element.value, deeper(reading));
+    properties[key] = itemShape(element.value, valueType, deeper(reading));
   }
   return elements.length === 0 ? null : { type: "record", properties };
 }
