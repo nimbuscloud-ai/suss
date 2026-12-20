@@ -8,7 +8,8 @@
  * written as. The name facts, field reads, a function's parameters and
  * `func` for a `fn` or a closure are stated with the module facts, which
  * key on the same nodes. `x?`, `unsafe { x }` and a block are values that
- * pass on the value of what they end with.
+ * pass on the value of what they end with, and `Ok(x)`, `Err(e)` and
+ * `Some(x)` pass on the value they wrap.
  */
 
 import { addEntryRows, VALUE_ENTRY } from "@suss/resolution";
@@ -383,10 +384,53 @@ function emitFallback(
   return true;
 }
 
+/** The prelude's variants that wrap one value, each by the enum a path can write it under. */
+const WRAPPING_VARIANTS: Readonly<Record<string, string>> = {
+  Ok: "Result",
+  Err: "Result",
+  Some: "Option",
+};
+
+const NONE_VARIANT: Readonly<Record<string, string>> = { None: "Option" };
+
+/**
+ * Whether a path is one of `variants`, written bare, `Ok`, or under its
+ * enum, `Result::Ok`. A file can declare its own `Ok` or import another
+ * enum's variants, and the name then means that instead. The name facts
+ * say which declaration a path binds, and until this reads them, every
+ * `Ok` is taken as the prelude's.
+ */
+function isPreludeVariant(
+  path: RustNode,
+  variants: Readonly<Record<string, string>>,
+): boolean {
+  if (path.type !== "identifier" && path.type !== "scoped_identifier") {
+    return false;
+  }
+  const segments = path.text.split("::").map((segment) => segment.trim());
+  const name = segments.at(-1) ?? "";
+  if (!Object.hasOwn(variants, name)) {
+    return false;
+  }
+  return segments.length === 1 || segments.at(-2) === variants[name];
+}
+
+/** The one value `Ok(x)`, `Err(e)` or `Some(x)` wraps, or null for any other call. */
+function wrappedValueOf(
+  callee: RustNode,
+  args: readonly RustNode[],
+): RustNode | null {
+  return args.length === 1 && isPreludeVariant(callee, WRAPPING_VARIANTS)
+    ? (args[0] ?? null)
+    : null;
+}
+
 /**
  * `f(x)`, `Client::new()`, `client.get(url)` and `Json(user)`: each a call
  * of what the callee is written as. A call of the `unwrap_or` family gives
- * one of its branches rather than a value of its own.
+ * one of its branches rather than a value of its own. `Ok(x)`, `Err(e)`
+ * and `Some(x)` aren't calls: each passes on the value it wraps, as a
+ * fallback with one branch.
  */
 export function emitCall(ctx: ExpressionContext, call: RustNode): void {
   const callee = call.childForFieldName("function");
@@ -394,6 +438,14 @@ export function emitCall(ctx: ExpressionContext, call: RustNode): void {
     return;
   }
   const args = valuesIn(call.childForFieldName("arguments"));
+  const wrapped = wrappedValueOf(peeledValue(callee), args);
+  if (wrapped !== null) {
+    ctx.db.add("fallbackBranch", [
+      nodeKey(ctx.path, call),
+      valueKeyOf(ctx.path, wrapped),
+    ]);
+    return;
+  }
   const key = stateCallFacts(
     ctx,
     call,
@@ -404,6 +456,47 @@ export function emitCall(ctx: ExpressionContext, call: RustNode): void {
   if (!emitFallback(ctx, call, key, peeledValue(callee), args)) {
     ctx.db.add("writtenValue", [key]);
   }
+}
+
+/** The parents a path is part of without being a value: a longer path, and what a `use` lists. */
+const PATH_PARENTS: ReadonlySet<string> = new Set([
+  "scoped_identifier",
+  "use_declaration",
+  "use_list",
+  "use_as_clause",
+  "scoped_use_list",
+]);
+
+/** The fields of a node that are never a value: a pattern, and the name a declaration gives, `enum Slot { None }` say. */
+const NOT_VALUE_FIELDS: readonly string[] = ["pattern", "name"];
+
+/** Whether a path is written as a value, rather than matched in a pattern, declared, named in a `use`, or part of a longer path. */
+function isWrittenAsValue(path: RustNode): boolean {
+  const { parent } = path;
+  if (
+    parent === null ||
+    parent.type.endsWith("_pattern") ||
+    PATH_PARENTS.has(parent.type)
+  ) {
+    return false;
+  }
+  return NOT_VALUE_FIELDS.every(
+    (field) => parent.childForFieldName(field)?.id !== path.id,
+  );
+}
+
+/**
+ * `None` and `Option::None` are a written value that a later write is
+ * expected to replace, the way Python's `None` and Go's `nil` are. A
+ * `None` matched in a pattern isn't a value.
+ */
+function emitNone(ctx: ExpressionContext, path: RustNode): void {
+  if (!isPreludeVariant(path, NONE_VARIANT) || !isWrittenAsValue(path)) {
+    return;
+  }
+  const key = nodeKey(ctx.path, path);
+  ctx.db.add("writtenValue", [key]);
+  ctx.db.add("placeholderValue", [key]);
 }
 
 /** The parents of a block that read its value themselves, or run it without one. */
@@ -714,6 +807,8 @@ function visitEach(
 export const VALUE_VISITORS: Readonly<Record<string, Visitor>> = {
   ...visitEach(LITERAL_TYPES, emitWrittenValue),
   call_expression: emitCall,
+  identifier: emitNone,
+  scoped_identifier: emitNone,
   try_expression: emitPassThrough,
   block: emitPassThrough,
   unsafe_block: emitPassThrough,

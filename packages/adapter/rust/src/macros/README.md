@@ -52,6 +52,8 @@ A node's key is its file and its span, `src/orders.rs:120-134`, from `facts/keys
 | `x.unwrap_or(d)`, `x.unwrap_or_else(\|\| d)` | The call, and `fallbackBranch` for `x` and for `d` |
 | `x.unwrap_or_default()`, `x.unwrap_or_else(make)` | The call, and `fallbackBranch` for `x` and for the call's argument list, a `writtenValue` that isn't known further |
 | `x?`, `unsafe { x }`, `let w = { ..; x };` | One `fallbackBranch`, to `x` |
+| `Ok(x)`, `Err(x)`, `Some(x)`, and `Result::Ok(x)` with the enum written | One `fallbackBranch`, to `x`, and no call |
+| `None`, `Option::None` | A `writtenValue` and a `placeholderValue`, the way Python's `None` is. A `None` in a pattern, a `use` or a declaration gets neither |
 | `if c { a } else { b }` | A `writtenValue` with a `conditionalBranch` to each branch's value |
 | `if c { a }`, without `else` | A `writtenValue` without branches |
 | `match x { A => a, _ => b }` | A `writtenValue` with a `conditionalBranch` to each arm's value |
@@ -188,6 +190,8 @@ An unknown type has both shapes `unknown`, and `unread` lists the attributes tha
 ## Limitations
 
 - The names written in a macro's tokens don't get name facts yet. `json!({ "id": id })` has a `holdsProperty` for `id`'s value, but nothing binds that `id` to its `let`.
+- `Ok`, `Err`, `Some` and `None` are always taken as the prelude's. A file that declares its own `Ok`, or imports another enum's variants with `use Status::*`, means something else by the name, and its `Ok(x)` should be a call.
+- `x?` passes on whatever `x` is written as. When `x` is a call of a function that returns `Ok(a)` on one path and `Err(e)` on another, the call comes to both a and e, and a name that reads `x?` settles on the call rather than on a, though only a gets past the `?`.
 - Only `format!`, `format_args!` and `concat!` get a template. `println!`, `write!`, `panic!` and the log macros are calls with the format string as an argument.
 - The field syntax of `tracing` and `log` macros, `?x`, `%x` and `target: ".."`, doesn't parse as Rust. Those calls stay opaque, and so do `insta`'s inline snapshots, `@".."`.
 - An attribute whose arguments don't parse as Rust, such as `#[instrument(fields(id = ?id))]`, stays one opaque decorator.

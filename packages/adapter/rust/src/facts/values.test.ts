@@ -301,6 +301,10 @@ fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
     let boxed = { tare };
     let either = tare.unwrap_or("heavy");
     let maybe = spare.unwrap_or("heavy");
+    let wrapped = Some(tare);
+    let failed = Err(tare);
+    let qualified = Result::Ok(tare);
+    let parked = None;
     Ok(1)
 }
 `;
@@ -319,7 +323,7 @@ fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
     return { at, lets, ask };
   }
 
-  it.each(["checked", "raw", "boxed"])(
+  it.each(["checked", "raw", "boxed", "wrapped", "failed", "qualified"])(
     "settles %s on the value it passes through, and on nothing else",
     async (name) => {
       const { at, lets, ask } = await settled();
@@ -345,4 +349,52 @@ fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
       at.textOf(writtenValueOf(at.db, lets.get("maybe") ?? "", ask) ?? ""),
     ).toBe('"heavy"');
   });
+
+  it("settles a name written as None on None", async () => {
+    const { at, lets, ask } = await settled();
+    expect(
+      at.textOf(writtenValueOf(at.db, lets.get("parked") ?? "", ask) ?? ""),
+    ).toBe("None");
+  });
+});
+
+describe("the prelude's variants", () => {
+  it("states Ok, Err and Some as passing on the value they wrap, and not as calls", async () => {
+    const at = await expressionFacts(`
+fn settle(bill: Bill) -> Result<Option<u32>, Fault> {
+    let paid = Some(bill.total);
+    let late = Result::Err(Fault::Late);
+    let typed = Ok::<u32, Fault>(bill.total);
+    let other = Status::Ok(bill.total);
+    Ok(paid)
+}
+`);
+    expect(at.rows("fallbackBranch")).toEqual([
+      ["Some(bill.total)", "bill.total"],
+      ["Result::Err(Fault::Late)", "Fault::Late"],
+      ["Ok::<u32, Fault>(bill.total)", "bill.total"],
+      ["Ok(paid)", "paid"],
+    ]);
+    expect(at.rows("call")).toEqual([["Status::Ok(bill.total)", "Status::Ok"]]);
+  });
+
+  it("states None as a placeholder value where it is written as a value, and not in a pattern, a use or a declaration", async () => {
+    const at = await expressionFacts(`
+use std::option::Option::None;
+enum Shelf { None, Top }
+fn hold(slot: Option<u32>) -> Option<u32> {
+    let empty = None;
+    let level = Shelf::None;
+    if let None = slot { return Option::None; }
+    match slot { Some(0) | None => keep(None), Some(n) => Some(n) }
+}
+`);
+    const placeholders = at.rows("placeholderValue").flat();
+    expect(placeholders).toEqual(["None", "Option::None", "None"]);
+    expect(at.rows("writtenValue").flat()).toEqual(
+      expect.arrayContaining(placeholders),
+    );
+  });
+
+  it.todo("reads Ok as a call when the file declares an Ok of its own");
 });
