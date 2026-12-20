@@ -164,24 +164,34 @@ const FEW_REMOVED = 16;
 export class Database {
   private readonly store = new Map<string, Relation>();
 
+  /** @internal Every relation created on this database, indexed by its dense `id`. */
+  readonly relations: Relation[] = [];
+
+  /** @internal Every rule set state tracking this database, for incremental dirty marks. */
+  readonly ruleStates: RuleSetState[] = [];
+
   /** @internal Where reads are noted while `noteReads` runs. */
   readLog: ReadLog | null = null;
 
   /** @internal Per join plan, by its id, the relation behind each body literal. */
   joinRelations: (readonly (Relation | undefined)[] | undefined)[] = [];
 
-  private relation(name: string): Relation {
+  /** @internal Look up or create a relation object by name. */
+  ensureRelation(name: string): Relation {
     const existing = this.store.get(name);
     if (existing !== undefined) {
       return existing;
     }
     const created: Relation = {
+      id: this.relations.length,
+      name,
       index: new FactIndex(),
       tuples: [],
       columns: [],
       combined: new Map(),
       removed: 0,
     };
+    this.relations.push(created);
     this.store.set(name, created);
     return created;
   }
@@ -192,7 +202,7 @@ export class Database {
    * outside this module accepts a key.
    */
   keyFor(relationName: string, tuple: Tuple): FactKey {
-    return this.relation(relationName).index.key(tuple);
+    return this.ensureRelation(relationName).index.key(tuple);
   }
 
   /**
@@ -208,7 +218,21 @@ export class Database {
     tag?: unknown,
     merge?: (stored: unknown, incoming: unknown) => unknown,
   ): AddOutcome {
-    const relation = this.relation(relationName);
+    return this.addToRelation(
+      this.ensureRelation(relationName),
+      tuple,
+      tag,
+      merge,
+    );
+  }
+
+  /** @internal Add a fact directly to a resolved Relation without re-hashing its name. */
+  addToRelation(
+    relation: Relation,
+    tuple: Tuple,
+    tag?: unknown,
+    merge?: (stored: unknown, incoming: unknown) => unknown,
+  ): AddOutcome {
     const index = relation.index;
     const key = index.key(tuple);
     if (index.has(key)) {
@@ -225,12 +249,20 @@ export class Database {
       // already derived, so retracting conclusions later must leave this
       // one alone. A rule deriving the same fact twice changes nothing.
       if (!isDeriving(this)) {
-        claimFact(this, relationName, key);
+        claimFact(this, relation.name, key);
       }
       return outcome;
     }
     index.put(key, tag);
+    const prevLen = relation.tuples.length;
     relation.tuples.push(tuple);
+    const states = this.ruleStates;
+    for (let i = 0; i < states.length; i++) {
+      const st = states[i];
+      if (st.validMarks && (st.marks[relation.id] ?? 0) === prevLen) {
+        st.dirty.push(relation);
+      }
+    }
     for (let column = 0; column < relation.columns.length; column++) {
       const buckets = relation.columns[column];
       const value = tuple[column];
@@ -1276,16 +1308,21 @@ function evaluateRuleTagged<Tag>(
  */
 interface RuleSetState {
   /**
-   * How many facts each relation had when this rule set last finished,
-   * or null when facts have been removed since, in which case the next
-   * run has to start over.
+   * Whether `marks` reflects a completed fixpoint with no facts removed
+   * since. False before the first run or after any retraction, in which
+   * case the next run starts from the base facts.
    */
-  marks: Map<string, number> | null;
+  validMarks: boolean;
+  /** How many facts each relation (by dense `Relation.id`) had at the last fixpoint. */
+  marks: number[];
+  /** Relations whose tuple count grew past `marks[rel.id]` since the last fixpoint. */
+  dirty: Relation[];
   /**
    * Every fact this rule set derived, per relation, keyed so a caller
    * asserting the same fact can take it off the list. A tuple the
    * caller had already added never appears here, because `add` returned
-   * "unchanged" for it and evaluation did not record it.
+   * "unchanged" for it and evaluation did not record it. Populated only
+   * for rule sets that use negation.
    */
   derived: Map<string, Map<FactKey, Tuple>>;
 }
@@ -1317,15 +1354,29 @@ function statesFor(db: Database): Map<string, RuleSetState> {
   return states;
 }
 
+function stateFor(db: Database, signature: string): RuleSetState {
+  const states = statesFor(db);
+  let state = states.get(signature);
+  if (state === undefined) {
+    state = {
+      validMarks: false,
+      marks: [],
+      dirty: [],
+      derived: new Map(),
+    };
+    states.set(signature, state);
+    db.ruleStates.push(state);
+  }
+  return state;
+}
+
 /** The caller now owns this fact, so no rule set may take it back. */
 function claimFact(db: Database, relation: string, key: FactKey): void {
-  const states = evaluated.get(db);
-  if (states === undefined) {
-    return;
-  }
-  for (const state of states.values()) {
-    if (state.derived.size > 0) {
-      state.derived.get(relation)?.delete(key);
+  const states = db.ruleStates;
+  for (let i = 0; i < states.length; i++) {
+    const derived = states[i].derived;
+    if (derived.size > 0) {
+      derived.get(relation)?.delete(key);
     }
   }
 }
@@ -1336,16 +1387,17 @@ function claimFact(db: Database, relation: string, key: FactKey): void {
  * later run with negation still has to be able to retract those facts.
  */
 function forgetFacts(db: Database, relation: string, keys: Set<FactKey>): void {
-  const states = evaluated.get(db);
-  if (states === undefined) {
-    return;
-  }
-  for (const state of states.values()) {
-    state.marks = null;
-    const ledger = state.derived.get(relation);
-    if (ledger !== undefined) {
-      for (const key of keys) {
-        ledger.delete(key);
+  const states = db.ruleStates;
+  for (let i = 0; i < states.length; i++) {
+    const state = states[i];
+    state.validMarks = false;
+    state.dirty.length = 0;
+    if (state.derived.size > 0) {
+      const ledger = state.derived.get(relation);
+      if (ledger !== undefined) {
+        for (const key of keys) {
+          ledger.delete(key);
+        }
       }
     }
   }
@@ -1356,13 +1408,14 @@ function forgetFacts(db: Database, relation: string, keys: Set<FactKey>): void {
  * facts still in the database, so emptying it forgets the same keys.
  */
 function forgetRelation(db: Database, relation: string): void {
-  const states = evaluated.get(db);
-  if (states === undefined) {
-    return;
-  }
-  for (const state of states.values()) {
-    state.marks = null;
-    state.derived.get(relation)?.clear();
+  const states = db.ruleStates;
+  for (let i = 0; i < states.length; i++) {
+    const state = states[i];
+    state.validMarks = false;
+    state.dirty.length = 0;
+    if (state.derived.size > 0) {
+      state.derived.get(relation)?.clear();
+    }
   }
 }
 
@@ -1380,31 +1433,40 @@ const usesNegation = (rules: Rule[]): boolean =>
  * derived.
  */
 function canResume(shape: RuleSetShape, state: RuleSetState): boolean {
-  return !shape.usesNegation && state.marks !== null;
+  return !shape.usesNegation && state.validMarks;
 }
 
-/** The facts added to each relation since the marks were taken. */
-function factsSince(
-  db: Database,
-  marks: Map<string, number>,
-): Map<string, readonly Tuple[]> {
+/** The facts added to each relation since this state's marks were taken. */
+function factsSince(state: RuleSetState): Map<string, readonly Tuple[]> {
   const added = new Map<string, readonly Tuple[]>();
-  for (const name of db.relationNames()) {
-    const all = tuplesOf(db, name);
-    const mark = marks.get(name) ?? 0;
-    if (all.length > mark) {
-      added.set(name, all.slice(mark));
+  const dirty = state.dirty;
+  for (let i = 0; i < dirty.length; i++) {
+    const rel = dirty[i];
+    const mark = state.marks[rel.id] ?? 0;
+    if (rel.tuples.length > mark) {
+      added.set(rel.name, rel.tuples.slice(mark));
     }
   }
   return added;
 }
 
-function currentMarks(db: Database): Map<string, number> {
-  const marks = new Map<string, number>();
-  for (const name of db.relationNames()) {
-    marks.set(name, sizeOf(db, name));
+function flushDirtyMarks(state: RuleSetState): void {
+  const dirty = state.dirty;
+  for (let i = 0; i < dirty.length; i++) {
+    const rel = dirty[i];
+    state.marks[rel.id] = rel.tuples.length;
   }
-  return marks;
+  dirty.length = 0;
+}
+
+function resetAllMarks(db: Database, state: RuleSetState): void {
+  const relations = db.relations;
+  for (let i = 0; i < relations.length; i++) {
+    const rel = relations[i];
+    state.marks[rel.id] = rel.tuples.length;
+  }
+  state.dirty.length = 0;
+  state.validMarks = true;
 }
 
 /**
@@ -1477,12 +1539,30 @@ export function clearRelations(
 ): void {
   const profiling = isProfiling();
   const startedAt = profiling ? performance.now() : 0;
-  for (const relation of relations) {
-    db.retractAll(relation);
-  }
   const state = statesFor(db).get(signatureOf(rules));
+  const wasValid = state !== undefined && state.validMarks;
+  if (wasValid) {
+    flushDirtyMarks(state);
+  }
+  const cleared: Relation[] = [];
+  for (let i = 0; i < relations.length; i++) {
+    const name = relations[i];
+    const rel = db.relationOf(name);
+    if (rel !== undefined && rel.tuples.length > 0) {
+      db.retractAll(name);
+      cleared.push(rel);
+    }
+  }
   if (state !== undefined) {
-    state.marks = currentMarks(db);
+    if (wasValid) {
+      for (let i = 0; i < cleared.length; i++) {
+        state.marks[cleared[i].id] = 0;
+      }
+      state.dirty.length = 0;
+      state.validMarks = true;
+    } else {
+      resetAllMarks(db, state);
+    }
   }
   if (profiling) {
     chargeEngine("clear", performance.now() - startedAt);
@@ -1588,12 +1668,7 @@ function runRules<Tag>(
   // back, and remembering them costs memory every other run would pay.
   const addedHere: [string, Tuple][] | null = given === undefined ? null : [];
   chargeEvaluation(ruleSetName);
-  const states = statesFor(db);
-  const state: RuleSetState = states.get(signature) ?? {
-    marks: null,
-    derived: new Map(),
-  };
-  states.set(signature, state);
+  const state = stateFor(db, signature);
 
   // A rule set with negation has one right answer for the facts in the
   // database right now, and an earlier run may have concluded things that
@@ -1624,7 +1699,7 @@ function runRules<Tag>(
     algebra === undefined ? undefined : storedMergeFor(algebra);
   // Taken before any stratum runs, so a later stratum's seed picks up
   // what the strata below it just derived.
-  const marks = canResume(shape, state) ? state.marks : undefined;
+  const resuming = canResume(shape, state);
 
   // Facts only arrive while the strata run, so a rule found able to
   // produce stays able for the rest of this evaluation.
@@ -1743,7 +1818,7 @@ function runRules<Tag>(
       }
     };
 
-    if (marks === undefined || marks === null) {
+    if (!resuming) {
       // Seed round: naive evaluation with every positive literal drawn
       // from the full database.
       for (const r of stratum.rules) {
@@ -1760,7 +1835,7 @@ function runRules<Tag>(
       }
       chargeRound(ruleSetName);
     } else {
-      applyDelta(factsSince(db, marks), false);
+      applyDelta(factsSince(state), false);
       chargeRound(ruleSetName);
     }
 
@@ -1790,16 +1865,23 @@ function runRules<Tag>(
     }
     // Retracting already sends every rule set back to the base facts,
     // but a run that gave up before deriving anything retracts nothing.
-    state.marks = null;
+    state.validMarks = false;
+    state.dirty.length = 0;
     chargeEvaluationRows(readHere());
     throw new BudgetExhausted(ruleSetName, readHere());
   }
 
   chargeEvaluationRows(readHere());
-  state.marks = currentMarks(db);
+  if (!hasNegation) {
+    if (resuming) {
+      flushDirtyMarks(state);
+    } else {
+      resetAllMarks(db, state);
+    }
+  }
   if (isProfiling()) {
     chargeRelationSizes(
-      db.relationNames().map((name) => [name, sizeOf(db, name)]),
+      db.relations.map((rel) => [rel.name, rel.tuples.length]),
       derivedRelations,
     );
   }
