@@ -12,6 +12,9 @@ import type { MacroDeclaration } from "../forms.js";
 const PATH = "src/shop.rs";
 
 export interface FactsOf {
+  readonly db: Database;
+  /** The path every key is made with. */
+  readonly path: string;
   readonly root: RustNode;
   readonly macros: readonly MacroRead[];
   /** The rows of a relation, each key shown as the text it covers. */
@@ -48,6 +51,8 @@ export async function expressionFacts(
   const rows = (relation: string): string[][] =>
     db.facts(relation).map((row) => row.map((atom) => textOf(String(atom))));
   return {
+    db,
+    path: PATH,
     root,
     macros,
     rows,

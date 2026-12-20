@@ -280,9 +280,25 @@ export function stateCall(
   args: CallArguments,
   count = args.positional.length + args.keyword.length,
 ): string {
+  const key = stateCallFacts(ctx, node, callee, args, count);
+  ctx.db.add("writtenValue", [key]);
+  return key;
+}
+
+/**
+ * `stateCall` without the written value, for a call whose value is one of
+ * its fallback branches. A fallback stated as a written value too would be
+ * one more answer for a name that reads it, and the name would never settle.
+ */
+function stateCallFacts(
+  ctx: ExpressionContext,
+  node: RustNode,
+  callee: string,
+  args: CallArguments,
+  count: number,
+): string {
   const { db } = ctx;
   const key = nodeKey(ctx.path, node);
-  db.add("writtenValue", [key]);
   db.add("call", [key, callee]);
   if (!inTestCode(ctx, node)) {
     db.add("callOutsideTests", [key]);
@@ -330,6 +346,7 @@ const FALLBACKS: Record<
  * `x.unwrap_or(d)` is a fallback whose branches are x and d. A fallback
  * the source does not write is the call's argument list, a written value
  * nothing more is known about, so the evaluator never settles on x alone.
+ * Returns whether the call is one of these.
  */
 function emitFallback(
   ctx: ExpressionContext,
@@ -337,7 +354,7 @@ function emitFallback(
   key: string,
   callee: RustNode,
   args: readonly RustNode[],
-): void {
+): boolean {
   const method = callee.childForFieldName("field")?.text ?? "";
   const fallback = Object.hasOwn(FALLBACKS, method)
     ? FALLBACKS[method]
@@ -348,14 +365,14 @@ function emitFallback(
     fallback === undefined ||
     receiver === null
   ) {
-    return;
+    return false;
   }
   const { db } = ctx;
   db.add("fallbackBranch", [key, valueKeyOf(ctx.path, receiver)]);
   const written = fallback(ctx, args);
   if (written !== null) {
     db.add("fallbackBranch", [key, written]);
-    return;
+    return true;
   }
   const unknown = nodeKey(
     ctx.path,
@@ -363,20 +380,30 @@ function emitFallback(
   );
   db.add("writtenValue", [unknown]);
   db.add("fallbackBranch", [key, unknown]);
+  return true;
 }
 
-/** `f(x)`, `Client::new()`, `client.get(url)` and `Json(user)`: each a call of what the callee is written as. */
+/**
+ * `f(x)`, `Client::new()`, `client.get(url)` and `Json(user)`: each a call
+ * of what the callee is written as. A call of the `unwrap_or` family gives
+ * one of its branches rather than a value of its own.
+ */
 export function emitCall(ctx: ExpressionContext, call: RustNode): void {
   const callee = call.childForFieldName("function");
   if (callee === null) {
     return;
   }
   const args = valuesIn(call.childForFieldName("arguments"));
-  const key = stateCall(ctx, call, valueKeyOf(ctx.path, callee), {
-    positional: args,
-    keyword: [],
-  });
-  emitFallback(ctx, call, key, peeledValue(callee), args);
+  const key = stateCallFacts(
+    ctx,
+    call,
+    valueKeyOf(ctx.path, callee),
+    { positional: args, keyword: [] },
+    args.length,
+  );
+  if (!emitFallback(ctx, call, key, peeledValue(callee), args)) {
+    ctx.db.add("writtenValue", [key]);
+  }
 }
 
 /** The parents of a block that read its value themselves, or run it without one. */
@@ -396,8 +423,9 @@ const BLOCK_OWNERS: ReadonlySet<string> = new Set([
 
 /**
  * `x?`, `unsafe { x }` and a block written as a value, `let w = { x };`,
- * give the value of x, as a fallback with one branch. A block a function,
- * a branch or a loop runs is read where it is run.
+ * give the value of x, as a fallback with one branch and no value of its
+ * own, the way Python states `(x)`. A block a function, a branch or a
+ * loop runs is read where it is run.
  */
 function emitPassThrough(ctx: ExpressionContext, node: RustNode): void {
   const owned =
@@ -406,9 +434,10 @@ function emitPassThrough(ctx: ExpressionContext, node: RustNode): void {
   if (value === null) {
     return;
   }
-  const key = nodeKey(ctx.path, node);
-  ctx.db.add("writtenValue", [key]);
-  ctx.db.add("fallbackBranch", [key, valueKeyOf(ctx.path, value)]);
+  ctx.db.add("fallbackBranch", [
+    nodeKey(ctx.path, node),
+    valueKeyOf(ctx.path, value),
+  ]);
 }
 
 /** A key written out as a string or a decimal number, which an entry is read under by that text. */

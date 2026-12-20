@@ -51,12 +51,14 @@ A node's key is its file and its span, `src/orders.rs:120-134`, from `facts/keys
 | Any other binary operator, a literal, `()`, a cast, a range, `-x`, `!x` | `writtenValue` |
 | `x.unwrap_or(d)`, `x.unwrap_or_else(\|\| d)` | The call, and `fallbackBranch` for `x` and for `d` |
 | `x.unwrap_or_default()`, `x.unwrap_or_else(make)` | The call, and `fallbackBranch` for `x` and for the call's argument list, a `writtenValue` that isn't known further |
-| `x?`, `unsafe { x }`, `let w = { ..; x };` | A `writtenValue` with one `fallbackBranch`, to `x` |
+| `x?`, `unsafe { x }`, `let w = { ..; x };` | One `fallbackBranch`, to `x` |
 | `if c { a } else { b }` | A `writtenValue` with a `conditionalBranch` to each branch's value |
 | `if c { a }`, without `else` | A `writtenValue` without branches |
 | `match x { A => a, _ => b }` | A `writtenValue` with a `conditionalBranch` to each arm's value |
 | `\|x\| x + 1`, `async { .. }` | `inlineFn`, `containsFn` from the function it is written in, and `returnsValue` for the value its body ends with. An `async` block gets `func` too |
 | `return x`, and the value a `fn` body ends with | `returnsValue` for the function, closure or `async` block it gives back from |
+
+A fallback, `x?` and `x.unwrap_or(d)` included, is never a `writtenValue` as well, the same as in Python, Ruby and TypeScript. If it were, a name that reads it would get the fallback itself as one more answer, and would settle on nothing.
 
 A branch that ends in `return`, `break`, `continue`, `panic!`, `unreachable!`, `todo!` or `unimplemented!` doesn't give a value and doesn't get a branch row. A `fn` that doesn't declare a return type gives back `()`, and its last expression isn't stated as its value.
 

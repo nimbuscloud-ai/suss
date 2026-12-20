@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  askResolution,
+  writtenValueOf,
+  writtenValuesOf,
+} from "@suss/resolution";
+
 import { expressionFacts } from "../macros/__fixtures__/expressionFacts.js";
+import { nodeKey, valueKeyOf } from "./keys.js";
+
+import type { FactsOf } from "../macros/__fixtures__/expressionFacts.js";
 
 describe("calls", () => {
   const SOURCE = `
@@ -252,5 +261,88 @@ fn weigh(scale: &Scale) -> u32 {
     );
     expect(at.rows("fallbackBranch")).toEqual([]);
     expect(at.rows("writtenValue").flat()).toEqual(["scale.read()"]);
+  });
+});
+
+/**
+ * States the binds the name facts state for the lets of a test source:
+ * each let binds its value, and each read of a let's name binds the let.
+ * Returns each let's key by its name.
+ */
+function bindLets(at: FactsOf): Map<string, string> {
+  const lets = new Map<string, string>();
+  for (const declaration of at.root.descendantsOfType("let_declaration")) {
+    const pattern = declaration.childForFieldName("pattern");
+    const value = declaration.childForFieldName("value");
+    if (pattern !== null && value !== null) {
+      lets.set(pattern.text, nodeKey(at.path, pattern));
+      at.db.add("binds", [
+        nodeKey(at.path, pattern),
+        valueKeyOf(at.path, value),
+      ]);
+    }
+  }
+
+  for (const read of at.root.descendantsOfType("identifier")) {
+    const declared = lets.get(read.text);
+    if (declared !== undefined && read.parent?.type !== "let_declaration") {
+      at.db.add("binds", [nodeKey(at.path, read), declared]);
+    }
+  }
+  return lets;
+}
+
+describe("what a name reading a pass-through or a fallback settles on", () => {
+  const SOURCE = `
+fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
+    let tare = "light";
+    let checked = tare?;
+    let raw = unsafe { tare };
+    let boxed = { tare };
+    let either = tare.unwrap_or("heavy");
+    let maybe = spare.unwrap_or("heavy");
+    Ok(1)
+}
+`;
+
+  async function settled(): Promise<{
+    at: FactsOf;
+    lets: Map<string, string>;
+    ask: (keys: readonly string[]) => void;
+  }> {
+    const at = await expressionFacts(SOURCE);
+    const lets = bindLets(at);
+    const ask = (keys: readonly string[]): void => {
+      askResolution(at.db, keys);
+    };
+    ask([...lets.values()]);
+    return { at, lets, ask };
+  }
+
+  it.each(["checked", "raw", "boxed"])(
+    "settles %s on the value it passes through, and on nothing else",
+    async (name) => {
+      const { at, lets, ask } = await settled();
+      const key = lets.get(name) ?? "";
+      expect(writtenValuesOf(at.db, key, ask).map(at.textOf)).toEqual([
+        '"light"',
+      ]);
+      expect(at.textOf(writtenValueOf(at.db, key, ask) ?? "")).toBe('"light"');
+    },
+  );
+
+  it("reads unwrap_or as one of its branches, and as the fallback whole when both settle", async () => {
+    const { at, lets, ask } = await settled();
+    const either = lets.get("either") ?? "";
+    expect(writtenValuesOf(at.db, either, ask).map(at.textOf).sort()).toEqual([
+      '"heavy"',
+      '"light"',
+    ]);
+    expect(at.textOf(writtenValueOf(at.db, either, ask) ?? "")).toBe(
+      'tare.unwrap_or("heavy")',
+    );
+    expect(
+      at.textOf(writtenValueOf(at.db, lets.get("maybe") ?? "", ask) ?? ""),
+    ).toBe('"heavy"');
   });
 });
