@@ -191,6 +191,31 @@ describe("flatten", () => {
     );
   });
 
+  it("lets each field of a flattened Option be missing, both ways", () => {
+    const shapes = shapesOf([
+      "#[derive(Serialize, Deserialize)]",
+      'struct Audit { created_at: i64, #[serde(alias = "by")] actor: String }',
+      "#[derive(Serialize, Deserialize)]",
+      "struct Parcel { id: u64, #[serde(flatten)] audit: Option<Audit> }",
+    ]);
+    const missing = (shape: TypeShape): TypeShape => union(shape, ABSENT);
+    expect(shapes?.serialized).toEqual(
+      record({
+        id: INTEGER,
+        created_at: missing(INTEGER),
+        actor: missing(TEXT),
+      }),
+    );
+    expect(shapes?.deserialized).toEqual(
+      record({
+        id: INTEGER,
+        created_at: missing(INTEGER),
+        actor: missing(TEXT),
+        by: missing(TEXT),
+      }),
+    );
+  });
+
   it("adds a spread when it isn't given a way to find types", () => {
     const root = parseRustSync(
       "#[derive(Serialize)]\nstruct Parcel { id: u64, #[serde(flatten)] audit: Audit }\n",

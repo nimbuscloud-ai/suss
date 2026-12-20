@@ -489,7 +489,11 @@ function mayBeAbsent(
   );
 }
 
-/** The fields a flattened field puts into its record, or a spread when they can't be read. */
+/**
+ * The fields a flattened field puts into its record, or a spread when they
+ * can't be read. A flattened `Option` that is `None` puts in none of them,
+ * when serde writes the record and when it reads one.
+ */
 function flattened(type: RustNode, reading: Reading): Fields {
   const inside = optionInner(type);
   const target = reading.find(inside ?? type);
@@ -504,7 +508,7 @@ function flattened(type: RustNode, reading: Reading): Fields {
       spreads: [{ sourceText: type.text }],
     };
   }
-  const optional = inside !== null && reading.direction === "deserialize";
+  const optional = inside !== null;
   return {
     properties: Object.fromEntries(
       Object.entries(shape.properties).map(([key, value]) => [

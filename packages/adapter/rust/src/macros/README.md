@@ -174,7 +174,7 @@ The item is the next one after the attribute, comments and other attributes skip
 | `Option<T>` without `default` | Can be missing from what is read too, the way serde reads it |
 | `skip`, `skip_serializing`, `skip_deserializing` | Leaves the field out of both directions, or out of one |
 | `skip_serializing_if = ".."` | The field can be missing from what is written |
-| `flatten` | Takes the fields of the flattened type into the record. When `find` can't find the type, the record gets a spread for it, which makes it compare as unknown |
+| `flatten` | Takes the fields of the flattened type into the record. A flattened `Option` makes each of them optional in both directions, since serde writes none of them for `None`. When `find` can't find the type, the record gets a spread for it, which makes it compare as unknown |
 | `deny_unknown_fields`, `bound`, `borrow`, `crate`, `expecting` | They don't change the shape |
 
 | Attribute | Why the type stays unknown |
