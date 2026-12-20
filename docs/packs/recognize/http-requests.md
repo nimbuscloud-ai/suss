@@ -32,6 +32,23 @@ Different libraries combine a base URL and a request path differently. `.baseUrl
 | `schemeRelative: "path"` | Treats a `//...` URL as a path under the base host (used by Faraday) |
 | `reads: "host"` | Reads a host and `port` separately instead of a full URL (used by Net::HTTP) |
 
+### A request a later call sends
+
+Some libraries build a request in one call and send it in another, as `client.post(url).json(&order).send()` or `session.send(requests.Request("POST", url).prepare())` do. Three fields on a method's entry describe that:
+
+| Field | What it says |
+|---|---|
+| `sentBy: { chained: "send" }` | The request is sent by a later call made on it, possibly after other calls chained in between |
+| `sentBy: { passedTo: "send", at: 0 }` | The request is sent by a call that is passed it as the argument at `at` |
+| `parts: { json: "body", header: "headers" }` | Which calls set the body, the query, the headers or the auth, before the request call or after it |
+| `body: { at: 2 }` | Where the request call takes its body as an argument |
+
+suss reads the request where the later call sends it, since that call returns the response. A request kept in a variable before it's sent, as in `req = client.post(url)` and then `req.send()`, is read the same way. `verbs(table, url, { sentBy, parts })` gives every verb in the table the same fields.
+
+A function that builds a request and never sends it isn't a client. A function that sends a request suss didn't see built, such as one it was passed, is a client with no method or path.
+
+A body the program encodes first, as `JSON.stringify(order)`, `json.dumps(order)` or `order.to_json`, is read as the value that went into the encoder.
+
 ### Response semantics
 
 `.response(...)` lets suss read status guards and body field accesses on the client side:
@@ -140,7 +157,7 @@ const URL_FIRST = { at: 0, keyword: "url" };
 
 const REQUESTS = httpRequests({
   client: anyOf(
-    imported({ from: ["requests"], named: ["*", "get", "post", "put", "patch", "delete", "head", "options", "request"] }),
+    imported({ from: ["requests"], named: ["*", "get", "post", "put", "patch", "delete", "head", "options", "request", "Request"] }),
     constructedFrom({ from: ["requests"], named: ["Session"] }),
   ),
 })
@@ -154,6 +171,11 @@ const REQUESTS = httpRequests({
       sends: { from: { at: 0, keyword: "method" } },
       url: { at: 1, keyword: "url" },
     },
+    Request: {
+      sends: { from: { at: 0, keyword: "method" } },
+      url: { at: 1, keyword: "url" },
+      sentBy: { passedTo: "send", at: 0 },
+    },
   })
   .response({
     statusCode: ["status_code"],
@@ -166,7 +188,7 @@ const REQUESTS = httpRequests({
   .example('requests.get("https://billing.internal/v1/invoices")');
 ```
 
-Notice `request` sets `sends: { from: { at: 0, keyword: "method" } }`, reading the HTTP verb from the first argument instead of fixing it per method name.
+Notice `request` sets `sends: { from: { at: 0, keyword: "method" } }`, reading the HTTP verb from the first argument instead of fixing it per method name. `Request` reads its method and URL the same way, and `sentBy` says a session's `send` sends it, so `session.send(requests.Request("POST", url).prepare())` is read at `send`.
 
 <!-- suss:example -->
 
