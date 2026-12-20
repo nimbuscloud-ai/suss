@@ -12,6 +12,7 @@
   "index": "react-router: the Route prop marking a route that answers its parent's path",
   "children": "react-router: the route-object key holding the routes nested under one",
   "createRoutesFromElements": "react-router: the factory turning route elements into route objects",
+  "matchPath": "react-router: compares a route pattern with a path and changes neither",
   "BadRequest": "http-errors: error class for status 400",
   "Unauthorized": "http-errors: error class for status 401",
   "PaymentRequired": "http-errors: error class for status 402",
