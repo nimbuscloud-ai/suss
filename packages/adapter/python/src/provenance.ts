@@ -271,20 +271,6 @@ export function sourcesOfValues(context: SourceContext): SourcesOfValues {
   };
 }
 
-/** Where each value came from, asked as one question. */
-export function valueSources(
-  values: readonly PyNode[],
-  context: SourceContext,
-  question: SourceQuestion = "wantedSource",
-): NodeMap<ValueRef[]> {
-  const spelling = spellingFor(context);
-  const found = new NodeMap<ValueRef[]>();
-  for (const [value, ends] of valueLeaves(values, context, question)) {
-    found.set(value, sourceRefsOf(ends, spelling));
-  }
-  return found;
-}
-
 /** Where each value's walk ended, asked as one question. A value with no key is left out. */
 function valueLeaves(
   values: readonly PyNode[],
