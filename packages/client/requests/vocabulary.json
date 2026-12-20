@@ -4,6 +4,7 @@
   "url": "requests: the keyword every request function takes the URL under",
   "allow_redirects": "requests: the keyword that turns following redirects off for one call",
   "Session": "requests: the constructor for a session, whose instances take the same calls",
+  "send": "requests: Session.send, which sends a prepared request it is passed",
   "status_code": "requests: Response.status_code, the status the server sent",
   "ok": "requests: Response.ok, true for a status under 400",
   "json": "requests: Response.json, the body parsed as JSON",
