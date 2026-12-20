@@ -5,7 +5,8 @@
  * A function that calls requests becomes a client of the route in the
  * call. Each of the seven verb functions sends one method, `request`
  * takes the method as its first argument, and a `Session` has the same
- * calls. The README lists what the pack reads and where it stops.
+ * calls. A `Request` built first is read where `send` sends it. The
+ * README lists what the pack reads and where it stops.
  */
 
 import {
@@ -22,7 +23,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { OneArgument, RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "2";
+const PACK_VERSION = "3";
 
 // The verb functions take the URL first and `request` takes it second.
 // All of them accept it as `url=`.
@@ -37,15 +38,19 @@ const VERBS: Record<string, string> = {
   options: "OPTIONS",
 };
 
+const METHOD_THEN_URL = {
+  sends: { from: { at: 0, keyword: "method" } },
+  url: { at: 1, keyword: "url" },
+} as const;
+
 // `head` defaults `allow_redirects` to False, and every other call,
-// `request("HEAD", url)` included, defaults it to True.
+// `request("HEAD", url)` included, defaults it to True. A `Request` is
+// sent when a session's `send` is passed it, after `prepare()`.
 const METHODS: Record<string, RequestMethod> = {
   ...verbs(VERBS, URL_FIRST),
   head: { sends: "HEAD", url: URL_FIRST, redirects: "response" },
-  request: {
-    sends: { from: { at: 0, keyword: "method" } },
-    url: { at: 1, keyword: "url" },
-  },
+  request: METHOD_THEN_URL,
+  Request: { ...METHOD_THEN_URL, sentBy: { passedTo: "send", at: 0 } },
 };
 
 /** The module's own functions, and the same calls on a `Session`. */
@@ -88,7 +93,7 @@ export const declares: PackDeclaration = {
   sides: [{ semantics: "rest", role: "consumer" }],
   dependencies: [{ ecosystem: "pypi", name: "requests" }],
   reads:
-    "requests call sites (Python): the seven verb functions, \`requests.request\`, and a \`Session\`, each bound to the method and path the call states.",
+    "requests call sites (Python): the seven verb functions, \`requests.request\`, a \`Session\`, and a \`Request\` a session's \`send\` sends, each bound to the method and path the call states.",
 };
 
 export default requestsClient;
