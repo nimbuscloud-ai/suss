@@ -102,6 +102,8 @@ export interface JoinPlan {
   headSlots: readonly number[];
   /** The first head variable no positive literal binds, which a derivation reports. */
   unboundInHead: string | null;
+  /** Whether the head relation also appears in the body, so derived tuples wait until the firing ends. */
+  selfRecursive: boolean;
   start: StepPlan;
   steps: Map<number, StepPlan>;
 }
@@ -193,6 +195,7 @@ function compile(rule: Rule): JoinPlan {
     termSlots,
     headSlots,
     unboundInHead: unbound?.type === "variable" ? unbound.name : null,
+    selfRecursive: rule.body.some((l) => l.relation === rule.head.relation),
     start: undefined as unknown as StepPlan,
     steps: new Map(),
   };

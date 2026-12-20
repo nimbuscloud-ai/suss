@@ -660,10 +660,106 @@ export class BudgetExhausted extends Error {
   }
 }
 
+/** Sink passed to the hoisted untagged join loop, reused across rule firings in a stratum. */
+interface EmitContext {
+  db: Database;
+  delta: Map<string, Tuple[]>;
+  derived: Map<string, Map<FactKey, Tuple>> | null;
+  addedHere: [string, Tuple][] | null;
+  planId: number;
+  headName: string;
+  headRel: Relation | undefined;
+  pending: Tuple[] | null;
+}
+
+function emitTuple(emit: EmitContext, tuple: Tuple): void {
+  let headRel = emit.headRel;
+  if (headRel === undefined) {
+    headRel = emit.db.ensureRelation(emit.headName);
+    emit.db.headRelations[emit.planId] = headRel;
+    emit.headRel = headRel;
+  }
+  if (emit.db.addToRelation(headRel, tuple) === "added") {
+    addTo(emit.delta, headRel.name, tuple);
+    if (emit.derived !== null) {
+      let ledger = emit.derived.get(headRel.name);
+      if (ledger === undefined) {
+        ledger = new Map();
+        emit.derived.set(headRel.name, ledger);
+      }
+      ledger.set(headRel.index.key(tuple), tuple);
+    }
+    if (emit.addedHere !== null) {
+      emit.addedHere.push([headRel.name, tuple]);
+    }
+  }
+}
+
+function evalWalk(
+  emit: EmitContext,
+  plan: JoinPlan,
+  relations: readonly (Relation | undefined)[],
+  values: (Atom | undefined)[],
+  budget: RowBudget,
+  index: number,
+  source: readonly Tuple[],
+  at: StepPlan,
+): void {
+  const reading = at.literals[index] as LiteralStep;
+  const next = followingStep(plan, at, index);
+  for (let i = 0; i < source.length; i++) {
+    budget.examined++;
+    if (budget.examined > budget.limit) {
+      throw OUT_OF_BUDGET;
+    }
+    if (unify(reading, source[i] as Tuple, values)) {
+      evalStep(emit, plan, relations, values, budget, next);
+    }
+  }
+}
+
+function evalStep(
+  emit: EmitContext,
+  plan: JoinPlan,
+  relations: readonly (Relation | undefined)[],
+  values: (Atom | undefined)[],
+  budget: RowBudget,
+  at: StepPlan,
+): void {
+  if (at.taken === plan.whole) {
+    const tuple = headTuple(plan, values);
+    if (emit.pending !== null) {
+      emit.pending.push(tuple);
+    } else {
+      emitTuple(emit, tuple);
+    }
+    return;
+  }
+  const index = nextLiteral(emit.db, plan, at, relations, values);
+  if (index === -1) {
+    return;
+  }
+  const literal = plan.rule.body[index];
+  if (literal.negated) {
+    if (!emit.db.has(literal.relation, groundNegated(plan, index, values))) {
+      evalStep(
+        emit,
+        plan,
+        relations,
+        values,
+        budget,
+        followingStep(plan, at, index),
+      );
+    }
+    return;
+  }
+  evalWalk(emit, plan, relations, values, budget, index, nextSource, at);
+}
+
 /**
  * Evaluate one rule with the `deltaIndex`-th positive literal drawn
  * from the delta set and every other positive literal from the full
- * database. Returns the derived head tuples.
+ * database, emitting derived head tuples through `emit`.
  *
  * The delta is read first unless `smallerStart` finds a literal worth
  * reading before it. The rest of the body is walked in whatever
@@ -675,97 +771,83 @@ export class BudgetExhausted extends Error {
 const EMPTY_TUPLES: readonly Tuple[] = [];
 
 function evaluateRule(
-  db: Database,
+  emit: EmitContext,
   deltas: Map<string, readonly Tuple[]>,
   plan: JoinPlan,
   deltaIndex: number,
   seedRows: readonly Tuple[],
   budget: RowBudget,
-): readonly Tuple[] {
-  let results: Tuple[] | null = null;
-  const body = plan.rule.body;
+  selfBuf: Tuple[],
+): void {
+  const db = emit.db;
   const deltaAt = deltaLiteral(plan, deltaIndex);
   const values = plan.slots;
   const relations = relationsOf(db, plan);
-
-  const walk = (
-    index: number,
-    source: readonly Tuple[],
-    at: StepPlan,
-  ): void => {
-    const reading = at.literals[index] as LiteralStep;
-    const next = followingStep(plan, at, index);
-    for (let i = 0; i < source.length; i++) {
-      budget.examined++;
-      if (budget.examined > budget.limit) {
-        throw OUT_OF_BUDGET;
-      }
-      if (unify(reading, source[i] as Tuple, values)) {
-        step(next);
-      }
-    }
-  };
-
-  const step = (at: StepPlan): void => {
-    if (at.taken === plan.whole) {
-      const tuple = headTuple(plan, values);
-      if (results === null) {
-        results = [tuple];
-      } else {
-        results.push(tuple);
-      }
-      return;
-    }
-    const index = nextLiteral(db, plan, at, relations, values);
-    if (index === -1) {
-      return;
-    }
-    const literal = body[index];
-    if (literal.negated) {
-      if (!db.has(literal.relation, groundNegated(plan, index, values))) {
-        step(followingStep(plan, at, index));
-      }
-      return;
-    }
-    walk(index, nextSource, at);
-  };
+  emit.planId = plan.id;
+  emit.headName = plan.rule.head.relation;
+  emit.headRel = db.headRelations[plan.id];
+  const pending = plan.selfRecursive ? selfBuf : null;
+  emit.pending = pending;
 
   if (deltaAt === -1) {
-    step(plan.start);
-    return results ?? EMPTY_TUPLES;
-  }
-  const rows = deltaRows(
-    deltas,
-    seedRows,
-    plan.positiveConstants[deltaIndex] ?? null,
-    budget,
-  );
-  const start = smallerStart(plan, relations, deltaAt, rows);
-  if (start === null) {
-    walk(deltaAt, rows, plan.start);
-    return results ?? EMPTY_TUPLES;
-  }
-  // The smaller literal is read whole, and each of its rows reads only
-  // the new facts that agree with it on the variable the two share.
-  const byValue = newFactsByColumn(rows, start.column, budget);
-  const reading = plan.start.literals[start.index] as LiteralStep;
-  const after = followingStep(plan, plan.start, start.index);
-  noteSharedLookups(db, plan, start, rows);
-  const startSource = start.source;
-  for (let i = 0; i < startSource.length; i++) {
-    budget.examined++;
-    if (budget.examined > budget.limit) {
-      throw OUT_OF_BUDGET;
+    evalStep(emit, plan, relations, values, budget, plan.start);
+  } else {
+    const rows = deltaRows(
+      deltas,
+      seedRows,
+      plan.positiveConstants[deltaIndex] ?? null,
+      budget,
+    );
+    const start = smallerStart(plan, relations, deltaAt, rows);
+    if (start === null) {
+      evalWalk(
+        emit,
+        plan,
+        relations,
+        values,
+        budget,
+        deltaAt,
+        rows,
+        plan.start,
+      );
+    } else {
+      // The smaller literal is read whole, and each of its rows reads only
+      // the new facts that agree with it on the variable the two share.
+      const byValue = newFactsByColumn(rows, start.column, budget);
+      const reading = plan.start.literals[start.index] as LiteralStep;
+      const after = followingStep(plan, plan.start, start.index);
+      noteSharedLookups(db, plan, start, rows);
+      const startSource = start.source;
+      for (let i = 0; i < startSource.length; i++) {
+        budget.examined++;
+        if (budget.examined > budget.limit) {
+          throw OUT_OF_BUDGET;
+        }
+        if (!unify(reading, startSource[i] as Tuple, values)) {
+          continue;
+        }
+        const matching = byValue.get(values[start.slot] as Atom);
+        if (matching !== undefined) {
+          evalWalk(
+            emit,
+            plan,
+            relations,
+            values,
+            budget,
+            deltaAt,
+            matching,
+            after,
+          );
+        }
+      }
     }
-    if (!unify(reading, startSource[i] as Tuple, values)) {
-      continue;
-    }
-    const matching = byValue.get(values[start.slot] as Atom);
-    if (matching !== undefined) {
-      walk(deltaAt, matching, after);
-    }
   }
-  return results ?? EMPTY_TUPLES;
+  if (pending !== null && pending.length > 0) {
+    for (let i = 0; i < pending.length; i++) {
+      emitTuple(emit, pending[i] as Tuple);
+    }
+    pending.length = 0;
+  }
 }
 
 /**
@@ -1687,6 +1769,17 @@ function runRules<Tag>(
 
   const runStratum = (stratum: Stratum): void => {
     let delta = new Map<string, Tuple[]>();
+    const selfBuf: Tuple[] = [];
+    const emit: EmitContext = {
+      db,
+      delta,
+      derived: hasNegation ? derived : null,
+      addedHere,
+      planId: 0,
+      headName: "",
+      headRel: undefined,
+      pending: null,
+    };
 
     // An improved tag re-enters the delta so downstream conclusions
     // recompute with it, but the fact itself is already owned, so only
@@ -1726,29 +1819,7 @@ function runRules<Tag>(
         }
         return;
       }
-      const derivedTuples = evaluateRule(
-        db,
-        seed,
-        plan,
-        deltaIndex,
-        seedRows,
-        budget,
-      );
-      if (derivedTuples.length === 0) {
-        return;
-      }
-      let headRel = db.headRelations[plan.id];
-      if (headRel === undefined) {
-        headRel = db.ensureRelation(plan.rule.head.relation);
-        db.headRelations[plan.id] = headRel;
-      }
-      for (let i = 0; i < derivedTuples.length; i++) {
-        const tuple = derivedTuples[i] as Tuple;
-        if (db.addToRelation(headRel, tuple) === "added") {
-          addTo(delta, headRel.name, tuple);
-          noteDerived?.(headRel.name, tuple);
-        }
-      }
+      evaluateRule(emit, seed, plan, deltaIndex, seedRows, budget, selfBuf);
     };
 
     // One rule against one delta. Profiling charges the rule here, where
@@ -1837,6 +1908,7 @@ function runRules<Tag>(
     while (delta.size > 0) {
       const lastDelta: Map<string, readonly Tuple[]> = delta;
       delta = new Map();
+      emit.delta = delta;
       applyDelta(lastDelta, true);
       chargeRound(ruleSetName);
     }
