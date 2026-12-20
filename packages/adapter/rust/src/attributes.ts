@@ -7,6 +7,9 @@
  * predicate such as `unix` or `feature = "x"` could be true or false.
  * `test` is settled: Cargo compiles a crate once without it, for a normal
  * build, and once with it, for tests. Each `cfg` is worked out for both.
+ * Two spellings of one option are one option, so `unix` and
+ * `not(target_family = "unix")` can't both be true, and neither can two
+ * values of a key a target has one of, such as `target_os`.
  */
 
 import type { RustNode } from "./parser.js";
@@ -31,61 +34,211 @@ export interface Builds {
 
 export const EVERY_BUILD: Builds = { normal: true, test: true };
 
+const PREDICATE_TEXTS = new WeakMap<CfgPredicate, string>();
+
+/** A predicate written out, once for each predicate read. */
+function predicateText(predicate: CfgPredicate): string {
+  const known = PREDICATE_TEXTS.get(predicate);
+  if (known !== undefined) {
+    return known;
+  }
+  const text = JSON.stringify(predicate);
+  PREDICATE_TEXTS.set(predicate, text);
+  return text;
+}
+
+/** The builds worked out so far, since one file asks about the same few lists of `cfg`s again and again. */
+const BUILDS = new Map<string, Builds>();
+
+/** How many are kept before the list is started again. */
+const MOST_BUILDS_KEPT = 50_000;
+
 /** The builds in `within` where every predicate could be true. */
 export function buildsUnder(
   predicates: readonly CfgPredicate[],
   within: Builds,
 ): Builds {
-  const all: CfgPredicate = { kind: "all", of: predicates };
-  return {
-    normal: within.normal && settle(all, false) !== false,
-    test: within.test && settle(all, true) !== false,
+  if (predicates.length === 0) {
+    return within;
+  }
+  const unique = [...new Set(predicates.map(predicateText))];
+  const key = `${within.normal},${within.test},${unique.join(",")}`;
+  const known = BUILDS.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const all: CfgPredicate = {
+    kind: "all",
+    of: unique.map((one) => JSON.parse(one) as CfgPredicate),
   };
+  const options = [...optionsIn(all)].filter((option) => option !== "test");
+  const builds = {
+    normal: within.normal && couldBeTrue(all, options, false),
+    test: within.test && couldBeTrue(all, options, true),
+  };
+  if (BUILDS.size >= MOST_BUILDS_KEPT) {
+    BUILDS.clear();
+  }
+  BUILDS.set(key, builds);
+  return builds;
 }
 
 export function inNoBuild(builds: Builds): boolean {
   return !builds.normal && !builds.test;
 }
 
+/** Whether one build could have every predicate true. */
+export function couldAllBeTrue(predicates: readonly CfgPredicate[]): boolean {
+  return !inNoBuild(buildsUnder(predicates, EVERY_BUILD));
+}
+
+/** Past this many options, each is read as able to take either value whatever the others are. */
+const MOST_OPTIONS_TRIED = 12;
+
+/** Whether some value of each option makes the predicate true, with `test` given. */
+function couldBeTrue(
+  predicate: CfgPredicate,
+  options: readonly string[],
+  test: boolean,
+): boolean {
+  if (options.length > MOST_OPTIONS_TRIED) {
+    return settle(predicate, new Map([["test", test]])) !== false;
+  }
+
+  for (let set = 0; set < 2 ** options.length; set += 1) {
+    const on = options.filter((_, index) => ((set >> index) & 1) === 1);
+    if (!targetCouldBe(on)) {
+      continue;
+    }
+
+    const values = new Map(
+      options.map((option) => [option, on.includes(option)]),
+    );
+    values.set("test", test);
+    if (settle(predicate, values) === true) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The keys a target has one value of, such as `target_os`. A feature or a target family can have several. */
+const ONE_VALUE_KEYS: ReadonlySet<string> = new Set([
+  "target_os",
+  "target_arch",
+  "target_env",
+  "target_abi",
+  "target_vendor",
+  "target_endian",
+  "target_pointer_width",
+  "panic",
+]);
+
+/** Whether a target could have every one of these options true. No target is both `unix` and `windows`. */
+function targetCouldBe(on: readonly string[]): boolean {
+  if (on.includes("unix") && on.includes("windows")) {
+    return false;
+  }
+  const keys = on
+    .map((option) => option.split("=")[0] ?? option)
+    .filter((key) => ONE_VALUE_KEYS.has(key));
+  return new Set(keys).size === keys.length;
+}
+
+const INNER_PREDICATES: {
+  readonly [K in CfgPredicate["kind"]]: (
+    predicate: Extract<CfgPredicate, { kind: K }>,
+  ) => readonly CfgPredicate[];
+} = {
+  all: ({ of }) => of,
+  any: ({ of }) => of,
+  not: ({ of }) => [of],
+  literal: () => [],
+  option: () => [],
+};
+
+/** Each option a predicate reads, in the spelling `optionKey` gives it. */
+function optionsIn(
+  predicate: CfgPredicate,
+  found = new Set<string>(),
+): Set<string> {
+  if (predicate.kind === "option") {
+    found.add(optionKey(predicate.text));
+  }
+  const inner = INNER_PREDICATES[predicate.kind] as (
+    predicate: CfgPredicate,
+  ) => readonly CfgPredicate[];
+  for (const one of inner(predicate)) {
+    optionsIn(one, found);
+  }
+  return found;
+}
+
+/** rustc sets `unix` and `windows` exactly where it sets those families. */
+const FAMILY_SHORTHANDS: ReadonlyMap<string, string> = new Map([
+  ['target_family="unix"', "unix"],
+  ['target_family="windows"', "windows"],
+]);
+
+const OPTION_KEYS = new Map<string, string>();
+
+/** One spelling for each option: `feature = "x"` and `feature="x"` are one, and so are `unix` and `target_family = "unix"`. */
+function optionKey(text: string): string {
+  const known = OPTION_KEYS.get(text);
+  if (known !== undefined) {
+    return known;
+  }
+  const compact = text.replace(/\s+/g, "");
+  const key = FAMILY_SHORTHANDS.get(compact) ?? compact;
+  OPTION_KEYS.set(text, key);
+  return key;
+}
+
+/** The options known to be on or off, in the spelling `optionKey` gives them. An option not listed could be either. */
+type OptionValues = ReadonlyMap<string, boolean>;
+
 type ValueReaders = {
   readonly [K in CfgPredicate["kind"]]: (
     predicate: Extract<CfgPredicate, { kind: K }>,
-    test: boolean,
+    options: OptionValues,
   ) => boolean | null;
 };
 
 const VALUE_READERS: ValueReaders = {
-  all: ({ of }, test) => {
-    const values = of.map((predicate) => settle(predicate, test));
+  all: ({ of }, options) => {
+    const values = of.map((predicate) => settle(predicate, options));
     if (values.includes(false)) {
       return false;
     }
     return values.includes(null) ? null : true;
   },
 
-  any: ({ of }, test) => {
-    const values = of.map((predicate) => settle(predicate, test));
+  any: ({ of }, options) => {
+    const values = of.map((predicate) => settle(predicate, options));
     if (values.includes(true)) {
       return true;
     }
     return values.includes(null) ? null : false;
   },
 
-  not: ({ of }, test) => {
-    const value = settle(of, test);
+  not: ({ of }, options) => {
+    const value = settle(of, options);
     return value === null ? null : !value;
   },
   literal: ({ value }) => value,
-  option: ({ text }, test) => (text === "test" ? test : null),
+  option: ({ text }, options) => options.get(optionKey(text)) ?? null,
 };
 
-/** Null when it depends on the platform or the features. */
-function settle(predicate: CfgPredicate, test: boolean): boolean | null {
+/** Null when it depends on an option `options` leaves open. */
+function settle(
+  predicate: CfgPredicate,
+  options: OptionValues,
+): boolean | null {
   const read = VALUE_READERS[predicate.kind] as (
     predicate: CfgPredicate,
-    test: boolean,
+    options: OptionValues,
   ) => boolean | null;
-  return read(predicate, test);
+  return read(predicate, options);
 }
 
 /** A predicate as a `cfg` or `cfg_attr` writes it. */
