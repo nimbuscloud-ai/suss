@@ -6,11 +6,11 @@
  *
  * - a method that changes what it is called on, as in `list.push(x)`;
  * - `Object.assign` with the value as its target;
- * - a call of a function that writes through the parameter the value is
- *   passed as, or through `this` when it is a method called on the value;
- * - another local set to it, as in `const box = ref`, written through.
- *
- * Calls are followed as deep as a run's calls go, and no further.
+ * - a call or a `new` that writes through the parameter the value is
+ *   passed as, or a method that writes through `this` when called on it;
+ * - another local set to it, as in `const box = ref`, written through;
+ * - a call suss can't read, unless the language or a pack says it leaves
+ *   its arguments alone.
  */
 
 import { Node, SyntaxKind } from "ts-morph";
@@ -21,23 +21,32 @@ import {
   writesThroughLocal,
 } from "../facts/assignments.js";
 import { globalNameOf } from "../facts/extract.js";
-import { OBJECT_ASSIGN, RECEIVER_WRITES } from "../facts/languageWords.js";
+import {
+  LANGUAGE_CALLS_READING_ARGUMENTS,
+  OBJECT_ASSIGN,
+  RECEIVER_WRITES,
+} from "../facts/languageWords.js";
 import { referencesTo } from "../facts/localReads.js";
+import { leavesArgumentsAlone } from "../values/argumentsLeftAlone.js";
 import { isAssignedTo } from "../walk/nameWrites.js";
 import { climbSyntax, peelSyntax } from "../walk/unwrap.js";
+import { hasBody } from "./unfollowedCall.js";
 import { MOST_FUNCTIONS, mayRunIn, unitCallsStore } from "./unitCalls.js";
 
 import type {
   CallExpression,
+  ClassDeclaration,
+  ClassExpression,
   ElementAccessExpression,
   FunctionLikeDeclaration,
+  NewExpression,
   ParameterDeclaration,
   PropertyAccessExpression,
   VariableDeclaration,
 } from "ts-morph";
 import type { LocalDeclaration } from "../facts/assignments.js";
 
-/** Whether running `unit` may write `local`, or write through it. A call suss can't follow counts as leaving what it is passed alone. */
+/** Whether running `unit` may write `local`, or write through it. Calls are followed as deep as a run's calls go. */
 export function mayBeWrittenIn(local: LocalDeclaration, unit: Node): boolean {
   const runs = (node: Node): boolean => mayRunIn(node, unit);
   const walk: Walk = { seen: new Set(), receivers: new Set(), followed: 0 };
@@ -52,6 +61,9 @@ const EVERYWHERE: Runs = () => true;
 
 type CalledFunction = FunctionLikeDeclaration & Node;
 
+/** What a function suss follows is asked: whether it writes through the value. */
+type WritesIn = (fn: CalledFunction, walk: Walk) => boolean;
+
 interface Walk {
   readonly seen: Set<LocalDeclaration>;
   /** The methods already asked whether they write through `this`. */
@@ -59,13 +71,17 @@ interface Walk {
   followed: number;
 }
 
-/** Where a value is handed on. `at` is null when the hand-off itself needn't run. */
+/**
+ * Where a value is handed on. `at` is null when the hand-off itself
+ * needn't run. An argument's `index` is null after a spread, where the
+ * parameter it fills can't be told.
+ */
 type HandOff =
   | { readonly kind: "write"; readonly at: Node }
   | {
       readonly kind: "argument";
-      readonly at: CallExpression;
-      readonly index: number;
+      readonly at: CallExpression | NewExpression;
+      readonly index: number | null;
     }
   | { readonly kind: "receiver"; readonly at: CallExpression }
   | {
@@ -84,7 +100,8 @@ const HAND_OFF_WRITES: {
 } = {
   write: () => true,
   argument: ({ at, index }, _, walk) => writesArgument(at, index, walk),
-  receiver: ({ at }, _, walk) => writesThroughCall(at, walk, writesThroughThis),
+  receiver: ({ at }, _, walk) =>
+    followedWrites(calledBy(at), walk, writesThroughThis, false),
   alias: ({ declaration }, runs, walk) =>
     localsOf(declaration).some((alias) => isWrittenThrough(alias, runs, walk)),
 };
@@ -131,7 +148,7 @@ function handOffAt(reference: Node): HandOff | null {
   let value: Node = climbSyntax(reference);
   for (;;) {
     const parent = value.getParent();
-    if (Node.isCallExpression(parent)) {
+    if (Node.isCallExpression(parent) || Node.isNewExpression(parent)) {
       return argumentHandOff(parent, value);
     }
 
@@ -203,26 +220,47 @@ function thisScopeOf(node: Node): Node | undefined {
   );
 }
 
-function argumentHandOff(call: CallExpression, value: Node): HandOff | null {
+function argumentHandOff(
+  call: CallExpression | NewExpression,
+  value: Node,
+): HandOff | null {
   const written = call.getArguments();
   const index = written.indexOf(value);
+  if (index === -1) {
+    return null;
+  }
+
   const spread = written.findIndex(Node.isSpreadElement);
-  return index === -1 || (spread !== -1 && spread < index)
-    ? null
-    : { kind: "argument", at: call, index };
+  return {
+    kind: "argument",
+    at: call,
+    index: spread !== -1 && spread < index ? null : index,
+  };
 }
 
-/** Whether the call writes through the argument at `index`. */
+/** Whether the call or `new` writes through the argument at `index`. */
 function writesArgument(
-  call: CallExpression,
-  index: number,
+  call: CallExpression | NewExpression,
+  index: number | null,
   walk: Walk,
 ): boolean {
-  if (globalNameOf(peelSyntax(call.getExpression())) === OBJECT_ASSIGN.name) {
+  const global = globalNameOf(peelSyntax(call.getExpression()));
+  if (Node.isCallExpression(call) && global === OBJECT_ASSIGN.name) {
     return index === OBJECT_ASSIGN.argument;
   }
 
-  return writesThroughCall(call, walk, (fn) => {
+  if (
+    (global !== null && LANGUAGE_CALLS_READING_ARGUMENTS.has(global)) ||
+    leavesArgumentsAlone(call, unitCallsStore() ?? undefined)
+  ) {
+    return false;
+  }
+
+  const writes: WritesIn = (fn) => {
+    if (index === null) {
+      return true;
+    }
+
     const parameter = parameterAt(fn.getParameters(), index);
     return (
       parameter !== undefined &&
@@ -230,23 +268,76 @@ function writesArgument(
         isWrittenThrough(local, EVERYWHERE, walk),
       )
     );
-  });
+  };
+  return Node.isNewExpression(call)
+    ? constructionWrites(classOf(call.getExpression()), walk, writes)
+    : followedWrites(calledBy(call), walk, writes, true);
 }
 
-/** Whether the function a call runs writes what `writes` asks about, when suss can follow the call. */
-function writesThroughCall(
-  call: CallExpression,
+/** The function a call runs, when suss can tell. */
+function calledBy(call: CallExpression): Node | null {
+  return unitCallsStore()?.resolveCalledFunction(call.getExpression()) ?? null;
+}
+
+/** The class a name refers to, when suss can tell. */
+function classOf(name: Node): Node | null {
+  return unitCallsStore()?.resolveWrittenClass(name) ?? null;
+}
+
+/** Whether the function a call runs writes what `writes` asks about, or `unread` when suss can't read it. */
+function followedWrites(
+  fn: Node | null,
   walk: Walk,
-  writes: (fn: CalledFunction, walk: Walk) => boolean,
+  writes: WritesIn,
+  unread: boolean,
 ): boolean {
-  const fn =
-    unitCallsStore()?.resolveCalledFunction(call.getExpression()) ?? null;
-  if (fn === null || !Node.isFunctionLikeDeclaration(fn)) {
-    return false;
+  if (fn === null || !Node.isFunctionLikeDeclaration(fn) || !hasBody(fn)) {
+    return unread;
   }
 
   walk.followed += 1;
   return walk.followed > MOST_FUNCTIONS || writes(fn, walk);
+}
+
+/**
+ * Whether building one of a class runs a constructor that writes what
+ * `writes` asks about. A class that writes no constructor passes what it
+ * is given to its base's, or to none.
+ */
+function constructionWrites(
+  made: Node | null,
+  walk: Walk,
+  writes: WritesIn,
+): boolean {
+  const known = made ?? undefined;
+  if (!Node.isClassDeclaration(known) && !Node.isClassExpression(known)) {
+    return true;
+  }
+
+  if (isAmbient(known)) {
+    return true;
+  }
+
+  const [built] = known.getConstructors().filter(hasBody);
+  if (built !== undefined) {
+    return followedWrites(built, walk, writes, true);
+  }
+
+  const base = known.getExtends()?.getExpression();
+  walk.followed += 1;
+  return (
+    base !== undefined &&
+    (walk.followed > MOST_FUNCTIONS ||
+      constructionWrites(classOf(base), walk, writes))
+  );
+}
+
+/** A class a declaration file or `declare` states, whose constructor suss can't read. */
+function isAmbient(made: ClassDeclaration | ClassExpression): boolean {
+  return (
+    made.getSourceFile().isDeclarationFile() ||
+    (Node.isClassDeclaration(made) && made.hasDeclareKeyword())
+  );
 }
 
 function parameterAt(

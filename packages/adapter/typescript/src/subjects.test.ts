@@ -1177,16 +1177,22 @@ describe("resolveSubject: a name the unit captures", () => {
   /** The subject of each argument passed to `seen` in the function `unit` inside `Panel`. */
   function seenIn(
     body: string,
-    { unit = "onSave", knowsCalls = true } = {},
+    {
+      unit = "onSave",
+      knowsCalls = true,
+      store = new ResolutionStore(),
+      imports = "declare function useState(value: any): [any, (next: any) => void];",
+    } = {},
   ): unknown[] {
     const file = createTestProject().createSourceFile(
       "/panel.ts",
-      `declare function useThing(): any;
-       declare function useState(value: any): [any, (next: any) => void];
+      `${imports}
+       declare function useThing(): any;
        declare function useRef(value?: any): { current: any };
        declare function useEffect(run: () => void): void;
        declare function format(value: any): any;
-       declare function seen(value: any): any;
+       declare class Outside { constructor(box: any); }
+       function seen(value: any) { return value; }
        export function Panel(props: { quiet: boolean }) {
          ${body}
        }`,
@@ -1198,7 +1204,7 @@ describe("resolveSubject: a name the unit captures", () => {
         .getDescendantsOfKind(SyntaxKind.CallExpression)
         .filter((call) => call.getExpression().getText() === "seen")
         .map((call) => subjectIn(call.getArguments()[0] as Expression, root));
-    return withUnitCalls(knowsCalls ? new ResolutionStore() : undefined, read);
+    return withUnitCalls(knowsCalls ? store : undefined, read);
   }
 
   const state = (name: string) => ({ type: "state", name });
@@ -1333,6 +1339,22 @@ describe("resolveSubject: a name the unit captures", () => {
       "a method that changes its member",
       "function onSave() { ref.current.push(1); seen(ref.current); }",
     ],
+    [
+      "a call suss can't read",
+      "function onSave() { format(ref); seen(ref.current); }",
+    ],
+    [
+      "a constructor that writes through it",
+      "class Keeper { constructor(box: any) { box.current = 1; } } function onSave() { new Keeper(ref); seen(ref.current); }",
+    ],
+    [
+      "the constructor of a base class that writes through it",
+      "class Keeper { constructor(box: any) { box.current = 1; } } class Holder extends Keeper {} function onSave() { new Holder(ref); seen(ref.current); }",
+    ],
+    [
+      "a class suss can't read",
+      "function onSave() { new Outside(ref); seen(ref.current); }",
+    ],
   ])(
     "leaves a captured value unresolved when the unit hands it to %s",
     (_, body) => {
@@ -1396,8 +1418,20 @@ describe("resolveSubject: a name the unit captures", () => {
       "function show(box: any) { return box.current; } function onSave() { show(ref); seen(ref.current); }",
     ],
     [
-      "a call suss can't follow",
-      "function onSave() { format(ref); seen(ref.current); }",
+      "a language function that only reads it",
+      "function onSave() { JSON.stringify(ref); seen(ref.current); }",
+    ],
+    [
+      "a class that writes no constructor",
+      "class Plain {} function onSave() { new Plain(ref); seen(ref.current); }",
+    ],
+    [
+      "a constructor that only reads it",
+      "class Reader { last: any; constructor(box: any) { this.last = box.current; } } function onSave() { new Reader(ref); seen(ref.current); }",
+    ],
+    [
+      "a language class that only reads it",
+      "function onSave() { new Date(ref.current); seen(ref.current); }",
     ],
     [
       "a function that writes through it, from an effect",
@@ -1411,6 +1445,22 @@ describe("resolveSubject: a name the unit captures", () => {
     expect(seenIn(`const ref = useRef(); ${body}`)).toEqual([
       current(state("ref")),
     ]);
+  });
+
+  it("reads a captured value handed to the setter useState returns as state when a pack says the setter leaves it alone", () => {
+    const body = `const ref = useRef(); const [, setLast] = useState(null);
+      function onSave() { setLast(ref); seen(ref.current); }`;
+    const imports = 'import { useState } from "react";';
+    const said = new ResolutionStore([], [], undefined, [], undefined, {
+      leavesArgumentsAlone: [
+        { module: "react", name: "useState", returnedAt: 1 },
+      ],
+    });
+
+    expect(seenIn(body, { imports, store: said })).toEqual([
+      current(state("ref")),
+    ]);
+    expect(seenIn(body, { imports })).toEqual([current(unresolved("ref"))]);
   });
 
   it.each([

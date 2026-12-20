@@ -63,6 +63,54 @@ export const CONVERTING_GLOBALS: ReadonlySet<string> = new Set([
   "BigInt",
 ]);
 
+/**
+ * The globals that read what they are given, called or built with `new`,
+ * and write none of it back. Reading may run a getter, `toJSON` or
+ * `valueOf` the program defines, so the value engine trusts only the
+ * stricter list above. Whether a run writes through a value reads both.
+ */
+export const LANGUAGE_CALLS_READING_ARGUMENTS: ReadonlySet<string> = new Set([
+  ...LANGUAGE_CALLS_LEAVING_ARGUMENTS_ALONE,
+  ...CONVERTING_GLOBALS,
+  "JSON.stringify",
+  "JSON.parse",
+  "Object.entries",
+  "Object.values",
+  "Object.hasOwn",
+  "Object.getPrototypeOf",
+  "Object.getOwnPropertyDescriptor",
+  "Object.getOwnPropertyDescriptors",
+  "structuredClone",
+  "encodeURIComponent",
+  "decodeURIComponent",
+  "encodeURI",
+  "decodeURI",
+  "isNaN",
+  "isFinite",
+  "Number.parseInt",
+  "Number.parseFloat",
+  "Date",
+  "Date.parse",
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "RegExp",
+  "Map",
+  "Set",
+  "Math.abs",
+  "Math.ceil",
+  "Math.floor",
+  "Math.round",
+  "Math.trunc",
+  "Math.sign",
+  "Math.max",
+  "Math.min",
+  "Math.pow",
+  "Math.sqrt",
+]);
+
 /** The methods that convert the value they are called on. */
 export const CONVERTING_METHODS: ReadonlySet<string> = new Set(["toString"]);
 
