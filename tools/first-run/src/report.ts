@@ -79,8 +79,9 @@ export function summariseCheck(report: CheckReport, text: string): CheckCounts {
 }
 
 const COMPARED = /Compared (\d+) of (\d+) boundar/;
-const NOTHING_COMPARED = /Nothing was compared/;
-const UNPAIRED_TOTAL = /(\d+) boundar(?:y|ies) had nothing to pair with/;
+const NOTHING_COMPARED = /suss didn't compare anything/;
+const UNPAIRED_TOTAL =
+  /(\d+) boundar(?:y|ies) didn't have anything to pair with/;
 
 export function boundaryCounts(text: string): {
   paired: number | null;
