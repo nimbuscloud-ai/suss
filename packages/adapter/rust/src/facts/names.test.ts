@@ -191,7 +191,97 @@ describe("re-exports", () => {
   });
 });
 
+describe("globs", () => {
+  it("reads a name once when two globs bring it in from one module", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "mod base { pub fn shared() -> u8 { 1 } }",
+        "mod mid { pub use crate::base::*; }",
+        "mod left { pub use crate::mid::*; }",
+        "mod right { pub use crate::mid::*; }",
+        "use left::*;",
+        "use right::*;",
+        "fn main() { shared(); }",
+      ),
+    });
+    expect(
+      app.readAt("src/main.rs", "shared();", "identifier").outcomes,
+    ).toEqual([
+      {
+        kind: "item",
+        declaration: app.key("src/main.rs", "pub fn shared", "function_item"),
+      },
+    ]);
+  });
+
+  it("brings in a parent's private items through use super::*, and only a module's public ones from outside it", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "mod tools { fn hidden() {} pub fn shown() {} }",
+        "use tools::*;",
+        "fn helper() -> u8 { 1 }",
+        "fn main() { shown(); hidden(); }",
+        "mod inner { use super::*; fn check() -> u8 { helper() } }",
+      ),
+    });
+    const outcomes = (text: string) =>
+      app.readAt("src/main.rs", text, "identifier").outcomes;
+    expect(outcomes("helper() }")).toEqual([
+      {
+        kind: "item",
+        declaration: app.key("src/main.rs", "fn helper", "function_item"),
+      },
+    ]);
+    expect(outcomes("shown();")).toMatchObject([{ kind: "item" }]);
+    expect(outcomes("hidden();")).toMatchObject([{ kind: "unresolved" }]);
+  });
+
+  it("brings in nothing through a glob of a module that wasn't read or a crate that isn't listed", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "mod absent;",
+        "use absent::*;",
+        "use nowhere::*;",
+        "fn main() { run(); }",
+      ),
+    });
+    expect(app.readAt("src/main.rs", "run();", "identifier").outcomes).toEqual([
+      { kind: "unresolved", reason: "nothing in scope declares it" },
+    ]);
+  });
+
+  it("reads an enum's variants through a glob when a function has the enum's name", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "enum Action { Run, Stop }",
+        "#[allow(non_snake_case)]",
+        "fn Action() {}",
+        "use Action::*;",
+        "fn main() { let _r = Run; }",
+      ),
+    });
+    expect(app.comesTo(app.key("src/main.rs", "Run; }", "identifier"))).toEqual(
+      [app.key("src/main.rs", "Run,", "enum_variant")],
+    );
+  });
+});
+
 describe("paths written in full", () => {
+  it("reads a method off a type written with its type arguments, such as Wrapper::<u8>::new", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "struct Wrapper<T>(T);",
+        "impl<T> Wrapper<T> { fn new(value: T) -> Self { Wrapper(value) } }",
+        "fn main() { Wrapper::<u8>::new(1); }",
+      ),
+    });
+    expect(
+      app.resolvesTo(
+        app.key("src/main.rs", "Wrapper::<u8>::new", "scoped_identifier"),
+      ),
+    ).toEqual([app.key("src/main.rs", "fn new", "function_item")]);
+  });
+
   it("says a type alias of an outside type comes from the outside crate", async () => {
     const app = await project({
       "Cargo.toml": WITH_RELAY,
@@ -377,6 +467,22 @@ describe("impl blocks", () => {
       app.rows("holdsProperty", store).map((row) => row.split(" ")[0]),
     ).toEqual(["load", "load_fixture"]);
     expect(app.rows("holdsProperty", store)).toContain(`load ${load}`);
+  });
+});
+
+describe("impls of outside types", () => {
+  it("puts an impl for a prelude type such as String on no type of the project with that name", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "mod text { pub struct String; impl String { pub fn len(&self) -> u8 { 0 } } }",
+        "trait Shout { fn shout(&self) -> u8; }",
+        "impl Shout for String { fn shout(&self) -> u8 { 1 } }",
+        "fn main() {}",
+      ),
+    });
+    const string = app.key("src/main.rs", "pub struct String", "struct_item");
+    expect(app.facts.implBlocks.get(string)).toHaveLength(1);
+    expect(app.rows("extends", string)).toEqual([]);
   });
 });
 
@@ -801,6 +907,44 @@ describe("cfg", () => {
     expect(
       app.resolvesTo(app.key("src/main.rs", "socket_path();", "identifier")),
     ).toEqual([unix, windows].sort());
+  });
+
+  it("reads a member off a type once when its module is declared under two cfg predicates", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "#[cfg(unix)]",
+        "mod imp { pub struct Socket; }",
+        "#[cfg(windows)]",
+        "mod imp { pub struct Socket; }",
+        "fn main() { imp::Socket::open(); }",
+      ),
+    });
+    expect(
+      app.readAt("src/main.rs", "imp::Socket::open", "scoped_identifier")
+        .outcomes,
+    ).toEqual([{ kind: "member" }]);
+  });
+
+  it("takes a cfg of more than twelve options as one some build compiles, without checking which options exclude each other", async () => {
+    const features = "abcdefghijk"
+      .split("")
+      .map((letter) => `feature = "${letter}"`)
+      .join(", ");
+    const app = await project({
+      "src/main.rs": lines(
+        "#[cfg(all(unix, windows))]",
+        "fn never() {}",
+        `#[cfg(all(unix, windows, ${features}))]`,
+        "fn unchecked() {}",
+        "fn main() { never(); unchecked(); }",
+      ),
+    });
+    expect(
+      app.resolvesTo(app.key("src/main.rs", "never();", "identifier")),
+    ).toEqual([]);
+    expect(
+      app.resolvesTo(app.key("src/main.rs", "unchecked();", "identifier")),
+    ).toEqual([app.key("src/main.rs", "fn unchecked", "function_item")]);
   });
 });
 
