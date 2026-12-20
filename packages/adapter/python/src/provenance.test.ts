@@ -521,7 +521,11 @@ describe("where a Flask resource's values came from", () => {
 
 describe("what a route reads from the function around it", () => {
   /** The subjects of the truthiness checks in the route `name` that `create_app` defines. */
-  async function testedIn(name: string, routes: string[]) {
+  async function testedIn(
+    name: string,
+    routes: string[],
+    packs: PythonPack[] = [fastapiLike],
+  ) {
     const app = write("app/factory.py", [
       "from fastapi import FastAPI, HTTPException",
       "from app.config import read_settings, make_client",
@@ -556,6 +560,14 @@ describe("what a route reads from the function around it", () => {
       "def peek(box):",
       "    return box.get('last')",
       "",
+      "def loop(box):",
+      "    loop(box)",
+      "",
+      "def put_later(box):",
+      "    def inner():",
+      "        box['last'] = 1",
+      "    inner()",
+      "",
       "class Box:",
       "    def keep(self, value):",
       "        self.last = value",
@@ -571,8 +583,14 @@ describe("what a route reads from the function around it", () => {
       "    def __init__(self, box):",
       "        self.seen = box.get('last')",
       "",
+      "class Plain:",
+      "    pass",
+      "",
+      "class Failure(Exception):",
+      "    pass",
+      "",
     ]);
-    const unit = await unitNamed(name, [app], [fastapiLike]);
+    const unit = await unitNamed(name, [app], packs);
     return unit.transitions
       .flatMap((t) => t.conditions)
       .flatMap((condition) =>
@@ -658,23 +676,36 @@ describe("what a route reads from the function around it", () => {
   });
 
   /** What the route `handed` tests `name` as, after `statement` hands the value on. */
-  async function handedOn(statement: string, name: string) {
-    return testedIn("handed", [
-      "rows = []",
-      "box = Box()",
-      "def bump(x): cache['hits'] = x",
-      '@app.get("/handed")',
-      "def handed():",
-      `    ${statement}`,
-      `    if ${name}:`,
-      "        raise HTTPException(status_code=409)",
-      "    return {}",
-    ]);
+  async function handedOn(
+    statement: string,
+    name: string,
+    packs?: PythonPack[],
+  ) {
+    return testedIn(
+      "handed",
+      [
+        "rows = []",
+        "box = Box()",
+        "def bump(x): cache['hits'] = x",
+        '@app.get("/handed")',
+        "def handed():",
+        `    ${statement}`,
+        `    if ${name}:`,
+        "        raise HTTPException(status_code=409)",
+        "    return {}",
+      ],
+      packs,
+    );
   }
 
   it.each([
     ["a function that writes through its parameter", "put(cache)", "cache"],
     ["a function that passes it to one", "put_deeper(cache)", "cache"],
+    [
+      "a function whose inner function writes through it",
+      "put_later(cache)",
+      "cache",
+    ],
     ["a parameter by name", "put(box=cache)", "cache"],
     ["*args", "put_all(cache)", "cache"],
     ["a method that writes through self", "box.keep(1)", "box"],
@@ -689,6 +720,11 @@ describe("what a route reads from the function around it", () => {
       "cache",
     ],
     ["a class whose __init__ writes through it", "Keeper(cache)", "cache"],
+    [
+      "a class with no __init__ of its own and a base suss can't read",
+      "Failure(cache)",
+      "cache",
+    ],
   ])(
     "leaves a captured value unresolved when the route hands it to %s",
     async (_, statement, name) => {
@@ -700,15 +736,43 @@ describe("what a route reads from the function around it", () => {
 
   it.each([
     ["a function that only reads it", "peek(cache)", "cache"],
+    ["a function that only passes it to itself", "loop(cache)", "cache"],
     ["a method that only reads self", "box.show()", "box"],
     ["a builtin that only reads it", "print(cache)", "cache"],
     ["a class whose __init__ only reads it", "Reader(cache)", "cache"],
+    ["a plain class with no __init__", "Plain(cache)", "cache"],
   ])(
     "reads a captured value handed to %s as state",
     async (_, statement, name) => {
       expect(await handedOn(statement, name)).toEqual([
         { type: "state", name },
       ]);
+    },
+  );
+
+  // The Python adapter doesn't read an element of what a call returns, so
+  // a word that picks one never matches here.
+  it.each([
+    [
+      { module: "vendor", name: "send" },
+      { type: "state", name: "cache" },
+    ],
+    [
+      { module: "vendor", name: "send", returnedAt: 1 },
+      { type: "unresolved", sourceText: "cache" },
+    ],
+  ])(
+    "reads a captured value handed to a call a pack lists as %j",
+    async (word, expected) => {
+      const declaring: PythonPack = {
+        ...fastapiLike,
+        words: { leavesArgumentsAlone: [word] },
+      };
+      expect(
+        await handedOn("from vendor import send; send(cache)", "cache", [
+          declaring,
+        ]),
+      ).toEqual([expected]);
     },
   );
 
