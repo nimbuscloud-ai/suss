@@ -59,12 +59,34 @@ export interface StepPlan {
   following: (StepPlan | undefined)[];
 }
 
+/** Where a literal writes constants, worked out once per literal. */
+export interface ConstantColumns {
+  columns: readonly number[];
+  values: readonly Atom[];
+  /** Which of a round's sorted new facts the first constant reads. */
+  bucketKey: string;
+}
+
+/** A positive literal sharing a variable with another body literal, precomputed for `smallerStart`. */
+export interface SharedLiteral {
+  index: number;
+  column: number;
+  slot: number;
+  hasFixed: boolean;
+}
+
 export interface JoinPlan {
   rule: Rule;
   /** A number of its own, so a database can keep each plan's relations in an array. */
   id: number;
   /** The body positions of the rule's positive literals, in written order. */
   positives: readonly number[];
+  /** Constant columns for each positive literal, indexed by position in `positives`. */
+  positiveConstants: readonly (ConstantColumns | null)[];
+  /** For each body literal, the other positive literals sharing a variable with it. */
+  sharedStarts: readonly (readonly SharedLiteral[])[];
+  /** For each body literal, whether any entry in `sharedStarts[i]` has fixed columns at start. */
+  hasFixedShared: readonly boolean[];
   /** The mask with every body literal taken. */
   whole: number;
   /** Every slot, with each constant already in place, copied for each tagged join. */
@@ -136,12 +158,35 @@ function compile(rule: Rule): JoinPlan {
   const unbound = rule.head.terms.find(
     (term) => term.type === "variable" && !boundByBody.has(term.name),
   );
+  const positives = rule.body
+    .map((literal, index) => (literal.negated ? -1 : index))
+    .filter((index) => index !== -1);
+  const positiveConstants = positives.map((pos): ConstantColumns | null => {
+    const literal = rule.body[pos] as Literal;
+    const cols: number[] = [];
+    const vals: Atom[] = [];
+    for (let col = 0; col < literal.terms.length; col++) {
+      const term = literal.terms[col] as Literal["terms"][number];
+      if (term.type === "constant") {
+        cols.push(col);
+        vals.push(term.value);
+      }
+    }
+    return cols.length === 0
+      ? null
+      : {
+          columns: cols,
+          values: vals,
+          bucketKey: `${literal.relation}\u0000${cols[0]}`,
+        };
+  });
   const plan: JoinPlan = {
     rule,
     id: plansCompiled++,
-    positives: rule.body
-      .map((literal, index) => (literal.negated ? -1 : index))
-      .filter((index) => index !== -1),
+    positives,
+    positiveConstants,
+    sharedStarts: [],
+    hasFixedShared: [],
     whole: 2 ** rule.body.length - 1,
     initialSlots,
     slots: initialSlots.slice(),
@@ -152,6 +197,46 @@ function compile(rule: Rule): JoinPlan {
     steps: new Map(),
   };
   plan.start = stepAt(plan, 0);
+  const sharedStarts: SharedLiteral[][] = [];
+  const hasFixedShared: boolean[] = [];
+  for (let deltaAt = 0; deltaAt < rule.body.length; deltaAt++) {
+    const from = rule.body[deltaAt] as Literal;
+    const entries: SharedLiteral[] = [];
+    let anyFixed = false;
+    if (!from.negated) {
+      for (let index = 0; index < rule.body.length; index++) {
+        const other = rule.body[index] as Literal;
+        if (index === deltaAt || other.negated) {
+          continue;
+        }
+        const column = from.terms.findIndex(
+          (term) =>
+            term.type === "variable" &&
+            other.terms.some(
+              (t) => t.type === "variable" && t.name === term.name,
+            ),
+        );
+        if (column === -1) {
+          continue;
+        }
+        const hasFixed =
+          (plan.start.literals[index] as LiteralStep).fixedColumns.length > 0;
+        if (hasFixed) {
+          anyFixed = true;
+        }
+        entries.push({
+          index,
+          column,
+          slot: termSlots[deltaAt][column] as number,
+          hasFixed,
+        });
+      }
+    }
+    sharedStarts.push(entries);
+    hasFixedShared.push(anyFixed);
+  }
+  plan.sharedStarts = sharedStarts;
+  plan.hasFixedShared = hasFixedShared;
   return plan;
 }
 
