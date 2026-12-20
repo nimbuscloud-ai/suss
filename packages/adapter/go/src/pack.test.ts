@@ -8,6 +8,7 @@ import {
   goDeclaredUnits,
   goModuleOps,
   goReadSites,
+  goRequestsAt,
   goRouteSets,
 } from "./pack.js";
 
@@ -207,8 +208,9 @@ func handle() {
         },
       ],
       accessRecognizers: [
-        (node) => {
-          seen.push(`read ${(node as GoNode).text}`);
+        (node, context) => {
+          const { read } = context as { read: { source(): string } };
+          seen.push(`read ${(node as GoNode).text} as ${read.source()}`);
           return null;
         },
       ],
@@ -220,8 +222,43 @@ func handle() {
 
     expect(seen).toEqual([
       "call use(cfg.Port)",
-      "read use(cfg.Port)",
-      "read cfg.Port",
+      "read use(cfg.Port) as use(cfg.Port)",
+      "read cfg.Port as cfg.Port",
     ]);
+  });
+
+  it("runs no hook at a node that reads nothing, or when no pack declares one", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+func handle() {
+	use(1)
+}
+`,
+    });
+    const file = at.path("main.go");
+    const pack: GoPack = {
+      name: "made-up",
+      protocol: "in-process",
+      accessRecognizers: [
+        () => {
+          throw new Error("ran");
+        },
+      ],
+    };
+    const call = at.node("main.go", "use(1)", "call_expression");
+
+    expect(
+      goDeclaredEffectsAt(
+        at.node("main.go", "func handle", "function_declaration"),
+        file,
+        [pack],
+        at.db,
+      ),
+    ).toEqual([]);
+    expect(goRequestsAt(call, file, [pack], at.db)).toEqual([]);
+    expect(
+      goRequestsAt(at.node("main.go", "1", "int_literal"), file, [], at.db),
+    ).toEqual([]);
   });
 });

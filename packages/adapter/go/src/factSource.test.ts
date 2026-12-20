@@ -240,6 +240,176 @@ func main() {
     ).toEqual({ positionalFrom: 7, keywords: false });
   });
 
+  it("reads an effect's arguments as a string, a number, a boolean, nil, a call with its arguments, or the expression as written", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import "strconv"
+
+func record(count int) {
+	emit("orders", 3, false, nil, strconv.Itoa(count), count)
+}
+`,
+    });
+    const call = at.key("main.go", "emit(", "call_expression");
+    const args = [0, 1, 2, 3, 4, 5].map((position) =>
+      at.source.argOf?.(
+        at.call("main.go", "emit(").valueAt(position)?.site?.() ?? call,
+      ),
+    );
+
+    expect(args).toEqual([
+      { kind: "string", value: "orders" },
+      { kind: "number", value: 3 },
+      { kind: "boolean", value: false },
+      { kind: "null" },
+      {
+        kind: "call",
+        callee: "strconv.Itoa",
+        args: [{ kind: "identifier", name: "count" }],
+      },
+      { kind: "identifier", name: "count" },
+    ]);
+  });
+
+  it("says nil writes nothing, lists a list literal's items, and gives the text around each part of a string it can't settle", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+func query(id string) {
+	use(nil, []string{"a", "b"}, "/users/"+id+"/posts", 4)
+}
+`,
+    });
+    const value = (position: number) =>
+      at.call("main.go", "use(").valueAt(position)?.site?.() ?? "";
+
+    expect(at.source.writesNothing?.(value(0))).toBe(true);
+    expect(at.source.writesNothing?.(value(1))).toBe(false);
+    expect(at.source.writtenItemsOf?.(value(1))).toEqual(['"a"', '"b"']);
+    expect(at.source.partsOf?.(value(2))).toEqual(["/users/", "/posts"]);
+    expect(at.source.partsOf?.(value(3))).toBeNull();
+  });
+
+  it("reads a parameter's declared type and the package a receiver's type comes from", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import "example.com/relay"
+
+func send(to *relay.Dispatcher, count int) {
+	to.Dispatch("orders")
+	use(to, count)
+}
+`,
+    });
+    const origin = {
+      origin: "typed",
+      importedFrom: ["example.com/relay"],
+    } as const;
+    const dispatch = at.key("main.go", "to.Dispatch(", "call_expression");
+    const argument = (position: number) =>
+      at.call("main.go", "use(").valueAt(position)?.site?.() ?? "";
+
+    expect(at.source.valueTypedAs?.(argument(0), origin)).toBe(true);
+    expect(at.source.valueTypedAs?.(argument(1), origin)).toBe(false);
+    expect(at.source.declares?.(dispatch, "example.com/relay")).toBe(true);
+    expect(at.source.declares?.(dispatch, "example.com/other")).toBe(false);
+  });
+
+  it("reads the type a New function returns through a package, a type parameter list and a lone result, and no type from three results", async () => {
+    const at = await packProject({
+      "box/box.go": `package box
+
+import "example.com/remote"
+
+type Box[T any] struct{ Item T }
+
+func NewBox() *Box[int] { return nil }
+
+func NewRemote() remote.Client { return remote.Client{} }
+
+func NewTriple() (*Box[int], int, error) { return nil, 0, nil }
+`,
+      "main.go": `package main
+
+import "example.com/app/box"
+
+func main() {
+	box.NewBox()
+	box.NewRemote()
+	box.NewTriple()
+}
+`,
+    });
+    const constructed = (text: string) =>
+      at.source.constructedClass?.(
+        at.key("main.go", text, "selector_expression"),
+      ) ?? null;
+
+    expect(constructed("box.NewBox")).toBe("Box");
+    expect(constructed("box.NewRemote")).toBe("Client");
+    expect(constructed("box.NewTriple")).toBeNull();
+  });
+
+  it("reads no codec from a decoder's other methods, or from a call that builds no coder", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func handle(r *http.Request) {
+	decoder := json.NewDecoder(r.Body)
+	decoder.Buffered()
+	r.Body.Close()
+}
+`,
+    });
+    const call = (text: string) => at.key("main.go", text, "call_expression");
+
+    expect(at.source.decodedOf?.(call("decoder.Buffered("))).toBeNull();
+    expect(at.source.decodedOf?.(call("r.Body.Close("))).toBeNull();
+  });
+
+  it("answers the questions a pack asks of the run as a whole", async () => {
+    const at = await packProject({
+      "store/store.go": "package store\n\nfunc Save(id string) {}\n",
+      "main.go": `package main
+
+import "example.com/app/store"
+
+func main() {
+	store.Save("a-1")
+}
+`,
+    });
+    const save = at.key("main.go", 'store.Save("a-1")', "call_expression");
+    const argument =
+      at.call("main.go", "store.Save(").valueAt(0)?.site?.() ?? "";
+
+    expect(at.source.importsProjectFile?.("example.com/app/store")).toBe(true);
+    expect(at.source.importsProjectFile?.("example.com/remote")).toBe(false);
+    expect(at.source.takingArms?.(new Map()).memberName?.("Save")).toBe("Save");
+    expect(
+      Array.isArray(
+        at.source.anchorCalls(save, {
+          origin: "imported",
+          importedFrom: ["example.com/app/store"],
+        }),
+      ),
+    ).toBe(true);
+    expect(at.source.writtenUnder?.(argument, save)).toBeNull();
+    expect(
+      at.source.urlOf?.(argument, undefined, {
+        call: save,
+        at: { keyword: "id" },
+      }),
+    ).toEqual({ path: "a-1", host: undefined });
+  });
+
   it("evaluates a path with a loop's variable bound by name", async () => {
     const at = await packProject({
       "main.go": `package main
