@@ -42,7 +42,7 @@ A node's key is its file and its span, `src/orders.rs:120-134`, from `facts/keys
 | Rust | Facts |
 |---|---|
 | `f(x)`, `Client::new()`, `client.get(url)`, `Json(user)` | `call` of the callee as written, `callArg` for each argument, `callArgCount`, `callOutsideTests`, `callOutsideMethod`, and `makesCall` and `bodyCalls` for the function the call is in |
-| `Order { id, quantity: 1, ..base }` | A `call` of `Order`, with `holdsProperty` for each field written, and `holdsUnderKey` for `base` |
+| `Order { id, quantity: 1, ..base }` | A `call` of `Order`, with `holdsProperty` for each field written. `writtenEntryAt` lists the fields in order and then `base` as a spread. The fields written win over base's, though the rows don't say so |
 | `(a, b)`, `[a, b]` | `objectValue`, with `holdsProperty` under `0`, `1` and so on |
 | `[x; n]` | `objectValue`, with `eachElement` for `x` |
 | `m["k"]`, `xs[0]` | `readsEntry` under the written key |

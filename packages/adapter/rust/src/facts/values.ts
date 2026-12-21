@@ -12,7 +12,7 @@
  * `Some(x)` pass on the value they wrap.
  */
 
-import { addEntryRows, VALUE_ENTRY } from "@suss/resolution";
+import { addEntryRows, SPREAD_ENTRY, VALUE_ENTRY } from "@suss/resolution";
 
 import {
   attributesOf,
@@ -651,7 +651,8 @@ export function emitArray(
 /**
  * `Order { id, quantity: 1, ..base }` is a call of its type with each
  * field as a member, the way a construction is in every adapter. The
- * fields `..base` doesn't write come from base.
+ * fields `..base` doesn't write come from base, which is stated as a
+ * spread after the written fields.
  */
 export function emitStruct(ctx: ExpressionContext, literal: RustNode): void {
   const name = literal.childForFieldName("name");
@@ -669,39 +670,46 @@ export function emitStruct(ctx: ExpressionContext, literal: RustNode): void {
     { positional: [], keyword: [] },
     written.length,
   );
-  for (const field of fields) {
-    FIELD_INITIALIZERS[field.type]?.(ctx, key, field);
-  }
+  const entries = fields.flatMap(
+    (field) => FIELD_INITIALIZERS[field.type]?.(ctx, key, field) ?? [],
+  );
+  addEntryRows(rowsOf(ctx), key, entries);
 }
 
+/** What one field of a struct literal states, and the entry it is in the order the fields are written. */
 const FIELD_INITIALIZERS: Record<
   string,
-  (ctx: ExpressionContext, key: string, field: RustNode) => void
+  (ctx: ExpressionContext, key: string, field: RustNode) => WrittenEntry[]
 > = {
   field_initializer: (ctx, key, field) => {
     const name = field.childForFieldName("field");
     const value = field.childForFieldName("value");
-    if (name !== null && value !== null) {
-      ctx.db.add("holdsProperty", [
-        key,
-        name.text,
-        valueKeyOf(ctx.path, value),
-      ]);
-    }
+    return name === null || value === null
+      ? []
+      : [heldField(ctx, key, name.text, value)];
   },
   shorthand_field_initializer: (ctx, key, field) => {
     const [name] = valuesIn(field);
-    if (name !== undefined) {
-      ctx.db.add("holdsProperty", [key, name.text, valueKeyOf(ctx.path, name)]);
-    }
+    return name === undefined ? [] : [heldField(ctx, key, name.text, name)];
   },
-  base_field_initializer: (ctx, key, field) => {
+  base_field_initializer: (ctx, _key, field) => {
     const [base] = valuesIn(field);
-    if (base !== undefined) {
-      ctx.db.add("holdsUnderKey", [key, valueKeyOf(ctx.path, base)]);
-    }
+    return base === undefined
+      ? []
+      : [{ key: valueKeyOf(ctx.path, base), form: SPREAD_ENTRY }];
   },
 };
+
+function heldField(
+  ctx: ExpressionContext,
+  key: string,
+  name: string,
+  value: RustNode,
+): WrittenEntry {
+  const valueKey = valueKeyOf(ctx.path, value);
+  ctx.db.add("holdsProperty", [key, name, valueKey]);
+  return { key: valueKey, form: VALUE_ENTRY };
+}
 
 /**
  * `if c { a } else { b }` is a conditional whose branches are a and b.

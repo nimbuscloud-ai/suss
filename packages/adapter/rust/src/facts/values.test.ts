@@ -88,7 +88,7 @@ fn drill() { practice(); }
 });
 
 describe("literals and collections", () => {
-  it("states a struct literal as a call of its type with each field", async () => {
+  it("states a struct literal as a call of its type with each field, and its base as a spread after them", async () => {
     const at = await expressionFacts(`
 fn build(weight: u32, base: Parcel) -> Parcel {
     Parcel { weight, zone: Zone::North, ..base }
@@ -101,7 +101,12 @@ fn build(weight: u32, base: Parcel) -> Parcel {
       [literal, "weight", "weight"],
       [literal, "zone", "Zone::North"],
     ]);
-    expect(at.rowsAt("holdsUnderKey", literal)).toEqual([[literal, "base"]]);
+    expect(at.rowsAt("writtenEntryAt", literal)).toEqual([
+      [literal, "0", "weight", "value"],
+      [literal, "1", "Zone::North", "value"],
+      [literal, "2", "base", "spread"],
+    ]);
+    expect(at.rows("holdsUnderKey")).toEqual([]);
   });
 
   it("states a tuple and an array by position, and a repeat by its element", async () => {
