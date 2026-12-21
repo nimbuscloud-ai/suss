@@ -2,9 +2,11 @@
  * Makes a Go function that sends a request a client of the method and
  * path the request states. The pack runner hands each call of a
  * function's own body to the packs' request hooks, and each request they
- * find gives the function one unit. A request in a function literal
- * belongs to the literal, named the way Go names it in a stack trace:
- * the first literal in `Sync` is `Sync.func1`.
+ * find gives the function one unit. A request `http.NewRequest` builds
+ * belongs to the call that sends it, as `client.Do(req)`, since that call
+ * returns the response. A request in a function literal belongs to the
+ * literal, named the way Go names it in a stack trace: the first literal
+ * in `Sync` is `Sync.func1`.
  *
  * A unit has a branch per path to each place the function ends, so a
  * test of `resp.StatusCode` says which statuses it handles. A method suss

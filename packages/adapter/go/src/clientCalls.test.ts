@@ -1,6 +1,12 @@
 import { afterAll, describe, expect, it } from "vitest";
 
-import { httpRequests, imported, requestRecognizersOf } from "@suss/recognize";
+import {
+  anyOf,
+  httpRequests,
+  imported,
+  requestRecognizersOf,
+  typed,
+} from "@suss/recognize";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
 import { goClientUnits } from "./clientCalls.js";
@@ -304,5 +310,81 @@ func Fetch() (*Order, error) {
     expect(
       fetch?.branches.map((branch) => branch.expectedInput ?? null),
     ).toEqual([null, null, read, read]);
+  });
+});
+
+const BUILT = httpRequests({
+  client: anyOf(
+    imported({ from: RELAY, named: ["*"] }),
+    typed({ from: RELAY, named: ["Client"] }),
+  ),
+})
+  .methods({
+    NewRequest: {
+      sends: { from: { at: 0 } },
+      url: { at: 1 },
+      body: { at: 2 },
+      sentBy: { passedTo: "Do", at: 0 },
+    },
+  })
+  .response({ statusCode: ["StatusCode"], body: ["Body"] })
+  .example('relayhttp.NewRequest("GET", "/orders", nil)');
+
+const BUILDS: GoPack = {
+  name: "relay-built",
+  protocol: "http",
+  requestRecognizers: requestRecognizersOf([BUILT]),
+};
+
+describe("a Go request a later call sends", () => {
+  it("makes the function a client where Do sends the request, and none where the request is only built", async () => {
+    const units = await unitsOf(
+      `type Order struct {
+	ID int \`json:"id"\`
+}
+
+func Create(client *relayhttp.Client, body io.Reader) (*Order, error) {
+	req, err := relayhttp.NewRequest("POST", "/orders", body)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusCreated {
+		return nil, errMissing
+	}
+	var order Order
+	json.NewDecoder(resp.Body).Decode(&order)
+	return &order, nil
+}
+
+func Forward(client *relayhttp.Client, req *relayhttp.Request) (*relayhttp.Response, error) {
+	return client.Do(req)
+}
+
+func Build() {
+	relayhttp.NewRequest("DELETE", "/orders/1", nil)
+}
+`,
+      [BUILDS],
+    );
+
+    expect(units.map(request)).toEqual(["Create POST /orders", "Forward ? ?"]);
+    const [create, forward] = units;
+    expect(branchesOf(create)).toEqual([
+      "return [err != nil]",
+      "return [!err != nil, err != nil]",
+      "return [!err != nil, !err != nil, resp.StatusCode != http.StatusCreated]",
+      "return [!err != nil, !err != nil, !resp.StatusCode != http.StatusCreated]",
+    ]);
+    expect(create?.branches.at(-1)?.expectedInput).toEqual({
+      type: "record",
+      properties: {
+        Body: { type: "record", properties: { id: { type: "unknown" } } },
+      },
+    });
+    expect(forward?.handsResponseToCaller).toBe(true);
   });
 });
