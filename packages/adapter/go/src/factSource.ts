@@ -80,7 +80,49 @@ import type { ResolveType } from "./tags.js";
 import type { GoEvaluatedProject } from "./values/evaluator.js";
 
 /** A fact source with the run's whole database, which the rules this adapter asks read. */
-export type GoFactSource = FactSource & { readonly db: Database };
+export type GoFactSource = FactSource & {
+  readonly db: Database;
+  /**
+   * What the call at the key decodes into, when it is a decoder that
+   * fills an argument: `json.Unmarshal(b, &req)` and
+   * `json.NewDecoder(r.Body).Decode(&req)` fill `req`, and so does a
+   * library method in `methods`, such as gin's `c.ShouldBindJSON(&req)`.
+   * Null for any other call.
+   */
+  decodedInto(
+    call: string,
+    methods?: readonly FillingMethod[],
+  ): DecodedInto | null;
+};
+
+/** A decode that writes what it decoded into one of its arguments. */
+export interface DecodedInto {
+  /** The encoding, `json`. */
+  readonly codec: string;
+  /**
+   * The key of what is decoded: the bytes `json.Unmarshal` is handed,
+   * the stream a decoder was built on, or the receiver a library
+   * method decodes off.
+   */
+  readonly value: string;
+  /** The key of the argument the decoded value is written into, `req` for `&req`. */
+  readonly into: string;
+}
+
+/**
+ * A library method that decodes into one of its arguments, as gin's
+ * `c.ShouldBindJSON(&req)` fills `req` from the request behind `c`. A
+ * pack lists its library's methods, and the standard library's
+ * decoders are built in.
+ */
+export interface FillingMethod {
+  readonly codec: string;
+  /** The type the method is called on. */
+  readonly on: Typed;
+  readonly method: string;
+  /** The argument the method writes the decoded value into. */
+  readonly into: number;
+}
 
 /** What the fact source needs of the project a database was built from. */
 interface BoundProject {
@@ -300,14 +342,19 @@ export function goFactSource(
     },
     encodedOf: (key) => {
       const call = firstResultCall(db, key);
-      return (
+      return codedBy(
         codecCalled(db, call, ENCODERS) ??
-        streamCodecCalled(db, call, STREAM_ENCODERS, writtenFor)
+          streamCodecCalled(db, call, STREAM_ENCODERS, writtenFor),
       );
     },
     decodedOf: (call) =>
-      codecCalled(db, call, DECODERS) ??
-      streamCodecCalled(db, call, STREAM_DECODERS, writtenFor),
+      codedBy(
+        codecCalled(db, call, DECODERS) ??
+          streamCodecCalled(db, call, STREAM_DECODERS, writtenFor),
+      ),
+    decodedInto: (call, methods = []) =>
+      fillingDecoderCalled(db, call, writtenFor) ??
+      fillingMethodCalled(db, call, methods, typeAccepted),
     typedAs: (call, origin) => {
       const receiver = receiverOf(db, call);
       return receiver !== null && typeAccepted(receiver, origin);
@@ -730,12 +777,17 @@ function literalParts(value: Value): string[] | null {
   return parts;
 }
 
-/** A function of the standard library that encodes or decodes the argument at `argument`. */
+/**
+ * A function of the standard library that encodes or decodes the
+ * argument at `argument`. A decoder that writes what it decoded into an
+ * argument says which one in `fills`.
+ */
 interface Codec {
   readonly module: string;
   readonly name: string;
   readonly argument: number;
   readonly codec: string;
+  readonly fills?: number;
 }
 
 /** `json.Marshal(v)` and `json.MarshalIndent(v, "", "  ")` encode `v`. */
@@ -749,16 +801,23 @@ const ENCODERS: readonly Codec[] = [
   },
 ];
 
-/** `json.Unmarshal(body, &v)` decodes `body`. */
+/** `json.Unmarshal(body, &v)` decodes `body` into `v`. */
 const DECODERS: readonly Codec[] = [
-  { module: "encoding/json", name: "Unmarshal", argument: 0, codec: "json" },
+  {
+    module: "encoding/json",
+    name: "Unmarshal",
+    argument: 0,
+    codec: "json",
+    fills: 1,
+  },
 ];
 
 /**
  * A function that builds an encoder or a decoder on a stream, and the
  * method that codes. `json.NewEncoder(w).Encode(v)` encodes `v`, the
  * method's argument, and `json.NewDecoder(r).Decode(&v)` decodes `r`,
- * the argument the decoder was built on.
+ * the argument the decoder was built on, into `v`, the method's argument
+ * at `fills`.
  */
 interface StreamCodec {
   readonly module: string;
@@ -769,6 +828,7 @@ interface StreamCodec {
     readonly at: number;
   };
   readonly codec: string;
+  readonly fills?: number;
 }
 
 const STREAM_ENCODERS: readonly StreamCodec[] = [
@@ -788,6 +848,7 @@ const STREAM_DECODERS: readonly StreamCodec[] = [
     method: "Decode",
     argument: { of: "builder", at: 0 },
     codec: "json",
+    fills: 0,
   },
 ];
 
@@ -803,7 +864,7 @@ function codecCalled(
   db: Database,
   call: string,
   table: readonly Codec[],
-): { codec: string; value: string } | null {
+): CodecRead | null {
   const callee = calleeOf(db, call);
   if (callee === null) {
     return null;
@@ -815,8 +876,76 @@ function codecCalled(
     const value =
       found === undefined ? null : argumentAt(db, call, found.argument);
     if (found !== undefined && value !== null) {
-      return { codec: found.codec, value };
+      return {
+        codec: found.codec,
+        value,
+        fills: filledAt(db, call, found.fills),
+      };
     }
+  }
+  return null;
+}
+
+/** What one call of a codec in a table reads: the encoding, the argument it codes, and the argument a decoder fills, or null. */
+interface CodecRead {
+  readonly codec: string;
+  readonly value: string;
+  readonly fills: string | null;
+}
+
+/** The codec and the argument it codes, which is what `encodedOf` and `decodedOf` say. */
+function codedBy(
+  read: CodecRead | null,
+): { codec: string; value: string } | null {
+  return read === null ? null : { codec: read.codec, value: read.value };
+}
+
+function filledAt(
+  db: Database,
+  call: string,
+  at: number | undefined,
+): string | null {
+  return at === undefined ? null : argumentAt(db, call, at);
+}
+
+/** What a decoder of the standard library fills, called in place or through a decoder built on a stream. */
+function fillingDecoderCalled(
+  db: Database,
+  call: string,
+  writtenFor: (key: string) => string | null,
+): DecodedInto | null {
+  const read =
+    codecCalled(db, call, DECODERS) ??
+    streamCodecCalled(db, call, STREAM_DECODERS, writtenFor);
+  if (read === null || read.fills === null) {
+    return null;
+  }
+  return { codec: read.codec, value: read.value, into: read.fills };
+}
+
+/** What a library method a pack lists fills, when the call's receiver is of the type it is declared on. */
+function fillingMethodCalled(
+  db: Database,
+  call: string,
+  methods: readonly FillingMethod[],
+  typeAccepted: (key: string, origin: Typed) => boolean,
+): DecodedInto | null {
+  const callee = calleeOf(db, call);
+  const read = callee === null ? null : onlyRead(db, callee);
+  if (read === null) {
+    return null;
+  }
+  for (const method of methods) {
+    if (
+      method.method !== read.member ||
+      !typeAccepted(read.object, method.on)
+    ) {
+      continue;
+    }
+    const into = argumentAt(db, call, method.into);
+    return into === null
+      ? null
+      : { codec: method.codec, value: read.object, into };
   }
   return null;
 }
@@ -827,7 +956,7 @@ function streamCodecCalled(
   call: string,
   table: readonly StreamCodec[],
   writtenFor: (key: string) => string | null,
-): { codec: string; value: string } | null {
+): CodecRead | null {
   const callee = calleeOf(db, call);
   const read = callee === null ? null : onlyRead(db, callee);
   if (read === null) {
@@ -851,7 +980,9 @@ function streamCodecCalled(
     }
     const coded = found.argument.of === "method" ? call : builder;
     const value = argumentAt(db, coded, found.argument.at);
-    return value === null ? null : { codec: found.codec, value };
+    return value === null
+      ? null
+      : { codec: found.codec, value, fills: filledAt(db, call, found.fills) };
   }
   return null;
 }

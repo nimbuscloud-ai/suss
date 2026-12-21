@@ -6,6 +6,8 @@ import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
 import { goFactSource } from "./factSource.js";
 import { rangeMember } from "./facts/names.js";
 
+import type { FillingMethod } from "./factSource.js";
+
 afterAll(removePackProjects);
 
 const SHAPES = `package shapes
@@ -372,6 +374,91 @@ func handle(r *http.Request) {
 
     expect(at.source.decodedOf?.(call("decoder.Buffered("))).toBeNull();
     expect(at.source.decodedOf?.(call("r.Body.Close("))).toBeNull();
+  });
+
+  it("says which argument a decode fills: encoding/json's, called in place or through a decoder, and a library method a pack lists", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+
+	"example.com/router"
+)
+
+type Order struct {
+	Sku string \`json:"sku"\`
+}
+
+func handle(w http.ResponseWriter, r *http.Request, c *router.Context, other *router.Engine) {
+	var req Order
+	body, _ := io.ReadAll(r.Body)
+	json.Unmarshal(body, &req)
+	json.NewDecoder(r.Body).Decode(&req)
+	decoder := json.NewDecoder(r.Body)
+	into := &Order{}
+	decoder.Decode(into)
+	c.BindBody(&req)
+	other.BindBody(&req)
+	json.NewEncoder(w).Encode(req)
+	json.Marshal(req)
+	decoder.Buffered()
+}
+`,
+    });
+    const binders: readonly FillingMethod[] = [
+      {
+        codec: "json",
+        on: {
+          origin: "typed",
+          importedFrom: ["example.com/router"],
+          named: ["Context"],
+        },
+        method: "BindBody",
+        into: 0,
+      },
+    ];
+    const filled = (text: string, methods = binders) => {
+      const found = at.source.decodedInto(
+        at.key("main.go", text, "call_expression"),
+        methods,
+      );
+      return found === null
+        ? null
+        : {
+            codec: found.codec,
+            value: at.source.textOf(found.value),
+            into: at.source.textOf(found.into),
+          };
+    };
+
+    expect(filled("json.Unmarshal(")).toEqual({
+      codec: "json",
+      value: "body",
+      into: "req",
+    });
+    expect(filled("json.NewDecoder(r.Body).Decode(")).toEqual({
+      codec: "json",
+      value: "r.Body",
+      into: "req",
+    });
+    expect(filled("decoder.Decode(")).toEqual({
+      codec: "json",
+      value: "r.Body",
+      into: "into",
+    });
+    expect(filled("c.BindBody(")).toEqual({
+      codec: "json",
+      value: "c",
+      into: "req",
+    });
+    expect(filled("c.BindBody(", [])).toBeNull();
+    expect(filled("other.BindBody(")).toBeNull();
+    expect(filled("json.NewEncoder(w).Encode(")).toBeNull();
+    expect(filled("json.Marshal(")).toBeNull();
+    expect(filled("decoder.Buffered(")).toBeNull();
   });
 
   it("answers the questions a pack asks of the run as a whole", async () => {
