@@ -266,6 +266,192 @@ func list(w http.ResponseWriter, r *http.Request) {
   });
 });
 
+describe("how a pattern matches a call", () => {
+  it("matches a function by name alone when the pattern lists no import", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"net/http"
+
+	"example.com/render"
+)
+
+func admin(w http.ResponseWriter, r *http.Request) {
+	render.Forbidden(w)
+}
+`,
+    });
+    const anyForbidden: GoResponsePatterns = {
+      terminals: [
+        {
+          kind: "response",
+          match: { type: "functionCall", functionName: "Forbidden" },
+          extraction: { defaultStatusCode: 403 },
+        },
+      ],
+    };
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func admin",
+      anyForbidden,
+      WRITER,
+    );
+
+    expect(sent(branches)).toEqual(["403 when always"]);
+  });
+
+  it("reads the status argument only when the call passes as many arguments as the pattern asks", async () => {
+    const project = await packProject({
+      "router/router.go": `package router
+
+type Context struct{}
+
+func (c *Context) Send(args ...any) error { return nil }
+`,
+      "app/app.go": `package app
+
+import "example.com/app/router"
+
+func show(c *router.Context) error {
+	if c == nil {
+		return c.Send(201, "made")
+	}
+	return c.Send("ok")
+}
+`,
+    });
+    const sends: GoResponsePatterns = {
+      terminals: [
+        {
+          kind: "response",
+          match: {
+            type: "parameterMethodCall",
+            parameterRole: "context",
+            methodChain: ["Send"],
+          },
+          extraction: {
+            statusCode: { from: "argument", position: 0, minArgs: 2 },
+            defaultStatusCode: 200,
+          },
+        },
+      ],
+    };
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func show",
+      sends,
+      CONTEXT,
+    );
+
+    expect(sent(branches)).toEqual([
+      "201 when c == nil",
+      "200 when not c == nil",
+    ]);
+  });
+
+  it("sends at an encoder the handler builds and never encodes with, with a body suss didn't read", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func writeAll(enc *json.Encoder) {
+	enc.Encode(1)
+}
+
+func list(w http.ResponseWriter, r *http.Request) {
+	enc := json.NewEncoder(w)
+	writeAll(enc)
+}
+`,
+    });
+    const [branch, ...more] = await branchesOf(
+      project,
+      "app/app.go",
+      "func list",
+      NET_HTTP,
+      WRITER,
+    );
+
+    expect(more).toEqual([]);
+    expect(branch?.terminal.statusCode).toEqual({
+      type: "literal",
+      value: 200,
+    });
+    expect(branch?.terminal.body?.shape).toEqual({ type: "unknown" });
+  });
+
+  it("finds no response object at a parameter written without a name, or at a property of the parameter", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func ping(http.ResponseWriter, *http.Request) {}
+
+func pong(w http.ResponseWriter, r *http.Request) {
+	w.Write([]byte("pong"))
+}
+`,
+    });
+    const onRaw: GoResponsePatterns = {
+      terminals: NET_HTTP.terminals.map((pattern) =>
+        pattern.match.type === "parameterMethodCall"
+          ? {
+              ...pattern,
+              match: { ...pattern.match, parameterProperty: "raw" },
+            }
+          : pattern,
+      ),
+    };
+
+    expect(
+      await branchesOf(project, "app/app.go", "func ping", NET_HTTP, WRITER),
+    ).toEqual([]);
+    expect(
+      await branchesOf(project, "app/app.go", "func pong", onRaw, WRITER),
+    ).toEqual([]);
+  });
+
+  it("is unread where the handler stores the writer in a field for a method to send through", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+type Sender struct {
+	w http.ResponseWriter
+}
+
+func (s *Sender) Done() {
+	s.w.WriteHeader(http.StatusNoContent)
+}
+
+func remove(w http.ResponseWriter, r *http.Request) {
+	s := &Sender{}
+	s.w = w
+	s.Done()
+}
+`,
+    });
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func remove",
+      NET_HTTP,
+      WRITER,
+    );
+
+    expect(sent(branches)).toEqual(["unread s.w = w (unread) when always"]);
+  });
+});
+
 describe("a response helper called as a statement", () => {
   it("keeps the status the handler passed it, and the handler's return after it adds nothing", async () => {
     const project = await packProject({
@@ -548,6 +734,150 @@ func save(w http.ResponseWriter, r *http.Request) {
       'unread audit.Record(w, r) when r.Method == "PUT"',
       '200 when not r.Method == "PUT"',
     ]);
+  });
+});
+
+describe("a helper that sets the status and returns", () => {
+  it("passes on the status it set on every path, and an unread status where its paths set different ones", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func created(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusCreated)
+}
+
+func byMethod(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "POST" {
+		w.WriteHeader(http.StatusCreated)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func save(w http.ResponseWriter, r *http.Request) {
+	created(w)
+	w.Write([]byte("ok"))
+}
+
+func store(w http.ResponseWriter, r *http.Request) {
+	byMethod(w, r)
+	w.Write([]byte("ok"))
+}
+`,
+    });
+    const at = (declaration: string) =>
+      branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER);
+
+    expect(sent(await at("func save"))).toEqual(["201 when always"]);
+    expect(sent(await at("func store"))).toEqual([
+      "unread byMethod(w, r) when always",
+    ]);
+  });
+
+  it("is unread where the helper has more paths than suss follows", async () => {
+    const checks = Array.from(
+      { length: 17 },
+      (_, at) => `	if r.ContentLength == ${at} {
+		http.Error(w, "no", ${400 + at})
+		return
+	}`,
+    ).join("\n");
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func validate(w http.ResponseWriter, r *http.Request) {
+${checks}
+}
+
+func save(w http.ResponseWriter, r *http.Request) {
+	validate(w, r)
+}
+`,
+    });
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func save",
+      NET_HTTP,
+      WRITER,
+    );
+
+    expect(sent(branches)).toEqual([
+      "unread validate(w, r) (unread) when always",
+    ]);
+  });
+});
+
+describe("control flow the paths don't follow", () => {
+  it("puts every response under one unfollowed condition, for a goto or a break out of a switch from a loop in its case", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func retry(w http.ResponseWriter, r *http.Request) {
+	tries := 0
+again:
+	if tries < 3 && r.Method == "" {
+		tries++
+		goto again
+	}
+	http.Error(w, "nope", 400)
+}
+
+func pick(w http.ResponseWriter, r *http.Request) {
+sw:
+	switch r.Method {
+	case "GET":
+		for _, one := range r.URL.Query()["id"] {
+			if one == "" {
+				break sw
+			}
+		}
+		http.Error(w, "found", 302)
+		return
+	}
+	http.Error(w, "nope", 405)
+}
+`,
+    });
+    const at = (declaration: string) =>
+      branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER);
+
+    expect(sent(await at("func retry"))).toEqual([
+      "400 when unmodeled control flow (a goto, whose paths past its label are not followed here)",
+    ]);
+    expect(sent(await at("func pick"))).toEqual([
+      "302 when unmodeled control flow (a break that ends a switch from where its case cannot be followed)",
+      "405 when unmodeled control flow (a break that ends a switch from where its case cannot be followed)",
+    ]);
+  });
+
+  it("reads nothing from a file the run didn't read", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func ok(w http.ResponseWriter, r *http.Request) {
+	http.Error(w, "fine", 200)
+}
+`,
+    });
+    const fn = project.node("app/app.go", "func ok", "function_declaration");
+
+    expect(
+      goResponseBranches(fn, {
+        run: project,
+        file: project.path("app/other.go"),
+        patterns: NET_HTTP,
+        parameters: WRITER,
+      }),
+    ).toBeNull();
   });
 });
 

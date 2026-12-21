@@ -167,6 +167,124 @@ func create(w http.ResponseWriter, r *http.Request) {
     expect(body?.shape).toEqual(TAGGED_ORDER);
   });
 
+  it("reads the body off the request a context keeps in a field, and off a name the request was copied to", async () => {
+    const project = await packProject({
+      "router/router.go": `package router
+
+import "net/http"
+
+type Context struct {
+	Request *http.Request
+}
+`,
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"example.com/app/router"
+)
+
+${ORDER}
+func create(c *router.Context) {
+	var req Order
+	json.NewDecoder(c.Request.Body).Decode(&req)
+}
+
+func update(w http.ResponseWriter, r *http.Request) {
+	in := r
+	var req Order
+	json.NewDecoder(in.Body).Decode(&req)
+}
+`,
+    });
+    const [fromField] = bodiesOf(
+      project,
+      "func create",
+      [{ name: "c", position: 0, role: "context", typeText: null }],
+      ["context"],
+    );
+    const [fromCopy] = bodiesOf(project, "func update");
+
+    expect(fromField?.shape).toEqual(TAGGED_ORDER);
+    expect(fromCopy?.shape).toEqual(TAGGED_ORDER);
+  });
+
+  it("leaves out untagged fields behind a pointer and in a map's values, and has none to leave out of a map", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+${ORDER}
+type Shipment struct {
+	From  *Address           \`json:"from"\`
+	Stops map[string]Address \`json:"stops"\`
+}
+
+func ship(w http.ResponseWriter, r *http.Request) {
+	var req Shipment
+	json.NewDecoder(r.Body).Decode(&req)
+}
+
+func patch(w http.ResponseWriter, r *http.Request) {
+	var req map[string]any
+	json.NewDecoder(r.Body).Decode(&req)
+}
+`,
+    });
+    const city = { type: "record", properties: { city: { type: "text" } } };
+    const [shipment] = bodiesOf(project, "func ship");
+    const [patch] = bodiesOf(project, "func patch");
+
+    expect(shipment?.shape).toMatchObject({
+      type: "record",
+      properties: {
+        from: { type: "union", variants: [city, { type: "null" }] },
+        stops: { type: "dictionary", values: city },
+      },
+    });
+    expect(shipment?.untagged).toEqual(["From.Zip", "Stops.Zip"]);
+    expect(patch?.shape).toMatchObject({ type: "dictionary" });
+    expect(patch?.untagged).toEqual([]);
+  });
+
+  it("reads nothing from a helper whose parameters have no names, or from a file the run didn't read", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+${ORDER}
+func audit(*http.Request, any) {}
+
+func create(w http.ResponseWriter, r *http.Request) {
+	var req Order
+	audit(r, &req)
+}
+`,
+    });
+    const fn = project.node(
+      "app/app.go",
+      "func create",
+      "function_declaration",
+    );
+
+    expect(bodiesOf(project, "func create")).toEqual([]);
+    expect(
+      goRequestBodies(fn, {
+        run: project,
+        file: project.path("app/other.go"),
+        parameters: NET_HTTP,
+        from: ["request"],
+      }),
+    ).toEqual([]);
+  });
+
   it("reads a binder method a pack lists, on the router's context", async () => {
     const project = await packProject({
       "router/router.go": `package router
