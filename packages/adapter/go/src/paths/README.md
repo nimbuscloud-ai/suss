@@ -19,7 +19,8 @@ for (const { exit, paths } of exits) {
 |---|---|
 | `lowering.ts` | Lowers a body, and gives the node a path is keyed on |
 | `exits.ts` | Finds a function's exits, and reads whether a return fails on a path |
-| `bodyPaths.ts` | Runs the lowering and the engine, and adds the paths a `goto` takes |
+| `bodyPaths.ts` | Runs the lowering and the engine, adds the paths a `goto` takes, and gives each path its conditions as predicates in `unitConditions` |
+| `predicates.ts` | Reads a condition as a predicate the checker can compare, such as `resp.StatusCode == http.StatusNotFound` as a test of 404 |
 | `deferred.ts` | Lists deferred calls, orders their effects, and finds a deferred `recover()` |
 | `spawned.ts` | Lists the calls a `go` statement starts |
 | `syntax.ts` | Helpers over the tree: a body's statements, and where a jump goes |
