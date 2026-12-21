@@ -1,97 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
+import {
+  branchesOf,
+  CONTEXT,
+  NET_HTTP,
+  ROUTER,
+  sent,
+  WRITER,
+} from "./__fixtures__/responseUnits.js";
 import { goResponseBranches } from "./responses.js";
 
-import type {
-  RawBranch,
-  RawParameter,
-  StatusFrom,
-  TerminalPattern,
-} from "@suss/extractor";
-import type { PackProject } from "./__fixtures__/packProject.js";
 import type { GoResponsePatterns } from "./terminals.js";
 
 afterEach(removePackProjects);
-
-const WRITER: RawParameter[] = [
-  { name: "w", position: 0, role: "response", typeText: null },
-  { name: "r", position: 1, role: "request", typeText: null },
-];
-
-const CONTEXT: RawParameter[] = [
-  { name: "c", position: 0, role: "context", typeText: null },
-];
-
-function netHttpCall(
-  functionName: string,
-  extraction: TerminalPattern["extraction"],
-): TerminalPattern {
-  return {
-    kind: "response",
-    match: { type: "functionCall", functionName, requiresImport: ["net/http"] },
-    extraction,
-  };
-}
-
-/** net/http sends the status of the first `WriteHeader` on the path, and 200 where there was none. */
-const FIRST_WRITE_HEADER: StatusFrom = {
-  earlier: { method: "WriteHeader", at: 0, on: "response", keeps: "first" },
-  otherwise: 200,
-};
-
-/** How net/http sends, as a pack would declare it. */
-const NET_HTTP: GoResponsePatterns = {
-  terminals: [
-    netHttpCall("Error", {
-      statusCode: { from: "argument", position: 2 },
-      body: { from: "argument", position: 1 },
-    }),
-    netHttpCall("NotFound", { defaultStatusCode: 404 }),
-    netHttpCall("Redirect", { statusCode: { from: "argument", position: 3 } }),
-    {
-      kind: "response",
-      match: {
-        type: "parameterArgumentCall",
-        parameterRole: "response",
-        callee: {
-          functionName: "NewEncoder",
-          requiresImport: ["encoding/json"],
-        },
-      },
-      extraction: {},
-      statusFrom: FIRST_WRITE_HEADER,
-    },
-    {
-      kind: "response",
-      match: {
-        type: "parameterMethodCall",
-        parameterRole: "response",
-        methodChain: ["Write"],
-      },
-      extraction: {},
-      statusFrom: FIRST_WRITE_HEADER,
-    },
-  ],
-};
-
-/** A made-up router whose handler takes a context it responds through. */
-const ROUTER: GoResponsePatterns = {
-  terminals: [
-    {
-      kind: "response",
-      match: {
-        type: "parameterMethodCall",
-        parameterRole: "context",
-        methodChain: ["JSON"],
-      },
-      extraction: {
-        statusCode: { from: "argument", position: 0 },
-        body: { from: "argument", position: 1 },
-      },
-    },
-  ],
-};
 
 const ROUTER_LIBRARY = `package router
 
@@ -99,48 +21,6 @@ type Context struct{}
 
 func (c *Context) JSON(code int, body any) error { return nil }
 `;
-
-async function branchesOf(
-  project: PackProject,
-  file: string,
-  declaration: string,
-  patterns: GoResponsePatterns,
-  parameters: readonly RawParameter[],
-): Promise<RawBranch[]> {
-  const fn = project.node(file, declaration, "function_declaration");
-  const read = goResponseBranches(fn, {
-    run: project,
-    file: project.path(file),
-    patterns,
-    parameters,
-  });
-  if (read === null) {
-    throw new Error(`${file} was not read`);
-  }
-  return read.branches;
-}
-
-/** Each branch as its status, its conditions, and whether suss read what sent it. */
-function sent(branches: readonly RawBranch[]): string[] {
-  return branches.map((branch) => {
-    const { statusCode, unreadSend, statusDoubt } = branch.terminal;
-    const status =
-      statusCode === null
-        ? "none"
-        : statusCode.type === "literal"
-          ? String(statusCode.value)
-          : `unread ${statusCode.sourceText}`;
-    const when = branch.conditions
-      .map((one) =>
-        one.polarity === "positive" ? one.sourceText : `not ${one.sourceText}`,
-      )
-      .join(", ");
-    const kind =
-      branch.terminal.kind === "response" ? "" : `${branch.terminal.kind} `;
-    const doubt = statusDoubt === undefined ? "" : " (in doubt)";
-    return `${kind}${status}${unreadSend === true ? " (unread)" : ""}${doubt} when ${when || "always"}`;
-  });
-}
 
 describe("one-call terminals", () => {
   it("reads net/http's Error, NotFound and Redirect, and a stream encoder on the writer", async () => {
@@ -425,7 +305,7 @@ func pong(w http.ResponseWriter, r *http.Request) {
     ).toEqual([]);
   });
 
-  it("is unread where the handler stores the writer in a field for a method to send through", async () => {
+  it("sends through a method on a struct the handler stores the writer in", async () => {
     const project = await packProject({
       "app/app.go": `package app
 
@@ -454,7 +334,7 @@ func remove(w http.ResponseWriter, r *http.Request) {
       WRITER,
     );
 
-    expect(sent(branches)).toEqual(["unread s.w = w (unread) when always"]);
+    expect(sent(branches)).toEqual(["204 when always"]);
   });
 });
 
@@ -631,53 +511,6 @@ func home(w http.ResponseWriter, r *http.Request) {
       ),
     ).toBe(false);
   });
-
-  it("stays unread when a builder keeps the writer in a struct and writes it later", async () => {
-    const project = await packProject({
-      "app/app.go": `package app
-
-import "net/http"
-
-type Builder struct {
-	w          http.ResponseWriter
-	statusCode int
-}
-
-func NewBuilder(w http.ResponseWriter) *Builder {
-	return &Builder{w: w, statusCode: http.StatusOK}
-}
-
-func (b *Builder) WithStatus(code int) *Builder {
-	b.statusCode = code
-	return b
-}
-
-func (b *Builder) Write() {
-	b.w.WriteHeader(b.statusCode)
-}
-
-func remove(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "DELETE" {
-		NewBuilder(w).WithStatus(http.StatusMethodNotAllowed).Write()
-		return
-	}
-	NewBuilder(w).WithStatus(http.StatusNoContent).Write()
-}
-`,
-    });
-    const branches = await branchesOf(
-      project,
-      "app/app.go",
-      "func remove",
-      NET_HTTP,
-      WRITER,
-    );
-
-    expect(sent(branches)).toEqual([
-      'unread NewBuilder(w).WithStatus(http.StatusMethodNotAllowed).Write() (unread) when r.Method != "DELETE"',
-      'unread NewBuilder(w).WithStatus(http.StatusNoContent).Write() (unread) when not r.Method != "DELETE"',
-    ]);
-  });
 });
 
 describe("statuses set before a terminal", () => {
@@ -801,7 +634,7 @@ func store(w http.ResponseWriter, r *http.Request) {
 });
 
 describe("a helper that sets the status and returns", () => {
-  it("passes on the first status it set on every path, and an unread status where its paths set different ones", async () => {
+  it("passes on the first status it set on every path, and gives a branch to each where its paths set different ones", async () => {
     const project = await packProject({
       "app/app.go": `package app
 
@@ -829,6 +662,12 @@ func store(w http.ResponseWriter, r *http.Request) {
 	byMethod(w, r)
 	w.Write([]byte("ok"))
 }
+
+func again(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusConflict)
+	byMethod(w, r)
+	w.Write([]byte("ok"))
+}
 `,
     });
     const at = (declaration: string) =>
@@ -836,7 +675,187 @@ func store(w http.ResponseWriter, r *http.Request) {
 
     expect(sent(await at("func save"))).toEqual(["201 when always"]);
     expect(sent(await at("func store"))).toEqual([
-      "unread byMethod(w, r) when always",
+      '201 when r.Method == "POST"',
+      '202 when not r.Method == "POST"',
+    ]);
+    expect(sent(await at("func again"))).toEqual(["409 when always"]);
+  });
+
+  it("goes on from the paths that set none, and stops where the rest set one", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func allowed(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != "GET" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return false
+	}
+	return true
+}
+
+func show(w http.ResponseWriter, r *http.Request) {
+	if !allowed(w, r) {
+		return
+	}
+	w.Write([]byte("ok"))
+}
+`,
+    });
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func show",
+      NET_HTTP,
+      WRITER,
+    );
+
+    expect(sent(branches)).toEqual([
+      '405 when r.Method != "GET"',
+      '200 when not !allowed(w, r), not r.Method != "GET"',
+    ]);
+  });
+
+  it("gives one branch to several of its paths that sent the same status, and nothing past a call that always sent one", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func check(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "" {
+		w.WriteHeader(400)
+		return
+	}
+	if r.Host == "" {
+		w.WriteHeader(400)
+		return
+	}
+}
+
+func refuse(w http.ResponseWriter) { http.Error(w, "no", 403) }
+
+func save(w http.ResponseWriter, r *http.Request) {
+	check(w, r)
+	refuse(w)
+	refuse(w)
+	check(w, r)
+}
+`,
+    });
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func save",
+      NET_HTTP,
+      WRITER,
+    );
+
+    expect(sent(branches)).toEqual([
+      "400 when always",
+      '403 when not r.Method == "", not r.Host == ""',
+    ]);
+  });
+
+  it("still sends the error a helper writes where encoding the body failed", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func fail(w http.ResponseWriter) { http.Error(w, "no", 500) }
+
+func show(w http.ResponseWriter, r *http.Request) {
+	if err := json.NewEncoder(w).Encode("ok"); err != nil {
+		fail(w)
+	}
+}
+`,
+    });
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func show",
+      NET_HTTP,
+      WRITER,
+    );
+
+    expect(sent(branches)).toEqual(["500 when err != nil", "200 when always"]);
+  });
+
+  it("gives way to a status its caller wrote first, on the body a helper sends", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"example.com/audit"
+)
+
+func body(w http.ResponseWriter, value any) {
+	json.NewEncoder(w).Encode(value)
+}
+
+func through(w http.ResponseWriter, value any) {
+	body(w, value)
+}
+
+func created(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusCreated)
+	through(w, "ok")
+}
+
+func plain(w http.ResponseWriter, r *http.Request) {
+	through(w, "ok")
+}
+
+func audited(w http.ResponseWriter, r *http.Request) {
+	audit.Record(w, r)
+	w.WriteHeader(http.StatusCreated)
+	through(w, "ok")
+}
+`,
+    });
+    const at = (declaration: string) =>
+      branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER);
+
+    expect(sent(await at("func created"))).toEqual(["201 when always"]);
+    expect(sent(await at("func plain"))).toEqual(["200 when always"]);
+    expect(sent(await at("func audited"))).toEqual([
+      "201 (in doubt) when always",
+    ]);
+  });
+
+  it("is read eight calls deep, and unread past that", async () => {
+    const chain = Array.from(
+      { length: 8 },
+      (_, at) => `func call${at}(w http.ResponseWriter) { call${at + 1}(w) }\n`,
+    ).join("\n");
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+${chain}
+func call8(w http.ResponseWriter) { http.Error(w, "no", 400) }
+
+func nine(w http.ResponseWriter, r *http.Request) { call0(w) }
+
+func eight(w http.ResponseWriter, r *http.Request) { call1(w) }
+`,
+    });
+    const at = (declaration: string) =>
+      branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER);
+
+    expect(sent(await at("func eight"))).toEqual(["400 when always"]);
+    expect(sent(await at("func nine"))).toEqual([
+      "unread call0(w) (unread) when always",
     ]);
   });
 

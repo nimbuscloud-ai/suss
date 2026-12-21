@@ -23,6 +23,7 @@ import {
 } from "@suss/extractor";
 import { askSources, resolutionProgram } from "@suss/resolution";
 
+import { structOf } from "./builders.js";
 import { factSourceOf, goNodeAt } from "./factSource.js";
 import { nodeKey, valueKeyOf } from "./facts/names.js";
 import { goReadSites } from "./pack.js";
@@ -70,15 +71,6 @@ const READS_WHOLE: readonly string[] = ["io.ReadAll", "io/ioutil.ReadAll"];
 
 /** How many struct fields deep a target's fields are read. */
 const MAX_DEPTH = 4;
-
-/** How many pointers and named types to follow, past any chain a program writes. */
-const MAX_HOPS = 16;
-
-const NAMED_TYPES: ReadonlySet<string> = new Set([
-  "type_identifier",
-  "qualified_type",
-  "generic_type",
-]);
 
 /** A decode of the response's body, and the fields it fills. */
 interface BodyDecode {
@@ -312,22 +304,6 @@ function targetTypeOf(key: string, source: GoFactSource): GoNode | null {
   return node?.type === "composite_literal"
     ? node.childForFieldName("type")
     : null;
-}
-
-/** The struct a type comes down to through pointers and named types, or null when it is not a struct. */
-function structOf(type: GoNode | null, resolve: ResolveType): GoNode | null {
-  let at = type;
-  for (let hop = 0; at !== null && hop < MAX_HOPS; hop += 1) {
-    if (at.type === "struct_type") {
-      return at;
-    }
-    if (at.type === "pointer_type" || at.type === "parenthesized_type") {
-      at = at.namedChildren.at(-1) ?? null;
-      continue;
-    }
-    at = NAMED_TYPES.has(at.type) ? resolve(at) : null;
-  }
-  return null;
 }
 
 /** The JSON key of each field whose tag gives its name, with a nested struct's own keys under its key. */

@@ -802,14 +802,26 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   the terminal's `statusFrom` says which one the library keeps. For
   net/http that is the first.
 - A helper the writer is passed to is read where it is declared, up to
-  four calls deep, when the call has one target. A function literal
+  eight calls deep, when the call has one target. A function literal
   passed to a helper is read where it is written.
+- A helper is read without its caller. A status it takes from a
+  parameter stays open until the reader is back at the call, and so does
+  the default of a body it writes, since the caller may have called
+  `w.WriteHeader(201)` first.
+- A struct with the writer in a field is a builder, as in
+  `New(w).WithStatus(404).Write()`. The reader follows the builder's
+  fields along each path, so `Write` sends the status that path left in
+  the field. When a method tests a field and the path settles the test,
+  only the matching side is kept.
+- A function that calls itself is read again until its responses stop
+  changing, up to four times.
 - When the writer goes to code suss can't read, the response is unread,
   never a 200. If that happens where the unread code's status would be
   the one sent, the status the path wrote comes out at low confidence
   with the reason.
-- A path that only writes a status and returns gets a response only
-  when the pack declares a return terminal.
+- A path that calls `w.WriteHeader(204)` and returns has sent a 204. For
+  a library where setting a status doesn't send it, such a path gets a
+  response only when the pack declares a return terminal.
 
 `goRequestBodies(fn, reading)` lists the decodes whose input comes from
 `Body` on the request, directly, through a helper, or through a binder
@@ -822,9 +834,14 @@ What the response reader leaves unread:
 
 - A method called through an interface, since the call has no one
   target.
-- A response sent through a builder's fields, as in
-  `builder.WithStatus(404).Send()`, since the fields aren't followed to
-  where the builder was made.
+- A builder that goes somewhere the reader doesn't follow: a map, a
+  list, a channel, a package variable, a `defer`, a function literal that
+  isn't passed to a call, or a pointer moved to another builder. A field
+  a loop sets is left as the expression from the loop on.
+- A builder a function gives back through a named result and a bare
+  `return`, since the facts don't tell the result's zero value from a
+  write they couldn't state.
+- A writer wrapped by a library, as `bufio.NewWriter(w)` does.
 - A status set as a property and sent after the handler returns, as
   `c.Err = err; return`.
 
