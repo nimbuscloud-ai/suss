@@ -2611,6 +2611,37 @@ export interface RequestRead {
   readonly baseUnread?: true;
   /** The values the call states its method and host as, for an adapter that asks where they came from. */
   readonly stated?: StatedRequest;
+  /**
+   * Set when the call the claim is made at sends a request another call
+   * built, as `client.Do(req)` sends what `http.NewRequest(...)` built.
+   * `url`, `method` and `options` are places on that other call, or the
+   * argument the request is passed in when suss read no call that built
+   * it. An adapter that reads the claim's call again under a caller's
+   * values finds nothing of the request there.
+   */
+  readonly sentLater?: true;
+  /** The parts of the request other than its method and URL, where the declaration says to read them. */
+  readonly parts?: readonly RequestPartRead[];
+}
+
+/** One part of a request other than its method and URL, and what the program states for it. */
+export interface RequestPartRead {
+  readonly part: "body" | "query" | "headers" | "auth";
+  /**
+   * The method of the call made on the request that sets the part, `json`
+   * in `.json(&order)`, or null for an argument of the call that builds
+   * the request, as the body is in `http.NewRequest(method, url, body)`.
+   */
+  readonly setBy: string | null;
+  /**
+   * What the program passes for the part: the first argument of the call
+   * that sets it, or the argument itself. For a body the program encoded
+   * before passing it, the value that went into the encoder. Null for a
+   * call that sets the part and passes nothing.
+   */
+  readonly value: ValueOps | null;
+  /** How the program encoded the body before passing it, `json` for `JSON.stringify(order)`. */
+  readonly encoding?: string;
 }
 
 /**
@@ -2676,7 +2707,12 @@ export type RequestRecognizer<TCtx = unknown> = ((
 ) => readonly RequestClaim[] | null) & {
   /** What a caller can read off the response, which every claim's unit says. */
   readonly response: ClientResponse;
-  /** The methods table's entries in the order the pack wrote them, which a claim's `read.entry` is one of. */
+  /**
+   * The method names whose calls the hook reads: the methods table's
+   * entries in the order the pack wrote them, which a claim's
+   * `read.entry` is one of, then the methods of the calls that send a
+   * request another call built, as `Do` sends what `NewRequest` built.
+   */
   readonly entries: readonly string[];
   /**
    * The path of properties on the client where the library keeps a base

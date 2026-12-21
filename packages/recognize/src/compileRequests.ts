@@ -50,6 +50,7 @@ import type {
   ClientResponse,
   FieldReading,
   RequestClaim,
+  RequestPartRead,
   RequestRead,
   RequestRecognizer,
   StatedRequest,
@@ -64,7 +65,11 @@ import type {
   MethodMeaning,
   MethodsLink,
   OneArgument,
+  RequestEnd,
   RequestMethod,
+  RequestPart,
+  SentAsNamed,
+  SentFromArgument,
   StartLink,
 } from "./chain.js";
 import type { UrlReading } from "./httpRequestsHost.js";
@@ -81,6 +86,8 @@ interface Requesting {
   readonly callsEntry: string | null;
   readonly base: BaseUrlLink | null;
   readonly response: ClientResponse;
+  /** The later calls that send a request an entry built, by the method of that call. */
+  readonly ends: ReadonlyMap<string, readonly RequestEnd[]>;
 }
 
 /** What the table says one call sends, and the entry that says it. */
@@ -96,16 +103,17 @@ export function compileRequests(
   const requesting = requestingOf(chain);
   const hook = (_call: unknown, ctx: unknown): RequestClaim[] | null => {
     const ops = opsIn(ctx);
-    const matched = ops === null ? null : meaningAt(requesting, ops);
-    return ops === null || matched === null
-      ? null
-      : claimsAt(requesting, matched, ops);
+    return ops === null ? null : requestsAt(requesting, ops);
   };
   const defaultBase = requesting.base?.defaults;
   const baseReset = requesting.base?.resetBy;
+  const entries = Object.keys(requesting.table);
   return Object.assign(hook, {
     response: requesting.response,
-    entries: Object.keys(requesting.table),
+    entries: [
+      ...entries,
+      ...[...requesting.ends.keys()].filter((end) => !entries.includes(end)),
+    ],
     ...(defaultBase === undefined ? {} : { defaultBase }),
     ...(baseReset === undefined ? {} : { baseReset }),
     ...(anyLeavesArgumentsAlone(requesting)
@@ -167,7 +175,66 @@ function requestingOf(chain: Chain<MethodMeaning>): Requesting {
       Object.keys(table).find((entry) => table[entry] === meaning) ?? null,
     base: linkIn<BaseUrlLink>(chain.links, "baseUrl"),
     response: (chain.ending as HttpRequestEnding).response,
+    ends: endsIn(table),
   };
+}
+
+/** Each distinct later call the entries say sends their request, by that call's method. */
+function endsIn(
+  table: Readonly<Record<string, RequestMethod>>,
+): Map<string, RequestEnd[]> {
+  const ends = new Map<string, RequestEnd[]>();
+  for (const meaning of Object.values(table)) {
+    const end = endOf(meaning);
+    if (end === undefined) {
+      continue;
+    }
+    const known = ends.get(endMethod(end)) ?? [];
+    if (!known.some((one) => sameEnd(one, end))) {
+      ends.set(endMethod(end), [...known, end]);
+    }
+  }
+  return ends;
+}
+
+/** The later call that sends the request an entry builds, or undefined for an entry whose call sends it. */
+function endOf(meaning: RequestMethod): RequestEnd | undefined {
+  return "url" in meaning ? meaning.sentBy : undefined;
+}
+
+function endMethod(end: RequestEnd): string {
+  return "chained" in end ? end.chained : end.passedTo;
+}
+
+function sameEnd(one: RequestEnd, other: RequestEnd): boolean {
+  if ("chained" in one) {
+    return "chained" in other && other.chained === one.chained;
+  }
+  return (
+    "passedTo" in other &&
+    other.passedTo === one.passedTo &&
+    other.at === one.at
+  );
+}
+
+/**
+ * The requests the call makes: the ones it sends that earlier calls
+ * built, and else the one its table entry reads, unless a later call
+ * sends that one.
+ */
+function requestsAt(
+  requesting: Requesting,
+  ops: CallOps,
+): RequestClaim[] | null {
+  const sent = sentHere(requesting, ops);
+  if (sent.length > 0) {
+    return sent;
+  }
+  const matched = meaningAt(requesting, ops);
+  if (matched === null || endOf(matched.meaning) !== undefined) {
+    return null;
+  }
+  return withParts(claimsAt(requesting, matched, ops), matched, ops, null);
 }
 
 /** What the table says the call sends, once the client is known to have made it, or null. */
@@ -177,9 +244,285 @@ function meaningAt(requesting: Requesting, ops: CallOps): Matched | null {
     return bareMeaning(requesting, ops);
   }
   const meaning = listedIn(requesting.table, method);
-  return meaning !== null && receiverFrom(requesting.client, ops)
+  return meaning !== null &&
+    receiverFrom(requesting.client, partsMadeOn(meaning, ops))
     ? { meaning, entry: method }
     : null;
+}
+
+/**
+ * The call whose receiver the request is made on: the first of the calls
+ * that set parts before this one, as `SetBody(b)` in
+ * `client.R().SetBody(b).Post(url)`, or else the call itself.
+ */
+function partsMadeOn(meaning: RequestMethod, ops: CallOps): CallOps {
+  const named = partsNamed(meaning);
+  return named === null ? ops : (partCallsBefore(named, ops).at(-1) ?? ops);
+}
+
+/** The parts table an entry declares, or null for none. */
+function partsNamed(
+  meaning: RequestMethod,
+): Readonly<Record<string, RequestPart>> | null {
+  return "url" in meaning && meaning.parts !== undefined ? meaning.parts : null;
+}
+
+/** The calls that set a part, up the receivers from this call to the first that sets none, nearest first. */
+function partCallsBefore(
+  named: Readonly<Record<string, RequestPart>>,
+  ops: CallOps,
+): CallOps[] {
+  const found: CallOps[] = [];
+  const passed = new Set<unknown>([ops.site?.() ?? ops]);
+  for (let at = ops.receiver(); at !== null; at = at.receiver()) {
+    const site = at.site?.() ?? at;
+    if (passed.has(site) || partNamed(named, at.method()) === null) {
+      break;
+    }
+    passed.add(site);
+    found.push(at);
+  }
+  return found;
+}
+
+/** The part a call to the method sets, or null for a method the table doesn't list. */
+function partNamed(
+  named: Readonly<Record<string, RequestPart>>,
+  method: string | null,
+): RequestPart | null {
+  return method !== null && Object.hasOwn(named, method)
+    ? (named[method] ?? null)
+    : null;
+}
+
+/**
+ * The requests the call sends that earlier calls built, when it is a
+ * call an entry says sends its request: one per request call the walk
+ * back from it reaches.
+ */
+function sentHere(requesting: Requesting, ops: CallOps): RequestClaim[] {
+  if (requesting.ends.size === 0) {
+    return [];
+  }
+  const ends = requesting.ends.get(ops.method() ?? ops.calleeText()) ?? [];
+  return ends.flatMap((end) => {
+    const found = joinedByCall(builtFor(requesting, end, ops));
+    if (found.length === 0) {
+      return builtElsewhere(requesting, end, ops);
+    }
+    return found.flatMap(({ built, matched, between }) =>
+      withParts(claimsAt(requesting, matched, built), matched, built, between),
+    );
+  });
+}
+
+/**
+ * The request a call to a passed end sends when the walk reached no call
+ * that built it, as `client.Do(req)` does with a `req` the function was
+ * given: one with its method and URL unread, so the function is still a
+ * client. Only an end called on the client says so, since a `send` on
+ * anything else is no request.
+ */
+function builtElsewhere(
+  requesting: Requesting,
+  end: RequestEnd,
+  ops: CallOps,
+): RequestClaim[] {
+  if ("chained" in end) {
+    return [];
+  }
+  const onClient =
+    ops.method() === null
+      ? calleeFrom(requesting.client, ops)
+      : receiverFrom(requesting.client, ops);
+  if (!onClient) {
+    return [];
+  }
+  const passed = { at: end.at };
+  return [
+    {
+      method: null,
+      path: null,
+      host: undefined,
+      read: {
+        entry: null,
+        url: passed,
+        method: { at: passed },
+        sentLater: true,
+      },
+    },
+  ];
+}
+
+/**
+ * One entry per call that built a request, with every call passed on
+ * each way back to it from the end, once each. A request kept in a name
+ * that one branch adds a query to is still one request.
+ */
+function joinedByCall(found: readonly Built[]): Built[] {
+  const byCall = new Map<unknown, Built>();
+  for (const one of found) {
+    const key = one.built.site?.() ?? one.built;
+    const known = byCall.get(key);
+    byCall.set(
+      key,
+      known === undefined
+        ? one
+        : {
+            ...known,
+            between: [
+              ...known.between,
+              ...one.between.filter(
+                (call) => !known.between.some((had) => sameSite(had, call)),
+              ),
+            ],
+          },
+    );
+  }
+  return [...byCall.values()];
+}
+
+function sameSite(one: CallOps, other: CallOps): boolean {
+  return (one.site?.() ?? one) === (other.site?.() ?? other);
+}
+
+/** A call that built a request a later call sends, and the calls made on the request between the two. */
+interface Built {
+  readonly built: CallOps;
+  readonly matched: Matched;
+  /** In source order. */
+  readonly between: readonly CallOps[];
+}
+
+/**
+ * The calls that built the request the end sends: up the receivers from
+ * a chained end, or from the call an argument was made by up its own
+ * receivers, to a call whose entry says this end sends it.
+ */
+function builtFor(
+  requesting: Requesting,
+  end: RequestEnd,
+  ops: CallOps,
+): Built[] {
+  if ("chained" in end) {
+    const passed = new Set<unknown>([ops.site?.() ?? ops]);
+    return receiversOf(ops).flatMap((receiver) =>
+      builtUp(requesting, end, receiver, [], passed),
+    );
+  }
+  const passed = madeBy(ops.valueAt(end.at), undefined, () =>
+    ops.argument(end.at),
+  );
+  return passed === null ? [] : builtUp(requesting, end, passed, [], new Set());
+}
+
+/**
+ * How many calls the walk back from an end passes before it gives up. A
+ * request builder takes a header, a query and a body each in a call of
+ * its own, so a chain of ten or more is ordinary.
+ */
+const MAX_CALLS_BETWEEN = 24;
+
+/**
+ * The request calls up the receivers from `at` whose entry says `end`
+ * sends their request. A receiver kept in a name assigned more than
+ * once is followed through each call it was written as, and a call the
+ * walk has passed ends that way back, as `req = req.query(q)` does.
+ */
+function builtUp(
+  requesting: Requesting,
+  end: RequestEnd,
+  at: CallOps,
+  between: readonly CallOps[],
+  passed: Set<unknown>,
+): Built[] {
+  const site = at.site?.() ?? at;
+  if (passed.has(site) || between.length > MAX_CALLS_BETWEEN) {
+    return [];
+  }
+  const matched = meaningAt(requesting, at);
+  if (matched !== null) {
+    const own = endOf(matched.meaning);
+    return own !== undefined && sameEnd(own, end)
+      ? [{ built: at, matched, between }]
+      : [];
+  }
+  passed.add(site);
+  return receiversOf(at).flatMap((receiver) =>
+    builtUp(requesting, end, receiver, [at, ...between], passed),
+  );
+}
+
+/** The call the receiver is, or each call a receiver kept in a name assigned more than once was written as. */
+function receiversOf(ops: CallOps): readonly CallOps[] {
+  const receiver = ops.receiver();
+  return receiver === null ? (ops.receiverCalls?.() ?? []) : [receiver];
+}
+
+/**
+ * The claims with the parts the entry says to read: calls that set one
+ * before the request call, its own body argument, and calls that set one
+ * after it, which are the calls between it and the later call that sends
+ * it, or else the calls chained on it. A claim made where a later call
+ * sends the request says so.
+ */
+function withParts(
+  claims: readonly RequestClaim[],
+  { meaning }: Matched,
+  ops: CallOps,
+  between: readonly CallOps[] | null,
+): RequestClaim[] {
+  const parts = "url" in meaning ? partsOf(meaning, ops, between) : [];
+  const sentLater = between !== null;
+  if (parts.length === 0 && !sentLater) {
+    return [...claims];
+  }
+  return claims.map((claim) => ({
+    ...claim,
+    read: {
+      ...claim.read,
+      ...(sentLater ? { sentLater: true as const } : {}),
+      ...(parts.length === 0 ? {} : { parts }),
+    },
+  }));
+}
+
+function partsOf(
+  meaning: SentAsNamed | SentFromArgument,
+  ops: CallOps,
+  between: readonly CallOps[] | null,
+): RequestPartRead[] {
+  const named = meaning.parts ?? null;
+  const setBy = (calls: readonly CallOps[]): RequestPartRead[] =>
+    named === null
+      ? []
+      : calls.flatMap((call) => {
+          const method = call.method();
+          const part = partNamed(named, method);
+          return part === null ? [] : [partRead(part, method, call.valueAt(0))];
+        });
+  const before = named === null ? [] : partCallsBefore(named, ops).reverse();
+  const after =
+    between ??
+    (named === null
+      ? []
+      : callsReached(ops, { of: [{ to: "chained", every: true }] }));
+  const passed =
+    meaning.body === undefined ? null : statedValue(ops, meaning.body);
+  const body = passed === null ? [] : [partRead("body", null, passed)];
+  return [...setBy(before), ...body, ...setBy(after)];
+}
+
+/** A part and the value stated for it, a body through the encoder it was handed to. */
+function partRead(
+  part: RequestPart,
+  setBy: string | null,
+  value: ValueOps | null,
+): RequestPartRead {
+  const encoded = part === "body" ? (value?.encoded?.() ?? null) : null;
+  return encoded === null
+    ? { part, setBy, value }
+    : { part, setBy, value: encoded.value, encoding: encoded.codec };
 }
 
 /**
@@ -364,7 +707,10 @@ function readingOf(
   // it, or when the call leaves the redirect option to it.
   let built: CallOps | null | undefined;
   const construction = (): CallOps | null => {
-    built ??= requesting.base?.on === "call" ? ops : constructionOf(ops);
+    built ??=
+      requesting.base?.on === "call"
+        ? ops
+        : constructionOf(partsMadeOn(meaning, ops));
     return built;
   };
   const based =
