@@ -3,8 +3,9 @@
  * project's Cargo workspaces, packages and crates, and walks each crate's
  * module tree. `emitRustFacts` states the facts of every file it reads:
  * the names each declares and reads, its expressions, macro calls and
- * attributes. It also reads the JSON shape serde gives a type. The CLI
- * does not call it yet.
+ * attributes. It also reads the JSON shape serde gives a type, and
+ * `rustBodyPaths` gives the conditions on each path to each exit of a
+ * function, and whether each exit fails. The CLI does not call it yet.
  */
 
 export { emitExpressionFacts } from "./facts/macros.js";
@@ -32,6 +33,16 @@ export {
   preloadRustGrammar,
   RUST_GRAMMAR_PATH,
 } from "./parser.js";
+export { bodyReadingIn, rustBodyPaths } from "./paths/bodyPaths.js";
+export {
+  exitOutcome,
+  returnFamilyOf,
+  returnTypeNameOf,
+  unwrapsIn,
+} from "./paths/exits.js";
+export { lowerRustBody, pathKeyOf, returnsValue } from "./paths/lowering.js";
+export { NO_NAMES } from "./paths/nameReading.js";
+export { spawnedCallAt, spawnedCallsOf } from "./paths/spawned.js";
 export {
   crateNameOf,
   discoverRustProject,
@@ -78,6 +89,25 @@ export type {
   UseTarget,
 } from "./modules.js";
 export type { RustNode, RustTree } from "./parser.js";
+export type {
+  RustBodyPaths,
+  RustExitPaths,
+  RustRun,
+} from "./paths/bodyPaths.js";
+export type {
+  ReturnFamily,
+  ReturnOutcome,
+  RustExit,
+  RustExitKind,
+} from "./paths/exits.js";
+export type {
+  RustLowering,
+  RustLoweringOptions,
+  RustTerminal,
+  UnplacedFlow,
+} from "./paths/lowering.js";
+export type { NameReading } from "./paths/nameReading.js";
+export type { SpawnedCall } from "./paths/spawned.js";
 export type {
   CargoPackage,
   CargoWorkspace,
