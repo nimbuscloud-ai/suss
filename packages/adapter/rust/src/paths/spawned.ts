@@ -7,7 +7,7 @@
  * caller that discovers units can make each task a unit of its own.
  */
 
-import { originsOf } from "./nameReading.js";
+import { lastSegmentOf, originsOf } from "./nameReading.js";
 import { ownNodesOfType } from "./syntax.js";
 
 import type { RustNode } from "../parser.js";
@@ -33,7 +33,18 @@ const SPAWNERS: ReadonlySet<string> = new Set([
   "actix_web::rt spawn",
 ]);
 
+/**
+ * The last segments a spawn function is written with. Only a callee
+ * ending in one is asked about, since asking about every callee runs the
+ * rules once per call, so a spawn renamed by `use .. as` is not read.
+ */
+export const SPAWN_NAMES: ReadonlySet<string> = new Set(
+  [...SPAWNERS].map((spawner) => spawner.split(" ")[1] ?? ""),
+);
+
 const CALLS: ReadonlySet<string> = new Set(["call_expression"]);
+
+const PATHS: ReadonlySet<string> = new Set(["identifier", "scoped_identifier"]);
 
 const TASKS: ReadonlySet<string> = new Set([
   "async_block",
@@ -44,6 +55,8 @@ function startsTask(call: RustNode, reading: NameReading): boolean {
   const callee = call.childForFieldName("function");
   return (
     callee !== null &&
+    PATHS.has(callee.type) &&
+    SPAWN_NAMES.has(lastSegmentOf(callee)) &&
     originsOf(reading, callee).some((origin) =>
       SPAWNERS.has(`${origin.module} ${origin.name}`),
     )

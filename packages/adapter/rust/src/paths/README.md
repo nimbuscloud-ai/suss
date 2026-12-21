@@ -98,3 +98,4 @@ A task started with `tokio::spawn`, `tokio::task::spawn`, `spawn_local`, `spawn_
 - The tail of a closure with no return type is read as returned, even when its value is `()`, unless it is an assignment, a `while` or a `for`.
 - A library macro that returns, such as anyhow's `bail!` and `ensure!`, is an ordinary call. The path goes on past it, without the condition that it did not return.
 - A returned value built by a library, such as `anyhow!(..).into()`, is unsettled. `Err(anyhow!(..))` fails.
+- A variant or a spawn function renamed by `use .. as`, such as `use tokio::spawn as start`, is not read as one. The readers ask the facts only about a name whose last segment is `Ok`, `Err`, `Some`, `None` or a spawn function's, since each other name would run the rules again.

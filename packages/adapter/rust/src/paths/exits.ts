@@ -13,7 +13,7 @@
  */
 
 import { selfTypeOf } from "../facts/names.js";
-import { isDeclared, originsOf } from "./nameReading.js";
+import { isDeclared, lastSegmentOf, originsOf } from "./nameReading.js";
 import { ownNodesOfType } from "./syntax.js";
 
 import type { RustNode } from "../parser.js";
@@ -58,6 +58,15 @@ const VARIANTS: Record<string, Variant> = {
   "core::option::Option None": NONE,
 };
 
+/**
+ * The last segments a variant is written with. Only a name ending in one
+ * is asked about, since asking about every returned name runs the rules
+ * once per name, so a variant renamed by `use .. as` is not read.
+ */
+export const VARIANT_NAMES: ReadonlySet<string> = new Set(
+  Object.keys(VARIANTS).map((key) => key.split(" ")[1] ?? ""),
+);
+
 /** The types whose name says nothing about failing, and that no alias can be. */
 const OTHER_TYPES: ReadonlySet<string> = new Set([
   "primitive_type",
@@ -101,10 +110,6 @@ export function returnTypeNameOf(type: RustNode | null): RustNode | null {
     : typeNameOf(implemented);
 }
 
-function lastSegment(name: RustNode): string {
-  return name.text.split("::").at(-1)?.trim() ?? "";
-}
-
 /** What a declared return type is, read through the name facts so an alias of `Result` is a `Result`. */
 export function familyOfType(
   type: RustNode,
@@ -122,7 +127,7 @@ export function familyOfType(
     return "unknown";
   }
   const origins = originsOf(reading, name).map((origin) => origin.name);
-  const written = [...origins, lastSegment(name)];
+  const written = [...origins, lastSegmentOf(name)];
   if (written.includes("Result")) {
     return "result";
   }
@@ -167,7 +172,8 @@ export function variantOutcome(
   const name = called ? written.childForFieldName("function") : written;
   if (
     name === null ||
-    (name.type !== "identifier" && name.type !== "scoped_identifier")
+    (name.type !== "identifier" && name.type !== "scoped_identifier") ||
+    !VARIANT_NAMES.has(lastSegmentOf(name))
   ) {
     return null;
   }

@@ -17,9 +17,11 @@ import {
   returnFamilyOf,
   returnTypeNameOf,
   unwrapsIn,
+  VARIANT_NAMES,
 } from "./exits.js";
 import { lowerRustBody } from "./lowering.js";
-import { spawnedCallsOf } from "./spawned.js";
+import { lastSegmentOf } from "./nameReading.js";
+import { SPAWN_NAMES, spawnedCallsOf } from "./spawned.js";
 import { macrosHidingFlow } from "./syntax.js";
 
 import type { Database } from "@suss/datalog";
@@ -133,13 +135,8 @@ export interface RustRun {
 
 /** The last segments of the names the exit and spawn readers ask about. */
 const ASKED_NAMES: ReadonlySet<string> = new Set([
-  "Ok",
-  "Err",
-  "Some",
-  "None",
-  "spawn",
-  "spawn_local",
-  "spawn_blocking",
+  ...VARIANT_NAMES,
+  ...SPAWN_NAMES,
 ]);
 
 const RETURNING: readonly string[] = ["function_item", "closure_expression"];
@@ -148,9 +145,7 @@ const RETURNING: readonly string[] = ["function_item", "closure_expression"];
 function askedNamesIn(root: RustNode): RustNode[] {
   const written = root
     .descendantsOfType(["identifier", "scoped_identifier"])
-    .filter((name) =>
-      ASKED_NAMES.has(name.text.split("::").at(-1)?.trim() ?? ""),
-    );
+    .filter((name) => ASKED_NAMES.has(lastSegmentOf(name)));
   const returned = root.descendantsOfType(RETURNING).flatMap((fn) => {
     const name = returnTypeNameOf(fn.childForFieldName("return_type"));
     return name === null ? [] : [name];

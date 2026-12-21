@@ -43,6 +43,11 @@ export function originsOf(
   }));
 }
 
+/** The last segment of a path as written: `spawn` for `tokio::spawn`. */
+export function lastSegmentOf(name: RustNode): string {
+  return name.text.split("::").at(-1)?.trim() ?? "";
+}
+
 /** Whether a name refers to something the project declares. */
 export function isDeclared(reading: NameReading, name: RustNode): boolean {
   return (
