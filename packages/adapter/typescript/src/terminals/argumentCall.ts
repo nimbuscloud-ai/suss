@@ -20,7 +20,7 @@ import { peelValue } from "../walk/unwrap.js";
 import {
   type ExtractionContext,
   extractStatusCode,
-  sendsWrittenStatus,
+  writtenStatusSent,
 } from "./extract.js";
 import { projectFunctionCalled } from "./helperResolution.js";
 import { calleeSubject, importedFromAny } from "./returns.js";
@@ -74,7 +74,7 @@ export function tryMatchParameterArgumentCall(
   return {
     node,
     ...(source === null ? {} : { source }),
-    ...(sendsWrittenStatus(ctx) ? { sendsWrittenStatus: true as const } : {}),
+    ...writtenStatusSent(pattern, ctx),
     terminal: {
       kind: pattern.kind,
       statusCode: extractStatusCode(ctx),
