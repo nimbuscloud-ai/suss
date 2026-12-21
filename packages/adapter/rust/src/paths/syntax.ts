@@ -2,71 +2,15 @@
  * The pieces of Rust syntax the lowering, the exit reader and the spawn
  * reader share: the nodes a function body can be, a walk of one
  * function's own body that leaves nested functions and macro tokens to
- * themselves, a block's statements and its tail, and where each `break`
- * and `continue` goes.
+ * themselves, a block's statements, and where each `break` and
+ * `continue` goes. A block's tail and the panicking macros come from
+ * the expression facts.
  */
 
 import { COMMENTS } from "../attributes.js";
+import { ENDING_MACROS, macroName } from "../facts/values.js";
 
 import type { RustNode } from "../parser.js";
-
-// TODO: the expression facts export ENDING_MACROS, macroName and tailOf.
-// Import those once they are on main, and delete these three copies.
-
-/**
- * The standard library macros that never return: each one panics, which
- * ends the path it is on. A call matches on the last segment of its path.
- */
-export const ENDING_MACROS: ReadonlySet<string> = new Set([
-  "panic",
-  "unreachable",
-  "todo",
-  "unimplemented",
-]);
-
-/** The last segment of a macro call's path, `info` for `tracing::info!`. */
-export function macroName(invocation: RustNode): string {
-  return (
-    invocation.childForFieldName("macro")?.text.split("::").at(-1)?.trim() ?? ""
-  );
-}
-
-/** The node types written as a block's statements rather than as its value. */
-const STATEMENT_TYPES: ReadonlySet<string> = new Set([
-  "let_declaration",
-  "empty_statement",
-  "use_declaration",
-  "extern_crate_declaration",
-  "macro_definition",
-  "attribute_item",
-  "inner_attribute_item",
-]);
-
-/** The expression a block ends with and gives as its value, or null when it ends with a statement. */
-export function tailOf(block: RustNode): RustNode | null {
-  const last = valuesIn(block).at(-1);
-  if (
-    last === undefined ||
-    STATEMENT_TYPES.has(last.type) ||
-    last.type.endsWith("_item")
-  ) {
-    return null;
-  }
-
-  if (last.type !== "expression_statement") {
-    return last;
-  }
-  return last.child(last.childCount - 1)?.type === ";"
-    ? null
-    : (valuesIn(last)[0] ?? null);
-}
-
-/** The named children of a node that are values, comments and attributes left out. */
-function valuesIn(node: RustNode | null): RustNode[] {
-  return (node?.namedChildren ?? []).filter(
-    (child) => !COMMENTS.has(child.type) && child.type !== "attribute_item",
-  );
-}
 
 /** The nodes a function body can be: a `fn`, and a closure or an `async` block, which are functions of their own. */
 export const FUNCTION_TYPES: ReadonlySet<string> = new Set([

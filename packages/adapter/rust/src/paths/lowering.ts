@@ -13,6 +13,7 @@
 
 import { IdSet } from "@suss/extractor";
 
+import { tailOf } from "../facts/values.js";
 import { armCondition, defaultArmOf, patternParts } from "./matchArms.js";
 import {
   bodyOf,
@@ -27,7 +28,6 @@ import {
   leavesThroughMatch,
   runIn,
   runsInBlock,
-  tailOf,
   walkOwnBody,
 } from "./syntax.js";
 

@@ -23,7 +23,7 @@ for (const { exit, outcome, paths } of exits) {
 | `bodyPaths.ts` | Runs the lowering and the engine, and asks the run's facts about a file's names |
 | `nameReading.ts` | Reads where a name comes from, and whether the project declares it, from the facts |
 | `spawned.ts` | Lists the tasks a function starts with `tokio::spawn` or `std::thread::spawn` |
-| `syntax.ts` | Helpers over the tree: a block's tail, a function's own nodes, and where a jump goes |
+| `syntax.ts` | Helpers over the tree: a block's statements, a function's own nodes, and where a jump goes |
 
 ## What each construct lowers to
 
