@@ -50,6 +50,7 @@ import type {
   ClientResponse,
   FieldReading,
   RequestClaim,
+  RequestPartRead,
   RequestRead,
   RequestRecognizer,
   StatedRequest,
@@ -73,8 +74,6 @@ import type {
 } from "./chain.js";
 import type { UrlReading } from "./httpRequestsHost.js";
 import type { CallOps, ReceiverOrigin, ValueOps } from "./ops.js";
-
-type RequestPartRead = NonNullable<RequestRead["parts"]>[number];
 
 /** A request chain's links, picked out once when it compiles. */
 interface Requesting {
