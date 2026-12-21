@@ -512,16 +512,21 @@ export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
 export function escapesIn(scope: GoResponseScope): GoNode[] {
   const { db } = scope.run;
   const roots = rootsOf(scope.run);
+  const nodeAt = (key: string) => nodeOfKey(roots, key);
   const kept = [...new Set(scope.objects.values())].flatMap((key) => [
-    ...db.lookup("holdsProperty", 2, key).map((row) => String(row[0])),
-    ...db.lookup("assigns", 1, key).map((row) => String(row[0])),
+    ...db.lookup("holdsProperty", 2, key).map((row) => nodeAt(String(row[0]))),
+    ...db
+      .lookup("assigns", 1, key)
+      .map((row) => assignmentOf(nodeAt(String(row[0])))),
   ]);
-  return kept.flatMap((key) => {
-    const node = nodeOfKey(roots, key);
-    return node !== null && enclosingFunction(node)?.id === scope.fn.id
-      ? [node]
-      : [];
-  });
+  return kept.flatMap((node) =>
+    node !== null && enclosingFunction(node)?.id === scope.fn.id ? [node] : [],
+  );
+}
+
+/** The assignment statement an `assigns` row's target is written on the left of, so the escape reads as the whole `s.w = w`. */
+function assignmentOf(target: GoNode | null): GoNode | null {
+  return target?.parent?.parent ?? target;
 }
 
 const rootsByRun = new WeakMap<GoRun["read"], Map<string, GoNode>>();
