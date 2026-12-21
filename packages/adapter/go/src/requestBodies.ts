@@ -165,26 +165,52 @@ function filledIn(codec: string, into: string, scope: Scope): Decode {
   );
 }
 
-/** Whether the value at the key comes from the request, through the names, reads and calls the facts record. */
+/**
+ * Whether the value at the key is the request's body: the request object
+ * itself, as a binder's receiver is, or a value the facts trace back to
+ * `Body` read off the request, through names, reads and call arguments.
+ * A value that only reads something else off the request, such as a cache
+ * entry looked up by `r.URL.Path`, is not the body.
+ */
 function fromRequest(key: string, scope: Scope): boolean {
+  if (scope.requests.has(key)) {
+    return true;
+  }
   const { db } = scope.run;
-  const seen = new Set<string>();
+  return reachedFrom(key, (one) => [
+    ...db.lookup("binds", 0, one).map((row) => String(row[1])),
+    ...db.lookup("readsProperty", 0, one).map((row) => String(row[1])),
+    ...db.lookup("callArg", 0, one).map((row) => String(row[2])),
+  ]).some((one) =>
+    db
+      .lookup("readsProperty", 0, one)
+      .some((row) => row[2] === "Body" && isRequest(String(row[1]), scope)),
+  );
+}
+
+/** Whether the key is the request, or a property read off it, as gin's `c.Request` is. */
+function isRequest(key: string, scope: Scope): boolean {
+  const { db } = scope.run;
+  return reachedFrom(key, (one) => [
+    ...db.lookup("binds", 0, one).map((row) => String(row[1])),
+    ...db.lookup("readsProperty", 0, one).map((row) => String(row[1])),
+  ]).some((one) => scope.requests.has(one));
+}
+
+/** Every key the steps reach from `key`, `key` included, up to a few hops. */
+function reachedFrom(
+  key: string,
+  steps: (key: string) => readonly string[],
+): string[] {
+  const seen = new Set<string>([key]);
   let next = [key];
   for (let hop = 0; hop < MAX_HOPS && next.length > 0; hop += 1) {
-    const current = next.filter((one) => !seen.has(one));
-    if (current.some((one) => scope.requests.has(one))) {
-      return true;
-    }
-    for (const one of current) {
+    next = next.flatMap(steps).filter((one) => !seen.has(one));
+    for (const one of next) {
       seen.add(one);
     }
-    next = current.flatMap((one) => [
-      ...db.lookup("binds", 0, one).map((row) => String(row[1])),
-      ...db.lookup("readsProperty", 0, one).map((row) => String(row[1])),
-      ...db.lookup("callArg", 0, one).map((row) => String(row[2])),
-    ]);
   }
-  return false;
+  return [...seen];
 }
 
 /**

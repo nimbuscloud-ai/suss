@@ -112,7 +112,7 @@ func update(w http.ResponseWriter, r *http.Request) {
     expect(body?.untagged).toContain("Note");
   });
 
-  it("leaves out a decode of something other than the request", async () => {
+  it("leaves out a decode of something other than the request's body, even when it is looked up by the request's path", async () => {
     const project = await packProject({
       "app/app.go": `package app
 
@@ -127,6 +127,9 @@ func load(w http.ResponseWriter, r *http.Request) {
 	raw, _ := os.ReadFile("seed.json")
 	var seed Order
 	json.Unmarshal(raw, &seed)
+	cached, _ := os.ReadFile(r.URL.Path)
+	var hit Order
+	json.Unmarshal(cached, &hit)
 }
 `,
     });
