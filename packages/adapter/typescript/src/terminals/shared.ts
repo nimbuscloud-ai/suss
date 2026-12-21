@@ -35,11 +35,12 @@ export interface FoundTerminal {
    */
   whenAlso?: RawCondition;
   /**
-   * The terminal writes no status of its own and sends the last one set
-   * on its path, from the pack's `statusWrites`. Its `statusCode` is the
-   * pack's default, which applies on a path that set none.
+   * The terminal writes no status of its own and sends the first or the
+   * last one set on its path, from the pack's `statusWrites` or the
+   * pattern's `statusFrom`. Its `statusCode` is the pack's default, which
+   * applies on a path that set none.
    */
-  sendsWrittenStatus?: true;
+  sendsWrittenStatus?: "first" | "last";
 }
 
 /**
@@ -221,14 +222,20 @@ function responsePropertyName(
 /** A terminal match written on one of the unit's parameters, such as the response object. */
 export type OnParameter = Extract<
   TerminalMatch,
-  { type: "parameterMethodCall" | "parameterArgumentCall" }
+  {
+    type:
+      | "parameterMethodCall"
+      | "parameterArgumentCall"
+      | "parameterPropertyWrite";
+  }
 >;
 
 /** Whether a match says which parameter it reads, so moving that parameter moves the match. */
 export function isOnParameter(match: TerminalMatch): match is OnParameter {
   return (
     match.type === "parameterMethodCall" ||
-    match.type === "parameterArgumentCall"
+    match.type === "parameterArgumentCall" ||
+    match.type === "parameterPropertyWrite"
   );
 }
 

@@ -17,6 +17,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { propertyOf } from "./discovery/resolveValue.js";
 import { isOnParameter } from "./terminals/shared.js";
+import { earlierStatusWrite } from "./terminals/statusWrites.js";
 
 import type {
   InputMappingPattern,
@@ -67,7 +68,8 @@ export function terminalsAtRoles(
   terminals: readonly TerminalPattern[],
   roles: RolePositions,
 ): TerminalPattern[] {
-  return terminals.flatMap((pattern) => {
+  return terminals.flatMap((declared) => {
+    const pattern = withStatusFromRead(declared);
     const { match } = pattern;
     if (!isOnParameter(match)) {
       return [pattern];
@@ -75,6 +77,27 @@ export function terminalsAtRoles(
     const moved = addressAtRoles(match, roles);
     return moved === null ? [] : [{ ...pattern, match: moved }];
   });
+}
+
+/**
+ * A terminal that takes its status from an earlier write sends the
+ * status written on its path, and the `otherwise` status on a path that
+ * wrote none, which is what the rest of the reading knows a pattern's
+ * default and written status by.
+ */
+function withStatusFromRead(pattern: TerminalPattern): TerminalPattern {
+  const { statusFrom } = pattern;
+  if (statusFrom === undefined) {
+    return pattern;
+  }
+  return {
+    ...pattern,
+    extraction: {
+      ...pattern.extraction,
+      defaultStatusCode: statusFrom.otherwise,
+      sendsWrittenStatus: true,
+    },
+  };
 }
 
 /** The status writes with each parameter role replaced by its position in this unit. */
@@ -86,6 +109,23 @@ export function statusWritesAtRoles(
     const moved = addressAtRoles(write, roles);
     return moved === null ? [] : [moved];
   });
+}
+
+/** The writes the terminals' `statusFrom` take their status from, once each, at this unit's positions. */
+export function earlierWritesAtRoles(
+  terminals: readonly TerminalPattern[],
+  roles: RolePositions,
+): StatusWritePattern[] {
+  const writes = new Map(
+    terminals.flatMap(({ statusFrom }) => {
+      if (statusFrom === undefined) {
+        return [];
+      }
+      const write = earlierStatusWrite(statusFrom.earlier);
+      return [[JSON.stringify(write), write] as const];
+    }),
+  );
+  return statusWritesAtRoles([...writes.values()], roles);
 }
 
 /**

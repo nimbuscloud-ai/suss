@@ -68,6 +68,7 @@ import {
 import { isOnParameter, parameterNameAt } from "./terminals/shared.js";
 import {
   findStatusWrites,
+  type StatusWriteSite,
   type WrittenStatus,
 } from "./terminals/statusWrites.js";
 import { findUnreadSendSites } from "./terminals/unreadSendSites.js";
@@ -481,6 +482,9 @@ interface UnreadWays {
   caughtThrows: (readonly CaughtThrow<Node>[])[];
 }
 
+/** Which of the statuses a path writes a terminal sends, when it writes more than one. */
+type WriteKept = NonNullable<FoundTerminal["sendsWrittenStatus"]>;
+
 /** The text of the value `return reply` gives back, which becomes the status of the response it leaves unread. */
 function returnedValueText(node: Node): string | null {
   const value = Node.isReturnStatement(node) ? node.getExpression() : undefined;
@@ -732,11 +736,16 @@ export function extractRawBranches(
   }
 
   const statusSetAt = new Map(writes.map((site) => [site.node, site]));
-  // What the last status set on a path comes to, or nothing when the
-  // path set none and the terminal keeps its default.
-  const statusesAfter = (passed: readonly Node[]): WrittenStatus[] => {
-    const last = passed[passed.length - 1];
-    const site = last === undefined ? undefined : statusSetAt.get(last);
+  // The write a path's status comes from, or none when the path set none
+  // and the terminal keeps its default.
+  const writeKept = (
+    passed: readonly Node[],
+    keeps: WriteKept,
+  ): StatusWriteSite | undefined => {
+    const write = keeps === "first" ? passed[0] : passed.at(-1);
+    return write === undefined ? undefined : statusSetAt.get(write);
+  };
+  const statusesOf = (site: StatusWriteSite | undefined): WrittenStatus[] => {
     if (site === undefined) {
       return [];
     }
@@ -811,7 +820,7 @@ export function extractRawBranches(
     node: Node,
     terminal: RawTerminal,
     whenAlso?: RawCondition,
-    sendsWrittenStatus = false,
+    sendsWrittenStatus?: WriteKept,
   ): BranchOnPath<Node>[] => {
     // A terminal that no path from the entry reaches doesn't make a
     // branch, since a terminal that cannot fire is not behavior.
@@ -873,9 +882,11 @@ export function extractRawBranches(
         text === null
           ? terminal
           : { ...terminal, statusCode: { type: "dynamic", sourceText: text } };
-      const written = sendsWrittenStatus
-        ? statusesAfter(marksOnPaths[at] ?? [])
-        : [];
+      if (sendsWrittenStatus === undefined) {
+        return [branchOn(infos, caughtThrows, here, [whenAlso])];
+      }
+      const kept = writeKept(marksOnPaths[at] ?? [], sendsWrittenStatus);
+      const written = statusesOf(kept);
       if (written.length === 0) {
         return [branchOn(infos, caughtThrows, here, [whenAlso])];
       }
@@ -897,7 +908,7 @@ export function extractRawBranches(
         found.node,
         found.terminal,
         found.whenAlso,
-        found.sendsWrittenStatus === true,
+        found.sendsWrittenStatus,
       ),
     ),
     (node) => rethrownTry(node, func),

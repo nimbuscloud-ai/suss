@@ -21,8 +21,9 @@ import {
   type ExtractionContext,
   extractBody,
   extractStatusCode,
-  sendsWrittenStatus,
+  keptWrite,
   unreadSendMark,
+  writtenStatusSent,
 } from "./extract.js";
 import { type ResolveCallee, resolveHelperReturn } from "./helperResolution.js";
 import { isAddressed, returnPositionOf, unwrapValue } from "./shared.js";
@@ -352,7 +353,7 @@ export function tryMatchParameterMethodCall(
   const base = {
     node,
     ...(source !== null ? { source } : {}),
-    ...(sendsWrittenStatus(ctx) ? { sendsWrittenStatus: true as const } : {}),
+    ...writtenStatusSent(pattern, ctx),
   };
   const argument = statusArgument(calls, pattern.extraction);
   const choices =
@@ -580,7 +581,7 @@ function buildReturnTerminal(
     source: locationNode,
     terminal,
     ...(pattern.extraction.sendsWrittenStatus === true
-      ? { sendsWrittenStatus: true as const }
+      ? { sendsWrittenStatus: keptWrite(pattern) }
       : {}),
   };
 }

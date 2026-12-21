@@ -18,6 +18,7 @@ import { tryMatchParameterArgumentCall } from "./argumentCall.js";
 import { tryMatchParameterCall } from "./continuation.js";
 import { declaredStatusCode, unreadSendMark } from "./extract.js";
 import { tryMatchJsxReturn } from "./jsx.js";
+import { tryMatchParameterPropertyWrite } from "./propertyWrite.js";
 import { tryMatchReturnedHelper } from "./returnedHelper.js";
 import {
   tryMatchFunctionCall,
@@ -53,7 +54,11 @@ export type { FoundTerminal } from "./shared.js";
  */
 const NESTED_ESCAPING_MATCH_TYPES: ReadonlySet<
   TerminalPattern["match"]["type"]
-> = new Set(["parameterMethodCall", "parameterArgumentCall"]);
+> = new Set([
+  "parameterMethodCall",
+  "parameterArgumentCall",
+  "parameterPropertyWrite",
+]);
 
 type TerminalMatch = TerminalPattern["match"];
 
@@ -86,6 +91,20 @@ const TERMINAL_KINDS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.MethodDeclaration,
   SyntaxKind.Constructor,
 ]);
+
+/** The kinds above with assignments, walked only for a pack that sends by assigning. */
+const TERMINAL_AND_ASSIGNMENT_KINDS: ReadonlySet<SyntaxKind> = new Set([
+  ...TERMINAL_KINDS,
+  SyntaxKind.BinaryExpression,
+]);
+
+function terminalKindsFor(
+  patterns: readonly TerminalPattern[],
+): ReadonlySet<SyntaxKind> {
+  return patterns.some(({ match }) => match.type === "parameterPropertyWrite")
+    ? TERMINAL_AND_ASSIGNMENT_KINDS
+    : TERMINAL_KINDS;
+}
 
 /**
  * Walk every descendant of `func` and try each pattern in order (first match
@@ -170,6 +189,17 @@ export function findTerminals(
       ),
     parameterCall: (node, pattern) =>
       foundOrNone(tryMatchParameterCall(node, func, pattern, pattern.match)),
+    parameterPropertyWrite: (node, pattern) =>
+      foundOrNone(
+        tryMatchParameterPropertyWrite(
+          node,
+          func,
+          pattern,
+          pattern.match,
+          resolution,
+          substitutions,
+        ),
+      ),
     parameterArgumentCall: (node, pattern) =>
       foundOrNone(
         tryMatchParameterArgumentCall(
@@ -184,7 +214,7 @@ export function findTerminals(
     functionFallthrough: () => [],
   };
 
-  forEachDescendantOfKinds(func, TERMINAL_KINDS, (node) => {
+  forEachDescendantOfKinds(func, terminalKindsFor(patterns), (node) => {
     if (isDescentStop(node, func, barriers)) {
       return true;
     }

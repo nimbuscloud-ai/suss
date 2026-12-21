@@ -22,10 +22,15 @@ import { peelSyntax } from "../walk/unwrap.js";
 import { statusFromError } from "./errorStatus.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
-import type { RawTerminal, TerminalExtraction } from "@suss/extractor";
+import type {
+  RawTerminal,
+  TerminalExtraction,
+  TerminalPattern,
+} from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
 import type { Substitutions } from "../helperArguments.js";
 import type { ErrorParameter } from "./errorStatus.js";
+import type { FoundTerminal } from "./shared.js";
 
 /** Unwrap `expr as const` / `expr as Type` to the inner expression. */
 export function unwrapAs(node: Expression): Expression {
@@ -59,6 +64,8 @@ export interface ExtractionContext {
   throwCallArgs?: Expression[];
   /** Method-chain calls (innermost → outermost): supplied by parameterMethodCall. */
   calls?: CallExpression[];
+  /** The value assigned: supplied by parameterPropertyWrite. */
+  assigned?: Expression;
   /** Text of the thrown constructor: supplied by throwExpression only. */
   exceptionType?: string;
   /**
@@ -124,14 +131,28 @@ export function extractStatusCode(
 }
 
 /**
- * Whether the terminal sends a status set earlier on its path in place
- * of its default: its pattern says it does, and it writes none itself.
+ * Which status set earlier on its path the terminal sends in place of
+ * its default, when its pattern says it sends one and it writes none
+ * itself.
  */
-export function sendsWrittenStatus(ctx: ExtractionContext): boolean {
-  return (
-    ctx.extraction.sendsWrittenStatus === true &&
-    extractStatusCodeFromRule(ctx) === null
-  );
+export function writtenStatusSent(
+  pattern: Pick<TerminalPattern, "statusFrom">,
+  ctx: ExtractionContext,
+): Pick<FoundTerminal, "sendsWrittenStatus"> {
+  if (
+    ctx.extraction.sendsWrittenStatus !== true ||
+    extractStatusCodeFromRule(ctx) !== null
+  ) {
+    return {};
+  }
+  return { sendsWrittenStatus: keptWrite(pattern) };
+}
+
+/** Which of the statuses a path writes the library sends, when it writes more than one. */
+export function keptWrite(
+  pattern: Pick<TerminalPattern, "statusFrom">,
+): "first" | "last" {
+  return pattern.statusFrom?.earlier.keeps ?? "last";
 }
 
 /**
@@ -386,6 +407,10 @@ export function extractBody(ctx: ExtractionContext): RawTerminal["body"] {
   const b = ctx.extraction.body;
   if (b === undefined) {
     return null;
+  }
+
+  if (b.from === "assigned") {
+    return ctx.assigned === undefined ? null : argumentBody(ctx.assigned, ctx);
   }
 
   if (b.from === "property") {
