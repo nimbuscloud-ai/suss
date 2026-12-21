@@ -5,7 +5,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { summaryIdentifier } from "@suss/behavioral-ir";
-import { callback, classBody, definesMethod } from "@suss/recognize";
+import {
+  association,
+  callback,
+  classBody,
+  definesMethod,
+} from "@suss/recognize";
 
 import { graphqlRubyTestPack } from "../__fixtures__/graphqlRubyPattern.js";
 import { controllerActionsPattern } from "../__fixtures__/railsControllerPattern.js";
@@ -2764,5 +2769,303 @@ describe("what a file calls when it loads", () => {
 
     const summaries = await extractRails();
     expect(summaries.some((s) => s.kind === "module-init")).toBe(false);
+  });
+});
+
+describe("a call on what a method called on self gave back", () => {
+  /** A base class whose `finish` calls a method on what `ledger` returns, and two subclasses that each return their own ledger. */
+  function writeJobs(): void {
+    write("app/graphql/types/query_type.rb", [
+      "class Types::QueryType < Types::BaseObject",
+      "  field :create_job, String, null: false",
+      "  field :any_job, String, null: false",
+      "",
+      "  def create_job(current_user)",
+      "    CreateJob.new.finish",
+      "  end",
+      "",
+      "  def any_job(current_user)",
+      "    BaseJob.new.finish",
+      "  end",
+      "end",
+    ]);
+    write("app/jobs/base_job.rb", [
+      "class BaseJob",
+      "  def finish",
+      "    ledger.post!",
+      "  end",
+      "end",
+    ]);
+    for (const kind of ["Create", "Void"]) {
+      write(`app/jobs/${kind.toLowerCase()}_job.rb`, [
+        `class ${kind}Job < BaseJob`,
+        "  def ledger",
+        `    ${kind}Ledger.new`,
+        "  end",
+        "end",
+      ]);
+      write(`app/ledgers/${kind.toLowerCase()}_ledger.rb`, [
+        `class ${kind}Ledger`,
+        "  def post!",
+        "    puts 'posted'",
+        "  end",
+        "end",
+      ]);
+    }
+  }
+
+  function finishOn(
+    summaries: BehavioralSummary[],
+    receiverClass: string | undefined,
+  ): BehavioralSummary | undefined {
+    return summaries.find(
+      (summary) =>
+        summary.identity.name === "finish" &&
+        summary.receiverClass?.name === receiverClass,
+    );
+  }
+
+  it("reads the method the subclass's own lookup finds, on the subclass the method runs on", async () => {
+    writeJobs();
+
+    const summaries = await extract();
+    const posted = summaries.find(
+      (summary) =>
+        summary.identity.name === "post!" &&
+        summary.location.file === "app/ledgers/create_ledger.rb",
+    );
+    const onCreate = finishOn(summaries, "CreateJob");
+    expect(onCreate).toBeDefined();
+    expect(calls(onCreate as BehavioralSummary)).toContainEqual([
+      "ledger.post!",
+      summaryIdentifier(posted as BehavioralSummary),
+    ]);
+    expect(onCreate?.gaps).toEqual([]);
+  });
+
+  it("reads the call in the base class's own summary against the base class, which declares no ledger", async () => {
+    writeJobs();
+
+    const summaries = await extract();
+    const own = finishOn(summaries, undefined);
+    expect(calls(own as BehavioralSummary)).toEqual([]);
+    expect(own?.gaps).toEqual([]);
+  });
+
+  /** A class whose `fetch` calls `perform` on what `new_request` returns, with `new_request` declared one way or the other as the file loads, the other way as `other`. */
+  function writeFetching(other: string[]): void {
+    write("app/lib/fetching.rb", [
+      "class Fetching",
+      "  def fetch(uri)",
+      "    new_request(uri).perform",
+      "  end",
+      "",
+      "  if ENV['SIGNED']",
+      "    def new_request(uri)",
+      ...other.map((line) => `      ${line}`),
+      "    end",
+      "  else",
+      "    def new_request(uri)",
+      "      Request.new(:get, uri).tap do |request|",
+      "        request.add_headers('Accept' => 'json')",
+      "      end",
+      "    end",
+      "  end",
+      "end",
+    ]);
+    write("app/lib/request.rb", [
+      "class Request",
+      "  def initialize(verb, uri)",
+      "    @verb = verb",
+      "  end",
+      "",
+      "  def add_headers(headers)",
+      "    puts headers",
+      "  end",
+      "",
+      "  def perform",
+      "    puts @verb",
+      "  end",
+      "end",
+    ]);
+    writeQueryType("page", ["Fetching.new.fetch('/home')"]);
+  }
+
+  it("follows a call on what every method the call may run returns as one of the same class", async () => {
+    writeFetching([
+      "Request.new(:post, uri).tap do |request|",
+      "  request.add_headers('Signed' => 'yes')",
+      "end",
+    ]);
+
+    const summaries = await extract();
+    const performed = unitNamed(summaries, "perform");
+    const fetched = unitNamed(summaries, "fetch");
+    expect(calls(fetched)).toContainEqual([
+      "new_request(uri).perform",
+      summaryIdentifier(performed),
+    ]);
+    expect(fetched.gaps).toEqual([]);
+  });
+
+  it("stops at a call on what the methods the call may run return when one of them returns what it was passed", async () => {
+    writeFetching(["uri"]);
+
+    const summaries = await extract();
+    const fetched = unitNamed(summaries, "fetch");
+    expect(fetched.gaps.map((gap) => [gap.callee, gap.description])).toEqual([
+      [
+        "new_request(uri).perform",
+        expect.stringContaining("more than one possible source"),
+      ],
+    ]);
+  });
+
+  it("reads nothing off a call on self the subclass answers with an attribute", async () => {
+    writeJobs();
+    write("app/jobs/refund_job.rb", [
+      "class RefundJob < BaseJob",
+      "  attr_accessor :ledger",
+      "end",
+    ]);
+    writeQueryType("refund_job", ["RefundJob.new.finish"]);
+
+    const summaries = await extract();
+    // With nothing to tell it from the base class's own walk, RefundJob
+    // keeps no summary of its own.
+    const onRefund =
+      finishOn(summaries, "RefundJob") ?? finishOn(summaries, undefined);
+    expect(calls(onRefund as BehavioralSummary)).toEqual([]);
+    expect(onRefund?.gaps).toEqual([]);
+  });
+
+  /**
+   * `finish` written in `owner` as `ledger.post!` and then `call`, run on
+   * CreateJob, whose `ledger` the base can't see. CreateJob's own lines
+   * are `declared`, and it extends or includes `owner` as `relation` says.
+   */
+  function writeFinishing(
+    owner: string[],
+    call: string,
+    relation: string,
+    declared: string[],
+  ): void {
+    write("app/jobs/finishing.rb", [
+      ...owner,
+      "  def finish",
+      "    ledger.post!",
+      `    ${call}`,
+      "  end",
+      "end",
+    ]);
+    write("app/jobs/create_job.rb", [
+      `class CreateJob${relation.startsWith("<") ? ` ${relation}` : ""}`,
+      ...(relation.startsWith("include") ? [`  ${relation}`] : []),
+      ...declared.map((line) => `  ${line}`),
+      "  def ledger",
+      "    CreateLedger.new",
+      "  end",
+      "end",
+    ]);
+    write("app/ledgers/create_ledger.rb", [
+      "class CreateLedger",
+      "  def post!",
+      "    puts 'posted'",
+      "  end",
+      "end",
+    ]);
+    writeQueryType("create_job", ["CreateJob.new.finish"]);
+  }
+
+  /** The gaps `finish` records for `callee` run on CreateJob, which keeps a summary since it links `ledger.post!`, and on its own class. */
+  function gapsFor(
+    summaries: BehavioralSummary[],
+    callee: string,
+  ): { onCreate: string[]; own: string[] } {
+    const onCreate = finishOn(summaries, "CreateJob");
+    expect(calls(onCreate as BehavioralSummary)).toContainEqual([
+      "ledger.post!",
+      summaryIdentifier(unitNamed(summaries, "post!")),
+    ]);
+    const described = (summary: BehavioralSummary | undefined) =>
+      (summary?.gaps ?? [])
+        .filter((gap) => gap.callee === callee)
+        .map((gap) => gap.description ?? "");
+    return {
+      onCreate: described(onCreate),
+      own: described(finishOn(summaries, undefined)),
+    };
+  }
+
+  it("reads a call on what a library method returned as its own class does, on a subclass", async () => {
+    writeFinishing(
+      ["class BaseJob < ActiveJob::Base"],
+      "client.publish('done')",
+      "< BaseJob",
+      [],
+    );
+
+    const gaps = gapsFor(await extract(), "client.publish");
+    expect(gaps.onCreate).toEqual(gaps.own);
+  });
+
+  it("reads a call on what a method no class declares returned as its mixin does, on a class that includes it", async () => {
+    writeFinishing(
+      ["module Finishing"],
+      "redis.publish('done')",
+      "include Finishing",
+      [],
+    );
+
+    const gaps = gapsFor(await extract(), "redis.publish");
+    expect(gaps.onCreate).toEqual(gaps.own);
+  });
+
+  it("reads a call on what an association the pack declares returned as the rules do, on a class that includes the mixin", async () => {
+    write("app/models/application_record.rb", [
+      "class ApplicationRecord < ActiveRecord::Base",
+      "end",
+    ]);
+    write("app/models/entry.rb", ["class Entry < ApplicationRecord", "end"]);
+    writeFinishing(
+      ["module Finishing"],
+      "entries.pluck(:id)",
+      "< ApplicationRecord",
+      ["include Finishing", "has_many :entries"],
+    );
+
+    const { summaries } = await extractRubyProject({
+      files: findRubyFiles(tmpDir),
+      packs: [
+        {
+          ...(graphqlRubyTestPack({
+            root: path.join(tmpDir, "app", "graphql"),
+          }) as RubyPack),
+          classBodies: [
+            classBody({
+              calls: {
+                has_many: association({
+                  name: { at: 0 },
+                  target: { keyword: "class_name" },
+                  plural: true,
+                }),
+              },
+            }),
+          ],
+        },
+      ],
+      workspaceRoot: tmpDir,
+    });
+    const gaps = gapsFor(summaries, "entries.pluck");
+    expect(gaps.onCreate).toEqual(gaps.own);
+  });
+
+  it("reads a call on what an attribute the subclass declares returned as its own class does", async () => {
+    writeFinishing(["class BaseJob"], "notifier.publish('done')", "< BaseJob", [
+      "attr_accessor :notifier",
+    ]);
+
+    const gaps = gapsFor(await extract(), "notifier.publish");
+    expect(gaps.onCreate).toEqual(gaps.own);
   });
 });

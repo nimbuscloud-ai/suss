@@ -5,7 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import { constant, Database, lit, rule, variable as v } from "@suss/datalog";
 
-import { calleeOutcomeOf, calleeOutcomes, couldBeSettled } from "./callee.js";
+import {
+  calleeOutcomeOf,
+  calleeOutcomes,
+  couldBeSettled,
+  returnedOutcome,
+} from "./callee.js";
 import { RESOLUTION_QUESTIONS, RESOLUTION_RULES, VALUE_STEP } from "./index.js";
 import {
   ASKING_RELATIONS,
@@ -66,6 +71,25 @@ describe("calleeOutcomeOf", () => {
       "load",
     );
     expect(outcome.kind).toBe("severalSources");
+  });
+
+  it("says which functions a call may run when it gives back what one of several functions returns", () => {
+    expect(
+      outcomeOf(
+        [
+          ["func", "first"],
+          ["func", "second"],
+          ["mayHold", "handler", "first"],
+          ["mayHold", "handler", "second"],
+          ["call", "result", "handler"],
+        ],
+        "result",
+      ),
+    ).toEqual({
+      kind: "severalSources",
+      sources: ["function:first", "function:second"],
+      callees: ["first", "second"],
+    });
   });
 
   it("says a parameter is the caller's, and whose parameter it is", () => {
@@ -235,6 +259,34 @@ describe("calleeOutcomeOf", () => {
     expect(
       calleeOutcomeOf(aliased(), "run", resolutionProgram(language)),
     ).toEqual({ kind: "function", key: "load" });
+  });
+});
+
+describe("returnedOutcome", () => {
+  it("reads what the one function returns, leaving out the other functions the call may run", () => {
+    const db = new Database();
+    for (const [name, ...tuple] of [
+      ["func", "build"],
+      ["func", "other"],
+      ["objectValue", "Request"],
+      ["objectValue", "Ledger"],
+      ["returnsValue", "build", "made"],
+      ["call", "made", "Request"],
+      ["returnsValue", "other", "booked"],
+      ["call", "booked", "Ledger"],
+    ] as Array<[string, ...string[]]>) {
+      db.add(name, tuple);
+    }
+    expect(returnedOutcome(db, "build")).toEqual({
+      kind: "object",
+      key: "Request",
+    });
+  });
+
+  it("says nothing of a function that returns nothing", () => {
+    const db = new Database();
+    db.add("func", ["empty"]);
+    expect(returnedOutcome(db, "empty")).toEqual({ kind: "undeclared" });
   });
 });
 

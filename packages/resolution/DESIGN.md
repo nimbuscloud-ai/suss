@@ -37,6 +37,11 @@ placeholderValue(x)         x is a written value a later write is
 holdsProperty(o, n, x)      object o has x under the name n. A Ruby
                             class or module has a class or module
                             nested in it under the nested one's name
+dispatchedName(n)           a member named n is looked up on the
+                            receiver's class when it is read, so a
+                            subclass can override it. Every name but a
+                            TypeScript #name and a Python __name, which
+                            stay with the class that writes them
 declaresDefault(cls, n, x)  cls declares a default x for its field n,
                             which a constructor may replace (Python)
 readsProperty(x, o, n)      x is the expression o.n, or o[n] with the
@@ -447,8 +452,9 @@ selfReceiver(f, s, form)    the method f runs with the receiver s: the
                             class itself when form is class (a Ruby class
                             method, a Python classmethod's cls), or one
                             of it when form is instance. A subclass that
-                            inherits f runs it with s set to the subclass
-                            (Ruby, Python)
+                            inherits f runs it with s set to the subclass.
+                            TypeScript's s for a static method is the
+                            class itself (Ruby, Python, TypeScript, Go)
 ```
 
 Modules:
@@ -1816,6 +1822,59 @@ callers link to the summary of the method on its own class. A variant's
 summary keeps the method's location and sets `receiverClass`, and the
 call placed on it says the same class, so the link step can tell the
 summaries at one place apart.
+
+### A call the rules make with no subclass in hand
+
+The rules also say what a call on the method's own receiver can run
+when nobody says which class it runs on: the member the class itself
+has, and each member a class descending from it declares under the
+same name. That is what lets `this.configure()` in a base class's
+`start` lead to the `app.use` call in a subclass's `configure`, as
+`callsLeadingTo` follows a route's registration out to the code that
+runs it, and what lets an argument the call passes reach each
+override's parameter. The rules derive:
+
+```
+receiverClass(s, c)         s is a method's own receiver and c the
+                            class it is one of, or is
+childDeclares(b, n, m)      a class extending b declares m under the
+                            name n, walked forward from each class
+                            declaring n
+overriddenIn(c, n, m)       a class descending from c declares m under
+                            the name n
+overridingMember(x, m)      x reads n off a method's own receiver, and
+                            m overrides it. Only a `callsFunction` rule
+                            reads it
+```
+
+Only a `dispatchedName` counts, so TypeScript's `#name` and Python's
+`__name` stay with the class that writes them. A call on `super` never
+reads off the receiver, so it is left alone too. The call runs the
+class's own member as well, so `callsFunction` gives it every one of
+them.
+
+A value read off the receiver stays the class's own member. Sending it
+to every subclass's member as well made a whole run on a large Rails
+app 5 to 10% slower, since nearly every value step would ask about
+overrides, and a walk that knows the subclass already reads the
+subclass's member.
+
+`overridingMember` is asked from the call, when a rule asks what a call
+runs, and from the member, when `callsLeadingTo` walks back from an
+override to the calls that run it. The demand rewrite orders a body by
+how many columns each literal has bound, and keeps written order
+between equals. So the read is written last: asked from the member,
+the walk then reaches the class and the receiver before it reads
+anything by name, and asked from the call, it binds the name off the
+read first and goes through the class from there. `childDeclares` is
+asked by name, so one evaluation reads the classes declaring a name
+once for every class it asks about.
+
+A walk that knows the subclass a method runs on knows which of those
+members runs. When the receiver of a call is itself a call on `self`,
+as `ledger` is in `ledger.post!`, the Ruby and Python walks look
+`ledger` up on that subclass and ask `returnedOutcome` about the one
+method they find.
 
 ## Where a value came from
 

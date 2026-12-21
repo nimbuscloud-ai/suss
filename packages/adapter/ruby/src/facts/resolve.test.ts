@@ -766,6 +766,116 @@ describe("a class method and an instance method of one name", () => {
   });
 });
 
+describe("a method a base class calls on self", () => {
+  const OVERRIDE = "def per_page(size) = size";
+  const SERVER = ["class Server < Base", `  ${OVERRIDE}`, "end"];
+
+  /** What the parameter of the last `def per_page(size)` in the source, the subclass's, is written as. */
+  async function sizeInServer(
+    lines: string[],
+    override = OVERRIDE,
+  ): Promise<string | null> {
+    const source = lines.join("\n");
+    const db = await runFactsFor(source);
+    const start = source.lastIndexOf(override);
+    const method = `f.rb:${start}-${start + override.length}`;
+    const [param] = db.lookup("paramOf", 0, method).map((row) => row[2]);
+    const written = writtenValueOf(db, String(param));
+    if (written === null) {
+      return null;
+    }
+    const [from, to] = written.slice(written.lastIndexOf(":") + 1).split("-");
+    return source.slice(Number(from), Number(to));
+  }
+
+  it("passes what a call on self sends to a subclass's override", async () => {
+    expect(
+      await sizeInServer([
+        "class Base",
+        "  def index = self.per_page(10)",
+        `  ${OVERRIDE}`,
+        "end",
+        ...SERVER,
+      ]),
+    ).toBe("10");
+  });
+
+  it("passes it for a call written as a bare name", async () => {
+    expect(
+      await sizeInServer([
+        "class Base",
+        "  def index = per_page(10)",
+        `  ${OVERRIDE}`,
+        "end",
+        ...SERVER,
+      ]),
+    ).toBe("10");
+  });
+
+  it("passes it to the override of a method that only raises NotImplementedError", async () => {
+    expect(
+      await sizeInServer([
+        "class Base",
+        "  def index = self.per_page(10)",
+        "",
+        "  def per_page(size)",
+        "    raise NotImplementedError, 'each server says how'",
+        "  end",
+        "end",
+        ...SERVER,
+      ]),
+    ).toBe("10");
+  });
+
+  it("passes it to a subclass's override for a call on self in a class method", async () => {
+    const override = "def self.per_page(size) = size";
+    expect(
+      await sizeInServer(
+        [
+          "class Base",
+          "  def self.build = self.per_page(10)",
+          "  def self.per_page(size) = raise(NotImplementedError)",
+          "end",
+          "class Server < Base",
+          `  ${override}`,
+          "end",
+        ],
+        override,
+      ),
+    ).toBe("10");
+  });
+
+  it("passes nothing to an override from a call on super", async () => {
+    expect(
+      await sizeInServer([
+        "class Root",
+        `  ${OVERRIDE}`,
+        "end",
+        "class Base < Root",
+        "  def per_page(size) = super(10)",
+        "end",
+        ...SERVER,
+      ]),
+    ).toBeNull();
+  });
+
+  it("reads a value off self as the class's own member, whatever a subclass overrides", async () => {
+    const source = [
+      "class Base",
+      "  def index = self.per_page",
+      '  def per_page = "base"',
+      "end",
+      "class Server < Base",
+      '  def per_page = "server"',
+      "end",
+    ].join("\n");
+    const db = await runFactsFor(source);
+    expect(resolvedRead(db, calleeIn(source, "self.per_page"))).toEqual([
+      keyOfText(source, 'def per_page = "base"'),
+    ]);
+  });
+});
+
 describe("a name a class defines dynamically", () => {
   it("is one of the names its ancestry declares", async () => {
     const db = await runFactsFor(CONCERN_SOURCE);
