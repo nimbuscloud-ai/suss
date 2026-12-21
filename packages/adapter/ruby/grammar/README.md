@@ -3,11 +3,12 @@
 `tree-sitter-ruby.wasm` is the compiled Ruby grammar for
 [web-tree-sitter](https://www.npmjs.com/package/web-tree-sitter). It is
 a binary checked into the repository, and the build does not produce
-it. `src/parser.ts` loads it by path at run time (`Language.load(...)`),
-the same way the Python adapter loads its grammar.
+it. `src/parser.ts` loads it by path at run time, through the
+extractor's grammar loader, the same way the Python adapter loads its
+grammar.
 
-The adapter depends only on `web-tree-sitter`, which is pure WASM with
-no native bindings and no install script. It does not have the
+The adapter parses only through `web-tree-sitter`, which is pure WASM
+with no native bindings and no install script. It does not have the
 `tree-sitter-ruby` npm package as a runtime dependency. That package's
 `install` script runs `node-gyp-build` to load a native binding, which
 this adapter does not need, and the language-adapters proposal rules out

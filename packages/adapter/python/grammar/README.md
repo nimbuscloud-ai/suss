@@ -3,12 +3,13 @@
 `tree-sitter-python.wasm` is the compiled Python grammar for
 [web-tree-sitter](https://www.npmjs.com/package/web-tree-sitter). It is
 a binary checked into the repository, and the build does not produce
-it. `src/parser.ts` loads it by path at run time (`Language.load(...)`),
-so the file has to exist on disk next to the compiled adapter. This is
-the same way `web-tree-sitter` ships its own core `.wasm` next to its JS.
+it. `src/parser.ts` loads it by path at run time, through the
+extractor's grammar loader, so the file has to exist on disk next to
+the compiled adapter. This is the same way `web-tree-sitter` ships its
+own core `.wasm` next to its JS.
 
-The adapter depends only on `web-tree-sitter`, which is pure WASM with
-no native bindings and no install script. It does not depend on the
+The adapter parses only through `web-tree-sitter`, which is pure WASM
+with no native bindings and no install script. It does not depend on the
 `tree-sitter-python` npm package. That package's `install` script runs
 `node-gyp-build` to load a native binding, which this adapter does not
 need, and the language-adapters proposal rules out that kind of native
