@@ -31,7 +31,7 @@ import {
   emitUse,
   ImplBlocks,
 } from "./items.js";
-import { nodeKey, valueKeyOf } from "./keys.js";
+import { fileLine, nodeKey, valueKeyOf } from "./keys.js";
 import { emitExpressionFacts } from "./macros.js";
 import {
   emitNameRead,
@@ -132,7 +132,7 @@ function record(
   ctx.reads?.push({
     key: nodeKey(ctx.file.path, node),
     file: ctx.file.path,
-    line: node.startPosition.row + 1,
+    line: fileLine(node),
     text: node.text,
     position: positionOf(node, pattern),
     outcomes,

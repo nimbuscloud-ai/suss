@@ -877,6 +877,7 @@ describe("names in a macro's tokens", () => {
       `id ${app.key("src/main.rs", 'id, "zone"', "identifier")}`,
       `zone ${app.key("src/main.rs", "zone })", "identifier")}`,
     ]);
+    expect(app.readAt("src/main.rs", 'id, "zone"', "identifier").line).toBe(4);
   });
 
   it("reads a name a format string captures, and only the value of a keyword argument", async () => {
