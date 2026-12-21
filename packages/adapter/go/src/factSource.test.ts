@@ -1,0 +1,428 @@
+import { afterAll, describe, expect, it } from "vitest";
+
+import { Database } from "@suss/datalog";
+
+import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
+import { goFactSource } from "./factSource.js";
+import { rangeMember } from "./facts/names.js";
+
+afterAll(removePackProjects);
+
+const SHAPES = `package shapes
+
+import "time"
+
+type Base struct {
+	ID string \`json:"id"\`
+}
+
+type Order struct {
+	Base
+	Total  int       \`json:"total"\`
+	Note   *string   \`json:"note,omitempty"\`
+	Secret string    \`json:"-"\`
+	Placed time.Time \`json:"placed"\`
+	Tags   []string
+	Count  int64 \`json:"count,string"\`
+}
+
+func Make() {
+	var order Order
+	use(order)
+}
+`;
+
+describe("the Go fact source", () => {
+  it("refuses a database no project was bound to", () => {
+    expect(() => goFactSource(new Database())).toThrow(/bindGoProject/);
+  });
+
+  it("drops the member names a range, an index or a second result state, and keeps a field", async () => {
+    const at = await packProject({ "app/app.go": "package app\n" });
+
+    expect(at.source.memberName?.(rangeMember(0))).toBeNull();
+    expect(at.source.memberName?.(rangeMember(1))).toBeNull();
+    expect(at.source.memberName?.("1")).toBeNull();
+    expect(at.source.memberName?.("Total")).toBe("Total");
+  });
+
+  it("says a project New function constructs the type it returns, pointer and error included, and a library's constructs nothing it can see", async () => {
+    const at = await packProject({
+      "store/store.go": `package store
+
+type Ledger struct{}
+
+func NewLedger() (*Ledger, error) { return &Ledger{}, nil }
+
+func Newest() *Ledger { return nil }
+
+func NewCount() int { return 1 }
+`,
+      "main.go": `package main
+
+import (
+	"example.com/app/store"
+	"example.com/remote"
+)
+
+func main() {
+	store.NewLedger()
+	store.Newest()
+	store.NewCount()
+	remote.NewClient()
+}
+`,
+    });
+    const constructed = (text: string) =>
+      at.source.constructedClass?.(
+        at.key("main.go", text, "selector_expression"),
+      ) ?? null;
+
+    expect(constructed("store.NewLedger")).toBe("Ledger");
+    expect(constructed("store.Newest")).toBeNull();
+    expect(constructed("store.NewCount")).toBeNull();
+    expect(constructed("remote.NewClient")).toBeNull();
+  });
+
+  it("reads a struct's JSON shape from its tags: the key, an optional field, a dropped one, an embedded struct's fields and a number written as text", async () => {
+    const at = await packProject({ "shapes/shapes.go": SHAPES });
+    const shape = at.call("shapes/shapes.go", "use(").valueAt(0)?.shape?.();
+
+    expect(shape).toMatchObject({
+      type: "record",
+      properties: {
+        id: { type: "text" },
+        total: { type: "integer" },
+        note: {
+          type: "union",
+          variants: expect.arrayContaining([{ type: "undefined" }]),
+        },
+        placed: { type: "text" },
+        Tags: { type: "array", items: { type: "text" } },
+        count: { type: "text" },
+      },
+    });
+    expect(shape?.type === "record" && "Secret" in shape.properties).toBe(
+      false,
+    );
+  });
+
+  it("spells a package member by its import path, and calls a builtin by its own name only where no name hides it", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import (
+	"net/http"
+	"os"
+)
+
+func main() {
+	use(os.Stdout)
+	use(http.DefaultClient)
+	panic("stop")
+}
+
+func shadow(panic func(string)) {
+	panic("mine")
+}
+`,
+    });
+    const selector = (text: string) =>
+      at.key("main.go", text, "selector_expression");
+
+    expect(at.source.spellsGlobal?.(selector("os.Stdout"), "os.Stdout")).toBe(
+      true,
+    );
+    expect(
+      at.source.spellsGlobal?.(
+        selector("http.DefaultClient"),
+        "net/http.DefaultClient",
+      ),
+    ).toBe(true);
+    expect(
+      at.source.callsGlobal?.(
+        at.key("main.go", 'panic("stop")', "call_expression"),
+        "panic",
+      ),
+    ).toBe(true);
+    expect(
+      at.source.callsGlobal?.(
+        at.key("main.go", 'panic("mine")', "call_expression"),
+        "panic",
+      ),
+    ).toBe(false);
+  });
+
+  it("reads a receiver typed as a library type, through a pointer, and a value the run cannot type as no match", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import "example.com/relay"
+
+func send(to *relay.Dispatcher, other any) {
+	to.Dispatch("orders")
+	other.Dispatch("orders")
+}
+`,
+    });
+    const call = (text: string) => at.key("main.go", text, "call_expression");
+    const origin = {
+      origin: "typed",
+      importedFrom: ["example.com/relay"],
+      named: ["Dispatcher"],
+    } as const;
+
+    expect(at.source.typedAs?.(call('to.Dispatch("orders")'), origin)).toBe(
+      true,
+    );
+    expect(at.source.typedAs?.(call('other.Dispatch("orders")'), origin)).toBe(
+      false,
+    );
+  });
+
+  it("reads what encoding/json decodes, called in place and through a decoder built on a stream", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func handle(r *http.Request, body []byte) {
+	var into map[string]any
+	json.Unmarshal(body, &into)
+	decoder := json.NewDecoder(r.Body)
+	decoder.Decode(&into)
+	json.NewEncoder(nil).Encode(into)
+}
+`,
+    });
+    const coded = (text: string, way: "decodedOf" | "encodedOf") => {
+      const found =
+        at.source[way]?.(at.key("main.go", text, "call_expression")) ?? null;
+      return found === null ? null : at.source.textOf(found.value);
+    };
+
+    expect(coded("json.Unmarshal(", "decodedOf")).toBe("body");
+    expect(coded("decoder.Decode(", "decodedOf")).toBe("r.Body");
+    expect(coded("json.NewEncoder(nil).Encode(", "encodedOf")).toBe("into");
+  });
+
+  it("reads literals, a func literal and a map literal by their forms, and a variadic argument's position", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+func main() {
+	run("text", 7, true, nil, func() {}, map[string]int{"a": 1}, []int{1, 2}, rest...)
+}
+`,
+    });
+    const call = at.call("main.go", "run(");
+    const values = [0, 1, 2, 3, 4, 5, 6].map((at) => call.valueAt(at));
+
+    expect(values.slice(0, 3).map((value) => value?.literal?.())).toEqual([
+      "text",
+      7,
+      true,
+    ]);
+    expect(values.map((value) => value?.form?.())).toEqual([
+      "other",
+      "other",
+      "other",
+      "other",
+      "function",
+      "object",
+      "other",
+    ]);
+    expect(
+      at.source.splatsOf?.(at.key("main.go", "run(", "call_expression")),
+    ).toEqual({ positionalFrom: 7, keywords: false });
+  });
+
+  it("reads an effect's arguments as a string, a number, a boolean, nil, a call with its arguments, or the expression as written", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import "strconv"
+
+func record(count int) {
+	emit("orders", 3, false, nil, strconv.Itoa(count), count)
+}
+`,
+    });
+    const call = at.key("main.go", "emit(", "call_expression");
+    const args = [0, 1, 2, 3, 4, 5].map((position) =>
+      at.source.argOf?.(
+        at.call("main.go", "emit(").valueAt(position)?.site?.() ?? call,
+      ),
+    );
+
+    expect(args).toEqual([
+      { kind: "string", value: "orders" },
+      { kind: "number", value: 3 },
+      { kind: "boolean", value: false },
+      { kind: "null" },
+      {
+        kind: "call",
+        callee: "strconv.Itoa",
+        args: [{ kind: "identifier", name: "count" }],
+      },
+      { kind: "identifier", name: "count" },
+    ]);
+  });
+
+  it("says nil writes nothing, lists a list literal's items, and gives the text around each part of a string it can't settle", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+func query(id string) {
+	use(nil, []string{"a", "b"}, "/users/"+id+"/posts", 4)
+}
+`,
+    });
+    const value = (position: number) =>
+      at.call("main.go", "use(").valueAt(position)?.site?.() ?? "";
+
+    expect(at.source.writesNothing?.(value(0))).toBe(true);
+    expect(at.source.writesNothing?.(value(1))).toBe(false);
+    expect(at.source.writtenItemsOf?.(value(1))).toEqual(['"a"', '"b"']);
+    expect(at.source.partsOf?.(value(2))).toEqual(["/users/", "/posts"]);
+    expect(at.source.partsOf?.(value(3))).toBeNull();
+  });
+
+  it("reads a parameter's declared type and the package a receiver's type comes from", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import "example.com/relay"
+
+func send(to *relay.Dispatcher, count int) {
+	to.Dispatch("orders")
+	use(to, count)
+}
+`,
+    });
+    const origin = {
+      origin: "typed",
+      importedFrom: ["example.com/relay"],
+    } as const;
+    const dispatch = at.key("main.go", "to.Dispatch(", "call_expression");
+    const argument = (position: number) =>
+      at.call("main.go", "use(").valueAt(position)?.site?.() ?? "";
+
+    expect(at.source.valueTypedAs?.(argument(0), origin)).toBe(true);
+    expect(at.source.valueTypedAs?.(argument(1), origin)).toBe(false);
+    expect(at.source.declares?.(dispatch, "example.com/relay")).toBe(true);
+    expect(at.source.declares?.(dispatch, "example.com/other")).toBe(false);
+  });
+
+  it("reads the type a New function returns through a package, a type parameter list and a lone result, and no type from three results", async () => {
+    const at = await packProject({
+      "box/box.go": `package box
+
+import "example.com/remote"
+
+type Box[T any] struct{ Item T }
+
+func NewBox() *Box[int] { return nil }
+
+func NewRemote() remote.Client { return remote.Client{} }
+
+func NewTriple() (*Box[int], int, error) { return nil, 0, nil }
+`,
+      "main.go": `package main
+
+import "example.com/app/box"
+
+func main() {
+	box.NewBox()
+	box.NewRemote()
+	box.NewTriple()
+}
+`,
+    });
+    const constructed = (text: string) =>
+      at.source.constructedClass?.(
+        at.key("main.go", text, "selector_expression"),
+      ) ?? null;
+
+    expect(constructed("box.NewBox")).toBe("Box");
+    expect(constructed("box.NewRemote")).toBe("Client");
+    expect(constructed("box.NewTriple")).toBeNull();
+  });
+
+  it("reads no codec from a decoder's other methods, or from a call that builds no coder", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func handle(r *http.Request) {
+	decoder := json.NewDecoder(r.Body)
+	decoder.Buffered()
+	r.Body.Close()
+}
+`,
+    });
+    const call = (text: string) => at.key("main.go", text, "call_expression");
+
+    expect(at.source.decodedOf?.(call("decoder.Buffered("))).toBeNull();
+    expect(at.source.decodedOf?.(call("r.Body.Close("))).toBeNull();
+  });
+
+  it("answers the questions a pack asks of the run as a whole", async () => {
+    const at = await packProject({
+      "store/store.go": "package store\n\nfunc Save(id string) {}\n",
+      "main.go": `package main
+
+import "example.com/app/store"
+
+func main() {
+	store.Save("a-1")
+}
+`,
+    });
+    const save = at.key("main.go", 'store.Save("a-1")', "call_expression");
+    const argument =
+      at.call("main.go", "store.Save(").valueAt(0)?.site?.() ?? "";
+
+    expect(at.source.importsProjectFile?.("example.com/app/store")).toBe(true);
+    expect(at.source.importsProjectFile?.("example.com/remote")).toBe(false);
+    expect(at.source.takingArms?.(new Map()).memberName?.("Save")).toBe("Save");
+    expect(
+      Array.isArray(
+        at.source.anchorCalls(save, {
+          origin: "imported",
+          importedFrom: ["example.com/app/store"],
+        }),
+      ),
+    ).toBe(true);
+    expect(at.source.writtenUnder?.(argument, save)).toBeNull();
+    expect(
+      at.source.urlOf?.(argument, undefined, {
+        call: save,
+        at: { keyword: "id" },
+      }),
+    ).toEqual({ path: "a-1", host: undefined });
+  });
+
+  it("evaluates a path with a loop's variable bound by name", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+func main() {
+	for _, name := range []string{"a", "b"} {
+		get("/items/" + name)
+	}
+}
+`,
+    });
+    const path = at.call("main.go", "get(").valueAt(0);
+
+    expect(path?.evaluatedWith?.(new Map([["name", "a"]]))).toBe("/items/a");
+  });
+});
