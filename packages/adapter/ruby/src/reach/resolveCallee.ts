@@ -20,6 +20,8 @@ import {
   classMemberName,
   couldBeSettled,
   dispatchOutcomes,
+  returnedOutcome,
+  returnedValues,
   SELF_AS_CLASS_NAME,
   selfFormOf,
   selfResultOf,
@@ -178,11 +180,18 @@ function followed(target: ReachedFunction): CalleeResolution {
 /** A call whose receiver goes to the rules, and the method called on it. */
 interface ReceiverSpelling {
   readonly kind: "receiver";
+  readonly receiver: RbNode;
   /** The key to ask the rules about for the receiver expression. */
   readonly key: string;
   readonly method: string;
   /** Whether the receiver is the class itself, as in `Klass.build`, instead of an instance. */
   readonly onClassItself: boolean;
+}
+
+/** What the rules settled a receiver on, and the objects it may be. */
+interface ReceiverValue {
+  readonly outcome: CalleeOutcome;
+  readonly objects: readonly string[];
 }
 
 /** How a callee is resolved: through the receiver's key, as a name Ruby looks up on `self`, or not at all. */
@@ -236,7 +245,12 @@ export function resolveCallee(
   if (spelling.kind === "implicitSelf") {
     return resolveImplicitSelf(spelling.name, site, ctx);
   }
-  return asCallee(spelling, outcomeFor(spelling.key, ctx, read), site, ctx);
+  return asCallee(
+    spelling,
+    receiverValue(spelling, site, ctx, read),
+    site,
+    ctx,
+  );
 }
 
 /**
@@ -254,6 +268,7 @@ export function resolveMethodOn(
   const key = readKey(site.file, receiver, site.method);
   const spelling: ReceiverSpelling = {
     kind: "receiver",
+    receiver,
     key,
     method,
     onClassItself: readsOffClassItself(
@@ -262,7 +277,7 @@ export function resolveMethodOn(
       classLocalsFor(receiver, site),
     ),
   };
-  return asCallee(spelling, outcomeFor(key, ctx), site, ctx);
+  return asCallee(spelling, receiverValue(spelling, site, ctx), site, ctx);
 }
 
 /**
@@ -384,14 +399,83 @@ function sendFits(
     definesClassMethod(target.node, ctx.bodyBlocks) === toClass;
 }
 
-function outcomeFor(
-  key: string,
+function receiverValue(
+  spelling: ReceiverSpelling,
+  site: CallSite,
   ctx: ReachContext,
   read?: CalleeSpellings,
-): CalleeOutcome {
-  return (
-    read?.outcomes.get(key) ?? calleeOutcomeOf(ctx.facts, key, RUBY_PROGRAM)
-  );
+): ReceiverValue {
+  const onSubclass = returnedOnSubclass(spelling, site, ctx);
+  if (onSubclass !== null) {
+    return onSubclass;
+  }
+  const outcome =
+    read?.outcomes.get(spelling.key) ??
+    calleeOutcomeOf(ctx.facts, spelling.key, RUBY_PROGRAM);
+  return { outcome, objects: objectsBehind(ctx.facts, spelling.key) };
+}
+
+/**
+ * What a receiver that is a call on `self` gives back on the subclass a
+ * method runs on: what the method the subclass's own lookup finds
+ * returns, where the rules read the base class's method. Null for any
+ * other receiver, in a method running on its own class, for a call that
+ * gives back `self` or one made from it, as `new` does, which `asCallee`
+ * already reads as the subclass, and when the lookup doesn't find a
+ * method, as for a has_many the pack declares, which leaves the rules'
+ * answer.
+ */
+function returnedOnSubclass(
+  spelling: ReceiverSpelling,
+  site: CallSite,
+  ctx: ReachContext,
+): ReceiverValue | null {
+  if (
+    site.receiverClass === undefined ||
+    ctx.facts.lookup("call", 0, spelling.key).length === 0 ||
+    ownReceiverForm(spelling.key, site, ctx) !== null ||
+    selfResultOf(ctx.facts, spelling.key) !== null
+  ) {
+    return null;
+  }
+  const sent = spellingFor(spelling.receiver, site);
+  if (sent.kind !== "implicitSelf") {
+    return null;
+  }
+  const runs = resolveImplicitSelf(sent.name, site, ctx);
+  if (runs.kind !== "followed") {
+    return null;
+  }
+  const functionKey = nodeId(runs.target.file, runs.target.node);
+  return {
+    outcome: returnedOutcome(ctx.facts, functionKey, RUBY_PROGRAM),
+    objects: objectsReturnedBy(functionKey, ctx),
+  };
+}
+
+/**
+ * The class every method a call may run returns one of, as when a
+ * subclass overrides `new_request` and both build a `Request`. Null
+ * when any of them returns something else, or more than one thing.
+ */
+function oneClassReturned(
+  callees: readonly string[],
+  ctx: ReachContext,
+): string | null {
+  const returned = callees.map((callee) => objectsReturnedBy(callee, ctx));
+  const only = returned[0]?.length === 1 ? returned[0][0] : undefined;
+  return only !== undefined &&
+    ctx.classNames.has(only) &&
+    returned.every((objects) => objects.length === 1 && objects[0] === only)
+    ? only
+    : null;
+}
+
+/** The objects a method gives back, from every place it returns. */
+function objectsReturnedBy(functionKey: string, ctx: ReachContext): string[] {
+  const returned = returnedValues(ctx.facts, functionKey);
+  resolveValues(ctx.facts, returned);
+  return [...new Set(returned.flatMap((key) => objectsBehind(ctx.facts, key)))];
 }
 
 /**
@@ -437,13 +521,11 @@ export function readsAsACall(
   if (spelling.kind !== "receiver") {
     return false;
   }
-  const outcome = outcomeFor(spelling.key, ctx, read);
+  const { outcome, objects } = receiverValue(spelling, site, ctx, read);
   return (
     outcome.kind === "function" ||
     outcome.kind === "object" ||
-    objectsBehind(ctx.facts, spelling.key).some((key) =>
-      ctx.classNames.has(key),
-    )
+    objects.some((key) => ctx.classNames.has(key))
   );
 }
 
@@ -484,6 +566,7 @@ function spellingFor(call: RbNode, site: CallSite): CalleeSpelling {
   const key = readKey(site.file, receiver, site.method);
   return {
     kind: "receiver",
+    receiver,
     key,
     method: methodName,
     onClassItself: readsOffClassItself(
@@ -510,17 +593,22 @@ function classLocalsFor(call: RbNode, site: CallSite): ReadonlySet<string> {
 
 function asCallee(
   spelling: ReceiverSpelling,
-  outcome: CalleeOutcome,
+  { outcome, objects }: ReceiverValue,
   site: CallSite,
   ctx: ReachContext,
 ): CalleeResolution {
   if (outcome.kind === "severalSources") {
-    return stop("multipleSources");
+    const returned =
+      outcome.callees === undefined
+        ? null
+        : oneClassReturned(outcome.callees, ctx);
+    return returned === null
+      ? stop("multipleSources")
+      : methodOnObject(spelling, returned, ctx);
   }
   if (outcome.kind === "callerSupplied") {
     return fromCaller(spelling, outcome.key, site);
   }
-  const objects = objectsBehind(ctx.facts, spelling.key);
   if (objects.length > 1) {
     return stop("multipleSources");
   }

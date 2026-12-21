@@ -876,6 +876,197 @@ describe("reading a value under one construction", () => {
   });
 });
 
+describe("a method a base class calls on self", () => {
+  function sourceOf(key: string): string {
+    const at = key.lastIndexOf(":");
+    const [start, end] = key
+      .slice(at + 1)
+      .split("-")
+      .map(Number);
+    return fs
+      .readFileSync(key.slice(0, at), "utf8")
+      .slice(start, end)
+      .replace(/\s+/g, " ");
+  }
+
+  /** What the `mode` parameter of the method in `server.py` is written as. */
+  async function modeInServer(
+    files: Record<string, string>,
+  ): Promise<string | null> {
+    const { facts, dir } = await factsFor(files);
+    const serverPath = path.join(dir, "server.py");
+    const param = facts
+      .facts("paramNamed")
+      .find(
+        (row) =>
+          String(row[0]).startsWith(serverPath) && String(row[1]) === "mode",
+      );
+    if (param === undefined) {
+      throw new Error("server.py has no mode parameter");
+    }
+    const written = writtenValueOf(facts, String(param[2]));
+    return written === null ? null : sourceOf(written);
+  }
+
+  const SERVER = [
+    "from base import Base",
+    "",
+    "class Server(Base):",
+    "    def configure(self, mode):",
+    "        return mode",
+    "",
+  ].join("\n");
+
+  it("passes what a call on self sends to a subclass's override", async () => {
+    expect(
+      await modeInServer({
+        "base.py": [
+          "class Base:",
+          "    def start(self):",
+          '        return self.configure("prod")',
+          "",
+          "    def configure(self, mode):",
+          "        return mode",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toBe('"prod"');
+  });
+
+  it("passes it to the override of an abstract method", async () => {
+    expect(
+      await modeInServer({
+        "base.py": [
+          "from abc import ABC, abstractmethod",
+          "",
+          "class Base(ABC):",
+          "    def start(self):",
+          '        return self.configure("prod")',
+          "",
+          "    @abstractmethod",
+          "    def configure(self, mode): ...",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toBe('"prod"');
+  });
+
+  it("passes it to the override of a method that only raises NotImplementedError", async () => {
+    expect(
+      await modeInServer({
+        "base.py": [
+          "class Base:",
+          "    def start(self):",
+          '        return self.configure("prod")',
+          "",
+          "    def configure(self, mode):",
+          "        raise NotImplementedError",
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toBe('"prod"');
+  });
+
+  it("passes it to a subclass's override for a call on cls in a class method", async () => {
+    expect(
+      await modeInServer({
+        "base.py": [
+          "class Base:",
+          "    @classmethod",
+          "    def start(cls):",
+          '        return cls.configure("prod")',
+          "",
+          "    @classmethod",
+          "    def configure(cls, mode):",
+          "        raise NotImplementedError",
+          "",
+        ].join("\n"),
+        "server.py": [
+          "from base import Base",
+          "",
+          "class Server(Base):",
+          "    @classmethod",
+          "    def configure(cls, mode):",
+          "        return mode",
+          "",
+        ].join("\n"),
+      }),
+    ).toBe('"prod"');
+  });
+
+  it("passes nothing to an override from a call on super()", async () => {
+    expect(
+      await modeInServer({
+        "base.py": [
+          "class Root:",
+          "    def configure(self, mode):",
+          "        return mode",
+          "",
+          "class Base(Root):",
+          "    def configure(self, mode):",
+          '        return super().configure("prod")',
+          "",
+        ].join("\n"),
+        "server.py": SERVER,
+      }),
+    ).toBeNull();
+  });
+
+  it("passes nothing to a subclass's method of a name Python mangles", async () => {
+    expect(
+      await modeInServer({
+        "base.py": [
+          "class Base:",
+          "    def start(self):",
+          '        return self.__configure("prod")',
+          "",
+          "    def __configure(self, mode):",
+          "        return mode",
+          "",
+        ].join("\n"),
+        "server.py": [
+          "from base import Base",
+          "",
+          "class Server(Base):",
+          "    def __configure(self, mode):",
+          "        return mode",
+          "",
+        ].join("\n"),
+      }),
+    ).toBeNull();
+  });
+
+  it("reads a value off self as the class's own member, whatever a subclass overrides", async () => {
+    const { facts, dir } = await factsFor({
+      "base.py": [
+        "class Base:",
+        "    def start(self):",
+        '        return self.configure("prod")',
+        "",
+        "    def configure(self, mode):",
+        "        return mode",
+        "",
+      ].join("\n"),
+      "server.py": SERVER,
+    });
+    const basePath = path.join(dir, "base.py");
+    const read = facts
+      .facts("readsProperty")
+      .find(
+        (row) =>
+          String(row[2]) === "configure" && String(row[0]).startsWith(basePath),
+      );
+    const fileOf = (key: string): string =>
+      path.basename(key.slice(0, key.lastIndexOf(":")));
+    expect(resolvedAfterAsking(facts, String(read?.[0])).map(fileOf)).toEqual([
+      "base.py",
+    ]);
+  });
+});
+
 function attributeRead(db: Database, name: string): string {
   const row = db.facts("readsProperty").find((one) => String(one[2]) === name);
   if (row === undefined) {

@@ -84,6 +84,74 @@ export const SELF_RULES: readonly Rule[] = [
     ],
     "a name for what it returned",
   ),
+
+  // The class a method's own receiver is one of, or is. TypeScript keys
+  // `this` in a static method on the class itself. Each is asked from the
+  // receiver and from the class, so the class's side comes first.
+  rule(
+    "receiverClass",
+    [v("s"), v("c")],
+    [
+      lit("instanceOf", v("s"), v("c")),
+      lit("selfReceiver", v("f"), v("s"), SELF_AS_INSTANCE),
+    ],
+    "one of the class",
+  ),
+  rule(
+    "receiverClass",
+    [v("s"), v("c")],
+    [
+      lit("binds", v("s"), v("c")),
+      lit("selfReceiver", v("f"), v("s"), SELF_AS_CLASS),
+    ],
+    "the class, by a name",
+  ),
+  rule(
+    "receiverClass",
+    [v("s"), v("s")],
+    [
+      lit("selfReceiver", v("f"), v("s"), SELF_AS_CLASS),
+      lit("objectValue", v("s")),
+    ],
+    "the class itself",
+  ),
+
+  // A read off a method's own receiver runs what a subclass declares
+  // under that name when the method runs on that subclass. Only a call
+  // reads this: a value read off the receiver stays the class's own.
+  rule(
+    "overridingMember",
+    [v("x"), v("m")],
+    // The read is written last: asked from the member, demand would
+    // otherwise go through every read of the name before the class.
+    [
+      lit("dispatchedName", v("n")),
+      lit("selfBehind", v("o"), v("s"), v("form")),
+      lit("receiverClass", v("s"), v("c")),
+      lit("overriddenIn", v("c"), v("n"), v("m")),
+      lit("readsProperty", v("x"), v("o"), v("n")),
+    ],
+    "a subclass's member",
+  ),
+  rule(
+    "overriddenIn",
+    [v("c"), v("n"), v("m")],
+    [
+      lit("childDeclares", v("b"), v("n"), v("m")),
+      lit("hasAncestor", v("b"), v("c")),
+    ],
+  ),
+  // Walked forward from each class declaring the name: walking back from
+  // the base would ask what every base in the project comes to.
+  rule(
+    "childDeclares",
+    [v("b"), v("n"), v("m")],
+    [
+      lit("holdsProperty", v("d"), v("n"), v("m")),
+      lit("extends", v("d"), v("x")),
+      lit("comesTo", v("x"), v("b")),
+    ],
+  ),
 ];
 
 /** What asking `wanted` about a key says about the receivers behind it. */

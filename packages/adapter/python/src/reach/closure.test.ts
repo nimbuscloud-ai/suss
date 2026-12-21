@@ -103,6 +103,117 @@ function calls(
 }
 
 describe("the functions a route reaches", () => {
+  it("reads a call on what a call on self gave back against the subclass the method runs on", async () => {
+    write("app/main.py", [
+      ...APP_HEADER,
+      "class CreateLedger:",
+      "    def post(self):",
+      "        return 1",
+      "",
+      "class VoidLedger:",
+      "    def post(self):",
+      "        return 2",
+      "",
+      "class BaseJob:",
+      "    def finish(self):",
+      "        return self.ledger().post()",
+      "",
+      "class CreateJob(BaseJob):",
+      "    def ledger(self):",
+      "        return CreateLedger()",
+      "",
+      "class VoidJob(BaseJob):",
+      "    def ledger(self):",
+      "        return VoidLedger()",
+      "",
+      '@app.post("/create")',
+      "def create():",
+      "    return CreateJob().finish()",
+      "",
+      '@app.post("/any")',
+      "def any_job():",
+      "    return BaseJob().finish()",
+    ]);
+
+    const summaries = await extract();
+    const posted = summaries.find(
+      (summary) =>
+        summary.identity.name === "post" &&
+        summary.identity.exportPath?.[0] === "CreateLedger",
+    );
+    const onCreate = unitOn(summaries, "finish", "CreateJob");
+    expect(calls(onCreate)).toContainEqual([
+      "self.ledger().post",
+      summaryIdentifier(posted as BehavioralSummary),
+    ]);
+    expect(onCreate.gaps).toEqual([]);
+    // On its own class `ledger` is declared by neither BaseJob nor its bases.
+    const own = unitNamed(summaries, "finish");
+    expect(own.gaps.map((gap) => [gap.callee, gap.description])).toEqual([
+      ["self.ledger", expect.stringContaining("in a mixin")],
+    ]);
+  });
+
+  /**
+   * The gaps for `callee` in `finish`, written in `BaseJob` (declared as
+   * `base`) as `self.ledger().post()` and then `callee`, run on CreateJob,
+   * which keeps a summary since it links the ledger, and on its own class.
+   */
+  async function finishGapsFor(
+    base: string,
+    callee: string,
+  ): Promise<{ onCreate: string[]; own: string[] }> {
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from somelib import Worker",
+      "",
+      "class CreateLedger:",
+      "    def post(self):",
+      "        return 1",
+      "",
+      `${base}:`,
+      "    def finish(self):",
+      "        self.ledger().post()",
+      `        return ${callee}("done")`,
+      "",
+      "class CreateJob(BaseJob):",
+      "    def ledger(self):",
+      "        return CreateLedger()",
+      "",
+      '@app.post("/create")',
+      "def create():",
+      "    return CreateJob().finish()",
+    ]);
+
+    const summaries = await extract();
+    const onCreate = unitOn(summaries, "finish", "CreateJob");
+    expect(calls(onCreate)).toContainEqual([
+      "self.ledger().post",
+      summaryIdentifier(unitNamed(summaries, "post")),
+    ]);
+    const described = (summary: BehavioralSummary) =>
+      summary.gaps
+        .filter((gap) => gap.callee === callee)
+        .map((gap) => gap.description ?? "");
+    return {
+      onCreate: described(onCreate),
+      own: described(unitOn(summaries, "finish", undefined)),
+    };
+  }
+
+  it("reads a call on what a library method returned as its own class does, on a subclass", async () => {
+    const gaps = await finishGapsFor(
+      "class BaseJob(Worker)",
+      "self.client().publish",
+    );
+    expect(gaps.onCreate).toEqual(gaps.own);
+  });
+
+  it("reads a call on what a method no class declares returned as its mixin does, on a subclass", async () => {
+    const gaps = await finishGapsFor("class BaseJob", "self.redis().publish");
+    expect(gaps.onCreate).toEqual(gaps.own);
+  });
+
   it("gives a helper the route calls a library summary and links the call to it", async () => {
     write("app/store.py", ["def read_orders():", "    return fetch_all()"]);
     write("app/main.py", [

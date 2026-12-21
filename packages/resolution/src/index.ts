@@ -3,6 +3,8 @@ export {
   calleeOutcomeOf,
   calleeOutcomes,
   couldBeSettled,
+  returnedOutcome,
+  returnedValues,
   writtenSourcesOf,
 } from "./callee.js";
 export {
@@ -1897,6 +1899,13 @@ const STATED_RULES = [
       lit("readsProperty", v("c"), v("o"), v("n")),
       lit("call", v("r"), v("c")),
     ],
+  ),
+  // A method called on the receiver of a base class's method, which runs
+  // a subclass's override when the method runs on that subclass.
+  rule(
+    "callsFunction",
+    [v("r"), v("f")],
+    [lit("overridingMember", v("c"), v("f")), lit("call", v("r"), v("c"))],
   ),
   // A name bound to a factory's result, called: `const get =
   // makeReader(env)` then `get(name)`. Written from the factory's call so

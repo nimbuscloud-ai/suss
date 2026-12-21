@@ -24,7 +24,12 @@ export type CalleeOutcome =
   /** One object in this run, which is a class where a language writes classes as objects. */
   | { readonly kind: "object"; readonly key: string }
   /** More than one, so no single answer, and `sources` tells them apart. */
-  | { readonly kind: "severalSources"; readonly sources: readonly string[] }
+  | {
+      readonly kind: "severalSources";
+      readonly sources: readonly string[];
+      /** Set when the value is what a call returns and each source is a function that call may run. */
+      readonly callees?: readonly string[];
+    }
   /** A parameter, whose key is here so a caller can say whose parameter it is. */
   | { readonly kind: "callerSupplied"; readonly key: string }
   /** Something a dependency built, or a name from a module this run never read. */
@@ -165,6 +170,8 @@ function outcomeKey(outcome: CalleeOutcome): string {
   return outcome.kind;
 }
 
+const FUNCTION_SOURCE = "function:";
+
 /** A base the rules did settle leaves the member undeclared; every other stop passes along. */
 const THROUGH_BASE: Partial<Record<CalleeOutcome["kind"], CalleeOutcome>> = {
   function: UNDECLARED,
@@ -239,9 +246,25 @@ class Reading {
     }
     const call = this.db.lookup("call", 0, key)[0];
     if (call !== undefined) {
-      return this.through(THROUGH_CALL, String(call[1]));
+      return this.throughCall(String(call[1]));
     }
     return this.fromWrites(key);
+  }
+
+  /** What a call gives back when the rules settled nothing, read from what it calls. */
+  private throughCall(callee: string): Found {
+    const found = this.through(THROUGH_CALL, callee);
+    if (found.outcome.kind !== "severalSources") {
+      return found;
+    }
+    const callees = found.outcome.sources.flatMap((source) =>
+      source.startsWith(FUNCTION_SOURCE)
+        ? [source.slice(FUNCTION_SOURCE.length)]
+        : [],
+    );
+    return callees.length < found.outcome.sources.length
+      ? found
+      : { ...found, outcome: { ...found.outcome, callees } };
   }
 
   private through(
@@ -262,27 +285,59 @@ class Reading {
    * started with rather than counting as a second source.
    */
   private fromWrites(key: string): Found {
-    const found = new Map<string, CalleeOutcome>();
+    const outcomes: CalleeOutcome[] = [];
     let looped = false;
     for (const source of writtenSourcesOf(this.db, key)) {
       const from = this.walk(source);
       looped = looped || from.looped;
-      if (from.outcome.kind !== "undeclared") {
-        found.set(outcomeKey(from.outcome), from.outcome);
-      }
+      outcomes.push(from.outcome);
     }
     if (isParameter(this.db, key)) {
-      found.set("callerSupplied", { kind: "callerSupplied", key });
+      outcomes.push({ kind: "callerSupplied", key });
     }
-    if (found.size > 1) {
-      return {
-        outcome: { kind: "severalSources", sources: [...found.keys()] },
-        looped,
-      };
-    }
-    const only = [...found.values()][0];
-    return { outcome: only ?? whereItCameFrom(this.db, key), looped };
+    return {
+      outcome: agreedOutcome(outcomes) ?? whereItCameFrom(this.db, key),
+      looped,
+    };
   }
+}
+
+/**
+ * The one outcome several sources agree on, or `severalSources` when they
+ * differ. Undefined when none of them says anything.
+ */
+function agreedOutcome(
+  outcomes: readonly CalleeOutcome[],
+): CalleeOutcome | undefined {
+  const found = new Map<string, CalleeOutcome>();
+  for (const outcome of outcomes) {
+    if (outcome.kind !== "undeclared") {
+      found.set(outcomeKey(outcome), outcome);
+    }
+  }
+  if (found.size > 1) {
+    return { kind: "severalSources", sources: [...found.keys()] };
+  }
+  return [...found.values()][0];
+}
+
+/**
+ * What a call gives back when the walk knows the one function it runs.
+ * The rules answer for every function the call may run, and on a
+ * subclass fewer of them run.
+ */
+export function returnedOutcome(
+  db: Database,
+  functionKey: string,
+  program: OnDemandRules = resolutionProgram(),
+): CalleeOutcome {
+  const outcomes = calleeOutcomes(db, returnedValues(db, functionKey), program);
+  return agreedOutcome([...outcomes.values()]) ?? UNDECLARED;
+}
+
+/** The values a function returns, one for each place it returns from. */
+export function returnedValues(db: Database, functionKey: string): string[] {
+  return db.lookup("returnsValue", 0, functionKey).map((row) => String(row[1]));
 }
 
 /** A parameter, so whichever function runs this call decides what the value is. */

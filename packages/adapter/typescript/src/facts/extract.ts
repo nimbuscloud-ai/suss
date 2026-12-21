@@ -32,6 +32,8 @@ import {
   NAMED_STORE_NAME,
   NAMESPACE_IMPORT_NAME,
   RECEIVER_STORE_NAME,
+  SELF_AS_CLASS_NAME,
+  SELF_AS_INSTANCE_NAME,
   SPREAD_ENTRY,
   type TemplatePiece,
   VALUE_ENTRY,
@@ -1207,11 +1209,21 @@ function receiverKeyOf(
     }
     if (Node.isClassDeclaration(at)) {
       emitClassFacts(db, table, at);
-      if (thisIsTheClass(expression)) {
-        return nodeId(at);
+      const onClass = thisIsTheClass(expression);
+      const receiver = onClass ? nodeId(at) : `${nodeId(at)}#this`;
+      if (!onClass) {
+        fact(db, "instanceOf", receiver, nodeId(at));
       }
-      const receiver = `${nodeId(at)}#this`;
-      fact(db, "instanceOf", receiver, nodeId(at));
+      const member = enclosingClassMember(expression);
+      if (member !== undefined) {
+        fact(
+          db,
+          "selfReceiver",
+          nodeId(member),
+          receiver,
+          onClass ? SELF_AS_CLASS_NAME : SELF_AS_INSTANCE_NAME,
+        );
+      }
       return receiver;
     }
   }
@@ -1248,7 +1260,16 @@ function spellsClassMembers(declaration: ClassDeclaration): boolean {
  * of the member around it.
  */
 function thisIsTheClass(expression: Node): boolean {
-  const member = expression.getFirstAncestor(
+  const member = enclosingClassMember(expression);
+  if (member === undefined || Node.isConstructorDeclaration(member)) {
+    return false;
+  }
+  return Node.isClassStaticBlockDeclaration(member) || member.isStatic();
+}
+
+/** The member of a class an expression is written in: a method, an accessor, a field's initializer or a static block. */
+function enclosingClassMember(expression: Node) {
+  return expression.getFirstAncestor(
     (at) =>
       Node.isClassStaticBlockDeclaration(at) ||
       Node.isConstructorDeclaration(at) ||
@@ -1257,10 +1278,6 @@ function thisIsTheClass(expression: Node): boolean {
       Node.isGetAccessorDeclaration(at) ||
       Node.isSetAccessorDeclaration(at),
   );
-  if (member === undefined || Node.isConstructorDeclaration(member)) {
-    return false;
-  }
-  return Node.isClassStaticBlockDeclaration(member) || member.isStatic();
 }
 
 /**
@@ -2149,18 +2166,15 @@ export function emitClassFacts(
 
   for (const method of declaration.getMethods()) {
     const methodId = emitFunctionDeclaration(db, table, method);
-    fact(
-      db,
-      "holdsProperty",
-      id,
-      recordedMemberName(declaration, method),
-      methodId,
-    );
+    const name = recordedMemberName(declaration, method);
+    fact(db, "holdsProperty", id, name, methodId);
+    emitDispatchedName(db, method, name);
     emitDecorators(db, table, methodId, method.getDecorators());
   }
 
   for (const property of declaration.getProperties()) {
     const name = recordedMemberName(declaration, property);
+    emitDispatchedName(db, property, name);
     emitFieldStores(db, table, id, name, property);
     const initializer = property.getInitializer();
     if (initializer !== undefined && settlesOnItsInitializer(property)) {
@@ -2178,6 +2192,17 @@ export function emitClassFacts(
     id,
     declaration.getStaticBlocks().flatMap((block) => block.getStatements()),
   );
+}
+
+/** A `#name` stays with the class that writes it, so only other names reach a subclass's member. */
+function emitDispatchedName(
+  db: Database,
+  member: MethodDeclaration | PropertyDeclaration,
+  name: string,
+): void {
+  if (!Node.isPrivateIdentifier(member.getNameNode())) {
+    fact(db, "dispatchedName", name);
+  }
 }
 
 /**

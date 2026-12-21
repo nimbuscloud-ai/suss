@@ -229,6 +229,16 @@ const CALLER_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
   )
   .map((one) => one.demand);
 
+/**
+ * A rule asking what a subclass of a class declares under a name is the
+ * rules saying they need the class's subclasses. Those import the class's
+ * file, the way its callers do, so the same files are read. The class is
+ * the first column of the relation, so it is the first of the demand row.
+ */
+const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
+  .filter((one) => one.relation === "overriddenIn" && one.bound[0] === true)
+  .map((one) => one.demand);
+
 export interface ExplainCallableOptions {
   /** A second file to walk out from; see `resolveCallable`. */
   alsoFrom?: SourceFile;
@@ -2603,15 +2613,16 @@ export class ResolutionStore {
   }
 
   /**
-   * The files of the functions whose callers the rules are waiting on.
-   * The unrestricted program says nothing about which functions those
-   * are, so every file read this round is one.
+   * The files of the functions whose callers the rules are waiting on,
+   * and of the classes whose subclasses they are waiting on. The
+   * unrestricted program says nothing about which those are, so every
+   * file read this round is one.
    */
   private demandedCallees(readThisRound: readonly SourceFile[]): SourceFile[] {
     if (RESOLUTION_PROGRAM.demands.length === 0) {
       return [...readThisRound];
     }
-    return CALLER_DEMANDS.flatMap((relation) =>
+    return [...CALLER_DEMANDS, ...SUBCLASS_DEMANDS].flatMap((relation) =>
       this.db.facts(relation).flatMap((tuple) => {
         const callee = this.table.byId.get(String(tuple[0]));
         return callee === undefined ? [] : [callee.getSourceFile()];

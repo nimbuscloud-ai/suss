@@ -2187,6 +2187,7 @@ function emitClassFacts(emitter: Emitter, cls: PyNode): string {
           left.text,
           valueKey(emitter, right),
         );
+        emitDispatchedName(emitter, left.text);
         emitFieldCall(emitter, classKey, left.text, member, right);
       }
       continue;
@@ -2201,6 +2202,7 @@ function emitClassFacts(emitter: Emitter, cls: PyNode): string {
       for (const held of readUnderName(emitter, part, memberKey)) {
         add(emitter, "holdsProperty", classKey, name.text, held);
       }
+      emitDispatchedName(emitter, name.text);
       // A read of the name gives what the getter returns, so the getter
       // itself is not under the name, and its writes to the receiver
       // reach the class through this instead.
@@ -2215,6 +2217,17 @@ function emitClassFacts(emitter: Emitter, cls: PyNode): string {
   emitBodyCallPositions(emitter, classKey, statements);
 
   return classKey;
+}
+
+/**
+ * Python renames a `__name` written in a class body to one only that
+ * class has, so a subclass's `__name` never overrides it. A dunder such
+ * as `__init__` keeps its name.
+ */
+function emitDispatchedName(emitter: Emitter, name: string): void {
+  if (!name.startsWith("__") || name.endsWith("__")) {
+    add(emitter, "dispatchedName", name);
+  }
 }
 
 /** The decorators that make a def a property, as the source spells them. */
