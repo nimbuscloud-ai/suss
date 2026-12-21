@@ -58,6 +58,8 @@ export interface ExpressionContext {
   readonly macros: readonly MacroDeclaration[];
   /** Each macro call and attribute, as the walk reads them. */
   readonly read: MacroRead[];
+  /** Each expression or item of a macro's tokens parsed again that the walk reads, for the name walk to read too. */
+  readonly reparsed: RustNode[];
 }
 
 export function rowsOf(ctx: ExpressionContext): AddRow {

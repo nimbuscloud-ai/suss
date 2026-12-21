@@ -81,6 +81,12 @@ function walk(ctx: ExpressionContext, root: RustNode): void {
   }
 }
 
+/** Walks a node of a macro's tokens parsed again, and keeps it for the name walk. */
+function walkReparsed(ctx: ExpressionContext, node: RustNode): void {
+  ctx.reparsed.push(node);
+  walk(ctx, node);
+}
+
 /** A call's arguments, with `name = value` written in a macro or an attribute as a keyword argument. */
 function macroArguments(call: RustNode): CallArguments {
   const positional: RustNode[] = [];
@@ -128,7 +134,11 @@ function capturedKey(
     format,
   );
   const name = root.namedChildren[0]?.namedChildren[0];
-  return name?.type === "identifier" ? nodeKey(ctx.path, name) : null;
+  if (name?.type !== "identifier") {
+    return null;
+  }
+  ctx.reparsed.push(name);
+  return nodeKey(ctx.path, name);
 }
 
 /** The key of the value one `{..}` writes, or null when it isn't written as this reader reads. */
@@ -273,7 +283,7 @@ function jsonExpressionKey(
   if (root.hasError || argument === undefined || others.length > 0) {
     return null;
   }
-  walk(ctx, argument);
+  walkReparsed(ctx, argument);
   return valueKeyOf(ctx.path, argument);
 }
 
@@ -425,11 +435,17 @@ const FORM_EMITTERS: FormEmitters = {
       addTemplateRows(rowsOf(ctx), key, template);
     }
     walk(ctx, call.childForFieldName("arguments") ?? call);
+    // The name walk reads only a keyword argument's value. The `leg` in
+    // `leg = ..` says which argument it is, and writes to no local.
+    ctx.reparsed.push(
+      ...args.positional,
+      ...args.keyword.map(([, value]) => value),
+    );
     return { form: "argumentList" };
   },
   list: (ctx, invocation, { list }) => {
     for (const element of list.namedChildren) {
-      walk(ctx, element);
+      walkReparsed(ctx, element);
     }
 
     emitArray(ctx, list, nodeKey(ctx.path, invocation));
@@ -462,7 +478,7 @@ const FORM_EMITTERS: FormEmitters = {
   },
   items: (ctx, _invocation, { items }) => {
     for (const item of items) {
-      walk(ctx, item);
+      walkReparsed(ctx, item);
     }
     return { form: "items" };
   },
@@ -582,9 +598,16 @@ export interface FileExpressions {
   readonly macros: readonly MacroDeclaration[];
 }
 
-/** Each macro call and attribute of one file, and the form it was read in or why it was left unread. */
 export interface ExpressionFacts {
+  /** Each macro call and attribute of the file, and the form it was read in or why it was left unread. */
   readonly macros: readonly MacroRead[];
+  /**
+   * Each expression or item of a macro's tokens that was parsed again and
+   * read, in source order. Their names are read by walking each one with
+   * the name visitors. An attribute's arguments are left out, since they
+   * are written for the attribute's macro rather than read as code.
+   */
+  readonly reparsed: readonly RustNode[];
 }
 
 /**
@@ -594,6 +617,7 @@ export interface ExpressionFacts {
  */
 export function emitExpressionFacts(file: FileExpressions): ExpressionFacts {
   const read: MacroRead[] = [];
-  walk({ ...file, read }, file.root);
-  return { macros: read };
+  const reparsed: RustNode[] = [];
+  walk({ ...file, read, reparsed }, file.root);
+  return { macros: read, reparsed };
 }
