@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { goFixture } from "../__fixtures__/goProject.js";
 import { bindGoEvaluator } from "../values/evaluator.js";
+import { bodyReadingIn, goBodyPaths } from "./bodyPaths.js";
 import { operandsOf, predicateOf } from "./predicates.js";
 
 import type { GoFixture } from "../__fixtures__/goProject.js";
@@ -421,5 +422,78 @@ describe("the operands of a Go condition", () => {
       "resp.StatusCode",
     ]);
     expect(operands("i++", "inc_statement")).toEqual([]);
+  });
+});
+
+describe("the conditions a body's paths give a unit", () => {
+  it("states each path's conditions with their predicates, for every exit and for the paths off the end", async () => {
+    const at = await project(`package app
+
+func get(code int, skip bool) string {
+	if code == 404 {
+		return "missing"
+	}
+	if skip {
+		return ""
+	}
+	return "ok"
+}
+
+func touch(skip bool) {
+	if skip {
+		return
+	}
+}
+`);
+    const reading = bodyReadingIn(at, at.path("app/app.go"));
+    if (reading === null) {
+      throw new Error("app.go was not read");
+    }
+    const paths = goBodyPaths(
+      at.node("app/app.go", "func get", "function_declaration"),
+      reading,
+    );
+    const [missing] = paths.exits;
+
+    expect(missing?.paths.map((path) => path.unitConditions)).toEqual([
+      [
+        {
+          sourceText: "code == 404",
+          structured: {
+            type: "comparison",
+            left: { type: "unresolved", sourceText: "code" },
+            op: "eq",
+            right: { type: "literal", value: 404 },
+          },
+          polarity: "positive",
+          source: "explicit",
+        },
+      ],
+    ]);
+    expect(
+      paths.exits[2]?.paths[0]?.unitConditions.map(
+        (one) => `${one.polarity} ${one.structured?.type}`,
+      ),
+    ).toEqual(["negative comparison", "negative truthinessCheck"]);
+
+    const touched = goBodyPaths(
+      at.node("app/app.go", "func touch", "function_declaration"),
+      reading,
+    );
+
+    expect(touched.fallthroughConditions).toEqual([
+      [
+        {
+          sourceText: "skip",
+          structured: {
+            type: "truthinessCheck",
+            subject: { type: "unresolved", sourceText: "skip" },
+            negated: false,
+          },
+          polarity: "negative",
+          source: "earlyReturn",
+        },
+      ],
+    ]);
   });
 });

@@ -12,6 +12,7 @@
 
 import {
   enumerateOrDegrade,
+  IdMap,
   IdSet,
   unmodeledFlowCondition,
 } from "@suss/extractor";
@@ -21,11 +22,17 @@ import { FUNCTION_TYPES, valueKeyOf } from "../facts/names.js";
 import { deferredCallsOf, recoveringDeferOf } from "./deferred.js";
 import { errorResultOf, goExitsOf, returnOutcomeOn } from "./exits.js";
 import { lowerGoBody } from "./lowering.js";
+import { predicateOf } from "./predicates.js";
 import { spawnedCallsOf } from "./spawned.js";
 import { labelOf } from "./syntax.js";
 
+import type { Predicate } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { ConditionInfo, TerminalPlacement } from "@suss/extractor";
+import type {
+  ConditionInfo,
+  RawCondition,
+  TerminalPlacement,
+} from "@suss/extractor";
 import type { GoFacts, GoFilesRead } from "../facts/modules.js";
 import type { GoNode } from "../parser.js";
 import type { CalledFunction, DeferredCall } from "./deferred.js";
@@ -39,6 +46,8 @@ export interface GoBodyReading extends ReturnReading {
 
 export interface GoExitPath {
   readonly conditions: readonly ConditionInfo<GoNode>[];
+  /** The same conditions as a unit's branch states them, each with the predicate the checker reads. */
+  readonly unitConditions: readonly RawCondition[];
   /** For a return, whether it hands back a non-nil error on this path. Null for any other exit. */
   readonly outcome: ReturnOutcome | null;
 }
@@ -59,6 +68,8 @@ export interface GoBodyPaths {
    * could not rule out.
    */
   readonly fallthrough: readonly (readonly ConditionInfo<GoNode>[])[];
+  /** The conditions of each path in `fallthrough`, as a unit's branch states them. */
+  readonly fallthroughConditions: readonly (readonly RawCondition[])[];
   /** Why the paths are not read, or null when they are. Each exit then has one path, under one opaque condition. */
   readonly degraded: string | null;
   /** The labels a `goto` jumps to. Every exit past one has an extra opaque path. */
@@ -95,6 +106,33 @@ function regionStart(label: GoNode): number {
     }
   }
   return from;
+}
+
+/**
+ * Turns a path's condition into the condition a unit's branch states,
+ * with its predicate. A path repeats the conditions of the branches it
+ * passes, so each expression is read once per function.
+ */
+export function unitConditionReader(
+  facts: Database | undefined,
+): (condition: ConditionInfo<GoNode>) => RawCondition {
+  const read = new IdMap<GoNode, Predicate>();
+  const predicate = (expression: GoNode): Predicate => {
+    const known = read.get(expression);
+    if (known !== undefined) {
+      return known;
+    }
+    const found = predicateOf(expression, facts);
+    read.set(expression, found);
+    return found;
+  };
+  return (condition) => ({
+    sourceText: condition.sourceText,
+    structured:
+      condition.expression === null ? null : predicate(condition.expression),
+    polarity: condition.polarity,
+    source: condition.source,
+  });
 }
 
 /** The paths through `fn`'s own body to each of its exits. */
@@ -142,6 +180,8 @@ export function goBodyPaths(fn: GoNode, reading: GoBodyReading): GoBodyPaths {
       .map((region) => [region.condition]);
 
   const result = errorResultOf(fn, reading.names);
+  const unitCondition = unitConditionReader(reading.facts);
+  const fallthrough = [...enumerated.fallthrough, ...viaGoto(fn.endIndex)];
   return {
     exits: exits.map((exit) => ({
       exit,
@@ -150,11 +190,13 @@ export function goBodyPaths(fn: GoNode, reading: GoBodyReading): GoBodyPaths {
         ...viaGoto(exit.statement.startIndex),
       ].map((conditions) => ({
         conditions,
+        unitConditions: conditions.map(unitCondition),
         outcome: returnOutcomeOn(exit, result, conditions, reading),
       })),
       placement: enumerated.placement.get(exit.statement),
     })),
-    fallthrough: [...enumerated.fallthrough, ...viaGoto(fn.endIndex)],
+    fallthrough,
+    fallthroughConditions: fallthrough.map((path) => path.map(unitCondition)),
     degraded: enumerated.degraded,
     gotoLabels: lowered.gotoLabels,
     ...laterCalls(fn, reading),
