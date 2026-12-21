@@ -801,3 +801,13 @@ tally. Terminals are not here: L8 reads them.
 - A call through a package's import, `alerts.Notify(deliver)`, does not
   fill `Notify`'s parameter, since `callsFunction` has no rule for a
   member read off a package. A call in the same package fills it.
+- The evaluator doesn't know net/http's method constants, so a pack
+  can't read a request's method when the code writes `http.MethodGet`.
+  A method written as `"GET"` reads.
+- A Go 1.22 pattern puts the method inside the path string, as in
+  `mux.HandleFunc("GET /orders", list)`. A route table reads the string
+  whole, so a net/http pack has to split the method off.
+- A route table starts from a value the entries are made on.
+  `http.HandleFunc("/orders", list)` registers on net/http's own mux,
+  which the source never writes as a value, so a route table can't
+  read it.
