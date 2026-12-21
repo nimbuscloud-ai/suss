@@ -250,6 +250,10 @@ export function goFactSource(
     answersFromTestsLeftOut(key, (file) => bound.tests.has(file));
   const writtenFor = (key: string): string | null =>
     writtenAs(db, key, keepFor(key));
+  // The rules give nothing for a library call's results, so a reader
+  // following `req` in `req, err := http.NewRequest(..)` reaches the call.
+  const writtenOrFirstResult = (key: string): string | null =>
+    writtenFor(key) ?? firstResultOf(db, key);
   // A name has no node, so its value is what it was written as.
   const valueNode = (key: string): GoNode | null =>
     nodeAt(key) ?? nodeAt(writtenFor(key));
@@ -301,8 +305,12 @@ export function goFactSource(
     declaredTypeOf,
     resolveType,
     read: () => undefined,
-    writtenAs: writtenFor,
-    writtenAsEach: (key) => everyWrittenAs(db, key).filter(keepFor(key)),
+    writtenAs: writtenOrFirstResult,
+    writtenAsEach: (key) => {
+      const each = everyWrittenAs(db, key).filter(keepFor(key));
+      const call = each.length === 0 ? firstResultOf(db, key) : null;
+      return call === null ? each : [call];
+    },
     writtenUnder: (key, site) => writtenAsUnder(db, key, site),
     anchorCalls: (key) => anchorCallsOf(db, key),
     importedFrom: (key, module) =>
@@ -506,6 +514,11 @@ function receiverOf(db: Database, call: string): string | null {
  * nothing written behind them, so the name is followed to where it binds.
  */
 function firstResultCall(db: Database, key: string): string {
+  return firstResultOf(db, key) ?? key;
+}
+
+/** The call a name is read off the first result of, or null when it is no call's first result. */
+function firstResultOf(db: Database, key: string): string | null {
   for (const bound of [
     key,
     ...db.lookup("binds", 0, key).map((row) => String(row[1])),
@@ -519,7 +532,7 @@ function firstResultCall(db: Database, key: string): string {
       return read.object;
     }
   }
-  return key;
+  return null;
 }
 
 /** The values a value comes to, less the types it is an instance of, which the rules reach to find its methods. */

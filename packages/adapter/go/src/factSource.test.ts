@@ -509,6 +509,65 @@ func handle() {
     expect(library === null ? null : at.source.resolveType(library)).toBeNull();
   });
 
+  it("follows a name read off a library call's first result to the call, where the rules give nothing", async () => {
+    const at = await packProject({
+      "main.go": `package main
+
+import "example.com/relayhttp"
+
+type User struct {
+	Name string
+}
+
+func find() (*User, error) {
+	u := &User{Name: "a"}
+	return u, nil
+}
+
+func handle(client *relayhttp.Client) {
+	built := relayhttp.NewRequest("POST", "/one", nil)
+	req, err := relayhttp.NewRequest("POST", "/two", nil)
+	user, _ := find()
+	_, failed := relayhttp.NewRequest("GET", "/three", nil)
+	client.Do(built)
+	client.Do(req)
+	_, _, _ = err, user, failed
+}
+`,
+    });
+    const sent = (text: string) =>
+      at
+        .call("main.go", text)
+        .valueAt(0)
+        ?.asCall?.({ follow: "writtenAs" })
+        ?.valueAt(1)
+        ?.text();
+    const written = (name: string) => {
+      const key = valueKeyOf(
+        at.names("main.go"),
+        at.node("main.go", name, "identifier", 1),
+      );
+      return {
+        one: at.source.writtenAs(key),
+        each: at.source.writtenAsEach?.(key) ?? [],
+      };
+    };
+
+    expect(sent("client.Do(built)")).toBe("/one");
+    expect(sent("client.Do(req)")).toBe("/two");
+    const two = at.key(
+      "main.go",
+      'relayhttp.NewRequest("POST", "/two", nil)',
+      "call_expression",
+    );
+    expect(written("req")).toEqual({ one: two, each: [two] });
+    const user = written("user").one;
+    expect(user === null ? null : at.source.textOf(user)).toBe(
+      'User{Name: "a"}',
+    );
+    expect(written("failed")).toEqual({ one: null, each: [] });
+  });
+
   it("answers the questions a pack asks of the run as a whole", async () => {
     const at = await packProject({
       "store/store.go": "package store\n\nfunc Save(id string) {}\n",
