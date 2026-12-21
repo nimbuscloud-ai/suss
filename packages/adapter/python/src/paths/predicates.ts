@@ -38,9 +38,10 @@ function operatorText(node: PyNode): string {
 }
 
 /**
- * The input each operand of a body's conditions reads, by node id, for
- * the operands whose value came from exactly one input. `guardInputs`
- * builds it.
+ * What each operand of a body's conditions reads, by node id, for the
+ * operands whose value came from exactly one input and for those that
+ * start at a name captured from a function around the unit.
+ * `guardInputs` builds it.
  */
 export type GuardInputs = ReadonlyMap<number, ValueRef>;
 
@@ -80,7 +81,10 @@ function valueRefOf(
  * needs the parts and cannot use the text. Null for anything with a call or
  * a subscript in it, where the value depends on more than the name.
  */
-function attributeChain(node: PyNode, tail: string[] = []): string[] | null {
+export function attributeChain(
+  node: PyNode,
+  tail: string[] = [],
+): string[] | null {
   if (node.type === "identifier") {
     return [node.text, ...tail];
   }

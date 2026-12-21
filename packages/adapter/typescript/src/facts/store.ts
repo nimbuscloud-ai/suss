@@ -115,6 +115,7 @@ import {
 
 import type { Atom, Proof } from "@suss/datalog";
 import type {
+  CallLeavingArgumentsAlone,
   PackTally,
   PackWords,
   ParameterSupplier,
@@ -461,6 +462,9 @@ export class ResolutionStore {
 
   private stale = true;
 
+  /** The functions the run's packs say leave their arguments alone. */
+  readonly callsLeavingArgumentsAlone: readonly CallLeavingArgumentsAlone[];
+
   constructor(
     wrappers: TransparentWrapper[] = [],
     environmentObjects: readonly string[] = [],
@@ -472,6 +476,7 @@ export class ResolutionStore {
     readonly argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
   ) {
     this.table = createNodeTable(environmentObjects, runtime, generatedModules);
+    this.callsLeavingArgumentsAlone = words.leavesArgumentsAlone ?? [];
     addPackWords(this.db, {
       ...words,
       unwrapsByName: [...LANGUAGE_WRAPPERS, ...wrappers],

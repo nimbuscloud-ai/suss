@@ -63,6 +63,208 @@ export const CONVERTING_GLOBALS: ReadonlySet<string> = new Set([
   "BigInt",
 ]);
 
+/**
+ * The globals that read what they are given, called or built with `new`,
+ * and write none of it back. Reading may run a getter, `toJSON` or
+ * `valueOf` the program defines, so the value engine trusts only the
+ * stricter list above. Whether a run writes through a value reads both.
+ */
+export const LANGUAGE_CALLS_READING_ARGUMENTS: ReadonlySet<string> = new Set([
+  ...LANGUAGE_CALLS_LEAVING_ARGUMENTS_ALONE,
+  ...CONVERTING_GLOBALS,
+  "JSON.stringify",
+  "JSON.parse",
+  "Object.entries",
+  "Object.values",
+  "Object.hasOwn",
+  "Object.getPrototypeOf",
+  "Object.getOwnPropertyDescriptor",
+  "Object.getOwnPropertyDescriptors",
+  "structuredClone",
+  "encodeURIComponent",
+  "decodeURIComponent",
+  "encodeURI",
+  "decodeURI",
+  "isNaN",
+  "isFinite",
+  "Number.parseInt",
+  "Number.parseFloat",
+  "Date",
+  "Date.parse",
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "RegExp",
+  "Map",
+  "Set",
+  "Math.abs",
+  "Math.ceil",
+  "Math.floor",
+  "Math.round",
+  "Math.trunc",
+  "Math.sign",
+  "Math.max",
+  "Math.min",
+  "Math.pow",
+  "Math.sqrt",
+]);
+
+const ARRAY_READS: ReadonlySet<string> = new Set([
+  "at",
+  "entries",
+  "every",
+  "filter",
+  "find",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "flat",
+  "flatMap",
+  "forEach",
+  "includes",
+  "indexOf",
+  "join",
+  "keys",
+  "lastIndexOf",
+  "map",
+  "reduce",
+  "reduceRight",
+  "slice",
+  "some",
+  "toLocaleString",
+  "toReversed",
+  "toSorted",
+  "toString",
+  "values",
+]);
+
+const MAP_READS: ReadonlySet<string> = new Set([
+  "entries",
+  "forEach",
+  "get",
+  "has",
+  "keys",
+  "values",
+]);
+
+const SET_READS: ReadonlySet<string> = new Set([
+  "entries",
+  "forEach",
+  "has",
+  "isDisjointFrom",
+  "isSubsetOf",
+  "isSupersetOf",
+  "keys",
+  "values",
+]);
+
+/**
+ * The methods of the built-in types that change neither the value they
+ * are called on nor what they are given, and keep none of what they are
+ * given, by the lib interface that declares them. Whether a run writes
+ * through a value is the only question that reads this. A callback one
+ * of them runs gets the value's elements, so that question still follows
+ * the callback. A string's `match`, `replace` and `search` and a RegExp's
+ * `test` and `exec` are left out, since they move a global RegExp's
+ * `lastIndex`. A promise's `then`, `catch` and `finally` keep the
+ * callbacks they are given, so `Promise` lists none.
+ */
+export const BUILT_IN_METHODS_LEAVING_VALUES_ALONE: ReadonlyMap<
+  string,
+  ReadonlySet<string>
+> = new Map([
+  ["Array", ARRAY_READS],
+  ["ReadonlyArray", ARRAY_READS],
+  ["Map", MAP_READS],
+  ["ReadonlyMap", MAP_READS],
+  ["Set", SET_READS],
+  ["ReadonlySet", SET_READS],
+  [
+    "String",
+    new Set([
+      "at",
+      "charAt",
+      "charCodeAt",
+      "codePointAt",
+      "concat",
+      "endsWith",
+      "includes",
+      "indexOf",
+      "isWellFormed",
+      "lastIndexOf",
+      "localeCompare",
+      "normalize",
+      "padEnd",
+      "padStart",
+      "repeat",
+      "slice",
+      "split",
+      "startsWith",
+      "substr",
+      "substring",
+      "toLocaleLowerCase",
+      "toLocaleUpperCase",
+      "toLowerCase",
+      "toString",
+      "toUpperCase",
+      "toWellFormed",
+      "trim",
+      "trimEnd",
+      "trimLeft",
+      "trimRight",
+      "trimStart",
+      "valueOf",
+    ]),
+  ],
+  [
+    "Object",
+    new Set([
+      "hasOwnProperty",
+      "isPrototypeOf",
+      "propertyIsEnumerable",
+      "toLocaleString",
+      "toString",
+      "valueOf",
+    ]),
+  ],
+  [
+    "Date",
+    new Set([
+      "getDate",
+      "getDay",
+      "getFullYear",
+      "getHours",
+      "getMilliseconds",
+      "getMinutes",
+      "getMonth",
+      "getSeconds",
+      "getTime",
+      "getTimezoneOffset",
+      "getUTCDate",
+      "getUTCDay",
+      "getUTCFullYear",
+      "getUTCHours",
+      "getUTCMilliseconds",
+      "getUTCMinutes",
+      "getUTCMonth",
+      "getUTCSeconds",
+      "toDateString",
+      "toISOString",
+      "toJSON",
+      "toLocaleDateString",
+      "toLocaleString",
+      "toLocaleTimeString",
+      "toString",
+      "toTimeString",
+      "toUTCString",
+      "valueOf",
+    ]),
+  ],
+  ["RegExp", new Set(["toString"])],
+]);
+
 /** The methods that convert the value they are called on. */
 export const CONVERTING_METHODS: ReadonlySet<string> = new Set(["toString"]);
 
@@ -71,6 +273,32 @@ export const MAP_ENTRY_READ = "get";
 
 /** The method a program puts an entry into a `Map` through. */
 export const MAP_ENTRY_WRITE = "set";
+
+/** The array methods that change the array they are called on. */
+export const ARRAY_RECEIVER_WRITES: ReadonlySet<string> = new Set([
+  "push",
+  "pop",
+  "shift",
+  "unshift",
+  "splice",
+  "sort",
+  "reverse",
+  "fill",
+  "copyWithin",
+]);
+
+/**
+ * The methods of an array, a `Map` or a `Set` that change what they are
+ * called on. A method a project class declares under one of these names
+ * matches too.
+ */
+export const RECEIVER_WRITES: ReadonlySet<string> = new Set([
+  ...ARRAY_RECEIVER_WRITES,
+  MAP_ENTRY_WRITE,
+  "add",
+  "delete",
+  "clear",
+]);
 
 /** The array methods that run a callback once per element, passing it the element and then its position. */
 export const ELEMENT_CALLBACK_METHODS: ReadonlySet<string> = new Set([

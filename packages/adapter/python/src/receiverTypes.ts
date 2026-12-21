@@ -84,9 +84,11 @@ function statedBy(statement: PyNode, name: string): PyNode | null {
  */
 export function statedTypeNode(name: string, from: PyNode): PyNode | null {
   const fn = enclosingFunction(from);
-  if (fn === null) {
-    return null;
-  }
+  return fn === null ? null : statedTypeNodeIn(fn, name);
+}
+
+/** The node where a function's parameters or statements state the class of a name. */
+export function statedTypeNodeIn(fn: PyNode, name: string): PyNode | null {
   const params = field(fn, "parameters");
   for (const param of params === null ? [] : children(params)) {
     const info = parameterNameAndType(param);

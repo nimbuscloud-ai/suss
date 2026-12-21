@@ -12,7 +12,7 @@
  * `undefined`, since the value there can be something outside the set.
  */
 
-import { Node, SyntaxKind } from "ts-morph";
+import { Node, SyntaxKind, ts } from "ts-morph";
 
 import { constant, SET_CAP, string, textPiece, type Value } from "@suss/values";
 
@@ -173,17 +173,41 @@ function typeMayHave(type: Type, name: string): boolean {
   return type.getProperty(name) !== undefined;
 }
 
+/**
+ * Whether the declared type of `node` says its value is a primitive,
+ * which no code it is handed to can change. Every member of a union has
+ * to be one. A member of an intersection is enough, as in a branded
+ * `string & { brand: "id" }`, since no value is both.
+ */
+export function declaredPrimitive(node: Node): boolean {
+  return holdsPrimitive(node.getType());
+}
+
+function holdsPrimitive(type: Type): boolean {
+  if (type.isUnion()) {
+    return type.getUnionTypes().every(holdsPrimitive);
+  }
+
+  if (type.isIntersection()) {
+    return type.getIntersectionTypes().some(holdsPrimitive);
+  }
+
+  return isPrimitive(type);
+}
+
+const PRIMITIVE_FLAGS =
+  ts.TypeFlags.StringLike |
+  ts.TypeFlags.NumberLike |
+  ts.TypeFlags.BigIntLike |
+  ts.TypeFlags.BooleanLike |
+  ts.TypeFlags.EnumLike |
+  ts.TypeFlags.ESSymbolLike |
+  ts.TypeFlags.Null |
+  ts.TypeFlags.Undefined |
+  ts.TypeFlags.Void;
+
 function isPrimitive(type: Type): boolean {
-  return (
-    type.isString() ||
-    type.isStringLiteral() ||
-    type.isNumber() ||
-    type.isNumberLiteral() ||
-    type.isBoolean() ||
-    type.isBooleanLiteral() ||
-    type.isUndefined() ||
-    type.isNull()
-  );
+  return (type.getFlags() & PRIMITIVE_FLAGS) !== 0;
 }
 
 function unionOrIntersectionMembers(type: Type): Type[] | null {

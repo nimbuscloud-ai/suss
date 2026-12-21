@@ -112,6 +112,13 @@ describe("reactRouterFramework: pack shape", () => {
     expect(render?.match).toEqual({ type: "jsxReturn" });
   });
 
+  it("says matchPath leaves its arguments alone, from either router module", () => {
+    expect(reactRouterFramework().words?.leavesArgumentsAlone).toEqual([
+      { module: "react-router", name: "matchPath" },
+      { module: "react-router-dom", name: "matchPath" },
+    ]);
+  });
+
   it("ships no throw terminal, since React Router declares no error helper", () => {
     const kinds = reactRouterFramework().terminals.map((t) => t.kind);
     expect(kinds).not.toContain("throw");

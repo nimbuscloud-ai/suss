@@ -327,6 +327,46 @@ describe("axiosPack — integration", () => {
     expect(delSem?.name === "rest" ? delSem.method : null).toBe("DELETE");
   });
 
+  it("reads the response of a call on an instance the function around the caller creates", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "panel.ts",
+      `
+      import axios from "axios";
+
+      export function Panel() {
+        const api = axios.create({ baseURL: "/api" });
+        async function onSave() {
+          const res = await api.get("/items");
+          if (res.status === 404) {
+            return "missing";
+          }
+          return "found";
+        }
+        return onSave;
+      }
+    `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [axiosPack()],
+    });
+    const [save] = await adapter.extractAll();
+    expect(save?.transitions[0]?.conditions).toEqual([
+      {
+        type: "comparison",
+        left: {
+          type: "derived",
+          from: { type: "dependency", name: "api.get", accessChain: [] },
+          derivation: { type: "propertyAccess", property: "status" },
+        },
+        op: "eq",
+        right: { type: "literal", value: 404 },
+      },
+    ]);
+  });
+
   it("says a function that returns a copy of the response with its own data hands the response to its caller", async () => {
     const project = createTestProject();
     project.createSourceFile(

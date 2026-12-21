@@ -32,12 +32,13 @@ import {
 } from "../walk/nameWrites.js";
 import { forEachDescendantWhere, wrapperOf } from "../walk/rawDescent.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
-import { isTypeLevelWrapper, peelValue } from "../walk/unwrap.js";
+import { isTypeLevelWrapper, peelSyntax, peelValue } from "../walk/unwrap.js";
 
 import type { NameWrite } from "@suss/resolution";
 import type {
   BinaryExpression,
   BindingElement,
+  ElementAccessExpression,
   Expression,
   Identifier,
   MethodDeclaration,
@@ -101,7 +102,14 @@ export interface FieldWrites {
   inOrder: boolean;
 }
 
-const byFile = createPerFileCache<Map<Written, Write[]>>();
+/** The writes in one file, to each name and through each local. */
+interface FileWrites {
+  toNames: Map<Written, Write[]>;
+  /** `ref.current = value` writes through `ref`. */
+  throughLocals: Map<LocalDeclaration, Node[]>;
+}
+
+const byFile = createPerFileCache<FileWrites>();
 const byDeclaration = new WeakMap<VariableDeclaration, BindingWrites>();
 const byField = new WeakMap<FieldDeclaration, FieldWrites>();
 const byStore = new WeakMap<FieldDeclaration, FieldStore[]>();
@@ -605,22 +613,34 @@ function assignmentsTo(declaration: Written): Write[] {
   if (sourceFile.isDeclarationFile()) {
     return [];
   }
-  return assignmentsInFile(sourceFile).get(declaration) ?? [];
+  return writesInFile(sourceFile).toNames.get(declaration) ?? [];
 }
 
 /**
- * Every assignment in a file, grouped by the declaration it writes to.
- * Built once per file: the walk costs what one of the walks extraction
- * already makes costs, and a file where nothing is reassigned ends up
- * with an empty map.
+ * Each write through a local's members, `ref.current = value` or
+ * `ref.current.error = message`, wherever in its file it is. A `const`
+ * can be written through, so every declaration asks the file.
  */
-function assignmentsInFile(sourceFile: SourceFile): Map<Written, Write[]> {
+export function writesThroughLocal(declaration: LocalDeclaration): Node[] {
+  const sourceFile = declaration.getSourceFile();
+  return sourceFile.isDeclarationFile()
+    ? []
+    : (writesInFile(sourceFile).throughLocals.get(declaration) ?? []);
+}
+
+/**
+ * Every assignment in a file, grouped by the declaration it writes to or
+ * through. Built once per file: the walk costs what one of the walks
+ * extraction already makes costs, and a file where nothing is written
+ * again ends up with empty maps.
+ */
+function writesInFile(sourceFile: SourceFile): FileWrites {
   const cached = byFile.get(sourceFile);
   if (cached !== undefined) {
     return cached;
   }
 
-  const found = new Map<Written, Write[]>();
+  const found: FileWrites = { toNames: new Map(), throughLocals: new Map() };
   byFile.set(sourceFile, found);
 
   forEachDescendantWhere(sourceFile, mayWriteAName, (node) => {
@@ -630,13 +650,11 @@ function assignmentsInFile(sourceFile: SourceFile): Map<Written, Write[]> {
         if (declaration.getNameNode() === target) {
           continue;
         }
+        addTo(found.toNames, declaration, { target, value, node });
+      }
 
-        const writes = found.get(declaration);
-        if (writes === undefined) {
-          found.set(declaration, [{ target, value, node }]);
-        } else {
-          writes.push({ target, value, node });
-        }
+      for (const local of localsWrittenThrough(target)) {
+        addTo(found.throughLocals, local, node);
       }
     }
     return false;
@@ -644,7 +662,45 @@ function assignmentsInFile(sourceFile: SourceFile): Map<Written, Write[]> {
   return found;
 }
 
+function addTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const values = map.get(key);
+  if (values === undefined) {
+    map.set(key, [value]);
+  } else {
+    values.push(value);
+  }
+}
+
+/** The local a member write starts at: `ref` in `ref.current.error = message`. */
+function localsWrittenThrough(target: Node): LocalDeclaration[] {
+  if (!isMemberAccess(target)) {
+    return [];
+  }
+  const start = memberStart(target);
+  return Node.isIdentifier(start)
+    ? declarationsOf(start).filter(declaresALocal)
+    : [];
+}
+
+function memberStart(access: Node): Node {
+  const bare = peelSyntax(access);
+  return isMemberAccess(bare) ? memberStart(bare.getExpression()) : bare;
+}
+
+function isMemberAccess(
+  node: Node,
+): node is PropertyAccessExpression | ElementAccessExpression {
+  return (
+    Node.isPropertyAccessExpression(node) ||
+    Node.isElementAccessExpression(node)
+  );
+}
+
 function declarationsOf(name: Node): Written[] {
+  // A write to an element is a write through its object, never to a name.
+  if (Node.isElementAccessExpression(name)) {
+    return [];
+  }
   // `this.tableName = x` writes to the field the name refers to, and
   // the name is where the symbol is.
   const nameNode = Node.isPropertyAccessExpression(name)

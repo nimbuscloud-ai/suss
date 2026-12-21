@@ -3,5 +3,5 @@
   "postgresql": "suss: storage system",
   "query": "pg: the method every statement goes through",
   "text": "pg: the config-object key the statement travels under",
-  "values": "pg: the config-object key the statement's parameters travel under"
+  "values": "language: JavaScript spells Array#values, Map#values and Set#values the same way. pg: the config-object key the statement's parameters travel under"
 }

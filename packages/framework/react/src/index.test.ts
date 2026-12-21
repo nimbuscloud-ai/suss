@@ -721,6 +721,37 @@ async function summariesOf(
   return await adapter.extractAll();
 }
 
+describe("reactFramework, a captured value handed to the setter useState returns", () => {
+  it("keeps it as state, where a call suss can't read leaves it unresolved", async () => {
+    const summaries = await summariesOf({
+      "/src/panel.tsx": `
+        import { useRef, useState } from "react";
+        import { send } from "some-library";
+        export function Panel() {
+          const latest = useRef<{ id: string } | null>(null);
+          const other = useRef<{ id: string } | null>(null);
+          const [, setLabel] = useState<{ id: string } | null>(null);
+          const onClick = () => {
+            setLabel(latest.current);
+            send(other.current);
+            if (latest.current?.id === "x") { return; }
+            if (other.current?.id === "x") { return; }
+          };
+          return <button onClick={onClick}>Go</button>;
+        }
+      `,
+    });
+    const conditions = JSON.stringify(
+      summaries
+        .find((s) => s.identity.name === "Panel.onClick")
+        ?.transitions.flatMap((t) => t.conditions),
+    );
+
+    expect(conditions).toContain('{"type":"state","name":"latest"}');
+    expect(conditions).toContain('{"type":"unresolved","sourceText":"other"}');
+  });
+});
+
 describe("reactFramework, a handler handed to an element by name", () => {
   it("takes the function useCallback was handed, and the render no longer reads its calls", async () => {
     const summaries = await summariesOf({

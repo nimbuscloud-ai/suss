@@ -16,6 +16,7 @@ import { Node, SyntaxKind } from "ts-morph";
 import { recordFileDependency } from "../depTracking.js";
 import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
 import { referencedSymbol } from "../facts/extract.js";
+import { ARRAY_RECEIVER_WRITES } from "../facts/languageWords.js";
 import { catchesAround } from "../resolve/handlers.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
 import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
@@ -59,20 +60,6 @@ const ASSIGNMENT_OPERATORS = new Set([
   "??=",
   "||=",
   "&&=",
-]);
-
-/** Array methods that write to their receiver; arrays are the one
- * built-in the engine models, so Map and Set writes need no entry. */
-const MUTATING_METHODS = new Set([
-  "push",
-  "pop",
-  "shift",
-  "unshift",
-  "splice",
-  "sort",
-  "reverse",
-  "fill",
-  "copyWithin",
 ]);
 
 export interface LoweringOptions {
@@ -825,7 +812,9 @@ function writtenNameOf(node: Node): string | null {
       return null;
     }
     const receiver = peelValue(callee.getExpression());
-    return MUTATING_METHODS.has(callee.getName()) && Node.isIdentifier(receiver)
+    // Arrays are the one built-in the engine models, so Map and Set writes need no entry.
+    return ARRAY_RECEIVER_WRITES.has(callee.getName()) &&
+      Node.isIdentifier(receiver)
       ? receiver.getText()
       : null;
   }
