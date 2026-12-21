@@ -147,19 +147,9 @@ export function passedFor(
   node: GoNode,
   scope: GoResponseScope,
 ): PassedArgument | null {
-  const inner = unwrapped(node);
-  if (inner.type !== "identifier" || scope.passed.size === 0) {
-    return null;
-  }
-  return scope.passed.get(valueKeyOf(scope.names, inner)) ?? null;
-}
-
-function unwrapped(node: GoNode): GoNode {
-  if (node.type !== "parenthesized_expression") {
-    return node;
-  }
-  const inner = node.namedChildren[0];
-  return inner === undefined ? node : unwrapped(inner);
+  return scope.passed.size === 0
+    ? null
+    : (scope.passed.get(valueKeyOf(scope.names, node)) ?? null);
 }
 
 /** The key of the response object an expression refers to, or null. */
@@ -167,11 +157,7 @@ export function objectReferredTo(
   node: GoNode,
   scope: GoResponseScope,
 ): string | null {
-  const inner = unwrapped(node);
-  if (inner.type !== "identifier") {
-    return null;
-  }
-  const key = valueKeyOf(scope.names, inner);
+  const key = valueKeyOf(scope.names, node);
   return [...scope.objects.values()].includes(key) ? key : null;
 }
 
@@ -221,29 +207,27 @@ interface MethodChain {
 }
 
 function methodChainOf(call: GoNode): MethodChain | null {
-  const calls: GoNode[] = [];
-  const methods: string[] = [];
-  let current: GoNode | null = call;
-  while (current?.type === "call_expression") {
-    const callee: GoNode | null = current.childForFieldName("function");
-    const method = callee?.childForFieldName("field")?.text;
-    const operand: GoNode | null = callee?.childForFieldName("operand") ?? null;
-    if (callee?.type !== "selector_expression" || method === undefined) {
-      return null;
-    }
-
-    calls.unshift(current);
-    methods.unshift(method);
-    if (operand === null) {
-      return null;
-    }
-
-    if (operand.type !== "call_expression") {
-      return { root: operand, calls, methods };
-    }
-    current = operand;
+  const callee = call.childForFieldName("function");
+  const method = callee?.childForFieldName("field")?.text;
+  const operand = callee?.childForFieldName("operand") ?? null;
+  if (
+    callee?.type !== "selector_expression" ||
+    method === undefined ||
+    operand === null
+  ) {
+    return null;
   }
-  return null;
+  const inner =
+    operand.type === "call_expression"
+      ? methodChainOf(operand)
+      : { root: operand, calls: [], methods: [] };
+  return inner === null
+    ? null
+    : {
+        root: inner.root,
+        calls: [...inner.calls, call],
+        methods: [...inner.methods, method],
+      };
 }
 
 /** The calls of the chain the pattern lists, less the ones that pass the value through, or null for a different chain. */
@@ -272,11 +256,23 @@ interface Matched {
   readonly body?: RawTerminal["body"];
 }
 
-type CallMatcher = (
+type CallMatcher<M extends TerminalMatch = TerminalMatch> = (
   call: GoNode,
-  match: TerminalMatch,
+  match: M,
   scope: GoResponseScope,
 ) => Matched | null;
+
+/** A matcher for each kind of pattern, given the pattern of its own kind, or null for a kind a call can't match. */
+type CallMatchers = {
+  readonly [K in TerminalMatch["type"]]: CallMatcher<
+    Extract<TerminalMatch, { type: K }>
+  > | null;
+};
+
+function matcherFor(match: TerminalMatch): CallMatcher | null {
+  // The table gives each kind the pattern of that kind, which TypeScript can't follow through the lookup.
+  return MATCHERS[match.type] as CallMatcher | null;
+}
 
 /** The function a call goes to, by its import path and name, when it is one of `modules`. Any function of the name when `modules` is unset. */
 function callsFunction(
@@ -307,11 +303,8 @@ function callsProjectCode(call: GoNode, scope: GoResponseScope): boolean {
   return scope.functionsOf(call).length > 0;
 }
 
-const MATCHERS: Record<TerminalMatch["type"], CallMatcher | null> = {
+const MATCHERS: CallMatchers = {
   parameterMethodCall: (call, match, scope) => {
-    if (match.type !== "parameterMethodCall") {
-      return null;
-    }
     const chain = methodChainOf(call);
     const kept =
       chain === null
@@ -330,14 +323,10 @@ const MATCHERS: Record<TerminalMatch["type"], CallMatcher | null> = {
     return { statusCall: first, bodyCall: last };
   },
   functionCall: (call, match, scope) =>
-    match.type === "functionCall" &&
     callsFunction(call, match.functionName, match.requiresImport, scope)
       ? { statusCall: call, bodyCall: call }
       : null,
   parameterArgumentCall: (call, match, scope) => {
-    if (match.type !== "parameterArgumentCall") {
-      return null;
-    }
     const named =
       "functionName" in match.callee
         ? callsFunction(
@@ -467,11 +456,7 @@ export function terminalCallsIn(scope: GoResponseScope): GoTerminalCall[] {
   const found: GoTerminalCall[] = [];
   for (const call of ownCalls(scope.fn)) {
     for (const pattern of scope.patterns.terminals) {
-      const matched = MATCHERS[pattern.match.type]?.(
-        call,
-        pattern.match,
-        scope,
-      );
+      const matched = matcherFor(pattern.match)?.(call, pattern.match, scope);
       const sends = matched?.sends ?? call;
       const statement = pathKeyOf(sends);
       if (matched === null || matched === undefined || statement === null) {

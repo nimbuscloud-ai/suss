@@ -508,9 +508,10 @@ function handedOnAt(
   following: Following,
 ): HandedOn | null {
   const closure = closureCalled(call, scope);
-  const handed = argumentsOf(call).flatMap((argument, position) =>
-    objectReferredTo(argument, scope) === null ? [] : [position],
-  );
+  const handed = argumentsOf(call).flatMap((argument, position) => {
+    const object = objectReferredTo(argument, scope);
+    return object === null ? [] : [{ position, object }];
+  });
   if (closure === null && handed.length === 0) {
     return null;
   }
@@ -561,23 +562,29 @@ function handedOnAt(
 function returnedMarks(read: BodyRead, call: GoNode): Mark[] {
   const endings = read.returned.map((one) => one.ending);
   const written = endings.map((ending) => ending.written);
-  const [first] = written;
   const unread: Mark[] = endings.some((ending) => ending.unread !== null)
     ? [{ kind: "unread", call }]
     : [];
-  if (first === undefined || written.every((one) => one === undefined)) {
+  if (written.every((one) => one === undefined)) {
     return unread;
   }
+  const [first] = written;
   const agreed = new Set(written.map((status) => JSON.stringify(status)));
   const status: StatusCode =
-    agreed.size === 1 ? first : { type: "dynamic", sourceText: call.text };
+    agreed.size === 1 && first !== undefined
+      ? first
+      : { type: "dynamic", sourceText: call.text };
   return [...unread, { kind: "status", status }];
 }
 
-/** The scope a helper is read in: the one function of the run the call goes to, with each parameter the object is passed to named. */
+/**
+ * The scope a helper is read in: the one function of the run the call
+ * goes to, with the response object at each parameter it was passed to.
+ * A parameter written without a name can't be used, so nothing is there.
+ */
 function helperScope(
   call: GoNode,
-  handed: readonly number[],
+  handed: readonly { position: number; object: string }[],
   scope: GoResponseScope,
 ): GoResponseScope | null {
   const [only, ...more] = scope.functionsOf(call);
@@ -594,18 +601,12 @@ function helperScope(
   const passedArguments = argumentsOf(call);
   const slots = parameterSlots(only.fn);
   const objects = new Map<string, string>();
-  for (const [address, key] of scope.objects) {
-    for (const position of handed) {
-      const argument = passedArguments[position];
-      if (argument === undefined || objectReferredTo(argument, scope) !== key) {
-        continue;
+  for (const { position, object } of handed) {
+    const inHelper = parameterKey(file, only.fn, slots[position] ?? null);
+    for (const [address, key] of scope.objects) {
+      if (key === object && inHelper !== null) {
+        objects.set(address, inHelper);
       }
-
-      const inHelper = parameterKey(file, only.fn, slots[position] ?? null);
-      if (inHelper === null) {
-        return null;
-      }
-      objects.set(address, inHelper);
     }
   }
   return {
