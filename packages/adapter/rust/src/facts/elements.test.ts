@@ -75,6 +75,18 @@ describe("a for loop", () => {
     ).toEqual([]);
   });
 
+  it("takes a tuple struct's fields apart by position", async () => {
+    const app = await project(
+      "struct Wrapped(u8, u8);",
+      "fn show(items: Vec<Wrapped>) {",
+      "    for Wrapped(first, ..) in items {}",
+      "}",
+    );
+    expect(rowsAt(app, "elementPartOf", "first,", "identifier")).toEqual([
+      `${app.key("src/main.rs", "items {}", "identifier")} 0`,
+    ]);
+  });
+
   it("puts the position enumerate() counts beside the element", async () => {
     const app = await project(
       "fn show(badges: Vec<Badge>) {",

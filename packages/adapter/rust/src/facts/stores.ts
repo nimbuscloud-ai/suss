@@ -121,16 +121,11 @@ const BINDING_SCOPES: ReadonlySet<string> = new Set([
 
 /** The `let` that declares a binding, or null for a parameter or a binding a `match`, a loop or an `if let` makes. */
 function letOf(binding: RustNode): RustNode | null {
-  for (let at = outerOf(binding); at !== null; at = outerOf(at)) {
-    if (at.type === "let_declaration") {
-      return at;
-    }
-
-    if (BINDING_SCOPES.has(at.type)) {
-      return null;
-    }
+  const at = outerOf(binding);
+  if (at === null || BINDING_SCOPES.has(at.type)) {
+    return null;
   }
-  return null;
+  return at.type === "let_declaration" ? at : letOf(at);
 }
 
 function sameNode(
@@ -181,19 +176,20 @@ function receiverMethodOf(fn: RustNode | null): RustNode | null {
   return takesSelf ? fn : null;
 }
 
+/** A field written: what it is read off, its name, and the whole `job.retries` as written. */
+interface FieldTarget {
+  readonly operand: RustNode;
+  readonly name: string;
+  readonly spelling: string;
+}
+
 /** `job.retries = v`, through `self`, through a local the function declares, or through anything else. */
 function storeField(
   ctx: RustFactContext,
   assignment: RustNode,
-  target: RustNode,
+  { operand, name, spelling }: FieldTarget,
   value: Written,
 ): void {
-  const operand = target.childForFieldName("value");
-  const field = target.childForFieldName("field");
-  if (operand === null || field === null) {
-    return;
-  }
-  const name = identifierName(field.text);
   const fn = enclosingFunction(assignment);
   const method = operand.type === "self" ? receiverMethodOf(fn) : null;
   if (method !== null) {
@@ -222,7 +218,7 @@ function storeField(
       ? assignment.parent
       : assignment;
   ctx.stores.add(
-    { owner: local.key, field: name, spelling: target.text, list: local.list },
+    { owner: local.key, field: name, spelling, list: local.list },
     { value, at, direct: sameNode(ctx, at.parent, local.list) },
   );
 }
@@ -239,7 +235,19 @@ const STORE_TARGETS: Readonly<
     ) => void
   >
 > = {
-  field_expression: storeField,
+  field_expression: (ctx, assignment, target, value) => {
+    const operand = target.childForFieldName("value");
+    const field = target.childForFieldName("field");
+    if (operand !== null && field !== null) {
+      const name = identifierName(field.text);
+      storeField(
+        ctx,
+        assignment,
+        { operand, name, spelling: target.text },
+        value,
+      );
+    }
+  },
   index_expression: (ctx, _assignment, target, value) => {
     const [container] = valuesIn(target);
     if (container !== undefined) {

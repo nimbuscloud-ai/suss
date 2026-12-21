@@ -127,15 +127,10 @@ function loopWalkOf(value: RustNode): Walk {
 
 /** The pattern under `&x`, `mut x` and `ref x`, which bind the same name. */
 function bare(pattern: RustNode): RustNode {
-  let at = pattern;
-  while (BARE_WRAPPERS.has(at.type)) {
-    const inner = at.namedChildren.at(-1);
-    if (inner === undefined) {
-      return at;
-    }
-    at = inner;
-  }
-  return at;
+  const inner = BARE_WRAPPERS.has(pattern.type)
+    ? pattern.namedChildren.at(-1)
+    : undefined;
+  return inner === undefined ? pattern : bare(inner);
 }
 
 const BARE_WRAPPERS: ReadonlySet<string> = new Set([

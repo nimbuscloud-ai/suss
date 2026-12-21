@@ -60,18 +60,28 @@ describe("a field written through a local", () => {
     ).toEqual(["unplaced", "unplaced"]);
   });
 
-  it("is unplaced through a parameter or a local a closure captures", async () => {
+  it("is unplaced through a parameter, a local a closure captures, or a static", async () => {
     const app = await project(
       lines(
         JOB,
+        "static mut SHARED: Job = Job { retries: 0, r#type: 0 };",
         "fn reset(job: &mut Job) { job.retries = 0; }",
         "fn main() {",
         "    let mut kept = Job { retries: 0, r#type: 0 };",
         "    let mut bump = || kept.retries = 9;",
         "    bump();",
+        "    unsafe { SHARED.retries = 4; }",
         "}",
       ),
     );
+    expect(
+      app.rows(
+        "storesProperty",
+        app.key("src/main.rs", "SHARED.retries", "identifier"),
+      ),
+    ).toEqual([
+      `retries ${app.key("src/main.rs", "4;", "integer_literal")} unplaced`,
+    ]);
     expect(
       app.rows(
         "storesProperty",
