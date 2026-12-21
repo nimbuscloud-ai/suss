@@ -19,5 +19,5 @@
   "mocker": "pytest-mock: the fixture that hands a test its patchers",
   "patch": "pytest-mock: mocker.patch, the same as unittest.mock.patch",
   "monkeypatch": "pytest: the fixture that sets attributes for the length of a test",
-  "setattr": "pytest: monkeypatch.setattr, which replaces an attribute given a dotted path or an object and a name"
+  "setattr": "language: Python's builtin setattr is spelled the same way. pytest: monkeypatch.setattr, which replaces an attribute given a dotted path or an object and a name"
 }

@@ -3,6 +3,7 @@
 import { Node } from "ts-morph";
 
 import {
+  bodyOwning,
   declaresALocal,
   isWrittenAgain,
   valuesAssignedTo,
@@ -13,10 +14,15 @@ import {
   thenLikeCall,
   thenParameterLink,
 } from "./promiseThen.js";
-import { bindingPathOf, takenApartBy } from "./walk/bindingPattern.js";
+import { mayBeWrittenIn } from "./resolve/runWrites.js";
+import {
+  bindingPathOf,
+  bindingStepsOf,
+  takenApartBy,
+} from "./walk/bindingPattern.js";
 import { peelValue } from "./walk/unwrap.js";
 
-import type { ValueRef } from "@suss/behavioral-ir";
+import type { Derivation, ValueRef } from "@suss/behavioral-ir";
 import type {
   BindingElement,
   Expression,
@@ -25,6 +31,7 @@ import type {
   VariableDeclaration,
 } from "ts-morph";
 import type { LocalDeclaration } from "./facts/assignments.js";
+import type { BindingStep } from "./walk/bindingPattern.js";
 
 /**
  * Unwrap an initializer expression (stripping await) to extract a dependency
@@ -233,13 +240,78 @@ function subjectAt(expr: Expression, place: Place): ValueRef {
       return { type: "unresolved", sourceText };
     }
 
-    const resolved = declaresALocal(decl)
-      ? resolveLocal(expr, decl, place)
-      : null;
+    if (!declaresALocal(decl)) {
+      return { type: "unresolved", sourceText };
+    }
+    const resolved = resolveLocal(expr, decl, place);
+    if (isCaptured(decl, place.unit)) {
+      return capturedValue(expr, decl, resolved, place);
+    }
     return resolved ?? { type: "unresolved", sourceText };
   }
 
   return { type: "unresolved", sourceText };
+}
+
+/** Whether a function around the unit declares the local. A local the module declares resolves the same in every unit. */
+function isCaptured(decl: LocalDeclaration, unit: Node): boolean {
+  return (
+    !Node.isSourceFile(bodyOwning(decl)) && !decl.getAncestors().includes(unit)
+  );
+}
+
+/**
+ * What a name the unit captures is. A value that starts at a call, or
+ * that nothing resolves, is whatever the enclosing function left it with
+ * when the unit runs, which the IR calls `state`. A literal or an input
+ * keeps resolving. A name the run itself writes, directly, through a
+ * member, or through what it hands the value to, has no one value the
+ * read can be said to see.
+ */
+function capturedValue(
+  name: Identifier,
+  decl: LocalDeclaration,
+  resolved: ValueRef | null,
+  place: Place,
+): ValueRef {
+  const startsAs = resolved ?? placeTakenBy(decl, place);
+  if (startsAs !== null && keepsResolving(startsAs)) {
+    return resolved ?? { type: "unresolved", sourceText: name.getText() };
+  }
+  return mayBeWrittenIn(decl, place.unit)
+    ? { type: "unresolved", sourceText: name.getText() }
+    : { type: "state", name: name.getText() };
+}
+
+/**
+ * The element of a value that a name in an array pattern takes, used only
+ * to tell what a captured name starts as. Everywhere else the name stays
+ * unresolved: suss tells call results apart only by the function called,
+ * so `const [a] = useState()` and `const [b] = useState()` would both read
+ * as `useState()[0]`.
+ */
+function placeTakenBy(decl: LocalDeclaration, place: Place): ValueRef | null {
+  if (!Node.isBindingElement(decl)) {
+    return null;
+  }
+  const steps = bindingStepsOf(decl);
+  const takenApart =
+    steps === null ? null : resolveDeclared(takenApartBy(decl), place);
+  return steps === null || takenApart === null
+    ? null
+    : steps.reduce<ValueRef>(
+        (from, step) => ({ type: "derived", from, derivation: takes(step) }),
+        takenApart,
+      );
+}
+
+function keepsResolving(ref: ValueRef): boolean {
+  const start = startOf(ref);
+  return start.type === "input" || start.type === "literal";
+}
+
+function startOf(ref: ValueRef): ValueRef {
+  return ref.type === "derived" ? startOf(ref.from) : ref;
 }
 
 function resolveLocal(
@@ -342,7 +414,7 @@ function resolveBoundName(
   return takenApart === null ? null : takenOff(element, takenApart);
 }
 
-/** What a name in a pattern takes off the value the pattern takes apart, or null when the source doesn't write that out. */
+/** What a name in an object pattern takes off the value the pattern takes apart, or null when the source doesn't write that out or a step is a place in an array. */
 export function takenOff(
   element: BindingElement,
   value: ValueRef,
@@ -358,6 +430,13 @@ export function takenOff(
         }),
         value,
       );
+}
+
+/** `{ id }` destructures `id`, and `[busy]` reads the first element. */
+function takes(step: BindingStep): Derivation {
+  return step.kind === "property"
+    ? { type: "destructured", field: step.name }
+    : { type: "indexAccess", index: step.index };
 }
 
 /** Whether the pattern is written as a parameter that a unit's caller supplies, which a promise callback's is not. */

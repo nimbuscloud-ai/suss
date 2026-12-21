@@ -269,6 +269,14 @@ export function reactRouterFramework(
         context: "context",
       },
     },
+
+    // `matchPath` compares a pattern with a path and changes neither.
+    words: {
+      leavesArgumentsAlone: ROUTER_MODULES.map((module) => ({
+        module,
+        name: "matchPath",
+      })),
+    },
   };
 }
 

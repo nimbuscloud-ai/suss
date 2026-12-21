@@ -1,6 +1,6 @@
-// bindingPattern.ts: which properties a name in a destructuring pattern
-// takes, and off which value. `const { owner: { id: label } } = row` sets
-// `label` to `row.owner.id`, so no reader goes by the local's name.
+// bindingPattern.ts: which properties and places a name in a destructuring
+// pattern takes, and off which value. `const { owner: { id: label } } = row`
+// sets `label` to `row.owner.id`, so no reader goes by the local's name.
 
 import { Node } from "ts-morph";
 
@@ -46,23 +46,71 @@ export interface BindingPath {
 
 /** How the name reaches its value, or null when a step on the way is not a property the source writes out. */
 export function bindingPathOf(element: BindingElement): BindingPath | null {
-  const property = propertyTakenBy(element);
-  if (property === null) {
+  const steps = bindingStepsOf(element);
+  if (steps === null || !steps.every(isPropertyStep)) {
+    return null;
+  }
+  return {
+    declaration: takenApartBy(element),
+    properties: steps.map((step) => step.name),
+    hasDefault: hasDefaultAround(element),
+  };
+}
+
+/** One step from the value a pattern takes apart toward a name: a property an object pattern takes, or a place in an array pattern. */
+export type BindingStep = PropertyStep | PositionStep;
+
+interface PropertyStep {
+  readonly kind: "property";
+  readonly name: string;
+}
+
+interface PositionStep {
+  readonly kind: "position";
+  readonly index: number;
+}
+
+function isPropertyStep(step: BindingStep): step is PropertyStep {
+  return step.kind === "property";
+}
+
+/**
+ * The steps from the value the outermost pattern takes apart to the
+ * name's, outermost first. Null when one isn't written out, as for the
+ * rest of an object or an array, or a key the source computes.
+ */
+export function bindingStepsOf(element: BindingElement): BindingStep[] | null {
+  const step = stepTakenBy(element);
+  if (step === null) {
     return null;
   }
 
   const owner = element.getParent().getParent();
-  const hasDefault = element.getInitializer() !== undefined;
   if (!Node.isBindingElement(owner)) {
-    return { declaration: owner, properties: [property], hasDefault };
+    return [step];
   }
 
-  const outer = bindingPathOf(owner);
-  return outer === null
-    ? null
-    : {
-        declaration: outer.declaration,
-        properties: [...outer.properties, property],
-        hasDefault: hasDefault || outer.hasDefault,
-      };
+  const outer = bindingStepsOf(owner);
+  return outer === null ? null : [...outer, step];
+}
+
+function stepTakenBy(element: BindingElement): BindingStep | null {
+  const pattern = element.getParent();
+  if (Node.isArrayBindingPattern(pattern)) {
+    return element.getDotDotDotToken() === undefined
+      ? { kind: "position", index: pattern.getElements().indexOf(element) }
+      : null;
+  }
+
+  const property = propertyTakenBy(element);
+  return property === null ? null : { kind: "property", name: property };
+}
+
+/** Whether the name, or a pattern around it, has a default. */
+function hasDefaultAround(element: BindingElement): boolean {
+  const owner = element.getParent().getParent();
+  return (
+    element.getInitializer() !== undefined ||
+    (Node.isBindingElement(owner) && hasDefaultAround(owner))
+  );
 }

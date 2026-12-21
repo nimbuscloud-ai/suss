@@ -11,7 +11,7 @@ import { isTypeLevelWrapper, peelSyntax } from "./unwrap.js";
 
 import type { Expression, VariableDeclaration } from "ts-morph";
 
-/** One name a node writes, or one read of a field it writes. */
+/** One name a node writes, or one member it writes: `row.count` or `rows[0]`. */
 export interface WrittenName {
   target: Node;
   /** What it is set to, or null when the source doesn't write that out. */
@@ -39,18 +39,13 @@ export function writesItsWholeValue(kind: SyntaxKind): boolean {
   );
 }
 
-/** Whether `namesWrittenAt` may find a name in a compiler node. */
+/** Whether `namesWrittenAt` may find a name or a member in a compiler node. */
 export function mayWriteAName(raw: ts.Node): boolean {
   if (ts.isBinaryExpression(raw)) {
-    return (
-      isAssignmentOperator(raw.operatorToken.kind) &&
-      !ts.isElementAccessExpression(raw.left)
-    );
+    return isAssignmentOperator(raw.operatorToken.kind);
   }
   if (ts.isPrefixUnaryExpression(raw) || ts.isPostfixUnaryExpression(raw)) {
-    return (
-      isIncrement(raw.operator) && !ts.isElementAccessExpression(raw.operand)
-    );
+    return isIncrement(raw.operator);
   }
   if (ts.isForOfStatement(raw) || ts.isForInStatement(raw)) {
     return !ts.isVariableDeclarationList(raw.initializer);
@@ -67,7 +62,7 @@ export function isVarDeclaration(raw: ts.Node): boolean {
   );
 }
 
-/** Every name a node writes, and every field it writes through a property access. */
+/** Every name a node writes, and every member it writes through a property or an element access. */
 export function namesWrittenAt(node: Node): WrittenName[] {
   if (Node.isBinaryExpression(node)) {
     const operator = node.getOperatorToken().getKind();
@@ -119,7 +114,11 @@ function isLoopHead(node: VariableDeclaration): boolean {
 /** The names an assignment's target writes: the target, or each name in a pattern. */
 function namesIn(target: Node, value: Expression | null): WrittenName[] {
   const written = peelSyntax(target);
-  if (Node.isIdentifier(written) || Node.isPropertyAccessExpression(written)) {
+  if (
+    Node.isIdentifier(written) ||
+    Node.isPropertyAccessExpression(written) ||
+    Node.isElementAccessExpression(written)
+  ) {
     return [{ target: written, value }];
   }
   if (Node.isArrayLiteralExpression(written)) {

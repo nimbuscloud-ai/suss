@@ -267,6 +267,14 @@ export function reactFramework(): PatternPack {
       argument: 0,
     })),
 
+    // The setter `useState` returns stores the value it is given for
+    // the next render and changes nothing in it.
+    words: {
+      leavesArgumentsAlone: [
+        { module: "react", name: "useState", returnedAt: 1 },
+      ],
+    },
+
     subUnits: subUnitsOf([HANDLERS, EFFECTS]),
 
     declarations: {

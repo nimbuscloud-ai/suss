@@ -259,7 +259,7 @@ function classReturnedTo(
 }
 
 /** The method `__init__` that calling a class runs. */
-const CONSTRUCTOR_METHOD = "__init__";
+export const CONSTRUCTOR_METHOD = "__init__";
 
 /**
  * The method a class has under a name, its bases' included, as it runs

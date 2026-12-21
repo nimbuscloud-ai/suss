@@ -1881,7 +1881,8 @@ export interface ParameterSupplier {
  * Python and Ruby declare no return types, so without these a method
  * called on what `session.get(User, id)` returns reaches nothing. The
  * resolution package's words of the same names say how each one joins
- * the rules.
+ * the rules. A pack also says which of its library's calls leave their
+ * arguments alone, since suss reads none of the library's code.
  */
 export interface PackWords {
   /** `method`, called on a class whose ancestry reaches `base`, gives back one of that class. */
@@ -1910,6 +1911,20 @@ export interface PackWords {
     readonly name: string;
     readonly makes: { readonly module: string; readonly name: string };
   }[];
+  /**
+   * Calling the function `module` exports under `name` reads what it is
+   * given and changes none of it. With `returnedAt`, the function is the
+   * element at that position of what the export returns, as the setter
+   * `useState` returns is. A global is under `GLOBAL_MODULE`.
+   */
+  readonly leavesArgumentsAlone?: readonly CallLeavingArgumentsAlone[];
+}
+
+/** One function a pack says leaves its arguments alone, as `PackWords` lists it. */
+export interface CallLeavingArgumentsAlone {
+  readonly module: string;
+  readonly name: string;
+  readonly returnedAt?: number;
 }
 
 /** Every pack's own words, pooled in the order the packs are listed. */
@@ -1925,6 +1940,9 @@ export function pooledWords(
       (pack) => pack.words?.givesBackOneOfImport ?? [],
     ),
     makesWhenCalled: packs.flatMap((pack) => pack.words?.makesWhenCalled ?? []),
+    leavesArgumentsAlone: packs.flatMap(
+      (pack) => pack.words?.leavesArgumentsAlone ?? [],
+    ),
   };
 }
 
