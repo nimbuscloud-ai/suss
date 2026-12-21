@@ -1,9 +1,9 @@
 name: suss behavior diff
 author: Nimbus Cloud AI LLC
+# GitHub Marketplace refuses a description of 125 characters or more.
 description: >
-  Comments on each pull request with what the change does to the
-  routes, tables and queues it touches, read by suss from the base and
-  the head commits.
+  Comments on each pull request with what it changes about each route,
+  table and queue, read by suss.
 
 branding:
   icon: git-pull-request
