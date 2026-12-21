@@ -12,11 +12,17 @@
  * the facts it derives stay the same.
  */
 
+import { type JoinPlan, joinPlanOf } from "./joinPlan.js";
+
 import type { Rule, Tuple } from "./index.js";
 
 /** One stratum of a rule set, with what its rounds look up worked out once. */
 export interface Stratum {
   rules: readonly Rule[];
+  /** Compiled join plan per rule in `rules`, indexed identically. */
+  plans: readonly JoinPlan[];
+  /** Per rule, bitmask over `plan.positives` marking literals whose relation is in `derived`. */
+  derivedPositives: Uint32Array;
   /** The relations this stratum's rules derive. */
   derived: ReadonlySet<string>;
   /**
@@ -36,8 +42,10 @@ export interface Stratum {
 export function planStratum(rules: readonly Rule[]): Stratum {
   const derived = new Set<string>();
   const readers = new Map<string, number[]>();
+  const plans: JoinPlan[] = new Array(rules.length);
   for (let at = 0; at < rules.length; at++) {
     const r = rules[at];
+    plans[at] = joinPlanOf(r);
     derived.add(r.head.relation);
     for (const literal of r.body) {
       if (literal.negated) {
@@ -53,7 +61,26 @@ export function planStratum(rules: readonly Rule[]): Stratum {
       }
     }
   }
-  return { rules, derived, readers, marked: new Uint8Array(rules.length) };
+  const derivedPositives = new Uint32Array(rules.length);
+  for (let at = 0; at < rules.length; at++) {
+    const r = rules[at];
+    const positives = plans[at].positives;
+    let mask = 0;
+    for (let i = 0; i < positives.length; i++) {
+      if (derived.has(r.body[positives[i]].relation)) {
+        mask |= 1 << i;
+      }
+    }
+    derivedPositives[at] = mask;
+  }
+  return {
+    rules,
+    plans,
+    derivedPositives,
+    derived,
+    readers,
+    marked: new Uint8Array(rules.length),
+  };
 }
 
 const NONE: readonly number[] = [];

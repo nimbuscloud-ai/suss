@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BudgetExhausted,
+  clearRelations,
   constant,
   Database,
   evaluate,
@@ -1101,6 +1102,21 @@ describe("evaluate: the rows a join reads", () => {
     expect(profile.rules.map((r) => r.head).sort()).toEqual(["step", "value"]);
   });
 
+  it("skips a rule whose constant a single new fact does not have", () => {
+    const rules = [
+      rule("step", [V("x"), V("k")], [lit("raw", V("x"), V("k"))]),
+      rule("value", [V("x")], [lit("step", V("x"), constant("value"))]),
+      rule("never", [V("x")], [lit("step", V("x"), constant("missing"))]),
+    ];
+    const db = new Database();
+    evaluate(db, rules);
+    db.add("raw", ["a", "value"]);
+    const { profile } = profileEvaluation(() => evaluate(db, rules));
+
+    expect(sorted(db.facts("value"))).toEqual(["a"]);
+    expect(profile.rules.map((r) => r.head).sort()).toEqual(["step", "value"]);
+  });
+
   it("reads only the rows that agree with every fixed column", () => {
     const rules = [
       rule(
@@ -1457,5 +1473,101 @@ describe("evaluate: the rules a round runs", () => {
     expect(cost).toEqual([
       "oneSeen <- seen, one: 1 attempts, 60 rows, 20 derived",
     ]);
+  });
+
+  it("tracks dirty marks across clearRelations, shared rule sets, and new relations", () => {
+    const rulesA = [
+      rule("ansA", [V("x")], [lit("asked", V("x")), lit("base", V("x"))]),
+    ];
+    const rulesACopy = [
+      rule("ansA", [V("x")], [lit("asked", V("x")), lit("base", V("x"))]),
+    ];
+    const rulesB = [
+      rule("ansB", [V("x")], [lit("asked", V("x")), lit("other", V("x"))]),
+    ];
+    const db = new Database();
+    db.add("base", ["a"]);
+    db.add("asked", ["a"]);
+    evaluate(db, rulesA);
+    evaluate(db, rulesB);
+    expect(sorted(db.facts("ansA"))).toEqual(["a"]);
+
+    // Add a fact to a relation that did not exist at the last fixpoint,
+    // then clear only rulesA's demand relation.
+    db.add("other", ["a"]);
+    clearRelations(db, rulesA, ["asked"]);
+    expect(db.size("asked")).toBe(0);
+
+    // Clearing empty relations keeps marks aligned too.
+    clearRelations(db, rulesA, ["asked"]);
+
+    // Identical rule arrays share state and resume from marks.
+    db.add("asked", ["b"]);
+    db.add("base", ["b"]);
+    evaluate(db, rulesACopy);
+    expect(sorted(db.facts("ansA"))).toEqual(["a", "b"]);
+
+    // rulesB was invalidated when `asked` was retracted and recomputes.
+    db.add("asked", ["a"]);
+    evaluate(db, rulesB);
+    expect(sorted(db.facts("ansB"))).toEqual(["a"]);
+  });
+
+  it("re-evaluates a negated rule set from base facts after clearRelations", () => {
+    const rules = [
+      rule(
+        "allowed",
+        [V("x")],
+        [lit("item", V("x")), notLit("blocked", V("x"))],
+      ),
+    ];
+    const db = new Database();
+    db.add("item", ["a"]);
+    db.add("item", ["b"]);
+    evaluate(db, rules);
+    expect(sorted(db.facts("allowed"))).toEqual(["a", "b"]);
+
+    clearRelations(db, rules, ["allowed"]);
+    db.add("blocked", ["b"]);
+    evaluate(db, rules);
+    expect(sorted(db.facts("allowed"))).toEqual(["a"]);
+  });
+
+  it("lists relation names and resets positive marks when clearRelations follows a retraction", () => {
+    const rules = [
+      rule("ans", [V("x")], [lit("asked", V("x")), lit("base", V("x"))]),
+    ];
+    const db = new Database();
+    db.add("base", ["a"]);
+    db.add("base", ["b"]);
+    db.add("asked", ["a"]);
+    expect(db.relationNames()).toEqual(["base", "asked"]);
+
+    evaluate(db, rules);
+    expect(db.relationNames()).toEqual(["base", "asked", "ans"]);
+
+    // Retracting outside clearRelations invalidates marks before clearRelations runs.
+    db.retract("base", [["b"]]);
+    clearRelations(db, rules, ["asked", "ans"]);
+
+    db.add("asked", ["a"]);
+    evaluate(db, rules);
+    expect(sorted(db.facts("ans"))).toEqual(["a"]);
+  });
+
+  it("stops with BudgetExhausted inside a smaller-start join scan", () => {
+    const rules = [
+      rule("out", [V("x")], [lit("wide", V("x")), lit("narrow", V("x"))]),
+    ];
+    const db = new Database();
+    db.add("narrow", ["a"]);
+    evaluate(db, rules);
+
+    db.add("wide", ["a"]);
+    db.add("wide", ["b"]);
+    db.add("wide", ["c"]);
+    expect(() => evaluate(db, rules, undefined, rowBudget(3))).toThrow(
+      BudgetExhausted,
+    );
   });
 });
