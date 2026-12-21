@@ -273,15 +273,21 @@ export interface EnvironmentNamers {
   sitesNaming(parameter: Node): readonly Node[] | null;
 }
 
+/** What a memo keeps beside its answer, for `stillTrue` to weigh. */
+interface KeptAnswer {
+  walked: readonly string[];
+  extractedAt: number;
+  /** Whether the question never read a function's callers. See `settledSince`. */
+  settled: boolean;
+}
+
 /** What one value is written as, kept per declaration. */
-interface WrittenAnswer {
+interface WrittenAnswer extends KeptAnswer {
   written: Node | null;
   /** What a value reader evaluates, which `resolveEvaluatedValue` says. */
   evaluated: Node | null;
   /** The class the value refers to, which `written` leaves out. */
   writtenClass: Node | null;
-  walked: readonly string[];
-  extractedAt: number;
 }
 
 /** What every parameter gets in a project with no environment read to follow. */
@@ -383,15 +389,11 @@ export class ResolutionStore {
   private readonly writtenValues = new Map<string, WrittenAnswer>();
   private readonly importOrigins = new Map<
     string,
-    {
-      origins: Array<{ module: string; path: string[] }>;
-      walked: readonly string[];
-      extractedAt: number;
-    }
+    KeptAnswer & { origins: Array<{ module: string; path: string[] }> }
   >();
   private readonly subjectConstructions = new Map<
     string,
-    {
+    KeptAnswer & {
       construction: Node | null;
       /**
        * How many constructions the walk reached. Two or more is why
@@ -399,8 +401,6 @@ export class ResolutionStore {
        * dropping the registration without a word.
        */
       candidates: number;
-      walked: readonly string[];
-      extractedAt: number;
     }
   >();
   /**
@@ -419,7 +419,12 @@ export class ResolutionStore {
   /** See `remembered`. */
   private readonly answers = new Map<
     string,
-    { answer: unknown; walked: readonly string[]; check: ReadsNoted | number }
+    {
+      answer: unknown;
+      walked: readonly string[];
+      check: ReadsNoted | number;
+      settled: boolean;
+    }
   >();
   /**
    * Files the most recent query read. Every memo entry that query settles
@@ -445,6 +450,8 @@ export class ResolutionStore {
   private readonly possibleCallers = new Set<SourceFile>();
   /** See `readPossibleCallersOf`, by the path of the file the function is in. */
   private readonly callerFiles = new Map<string, readonly SourceFile[]>();
+  /** How many times any question has read some function's callers. See `settledSince`. */
+  private callerReads = 0;
   /** Files whose every call `extractCallFacts` has stated. */
   private readonly callsStated = new Set<string>();
   /** Containers whose writes `dispatchedFunctions` has already stated. */
@@ -614,7 +621,7 @@ export class ResolutionStore {
    * A question asked again, when no fact its derivation looked up has
    * arrived since, reads the same files and derives the same answer, so
    * the store gives back the one it found before. The files that answer
-   * read still count as read.
+   * read still count as read. A settled answer stays true for the run.
    *
    * Noting the lookups costs the question a share of its time, and most
    * questions are asked once, so a question notes them only once it has
@@ -626,12 +633,16 @@ export class ResolutionStore {
    */
   private remembered<T>(key: string, ask: () => T): T {
     const known = this.answers.get(key);
-    if (known !== undefined && this.stillDerives(known.check)) {
+    if (
+      known !== undefined &&
+      (known.settled || this.stillDerives(known.check))
+    ) {
       for (const walkedPath of known.walked) {
         recordFileDependency(walkedPath);
       }
       return known.answer as T;
     }
+    const callerReads = this.callerReads;
     const { value, reads } =
       known === undefined || QUERY_FACTS.length === 0
         ? { value: ask(), reads: null }
@@ -640,8 +651,49 @@ export class ResolutionStore {
       answer: value,
       walked: this.lastQueryWalked,
       check: reads ?? this.sourceFactCount(),
+      settled: this.settledSince(callerReads),
     });
     return value;
+  }
+
+  /**
+   * Whether what the questions asked since `callerReads` was counted found
+   * stays true for the rest of the run. A question reads every file its
+   * rules ask for before it returns, so files read after it change nothing
+   * it read. Reading a function's callers is the exception: a later
+   * question can bring in a caller whose argument changes the result, so
+   * that result is settled only for the files the store had extracted.
+   */
+  private settledSince(callerReads: number): boolean {
+    return this.callerReads === callerReads;
+  }
+
+  /**
+   * Whether a memo's entry can be used again, noting the files it read
+   * when it can, since whoever is collecting file dependencies read them
+   * through the memo. An entry that found something stays true as facts
+   * accumulate, and so does a settled one. A miss that read callers was
+   * true of a smaller fact set, so it is asked again once the store has
+   * extracted more files than it had then.
+   */
+  private stillTrue<T extends KeptAnswer>(
+    kept: T | undefined,
+    found: (kept: T) => boolean,
+  ): kept is T {
+    if (
+      kept === undefined ||
+      !(
+        found(kept) ||
+        kept.settled ||
+        kept.extractedAt === this.fullyExtracted.size
+      )
+    ) {
+      return false;
+    }
+    for (const walkedPath of kept.walked) {
+      recordFileDependency(walkedPath);
+    }
+    return true;
   }
 
   /**
@@ -681,7 +733,9 @@ export class ResolutionStore {
    */
   resolveReturnedCallable(call: Node): Node | null {
     const target = factKeyOf(call);
-    return this.askAbout(target, "wanted", () => this.lookupReturned(target));
+    return this.remembered(`returned|${nodeId(target)}`, () =>
+      this.askAbout(target, "wanted", () => this.lookupReturned(target)),
+    );
   }
 
   /**
@@ -812,19 +866,7 @@ export class ResolutionStore {
       const target = factKeyOf(value);
       const key = nodeId(this.sharedDeclarationFor(target));
       const cached = this.writtenValues.get(key);
-      // A cached answer stays true as facts accumulate; a cached miss
-      // was true of a smaller fact set, so it is recomputed once the
-      // store has extracted more files than it had then.
-      if (
-        cached !== undefined &&
-        (cached[wanted] !== null ||
-          cached.extractedAt === this.fullyExtracted.size)
-      ) {
-        // A memo hit walks nothing, but whoever is collecting file
-        // dependencies still read those files through it.
-        for (const walkedPath of cached.walked) {
-          recordFileDependency(walkedPath);
-        }
+      if (this.stillTrue(cached, (one) => one[wanted] !== null)) {
         found.set(value, cached[wanted]);
         continue;
       }
@@ -837,19 +879,32 @@ export class ResolutionStore {
       return found;
     }
 
-    this.askAboutAll([...asked.values()], "wantedWritten", () => {
-      for (const [key, target] of asked) {
-        const written = this.lookupWritten(target);
-        this.writtenValues.set(key, {
-          written,
-          evaluated:
-            written === null ? null : (this.fallbackAround(target) ?? written),
-          writtenClass: this.lookupWrittenClass(target),
-          walked: this.lastQueryWalked,
-          extractedAt: this.fullyExtracted.size,
-        });
-      }
-    });
+    const callerReads = this.callerReads;
+    const answers = this.askAboutAll(
+      [...asked.values()],
+      "wantedWritten",
+      () => {
+        const read = new Map<string, Omit<WrittenAnswer, "settled">>();
+        for (const [key, target] of asked) {
+          const written = this.lookupWritten(target);
+          read.set(key, {
+            written,
+            evaluated:
+              written === null
+                ? null
+                : (this.fallbackAround(target) ?? written),
+            writtenClass: this.lookupWrittenClass(target),
+            walked: this.lastQueryWalked,
+            extractedAt: this.fullyExtracted.size,
+          });
+        }
+        return read;
+      },
+    );
+    const settled = this.settledSince(callerReads);
+    for (const [key, answer] of answers) {
+      this.writtenValues.set(key, { ...answer, settled });
+    }
     for (const [value, key] of keyOf) {
       found.set(value, this.writtenValues.get(key)?.[wanted] ?? null);
     }
@@ -1898,6 +1953,7 @@ export class ResolutionStore {
    * them all is what keeps the answer the same whatever was asked first.
    */
   private readPossibleCallersOf(target: SourceFile): readonly SourceFile[] {
+    this.callerReads += 1;
     const targetPath = target.getFilePath();
     const known = this.callerFiles.get(targetPath);
     if (known !== undefined) {
@@ -1969,51 +2025,54 @@ export class ResolutionStore {
     const shared = nodeId(this.sharedDeclarationFor(target));
     const key = `subject|${shared}|${importModule}|${importName}`;
     const cached = this.subjectConstructions.get(key);
-    // A cached answer stays true as facts accumulate; a cached miss
-    // was true of a smaller fact set, so it is recomputed once the
-    // store has extracted more files than it had then.
-    if (
-      cached !== undefined &&
-      (cached.construction !== null ||
-        cached.extractedAt === this.fullyExtracted.size)
-    ) {
-      // A memo hit walks nothing, but whoever is collecting file
-      // dependencies still read those files through it.
-      for (const walkedPath of cached.walked) {
-        recordFileDependency(walkedPath);
-      }
+    if (this.stillTrue(cached, (one) => one.construction !== null)) {
       return cached.construction;
     }
 
-    const settled = this.askAbout(target, "wantedSubject", () =>
-      this.lookupSubjectConstruction(target, importModule, importName),
+    const callerReads = this.callerReads;
+    const { resolved, walked } = this.askSubjectConstruction(
+      target,
+      importModule,
+      importName,
     );
-    let walked = this.lastQueryWalked;
-
-    // The rule that unwraps a call's return fires only for a call asked
-    // about directly, so a candidate that is itself a project function's
-    // call gets a second, separate query with the call as the subject.
-    let resolved = settled;
-    if (
-      settled.construction === null &&
-      settled.candidate !== null &&
-      Node.isCallExpression(settled.candidate) &&
-      this.resolveCallable(settled.candidate.getExpression()) !== null
-    ) {
-      const call = settled.candidate;
-      resolved = this.askAbout(call, "wantedSubject", () =>
-        this.lookupSubjectConstruction(call, importModule, importName),
-      );
-      walked = [...walked, ...this.lastQueryWalked];
-    }
-
     this.subjectConstructions.set(key, {
       construction: resolved.construction,
       candidates: resolved.candidates,
       walked,
       extractedAt: this.fullyExtracted.size,
+      settled: this.settledSince(callerReads),
     });
     return resolved.construction;
+  }
+
+  private askSubjectConstruction(
+    target: Node,
+    importModule: string,
+    importName: string,
+  ): {
+    resolved: ReturnType<ResolutionStore["lookupSubjectConstruction"]>;
+    walked: readonly string[];
+  } {
+    const first = this.askAbout(target, "wantedSubject", () =>
+      this.lookupSubjectConstruction(target, importModule, importName),
+    );
+    const walked = this.lastQueryWalked;
+    // The rule that unwraps a call's return fires only for a call asked
+    // about directly, so a candidate that is itself a project function's
+    // call gets a second, separate query with the call as the subject.
+    if (
+      first.construction !== null ||
+      first.candidate === null ||
+      !Node.isCallExpression(first.candidate) ||
+      this.resolveCallable(first.candidate.getExpression()) === null
+    ) {
+      return { resolved: first, walked };
+    }
+    const call = first.candidate;
+    const resolved = this.askAbout(call, "wantedSubject", () =>
+      this.lookupSubjectConstruction(call, importModule, importName),
+    );
+    return { resolved, walked: [...walked, ...this.lastQueryWalked] };
   }
 
   /**
@@ -2298,18 +2357,7 @@ export class ResolutionStore {
       const target = factKeyOf(value);
       const key = `origins|${nodeId(this.sharedDeclarationFor(target))}|${modules.join(",")}`;
       const cached = this.importOrigins.get(key);
-      // An empty result was true of a smaller fact set; recompute it
-      // once the store has extracted more files than it had then.
-      if (
-        cached !== undefined &&
-        (cached.origins.length > 0 ||
-          cached.extractedAt === this.fullyExtracted.size)
-      ) {
-        // A memo hit walks nothing, but whoever is collecting file
-        // dependencies still read those files through it.
-        for (const walkedPath of cached.walked) {
-          recordFileDependency(walkedPath);
-        }
+      if (this.stillTrue(cached, (one) => one.origins.length > 0)) {
         results.set(value, cached.origins);
         continue;
       }
@@ -2319,22 +2367,27 @@ export class ResolutionStore {
       return results;
     }
 
-    return this.askAboutAll(
+    const callerReads = this.callerReads;
+    const walked = this.askAboutAll(
       pending.map((one) => one.target),
       "wantedCallOrigin",
       () => {
         for (const one of pending) {
-          const origins = this.lookupImportOrigins(one.target, modules);
-          results.set(one.value, origins);
-          this.importOrigins.set(one.key, {
-            origins,
-            walked: this.lastQueryWalked,
-            extractedAt: this.fullyExtracted.size,
-          });
+          results.set(one.value, this.lookupImportOrigins(one.target, modules));
         }
-        return results;
+        return this.lastQueryWalked;
       },
     );
+    const settled = this.settledSince(callerReads);
+    for (const one of pending) {
+      this.importOrigins.set(one.key, {
+        origins: results.get(one.value) ?? [],
+        walked,
+        extractedAt: this.fullyExtracted.size,
+        settled,
+      });
+    }
+    return results;
   }
 
   /**
