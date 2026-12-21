@@ -34,6 +34,15 @@ import {
   git,
   heapFlags,
 } from "./comparisonBuild.mjs";
+import {
+  cloneState,
+  KEPT_GROUPS,
+  keepRun,
+  keptRunKey,
+  pruneKept,
+  sussEnvironment,
+  useKept,
+} from "./keptMainRuns.mjs";
 import { loadPerCore, percent, settle } from "./machineLoad.mjs";
 import { ROOT } from "./workspacePackages.mjs";
 
@@ -64,6 +73,7 @@ const { values } = parseArgs({
     main: { type: "string", default: "origin/main" },
     branch: { type: "string" },
     self: { type: "boolean" },
+    "fresh-main": { type: "boolean" },
     fetch: { type: "boolean" },
     "build-only": { type: "boolean" },
     quick: { type: "boolean" },
@@ -91,6 +101,8 @@ const USAGE = `byteCheck.mjs: extract the same inputs with two builds and compar
                          ref built in a worktree of its own (default origin/main)
   --branch <bin.js>      the build under test (default this checkout's)
   --self                 compare the main build with itself
+  --fresh-main           extract the field apps with main's build again, instead of
+                         copying what an earlier run with the same build kept
   --fetch                git fetch origin before building a ref
   --build-only           build --main and print where its CLI is, then stop
   --quick                leave out the field apps
@@ -374,8 +386,12 @@ function readPeak(file) {
   }
 }
 
+function outFileOf(input, build) {
+  return path.join(values.out, build.label, `${slugOf(input)}.json`);
+}
+
 function runOnce(input, build, base, args, nodeFlags) {
-  const outFile = path.join(values.out, build.label, `${slugOf(input)}.json`);
+  const outFile = outFileOf(input, build);
   const peakFile = `${outFile}.peak`;
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.rmSync(outFile, { force: true });
@@ -709,6 +725,35 @@ const BASE_OF = {
 
 restoreHidden(inputs);
 
+// A run of main against itself checks that extraction gives the same
+// summaries twice, so both sides have to extract.
+const keeping = values.self !== true;
+if (keeping) {
+  pruneKept({ print: prints[0] });
+}
+
+/** Everything main's extract of a field app reads, as `keptMainRuns.mjs` keys it. */
+function keptKeyOf(input, base) {
+  const state = cloneState(base.dir);
+  if (state === null) {
+    return null;
+  }
+  return keptRunKey({
+    sha: main.sha,
+    dist: prints[0],
+    node: process.version,
+    nodeFlags,
+    command: input.command ?? "extract",
+    args: input.args,
+    hiding: input.hiding ?? [],
+    prepare: input.prepare ?? [],
+    dir: base.dir,
+    commit: base.commit,
+    state,
+    env: sussEnvironment(),
+  });
+}
+
 for (const build of builds) {
   fs.rmSync(path.join(values.out, build.label), {
     recursive: true,
@@ -764,9 +809,22 @@ for (const [index, input] of inputs.entries()) {
   }
 
   const args = argumentsFor(input, base.dir);
+  const keptKey =
+    keeping && KEPT_GROUPS.has(input.group) ? keptKeyOf(input, base) : null;
+  const kept =
+    keptKey === null || values["fresh-main"] === true
+      ? null
+      : useKept({
+          print: prints[0],
+          slug: slugOf(input),
+          key: keptKey,
+          outFile: outFileOf(input, main),
+        });
   // Alternating which build goes first keeps a warm file cache from
   // landing on one side every time.
-  const order = index % 2 === 0 ? builds : [branch, main];
+  const order = (index % 2 === 0 ? builds : [branch, main]).filter(
+    (build) => kept === null || build !== main,
+  );
   const restore = hide(input, base.dir);
   let byLabel;
   try {
@@ -779,6 +837,9 @@ for (const [index, input] of inputs.entries()) {
   } finally {
     restore();
   }
+  if (kept !== null) {
+    byLabel.set(main.label, kept);
+  }
   const runs = new Map(
     builds.map((build) => [build.label, byLabel.get(build.label)]),
   );
@@ -786,14 +847,28 @@ for (const [index, input] of inputs.entries()) {
   result.runs = Object.fromEntries(runs);
 
   const [mainRun, branchRun] = runs.values();
+  if (
+    keptKey !== null &&
+    kept === null &&
+    result.status !== "moved" &&
+    runFailure(mainRun) === null
+  ) {
+    keepRun({
+      print: prints[0],
+      slug: slugOf(input),
+      key: keptKey,
+      run: mainRun,
+    });
+  }
   const summaries =
     mainRun.summaries === branchRun.summaries
       ? mainRun.summaries
       : `${mainRun.summaries}/${branchRun.summaries}`;
+  const keptMark = kept === null ? "" : "*";
   const cells = [
-    seconds(mainRun.wallMs),
+    `${seconds(mainRun.wallMs)}${keptMark}`,
     seconds(branchRun.wallMs),
-    megabytes(mainRun.peakBytes),
+    `${megabytes(mainRun.peakBytes)}${keptMark}`,
     megabytes(branchRun.peakBytes),
   ];
   process.stdout.write(
@@ -832,6 +907,12 @@ const tally = Object.entries(counts)
 process.stdout.write(
   `\n${inputs.length} inputs: ${tally}. Summaries are in ${path.join(values.out, main.label)} and ${path.join(values.out, branch.label)}.\n`,
 );
+const keptCount = results.filter((result) => result.runs?.main?.kept).length;
+if (keptCount > 0) {
+  process.stdout.write(
+    `* main's summaries for ${keptCount} inputs came from an earlier run of the same build on the same clones, with that run's time and memory. --fresh-main extracts them again.\n`,
+  );
+}
 
 if (results.some((result) => FAILING.has(result.status))) {
   process.exit(1);

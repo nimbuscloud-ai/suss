@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import {
+  cloneState,
+  keepRun,
+  keptRunKey,
+  pruneKept,
+  sussEnvironment,
+  useKept,
+} from "./keptMainRuns.mjs";
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "kept-main-"));
+}
+
+function gitRepo() {
+  const dir = tempDir();
+  const git = (...args) => spawnSync("git", ["-C", dir, ...args]);
+  git("init", "-q");
+  fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
+  fs.writeFileSync(path.join(dir, "app.ts"), "export const a = 1;\n");
+  git("add", "-A");
+  git(
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@example.com",
+    "commit",
+    "-q",
+    "-m",
+    "one",
+  );
+  return dir;
+}
+
+test("a clone with nothing changed lists nothing", () => {
+  assert.deepEqual(cloneState(gitRepo()), []);
+});
+
+test("an edit, an untracked file and an installed dependency each change the clone's state", () => {
+  const dir = gitRepo();
+  const clean = keptRunKey({ state: cloneState(dir) });
+
+  fs.writeFileSync(path.join(dir, "app.ts"), "export const a = 2;\n");
+  const edited = keptRunKey({ state: cloneState(dir) });
+  fs.mkdirSync(path.join(dir, "src", "deep"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src", "deep", "new.ts"), "x\n");
+  const untracked = keptRunKey({ state: cloneState(dir) });
+  fs.mkdirSync(path.join(dir, "node_modules", "lib"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "node_modules", "lib", "index.d.ts"), "x\n");
+  const installed = keptRunKey({ state: cloneState(dir) });
+
+  assert.equal(new Set([clean, edited, untracked, installed]).size, 4);
+  assert.ok(
+    cloneState(dir).some((line) => line.startsWith("src/deep/new.ts ")),
+  );
+});
+
+test("only SUSS_ variables count toward the key", () => {
+  assert.deepEqual(
+    sussEnvironment({ SUSS_B: "2", PATH: "/bin", SUSS_A: "1" }),
+    { SUSS_A: "1", SUSS_B: "2" },
+  );
+});
+
+test("a kept run comes back as runOnce would give it, copied to the new output", () => {
+  const root = tempDir();
+  const outDir = tempDir();
+  const first = path.join(outDir, "first.json");
+  fs.writeFileSync(first, '{"summaries":[]}');
+  const run = { outFile: first, wallMs: 1500, peakBytes: 42, summaries: 0 };
+  const where = { root, print: "abc", slug: "app", key: "k".repeat(64) };
+
+  assert.equal(
+    useKept({ ...where, outFile: path.join(outDir, "x.json") }),
+    null,
+  );
+  keepRun({ ...where, run });
+  const second = path.join(outDir, "main", "app.json");
+  const kept = useKept({ ...where, outFile: second });
+
+  assert.equal(kept.kept, true);
+  assert.equal(kept.wallMs, 1500);
+  assert.equal(kept.exit, 0);
+  assert.equal(fs.readFileSync(second, "utf8"), '{"summaries":[]}');
+  assert.equal(
+    useKept({ ...where, key: "j".repeat(64), outFile: second }),
+    null,
+  );
+});
+
+test("pruning keeps the current build and the most recently used others", () => {
+  const root = tempDir();
+  const ages = { old: 1000, older: 500, recent: 3000, current: 1 };
+  for (const [name, seconds] of Object.entries(ages)) {
+    fs.mkdirSync(path.join(root, name));
+    fs.utimesSync(path.join(root, name), seconds, seconds);
+  }
+
+  const removed = pruneKept({ root, print: "current", builds: 3 });
+
+  assert.deepEqual(removed.sort(), ["older"]);
+  assert.deepEqual(fs.readdirSync(root).sort(), ["current", "old", "recent"]);
+});
