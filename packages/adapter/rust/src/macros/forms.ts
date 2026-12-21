@@ -51,14 +51,17 @@ const ARGUMENTS: StandardMacro = { form: "argumentList" };
  * The standard library's macros. `env!` and `option_env!` read a variable
  * when the crate is compiled, so they are calls of the macro and never a
  * read of the environment at run time. `vec!` is the list it builds.
- * `matches!` takes a pattern after its first argument, and `stringify!`
- * takes any tokens as text, so neither has those tokens read as code.
+ * `matches!` and the two `assert_matches` take a pattern after their
+ * first argument, and `stringify!` takes any tokens as text, so none of
+ * them has those tokens read as code.
  */
 const STANDARD_MACROS: Readonly<Record<string, StandardMacro>> = {
   format: { form: "argumentList", formatsAt: 0 },
   format_args: { form: "argumentList", formatsAt: 0 },
   concat: { form: "argumentList", joins: true },
   matches: { form: "argumentList", expressions: 1 },
+  assert_matches: { form: "argumentList", expressions: 1 },
+  debug_assert_matches: { form: "argumentList", expressions: 1 },
   stringify: { form: "opaque" },
   vec: { form: "list" },
   thread_local: { form: "items" },

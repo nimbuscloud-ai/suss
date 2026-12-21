@@ -92,7 +92,7 @@ These are read without a pack, written bare or under `std::`, `core::` or `alloc
 | `concat!` | Argument list | A template: each literal is text, and each other argument a hole |
 | `vec!` | List | |
 | `thread_local!` | Items | |
-| `matches!` | Argument list, of its first argument only | The pattern after it isn't read |
+| `matches!`, `assert_matches!`, `debug_assert_matches!` | Argument list, of its first argument only | The pattern after it isn't read |
 | `print!`, `println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `panic!`, `unreachable!`, `todo!`, `unimplemented!`, `assert!`, `assert_eq!`, `assert_ne!`, the `debug_assert` three, `dbg!` | Argument list | |
 | `env!`, `option_env!` | Argument list | A call of the macro. Each reads a variable when the crate is compiled. Neither reads the environment at run time |
 | `stringify!` | Opaque | Its tokens are text, not code |

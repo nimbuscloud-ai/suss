@@ -947,6 +947,30 @@ describe("names in a macro's tokens", () => {
       app.rows("mayHold", app.key("src/main.rs", "leg: u8", "identifier")),
     ).toEqual([]);
   });
+
+  it("never reads the pattern assert_matches! tests against, so a name it binds reaches no local", async () => {
+    fixture = await rustFixture({
+      "src/main.rs": lines(
+        "enum Status { Done(u8), Held { id: u8 } }",
+        "fn main() {}",
+        "fn check(status: Status) {",
+        "    let id = 1;",
+        "    assert_matches!(status, Status::Done(id));",
+        "    std::debug_assert_matches!(status, Status::Held { id, .. });",
+        "}",
+      ),
+    });
+    const status = fixture.key("src/main.rs", "status: Status", "identifier");
+    expect(
+      fixture.rows(
+        "binds",
+        fixture.key("src/main.rs", "status, Status::Done", "identifier"),
+      ),
+    ).toEqual([status]);
+    expect(fixture.facts.reads.filter((read) => read.text === "id")).toEqual(
+      [],
+    );
+  });
 });
 
 describe("test code", () => {
