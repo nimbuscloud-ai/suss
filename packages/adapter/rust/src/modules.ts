@@ -213,8 +213,11 @@ function modDeclaration(
   };
 }
 
-/** `r#type` is the identifier `type`, which is also the name of its file. */
-function identifierName(text: string): string {
+/**
+ * `r#type` is the identifier `type`: the name of a module's file, an
+ * item, a field or a member is the same with or without the `r#`.
+ */
+export function identifierName(text: string): string {
   return text.startsWith("r#") ? text.slice(2) : text;
 }
 

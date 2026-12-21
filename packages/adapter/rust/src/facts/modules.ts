@@ -11,7 +11,12 @@
  * stated once every file is walked.
  */
 
-import { readModules, testCodeIn, usePathsOf } from "../modules.js";
+import {
+  identifierName,
+  readModules,
+  testCodeIn,
+  usePathsOf,
+} from "../modules.js";
 import { parseRust } from "../parser.js";
 import {
   emitAssignment,
@@ -189,7 +194,7 @@ function emitField(ctx: RustFactContext, node: RustNode): void {
     ctx.db.add("readsProperty", [
       nodeKey(ctx.file.path, node),
       valueKeyOf(ctx.file.path, value),
-      field.text,
+      identifierName(field.text),
     ]);
   }
 }

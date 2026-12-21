@@ -116,8 +116,6 @@ const KNOWN_GAPS: Record<string, string> = {
     "a tuple pattern that takes an element apart, |(name, kind)|, is not stated as given its parts yet",
   "a callback given each position in a list":
     "enumerate() is a library call, and the position in a pattern taken apart is not stated yet",
-  "a call made on what another call returns":
-    "where is a keyword in Rust, so the method is written r#where, and the facts keep the r# in a member's name",
 };
 
 describe("the Rust adapter satisfies the fact contract", () => {

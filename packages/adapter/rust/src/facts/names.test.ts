@@ -486,6 +486,57 @@ describe("impls of outside types", () => {
   });
 });
 
+describe("raw identifiers", () => {
+  it("states a member, a field and a variant written with r# under the name without it", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "struct Query { r#type: u8 }",
+        "enum Clause { r#Match }",
+        "trait Filter { fn r#in(&self); }",
+        "impl Query { fn r#where(&self) -> u8 { self.r#type } }",
+        "fn main() {",
+        "    let query = Query { r#type: 1 };",
+        "    let Query { r#type: kind } = query;",
+        "    query.r#where();",
+        "}",
+      ),
+    });
+    const names = (relation: string, key: string): string[] =>
+      app.rows(relation, key).map((row) => row.split(" ")[0] ?? "");
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "struct Query", "struct_item"),
+      ),
+    ).toEqual(["type", "where"]);
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "enum Clause", "enum_item"),
+      ),
+    ).toEqual(["Match"]);
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "trait Filter", "trait_item"),
+      ),
+    ).toEqual(["in"]);
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "Query { r#type: 1 }", "struct_expression"),
+      ),
+    ).toEqual(["type"]);
+    const read = app.key("src/main.rs", "query.r#where", "field_expression");
+    expect(app.rows("readsProperty", read)).toEqual([
+      `${app.key("src/main.rs", "query.r#where", "identifier")} where`,
+    ]);
+    expect(
+      app.rows("readsProperty", app.key("src/main.rs", "kind }", "identifier")),
+    ).toEqual([`${app.key("src/main.rs", "query;", "identifier")} type`]);
+  });
+});
+
 describe("structs, enums and aliases", () => {
   it("states fields by name and position, variants, and the type each field is", async () => {
     const app = await project({

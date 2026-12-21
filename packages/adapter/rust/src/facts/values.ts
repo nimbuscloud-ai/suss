@@ -23,6 +23,7 @@ import {
   isTestAttribute,
   outerAttributeItems,
 } from "../attributes.js";
+import { identifierName } from "../modules.js";
 import { nodeKey, outerOf, peeledValue, valueKeyOf } from "./keys.js";
 import { LITERAL_TYPES, stringLiteralValue } from "./literals.js";
 
@@ -358,7 +359,7 @@ function emitFallback(
   callee: RustNode,
   args: readonly RustNode[],
 ): boolean {
-  const method = callee.childForFieldName("field")?.text ?? "";
+  const method = identifierName(callee.childForFieldName("field")?.text ?? "");
   const fallback = Object.hasOwn(FALLBACKS, method)
     ? FALLBACKS[method]
     : undefined;
@@ -709,7 +710,7 @@ function heldField(
   value: RustNode,
 ): WrittenEntry {
   const valueKey = valueKeyOf(ctx.path, value);
-  ctx.db.add("holdsProperty", [key, name, valueKey]);
+  ctx.db.add("holdsProperty", [key, identifierName(name), valueKey]);
   return { key: valueKey, form: VALUE_ENTRY };
 }
 
