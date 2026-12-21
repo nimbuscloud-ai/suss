@@ -6,36 +6,10 @@ import {
   packProject,
   removePackProjects,
 } from "../__fixtures__/packProject.js";
-import { copingAt } from "../defaulted.js";
-import { goNodeAt } from "../factSource.js";
 import { nodeKey } from "../facts/names.js";
 import { environmentReads } from "./environment.js";
 
-import type { PackProject } from "../__fixtures__/packProject.js";
-import type { GoFactSource } from "../factSource.js";
-
 afterAll(removePackProjects);
-
-/**
- * The fact source with the defaulted rule behind `defaultedAt` and
- * `fallbackOf`, as the Go fact source states them.
- */
-function withCoping(at: PackProject, file: string): GoFactSource {
-  const coping = (key: string) => {
-    const node = goNodeAt(at.db, key);
-    return node === null
-      ? null
-      : copingAt(node, { names: at.names(file), source: at.source });
-  };
-  return {
-    ...at.source,
-    defaultedAt: (key) => coping(key)?.coping === "defaulted",
-    fallbackOf: (key) => {
-      const fallback = coping(key)?.fallback ?? null;
-      return fallback === null ? null : nodeKey(at.path(file), fallback);
-    },
-  };
-}
 
 describe("the environment chain with the defaulted rule", () => {
   it("records a read with a default the program writes as defaulted, with the default", async () => {
@@ -60,7 +34,7 @@ func load() (string, string, error) {
 }
 `,
     });
-    const source = withCoping(at, "main.go");
+    const source = at.source;
     const effects = ["ORDERS_URL", "DATABASE_URL"].flatMap((name) => {
       const call = at.node(
         "main.go",

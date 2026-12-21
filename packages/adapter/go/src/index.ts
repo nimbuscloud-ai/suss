@@ -8,6 +8,7 @@
  */
 
 export { goClientUnits } from "./clientCalls.js";
+export { copingAt } from "./defaulted.js";
 export {
   bindGoProject,
   factSourceOf,
@@ -67,6 +68,9 @@ export {
   withResponseReads,
 } from "./responseReads.js";
 export { goResponseBranches } from "./responses.js";
+export { GO_ENVIRONMENT, goEnvironmentReads } from "./stdlib/dispatch.js";
+export { ENVIRONMENT, GO_ENV_RECOGNITION } from "./stdlib/environment.js";
+export { environmentReadAt } from "./stdlib/environmentRead.js";
 export {
   fieldTagOf,
   jsonFieldsOf,
@@ -101,6 +105,7 @@ export {
 } from "./values/resolve.js";
 
 export type { GoClientOptions } from "./clientCalls.js";
+export type { Coping, CopingReading, GoCoping } from "./defaulted.js";
 export type {
   DecodedInto,
   FillingMethod,
@@ -169,6 +174,7 @@ export type {
 } from "./requestBodies.js";
 export type { GoRead, ResponseReads } from "./responseReads.js";
 export type { GoResponseReading, GoResponses } from "./responses.js";
+export type { GoEnvironmentRead } from "./stdlib/dispatch.js";
 export type {
   JsonField,
   JsonFields,
