@@ -13,9 +13,11 @@
  */
 
 import { selfTypeOf } from "../facts/names.js";
+import { isDeclared, originsOf } from "./nameReading.js";
 import { ownNodesOfType } from "./syntax.js";
 
 import type { RustNode } from "../parser.js";
+import type { NameReading } from "./nameReading.js";
 
 export type RustExitKind = "return" | "try" | "panic";
 
@@ -32,26 +34,6 @@ export type ReturnOutcome = "succeeds" | "fails" | "unsettled";
 
 /** What a function's declared return type is, as far as failing goes. */
 export type ReturnFamily = "result" | "option" | "unit" | "other" | "unknown";
-
-/** A module and a name in it that a name in the source comes from. */
-export interface NameOrigin {
-  readonly module: string;
-  readonly name: string;
-}
-
-/** What the exit reader asks the run's name facts. */
-export interface NameReading {
-  /** The modules and names a name written in the source comes from, through `use` declarations and type aliases. */
-  readonly originsOf: (name: RustNode) => readonly NameOrigin[];
-  /** Whether a name refers to something the project declares. */
-  readonly isDeclared: (name: RustNode) => boolean;
-}
-
-/** A reading with no facts behind it: every name is unknown. */
-export const NO_NAMES: NameReading = {
-  originsOf: () => [],
-  isDeclared: () => false,
-};
 
 interface Variant {
   readonly outcome: ReturnOutcome;
@@ -139,7 +121,7 @@ export function familyOfType(
   if (name === null) {
     return "unknown";
   }
-  const origins = reading.originsOf(name).map((origin) => origin.name);
+  const origins = originsOf(reading, name).map((origin) => origin.name);
   const written = [...origins, lastSegment(name)];
   if (written.includes("Result")) {
     return "result";
@@ -148,7 +130,7 @@ export function familyOfType(
   if (written.includes("Option")) {
     return "option";
   }
-  return origins.length > 0 || reading.isDeclared(name) ? "other" : "unknown";
+  return origins.length > 0 || isDeclared(reading, name) ? "other" : "unknown";
 }
 
 /**
@@ -190,7 +172,7 @@ export function variantOutcome(
     return null;
   }
 
-  for (const origin of reading.originsOf(name)) {
+  for (const origin of originsOf(reading, name)) {
     const variant = VARIANTS[`${origin.module} ${origin.name}`];
     if (variant !== undefined && variant.called === called) {
       return variant.outcome;

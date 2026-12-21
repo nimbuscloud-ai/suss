@@ -7,10 +7,11 @@
  * caller that discovers units can make each task a unit of its own.
  */
 
+import { originsOf } from "./nameReading.js";
 import { ownNodesOfType } from "./syntax.js";
 
 import type { RustNode } from "../parser.js";
-import type { NameReading } from "./exits.js";
+import type { NameReading } from "./nameReading.js";
 
 export interface SpawnedCall {
   /** The call that starts the task. */
@@ -43,9 +44,9 @@ function startsTask(call: RustNode, reading: NameReading): boolean {
   const callee = call.childForFieldName("function");
   return (
     callee !== null &&
-    reading
-      .originsOf(callee)
-      .some((origin) => SPAWNERS.has(`${origin.module} ${origin.name}`))
+    originsOf(reading, callee).some((origin) =>
+      SPAWNERS.has(`${origin.module} ${origin.name}`),
+    )
   );
 }
 

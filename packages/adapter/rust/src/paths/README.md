@@ -20,7 +20,8 @@ for (const { exit, outcome, paths } of exits) {
 | `lowering.ts` | Lowers a body and lists its exits, and gives the node a path is keyed on |
 | `matchArms.ts` | Says what each arm of a `match` tests, and which arm runs when no other does |
 | `exits.ts` | Reads what a function returns and whether each exit fails |
-| `bodyPaths.ts` | Runs the lowering and the engine, and reads a file's names through the run's facts |
+| `bodyPaths.ts` | Runs the lowering and the engine, and asks the run's facts about a file's names |
+| `nameReading.ts` | Reads where a name comes from, and whether the project declares it, from the facts |
 | `spawned.ts` | Lists the tasks a function starts with `tokio::spawn` or `std::thread::spawn` |
 | `syntax.ts` | Helpers over the tree: a block's tail, a function's own nodes, and where a jump goes |
 
@@ -83,7 +84,7 @@ A path to a node written after a `?`, or after an `if` with an arm that returns,
 
 A variant is read through `wantedNameOrigin`, so `Result::Err(..)` and `std::result::Result::Err(..)` count, and a project's own enum variant called `Err` does not. A function that returns neither a `Result` nor an `Option` succeeds on every return whatever a variant name was read as, which covers a variant brought in by a `use Enum::*` inside a function body, which the name facts do not read.
 
-`bodyReadingIn(run, file)` asks the rules about every name in the file the readers want at the first question: each `Ok`, `Err`, `Some`, `None` and spawn function written, and each declared return type. The rules then run once per file.
+`bodyReadingIn(run, file)` asks the rules about every name in the file the readers want, in one question: each `Ok`, `Err`, `Some`, `None` and spawn function written, and each declared return type. The rules then run once per file. The reading it returns is the facts and the file, and `originsOf` and `isDeclared` read a name through it.
 
 ## Spawned tasks
 

@@ -30,14 +30,9 @@ import type {
 } from "@suss/extractor";
 import type { RustFilesRead } from "../facts/modules.js";
 import type { RustNode } from "../parser.js";
-import type {
-  NameOrigin,
-  NameReading,
-  ReturnFamily,
-  ReturnOutcome,
-  RustExit,
-} from "./exits.js";
+import type { ReturnFamily, ReturnOutcome, RustExit } from "./exits.js";
 import type { RustLowering, RustTerminal, UnplacedFlow } from "./lowering.js";
+import type { NameReading } from "./nameReading.js";
 import type { SpawnedCall } from "./spawned.js";
 
 type Conditions = readonly ConditionInfo<RustNode>[];
@@ -165,38 +160,18 @@ function askedNamesIn(root: RustNode): RustNode[] {
 
 /**
  * What `rustBodyPaths` reads for a function in `file`, from the run's
- * facts. The first question asks about every name of the file the
- * readers want, so the rules run once per file. Null for a file the run
- * did not read.
+ * facts. It asks about every name of the file the readers want in one
+ * question, so the rules run once per file. Null for a file the run did
+ * not read.
  */
 export function bodyReadingIn(run: RustRun, file: string): NameReading | null {
   const parsed = run.read.files.find((one) => one.path === file);
   if (parsed === undefined) {
     return null;
   }
-  let asked = false;
-  const ask = (name: RustNode): string => {
-    if (!asked) {
-      asked = true;
-      askResolution(
-        run.db,
-        askedNamesIn(parsed.root).map((one) => nodeKey(file, one)),
-        "wantedNameOrigin",
-      );
-    }
-    const key = nodeKey(file, name);
-    askResolution(run.db, [key], "wantedNameOrigin");
-    return key;
-  };
-  return {
-    originsOf: (name) =>
-      run.db.lookup("wantedComesFrom", 0, ask(name)).map(
-        (row): NameOrigin => ({
-          module: String(row[1]),
-          name: String(row[2]),
-        }),
-      ),
-    isDeclared: (name) =>
-      run.db.lookup("binds", 0, nodeKey(file, name)).length > 0,
-  };
+  const asked = askedNamesIn(parsed.root).map((one) => nodeKey(file, one));
+  if (asked.length > 0) {
+    askResolution(run.db, asked, "wantedNameOrigin");
+  }
+  return { db: run.db, file };
 }

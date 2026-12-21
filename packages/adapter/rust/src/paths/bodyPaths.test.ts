@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { lines, rustFixture } from "../__fixtures__/rustProject.js";
 import { bodyReadingIn, rustBodyPaths } from "./bodyPaths.js";
-import { NO_NAMES } from "./exits.js";
+import { NO_NAMES } from "./nameReading.js";
 import { spawnedCallAt } from "./spawned.js";
 
 import type { RustFixture } from "../__fixtures__/rustProject.js";
