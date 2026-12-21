@@ -264,6 +264,68 @@ func Unknown() any {
     expect(bodyFields(callers.get("Anonymous"))).toEqual(["total"]);
   });
 
+  it("reads a list, a map, and a struct with no tags as one field each, and stops four fields deep", async () => {
+    const callers = await callersOf(`type Plain struct {
+	Name string
+}
+
+type Fourth struct {
+	Fifth Customer \`json:"fifth"\`
+}
+
+type Third struct {
+	Fourth Fourth \`json:"fourth"\`
+}
+
+type Second struct {
+	Third Third \`json:"third"\`
+}
+
+type Page struct {
+	Orders []Order          \`json:"orders"\`
+	Counts map[string]Order \`json:"counts"\`
+	Plain  Plain            \`json:"plain"\`
+	Second Second           \`json:"second"\`
+}
+
+func Paged() Page {
+	resp, _ := relayhttp.Get("/orders")
+	var page Page
+	json.NewDecoder(resp.Body).Decode(&page)
+	return page
+}
+
+func Listed() []Order {
+	resp, _ := relayhttp.Get("/orders")
+	var orders []Order
+	json.NewDecoder(resp.Body).Decode(&orders)
+	return orders
+}
+`);
+    const paged = callers.get("Paged");
+    const [branch] = paged
+      ? withResponseReads([WHOLE], paged.fn, paged.reads)
+      : [];
+    const unknown = { type: "unknown" };
+    const nest = (key: string, inner: object) => ({
+      type: "record",
+      properties: { [key]: inner },
+    });
+
+    expect(branch?.expectedInput).toEqual(
+      nest("Body", {
+        type: "record",
+        properties: {
+          orders: unknown,
+          counts: unknown,
+          plain: unknown,
+          second: nest("third", nest("fourth", nest("fifth", unknown))),
+        },
+      }),
+    );
+    expect(bodyFields(callers.get("Listed"))).toBeNull();
+  });
+
   it("reads nothing when the pack declares no body member", async () => {
     const callers = await callersOf(`func Streamed() Order {
 	resp, _ := relayhttp.Get("/streamed")

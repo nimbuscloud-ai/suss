@@ -112,6 +112,53 @@ func update(w http.ResponseWriter, r *http.Request) {
     expect(body?.untagged).toContain("Note");
   });
 
+  it("takes a field's type where the literal it decodes into already gives the field a value, and has no shape for a type suss can't find", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"example.com/forms"
+)
+
+type Reminder struct {
+	Every string \`json:"every"\`
+	Open  bool   \`json:"open"\`
+}
+
+func remind(w http.ResponseWriter, r *http.Request) {
+	req := &Reminder{Every: "day", Open: true}
+	json.NewDecoder(r.Body).Decode(req)
+}
+
+func label(w http.ResponseWriter, r *http.Request) {
+	labels := map[string]string{"from": "web"}
+	json.NewDecoder(r.Body).Decode(&labels)
+}
+
+func fill(w http.ResponseWriter, r *http.Request) {
+	form := forms.Blank()
+	json.NewDecoder(r.Body).Decode(form)
+}
+`,
+    });
+    const [form] = bodiesOf(project, "func fill");
+    const [reminder] = bodiesOf(project, "func remind");
+    const [labels] = bodiesOf(project, "func label");
+
+    expect(reminder?.shape).toEqual({
+      type: "record",
+      properties: { every: { type: "text" }, open: { type: "boolean" } },
+    });
+    expect(labels?.shape).toEqual({
+      type: "dictionary",
+      values: { type: "text" },
+    });
+    expect(form).toMatchObject({ typeText: null, shape: null, untagged: [] });
+  });
+
   it("leaves out a decode of something other than the request's body, even when it is looked up by the request's path", async () => {
     const project = await packProject({
       "app/app.go": `package app

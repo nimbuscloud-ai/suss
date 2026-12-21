@@ -17,6 +17,7 @@ import { spanOfKey } from "@suss/resolution";
 import { goNodeAt } from "./factSource.js";
 import {
   BLANK,
+  baseOfType,
   enclosingScope,
   isNameRead,
   nameKey,
@@ -473,7 +474,7 @@ function heldInElement(element: GoNode, scope: GoResponseScope): Held | null {
   return inside ? LOST : null;
 }
 
-/** How many pointers and named types to follow, past any chain a program writes. */
+/** How many named types to follow, past any chain a program writes. */
 const MAX_HOPS = 16;
 
 const NAMED_TYPES: ReadonlySet<string> = new Set([
@@ -483,21 +484,14 @@ const NAMED_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** The struct a type comes down to through pointers and named types, or null when it is not a struct. */
-export function structOf(
-  type: GoNode | null,
-  resolve: ResolveType,
-): GoNode | null {
+function structOf(type: GoNode | null, resolve: ResolveType): GoNode | null {
   let at = type;
   for (let hop = 0; at !== null && hop < MAX_HOPS; hop += 1) {
-    if (at.type === "struct_type") {
-      return at;
+    const base = baseOfType(at);
+    if (base.type === "struct_type") {
+      return base;
     }
-
-    if (at.type === "pointer_type" || at.type === "parenthesized_type") {
-      at = at.namedChildren.at(-1) ?? null;
-      continue;
-    }
-    at = NAMED_TYPES.has(at.type) ? resolve(at) : null;
+    at = NAMED_TYPES.has(base.type) ? resolve(base) : null;
   }
   return null;
 }

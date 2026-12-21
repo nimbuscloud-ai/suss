@@ -12,9 +12,7 @@
  * and lists them apart.
  */
 
-import { nodeOfKey } from "@suss/resolution";
-
-import { factSourceOf } from "./factSource.js";
+import { factSourceOf, goNodeAt } from "./factSource.js";
 import { nodeKey, valueKeyOf } from "./facts/names.js";
 import { bodyReadingIn } from "./paths/bodyPaths.js";
 import { jsonFieldsOf } from "./tags.js";
@@ -25,6 +23,7 @@ import {
   parameterKey,
   parameterSlots,
 } from "./terminals.js";
+import { shapeOfType } from "./typeShapes.js";
 import { argumentsOf } from "./values/expressions.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
@@ -56,15 +55,20 @@ export interface GoRequestBodyReading {
   readonly binders?: readonly FillingMethod[];
 }
 
-export interface GoRequestBody {
-  /** The handler's call that decodes, itself or through a helper. */
-  readonly call: GoNode;
-  readonly codec: string;
-  /** The type the body is decoded into, as written, or null when suss can't name one. */
-  readonly typeText: string | null;
+/** What a decode fills its target with. */
+export interface DecodedShape {
+  /** The JSON the target's type takes, or null when suss can't find the type. */
   readonly shape: TypeShape | null;
   /** Fields left out of the shape because no tag wrote their key, by their Go names. */
   readonly untagged: readonly string[];
+}
+
+export interface GoRequestBody extends DecodedShape {
+  /** The handler's call that decodes, itself or through a helper. */
+  readonly call: GoNode;
+  readonly codec: string;
+  /** The type the body is decoded into, as written, or null when suss can't find it. */
+  readonly typeText: string | null;
   readonly location: { start: number; end: number };
 }
 
@@ -259,73 +263,53 @@ function helperScope(call: GoNode, scope: Scope): Scope | null {
 }
 
 function requestBodyOf(call: GoNode, decode: Decode): GoRequestBody {
-  const { source } = decode.scope;
-  const struct = structOf(decode);
-  const full = source.typeShapeOf?.(decode.into) ?? null;
-  const tagged =
-    full === null || struct === null
-      ? { shape: full, untagged: [] }
-      : taggedOnly(full, struct, source.resolveType, 0);
   return {
     call,
     codec: decode.codec,
     typeText: typeTextOf(decode),
-    shape: tagged.shape,
-    untagged: tagged.untagged,
+    ...decodedShapeOf(decode.into, decode.scope.source),
     location: linesOf(call),
   };
 }
 
-/** The struct the key is decoded into: its declared type, or the type of the literal it is written as. */
-function structOf(decode: Decode): GoNode | null {
-  const { source } = decode.scope;
-  const declared = source.declaredTypeOf(decode.into);
-  if (declared !== null) {
-    return structBehind(declared, source.resolveType);
+/**
+ * The shape a decode into the key reads, from the target's type alone. A
+ * value the target already has, as in `req := Order{Open: true}`, is what
+ * the field keeps when the body leaves it out, and the body can send any.
+ */
+export function decodedShapeOf(
+  into: string,
+  source: GoFactSource,
+): DecodedShape {
+  const { resolveType } = source;
+  const type = source.declaredTypeOf(into) ?? literalTypeOf(into, source);
+  if (type === null) {
+    return { shape: null, untagged: [] };
   }
-  const written = writtenNode(decode);
-  const type =
-    written?.type === "composite_literal"
-      ? written.childForFieldName("type")
-      : null;
-  return type === null ? null : structBehind(type, source.resolveType);
+  const shape = shapeOfType(type, resolveType);
+  const struct = structBehind(type, resolveType);
+  return struct === null
+    ? { shape, untagged: [] }
+    : taggedOnly(shape, struct, resolveType, 0);
 }
 
-function writtenNode(decode: Decode): GoNode | null {
-  const written = decode.scope.source.writtenAs(decode.into);
-  return written === null ? null : nodeOfKey(rootsOf(decode.scope), written);
-}
-
-/** The type as written where the name is declared or first written, `Order` for `var req Order` and for `req := &Order{}`. */
-function typeTextOf(decode: Decode): string | null {
-  const [row, ...more] = decode.scope.run.db.lookup(
-    "instanceOf",
-    0,
-    decode.into,
-  );
-  const type = row === undefined || more.length > 0 ? null : String(row[1]);
-  if (type !== null) {
-    const node = nodeOfKey(rootsOf(decode.scope), type);
-    return node?.text ?? type.slice(type.lastIndexOf("#") + 1);
-  }
-  const written = writtenNode(decode);
-  return written?.type === "composite_literal"
-    ? (written.childForFieldName("type")?.text ?? null)
+/** The type of the literal the key is written as, `Order` for `req := &Order{}`. */
+function literalTypeOf(key: string, source: GoFactSource): GoNode | null {
+  const written = source.writtenAs(key);
+  const node = written === null ? null : goNodeAt(source.db, written);
+  return node?.type === "composite_literal"
+    ? node.childForFieldName("type")
     : null;
 }
 
-const rootsByRun = new WeakMap<GoRun["read"], Map<string, GoNode>>();
-
-function rootsOf(scope: Scope): Map<string, GoNode> {
-  const known = rootsByRun.get(scope.run.read);
-  if (known !== undefined) {
-    return known;
-  }
-  const roots = new Map(
-    scope.run.read.files.map((file) => [file.path, file.root]),
-  );
-  rootsByRun.set(scope.run.read, roots);
-  return roots;
+/** The type as written where the name is declared or first written, `Order` for `var req Order` and for `req := &Order{}`. */
+function typeTextOf({ into, scope }: Decode): string | null {
+  const { db } = scope.run;
+  const [row, ...more] = db.lookup("instanceOf", 0, into);
+  const type = row === undefined || more.length > 0 ? null : String(row[1]);
+  return type === null
+    ? (literalTypeOf(into, scope.source)?.text ?? null)
+    : (goNodeAt(db, type)?.text ?? type.slice(type.lastIndexOf("#") + 1));
 }
 
 /** The types a JSON value of this type reads its records from, through pointers, lists and maps. */

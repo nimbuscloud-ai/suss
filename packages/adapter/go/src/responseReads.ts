@@ -23,25 +23,22 @@ import {
 } from "@suss/extractor";
 import { askSources, resolutionProgram } from "@suss/resolution";
 
-import { structOf } from "./builders.js";
 import { factSourceOf, goNodeAt } from "./factSource.js";
 import { nodeKey, valueKeyOf } from "./facts/names.js";
 import { goReadSites } from "./pack.js";
 import { lowerGoBody } from "./paths/lowering.js";
 import { predicateOf } from "./paths/predicates.js";
-import { jsonFieldsOf } from "./tags.js";
+import { decodedShapeOf } from "./requestBodies.js";
 
-import type { StatusMembers } from "@suss/behavioral-ir";
+import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
 import type {
   RawBranch,
   ReadHop,
   ReadStop,
   ResponseReading,
 } from "@suss/extractor";
-import type { GoFactSource } from "./factSource.js";
 import type { GoNode } from "./parser.js";
 import type { GoRun } from "./paths/bodyPaths.js";
-import type { ResolveType } from "./tags.js";
 
 /** What reading a caller's response needs. */
 export interface ResponseReads {
@@ -186,9 +183,7 @@ function bodyDecodesIn(fn: GoNode, reads: ResponseReads): BodyDecode[] {
     ) {
       return [];
     }
-    const resolve = source.resolveType;
-    const struct = structOf(targetTypeOf(into, source), resolve);
-    const fields = struct === null ? [] : fieldPathsOf(struct, resolve, 0);
+    const fields = fieldPathsIn(decodedShapeOf(into, source).shape, 0);
     return fields.length === 0
       ? []
       : [{ call, paths: fields.map((path) => [...place, ...path]) }];
@@ -286,43 +281,24 @@ const HOPS: Record<string, Hop> = {
   },
 };
 
-/**
- * The type a decode target is declared as. A name declared with `:=`
- * has the type of what it is written as, so `into := &Order{}` takes
- * `Order` from the struct literal.
- */
-function targetTypeOf(key: string, source: GoFactSource): GoNode | null {
-  const declared = source.declaredTypeOf(key);
-  if (declared !== null) {
-    return declared;
+/** The path of each field a decode into the shape reads, with a nested record's own fields under its key. A list or a map is read as the one field. */
+function fieldPathsIn(shape: TypeShape | null, depth: number): string[][] {
+  const record = recordIn(shape);
+  if (record === null || depth >= MAX_DEPTH) {
+    return [];
   }
-  const [written, ...more] = source.writtenAsEach?.(key) ?? [];
-  const node =
-    written === undefined || more.length > 0
-      ? null
-      : goNodeAt(source.db, written);
-  return node?.type === "composite_literal"
-    ? node.childForFieldName("type")
-    : null;
+  return Object.entries(record.properties).flatMap(([name, property]) => {
+    const inner = fieldPathsIn(property, depth + 1);
+    return inner.length === 0 ? [[name]] : inner.map((path) => [name, ...path]);
+  });
 }
 
-/** The JSON key of each field whose tag gives its name, with a nested struct's own keys under its key. */
-function fieldPathsOf(
-  struct: GoNode,
-  resolve: ResolveType,
-  depth: number,
-): string[][] {
-  return jsonFieldsOf(struct, resolve)
-    .fields.filter((field) => field.tagged)
-    .flatMap((field) => {
-      const nested =
-        depth + 1 >= MAX_DEPTH
-          ? null
-          : structOf(field.declaration.childForFieldName("type"), resolve);
-      const inner =
-        nested === null ? [] : fieldPathsOf(nested, resolve, depth + 1);
-      return inner.length === 0
-        ? [[field.name]]
-        : inner.map((path) => [field.name, ...path]);
-    });
+type RecordShape = Extract<TypeShape, { type: "record" }>;
+
+/** The record a shape is, also where a pointer lets it be null or a tag lets it be left out. */
+function recordIn(shape: TypeShape | null): RecordShape | null {
+  const variants = shape?.type === "union" ? shape.variants : [shape];
+  return (
+    variants.find((one): one is RecordShape => one?.type === "record") ?? null
+  );
 }
