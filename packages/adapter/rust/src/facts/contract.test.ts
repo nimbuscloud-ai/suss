@@ -107,12 +107,6 @@ const KNOWN_GAPS: Record<string, string> = {
     "Rust has no map literal, and a table is HashMap::from over a list of pairs, a call that only a pack can read as a table",
   "a list written with a spread":
     "a Rust array cannot spread another collection, and [first].into_iter().chain(rest) is calls",
-  "a callback given each element of a list":
-    "neither a for loop's pattern nor a closure an iterator adapter calls is stated as given each element yet",
-  "a callback given the parts of each element of a list":
-    "a tuple pattern that takes an element apart, |(name, kind)|, is not stated as given its parts yet",
-  "a callback given each position in a list":
-    "enumerate() is a library call, and the position in a pattern taken apart is not stated yet",
 };
 
 describe("the Rust adapter satisfies the fact contract", () => {

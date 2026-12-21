@@ -18,6 +18,7 @@ import {
   usePathsOf,
 } from "../modules.js";
 import { parseRust } from "../parser.js";
+import { emitCallbackElements, emitLoopElements } from "./elements.js";
 import {
   emitAssignment,
   emitClosure,
@@ -200,6 +201,12 @@ function emitField(ctx: RustFactContext, node: RustNode): void {
   }
 }
 
+/** A closure's parameters, and the element it is given when an iterator calls it with each one. */
+function visitClosure(ctx: RustFactContext, closure: RustNode): void {
+  emitClosure(ctx, closure);
+  emitCallbackElements(ctx, closure);
+}
+
 /** `x = v` writes the local x, and `x.f = v` and `xs[i] = v` write a field or an entry. */
 function visitAssignment(ctx: RustFactContext, assignment: RustNode): void {
   emitAssignment(ctx, assignment);
@@ -224,7 +231,8 @@ export const NAME_VISITORS: Readonly<Record<string, Visitor>> = {
   mod_item: emitMod,
   function_item: emitFunction,
   function_signature_item: emitFunction,
-  closure_expression: emitClosure,
+  closure_expression: visitClosure,
+  for_expression: emitLoopElements,
   struct_item: emitStruct,
   union_item: emitStruct,
   enum_item: emitEnum,

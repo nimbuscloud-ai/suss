@@ -378,7 +378,10 @@ function emitPart(
 }
 
 /** The pattern itself when it is one name it binds, so a later write to the name adds to what the pattern gave it. */
-function bindingIn(ctx: RustFactContext, pattern: RustNode): RustNode | null {
+export function bindingIn(
+  ctx: RustFactContext,
+  pattern: RustNode,
+): RustNode | null {
   const named =
     pattern.type === "identifier" ||
     pattern.type === "shorthand_field_identifier";
