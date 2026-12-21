@@ -715,6 +715,121 @@ func MaxBytesReader(w http.ResponseWriter, r *http.Request) { w.WriteHeader(413)
   });
 });
 
+describe("a terminal with a status of its own", () => {
+  it("is too late once a WriteHeader sent one, in the handler or before the helper that sends it", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"net/http"
+
+	"example.com/audit"
+)
+
+func create(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusCreated)
+	if r.Method == "PUT" {
+		http.Error(w, "too late", 500)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func fail(w http.ResponseWriter, code int) {
+	http.Error(w, "no", code)
+}
+
+func accept(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "PUT" {
+		w.WriteHeader(202)
+	}
+	fail(w, 409)
+}
+
+type reply struct {
+	w      http.ResponseWriter
+	status int
+}
+
+func (p *reply) fail() { http.Error(p.w, "no", p.status) }
+
+func built(w http.ResponseWriter, r *http.Request) {
+	p := &reply{w: w, status: 422}
+	if r.Method == "PUT" {
+		p.w.WriteHeader(202)
+	}
+	p.fail()
+}
+
+func audited(w http.ResponseWriter, r *http.Request) {
+	audit.Record(w, r)
+	if r.Method == "PUT" {
+		w.WriteHeader(202)
+	}
+	fail(w, 409)
+}
+`,
+    });
+    const at = async (declaration: string) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER),
+      );
+
+    expect(await at("func create")).toEqual([
+      '201 when r.Method == "PUT"',
+      '201 when not r.Method == "PUT"',
+    ]);
+    expect(await at("func accept")).toEqual([
+      '202 when r.Method == "PUT"',
+      '409 when not r.Method == "PUT"',
+    ]);
+    expect(await at("func built")).toEqual([
+      '202 when r.Method == "PUT"',
+      '422 when not r.Method == "PUT"',
+    ]);
+    expect(await at("func audited")).toEqual([
+      '202 (in doubt) when r.Method == "PUT"',
+      '409 when not r.Method == "PUT"',
+    ]);
+  });
+
+  it("wins over a status write that waits for a terminal to send it, as a router's c.Status does", async () => {
+    const project = await packProject({
+      "router/router.go": ROUTER_LIBRARY,
+      "app/app.go": `package app
+
+import (
+	"net/http"
+
+	"example.com/app/router"
+)
+
+func update(c *router.Context) error {
+	c.Status(http.StatusCreated)
+	return c.JSON(http.StatusConflict, nil)
+}
+`,
+    });
+    const both: GoResponsePatterns = {
+      terminals: [...NET_HTTP.terminals, ...ROUTER.terminals],
+      statusWrites: [
+        {
+          type: "parameterMethodCall",
+          parameterRole: "context",
+          method: "Status",
+          statusArgument: 0,
+        },
+      ],
+    };
+
+    expect(
+      sent(
+        await branchesOf(project, "app/app.go", "func update", both, CONTEXT),
+      ),
+    ).toEqual(["409 when always"]);
+  });
+});
+
 describe("a helper that sets the status and returns", () => {
   it("passes on the first status it set on every path, and gives a branch to each where its paths set different ones", async () => {
     const project = await packProject({

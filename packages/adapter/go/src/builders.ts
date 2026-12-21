@@ -31,7 +31,7 @@ import { localDeclarationFor } from "./values/bindings.js";
 import type { GoFileNames } from "./facts/names.js";
 import type { GoNode } from "./parser.js";
 import type { ResolveType } from "./tags.js";
-import type { GoResponseScope, StatusCode } from "./terminals.js";
+import type { GoResponseScope, WrittenStatusRule } from "./terminals.js";
 
 /** What an expression keeps the response in. */
 export type Held = HeldResponse | Builder | Lost;
@@ -102,11 +102,7 @@ export type OpenValue =
   | { readonly kind: "parameter"; readonly key: string; readonly text: string }
   | OpenField
   /** The status written before the function was called, and the one it sends when there was none. */
-  | {
-      readonly kind: "earlier";
-      readonly keeps: "first" | "last";
-      readonly otherwise: StatusCode;
-    };
+  | ({ readonly kind: "earlier" } & WrittenStatusRule);
 
 const OPEN_MARK = "\u0001";
 

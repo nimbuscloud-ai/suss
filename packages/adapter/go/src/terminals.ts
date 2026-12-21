@@ -101,26 +101,36 @@ function statusWriteRulesOf(patterns: GoResponsePatterns): StatusWriteRule[] {
 export interface WrittenStatusRule {
   readonly keeps: EarlierStatusWrite["keeps"];
   readonly otherwise: StatusCode;
+  /** Whether only a write that sent its status counts, as for a terminal with a status of its own. */
+  readonly onlySent: boolean;
 }
 
 /**
- * The pattern's rule for a status written earlier on the path, from its
- * `statusFrom`, or from `sendsWrittenStatus`, which keeps the last write
- * the way the TypeScript adapter reads it. Null for a terminal that sends
- * only its own status or its default.
+ * The rule for a status written earlier on the path of a terminal whose
+ * own status is `own`: from the pattern's `statusFrom`, or from
+ * `sendsWrittenStatus`, which keeps the last write the way the TypeScript
+ * adapter reads it. Any other terminal is too late once a write has sent
+ * a status, as `http.Error(w, "no", 500)` is after `w.WriteHeader(201)`.
+ * Null where the library has no such write.
  */
 export function writtenStatusRule(
-  pattern: TerminalPattern,
+  { statusFrom, extraction }: TerminalPattern,
+  own: StatusCode,
+  patterns: GoResponsePatterns,
 ): WrittenStatusRule | null {
-  const { statusFrom, extraction } = pattern;
-  if (statusFrom !== undefined) {
+  if (own === null && statusFrom !== undefined) {
     return {
       keeps: statusFrom.earlier.keeps,
       otherwise: { type: "literal", value: statusFrom.otherwise },
+      onlySent: false,
     };
   }
-  return extraction.sendsWrittenStatus === true
-    ? { keeps: "last", otherwise: defaultStatusOf(extraction) }
+  const otherwise = own ?? defaultStatusOf(extraction);
+  if (own === null && extraction.sendsWrittenStatus === true) {
+    return { keeps: "last", otherwise, onlySent: false };
+  }
+  return statusWriteRulesOf(patterns).some((write) => write.sends)
+    ? { keeps: "first", otherwise, onlySent: true }
     : null;
 }
 
@@ -660,9 +670,9 @@ export function bareTerminal(
 }
 
 /**
- * What a pattern's terminal sends on a path: the status it writes
- * itself, or the one the path's earlier writes give it under the
- * pattern's rule, or the pattern's default.
+ * What a pattern's terminal sends on a path: the status the path's
+ * earlier writes give it, where the library has a rule for one, or its
+ * own or the pattern's default.
  */
 export function terminalOf(
   pattern: TerminalPattern,
@@ -670,17 +680,15 @@ export function terminalOf(
   own: { status: StatusCode; body: RawTerminal["body"] },
   written: WrittenStatus | null,
 ): RawTerminal {
-  const fromPath = own.status === null ? written : null;
   return {
     ...bareTerminal(pattern.kind, at),
     statusCode:
-      own.status ??
-      (fromPath === null
-        ? defaultStatusOf(pattern.extraction)
-        : fromPath.status),
+      written === null
+        ? (own.status ?? defaultStatusOf(pattern.extraction))
+        : written.status,
     body: own.body,
     ...(pattern.producesResponse === true ? { producesResponse: true } : {}),
-    ...(fromPath?.doubt === undefined ? {} : { statusDoubt: fromPath.doubt }),
+    ...(written?.doubt === undefined ? {} : { statusDoubt: written.doubt }),
   };
 }
 

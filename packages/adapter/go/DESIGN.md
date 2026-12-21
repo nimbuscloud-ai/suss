@@ -800,7 +800,8 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
 - A status written earlier on the path, as `w.WriteHeader(201)` before
   `w.Write(b)`, is the status sent. When a path writes more than one,
   the terminal's `statusFrom` says which one the library keeps. For
-  net/http that is the first.
+  net/http that is the first, and `w.WriteHeader` sends it there and
+  then, so `http.Error(w, "no", 500)` after it sends the 201 too.
 - A helper the writer is passed to is read where it is declared, up to
   eight calls deep, when the call has one target. A function literal
   passed to a helper is read where it is written.

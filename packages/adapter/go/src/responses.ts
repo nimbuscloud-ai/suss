@@ -215,7 +215,7 @@ function unitEnding(
         pattern,
         ending.at,
         { status: null, body: null },
-        writtenFor(pattern, marks),
+        writtenFor(pattern, null, marks, patterns),
       );
 }
 
@@ -228,6 +228,7 @@ function sentTerminal(marks: readonly Mark[]): RawTerminal | null {
   const { status, doubt } = writtenOnPath(marks, {
     keeps: "first",
     otherwise: null,
+    onlySent: true,
   });
   return {
     ...bareTerminal("response", sent.at),
@@ -631,7 +632,7 @@ function readBody(scope: FollowingScope): BodyRead {
     if (sends !== undefined) {
       own.push(
         ...onPaths(statement).map(({ conditions, state }) => ({
-          ...branchOf(conditions, terminalOn(state, sends, run), sends.call),
+          ...branchOf(conditions, terminalOn(state, sends, scope), sends.call),
           ...placedIn(statement),
         })),
       );
@@ -798,27 +799,34 @@ function firstUnread(marks: readonly Mark[]): GoNode | null {
   return found?.kind === "unread" ? found.call : null;
 }
 
-/** The status the path's earlier writes give a terminal of the pattern, or null when the pattern sends only its own status or its default. */
+/** The status the path's earlier writes give a terminal of the pattern whose own status is `own`, or null when none can change it. */
 function writtenFor(
   pattern: TerminalPattern,
+  own: StatusCode,
   marks: readonly Mark[],
+  patterns: GoResponsePatterns,
 ): WrittenStatus | null {
-  const rule = writtenStatusRule(pattern);
+  const rule = writtenStatusRule(pattern, own, patterns);
   if (rule === null) {
     return null;
   }
   const written = writtenOnPath(marks, rule);
-  return rule.keeps === "last" && marks.some(isStatus)
+  return rule.keeps === "last" && marks.some(countsFor(rule))
     ? written
-    : { ...written, status: orEarlier(rule.keeps, written.status) };
+    : { ...written, status: orEarlier(rule, written.status) };
+}
+
+/** Whether a mark is a status the rule can keep. */
+function countsFor({
+  onlySent,
+}: WrittenStatusRule): (mark: Mark) => mark is StatusMark {
+  return onlySent ? isSent : isStatus;
 }
 
 /** A status that gives way to one written before the function was called. */
-function orEarlier(
-  keeps: WrittenStatusRule["keeps"],
-  otherwise: StatusCode,
-): StatusCode {
-  const open: OpenValue = { kind: "earlier", keeps, otherwise };
+function orEarlier(rule: WrittenStatusRule, otherwise: StatusCode): StatusCode {
+  const { keeps, onlySent } = rule;
+  const open: OpenValue = { kind: "earlier", keeps, onlySent, otherwise };
   return { type: "dynamic", sourceText: openText(open) };
 }
 
@@ -827,16 +835,21 @@ function orEarlier(
  * the path wrote none. A hand-off to code suss didn't read puts that
  * status in doubt where a status the code set would be the one sent:
  * before the kept write when the library keeps the first, after it when
- * it keeps the last, and anywhere when the path wrote none.
+ * it keeps the last, and anywhere when the path wrote none. A terminal's
+ * own status is not in doubt for a hand-off alone.
  */
 function writtenOnPath(
   marks: readonly Mark[],
   rule: WrittenStatusRule,
 ): WrittenStatus {
+  const counts = countsFor(rule);
   const writes = marks.flatMap((mark, index) =>
-    isStatus(mark) ? [{ mark, index }] : [],
+    counts(mark) ? [{ mark, index }] : [],
   );
   const kept = rule.keeps === "first" ? writes[0] : writes.at(-1);
+  if (kept === undefined && rule.onlySent) {
+    return { status: rule.otherwise };
+  }
   const status = kept === undefined ? rule.otherwise : kept.mark[rule.keeps];
   const outranksKept = (index: number) =>
     kept === undefined ||
@@ -898,8 +911,7 @@ function fillOn(state: PathState, run: GoRun): Fill {
   const fill: Fill = {
     run,
     value: (open) => resolvedIn(open, state.fields),
-    earlier: ({ keeps, otherwise }) =>
-      orEarlier(keeps, filledStatus(otherwise, fill)),
+    earlier: (open) => orEarlier(open, filledStatus(open.otherwise, fill)),
   };
   return fill;
 }
@@ -909,10 +921,10 @@ function fillAtCall(followed: Followed, before: PathState, run: GoRun): Fill {
   const fill: Fill = {
     run,
     value: (open) => valueByCaller(open, followed, before.fields),
-    earlier: ({ keeps, otherwise }) =>
-      before.marks.some(isStatus)
-        ? writtenOnPath(before.marks, { keeps, otherwise }).status
-        : orEarlier(keeps, filledStatus(otherwise, fill)),
+    earlier: (open) =>
+      before.marks.some(countsFor(open))
+        ? writtenOnPath(before.marks, open).status
+        : orEarlier(open, filledStatus(open.otherwise, fill)),
   };
   return fill;
 }
@@ -936,11 +948,12 @@ function settledTerminal(terminal: RawTerminal, run: GoRun): RawTerminal {
 function terminalOn(
   state: PathState,
   sends: GoTerminalCall,
-  run: GoRun,
+  { run, patterns }: GoResponseScope,
 ): RawTerminal {
-  const written = writtenFor(sends.pattern, state.marks);
+  const { pattern, status } = sends;
+  const written = writtenFor(pattern, status, state.marks, patterns);
   return filledTerminal(
-    terminalOf(sends.pattern, sends.call, sends, written),
+    terminalOf(pattern, sends.call, sends, written),
     fillOn(state, run),
   );
 }
@@ -1517,12 +1530,9 @@ function terminalAtCall(
   const { run } = followed.read.scope;
   const filled = filledTerminal(terminal, fillAtCall(followed, before, run));
   const open = openStatusIn(terminal.statusCode);
-  if (open?.kind === "earlier" && before.marks.some(isStatus)) {
+  if (open?.kind === "earlier" && before.marks.some(countsFor(open))) {
     const { statusDoubt: _ofFunction, ...rest } = filled;
-    const { doubt } = writtenOnPath(before.marks, {
-      keeps: open.keeps,
-      otherwise: null,
-    });
+    const { doubt } = writtenOnPath(before.marks, open);
     return doubt === undefined ? rest : { ...rest, statusDoubt: doubt };
   }
   const unread = sentOnReturn ? firstUnread(before.marks) : null;
