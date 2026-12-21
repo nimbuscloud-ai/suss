@@ -762,8 +762,9 @@ follows a name to the call it is the first result of.
 | `classNameOf`, `classKeyOf`, `classBodyCalls` | Go has no class body. A struct's methods are written outside it. |
 | `dropped`, `returnedItemsOf` | Left unset, a router a function builds is never dropped and a call's returned collection says nothing. None of the Go packs planned so far reads either. |
 
-What a decode fills, as `json.NewDecoder(r.Body).Decode(&req)` fills
-`req`, is L8's member, and L9 reads a response through it.
+`decodedInto` says what a decode fills, as
+`json.NewDecoder(r.Body).Decode(&req)` fills `req`. A handler's
+request body and a client's response body are both read through it.
 
 ### The pack runner
 
@@ -784,7 +785,48 @@ Python adapter's declared discovery does:
   hooks at a call and the access hooks at every site.
 
 A hook that throws finds nothing, and the failure goes on its pack's
-tally. Terminals are not here: L8 reads them.
+tally. Terminals have their own reader, below.
+
+### What a handler responds with
+
+`goResponseBranches(fn, reading)` gives a handler one branch per path,
+ending at the first response the path sends. The reading includes a
+pack's terminals, which match a call by the position or role of the
+parameter it is made on, as `w.WriteHeader(404)` on a handler's
+`http.ResponseWriter`.
+
+- The status comes from the evaluator, and the body from the fact
+  source, including what an encoder built on the writer encodes.
+- A status written earlier on the path, as `w.WriteHeader(201)` before
+  `w.Write(b)`, is the status sent. When a path writes more than one,
+  the terminal's `statusFrom` says which one the library keeps. For
+  net/http that is the first.
+- A helper the writer is passed to is read where it is declared, up to
+  four calls deep, when the call has one target. A function literal
+  passed to a helper is read where it is written.
+- When the writer goes to code suss can't read, the response is unread,
+  never a 200. If that happens where the unread code's status would be
+  the one sent, the status the path wrote comes out at low confidence
+  with the reason.
+- A path that only writes a status and returns gets a response only
+  when the pack declares a return terminal.
+
+`goRequestBodies(fn, reading)` lists the decodes whose input comes from
+`Body` on the request, directly, through a helper, or through a binder
+a pack lists, such as gin's `c.ShouldBindJSON(&req)`. A struct field
+with no `json` tag is left out of the body's shape, since
+`encoding/json` matches a key in any case and the checker compares
+names exactly.
+
+What the response reader leaves unread:
+
+- A method called through an interface, since the call has no one
+  target.
+- A response sent through a builder's fields, as in
+  `builder.WithStatus(404).Send()`, since the fields aren't followed to
+  where the builder was made.
+- A status set as a property and sent after the handler returns, as
+  `c.Err = err; return`.
 
 ### What a pack can't read yet
 
