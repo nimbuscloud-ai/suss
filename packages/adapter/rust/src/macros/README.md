@@ -80,6 +80,8 @@ Whoever defines a macro decides what its tokens mean, so the reader needs to be 
 
 The expressions inside a macro's arguments, JSON values and items get their own facts, the same as anywhere else in the file. A macro call inside another macro's tokens is read in its own form.
 
+The names in those expressions get name facts too. `emitExpressionFacts` lists each expression and item it parsed again, and `emitRustFacts` walks each one for names after the file's own walk. A name in `json!({ "id": id })` binds to the `id` of the function around the macro, and so does `{id}` captured in the string of a `format!` or a `format_args!`. A keyword argument's name, the `leg` in `format!("{leg}", leg = 1)`, isn't read as a name. An attribute's arguments aren't either, since the attribute's own macro decides what they mean.
+
 ## Standard library macros
 
 These are read without a pack, written bare or under `std::`, `core::` or `alloc::`.
@@ -189,7 +191,6 @@ An unknown type has both shapes `unknown`, and `unread` lists the attributes tha
 
 ## Limitations
 
-- The names written in a macro's tokens don't get name facts yet. `json!({ "id": id })` has a `holdsProperty` for `id`'s value, but nothing binds that `id` to its `let`.
 - `Ok`, `Err`, `Some` and `None` are always taken as the prelude's. A file that declares its own `Ok`, or imports another enum's variants with `use Status::*`, means something else by the name, and its `Ok(x)` should be a call.
 - `x?` passes on whatever `x` is written as. When `x` is a call of a function that returns `Ok(a)` on one path and `Err(e)` on another, the call comes to both a and e, and a name that reads `x?` settles on the call rather than on a, though only a gets past the `?`.
 - Only `format!`, `format_args!` and `concat!` get a template. `println!`, `write!`, `panic!` and the log macros are calls with the format string as an argument.
