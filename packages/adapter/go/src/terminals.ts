@@ -45,7 +45,15 @@ export interface GoResponsePatterns {
   readonly terminals: readonly TerminalPattern[];
   /** Calls that set the status a later terminal sends, besides the ones a terminal's `statusFrom` points to. */
   readonly statusWrites?: readonly StatusWritePattern[];
+  /** Library calls that take the response object and never send through it, as `http.MaxBytesReader` does. Any other call suss can't read may have sent. */
+  readonly neverSends?: readonly LibraryCallee[];
 }
+
+/** A library's function or method, in the form a `parameterArgumentCall` pattern gives it. */
+export type LibraryCallee = Extract<
+  TerminalMatch,
+  { type: "parameterArgumentCall" }
+>["callee"];
 
 /**
  * Every call that sets a status a later terminal sends: the pack's own
@@ -406,6 +414,27 @@ function callsProjectCode(call: GoNode, scope: GoResponseScope): boolean {
   return scope.functionsOf(call).length > 0;
 }
 
+/** Whether the call goes to the library's function or method, and not to one of the project's with the same name. */
+function callsLibrary(
+  call: GoNode,
+  callee: LibraryCallee,
+  scope: GoResponseScope,
+): boolean {
+  const isWanted =
+    "functionName" in callee
+      ? callsFunction(call, callee.functionName, callee.requiresImport, scope)
+      : call.childForFieldName("function")?.childForFieldName("field")?.text ===
+        callee.methodName;
+  return isWanted && !callsProjectCode(call, scope);
+}
+
+/** Whether the pack lists the call as one that never sends what it is passed. */
+export function neverSends(call: GoNode, scope: GoResponseScope): boolean {
+  return (scope.patterns.neverSends ?? []).some((callee) =>
+    callsLibrary(call, callee, scope),
+  );
+}
+
 const MATCHERS: CallMatchers = {
   parameterMethodCall: (call, match, scope) => {
     const chain = methodChainOf(call);
@@ -430,20 +459,10 @@ const MATCHERS: CallMatchers = {
       ? { statusCall: call, bodyCall: call }
       : null,
   parameterArgumentCall: (call, match, scope) => {
-    const named =
-      "functionName" in match.callee
-        ? callsFunction(
-            call,
-            match.callee.functionName,
-            match.callee.requiresImport,
-            scope,
-          )
-        : call.childForFieldName("function")?.childForFieldName("field")
-            ?.text === match.callee.methodName;
     const handed = argumentsOf(call).some((argument) =>
       refersToObjectAt(argument, match, scope),
     );
-    if (!named || !handed || callsProjectCode(call, scope)) {
+    if (!handed || !callsLibrary(call, match.callee, scope)) {
       return null;
     }
     const encoded = encodingThrough(call, scope);

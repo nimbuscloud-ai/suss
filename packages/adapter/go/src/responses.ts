@@ -52,6 +52,7 @@ import {
   bodyOfValue,
   endingPattern,
   linesOf,
+  neverSends,
   ownCalls,
   parameterKey,
   parameterSlots,
@@ -373,7 +374,7 @@ function followingScope(
       askedAgain.add(call.id);
       return null;
     }
-    const handed = handedAt(call, following);
+    const handed = neverSends(call, following) ? [] : handedAt(call, following);
     open.add(call.id);
     const followed = followedAt(call, handed, following, frames);
     const circular =

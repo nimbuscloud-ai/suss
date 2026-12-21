@@ -631,6 +631,81 @@ func store(w http.ResponseWriter, r *http.Request) {
     );
     expect(sent(await at("func store"))).toEqual(["201 when always"]);
   });
+
+  it("isn't doubted for a library call the pack lists as one that never sends, and is for the project's own function of that name", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"example.com/app/limits"
+	"example.com/audit"
+)
+
+func limited(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	json.NewEncoder(w).Encode(map[string]string{})
+}
+
+func quiet(w http.ResponseWriter, r *http.Request) {
+	http.MaxBytesReader(w, r.Body, 1024)
+}
+
+func tagged(w http.ResponseWriter, r *http.Request) {
+	audit.Current().Tag(w)
+	json.NewEncoder(w).Encode(map[string]string{})
+}
+
+func own(w http.ResponseWriter, r *http.Request) {
+	limits.MaxBytesReader(w, r)
+	json.NewEncoder(w).Encode(map[string]string{})
+}
+
+type trail struct{}
+
+func (t trail) Tag(w http.ResponseWriter) { w.WriteHeader(202) }
+
+func ownMethod(w http.ResponseWriter, r *http.Request) {
+	trail{}.Tag(w)
+	json.NewEncoder(w).Encode(map[string]string{})
+}
+`,
+      "limits/limits.go": `package limits
+
+import "net/http"
+
+func MaxBytesReader(w http.ResponseWriter, r *http.Request) { w.WriteHeader(413) }
+`,
+    });
+    const at = async (declaration: string, patterns: GoResponsePatterns) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, patterns, WRITER),
+      );
+    const listed: GoResponsePatterns = {
+      ...NET_HTTP,
+      neverSends: [
+        { functionName: "MaxBytesReader", requiresImport: ["net/http"] },
+        { methodName: "Tag" },
+      ],
+    };
+
+    expect(await at("func limited", NET_HTTP)).toEqual([
+      "200 (in doubt) when always",
+    ]);
+    expect(await at("func limited", listed)).toEqual(["200 when always"]);
+    expect(await at("func quiet", NET_HTTP)).toEqual([
+      "unread http.MaxBytesReader(w, r.Body, 1024) (unread) when always",
+    ]);
+    expect(await at("func quiet", listed)).toEqual([]);
+    expect(await at("func tagged", NET_HTTP)).toEqual([
+      "200 (in doubt) when always",
+    ]);
+    expect(await at("func tagged", listed)).toEqual(["200 when always"]);
+    expect(await at("func ownMethod", listed)).toEqual(["202 when always"]);
+    expect(await at("func own(", listed)).toEqual(["413 when always"]);
+  });
 });
 
 describe("a helper that sets the status and returns", () => {
