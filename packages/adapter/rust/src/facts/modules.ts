@@ -1,6 +1,7 @@
 /**
  * Reads a Rust project's files through its crates' module trees and
- * states the facts about every name they declare and read.
+ * states the facts about every name they declare and read, and about
+ * their expressions, macro calls and attributes.
  *
  * Each file is parsed once, while the module trees are read, and the
  * facts are stated from those trees. A file that cannot be read or
@@ -31,6 +32,7 @@ import {
   ImplBlocks,
 } from "./items.js";
 import { nodeKey, valueKeyOf } from "./keys.js";
+import { emitExpressionFacts } from "./macros.js";
 import {
   emitNameRead,
   emitPathRead,
@@ -42,6 +44,7 @@ import {
 } from "./names.js";
 
 import type { Database } from "@suss/datalog";
+import type { MacroDeclaration } from "../macros/forms.js";
 import type { ProjectModules, UnreadFile } from "../modules.js";
 import type { RustNode, RustTree } from "../parser.js";
 import type { RustProject } from "../project.js";
@@ -51,6 +54,7 @@ import type {
   RustFactContext,
   RustParsedFile,
 } from "./names.js";
+import type { MacroRead } from "./values.js";
 
 export interface RustFilesRead {
   readonly modules: ProjectModules;
@@ -256,6 +260,8 @@ export interface RustFacts {
   readonly reads: readonly NameRead[];
   /** The key of each impl block of a type, by the type's key. */
   readonly implBlocks: ReadonlyMap<string, readonly string[]>;
+  /** Each macro call and attribute, and the form it was read in or why it was left unread. */
+  readonly macros: readonly MacroRead[];
 }
 
 export interface RustFactOptions {
@@ -263,12 +269,15 @@ export interface RustFactOptions {
   readonly recordReads?: boolean;
   /** The visitors of each file's walk, for a caller with more to state. */
   readonly visitors?: Readonly<Record<string, Visitor>>;
+  /** The macros the packs say how to read. */
+  readonly macros?: readonly MacroDeclaration[];
 }
 
 /**
- * States the facts about every file read. The writes to a local are
- * settled once its file is walked, and a type's methods once every file
- * is.
+ * States the facts about every file read: its names, then its expressions,
+ * macro calls and attributes, then the names in each macro's tokens that
+ * were parsed again. The writes to a local are settled once its file is
+ * walked, and a type's methods once every file is.
  */
 export function emitRustFacts(
   db: Database,
@@ -279,6 +288,7 @@ export function emitRustFacts(
   const paths = new PathResolver(project, read.modules);
   const impls = new ImplBlocks();
   const reads: NameRead[] | null = options.recordReads === true ? [] : null;
+  const macros: MacroRead[] = [];
   for (const file of read.files) {
     for (const module of read.modules.modulesByFile.get(file.path) ?? []) {
       emitModuleItems(db, module, file.testCode !== null);
@@ -293,8 +303,19 @@ export function emitRustFacts(
       reads,
     };
     emitNameFactsIn(ctx, file.root, options.visitors);
+    const expressions = emitExpressionFacts({
+      db,
+      path: file.path,
+      root: file.root,
+      inTests: file.testCode !== null,
+      macros: options.macros ?? [],
+    });
+    for (const node of expressions.reparsed) {
+      emitNameFactsIn(ctx, node, options.visitors);
+    }
+    macros.push(...expressions.macros);
     ctx.writes.emit(db);
   }
   impls.emit(db);
-  return { reads: reads ?? [], implBlocks: impls.byType() };
+  return { reads: reads ?? [], implBlocks: impls.byType(), macros };
 }

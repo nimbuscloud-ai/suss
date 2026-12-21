@@ -890,9 +890,17 @@ const ALWAYS_BINDING: ReadonlySet<string> = new Set([
   "captured_pattern",
 ]);
 
-/** A climb out from a read stops at a module or a file, where what the module declares or imports decides. */
+/**
+ * A climb out from a read stops at a module or a file, where what the
+ * module declares or imports decides. A tree parsed again from a macro's
+ * tokens has a `source_file` root too, and the climb goes on past it to
+ * the code around the macro, whose locals the tokens can read.
+ */
 function isModuleLevel(node: RustNode): boolean {
-  return node.type === "mod_item" || node.type === "source_file";
+  return (
+    node.type === "mod_item" ||
+    (node.type === "source_file" && outerOf(node) === null)
+  );
 }
 
 /** The items and `use` names the blocks around a node declare under `name`, nearest first. */

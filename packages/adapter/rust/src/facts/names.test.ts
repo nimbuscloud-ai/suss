@@ -841,6 +841,62 @@ describe("block scope", () => {
   });
 });
 
+describe("names in a macro's tokens", () => {
+  const SOURCE = lines(
+    "fn main() {}",
+    "fn label(id: u64, leg: u8) -> String {",
+    "    let zone = 3;",
+    '    let body = json!({ "id": id, "zone": zone });',
+    '    format!("{zone}/{leg}", leg = leg + 1)',
+    "}",
+  );
+
+  async function labelled(): Promise<RustFixture> {
+    fixture = await rustFixture({ "src/main.rs": SOURCE }, undefined, {
+      macros: [{ path: ["serde_json::json", "json"], form: "jsonBody" }],
+    });
+    return fixture;
+  }
+
+  it("reads a name in json! as the local of the function around the macro", async () => {
+    const app = await labelled();
+    const id = app.key("src/main.rs", "id: u64", "identifier");
+    const zone = app.key("src/main.rs", "zone = 3", "identifier");
+    expect(
+      app.rows("binds", app.key("src/main.rs", 'id, "zone"', "identifier")),
+    ).toEqual([id]);
+    expect(
+      app.rows("binds", app.key("src/main.rs", "zone })", "identifier")),
+    ).toEqual([zone]);
+    expect(
+      app.rows(
+        "holdsProperty",
+        app.key("src/main.rs", "json!", "macro_invocation"),
+      ),
+    ).toEqual([
+      `id ${app.key("src/main.rs", 'id, "zone"', "identifier")}`,
+      `zone ${app.key("src/main.rs", "zone })", "identifier")}`,
+    ]);
+  });
+
+  it("reads a name a format string captures, and only the value of a keyword argument", async () => {
+    const app = await labelled();
+    const at = SOURCE.indexOf("{zone}") + 1;
+    const captured = `${app.path("src/main.rs")}:${at}-${at + "zone".length}`;
+    expect(app.rows("binds", captured)).toEqual([
+      app.key("src/main.rs", "zone = 3", "identifier"),
+    ]);
+    expect(
+      app.rows("binds", app.key("src/main.rs", "leg + 1", "identifier")),
+    ).toEqual([app.key("src/main.rs", "leg: u8", "identifier")]);
+    const named = app.key("src/main.rs", "leg = leg", "identifier");
+    expect(app.facts.reads.filter((read) => read.key === named)).toEqual([]);
+    expect(
+      app.rows("mayHold", app.key("src/main.rs", "leg: u8", "identifier")),
+    ).toEqual([]);
+  });
+});
+
 describe("test code", () => {
   it("never resolves a read in normal code to a declaration only tests compile", async () => {
     const app = await project({
