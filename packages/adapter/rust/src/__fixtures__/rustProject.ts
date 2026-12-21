@@ -16,7 +16,12 @@ import { nodeKey } from "../facts/keys.js";
 import { emitRustFacts, readRustFiles } from "../facts/modules.js";
 import { discoverRustProject } from "../project.js";
 
-import type { RustFacts, RustFilesRead, RustParse } from "../facts/modules.js";
+import type {
+  RustFactOptions,
+  RustFacts,
+  RustFilesRead,
+  RustParse,
+} from "../facts/modules.js";
 import type { NameRead } from "../facts/names.js";
 import type { RustNode } from "../parser.js";
 
@@ -74,6 +79,7 @@ export function lines(...text: string[]): string {
 export async function rustFixture(
   files: Record<string, string>,
   parse?: RustParse,
+  options: RustFactOptions = {},
 ): Promise<RustFixture> {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "suss-rust-names-")),
@@ -82,7 +88,10 @@ export async function rustFixture(
   const project = discoverRustProject(root);
   const read = await readRustFiles(project, parse);
   const db = new Database();
-  const facts = emitRustFacts(db, project, read, { recordReads: true });
+  const facts = emitRustFacts(db, project, read, {
+    ...options,
+    recordReads: true,
+  });
 
   const node = (relative: string, text: string, type: string): RustNode => {
     const tree = read.files.find(

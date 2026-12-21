@@ -1,10 +1,15 @@
 /**
  * The Rust language adapter. So far it parses Rust source, finds a
- * project's Cargo workspaces, packages and crates, walks each crate's
- * module tree, and resolves the first segment of a `use` path. The CLI
+ * project's Cargo workspaces, packages and crates, and walks each crate's
+ * module tree. `emitRustFacts` states the facts of every file it reads:
+ * the names each declares and reads, its expressions, macro calls and
+ * attributes. It also reads the JSON shape serde gives a type. The CLI
  * does not call it yet.
  */
 
+export { emitExpressionFacts } from "./facts/macros.js";
+export { emitRustFacts, readRustFiles } from "./facts/modules.js";
+export { ENDING_MACROS } from "./facts/values.js";
 export {
   lockedVersion,
   parseLockFile,
@@ -32,8 +37,17 @@ export {
   discoverRustProject,
   isTestTarget,
 } from "./project.js";
+export { serdeShapes, shapeOfType } from "./serde.js";
 
 export type { CfgPredicate, ModPlace } from "./attributes.js";
+export type { ExpressionFacts, FileExpressions } from "./facts/macros.js";
+export type {
+  RustFactOptions,
+  RustFacts,
+  RustFilesRead,
+} from "./facts/modules.js";
+export type { MacroRead } from "./facts/values.js";
+export type { MacroDeclaration, MacroForm } from "./macros/forms.js";
 export type {
   AutoTarget,
   CargoManifest,
@@ -76,3 +90,4 @@ export type {
   TestCodeReason,
   UnreadManifest,
 } from "./project.js";
+export type { FindType, SerdeShapes } from "./serde.js";
