@@ -202,6 +202,37 @@ The first test checks whether the branch contradicts the guard. It does not requ
 
 Guards are compared by the condition's polarity and the text it was written as, the same key a transition id is built from. An adapter therefore has to write a guard on an effect the same way it writes that guard on a branch. Otherwise the two never match, and the guard is treated as silence.
 
+## A status written earlier on the path
+
+Some libraries set the status in one statement and send the body in a later one:
+
+```go
+w.WriteHeader(http.StatusCreated)
+json.NewEncoder(w).Encode(order)
+```
+
+```ts
+ctx.status = 404;
+ctx.body = { missing: true };
+```
+
+A terminal pattern says so with `statusFrom`. `earlier` is the call or property write that sets the status, on the parameter with the role `on`, and `otherwise` is the status the library sends when the path wrote none:
+
+```ts
+statusFrom: {
+  earlier: { method: "WriteHeader", at: 0, on: "writer", keeps: "first" },
+  otherwise: 200,
+}
+```
+
+The terminal sends the status of the write its path passed, or `otherwise` when it passed none. `keeps` says which write that is when a path passes more than one. net/http keeps the first `WriteHeader` and ignores the calls after it, and Koa and Express send the last status set. A write whose status doesn't settle to a number gives the terminal no status. A terminal that writes its own status, such as `res.status(201).json(order)`, keeps it.
+
+A path can also hand the response object to code suss can't read before the terminal, such as a library function or a function value. That code may set the status itself, so the status suss read may be wrong. The terminal still sends the status it read, and its `statusDoubt` gives the reason. The transition then comes out at low confidence with that reason, and the checker's `partlyRead` marks the findings about that transition low with the same reason.
+
+Only a hand-off at a point where its status would be the one sent counts. For a library that keeps the last write, that is a hand-off after the write the status came from, or any hand-off when the path wrote none. For one that keeps the first, it is a hand-off before that write. `stampAudit(res); res.status(201); res.json(order)` sends 201 at full confidence. An adapter finds the hand-offs that run on a branch with `firesOn`, as it does for effects.
+
+The TypeScript adapter reads `statusFrom` into the status writes and the default it already reads for Express's `statusWrites` and `sendsWrittenStatus`, so both spellings send a status the same way and both get the doubt. The Python and Ruby adapters read a status set before the body through their own packs' `statusWrites`.
+
 ## Which response fields a client reads
 
 A client's `expectedInput` lists the fields it reads off a response, and `misreadProviderResponse` compares that list with the bodies the provider sends. A client rarely reads a field off the response variable itself:
