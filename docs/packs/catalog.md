@@ -107,7 +107,7 @@ A client pack finds the call sites on the other side and binds each one to the m
 | [`httpx`](../../packages/client/httpx) | httpx call sites (Python): the verb functions, `httpx.request`, and a `Client` or `AsyncClient` held in an assignment or opened with `with`. | ![](../../.github/badges/coverage-httpx.svg) |
 | [`net-http`](../../packages/client/net-http) | Net::HTTP call sites (Ruby): the module methods that send on their own, given a URL or a host and a path, and a request object built with `Net::HTTP::Get` and its siblings, with the URL read through `URI`. | ![](../../.github/badges/coverage-net-http.svg) |
 | [`openapi-fetch`](../../packages/client/openapi-fetch) | openapi-fetch call sites: `client.GET(path)` and the other verb methods on a client `createClient` made. | ![](../../.github/badges/coverage-openapi-fetch.svg) |
-| [`requests`](../../packages/client/requests) | requests call sites (Python): the seven verb functions, `requests.request`, and a `Session`, each bound to the method and path the call states. | ![](../../.github/badges/coverage-requests.svg) |
+| [`requests`](../../packages/client/requests) | requests call sites (Python): the seven verb functions, `requests.request`, a `Session`, and a `Request` a session's `send` sends, each bound to the method and path the call states. | ![](../../.github/badges/coverage-requests.svg) |
 
 <!-- end client -->
 

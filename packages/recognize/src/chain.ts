@@ -18,7 +18,11 @@ import type {
   DeployableUnit,
   MessageBusSemantics,
 } from "@suss/behavioral-ir";
-import type { ClientResponse, RedirectDelivery } from "@suss/extractor";
+import type {
+  ClientResponse,
+  RedirectDelivery,
+  RequestPartRead,
+} from "@suss/extractor";
 import type {
   CallOps,
   CallsAndOptions,
@@ -1250,8 +1254,57 @@ export interface RequestDeclaration {
   readonly leavesArgumentsAlone?: true;
 }
 
+/**
+ * What a declaration can say about a call that builds a request rather
+ * than one whose request object another call built.
+ */
+export interface BuiltRequestDeclaration extends RequestDeclaration {
+  /**
+   * The later call that sends the request this call builds. The request
+   * is read at that call, and the response is that call's value. Left
+   * out, this call sends the request and the response is its own value.
+   */
+  readonly sentBy?: RequestEnd;
+  /**
+   * Calls made on the request that set one of its parts, by method:
+   * chained after this call, as `.json(&order)` is in reqwest's
+   * `client.post(url).json(&order).send()`, or made before it on what
+   * it is called on, as `SetBody(b)` is in resty's
+   * `client.R().SetBody(b).Post(url)`.
+   */
+  readonly parts?: Readonly<Record<string, RequestPart>>;
+  /** Where this call passes the body itself: `http.NewRequest(method, url, body)` passes it third. */
+  readonly body?: OneArgument;
+}
+
+/** A part of a request other than its method and URL. */
+export type RequestPart = RequestPartRead["part"];
+
+/** The later call that sends a request another call built. */
+export type RequestEnd = ChainedEnd | PassedEnd;
+
+/**
+ * A call to `chained` made on the request, after any calls between and
+ * through a name the request is kept in: reqwest's `.send()`.
+ */
+export interface ChainedEnd {
+  readonly chained: string;
+}
+
+/**
+ * A call to `passedTo` that takes the request as its argument at `at`:
+ * `client.Do(req)`, often several statements after the call that built
+ * `req`. Calls made on the request in place before it is passed, as
+ * `.prepare()` in `session.send(Request("POST", url).prepare())`, are
+ * read through.
+ */
+export interface PassedEnd {
+  readonly passedTo: string;
+  readonly at: number;
+}
+
 /** `requests.get(url)` sends GET whatever the call passes. */
-export interface SentAsNamed extends RequestDeclaration {
+export interface SentAsNamed extends BuiltRequestDeclaration {
   readonly sends: string;
   readonly url: UrlArgument;
   /** What this method does with a redirect, when it differs from the client's. */
@@ -1270,7 +1323,7 @@ export interface SentAsNamed extends RequestDeclaration {
  * upper-cased, and `default` is what a call sends when it states none
  * or states one suss cannot settle.
  */
-export interface SentFromArgument extends RequestDeclaration {
+export interface SentFromArgument extends BuiltRequestDeclaration {
   readonly sends: { readonly from: OneArgument; readonly default?: string };
   readonly url: UrlArgument;
   readonly redirects?: RedirectDelivery;

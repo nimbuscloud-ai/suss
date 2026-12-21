@@ -228,6 +228,80 @@ describe("a function that calls requests", () => {
     expect(boundary(units).method).toBe("GET");
   });
 
+  it("reads a request built first where a session's send sends it", async () => {
+    const units = await unitsIn(
+      [
+        "import requests",
+        "",
+        "session = requests.Session()",
+        "",
+        "def cancel_order(order_id):",
+        '    req = requests.Request("POST", f"/orders/{order_id}/cancel")',
+        "    response = session.send(req.prepare())",
+        "    if response.status_code == 409:",
+        "        return None",
+        "    return response.json()",
+      ].join("\n"),
+    );
+
+    expect(units).toHaveLength(1);
+    expect(boundary(units)).toEqual({
+      method: "POST",
+      path: "/orders/{order_id}/cancel",
+    });
+    expect(units[0]?.branches[0]?.conditions[0]?.structured).toMatchObject({
+      type: "comparison",
+      left: { accessChain: ["status_code"] },
+      right: { value: 409 },
+    });
+  });
+
+  it("reads a request built and sent in one expression, imported by its own name", async () => {
+    const units = await unitsIn(
+      [
+        "from requests import Request, Session",
+        "",
+        "def remove_order(order_id):",
+        "    with Session() as session:",
+        '        return session.send(Request("DELETE", url=f"/orders/{order_id}").prepare())',
+      ].join("\n"),
+    );
+
+    expect(boundary(units)).toEqual({
+      method: "DELETE",
+      path: "/orders/{order_id}",
+    });
+  });
+
+  it("is a client with no method or path for a request a session sends that was built elsewhere", async () => {
+    const units = await unitsIn(
+      [
+        "import requests",
+        "",
+        "session = requests.Session()",
+        "",
+        "def resend(prepared):",
+        "    return session.send(prepared)",
+      ].join("\n"),
+    );
+
+    expect(units).toHaveLength(1);
+    expect(boundary(units)).toEqual({ method: null, path: null });
+  });
+
+  it("is no client for a request it builds and never sends", async () => {
+    const units = await unitsIn(
+      [
+        "import requests",
+        "",
+        "def draft_order():",
+        '    return requests.Request("POST", "/orders").prepare()',
+      ].join("\n"),
+    );
+
+    expect(units).toEqual([]);
+  });
+
   it("says nothing about a call on something else entirely", async () => {
     const units = await unitsIn(
       [

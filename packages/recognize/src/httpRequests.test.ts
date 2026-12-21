@@ -35,6 +35,10 @@ interface Stated {
   readonly object?: boolean;
   /** The position of the enclosing function's parameter it is. */
   readonly parameter?: number;
+  /** The value it is an encoding of, as JSON. */
+  readonly encodes?: Stated;
+  /** The source text it is written as. */
+  readonly source?: string;
 }
 
 /** The function a call with `inFunction` set is written in. */
@@ -78,6 +82,11 @@ function valueOps(stated: Stated): ValueOps {
           parameterNamed: (fn: ValueOps) =>
             fn === ENCLOSING ? `p${stated.parameter}` : null,
         }),
+    encoded: () =>
+      stated.encodes === undefined
+        ? null
+        : { codec: "json", value: valueOps(stated.encodes) },
+    source: () => stated.source ?? "",
     ...made,
   };
   return ops as unknown as ValueOps;
@@ -115,7 +124,13 @@ interface Call {
   /** What the import statement and written value of the receiver, or of a bare call's callee, say, when the adapter can say. */
   readonly settled?: boolean;
   readonly sites?: readonly string[];
+  /** The key the ops give the call, which a walk compares calls by. */
+  readonly site?: string;
   readonly receiver?: CallOps;
+  /** Each call a receiver kept in a name assigned more than once was written as. */
+  readonly receiverCalls?: readonly CallOps[];
+  /** The call made on what this call returns, built when asked, since it is made on this one. */
+  readonly chained?: () => CallOps;
   /** The receiver as the source writes it. */
   readonly receiverValue?: Stated;
   readonly built?: Readonly<Record<number, CallOps>>;
@@ -186,6 +201,9 @@ function callOps(
     },
     constructionSites: () => call.sites ?? [],
     receiver: () => call.receiver ?? null,
+    receiverCalls: () => call.receiverCalls ?? [],
+    chainedOn: () => call.chained?.() ?? null,
+    ...(call.site === undefined ? {} : { site: () => call.site }),
     receiverValue: () =>
       call.receiverValue === undefined ? null : valueOps(call.receiverValue),
     argument: (index: number) => call.built?.[index] ?? null,
@@ -818,6 +836,302 @@ describe("a request object", () => {
         },
       }),
     ).toEqual([]);
+  });
+});
+
+describe("a request a later call sends", () => {
+  const LATER = httpRequests({ client: CLIENT }).methods({
+    get: { sends: "GET", url: { at: 0 } },
+    ...verbs(
+      { post: "POST", put: "PUT" },
+      { at: 0 },
+      {
+        sentBy: { chained: "send" },
+        parts: { json: "body", header: "headers", query: "query" },
+      },
+    ),
+    build: {
+      sends: { from: { at: 0 } },
+      url: { at: 1 },
+      body: { at: 2 },
+      sentBy: { passedTo: "transmit", at: 0 },
+    },
+    patch: {
+      sends: "PATCH",
+      url: { at: 0 },
+      parts: { with_body: "body", with_auth: "auth" },
+    },
+  });
+
+  const posted = (site = "post") =>
+    callOps({
+      method: "post",
+      site,
+      from: ["httplib"],
+      args: [at("/orders")],
+    });
+
+  /** Where the claims say they read the request, and the parts, each as part, setter, encoding and source. */
+  function readOf(call: Call): unknown[] | null {
+    return (
+      readClaimsOf(LATER, call)?.map(({ method, path, read }) => ({
+        request: `${method} ${path}`,
+        sentLater: read.sentLater === true,
+        parts: (read.parts ?? []).map(
+          ({ part, setBy, value, encoding }) =>
+            `${part} ${setBy ?? "argument"} ${encoding ?? "-"} ${value?.source?.() ?? "-"}`,
+        ),
+      })) ?? null
+    );
+  }
+
+  it("reads the request at the chained call that sends it, through the calls between", () => {
+    const json = callOps({
+      method: "json",
+      site: "json",
+      receiver: posted(),
+      args: [{ source: "order" }],
+    });
+    const header = callOps({
+      method: "header",
+      site: "header",
+      receiver: json,
+      args: [{ source: '"X-Trace"' }],
+    });
+    const timeout = callOps({ method: "timeout", receiver: header });
+    expect(readOf({ method: "send", receiver: timeout })).toEqual([
+      {
+        request: "POST /orders",
+        sentLater: true,
+        parts: ["body json - order", 'headers header - "X-Trace"'],
+      },
+    ]);
+  });
+
+  it("makes no request at the call that builds one a later call sends", () => {
+    expect(
+      claimsOf(LATER, {
+        method: "post",
+        from: ["httplib"],
+        args: [at("/orders")],
+      }),
+    ).toBeNull();
+  });
+
+  it("makes no request at a sending call whose receivers reach no call that builds one", () => {
+    const other = callOps({ method: "put_object", from: ["cloudsdk"] });
+    expect(claimsOf(LATER, { method: "send", receiver: other })).toBeNull();
+  });
+
+  it("makes no request at a sending call that sends something else, where the request call sends itself", () => {
+    const fetched = callOps({
+      method: "get",
+      from: ["httplib"],
+      args: [at("/orders")],
+    });
+    expect(claimsOf(LATER, { method: "send", receiver: fetched })).toBeNull();
+  });
+
+  it("reads one request, with the parts each way back sets, for a name one branch writes again", () => {
+    const writtenAs: CallOps[] = [posted()];
+    const queried = callOps({
+      method: "query",
+      site: "query",
+      receiverCalls: writtenAs,
+      args: [{ source: "filters" }],
+    });
+    writtenAs.push(queried);
+    expect(readOf({ method: "send", receiverCalls: writtenAs })).toEqual([
+      {
+        request: "POST /orders",
+        sentLater: true,
+        parts: ["query query - filters"],
+      },
+    ]);
+  });
+
+  it("reads each request a name assigned in two branches may be", () => {
+    const put = callOps({
+      method: "put",
+      site: "put",
+      from: ["httplib"],
+      args: [at("/orders/1")],
+    });
+    expect(
+      claimsOf(LATER, { method: "send", receiverCalls: [posted(), put] }),
+    ).toEqual([
+      { method: "POST", path: "/orders", host: undefined },
+      { method: "PUT", path: "/orders/1", host: undefined },
+    ]);
+  });
+
+  it("ends the walk back at a call it has passed, as a name written as a call on itself", () => {
+    const writtenAs: CallOps[] = [];
+    const looped = callOps({
+      method: "query",
+      site: "loop",
+      receiverCalls: writtenAs,
+    });
+    writtenAs.push(looped);
+    expect(claimsOf(LATER, { method: "send", receiver: looped })).toBeNull();
+  });
+
+  it("reads the request passed to the call that sends it, with the method an argument states and the body it encoded", () => {
+    const built = callOps({
+      method: "build",
+      site: "build",
+      from: ["httplib"],
+      args: [
+        { evaluated: "put" },
+        at("/orders/2"),
+        { encodes: { source: "order" } },
+      ],
+    });
+    expect(
+      readOf({
+        method: "transmit",
+        args: [{ madeBy: built }],
+      }),
+    ).toEqual([
+      {
+        request: "PUT /orders/2",
+        sentLater: true,
+        parts: ["body argument json order"],
+      },
+    ]);
+  });
+
+  it("reads through a call made on the request in place before it is passed", () => {
+    const built = callOps({
+      method: "build",
+      site: "build",
+      from: ["httplib"],
+      args: [{ evaluated: "DELETE" }, at("/orders/3")],
+    });
+    const prepared = callOps({
+      method: "prepare",
+      site: "prepare",
+      receiver: built,
+    });
+    expect(
+      claimsOf(LATER, { method: "transmit", built: { 0: prepared } }),
+    ).toEqual([{ method: "DELETE", path: "/orders/3", host: undefined }]);
+  });
+
+  it("makes no request at a call that passes something no entry built", () => {
+    expect(
+      claimsOf(LATER, {
+        method: "transmit",
+        args: [{ madeBy: callOps({ method: "open", from: ["files"] }) }],
+      }),
+    ).toBeNull();
+  });
+
+  it("reads a request with its method and URL unread where the client sends one built elsewhere", () => {
+    expect(
+      readOf({ method: "transmit", from: ["httplib"], args: [{}] }),
+    ).toEqual([{ request: "null null", sentLater: true, parts: [] }]);
+  });
+
+  it("doesn't read a request built elsewhere at a chained end, whose receiver is the request itself", () => {
+    expect(
+      claimsOf(LATER, { method: "send", from: ["httplib"], args: [] }),
+    ).toBeNull();
+  });
+
+  it("reads parts set before the method, and asks where the request came from of what they were set on", () => {
+    // Only the first call that sets a part is made on the client itself.
+    const body = callOps({
+      method: "with_body",
+      site: "body",
+      from: ["httplib"],
+      args: [{ encodes: { source: "order" } }],
+    });
+    const auth = callOps({
+      method: "with_auth",
+      site: "auth",
+      receiver: body,
+      args: [{ source: "token" }],
+    });
+    expect(
+      readOf({
+        method: "patch",
+        site: "patch",
+        receiver: auth,
+        args: [at("/orders/4")],
+      }),
+    ).toEqual([
+      {
+        request: "PATCH /orders/4",
+        sentLater: false,
+        parts: ["body with_body json order", "auth with_auth - token"],
+      },
+    ]);
+  });
+
+  it("reads the base off the construction the parts were set on", () => {
+    const based = httpRequests({ client: imported({ from: ["httplib"] }) })
+      .methods({
+        patch: { sends: "PATCH", url: { at: 0 }, parts: { with_body: "body" } },
+      })
+      .baseUrl({ at: 0, joins: "appended" });
+    const session = callOps({
+      method: "new",
+      args: [at("/v1", "api.example.com")],
+    });
+    const body = callOps({
+      method: "with_body",
+      site: "body",
+      from: ["httplib"],
+      receiver: session,
+      args: [{ source: "order" }],
+    });
+    expect(
+      claimsOf(based, { method: "patch", receiver: body, args: [at("users")] }),
+    ).toEqual([
+      { method: "PATCH", path: "/v1/users", host: "api.example.com" },
+    ]);
+  });
+
+  it("reads parts chained after a request its own call sends", () => {
+    expect(
+      readOf({
+        method: "patch",
+        site: "patch",
+        from: ["httplib"],
+        args: [at("/orders/5")],
+        chained: () =>
+          callOps({
+            method: "with_body",
+            site: "body",
+            args: [{ source: "order" }],
+            chained: () => callOps({ method: "then", site: "then" }),
+          }),
+      }),
+    ).toEqual([
+      {
+        request: "PATCH /orders/5",
+        sentLater: false,
+        parts: ["body with_body - order"],
+      },
+    ]);
+  });
+
+  it("lists the methods of the sending calls after the table's entries, once each", () => {
+    const [hook] =
+      pack("httplib", [LATER], {
+        languages: ["python"],
+        recognizedAs: "httplib",
+      }).requestRecognizers ?? [];
+    expect(hook?.entries).toEqual([
+      "get",
+      "post",
+      "put",
+      "build",
+      "patch",
+      "send",
+      "transmit",
+    ]);
   });
 });
 

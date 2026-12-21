@@ -25,6 +25,7 @@ import {
 import { createTestProject } from "@suss/test-project";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { RequestClaim } from "@suss/extractor";
 
 // Ruby has no imports, so the library is its own constant, which each
 // origin lists beside the module. A client is built with a base URL.
@@ -39,8 +40,22 @@ const REQUESTS = httpRequests({
   .methods({
     get: { sends: "GET", url: { at: 0 } },
     request: { sends: { from: { at: 0 } }, url: { at: 1 } },
+    prepare: {
+      sends: { from: { at: 0 } },
+      url: { at: 1 },
+      sentBy: { chained: "dispatch" },
+      parts: { json: "body", header: "headers" },
+    },
+    build: {
+      sends: { from: { at: 0 } },
+      url: { at: 1 },
+      body: { at: 2 },
+      sentBy: { passedTo: "transmit", at: 0 },
+    },
+    post: { sends: "POST", url: { at: 0 }, parts: { with_body: "body" } },
   })
   .baseUrl({ at: 0, joins: "appended" })
+  .response({ statusCode: ["status"], body: ["body"] })
   .example('relayhttp.get("/orders")');
 
 const HOOKS = requestRecognizersOf([REQUESTS]);
@@ -76,18 +91,73 @@ const TYPESCRIPT = `
 
   export const users = new Resource("/users");
   export const orders = new Resource("/orders");
+
+  export function chained(order: object) {
+    return relayhttp
+      .prepare("PATCH", "/orders/3")
+      .json(order)
+      .header("X-Trace", "on")
+      .dispatch();
+  }
+
+  export function kept(order: object) {
+    const pending = relayhttp.prepare("PUT", "/orders/4");
+    return pending.json(order).dispatch();
+  }
+
+  export function passed(order: object) {
+    const req = relayhttp.build("POST", "/orders/5", JSON.stringify(order));
+    return relayhttp.transmit(req);
+  }
+
+  export function passedInPlace() {
+    return relayhttp.transmit(relayhttp.build("DELETE", "/orders/6").signed());
+  }
+
+  export function partsFirst(order: object) {
+    return relayhttp.with_body(order).post("/orders/7");
+  }
+
+  export function forwarded(pending: relayhttp.Pending) {
+    return relayhttp.transmit(pending);
+  }
+
+  export function checked(order: object) {
+    const response = relayhttp.prepare("POST", "/orders/8").json(order).dispatch();
+    if (response.status === 404) {
+      return null;
+    }
+    return response.body;
+  }
 `;
 
 const LIBRARY = `
   export declare function get(url: string): unknown;
   export declare function request(method: string, url: string): unknown;
+  export declare function prepare(method: string, url: string): Pending;
+  export declare function build(method: string, url: string, body?: string): Pending;
+  export declare function transmit(request: Pending): unknown;
+  export declare function with_body(body: object): Pending;
   export declare class Session {
     constructor(base: string);
     get(url: string): unknown;
   }
+  export interface Pending {
+    json(body: object): Pending;
+    header(name: string, value: string): Pending;
+    signed(): Pending;
+    dispatch(): Reply;
+    post(url: string): unknown;
+  }
+  export interface Reply {
+    status: number;
+    body: unknown;
+  }
 `;
 
 const PYTHON = `
+import json
+
 import relayhttp
 from relayhttp import Session
 
@@ -119,6 +189,44 @@ class Resource:
 
 users = Resource("/users")
 orders = Resource("/orders")
+
+
+def chained(order):
+    return (
+        relayhttp.prepare("PATCH", "/orders/3")
+        .json(order)
+        .header("X-Trace", "on")
+        .dispatch()
+    )
+
+
+def kept(order):
+    pending = relayhttp.prepare("PUT", "/orders/4")
+    return pending.json(order).dispatch()
+
+
+def passed(order):
+    req = relayhttp.build("POST", "/orders/5", json.dumps(order))
+    return relayhttp.transmit(req)
+
+
+def passed_in_place():
+    return relayhttp.transmit(relayhttp.build("DELETE", "/orders/6").signed())
+
+
+def parts_first(order):
+    return relayhttp.with_body(order).post("/orders/7")
+
+
+def forwarded(pending):
+    return relayhttp.transmit(pending)
+
+
+def checked(order):
+    response = relayhttp.prepare("POST", "/orders/8").json(order).dispatch()
+    if response.status == 404:
+        return None
+    return response.body
 `;
 
 const RUBY = `
@@ -152,6 +260,42 @@ module Store
 
   USERS = Resource.new("/users")
   ORDERS = Resource.new("/orders")
+
+  def self.chained(order)
+    Relayhttp
+      .prepare("PATCH", "/orders/3")
+      .json(order)
+      .header("X-Trace", "on")
+      .dispatch
+  end
+
+  def self.kept(order)
+    pending = Relayhttp.prepare("PUT", "/orders/4")
+    pending.json(order).dispatch
+  end
+
+  def self.passed(order)
+    req = Relayhttp.build("POST", "/orders/5", JSON.generate(order))
+    Relayhttp.transmit(req)
+  end
+
+  def self.passed_in_place
+    Relayhttp.transmit(Relayhttp.build("DELETE", "/orders/6").signed)
+  end
+
+  def self.parts_first(order)
+    Relayhttp.with_body(order).post("/orders/7")
+  end
+
+  def self.forwarded(pending)
+    Relayhttp.transmit(pending)
+  end
+
+  def self.checked(order)
+    response = Relayhttp.prepare("POST", "/orders/8").json(order).dispatch
+    return nil if response.status == 404
+    response.body
+  end
 end
 `;
 
@@ -184,14 +328,49 @@ function requestsOf(summaries: readonly BehavioralSummary[]): string[] {
     .sort();
 }
 
-const PACK = {
-  name: "relay",
-  protocol: "http",
-  discovery: [],
-  requestRecognizers: HOOKS,
-};
+/**
+ * Each part a claim read, as its request, the part, the call that set
+ * it, the encoding and what was passed, the way every language writes it.
+ */
+function partsOf(claims: readonly RequestClaim[]): string[] {
+  const read = claims.flatMap(({ method, path, read: { parts } }) =>
+    (parts ?? []).map(({ part, setBy, encoding, value }) =>
+      [
+        `${method} ${path}:`,
+        part,
+        setBy ?? "argument",
+        encoding ?? "-",
+        value?.evaluated?.() ?? value?.source?.() ?? "-",
+      ].join(" "),
+    ),
+  );
+  return [...new Set(read)].sort();
+}
 
-async function typescriptRequests(): Promise<string[]> {
+/** What one language read: each client unit's request, and the parts its claims read. */
+interface Read {
+  readonly requests: string[];
+  readonly parts: string[];
+}
+
+/** The pack, with its request hooks keeping every claim they read in `claims`. */
+function packKeeping(claims: RequestClaim[]) {
+  return {
+    name: "relay",
+    protocol: "http",
+    discovery: [],
+    requestRecognizers: HOOKS.map((hook) =>
+      Object.assign((call: unknown, ctx: unknown) => {
+        const read = hook(call, ctx);
+        claims.push(...(read ?? []));
+        return read;
+      }, hook),
+    ),
+  };
+}
+
+async function typescriptRequests(): Promise<Read> {
+  const claims: RequestClaim[] = [];
   const project = createTestProject();
   project.createSourceFile(
     "/node_modules/relayhttp/package.json",
@@ -203,7 +382,7 @@ async function typescriptRequests(): Promise<string[]> {
     project,
     frameworks: [
       {
-        ...PACK,
+        ...packKeeping(claims),
         languages: ["typescript"],
         terminals: [
           {
@@ -216,43 +395,61 @@ async function typescriptRequests(): Promise<string[]> {
       },
     ],
   });
-  return requestsOf(await adapter.extractAll());
+  const requests = requestsOf(await adapter.extractAll());
+  return { requests, parts: partsOf(claims) };
 }
 
-async function pythonRequests(): Promise<string[]> {
+async function pythonRequests(): Promise<Read> {
+  const claims: RequestClaim[] = [];
   const { summaries } = await extractPythonProject({
     files: [path.join(root, "store/__init__.py")],
     roots: [root],
-    packs: [PACK],
+    packs: [packKeeping(claims)],
     modules: [{ name: "store", root: path.join(root, "store") }],
     workspaceRoot: root,
     cacheDir: null,
   });
-  return requestsOf(summaries);
+  return { requests: requestsOf(summaries), parts: partsOf(claims) };
 }
 
-async function rubyRequests(): Promise<string[]> {
+async function rubyRequests(): Promise<Read> {
+  const claims: RequestClaim[] = [];
   const { summaries } = await extractRubyProject({
     files: [path.join(root, "lib/store.rb")],
-    packs: [PACK],
+    packs: [packKeeping(claims)],
     modules: [{ name: "store", root: path.join(root, "lib/store") }],
     workspaceRoot: root,
     cacheDir: null,
   });
-  return requestsOf(summaries);
+  return { requests: requestsOf(summaries), parts: partsOf(claims) };
 }
 
 describe("a request chain declared once", () => {
   it("reads the same requests in TypeScript, Python and Ruby", async () => {
     const fromTypeScript = await typescriptRequests();
 
-    expect(fromTypeScript).toEqual([
+    expect(fromTypeScript.requests).toEqual([
       "DELETE /orders/1 -",
+      "DELETE /orders/6 -",
       "GET - -",
       "GET /orders -",
       "GET /v1/users api.example.com",
       "GET /v2/orders -",
       "GET /v2/users -",
+      "PATCH /orders/3 -",
+      "POST /orders/5 -",
+      "POST /orders/7 -",
+      "POST /orders/8 -",
+      "PUT /orders/4 -",
+      "null - -",
+    ]);
+    expect(fromTypeScript.parts).toEqual([
+      "PATCH /orders/3: body json - order",
+      "PATCH /orders/3: headers header - X-Trace",
+      "POST /orders/5: body argument json order",
+      "POST /orders/7: body with_body - order",
+      "POST /orders/8: body json - order",
+      "PUT /orders/4: body json - order",
     ]);
     expect(await pythonRequests()).toEqual(fromTypeScript);
     expect(await rubyRequests()).toEqual(fromTypeScript);

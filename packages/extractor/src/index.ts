@@ -301,6 +301,7 @@ export type {
   RedirectOption,
   RegisteredFunctionMatch,
   RequestClaim,
+  RequestPartRead,
   RequestRead,
   RequestRecognizer,
   ResponseDelivery,
