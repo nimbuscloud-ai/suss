@@ -39,12 +39,14 @@ import {
   parameterKey,
   parameterSlots,
   passedFor,
+  statusDoubtOf,
+  statusWritePatternsOf,
   statusWritesIn,
   terminalCallsIn,
   terminalOf,
   unitObjects,
   unreadSendTerminal,
-  unreadStatusOf,
+  writtenStatusRule,
 } from "./terminals.js";
 import { argumentsOf } from "./values/expressions.js";
 
@@ -55,6 +57,7 @@ import type {
   RawCondition,
   RawParameter,
   RawTerminal,
+  TerminalPattern,
 } from "@suss/extractor";
 import type { GoNode } from "./parser.js";
 import type { GoRun } from "./paths/bodyPaths.js";
@@ -65,6 +68,8 @@ import type {
   GoTerminalCall,
   PassedArgument,
   StatusCode,
+  WrittenStatus,
+  WrittenStatusRule,
 } from "./terminals.js";
 
 /** How many helpers deep a hand-off is followed, as in the other adapters. */
@@ -133,7 +138,7 @@ export function goResponseBranches(
 function addressesOf(patterns: GoResponsePatterns): Set<string> {
   const addresses = [
     ...patterns.terminals.map((pattern) => pattern.match),
-    ...(patterns.statusWrites ?? []),
+    ...statusWritePatternsOf(patterns),
   ].flatMap((addressed) =>
     "parameterPosition" in addressed || "parameterRole" in addressed
       ? [addressKey(addressed)]
@@ -147,10 +152,8 @@ interface Ending {
   /** The return statement, or null for the end of the body. */
   readonly statement: GoNode | null;
   readonly at: GoNode;
-  /** The first call on the path that handed the response object to code suss didn't read, or null. */
-  readonly unread: GoNode | null;
-  /** The status the last write on the path set, or undefined when none did. */
-  readonly written: StatusCode | undefined;
+  /** The status writes and hand-offs the path passed, in order. */
+  readonly passed: readonly Mark[];
 }
 
 /** What the unit sends where a path ends without a response, or null when the pack reads nothing there. */
@@ -158,8 +161,9 @@ function unitEnding(
   ending: Ending,
   patterns: GoResponsePatterns,
 ): RawTerminal | null {
-  if (ending.unread !== null) {
-    return unreadSendTerminal(ending.at, ending.unread);
+  const unread = firstUnread(ending.passed);
+  if (unread !== null) {
+    return unreadSendTerminal(ending.at, unread);
   }
   const pattern = endingPattern(
     ending.statement === null ? "functionFallthrough" : "returnStatement",
@@ -171,7 +175,7 @@ function unitEnding(
         pattern,
         ending.at,
         { status: null, body: null },
-        ending.written ?? null,
+        writtenFor(pattern, ending.passed),
       );
 }
 
@@ -192,11 +196,22 @@ interface Following {
   readonly open: IdSet<GoNode>;
 }
 
-/** What a path remembers passing: a status set, a response sent where the path goes on, or a hand-off to code suss didn't read. */
+/**
+ * What a path remembers passing: a status set, a response sent where the
+ * path goes on, or a hand-off to code suss didn't read. A helper can set
+ * more than one status, so a status mark has the first one it set and
+ * the last, and a terminal takes the one its library keeps.
+ */
 type Mark =
-  | { readonly kind: "status"; readonly status: StatusCode }
+  | {
+      readonly kind: "status";
+      readonly first: StatusCode;
+      readonly last: StatusCode;
+    }
   | { readonly kind: "responded" }
   | { readonly kind: "unread"; readonly call: GoNode };
+
+type StatusMark = Extract<Mark, { kind: "status" }>;
 
 /** A node a path can pass, and what passing it means. */
 interface Marked {
@@ -259,7 +274,11 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
   const marked: Marked[] = [
     ...writes.map((write) => ({
       node: write.call,
-      mark: { kind: "status", status: write.status } as const,
+      mark: {
+        kind: "status",
+        first: write.status,
+        last: write.status,
+      } as const,
     })),
     ...terminals
       .filter((one) => !endsItsPath(one))
@@ -344,12 +363,7 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
         ...branchOf(conditions, bareTerminal("return", at), at),
         ...placed(statement),
       },
-      ending: {
-        statement,
-        at,
-        unread: firstUnread(passed),
-        written: lastWritten(passed),
-      },
+      ending: { statement, at, passed },
     }));
   const returned: Returned[] = [];
   for (const statement of ownStatements) {
@@ -360,7 +374,12 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
         ...onPaths(statement).map(({ conditions, passed }) => ({
           ...branchOf(
             conditions,
-            terminalOf(sends.pattern, sends.call, sends, statusBefore(passed)),
+            terminalOf(
+              sends.pattern,
+              sends.call,
+              sends,
+              writtenFor(sends.pattern, passed),
+            ),
             sends.call,
           ),
           ...placed(statement),
@@ -471,24 +490,40 @@ function firstUnread(passed: readonly Mark[]): GoNode | null {
   return found?.kind === "unread" ? found.call : null;
 }
 
-function lastWritten(passed: readonly Mark[]): StatusCode | undefined {
-  const found = [...passed].reverse().find((mark) => mark.kind === "status");
-  return found?.kind === "status" ? found.status : undefined;
+/** The status the path's earlier writes give a terminal of the pattern, or null when the pattern sends only its own status or its default. */
+function writtenFor(
+  pattern: TerminalPattern,
+  passed: readonly Mark[],
+): WrittenStatus | null {
+  const rule = writtenStatusRule(pattern);
+  return rule === null ? null : writtenOnPath(passed, rule);
 }
 
 /**
- * The status the path set before a terminal that sends the written one.
- * With no write on the path, a call that was handed the response object
- * and not read may have set it, so the status is that call's, unread,
- * and the pattern's default doesn't apply.
+ * The status set by the write the library keeps, or the rule's own where
+ * the path wrote none. A hand-off to code suss didn't read puts that
+ * status in doubt where a status the code set would be the one sent:
+ * before the kept write when the library keeps the first, after it when
+ * it keeps the last, and anywhere when the path wrote none.
  */
-function statusBefore(passed: readonly Mark[]): StatusCode {
-  const written = lastWritten(passed);
-  if (written !== undefined) {
-    return written;
-  }
-  const unread = firstUnread(passed);
-  return unread === null ? null : unreadStatusOf(unread);
+function writtenOnPath(
+  passed: readonly Mark[],
+  rule: WrittenStatusRule,
+): WrittenStatus {
+  const writes = passed.flatMap((mark, index) =>
+    mark.kind === "status" ? [{ mark, index }] : [],
+  );
+  const kept = rule.keeps === "first" ? writes[0] : writes.at(-1);
+  const status = kept === undefined ? rule.otherwise : kept.mark[rule.keeps];
+  const outranksKept = (index: number) =>
+    kept === undefined ||
+    (rule.keeps === "first" ? index < kept.index : index > kept.index);
+  const handed = passed.find(
+    (mark, index) => mark.kind === "unread" && outranksKept(index),
+  );
+  return status?.type === "literal" && handed?.kind === "unread"
+    ? { status, doubt: statusDoubtOf(handed.call) }
+    : { status };
 }
 
 function idMapOf<V>(entries: readonly [GoNode, V][]): IdMap<GoNode, V> {
@@ -558,26 +593,40 @@ function handedOnAt(
 
 /**
  * What the helper's paths that return leave for the caller: a hand-off
- * to code suss didn't read on any of them, and a status they set, which
- * the caller sends from the call on. Paths that set different statuses,
- * or that don't all set one, leave a status suss can't name.
+ * to code suss didn't read on any of them, and the first and last status
+ * they set, which the caller sends from the call on. Paths that set
+ * different statuses, or that don't all set one, leave a status suss
+ * can't name.
  */
 function returnedMarks(read: BodyRead, call: GoNode): Mark[] {
-  const endings = read.returned.map((one) => one.ending);
-  const written = endings.map((ending) => ending.written);
-  const unread: Mark[] = endings.some((ending) => ending.unread !== null)
+  const passed = read.returned.map((one) => one.ending.passed);
+  const unread: Mark[] = passed.some((marks) => firstUnread(marks) !== null)
     ? [{ kind: "unread", call }]
     : [];
-  if (written.every((one) => one === undefined)) {
+  const writes = passed.map((marks) =>
+    marks.filter((mark): mark is StatusMark => mark.kind === "status"),
+  );
+  if (writes.every((one) => one.length === 0)) {
     return unread;
   }
-  const [first] = written;
-  const agreed = new Set(written.map((status) => JSON.stringify(status)));
-  const status: StatusCode =
-    agreed.size === 1 && first !== undefined
-      ? first
+  const agreed = (
+    pick: (marks: readonly StatusMark[]) => StatusCode | undefined,
+  ): StatusCode => {
+    const each = writes.map(pick);
+    const [one] = each;
+    return new Set(each.map((status) => JSON.stringify(status))).size === 1 &&
+      one !== undefined
+      ? one
       : { type: "dynamic", sourceText: call.text };
-  return [...unread, { kind: "status", status }];
+  };
+  return [
+    ...unread,
+    {
+      kind: "status",
+      first: agreed((marks) => marks[0]?.first),
+      last: agreed((marks) => marks.at(-1)?.last),
+    },
+  ];
 }
 
 /**

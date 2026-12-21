@@ -27,6 +27,7 @@ import { evaluatedValue } from "./values/evaluator.js";
 import { argumentsOf } from "./values/expressions.js";
 
 import type {
+  EarlierStatusWrite,
   ParameterAddress,
   RawParameter,
   RawTerminal,
@@ -44,8 +45,79 @@ import type { CalledFunction } from "./paths/deferred.js";
 /** What a Go pack says a handler sends its response through. */
 export interface GoResponsePatterns {
   readonly terminals: readonly TerminalPattern[];
-  /** Calls that set the status a later terminal sends, as net/http's `w.WriteHeader(201)` does. */
+  /** Calls that set the status a later terminal sends, besides the ones a terminal's `statusFrom` points to. */
   readonly statusWrites?: readonly StatusWritePattern[];
+}
+
+/**
+ * Every call that sets a status a later terminal sends: the pack's own
+ * status writes, and the earlier write each terminal's `statusFrom`
+ * points to. A Go handler has no property to set a status on, so an
+ * earlier write given as a property is left out.
+ */
+export function statusWritePatternsOf(
+  patterns: GoResponsePatterns,
+): StatusWritePattern[] {
+  const earlier = patterns.terminals.flatMap(
+    (pattern): StatusWritePattern[] => {
+      const write = pattern.statusFrom?.earlier;
+      return write?.method === undefined
+        ? []
+        : [
+            {
+              type: "parameterMethodCall",
+              parameterRole: write.on,
+              method: write.method,
+              statusArgument: write.at,
+            },
+          ];
+    },
+  );
+  return [...(patterns.statusWrites ?? []), ...earlier];
+}
+
+/** How a terminal that sends a status written earlier on its path picks it: which write wins, and the status where the path wrote none. */
+export interface WrittenStatusRule {
+  readonly keeps: EarlierStatusWrite["keeps"];
+  readonly otherwise: StatusCode;
+}
+
+/**
+ * The pattern's rule for a status written earlier on the path, from its
+ * `statusFrom`, or from `sendsWrittenStatus`, which keeps the last write
+ * the way the TypeScript adapter reads it. Null for a terminal that sends
+ * only its own status or its default.
+ */
+export function writtenStatusRule(
+  pattern: TerminalPattern,
+): WrittenStatusRule | null {
+  const { statusFrom, extraction } = pattern;
+  if (statusFrom !== undefined) {
+    return {
+      keeps: statusFrom.earlier.keeps,
+      otherwise: { type: "literal", value: statusFrom.otherwise },
+    };
+  }
+  return extraction.sendsWrittenStatus === true
+    ? { keeps: "last", otherwise: defaultStatusOf(extraction) }
+    : null;
+}
+
+function defaultStatusOf(extraction: TerminalExtraction): StatusCode {
+  return extraction.defaultStatusCode === undefined
+    ? null
+    : { type: "literal", value: extraction.defaultStatusCode };
+}
+
+/** The status a path's earlier writes give a terminal, and why it may be another one. */
+export interface WrittenStatus {
+  readonly status: StatusCode;
+  readonly doubt?: string;
+}
+
+/** Why a status may be another one, when `handedTo` was given the response before it was sent. Worded as the TypeScript adapter words it. */
+export function statusDoubtOf(handedTo: GoNode): string {
+  return `${handedText(handedTo)} is handed the response before it is sent, and suss didn't read whether it sets the status`;
 }
 
 /** One function as the response reader reads it. */
@@ -358,6 +430,7 @@ const MATCHERS: CallMatchers = {
   jsxReturn: null,
   functionFallthrough: null,
   parameterCall: null,
+  parameterPropertyWrite: null,
 };
 
 /**
@@ -480,7 +553,7 @@ export function terminalCallsIn(scope: GoResponseScope): GoTerminalCall[] {
 
 /** Each call in the function's own body that sets the status a later terminal sends. */
 export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
-  const writes = scope.patterns.statusWrites ?? [];
+  const writes = statusWritePatternsOf(scope.patterns);
   return ownCalls(scope.fn).flatMap((call) => {
     const chain = methodChainOf(call);
     const written = writes.find(
@@ -574,29 +647,26 @@ export function bareTerminal(
 
 /**
  * What a pattern's terminal sends on a path: the status it writes
- * itself, or the one an earlier write on the path set when the pattern
- * sends a written status, or the pattern's default.
+ * itself, or the one the path's earlier writes give it under the
+ * pattern's rule, or the pattern's default.
  */
 export function terminalOf(
   pattern: TerminalPattern,
   at: GoNode,
   own: { status: StatusCode; body: RawTerminal["body"] },
-  written: StatusCode,
+  written: WrittenStatus | null,
 ): RawTerminal {
-  const { extraction } = pattern;
-  const fallback: StatusCode =
-    extraction.defaultStatusCode === undefined
-      ? null
-      : { type: "literal", value: extraction.defaultStatusCode };
-  const sent =
-    own.status ??
-    (extraction.sendsWrittenStatus === true ? written : null) ??
-    fallback;
+  const fromPath = own.status === null ? written : null;
   return {
     ...bareTerminal(pattern.kind, at),
-    statusCode: sent,
+    statusCode:
+      own.status ??
+      (fromPath === null
+        ? defaultStatusOf(pattern.extraction)
+        : fromPath.status),
     body: own.body,
     ...(pattern.producesResponse === true ? { producesResponse: true } : {}),
+    ...(fromPath?.doubt === undefined ? {} : { statusDoubt: fromPath.doubt }),
   };
 }
 
@@ -611,13 +681,14 @@ export function unreadSendTerminal(at: GoNode, handedTo: GoNode): RawTerminal {
 
 /** The status code suss didn't read that the code handed the response object may have set, with that code's text. */
 export function unreadStatusOf(handedTo: GoNode): StatusCode {
-  return {
-    type: "dynamic",
-    sourceText:
-      handedTo.type === "call_expression"
-        ? chainFrom(handedTo).text
-        : handedTo.text,
-  };
+  return { type: "dynamic", sourceText: handedText(handedTo) };
+}
+
+/** The text of the code the response object was handed to: the whole chain for a call, as `NewBuilder(w).WithStatus(500).Write()`. */
+function handedText(handedTo: GoNode): string {
+  return handedTo.type === "call_expression"
+    ? chainFrom(handedTo).text
+    : handedTo.text;
 }
 
 /** The pattern of the kind the pack declares for a return or for running off the end, or null. */
