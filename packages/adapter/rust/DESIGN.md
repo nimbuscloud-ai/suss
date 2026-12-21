@@ -461,6 +461,23 @@ A local's writes are settled once its file is walked. One `let` with a
 value is the value. Assignments too go through `valueLeftByWrites` in
 @suss/resolution, which the other adapters share.
 
+A member or a field written as a raw identifier, `r#type`, is stated
+under `type`.
+
+### Writes to a field or an entry
+
+| written | facts |
+|---|---|
+| `job.retries = v`, where a `let` in the same function declares `job` | the object `job` refers to has `v` in `retries`, once the writes settle the way a local's do |
+| `self.retries = v` in a method | an object of the impl's type has `v` in `retries` |
+| `job.retries = v` through a parameter, a local a closure captures, or a chain of fields | `v` went into `retries` of some object the rules can't tell |
+| `slots[at] = v` | `slots` has `v` under some key |
+| any of these, and `job.retries += 1` | the target is assigned the value on the right, and a compound write stores nothing |
+
+The first three are `storesProperty` with the last column `name`,
+`receiver` or `unplaced`. A write through a local that doesn't settle is
+`unplaced` too.
+
 ### Left for later
 
 - A macro's tokens are skipped. `emitNameFactsIn(ctx, root)` walks a

@@ -64,7 +64,7 @@ A fallback, `x?` and `x.unwrap_or(d)` included, is never a `writtenValue` as wel
 
 A branch that ends in `return`, `break`, `continue`, `panic!`, `unreachable!`, `todo!` or `unimplemented!` doesn't give a value and doesn't get a branch row. A `fn` that doesn't declare a return type gives back `()`, and its last expression isn't stated as its value.
 
-The module reader states the name facts: `binds`, `readsProperty`, `func` for a `fn` or a closure, and the parameters.
+The module reader states the name facts: `binds`, `readsProperty`, `func` for a `fn` or a closure, the parameters, and the writes to a field or an entry. DESIGN.md lists them.
 
 ## Macro forms
 

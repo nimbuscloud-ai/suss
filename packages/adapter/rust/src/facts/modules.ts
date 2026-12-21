@@ -47,6 +47,7 @@ import {
   Places,
   readRole,
 } from "./names.js";
+import { emitStore, FieldWrites } from "./stores.js";
 
 import type { Database } from "@suss/datalog";
 import type { MacroDeclaration } from "../macros/forms.js";
@@ -199,6 +200,12 @@ function emitField(ctx: RustFactContext, node: RustNode): void {
   }
 }
 
+/** `x = v` writes the local x, and `x.f = v` and `xs[i] = v` write a field or an entry. */
+function visitAssignment(ctx: RustFactContext, assignment: RustNode): void {
+  emitAssignment(ctx, assignment);
+  emitStore(ctx, assignment);
+}
+
 function emitUses(ctx: RustFactContext, declaration: RustNode): void {
   for (const use of usePathsOf(declaration)) {
     emitUse(ctx, declaration, use);
@@ -227,8 +234,8 @@ export const NAME_VISITORS: Readonly<Record<string, Visitor>> = {
   static_item: emitConstant,
   type_item: emitTypeAlias,
   let_declaration: emitLet,
-  assignment_expression: emitAssignment,
-  compound_assignment_expr: emitAssignment,
+  assignment_expression: visitAssignment,
+  compound_assignment_expr: visitAssignment,
   match_expression: emitMatch,
   let_condition: emitLetCondition,
 };
@@ -303,6 +310,7 @@ export function emitRustFacts(
       file,
       paths,
       writes: new LocalWrites(),
+      stores: new FieldWrites(),
       places: new Places(file),
       impls,
       reads,
@@ -320,6 +328,7 @@ export function emitRustFacts(
     }
     macros.push(...expressions.macros);
     ctx.writes.emit(db);
+    ctx.stores.emit(db);
   }
   impls.emit(db);
   return { reads: reads ?? [], implBlocks: impls.byType(), macros };

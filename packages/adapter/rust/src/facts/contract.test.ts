@@ -57,9 +57,10 @@ const SOURCES: Record<string, CaseFiles> = {
     "}",
   ),
   "a function written into a table under a computed key": lib(
-    "static REGISTRY: Mutex<Vec<fn()>> = Mutex::new(Vec::new());",
+    "fn noop() {}",
+    "static mut REGISTRY: [fn(); 4] = [noop; 4];",
     "fn register(name: usize, handler: fn()) {",
-    "    REGISTRY.lock().unwrap()[name] = handler;",
+    "    unsafe { REGISTRY[name] = handler; }",
     "}",
   ),
   "a list written with a spread": lib(
@@ -102,12 +103,8 @@ const KNOWN_GAPS: Record<string, string> = {
     "a struct literal sets fields by name and passes no argument, and a tuple struct's fields are not yet stated as the parameters of the function its name is",
   "a name declared as a fallback":
     "Rust writes a fallback as a method call, cached.unwrap_or(build()), so the source has two calls and the case takes the first, which is the fallback rather than its branch",
-  "a property written through a name":
-    "no Rust fact states a write to a field yet, job.retries = 3",
   "a table of functions called by a key worked out at run time":
     "Rust has no map literal, and a table is HashMap::from over a list of pairs, a call that only a pack can read as a table",
-  "a function written into a table under a computed key":
-    "a Rust registry is a HashMap or a Vec that a call builds and insert or push fills, which only a pack knows, and xs[i] = v is not stated yet either",
   "a list written with a spread":
     "a Rust array cannot spread another collection, and [first].into_iter().chain(rest) is calls",
   "a callback given each element of a list":
