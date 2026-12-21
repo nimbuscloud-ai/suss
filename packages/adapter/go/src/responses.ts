@@ -204,6 +204,12 @@ interface Marked {
   readonly mark: Mark;
 }
 
+/** One path to a place that hasn't sent a response yet, and the marks it passed on the way. */
+interface PathAt {
+  readonly conditions: RawCondition[];
+  readonly passed: Mark[];
+}
+
 /** What a call that passes the response object to a function does, read in that function. */
 interface HandedOn {
   readonly call: GoNode;
@@ -315,10 +321,7 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
   };
   // A path that sent a response earlier sends nothing more. The marks a
   // terminal's own statement makes count as passed, so its own is left out.
-  const onPaths = <T>(
-    at: GoNode | null,
-    build: (conditions: RawCondition[], passed: Mark[]) => T,
-  ): T[] => {
+  const onPaths = (at: GoNode | null): PathAt[] => {
     const { paths, marks } = pathsTo(at);
     return paths.flatMap((path, index) => {
       const passed = (marks[index] ?? []).flatMap((key) =>
@@ -328,7 +331,7 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
       );
       return passed.some((mark) => mark.kind === "responded")
         ? []
-        : [build(path.map(unitCondition), passed)];
+        : [{ conditions: path.map(unitCondition), passed }];
     });
   };
 
@@ -336,7 +339,7 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
   const exitAt = idMapOf(exits.map((exit) => [exit.statement, exit]));
   const own: RawBranch[] = [];
   const returnedAt = (statement: GoNode | null, at: GoNode): Returned[] =>
-    onPaths(statement, (conditions, passed) => ({
+    onPaths(statement).map(({ conditions, passed }) => ({
       branch: {
         ...branchOf(conditions, bareTerminal("return", at), at),
         ...placed(statement),
@@ -354,7 +357,7 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
     const exit = exitAt.get(statement);
     if (sends !== undefined) {
       own.push(
-        ...onPaths(statement, (conditions, passed) => ({
+        ...onPaths(statement).map(({ conditions, passed }) => ({
           ...branchOf(
             conditions,
             terminalOf(sends.pattern, sends.call, sends, statusBefore(passed)),
@@ -374,7 +377,7 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
     if (exit !== undefined) {
       const kind = exit.kind === "panic" ? "throw" : "exit";
       own.push(
-        ...onPaths(statement, (conditions) => ({
+        ...onPaths(statement).map(({ conditions }) => ({
           ...branchOf(conditions, bareTerminal(kind, statement), statement),
           ...placed(statement),
         })),
