@@ -732,6 +732,7 @@ through `evaluatedWith`.
 | `constructionSitesOf`, `writtenUnder` | The struct literals that build a method's receiver type. |
 | `comesTo` | What the rules follow a value to, less the types it is an instance of, which the rules reach to find its methods. |
 | `forksOf`, `takingArms`, `splatsOf`, `givesBack`, `anchorCalls` | As in the other languages. A variadic argument `rest...` is the splat. |
+| `defaultedAt`, `fallbackOf` | The defaulted rule in `src/defaulted.ts`, which src/stdlib/README.md describes. A read is defaulted when one path a missing value takes gets past every failing exit, and its fallback is the value the program writes in its place. |
 
 Go has no constructors. `T{..}` and `&T{..}` are a call to the type, so
 the ops read `T` as the class constructed. A project function whose
@@ -755,8 +756,7 @@ follows a name to the call it is the first result of.
 
 | Member | Why Go leaves it out |
 |---|---|
-| `defaultedAt`, `fallbackOf` | Go writes a fallback as an `if` over a zero value or an error. That is the defaulted rule over failing exits, which L10 builds. |
-| `keysSupplied`, `globalsReaching`, `handedReaching` | These follow the environment and the output streams, which L10 builds in. |
+| `keysSupplied`, `globalsReaching`, `handedReaching` | These follow a helper such as `getEnv(key, fallback)` to the keys its callers pass, and follow the output streams. Go doesn't state them yet, so an environment read inside such a helper has no variable name. |
 | `positionalCount` | Go has no keyword arguments, so every argument is positional and the ops' own count is right. |
 | `runtimePathOf` | The ops' default reads the path off `importedFrom` and the member reads, which `spellsGlobal` already spells. |
 | `classNameOf`, `classKeyOf`, `classBodyCalls` | Go has no class body. A struct's methods are written outside it. |

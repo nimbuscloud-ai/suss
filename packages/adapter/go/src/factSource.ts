@@ -36,10 +36,12 @@ import {
   UNREAD_FIELD,
 } from "@suss/values";
 
+import { copingAt } from "./defaulted.js";
 import {
   baseOfType,
   enclosingFunction,
   isUniverseName,
+  nodeKey,
   rangeMember,
   readName,
   typeKeyOf,
@@ -74,6 +76,7 @@ import type {
   ValueForm,
 } from "@suss/extractor";
 import type { Value } from "@suss/values";
+import type { GoCoping } from "./defaulted.js";
 import type { GoFileNames } from "./facts/names.js";
 import type { GoNode } from "./parser.js";
 import type { ResolveType } from "./tags.js";
@@ -299,6 +302,13 @@ export function goFactSource(
           (origin.named === undefined || origin.named.includes(found.name)),
       ),
     );
+  const copingFor = (key: string): GoCoping | null => {
+    const node = nodeAt(key);
+    const names = node === null ? null : namesOf(node);
+    return node === null || names === null
+      ? null
+      : copingAt(node, { names, source: factSourceOf(db) });
+  };
 
   return {
     db,
@@ -486,6 +496,15 @@ export function goFactSource(
     givesBack: (key) => {
       askResolution(db, [key], "wanted");
       return givenBackFunction(db, key);
+    },
+    defaultedAt: (key) => copingFor(key)?.coping === "defaulted",
+    fallbackOf: (key) => {
+      const node = nodeAt(key);
+      const fallback = copingFor(key)?.fallback ?? null;
+      const names = node === null ? null : namesOf(node);
+      return fallback === null || names === null
+        ? null
+        : nodeKey(names.path, fallback);
     },
   };
 }
