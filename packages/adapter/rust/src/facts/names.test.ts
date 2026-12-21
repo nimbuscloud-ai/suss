@@ -486,6 +486,57 @@ describe("impls of outside types", () => {
   });
 });
 
+describe("raw identifiers", () => {
+  it("states a member, a field and a variant written with r# under the name without it", async () => {
+    const app = await project({
+      "src/main.rs": lines(
+        "struct Query { r#type: u8 }",
+        "enum Clause { r#Match }",
+        "trait Filter { fn r#in(&self); }",
+        "impl Query { fn r#where(&self) -> u8 { self.r#type } }",
+        "fn main() {",
+        "    let query = Query { r#type: 1 };",
+        "    let Query { r#type: kind } = query;",
+        "    query.r#where();",
+        "}",
+      ),
+    });
+    const names = (relation: string, key: string): string[] =>
+      app.rows(relation, key).map((row) => row.split(" ")[0] ?? "");
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "struct Query", "struct_item"),
+      ),
+    ).toEqual(["type", "where"]);
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "enum Clause", "enum_item"),
+      ),
+    ).toEqual(["Match"]);
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "trait Filter", "trait_item"),
+      ),
+    ).toEqual(["in"]);
+    expect(
+      names(
+        "holdsProperty",
+        app.key("src/main.rs", "Query { r#type: 1 }", "struct_expression"),
+      ),
+    ).toEqual(["type"]);
+    const read = app.key("src/main.rs", "query.r#where", "field_expression");
+    expect(app.rows("readsProperty", read)).toEqual([
+      `${app.key("src/main.rs", "query.r#where", "identifier")} where`,
+    ]);
+    expect(
+      app.rows("readsProperty", app.key("src/main.rs", "kind }", "identifier")),
+    ).toEqual([`${app.key("src/main.rs", "query;", "identifier")} type`]);
+  });
+});
+
 describe("structs, enums and aliases", () => {
   it("states fields by name and position, variants, and the type each field is", async () => {
     const app = await project({
@@ -877,6 +928,7 @@ describe("names in a macro's tokens", () => {
       `id ${app.key("src/main.rs", 'id, "zone"', "identifier")}`,
       `zone ${app.key("src/main.rs", "zone })", "identifier")}`,
     ]);
+    expect(app.readAt("src/main.rs", 'id, "zone"', "identifier").line).toBe(4);
   });
 
   it("reads a name a format string captures, and only the value of a keyword argument", async () => {
@@ -894,6 +946,118 @@ describe("names in a macro's tokens", () => {
     expect(
       app.rows("mayHold", app.key("src/main.rs", "leg: u8", "identifier")),
     ).toEqual([]);
+  });
+
+  it("never reads the pattern assert_matches! tests against, so a name it binds reaches no local", async () => {
+    fixture = await rustFixture({
+      "src/main.rs": lines(
+        "enum Status { Done(u8), Held { id: u8 } }",
+        "fn main() {}",
+        "fn check(status: Status) {",
+        "    let id = 1;",
+        "    assert_matches!(status, Status::Done(id));",
+        "    std::debug_assert_matches!(status, Status::Held { id, .. });",
+        "}",
+      ),
+    });
+    const status = fixture.key("src/main.rs", "status: Status", "identifier");
+    expect(
+      fixture.rows(
+        "binds",
+        fixture.key("src/main.rs", "status, Status::Done", "identifier"),
+      ),
+    ).toEqual([status]);
+    expect(fixture.facts.reads.filter((read) => read.text === "id")).toEqual(
+      [],
+    );
+  });
+
+  it("follows a macro's path out of the project to the listed macro of its name", async () => {
+    fixture = await rustFixture({
+      "Cargo.toml": `${CARGO_TOML}\n[dependencies]\nassert_matches = "1.5"\n`,
+      "src/main.rs": lines(
+        "enum Status { Done(u8) }",
+        "fn main() {}",
+        "fn check(status: Status) {",
+        "    let id = 1;",
+        "    assert_matches::assert_matches!(status, Status::Done(id));",
+        "}",
+      ),
+    });
+    expect(fixture.facts.reads.filter((read) => read.text === "id")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("a macro the project defines", () => {
+  const SOURCE = lines(
+    "enum Reply { Done(u8), Held }",
+    "struct Unix { name: u8, gidnumber: u8 }",
+    "macro_rules! expect_reply {",
+    "    ($value:expr, $want:pat) => { matches!($value, $want) };",
+    "}",
+    "macro_rules! sized { ($kind:ty) => { std::mem::size_of::<$kind>() }; }",
+    "macro_rules! try_from_entry {",
+    "    ($value:expr, $inner:expr) => { ($value, $inner) };",
+    "}",
+    "fn main() {}",
+    "fn check(reply: Reply) -> bool {",
+    "    let code = 3;",
+    "    expect_reply!(reply, Reply::Done(code)) && crate::expect_reply!(reply, code)",
+    "}",
+    "fn size() -> usize { sized!(Vec<Reply>) }",
+    "fn build(value: u8) {",
+    "    let name = 1;",
+    "    let gidnumber = 2;",
+    "    try_from_entry!(value, Unix { name, gidnumber });",
+    "}",
+  );
+
+  it("reads an argument its arms take as a pattern for the paths in it, and binds no name from it", async () => {
+    fixture = await rustFixture({ "src/main.rs": SOURCE });
+    const reply = fixture.key("src/main.rs", "reply: Reply", "identifier");
+    expect(
+      fixture.rows(
+        "binds",
+        fixture.key("src/main.rs", "reply, Reply::Done", "identifier"),
+      ),
+    ).toEqual([reply]);
+    expect(
+      fixture.facts.reads
+        .filter((read) => read.text === "code" || read.text === "Reply::Done")
+        .map((read) => [read.text, read.outcomes.map((one) => one.kind)]),
+    ).toEqual([["Reply::Done", ["member"]]]);
+  });
+
+  it("reads an argument its arms take as a type where a type goes", async () => {
+    fixture = await rustFixture({ "src/main.rs": SOURCE });
+    const reads = fixture.facts.reads.filter((read) => read.line === 15);
+    expect(
+      reads.map((read) => [read.text, read.outcomes.map((one) => one.kind)]),
+    ).toEqual([
+      ["Vec", ["outside"]],
+      ["Reply", ["item"]],
+    ]);
+  });
+
+  it("reads an argument its arms take as an expression as a value, so a struct literal reads the locals", async () => {
+    fixture = await rustFixture({ "src/main.rs": SOURCE });
+    const app = fixture;
+    const local = (text: string) => [
+      {
+        kind: "local",
+        declaration: app.key("src/main.rs", text, "identifier"),
+      },
+    ];
+    const reads = app.facts.reads.filter(
+      (read) =>
+        read.line === 19 && (read.text === "name" || read.text === "gidnumber"),
+    );
+    expect(reads.map((read) => read.outcomes)).toEqual([
+      local("name = 1"),
+      local("gidnumber = 2"),
+    ]);
   });
 });
 

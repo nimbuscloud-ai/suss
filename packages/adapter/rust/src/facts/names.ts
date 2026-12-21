@@ -60,6 +60,7 @@ import type {
   TestCodeReason,
 } from "../project.js";
 import type { ImplBlocks } from "./items.js";
+import type { FieldWrites } from "./stores.js";
 
 /** A file read and parsed, with each module it is. A file reached from two crates is two. */
 export interface RustParsedFile {
@@ -553,6 +554,7 @@ export interface RustFactContext {
   readonly file: RustParsedFile;
   readonly paths: PathResolver;
   readonly writes: LocalWrites;
+  readonly stores: FieldWrites;
   readonly places: Places;
   readonly impls: ImplBlocks;
   /** Each read, as it is stated, when the caller asked for them. */
@@ -596,7 +598,12 @@ const ATTRIBUTED_TYPES: ReadonlySet<string> = new Set([
 
 /** A name a block, a function or a pattern declares. */
 export type LocalName =
-  | { readonly kind: "local" | "typeParameter"; readonly key: string }
+  | {
+      readonly kind: "local" | "typeParameter";
+      readonly key: string;
+      /** The identifier that binds a local. */
+      readonly node?: RustNode;
+    }
   | { readonly kind: "item"; readonly key: string; readonly item: ItemName }
   | { readonly kind: "use"; readonly key: string; readonly use: UsePath };
 
@@ -984,6 +991,7 @@ function locals(
     ? named.map((node) => ({
         kind: "local",
         key: nodeKey(ctx.file.path, node),
+        node,
       }))
     : null;
 }
@@ -1593,7 +1601,8 @@ interface LocalEntry {
   readonly writes: LocalWrite[];
 }
 
-const NAME_READS: NameReads<RustNode> = {
+/** How a write to a local tells whether the local is read before it. */
+export const NAME_READS: NameReads<RustNode> = {
   nameTypes: new Set(["identifier"]),
   laterBodies: new Set(["closure_expression", "function_item"]),
   childrenOf: (node) => [...node.namedChildren],
@@ -1618,6 +1627,11 @@ const CONSTRUCTIONS: ReadonlySet<string> = new Set([
   "array_expression",
   "tuple_expression",
 ]);
+
+/** The text of a value built where it is written, which two writes agree on when they build the same thing. */
+export function constructionText(node: RustNode | null): string | null {
+  return node !== null && CONSTRUCTIONS.has(node.type) ? node.text : null;
+}
 
 /**
  * The writes to each local, settled once a file is walked with the
@@ -1689,8 +1703,7 @@ function describeWrite(write: LocalWrite, name: string): NameWrite {
   return {
     value: write.given ? name : write.value,
     placeholder: node?.text === "None",
-    construction:
-      node !== null && CONSTRUCTIONS.has(node.type) ? node.text : null,
+    construction: constructionText(node),
     narrowsName: write.narrows,
   };
 }

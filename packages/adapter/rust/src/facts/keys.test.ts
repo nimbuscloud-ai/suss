@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseRust } from "../parser.js";
 import {
+  fileLine,
   nodeKey,
   outerOf,
   peeledValue,
@@ -38,6 +39,46 @@ describe("nodeKey", () => {
     );
     expect(outerOf(again.rootNode)).toBe(call);
     expect(outerOf(basket)?.type).toBe("struct_item");
+  });
+});
+
+describe("fileLine", () => {
+  it("counts the lines of the file for a node of a tree parsed again from tokens, nested or not", async () => {
+    const source = [
+      "fn shop() {",
+      "    route!(",
+      "        struct Basket;",
+      "        wrap!(",
+      "            struct Crate;",
+      "        )",
+      "    );",
+      "}",
+      "",
+    ].join("\n");
+    const first = (root: RustNode, type: string): RustNode =>
+      root.descendantsOfType(type)[0] as RustNode;
+    const file = await parseRust(source);
+    const outerTokens = source.slice(
+      source.indexOf("struct Basket"),
+      source.indexOf("        )") + "        )".length,
+    );
+    const outer = await parseRust(outerTokens);
+    recordReparsedTree(outer, {
+      offset: source.indexOf(outerTokens),
+      outer: first(file.rootNode, "macro_invocation"),
+    });
+    const innerTokens = "struct Crate;";
+    const inner = await parseRust(innerTokens);
+    recordReparsedTree(inner, {
+      offset: source.indexOf(innerTokens),
+      outer: first(outer.rootNode, "macro_invocation"),
+    });
+
+    expect(fileLine(first(file.rootNode, "function_item"))).toBe(1);
+    expect(fileLine(named(outer.rootNode, "type_identifier", "Basket"))).toBe(
+      3,
+    );
+    expect(fileLine(named(inner.rootNode, "type_identifier", "Crate"))).toBe(5);
   });
 });
 

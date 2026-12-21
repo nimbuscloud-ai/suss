@@ -13,7 +13,12 @@
  * items. A test declaration is exported only to the module's test view.
  */
 
-import { itemReach, pathSegments, useReach } from "../modules.js";
+import {
+  identifierName,
+  itemReach,
+  pathSegments,
+  useReach,
+} from "../modules.js";
 import { nodeKey, valueKeyOf } from "./keys.js";
 import {
   bindingsIn,
@@ -373,7 +378,10 @@ function emitPart(
 }
 
 /** The pattern itself when it is one name it binds, so a later write to the name adds to what the pattern gave it. */
-function bindingIn(ctx: RustFactContext, pattern: RustNode): RustNode | null {
+export function bindingIn(
+  ctx: RustFactContext,
+  pattern: RustNode,
+): RustNode | null {
   const named =
     pattern.type === "identifier" ||
     pattern.type === "shorthand_field_identifier";
@@ -435,7 +443,7 @@ const PATTERN_VALUES: Readonly<Record<string, PatternValue>> = {
         ctx,
         field.childForFieldName("pattern") ?? name,
         value,
-        name.text,
+        identifierName(name.text),
       );
     }
   },
@@ -569,7 +577,7 @@ function emitFields(
         continue;
       }
       const key = nodeKey(file.path, field);
-      db.add("holdsProperty", [owner, name.text, key]);
+      db.add("holdsProperty", [owner, identifierName(name.text), key]);
       const typeKey = instanceTypeKey(
         file.path,
         field.childForFieldName("type"),
@@ -612,7 +620,7 @@ export function emitEnum(ctx: RustFactContext, item: RustNode): void {
       continue;
     }
     const variantKey = nodeKey(file.path, variant);
-    db.add("holdsProperty", [key, name.text, variantKey]);
+    db.add("holdsProperty", [key, identifierName(name.text), variantKey]);
     db.add("objectValue", [variantKey]);
     db.add("extends", [variantKey, key]);
     emitFields(ctx, variantKey, variant.childForFieldName("body"));
@@ -627,7 +635,11 @@ export function emitTrait(ctx: RustFactContext, item: RustNode): void {
   for (const member of item.childForFieldName("body")?.namedChildren ?? []) {
     const name = member.childForFieldName("name");
     if (name !== null && MEMBER_TYPES.has(member.type)) {
-      db.add("holdsProperty", [key, name.text, nodeKey(file.path, member)]);
+      db.add("holdsProperty", [
+        key,
+        identifierName(name.text),
+        nodeKey(file.path, member),
+      ]);
     }
 
     // `type Output;` has no type until an impl gives it one, so `Self::Output` comes to the declaration.
@@ -784,7 +796,7 @@ export function emitImpl(ctx: RustFactContext, impl: RustNode): void {
     return name !== null && MEMBER_TYPES.has(member.type)
       ? [
           {
-            name: name.text,
+            name: identifierName(name.text),
             key: nodeKey(file.path, member),
             inTests: ctx.places.inTests(member),
           },
