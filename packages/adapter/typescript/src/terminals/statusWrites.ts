@@ -23,6 +23,7 @@ import { isAddressed } from "./shared.js";
 import { conditionPicking, statusChoicesOf } from "./statusBranches.js";
 
 import type {
+  EarlierStatusWrite,
   RawCondition,
   RawTerminal,
   StatusWritePattern,
@@ -95,6 +96,25 @@ export function findStatusWrites(
     return false;
   });
   return found;
+}
+
+/** The status write a terminal's `statusFrom` says comes before it, on the parameter with its role. */
+export function earlierStatusWrite(
+  earlier: EarlierStatusWrite,
+): StatusWritePattern {
+  if (earlier.method !== undefined) {
+    return {
+      type: "parameterMethodCall",
+      method: earlier.method,
+      statusArgument: earlier.at,
+      parameterRole: earlier.on,
+    };
+  }
+  return {
+    type: "parameterPropertyWrite",
+    property: earlier.property,
+    parameterRole: earlier.on,
+  };
 }
 
 /** The value a node writes as the status under this pattern, or null when it writes none. */

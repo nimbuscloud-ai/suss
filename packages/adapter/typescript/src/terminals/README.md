@@ -13,6 +13,7 @@ It runs once per discovered unit, after discovery and before assembly. It receiv
 - `index.ts:makeFallthroughTerminal` builds the implicit-return terminal when it detects a fall-through and the pack opted into `functionFallthrough`.
 - `returns.ts:tryMatchReturnShape` matches `return { status, body }` patterns, the response-object terminal.
 - `argumentCall.ts:tryMatchParameterArgumentCall` matches a call that passes the response object to a library function that sends through it, `pipeline(file, res)` or `file.pipe(res)`.
+- `propertyWrite.ts:tryMatchParameterPropertyWrite` matches a response sent by assigning to a property of the response object, Koa's `ctx.body = order`. The walk visits assignments only for a pack that declares this match.
 - `unreadSendSites.ts:findUnreadSendSites` finds the statements a pack lists in `unreadSends`, such as Fastify's `return reply`.
 - `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message. It also reads the statuses the thrown value sets, as the next section describes.
 - `errorStatus.ts:statusFromError` reads a status an error handler sends off the error it was handed, `err.status || 500`.
@@ -73,11 +74,13 @@ res.writeHead(410);
 res.send("missing");
 ```
 
-A pack lists these spellings in `statusWrites`: a method on a parameter with the status at an argument, or an assignment to a property of a parameter. `statusWrites.ts:findStatusWrites` finds each one in the body that isn't part of a terminal's own chain, and reads its status the same way a terminal's is read. A status written as a choice gives one status per arm, and one the evaluator can't settle is `dynamic` with its source text.
+A pack lists these spellings in `statusWrites`: a method on a parameter with the status at an argument, or an assignment to a property of a parameter. A terminal pattern can also give its own with `statusFrom`, as the extractor's DESIGN.md describes, and `parameterRoles.ts` turns that into the same status write, at the position its role has in the unit. `statusWrites.ts:findStatusWrites` finds each one in the body that isn't part of a terminal's own chain, and reads its status the same way a terminal's is read. A status written as a choice gives one status per arm, and one the evaluator can't settle is `dynamic` with its source text.
 
 Assembly hands each write to the path engine as a mark. A path remembers the marks it passed, and two paths that passed different marks are kept apart, so a write in one arm of an `if` gives the response after it one transition per arm.
 
-A terminal whose pattern sets `sendsWrittenStatus`, and that has no status of its own on that call, sends the status of the last mark on its path, or its default when the path passed none. `res.status(201).json(...)`, `res.redirect(...)` and `res.sendStatus(204)` keep their own.
+A terminal whose pattern sets `sendsWrittenStatus` or `statusFrom`, and that has no status of its own on that call, sends the status of the last mark on its path, or its default when the path passed none. A `statusFrom` whose `keeps` is `"first"` sends the first mark instead. `res.status(201).json(...)`, `res.redirect(...)` and `res.sendStatus(204)` keep their own. The writes a unit's patterns declare are read together, so a terminal sends a status any of them set on its path.
+
+When the path hands the response object to a call suss can't follow, at a point where a status that call sets would be the one sent, the terminal keeps the status it read and gets a `statusDoubt` with the call's text. For a library that keeps the last write, that is a call after the write the status came from, or any call when the path wrote none. For one that keeps the first, it is a call before that write. Assembly finds these calls with `firesOn`, the test that places effects on branches, so a hand-off under an `if` puts every branch it can reach in doubt.
 
 A write that passes only the status is dropped from the effects, since the response now has its status. A write that passes more, such as the headers in `res.writeHead(200, headers)` or in `res.set(headers).status(200)`, stays an effect for the rest.
 

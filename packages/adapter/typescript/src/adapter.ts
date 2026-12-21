@@ -220,6 +220,7 @@ import { moduleSurfacePack, settleTypeScriptModules } from "./moduleSurface.js";
 import { enclosingParameterReads, parameterReads } from "./parameterReads.js";
 import {
   addressAtRoles,
+  earlierWritesAtRoles,
   responseTakenBy,
   rolePositionsOf,
   statusWritesAtRoles,
@@ -1241,7 +1242,10 @@ function readCodeStructure(
     false,
     keepsArmsIn,
     handOff,
-    statusWritesFor(unit, pack, parameters.roles),
+    [
+      ...statusWritesFor(unit, pack, parameters.roles),
+      ...earlierWritesAtRoles(terminals, parameters.roles),
+    ],
     undefined,
     continuationsOf(unit, pack),
     unreadSendsFor(unit, pack, parameters.roles),

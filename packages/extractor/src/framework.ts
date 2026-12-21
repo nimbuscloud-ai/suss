@@ -1360,6 +1360,16 @@ export type TerminalMatch =
     } & ParameterAddress)
   | ({
       /**
+       * An assignment to a property of the response object that sends the
+       * value assigned, as Koa's `ctx.body = order` does. Read the value
+       * with `body: { from: "assigned" }`, and the status set before it
+       * with `statusFrom`.
+       */
+      type: "parameterPropertyWrite";
+      property: string;
+    } & ParameterAddress)
+  | ({
+      /**
        * A call that passes the response object to a library function, which
        * sends through it, as `pipeline(file, res)` and `file.pipe(res)` do.
        * The response is the status written before the call, or the pack's
@@ -1462,7 +1472,8 @@ export interface TerminalExtraction {
   // `JSON.stringify(x)` as the type of `x`, for Lambda proxy handlers whose
   // body is the serialized payload. Off by default.
     | { from: "property"; name: string; unwrapJsonStringify?: boolean }
-    | { from: "argument"; position: number; minArgs?: number }; // res.json(data) → position: 0
+    | { from: "argument"; position: number; minArgs?: number } // res.json(data) → position: 0
+    | { from: "assigned" }; // ctx.body = data, on a `parameterPropertyWrite`
   /** Fallback status code when none is extracted. e.g. Express res.json() defaults to 200. */
   defaultStatusCode?: number;
   /**
@@ -1502,6 +1513,45 @@ export type StatusWritePattern =
       type: "parameterPropertyWrite";
       property: string;
     } & ParameterAddress);
+
+/**
+ * Where a terminal that writes no status of its own takes its status:
+ * from a write earlier on its path, as net/http's `w.WriteHeader(201)`
+ * before `w.Write(body)` and Koa's `ctx.status = 404` before
+ * `ctx.body = x`, or `otherwise` on a path that wrote none. A write whose
+ * status doesn't settle gives the terminal no status. When the path hands
+ * the value to a function suss can't read before the terminal, the status
+ * comes out at low confidence, since that function may set another one.
+ * The extractor's DESIGN.md describes the reading.
+ */
+export interface StatusFrom {
+  earlier: EarlierStatusWrite;
+  otherwise: number;
+}
+
+export type EarlierStatusWrite = (
+  | {
+      /** `w.WriteHeader(201)`, with the status at argument `at`. */
+      method: string;
+      at: number;
+      property?: undefined;
+    }
+  | {
+      /** `ctx.status = 404`. */
+      property: string;
+      method?: undefined;
+      at?: undefined;
+    }
+) & {
+  /** The role of the parameter the status is set on, from the pack's input mapping. */
+  on: string;
+  /**
+   * Which write the library sends when a path writes the status more than
+   * once. net/http keeps the first `WriteHeader` and ignores the calls
+   * after it. Express and Koa send the last status set.
+   */
+  keeps: "first" | "last";
+};
 
 /**
  * A statement that says the response goes out through code the pack
@@ -1618,6 +1668,12 @@ export interface TerminalPattern {
    * one suss didn't read (`unreadSend`).
    */
   whenFrameworkResponds?: boolean;
+  /**
+   * The terminal sends the status written earlier on its path, or a
+   * default. It takes the place of `defaultStatusCode` and
+   * `sendsWrittenStatus`, so leave those out beside it.
+   */
+  statusFrom?: StatusFrom;
 }
 
 // =============================================================================
