@@ -947,6 +947,23 @@ describe("a query rooted at a wrapped value", () => {
     expect(kept.result).toBe(askedAgain);
     expect(kept.profile.evaluations).toBe(0);
   });
+
+  it("asks once which function a call returns", () => {
+    const project = projectOf({
+      "/mod.ts": `
+        function requireCaller() { return function guard() {}; }
+        app.use(requireCaller());
+      `,
+    });
+    const store = new ResolutionStore();
+    const call = argumentOf(project, "/mod.ts", "app.use", 0);
+    const first = store.resolveReturnedCallable(call);
+    const again = profileEvaluation(() => store.resolveReturnedCallable(call));
+
+    expect(first?.getText()).toContain("guard");
+    expect(again.result).toBe(first);
+    expect(again.profile.evaluations).toBe(0);
+  });
 });
 
 describe("filesImportingTransitively", () => {
@@ -1198,6 +1215,50 @@ describe("resolveWrittenValue", () => {
       usageOf(project, "/mod.ts", 'dirSize("/tmp")'),
     );
     expect(written?.getText()).not.toBe("0");
+  });
+
+  const OTHER_FILE = `
+    declare function run(value: unknown): void;
+    const NAME = "other";
+    export function go() { run(NAME); }
+  `;
+
+  it("keeps a miss that never read a caller after the store reads more files", () => {
+    const project = projectOf({
+      "/mod.ts": `
+        declare const DOC: unknown;
+        declare function run(doc: unknown): void;
+        export function go() { run(DOC); }
+      `,
+      "/other.ts": OTHER_FILE,
+    });
+    const store = new ResolutionStore();
+    const doc = usageOf(project, "/mod.ts", "DOC");
+    const first = store.resolveWrittenValue(doc);
+    store.resolveWrittenValue(usageOf(project, "/other.ts", "NAME"));
+    const again = profileEvaluation(() => store.resolveWrittenValue(doc));
+
+    expect(first).toBeNull();
+    expect(again.result).toBeNull();
+    expect(again.profile.evaluations).toBe(0);
+  });
+
+  it("asks again about a parameter it found nothing for after the store reads more files", () => {
+    const project = projectOf({
+      "/mod.ts": `
+        declare function run(doc: unknown): void;
+        export function go(param: unknown) { run(param); }
+      `,
+      "/other.ts": OTHER_FILE,
+    });
+    const store = new ResolutionStore();
+    const param = usageOf(project, "/mod.ts", "param");
+    const first = store.resolveWrittenValue(param);
+    store.resolveWrittenValue(usageOf(project, "/other.ts", "NAME"));
+    const again = profileEvaluation(() => store.resolveWrittenValue(param));
+
+    expect(first).toBeNull();
+    expect(again.profile.evaluations).toBeGreaterThan(0);
   });
 
   // The type checker settles both member reads by itself. A member read
