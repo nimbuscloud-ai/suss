@@ -9,9 +9,8 @@
  * below it. A name declared more than once, under different `cfg`s, leads
  * to each of its modules. A `mod` inside a macro call is not followed.
  *
- * A `use` path's first segment resolves to a module of the crate, a crate
- * in the repository, an outside crate with its version, or the standard
- * library. DESIGN.md has the rules.
+ * A `use` path's first segment resolves to a module, a name the module
+ * declares or imports, or a crate. DESIGN.md has the rules.
  */
 
 import fs from "node:fs/promises";
@@ -23,6 +22,7 @@ import {
   COMMENTS,
   cfgPredicates,
   cfgTexts,
+  couldAllBeTrue,
   EVERY_BUILD,
   inNoBuild,
   isTestAttribute,
@@ -43,12 +43,77 @@ import type {
   TestCodeReason,
 } from "./project.js";
 
-/** The `mod` and `extern crate` declarations at the top level of a file or of a `mod x { .. }` body. */
+/** The declarations at the top level of a file or of a `mod x { .. }` body. */
 export interface ModuleItems {
   /** What its inner `#![cfg(..)]` attributes require. */
   readonly predicates: readonly CfgPredicate[];
   readonly mods: readonly ModDeclaration[];
   readonly externCrates: readonly ExternCrateDeclaration[];
+  /** Every other item that declares a name, in source order. */
+  readonly items: readonly ItemName[];
+  /** The names its `use` declarations bring in, one per name. */
+  readonly uses: readonly UsePath[];
+}
+
+export type ItemKind =
+  | "function"
+  | "struct"
+  | "union"
+  | "enum"
+  | "trait"
+  | "type"
+  | "const"
+  | "static";
+
+/** An item that declares a name, such as `struct User` or `fn handle`. */
+export interface ItemName {
+  readonly name: string;
+  readonly kind: ItemKind;
+  readonly node: RustNode;
+  readonly predicates: readonly CfgPredicate[];
+  /** A `#[test]` function, or one with a runtime's test attribute such as `#[tokio::test]`. */
+  readonly testFunction: boolean;
+}
+
+const ITEM_KINDS: Readonly<Record<string, ItemKind>> = {
+  function_item: "function",
+  struct_item: "struct",
+  union_item: "union",
+  enum_item: "enum",
+  trait_item: "trait",
+  type_item: "type",
+  const_item: "const",
+  static_item: "static",
+};
+
+const TYPE_KINDS: ReadonlySet<ItemKind> = new Set([
+  "struct",
+  "union",
+  "enum",
+  "trait",
+  "type",
+]);
+
+/** The item a statement or declaration is, when it declares a name. A `_` const declares none, and a macro's name is read only with `!`. */
+export function itemNamesIn(
+  item: RustNode,
+  outer: readonly RustNode[],
+): ItemName[] {
+  const kind = ITEM_KINDS[item.type];
+  const name = identifierName(item.childForFieldName("name")?.text ?? "");
+  if (kind === undefined || name === "" || name === "_") {
+    return [];
+  }
+  const attributes = attributesOf(outer);
+  return [
+    {
+      name,
+      kind,
+      node: item,
+      predicates: cfgPredicates(attributes),
+      testFunction: attributes.some(isTestAttribute),
+    },
+  ];
 }
 
 /** `extern crate time as clock;` declares `clock`, which is the crate `time`. */
@@ -80,6 +145,8 @@ export interface ModDeclaration {
 export function moduleItemsIn(container: RustNode): ModuleItems {
   const mods: ModDeclaration[] = [];
   const externCrates: ExternCrateDeclaration[] = [];
+  const items: ItemName[] = [];
+  const uses: UsePath[] = [];
   let outer: RustNode[] = [];
   for (const child of container.namedChildren) {
     if (COMMENTS.has(child.type)) {
@@ -98,10 +165,15 @@ export function moduleItemsIn(container: RustNode): ModuleItems {
     if (child.type === "extern_crate_declaration") {
       externCrates.push(...externCrateDeclarations(child, outer));
     }
+
+    if (child.type === "use_declaration") {
+      uses.push(...usePathsOf(child));
+    }
+    items.push(...itemNamesIn(child, outer));
     outer = [];
   }
   const inner = attributesOf(innerAttributeItems(container));
-  return { predicates: cfgPredicates(inner), mods, externCrates };
+  return { predicates: cfgPredicates(inner), mods, externCrates, items, uses };
 }
 
 /** `extern crate x as _;` links the crate and doesn't declare a name. */
@@ -158,6 +230,8 @@ export interface RustModule {
   readonly testOnly: boolean;
   /** Left out when compiling for tests, as under `#[cfg(not(test))]`. */
   readonly normalOnly: boolean;
+  /** What the `cfg`s on this module and every module above it require. */
+  readonly predicates: readonly CfgPredicate[];
   readonly crate: CrateTarget;
   readonly parent: RustModule | null;
   /** Every module declared under each name. A name can have several, under different `cfg`s. */
@@ -166,6 +240,10 @@ export interface RustModule {
   readonly missingChildren: ReadonlyMap<string, readonly UnresolvedMod[]>;
   /** The crates that `extern crate` declares under each name. */
   readonly externCrates: ReadonlyMap<string, readonly ExternCrate[]>;
+  /** The other items the module declares under each name, such as an enum `use Action::*` reads. */
+  readonly items: ReadonlyMap<string, readonly ItemName[]>;
+  /** The names the module's own `use` declarations bring in, globs included. */
+  readonly uses: readonly UsePath[];
 }
 
 export interface ExternCrate {
@@ -173,6 +251,7 @@ export interface ExternCrate {
   readonly crate: string;
   readonly testOnly: boolean;
   readonly normalOnly: boolean;
+  readonly predicates: readonly CfgPredicate[];
 }
 
 /** A `mod` declaration whose file could not be found or read, or a crate root that could not be read. */
@@ -186,6 +265,8 @@ export interface UnresolvedMod {
   readonly normalOnly: boolean;
   /** The declaration's `cfg` and `cfg_attr` predicates, which often explain the missing file, as in `feature = "private"`. */
   readonly cfg: readonly string[];
+  /** What those `cfg`s and the ones on every module above require. */
+  readonly predicates: readonly CfgPredicate[];
   readonly reason: string;
 }
 
@@ -200,15 +281,29 @@ export interface CrateModules {
 
 export interface ReadModulesOptions {
   /** A caller that keeps its trees passes its own parse, so each file is parsed once. */
-  parse?: (source: string) => Promise<RustTree>;
+  parse?: (source: string, file: string) => Promise<RustTree>;
+}
+
+/** A file a `mod` declaration or a crate root leads to that could not be read or parsed. */
+export interface UnreadFile {
+  readonly path: string;
+  readonly reason: string;
 }
 
 type ItemsRead = ModuleItems | { reason: string };
 
-/** Each file's top-level `mod` declarations, read once however many crates reach it. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Each file's top-level items, read once however many crates reach it. A
+ * file that cannot be read or parsed is unread, and the walk goes on.
+ */
 class ItemReader {
   private readonly read = new Map<string, Promise<ItemsRead>>();
-  private readonly parse: (source: string) => Promise<RustTree>;
+  private readonly parse: (source: string, file: string) => Promise<RustTree>;
+  readonly unread: UnreadFile[] = [];
 
   constructor(options: ReadModulesOptions) {
     this.parse = options.parse ?? parseRust;
@@ -220,15 +315,29 @@ class ItemReader {
       return known;
     }
 
-    const items = fs.readFile(file, "utf8").then(
-      async (source): Promise<ItemsRead> =>
-        moduleItemsIn((await this.parse(source)).rootNode),
-      (err: unknown): ItemsRead => ({
-        reason: `it cannot be read: ${err instanceof Error ? err.message : String(err)}`,
-      }),
-    );
+    const items = this.readItems(file);
     this.read.set(file, items);
     return items;
+  }
+
+  private async readItems(file: string): Promise<ItemsRead> {
+    let source: string;
+    try {
+      source = await fs.readFile(file, "utf8");
+    } catch (error) {
+      return this.failed(file, `it cannot be read: ${messageOf(error)}`);
+    }
+
+    try {
+      return moduleItemsIn((await this.parse(source, file)).rootNode);
+    } catch (error) {
+      return this.failed(file, `it cannot be parsed: ${messageOf(error)}`);
+    }
+  }
+
+  private failed(file: string, reason: string): ItemsRead {
+    this.unread.push({ path: file, reason });
+    return { reason };
   }
 }
 
@@ -268,13 +377,43 @@ interface FoundMod {
   readonly items: ModuleItems;
   readonly placements: readonly Placement[];
   readonly builds: Builds;
+  /** What the module's `cfg`s and those of every module above require. */
+  readonly predicates: readonly CfgPredicate[];
 }
 
 /** What one place a `mod x;` could be at led to. */
 interface Attempt {
   readonly place: ModPlace;
   readonly builds: Builds;
+  /** What has to be true for the declaration to lead to this place. */
+  readonly predicates: readonly CfgPredicate[];
   readonly result: FileRead | FileMissing;
+}
+
+/** True where one of the two lists of predicates is all true, for one module that two declarations lead to. */
+function eitherOf(
+  left: readonly CfgPredicate[],
+  right: readonly CfgPredicate[],
+): CfgPredicate[] {
+  return [
+    {
+      kind: "any",
+      of: [
+        { kind: "all", of: left },
+        { kind: "all", of: right },
+      ],
+    },
+  ];
+}
+
+function namedMap<T extends { readonly name: string }>(
+  entries: readonly T[],
+): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const entry of entries) {
+    addTo(map, entry.name, entry);
+  }
+  return map;
 }
 
 interface FileRead {
@@ -314,6 +453,7 @@ class CrateWalk {
         testOnly: false,
         normalOnly: false,
         cfg: [],
+        predicates: [],
         reason: `${path.basename(target.root)}: ${items.reason}`,
       });
       return { target, root: null, modules, unresolved };
@@ -327,6 +467,7 @@ class CrateWalk {
       items,
       placements: [{ dir, relative: null, predicates: [] }],
       builds: buildsUnder(items.predicates, EVERY_BUILD),
+      predicates: items.predicates,
     };
     const root = this.add(null, found);
     await this.visit(root, found, new Set([target.root]));
@@ -341,11 +482,14 @@ class CrateWalk {
       start: found.start,
       testOnly: !found.builds.normal,
       normalOnly: !found.builds.test,
+      predicates: found.predicates,
       crate: this.target,
       parent,
       children: new Map(),
       missingChildren: new Map(),
       externCrates: externCratesIn(found),
+      items: namedMap(found.items.items),
+      uses: found.items.uses,
     };
     this.modules.push(module);
     addTo(parent?.children, found.name, module);
@@ -360,7 +504,8 @@ class CrateWalk {
   ): Promise<void> {
     const children: FoundMod[] = [];
     for (const declaration of items.mods) {
-      const builds = buildsUnder(declaration.predicates, buildsOf(module));
+      const predicates = [...module.predicates, ...declaration.predicates];
+      const builds = buildsUnder(predicates, buildsOf(module));
       if (inNoBuild(builds)) {
         continue;
       }
@@ -373,6 +518,7 @@ class CrateWalk {
           items: declaration.body,
           placements: inlinePlacements(placements, declaration),
           builds,
+          predicates,
         });
         continue;
       }
@@ -380,7 +526,7 @@ class CrateWalk {
       const attempts = await this.attempts(
         declaration,
         placements,
-        builds,
+        { builds, predicates },
         filesAbove,
       );
       this.reportMissing(module, declaration, attempts);
@@ -400,21 +546,25 @@ class CrateWalk {
   private async attempts(
     declaration: ModDeclaration,
     placements: readonly Placement[],
-    within: Builds,
+    within: { builds: Builds; predicates: readonly CfgPredicate[] },
     filesAbove: ReadonlySet<string>,
   ): Promise<Attempt[]> {
     const attempts: Attempt[] = [];
     for (const place of declaration.places) {
       for (const placement of placements) {
-        const predicates = [...placement.predicates, ...place.predicates];
-        const builds = buildsUnder(predicates, within);
+        const predicates = [
+          ...within.predicates,
+          ...placement.predicates,
+          ...place.predicates,
+        ];
+        const builds = buildsUnder(predicates, within.builds);
         if (inNoBuild(builds)) {
           continue;
         }
 
         const located = await moduleFile(placement, declaration.name, place);
         const result = await this.readLocated(located, filesAbove);
-        attempts.push({ place, builds, result });
+        attempts.push({ place, builds, predicates, result });
       }
     }
     return attempts;
@@ -463,6 +613,7 @@ class CrateWalk {
         testOnly: !builds.normal,
         normalOnly: !builds.test,
         cfg: [...declaration.cfg, ...place.cfg],
+        predicates: attempt.predicates,
         reason: result.reason,
       };
       this.unresolved.push(entry);
@@ -472,13 +623,12 @@ class CrateWalk {
 }
 
 /** One crate declared twice under a name, in different builds, is declared once in both. */
-function externCratesIn({
-  items,
-  builds,
-}: FoundMod): Map<string, ExternCrate[]> {
+function externCratesIn(module: FoundMod): Map<string, ExternCrate[]> {
   const found = new Map<string, ExternCrate[]>();
-  for (const { name, crate, predicates } of items.externCrates) {
-    const { normal, test } = buildsUnder(predicates, builds);
+  for (const declared of module.items.externCrates) {
+    const { name, crate } = declared;
+    const predicates = [...module.predicates, ...declared.predicates];
+    const { normal, test } = buildsUnder(predicates, module.builds);
     if (!normal && !test) {
       continue;
     }
@@ -489,6 +639,8 @@ function externCratesIn({
       crate,
       testOnly: !normal && same?.testOnly !== false,
       normalOnly: !test && same?.normalOnly !== false,
+      predicates:
+        same === undefined ? predicates : eitherOf(same.predicates, predicates),
     };
     found.set(name, [...others.filter((other) => other !== same), merged]);
   }
@@ -540,17 +692,28 @@ function saysTheSame(left: Attempt, right: Attempt): boolean {
 /** The module a place led to, unless a `cfg` inside the file leaves it out of every build the declaration is in. */
 function foundIn(
   name: string,
-  { builds: within, result }: Attempt,
+  { builds: within, predicates: leading, result }: Attempt,
 ): FoundMod[] {
   if (!("file" in result)) {
     return [];
   }
 
   const { file, items, placement } = result;
-  const builds = buildsUnder(items.predicates, within);
+  const predicates = [...leading, ...items.predicates];
+  const builds = buildsUnder(predicates, within);
   return inNoBuild(builds)
     ? []
-    : [{ name, file, start: null, items, placements: [placement], builds }];
+    : [
+        {
+          name,
+          file,
+          start: null,
+          items,
+          placements: [placement],
+          builds,
+          predicates,
+        },
+      ];
 }
 
 /**
@@ -578,7 +741,8 @@ function mergeInto(children: FoundMod[], found: FoundMod): void {
     normal: same.builds.normal || found.builds.normal,
     test: same.builds.test || found.builds.test,
   };
-  children[index] = { ...same, builds };
+  const predicates = eitherOf(same.predicates, found.predicates);
+  children[index] = { ...same, builds, predicates };
 }
 
 /**
@@ -674,6 +838,8 @@ export interface ProjectModules {
   readonly modulesByFile: ReadonlyMap<string, readonly RustModule[]>;
   /** The project's files outside every crate's module tree. Pack health lists them. */
   readonly unreached: readonly RustSourceFile[];
+  /** Each file a module tree leads to that could not be read or parsed, with the reason. */
+  readonly unread: readonly UnreadFile[];
 }
 
 /** Every target of every package, with each file parsed once. */
@@ -700,7 +866,7 @@ export async function readModules(
   const unreached = project.files.filter(
     (file) => !modulesByFile.has(file.path),
   );
-  return { crates, modulesByFile, unreached };
+  return { crates, modulesByFile, unreached, unread: reader.unread };
 }
 
 /**
@@ -750,6 +916,10 @@ export interface InlineModule {
 export interface UsePath {
   /** As written, with `crate`, `self` and `super` kept. `use a::{self}` gives `["a"]`. */
   readonly segments: readonly string[];
+  /** The node each segment is written at. */
+  readonly segmentNodes: readonly RustNode[];
+  /** The node that declares the name: the alias, the last segment, the `self` in `a::{self}`, or the `*`. */
+  readonly node: RustNode;
   /** `as x`, or `_` for `as _`. */
   readonly alias: string | null;
   /** `use a::*`, whose segments are the module's. */
@@ -762,67 +932,122 @@ export interface UsePath {
   readonly inlineModules: readonly InlineModule[];
   /** The declaration or an item around it compiles only for tests, through `#[cfg(test)]` or a `#[test]` function. */
   readonly cfgTest: boolean;
+  /** What the `cfg`s on the declaration and on every item around it in the file require. */
+  readonly predicates: readonly CfgPredicate[];
   /** 1-based. */
   readonly line: number;
 }
 
-/** Each `use` declaration in a tree, with its braces opened out into one path per name. */
-export function usePathsIn(root: RustNode): UsePath[] {
-  const found: UsePath[] = [];
-  for (const declaration of root.descendantsOfType("use_declaration")) {
-    const argument = declaration.childForFieldName("argument");
-    if (argument === null) {
-      continue;
-    }
-
-    const shared = {
-      visibility:
-        declaration.namedChildren.find(
-          (child) => child.type === "visibility_modifier",
-        )?.text ?? null,
-      inlineModules: inlineModulesAround(declaration),
-      cfgTest: compiledOnlyForTests(declaration),
-      line: declaration.startPosition.row + 1,
-    };
-    for (const leaf of useLeaves(argument, [], false)) {
-      found.push({ ...leaf, ...shared });
-    }
+/** The name a `use` brings into scope, or null for a glob and for `as _`. */
+export function boundName(use: UsePath): string | null {
+  if (use.glob || use.alias === "_") {
+    return null;
   }
-  return found;
+  return use.alias ?? use.segments.at(-1) ?? null;
 }
 
-type UseLeaf = Pick<UsePath, "segments" | "alias" | "glob" | "absolute">;
+/** Each `use` declaration in a tree, with its braces opened out into one path per name. */
+export function usePathsIn(root: RustNode): UsePath[] {
+  return root.descendantsOfType("use_declaration").flatMap(usePathsOf);
+}
+
+/** One `use` declaration's paths, one per name. */
+export function usePathsOf(declaration: RustNode): UsePath[] {
+  const argument = declaration.childForFieldName("argument");
+  if (argument === null) {
+    return [];
+  }
+
+  const around = cfgsAround(declaration);
+  const shared = {
+    visibility:
+      declaration.namedChildren.find(
+        (child) => child.type === "visibility_modifier",
+      )?.text ?? null,
+    inlineModules: inlineModulesAround(declaration),
+    cfgTest:
+      around.testAttribute ||
+      !buildsUnder(around.predicates, EVERY_BUILD).normal,
+    predicates: around.predicates,
+    line: declaration.startPosition.row + 1,
+  };
+  return useLeaves(argument, NO_PREFIX, false).map((leaf) => ({
+    ...leaf,
+    ...shared,
+  }));
+}
+
+type UseLeaf = Pick<
+  UsePath,
+  "segments" | "segmentNodes" | "node" | "alias" | "glob" | "absolute"
+>;
+
+interface WrittenPath {
+  readonly segments: readonly string[];
+  readonly nodes: readonly RustNode[];
+}
+
+const NO_PREFIX: WrittenPath = { segments: [], nodes: [] };
 
 type UseTreeReader = (
   node: RustNode,
-  prefix: readonly string[],
+  prefix: WrittenPath,
   absolute: boolean,
 ) => UseLeaf[];
 
 function useLeaves(
   node: RustNode,
-  prefix: readonly string[],
+  prefix: WrittenPath,
   absolute: boolean,
 ): UseLeaf[] {
   return USE_TREE_READERS[node.type]?.(node, prefix, absolute) ?? [];
 }
 
+function joined(prefix: WrittenPath, written: WrittenPath): WrittenPath {
+  return {
+    segments: [...prefix.segments, ...written.segments],
+    nodes: [...prefix.nodes, ...written.nodes],
+  };
+}
+
 /** `{self}` in a list imports the module the list is in. */
 const singleSegment: UseTreeReader = (node, prefix, absolute) => {
-  const segments =
-    node.type === "self" && prefix.length > 0
+  const path =
+    node.type === "self" && prefix.segments.length > 0
       ? prefix
-      : [...prefix, identifierName(node.text)];
-  return [{ segments, alias: null, glob: false, absolute }];
+      : joined(prefix, {
+          segments: [identifierName(node.text)],
+          nodes: [node],
+        });
+  return [
+    {
+      segments: path.segments,
+      segmentNodes: path.nodes,
+      node,
+      alias: null,
+      glob: false,
+      absolute,
+    },
+  ];
 };
 
 /** A leading `::` counts only at the start of the whole path. */
 function startsAbsolute(
-  prefix: readonly string[],
+  prefix: WrittenPath,
   absolute: boolean,
   written: { absolute: boolean },
 ): boolean {
-  return absolute || (prefix.length === 0 && written.absolute);
+  return absolute || (prefix.segments.length === 0 && written.absolute);
+}
+
+/** The path before a list or a `*`, which a `::` alone can stand for. */
+function modulePath(
+  node: RustNode,
+  module: RustNode | null | undefined,
+): WrittenPath & { absolute: boolean } {
+  return module === null || module === undefined
+    ? { ...NO_PREFIX, absolute: node.children[0]?.type === "::" }
+    : pathSegments(module);
 }
 
 const USE_TREE_READERS: Readonly<Record<string, UseTreeReader>> = {
@@ -832,9 +1057,12 @@ const USE_TREE_READERS: Readonly<Record<string, UseTreeReader>> = {
   super: singleSegment,
   scoped_identifier: (node, prefix, absolute) => {
     const written = pathSegments(node);
+    const path = joined(prefix, written);
     return [
       {
-        segments: [...prefix, ...written.segments],
+        segments: path.segments,
+        segmentNodes: path.nodes,
+        node: path.nodes.at(-1) ?? node,
         alias: null,
         glob: false,
         absolute: startsAbsolute(prefix, absolute, written),
@@ -849,18 +1077,18 @@ const USE_TREE_READERS: Readonly<Record<string, UseTreeReader>> = {
     }
     return useLeaves(target, prefix, absolute).map((leaf) => ({
       ...leaf,
+      node: alias ?? leaf.node,
       alias: alias === null ? null : identifierName(alias.text),
     }));
   },
   use_wildcard: (node, prefix, absolute) => {
-    const module = node.namedChildren[0];
-    const written =
-      module === undefined
-        ? { segments: [], absolute: node.children[0]?.type === "::" }
-        : pathSegments(module);
+    const written = modulePath(node, node.namedChildren[0]);
+    const path = joined(prefix, written);
     return [
       {
-        segments: [...prefix, ...written.segments],
+        segments: path.segments,
+        segmentNodes: path.nodes,
+        node,
         alias: null,
         glob: true,
         absolute: startsAbsolute(prefix, absolute, written),
@@ -868,18 +1096,14 @@ const USE_TREE_READERS: Readonly<Record<string, UseTreeReader>> = {
     ];
   },
   scoped_use_list: (node, prefix, absolute) => {
-    const module = node.childForFieldName("path");
     const list = node.childForFieldName("list");
     if (list === null) {
       return [];
     }
-    const written =
-      module === null
-        ? { segments: [], absolute: node.children[0]?.type === "::" }
-        : pathSegments(module);
+    const written = modulePath(node, node.childForFieldName("path"));
     return useLeaves(
       list,
-      [...prefix, ...written.segments],
+      joined(prefix, written),
       startsAbsolute(prefix, absolute, written),
     );
   },
@@ -889,34 +1113,68 @@ const USE_TREE_READERS: Readonly<Record<string, UseTreeReader>> = {
       .flatMap((child) => useLeaves(child, prefix, absolute)),
 };
 
-/** A path such as `crate::a::b`, and whether it starts with `::`. */
-function pathSegments(node: RustNode): {
-  segments: string[];
+const SCOPED_PATHS: ReadonlySet<string> = new Set([
+  "scoped_identifier",
+  "scoped_type_identifier",
+]);
+
+/** The written type of `Vec::<u8>` and `Json<User>`, whose arguments are no segment of the path. */
+const GENERIC_PATHS: ReadonlySet<string> = new Set([
+  "generic_type",
+  "generic_type_with_turbofish",
+]);
+
+/** A path such as `crate::a::b`, with the node of each segment, and whether it starts with `::`. */
+export function pathSegments(node: RustNode): WrittenPath & {
   absolute: boolean;
 } {
-  if (node.type !== "scoped_identifier") {
-    return { segments: [identifierName(node.text)], absolute: false };
+  const generic = GENERIC_PATHS.has(node.type)
+    ? node.childForFieldName("type")
+    : null;
+  if (generic !== null) {
+    return pathSegments(generic);
   }
 
-  const name = identifierName(node.childForFieldName("name")?.text ?? "");
+  if (!SCOPED_PATHS.has(node.type)) {
+    return {
+      segments: [identifierName(node.text)],
+      nodes: [node],
+      absolute: false,
+    };
+  }
+
+  const nameNode = node.childForFieldName("name");
+  const name = identifierName(nameNode?.text ?? "");
+  const nodes = nameNode === null ? [] : [nameNode];
   const above = node.childForFieldName("path");
   if (above === null) {
-    return { segments: [name], absolute: node.children[0]?.type === "::" };
+    return {
+      segments: [name],
+      nodes,
+      absolute: node.children[0]?.type === "::",
+    };
   }
   const inner = pathSegments(above);
-  return { segments: [...inner.segments, name], absolute: inner.absolute };
+  return {
+    segments: [...inner.segments, name],
+    nodes: [...inner.nodes, ...nodes],
+    absolute: inner.absolute,
+  };
 }
 
-function compiledOnlyForTests(node: RustNode): boolean {
+/** The `cfg`s on a node and the items around it, and whether one of them is a test function. */
+export function cfgsAround(node: RustNode): {
+  predicates: CfgPredicate[];
+  testAttribute: boolean;
+} {
   const predicates: CfgPredicate[] = [];
+  let testAttribute = false;
   for (let at: RustNode | null = node; at !== null; at = at.parent) {
     const attributes = attributesOf(outerAttributeItems(at));
-    if (attributes.some(isTestAttribute)) {
-      return true;
-    }
+    testAttribute ||= attributes.some(isTestAttribute);
     predicates.push(...cfgPredicates(attributes));
   }
-  return !buildsUnder(predicates, EVERY_BUILD).normal;
+  return { predicates, testAttribute };
 }
 
 function inlineModulesAround(node: RustNode): InlineModule[] {
@@ -954,7 +1212,8 @@ export type UseTarget =
 export type OneUseTarget =
   | {
       kind: "module";
-      via: "crate" | "self" | "super" | "child";
+      /** `scope` is a name the module declares or imports, such as an enum `use Action::*` reads. */
+      via: "crate" | "self" | "super" | "child" | "scope";
       module: RustModule;
       rest: readonly string[];
     }
@@ -976,18 +1235,30 @@ export type OneUseTarget =
 
 const STANDARD_CRATES = new Set(["std", "core", "alloc", "proc_macro", "test"]);
 
+/** A use path, or any path written in code, and the builds it is compiled in. */
+export type WrittenUse = Pick<UsePath, "segments" | "absolute"> & {
+  cfgTest?: boolean;
+  predicates?: readonly CfgPredicate[];
+};
+
 /**
  * Where a `use` path written in `from` leads. A module target follows
  * the path down the crate's modules as far as they go, and `rest` is
  * what is left. Any other target's `rest` is the path after the crate.
- * `cfgTest` puts the crate's dev dependencies in reach.
+ * `cfgTest` puts the crate's dev dependencies in reach, and `predicates`
+ * leave out a declaration under a `cfg` the path's own can't be true with.
  */
 export function resolveUsePath(
-  use: Pick<UsePath, "segments" | "absolute"> & { cfgTest?: boolean },
+  use: WrittenUse,
   from: RustModule,
   project: RustProject,
 ): UseTarget {
-  const resolver = new UseResolver(from, project, use.cfgTest === true);
+  const resolver = new UseResolver(from, project, {
+    cfgTest: use.cfgTest === true,
+    predicates: use.predicates ?? [],
+    visiting: new Set(),
+    globsSeen: new Map(),
+  });
   const all = resolver.targets(use.segments, use.absolute);
   const targets = all.filter(
     (target, index) =>
@@ -997,6 +1268,11 @@ export function resolveUsePath(
   return targets.length === 1 && only !== undefined
     ? only
     : { kind: "several", targets };
+}
+
+/** Each target a resolved path leads to. */
+export function targetsOf(target: UseTarget): readonly OneUseTarget[] {
+  return target.kind === "several" ? target.targets : [target];
 }
 
 /** Two modules of one name can declare the same `extern crate`, and a path through either leads to it. */
@@ -1032,18 +1308,91 @@ function allOf({ modules, missing, crates }: Declared): OneDeclared[] {
   return [...modules, ...missing, ...crates];
 }
 
+/** Which builds a declaration is in, and what its `cfg`s require. */
+export interface Reach {
+  readonly testOnly: boolean;
+  readonly normalOnly: boolean;
+  readonly predicates: readonly CfgPredicate[];
+}
+
+/** Code that reads a name: the module it is in, and the builds it is compiled in. */
+export interface Reader {
+  readonly module: RustModule;
+  /** Compiled only for tests, as the module or an item around the code is. */
+  readonly testOnly: boolean;
+  /** What the `cfg`s on the module and on the items around the code require. */
+  readonly predicates: readonly CfgPredicate[];
+}
+
+/**
+ * Whether code can meet a declaration in some build. A declaration
+ * compiled only for tests is never there in a normal build, and one under
+ * `cfg(not(test))` is never there for code compiled only for tests. In a
+ * test, bench or example crate, the harness decides. One under
+ * `cfg(windows)` is never there for code under `cfg(unix)`.
+ */
+export function canReach(reader: Reader, declared: Reach): boolean {
+  const inTests = reader.testOnly
+    ? !declared.normalOnly
+    : !declared.testOnly || isTestTarget(reader.module.crate);
+  return (
+    inTests && couldAllBeTrue([...reader.predicates, ...declared.predicates])
+  );
+}
+
+/** An item's builds, within the module it is declared in. */
+export function itemReach(module: RustModule, item: ItemName): Reach {
+  const predicates = [...module.predicates, ...item.predicates];
+  const builds = buildsUnder(predicates, buildsOf(module));
+  return {
+    testOnly: item.testFunction || !builds.normal,
+    normalOnly: !builds.test,
+    predicates,
+  };
+}
+
+/** A `use` declaration's builds, within the module it is in. */
+export function useReach(module: RustModule, use: UsePath): Reach {
+  const predicates = [...module.predicates, ...use.predicates];
+  const builds = buildsUnder(predicates, buildsOf(module));
+  return {
+    testOnly: use.cfgTest || !builds.normal,
+    normalOnly: !builds.test,
+    predicates,
+  };
+}
+
+interface ResolverOptions {
+  readonly cfgTest: boolean;
+  readonly predicates: readonly CfgPredicate[];
+  /** The `use` declarations a path already went through, so that two that name each other end. */
+  readonly visiting: ReadonlySet<UsePath>;
+  /**
+   * Each glob one resolution already went into, with the paths it went
+   * in with. Globs that read each other would otherwise be gone into
+   * once for every order they can be met in.
+   */
+  readonly globsSeen: Map<UsePath, Set<string>>;
+}
+
 /** Resolves the `use` paths of one module, in normal code or in code compiled only for tests. */
 class UseResolver {
   private readonly root: RustModule;
   private readonly testOnly: boolean;
+  private readonly predicates: readonly CfgPredicate[];
+  private readonly visiting: ReadonlySet<UsePath>;
+  private readonly globsSeen: Map<UsePath, Set<string>>;
 
   constructor(
     private readonly from: RustModule,
     private readonly project: RustProject,
-    cfgTest: boolean,
+    options: ResolverOptions,
   ) {
     this.root = rootOf(from);
-    this.testOnly = cfgTest || from.testOnly;
+    this.testOnly = options.cfgTest || from.testOnly;
+    this.predicates = [...from.predicates, ...options.predicates];
+    this.visiting = options.visiting;
+    this.globsSeen = options.globsSeen;
   }
 
   targets(segments: readonly string[], absolute: boolean): OneUseTarget[] {
@@ -1063,14 +1412,22 @@ class UseResolver {
 
     const via = is2015 && absolute ? "crate" : "child";
     const scope = is2015 ? this.root : this.from;
-    const inScope = absolute && !is2015 ? [] : allOf(declaredIn(scope, first));
+    const scoped = !absolute || is2015;
+    const inScope = scoped ? allOf(declaredIn(scope, first)) : [];
     if (inScope.some((declared) => this.canMeet(declared))) {
       return this.follow(via, scope, segments);
     }
 
+    // Rust rejects a use path whose first name means two things that could be
+    // modules, so a dependency comes before an import or function of its name.
     const crates = this.inExternPrelude(first, after);
-    if (crates.length > 0) {
+    if (crates.length > 0 && !(scoped && this.declaresType(scope, first))) {
       return crates;
+    }
+
+    const named = scoped ? this.throughScope(scope, segments) : [];
+    if (named.length > 0) {
+      return named;
     }
 
     if (inScope.length > 0) {
@@ -1080,6 +1437,129 @@ class UseResolver {
     return is2015
       ? this.follow("crate", this.root, segments)
       : [{ kind: "unlisted", name: first, rest: after }];
+  }
+
+  /**
+   * A path through a name `module` declares or imports, other than a child
+   * module: an item, a `use`, or a name a glob brings in. An explicit name
+   * comes before a glob's. Empty when the module has none of that name.
+   */
+  private throughScope(
+    module: RustModule,
+    segments: readonly string[],
+  ): OneUseTarget[] {
+    const [name = ""] = segments;
+    return this.declaresItem(module, name)
+      ? [{ kind: "module", via: "scope", module, rest: segments }]
+      : this.throughUses(module, segments);
+  }
+
+  private declaresItem(module: RustModule, name: string): boolean {
+    return (module.items.get(name) ?? []).some((item) =>
+      this.canMeet(itemReach(module, item)),
+    );
+  }
+
+  /** Whether the module declares a type or trait of this name, which a path can go through. */
+  private declaresType(module: RustModule, name: string): boolean {
+    return (module.items.get(name) ?? []).some(
+      (item) =>
+        TYPE_KINDS.has(item.kind) && this.canMeet(itemReach(module, item)),
+    );
+  }
+
+  /** A path through a name the module's `use` declarations bring in, its explicit ones before its globs. */
+  private throughUses(
+    module: RustModule,
+    segments: readonly string[],
+  ): OneUseTarget[] {
+    const [name, ...rest] = segments;
+    const bindings = this.usesIn(module).filter(
+      (use) => boundName(use) === name,
+    );
+    if (bindings.length > 0) {
+      return bindings.flatMap((use) => this.through(module, use, rest));
+    }
+    return this.usesIn(module)
+      .filter((use) => use.glob)
+      .flatMap((glob) => this.throughGlob(module, glob, segments));
+  }
+
+  /** The module's `use` declarations this path has not been through, in the builds the code can meet. */
+  private usesIn(module: RustModule): UsePath[] {
+    return module.uses.filter(
+      (use) => !this.visiting.has(use) && this.canMeet(useReach(module, use)),
+    );
+  }
+
+  private resolverFor(module: RustModule, use: UsePath): UseResolver {
+    return new UseResolver(module, this.project, {
+      cfgTest: this.testOnly || use.cfgTest,
+      predicates: [...this.predicates, ...use.predicates],
+      visiting: new Set([...this.visiting, use]),
+      globsSeen: this.globsSeen,
+    });
+  }
+
+  /** Whether this resolution already went into the glob with this path, in these builds. */
+  private seenBefore(glob: UsePath, segments: readonly string[]): boolean {
+    const key = `${segments.join("::")}|${this.testOnly}|${JSON.stringify(this.predicates)}`;
+    const seen = this.globsSeen.get(glob) ?? new Set<string>();
+    this.globsSeen.set(glob, seen);
+    if (seen.has(key)) {
+      return true;
+    }
+    seen.add(key);
+    return false;
+  }
+
+  /** Where a `use` in `module` leads, and then the rest of the path from there. */
+  private through(
+    module: RustModule,
+    use: UsePath,
+    rest: readonly string[],
+  ): OneUseTarget[] {
+    const resolver = this.resolverFor(module, use);
+    return resolver
+      .targets(use.segments, use.absolute)
+      .flatMap((target) => resolver.extended(target, rest));
+  }
+
+  private extended(
+    target: OneUseTarget,
+    rest: readonly string[],
+  ): OneUseTarget[] {
+    if (rest.length === 0) {
+      return [target];
+    }
+
+    if (target.kind === "module" && target.rest.length === 0) {
+      return this.follow(target.via, target.module, rest);
+    }
+    return [{ ...target, rest: [...target.rest, ...rest] }];
+  }
+
+  /** The path's first name in the module a glob reads, when that module has it. */
+  private throughGlob(
+    module: RustModule,
+    glob: UsePath,
+    segments: readonly string[],
+  ): OneUseTarget[] {
+    if (this.seenBefore(glob, segments)) {
+      return [];
+    }
+    const resolver = this.resolverFor(module, glob);
+    const [name = ""] = segments;
+    return resolver.targets(glob.segments, glob.absolute).flatMap((target) => {
+      if (target.kind !== "module" || target.rest.length > 0) {
+        return [];
+      }
+
+      const children = allOf(declaredIn(target.module, name));
+      return children.some((one) => resolver.canMeet(one))
+        ? resolver.follow("scope", target.module, segments)
+        : resolver.throughScope(target.module, segments);
+    });
   }
 
   /** Every module of the crate can use the crate root's `extern crate` items, and they come before its dependencies. */
@@ -1109,16 +1589,15 @@ class UseResolver {
       : [{ kind: "unlisted", name: crate, rest }];
   }
 
-  /**
-   * A module compiled only for tests is never there in a normal build, and
-   * one under `cfg(not(test))` is never there for code compiled only for
-   * tests. In a test, bench or example crate, the harness decides.
-   */
-  private canMeet(declared: OneDeclared): boolean {
-    if (this.testOnly) {
-      return !declared.normalOnly;
-    }
-    return !declared.testOnly || isTestTarget(this.from.crate);
+  private canMeet(declared: Reach): boolean {
+    return canReach(
+      {
+        module: this.from,
+        testOnly: this.testOnly,
+        predicates: this.predicates,
+      },
+      declared,
+    );
   }
 
   /** `self::` and any number of `super::`, then down through child modules. */
@@ -1144,7 +1623,11 @@ class UseResolver {
     return this.follow(via, module, rest);
   }
 
-  /** Down from `module` while the segments are declared in it, through every declaration of each name. */
+  /**
+   * Down from `module` while the segments are declared in it, through every
+   * declaration of each name. A name a `use` brings in leads on when more
+   * of the path comes after it.
+   */
   private follow(
     via: Via,
     module: RustModule,
@@ -1154,7 +1637,13 @@ class UseResolver {
     const declared = declaredIn(module, name ?? "");
     const all = allOf(declared);
     if (all.length === 0) {
-      return [{ kind: "module", via, module, rest: segments }];
+      const imported =
+        rest.length > 0 && !this.declaresItem(module, name ?? "")
+          ? this.throughUses(module, segments)
+          : [];
+      return imported.length > 0
+        ? imported
+        : [{ kind: "module", via, module, rest: segments }];
     }
 
     const met = all.filter((one) => this.canMeet(one));

@@ -404,6 +404,45 @@ describe("crateModules", () => {
     expect(crate.unresolved).toEqual([]);
   });
 
+  it("leaves out a module whose cfg can't be true under the cfg of a module above it, however it is spelled", async () => {
+    const crate = await libraryOf(
+      [
+        "#[cfg(unix)]",
+        "mod sys {",
+        "    #[cfg(not(unix))]",
+        "    mod never;",
+        '    #[cfg(not(target_family="unix"))]',
+        "    mod windows;",
+        '    #[cfg(all(target_family = "unix", feature = "tls"))]',
+        "    mod tls;",
+        "    #[cfg(windows)]",
+        "    mod pipes;",
+        '    #[cfg(target_os = "linux")]',
+        "    mod linux {",
+        '        #[cfg(target_os = "macos")]',
+        "        mod kqueue;",
+        "    }",
+        "}",
+        '#[cfg(feature = "tls")]',
+        "mod net;",
+      ],
+      {
+        "src/sys/tls.rs": [],
+        "src/sys/pipes.rs": [],
+        "src/sys/linux/kqueue.rs": [],
+        "src/net.rs": ['#![cfg(not(feature="tls"))]'],
+      },
+    );
+
+    expect(moduleFiles(crate)).toEqual({
+      crate: "src/lib.rs",
+      "crate::sys": "src/lib.rs (inline)",
+      "crate::sys::tls": "src/sys/tls.rs",
+      "crate::sys::linux": "src/lib.rs (inline)",
+    });
+    expect(crate.unresolved).toEqual([]);
+  });
+
   describe("with one name declared more than once", () => {
     it("reads every declaration's file, and the modules below each", async () => {
       const crate = await libraryOf(
@@ -857,6 +896,34 @@ describe("readModules", () => {
         ?.map((module) => module.crate.kind),
     ).toEqual(["lib", "bin"]);
   });
+
+  it("lists a file that cannot be parsed as unread, with its reason, and reads every other file", async () => {
+    write({
+      "Cargo.toml": lines("[package]", 'name = "shop"'),
+      "src/lib.rs": lines("mod basket;", "mod ledger;"),
+      "src/basket.rs": "",
+      "src/ledger.rs": "",
+    });
+    const project = discoverRustProject(root);
+    const modules = await readModules(project, {
+      parse: (source, file) =>
+        file.endsWith("basket.rs")
+          ? Promise.reject(new Error("nested too deep"))
+          : parseRust(source),
+    });
+    const [crate] = modules.crates;
+
+    expect(
+      modules.unread.map((file) => [relative(file.path), file.reason]),
+    ).toEqual([["src/basket.rs", "it cannot be parsed: nested too deep"]]);
+    expect(crate && moduleFiles(crate)).toEqual({
+      crate: "src/lib.rs",
+      "crate::ledger": "src/ledger.rs",
+    });
+    expect(crate && missingIn(crate)).toEqual([
+      ["basket", [], "basket.rs: it cannot be parsed: nested too deep"],
+    ]);
+  });
 });
 
 describe("testCodeIn", () => {
@@ -1189,6 +1256,231 @@ describe("resolveUsePath", () => {
     );
   });
 
+  describe("through a name the module declares or imports", () => {
+    async function scopeCrate(): Promise<{
+      project: RustProject;
+      crate: CrateModules;
+    }> {
+      const crate = await libraryOf(
+        [
+          "pub enum Action { Run, Stop }",
+          "#[cfg(unix)]",
+          "mod unix;",
+          "#[cfg(windows)]",
+          "mod windows;",
+          "#[cfg(unix)]",
+          "use unix as platform;",
+          "#[cfg(windows)]",
+          "use self::windows as platform;",
+          "mod api;",
+          "mod jobs;",
+        ],
+        {
+          "src/unix.rs": [],
+          "src/windows.rs": [],
+          "src/api.rs": ["use super::*;"],
+          "src/jobs.rs": ["use super::*;", "enum Action { Retry }"],
+        },
+      );
+      return { project: discoverRustProject(root), crate };
+    }
+
+    function resolveFrom(
+      project: RustProject,
+      from: RustModule,
+      written: string,
+    ): Record<string, unknown> {
+      const segments = written.split("::");
+      return brief(
+        resolveUsePath({ segments, absolute: false }, from, project),
+      );
+    }
+
+    const platformSocket = {
+      kind: "several",
+      targets: [
+        { kind: "module", via: "child", module: "crate::unix", rest: "Socket" },
+        {
+          kind: "module",
+          via: "self",
+          module: "crate::windows",
+          rest: "Socket",
+        },
+      ],
+    };
+
+    it("leads to an item the module declares, such as an enum a glob opens", async () => {
+      const { project, crate } = await scopeCrate();
+
+      expect(resolveFrom(project, crate.root as RustModule, "Action")).toEqual({
+        kind: "module",
+        via: "scope",
+        module: "crate",
+        rest: "Action",
+      });
+    });
+
+    it("leads through a renamed module to every module the name can be", async () => {
+      const { project, crate } = await scopeCrate();
+
+      expect(
+        resolveFrom(project, crate.root as RustModule, "platform::Socket"),
+      ).toEqual(platformSocket);
+    });
+
+    it("leads through a glob to the names of the module it reads", async () => {
+      const { project, crate } = await scopeCrate();
+      const api = moduleAt(crate, "crate::api");
+
+      expect(resolveFrom(project, api, "platform::Socket")).toEqual(
+        platformSocket,
+      );
+      expect(resolveFrom(project, api, "Action::Run")).toEqual({
+        kind: "module",
+        via: "scope",
+        module: "crate",
+        rest: "Action::Run",
+      });
+    });
+
+    it("takes a name the module declares before one a glob brings in", async () => {
+      const { project, crate } = await scopeCrate();
+
+      expect(
+        resolveFrom(project, moduleAt(crate, "crate::jobs"), "Action::Retry"),
+      ).toEqual({
+        kind: "module",
+        via: "scope",
+        module: "crate::jobs",
+        rest: "Action::Retry",
+      });
+    });
+
+    it("ends a path through two globs that read each other", async () => {
+      const crate = await libraryOf([
+        "mod a { pub use super::b::*; }",
+        "mod b { pub use super::a::*; }",
+        "use a::Missing;",
+      ]);
+
+      expect(
+        resolveFrom(
+          discoverRustProject(root),
+          crate.root as RustModule,
+          "a::Missing",
+        ),
+      ).toEqual({
+        kind: "module",
+        via: "child",
+        module: "crate::a",
+        rest: "Missing",
+      });
+    });
+
+    it("takes a dependency before an import of the same name, which a use path can't go through", async () => {
+      write({
+        "Cargo.toml": lines(
+          "[package]",
+          'name = "shop"',
+          'edition = "2021"',
+          "[dependencies]",
+          'relay = "1.2"',
+        ),
+        "src/lib.rs": lines(
+          "mod prelude { pub use relay::{relay, Client}; }",
+          "mod local { pub struct relay; }",
+          "fn relay() {}",
+        ),
+      });
+      const project = discoverRustProject(root);
+      const crate = await crateModules(targetOf(project, "lib"));
+      const relayClient = {
+        kind: "external",
+        package: "relay",
+        requirement: "1.2",
+        locked: null,
+        rest: "Client",
+      };
+
+      expect(
+        resolveFrom(
+          project,
+          moduleAt(crate, "crate::prelude"),
+          "relay::Client",
+        ),
+      ).toEqual(relayClient);
+      expect(
+        resolveFrom(project, crate.root as RustModule, "relay::Client"),
+      ).toEqual(relayClient);
+      expect(
+        resolveFrom(project, moduleAt(crate, "crate::local"), "relay::Client"),
+      ).toEqual({
+        kind: "module",
+        via: "scope",
+        module: "crate::local",
+        rest: "relay::Client",
+      });
+    });
+
+    it("follows a glob to a child module it brings in, past a glob of a dependency", async () => {
+      write({
+        "Cargo.toml": lines(
+          "[package]",
+          'name = "shop"',
+          'edition = "2021"',
+          "[dependencies]",
+          'relay = "1.2"',
+        ),
+        "src/lib.rs": lines(
+          "mod inner { pub mod deep { pub struct Thing; } }",
+          "mod user { use relay::*; use super::inner::*; }",
+        ),
+      });
+      const project = discoverRustProject(root);
+      const crate = await crateModules(targetOf(project, "lib"));
+
+      expect(
+        resolveFrom(project, moduleAt(crate, "crate::user"), "deep::Thing"),
+      ).toEqual({
+        kind: "module",
+        via: "scope",
+        module: "crate::inner::deep",
+        rest: "Thing",
+      });
+    });
+
+    it("goes into each glob once, however many globs read each other", async () => {
+      const names = [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h",
+        "i",
+        "j",
+        "k",
+        "l",
+      ];
+      const crate = await libraryOf(
+        names.flatMap((name) => [`mod ${name};`, `pub use ${name}::*;`]),
+        Object.fromEntries(
+          names.map((name) => [`src/${name}.rs`, ["use super::*;"]]),
+        ),
+      );
+
+      expect(
+        resolveFrom(
+          discoverRustProject(root),
+          crate.root as RustModule,
+          "ledger::Entry",
+        ),
+      ).toEqual({ kind: "unlisted", name: "ledger", rest: "Entry" });
+    });
+  });
+
   it("resolves a module whose file is missing to its declaration", async () => {
     const { project, lib } = await setUp();
     const root = lib.root as RustModule;
@@ -1269,6 +1561,38 @@ describe("resolveUsePath", () => {
         ["src/fd.rs", ["Raw"]],
         ["src/windows.rs", ["fd", "Raw"]],
       ]);
+    });
+
+    it("leads code under a cfg only to the module that cfg can meet", async () => {
+      const crate = await libraryOf(
+        [...unixAndWindows, "#[cfg(unix)]", "mod listener;"],
+        { ...its, "src/listener.rs": [] },
+      );
+      const target = resolveIn(
+        moduleAt(crate, "crate::listener"),
+        "super::imp::Socket",
+      );
+
+      expect(
+        target.kind === "module" && [relative(target.module.file), target.rest],
+      ).toEqual(["src/unix.rs", ["Socket"]]);
+    });
+
+    it("leads a use under a cfg only to the module that cfg can meet", async () => {
+      const crate = await libraryOf(unixAndWindows, its);
+      const tree = await parseRust(
+        lines('#[cfg(target_family = "windows")]', "use imp::Socket;"),
+      );
+      const [use] = usePathsIn(tree.rootNode);
+      const target = resolveUsePath(
+        use as NonNullable<typeof use>,
+        crate.root as RustModule,
+        discoverRustProject(root),
+      );
+
+      expect(target.kind === "module" && relative(target.module.file)).toBe(
+        "src/windows.rs",
+      );
     });
 
     it("leads to one module when both declarations are of one file", async () => {
