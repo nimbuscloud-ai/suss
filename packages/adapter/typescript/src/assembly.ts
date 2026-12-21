@@ -485,6 +485,54 @@ interface UnreadWays {
 /** Which of the statuses a path writes a terminal sends, when it writes more than one. */
 type WriteKept = NonNullable<FoundTerminal["sendsWrittenStatus"]>;
 
+/** What decides whether a status a terminal took from its path is in doubt. */
+interface WrittenStatusReading {
+  /** The calls that hand the response object to code suss can't follow. */
+  handedOn: readonly InvocationEffectLocation[];
+  /** The write the status came from, or none when it is the default. */
+  kept: Node | undefined;
+  keeps: WriteKept;
+}
+
+/**
+ * The branch, with the reason its status may be another one when a call
+ * suss can't follow is handed the response on the way to it, at a point
+ * where a status that call sets would be the one sent.
+ */
+function withStatusDoubt(
+  placed: BranchOnPath<Node>,
+  reading: WrittenStatusReading,
+): BranchOnPath<Node> {
+  const { branch } = placed;
+  if (branch.terminal.statusCode?.type !== "literal") {
+    return placed;
+  }
+  const call = reading.handedOn.find(
+    (one) =>
+      firesOn(invocationSite(one), branch) && outranksKept(one.node, reading),
+  );
+  if (call === undefined) {
+    return placed;
+  }
+  const text = lastUnfollowedText([call.node], new Set([call.node]));
+  const statusDoubt = `${text} is handed the response before it is sent, and suss didn't read whether it sets the status`;
+  return {
+    ...placed,
+    branch: { ...branch, terminal: { ...branch.terminal, statusDoubt } },
+  };
+}
+
+/** Whether a status the call sets would be sent over the write the terminal's status came from. */
+function outranksKept(call: Node, reading: WrittenStatusReading): boolean {
+  const { kept, keeps } = reading;
+  if (kept === undefined) {
+    return true;
+  }
+  return keeps === "last"
+    ? call.getStart() > kept.getStart()
+    : call.getStart() < kept.getStart();
+}
+
 /** The text of the value `return reply` gives back, which becomes the status of the response it leaves unread. */
 function returnedValueText(node: Node): string | null {
   const value = Node.isReturnStatement(node) ? node.getExpression() : undefined;
@@ -753,6 +801,10 @@ export function extractRawBranches(
       ? [{ statusCode: { type: "dynamic", sourceText: site.node.getText() } }]
       : site.statuses;
   };
+  const unfollowedHelpers = new Set(helperCalls.unfollowed);
+  const handedOn = invocations.filter(({ node }) =>
+    unfollowedHelpers.has(node),
+  );
 
   // Synthesise a fall-through terminal when (a) the pack opted in by
   // including `{ type: "functionFallthrough" }` in its terminals,
@@ -886,17 +938,24 @@ export function extractRawBranches(
         return [branchOn(infos, caughtThrows, here, [whenAlso])];
       }
       const kept = writeKept(marksOnPaths[at] ?? [], sendsWrittenStatus);
+      const sentAs = (
+        sent: RawTerminal,
+        alsoWhen: readonly (RawCondition | undefined)[],
+      ): BranchOnPath<Node> =>
+        withStatusDoubt(branchOn(infos, caughtThrows, sent, alsoWhen), {
+          handedOn,
+          kept: kept?.node,
+          keeps: sendsWrittenStatus,
+        });
       const written = statusesOf(kept);
       if (written.length === 0) {
-        return [branchOn(infos, caughtThrows, here, [whenAlso])];
+        return [sentAs(here, [whenAlso])];
       }
       return written.map((status) =>
-        branchOn(
-          infos,
-          caughtThrows,
-          { ...here, statusCode: status.statusCode },
-          [whenAlso, status.whenAlso],
-        ),
+        sentAs({ ...here, statusCode: status.statusCode }, [
+          whenAlso,
+          status.whenAlso,
+        ]),
       );
     });
   };

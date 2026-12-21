@@ -81,6 +81,37 @@ function writingPack(keeps: "first" | "last"): PatternPack {
   };
 }
 
+// Express's own spelling, through `statusWrites` and `sendsWrittenStatus`.
+const expressPack: PatternPack = {
+  name: "express",
+  protocol: "http",
+  languages: ["typescript"],
+  ...routesOf("express", ["request", "response"]),
+  terminals: [
+    {
+      kind: "response",
+      match: {
+        type: "parameterMethodCall",
+        parameterPosition: 1,
+        methodChain: ["json"],
+      },
+      extraction: {
+        body: { from: "argument", position: 0 },
+        defaultStatusCode: 200,
+        sendsWrittenStatus: true,
+      },
+    },
+  ],
+  statusWrites: [
+    {
+      type: "parameterMethodCall",
+      parameterPosition: 1,
+      method: "status",
+      statusArgument: 0,
+    },
+  ],
+};
+
 async function transitionsOf(
   pack: PatternPack,
   parameters: string,
@@ -130,6 +161,9 @@ const assigning = async (body: string) =>
 
 const writing = async (keeps: "first" | "last", body: string) =>
   statusesOf(await transitionsOf(writingPack(keeps), "req: any, w: any", body));
+
+const expressing = async (body: string) =>
+  statusesOf(await transitionsOf(expressPack, "req: any, res: any", body));
 
 describe("a terminal that takes its status from an earlier write", () => {
   it("sends the status assigned before the body, or the default when none was", async () => {
@@ -192,5 +226,90 @@ describe("a terminal that takes its status from an earlier write", () => {
         ctx.body = {};
       `),
     ).toEqual([500]);
+  });
+});
+
+describe("a status suss can't be sure of, because the response went to code it didn't read", () => {
+  const doubt =
+    "stampAudit(res) is handed the response before it is sent, and suss didn't read whether it sets the status";
+
+  it("still sends the default after the hand-off, at low confidence with the reason", async () => {
+    expect(
+      await expressing(`
+        stampAudit(res);
+        res.json({ id: req.params.id });
+      `),
+    ).toEqual([[200, doubt]]);
+    const [sent] = await transitionsOf(
+      expressPack,
+      "req: any, res: any",
+      `
+        stampAudit(res);
+        res.json({ id: req.params.id });
+      `,
+    );
+    expect(sent?.confidence).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: doubt,
+    });
+  });
+
+  it("doubts a status written before the hand-off, and trusts one written after it", async () => {
+    expect(
+      await expressing(`
+        if (req.params.id === "0") {
+          res.status(404);
+        }
+        stampAudit(res);
+        res.json({ id: req.params.id });
+      `),
+    ).toEqual([
+      [404, doubt],
+      [200, doubt],
+    ]);
+    expect(
+      await expressing(`
+        stampAudit(res);
+        res.status(201);
+        res.json({ id: req.params.id });
+      `),
+    ).toEqual([201]);
+  });
+
+  it("doubts a hand-off before the write where the library keeps the first", async () => {
+    const handedW = doubt.replace("stampAudit(res)", "stampAudit(w)");
+    expect(
+      await writing(
+        "first",
+        `
+          stampAudit(w);
+          w.writeHeader(201);
+          w.write("created");
+        `,
+      ),
+    ).toEqual([[201, handedW]]);
+    expect(
+      await writing(
+        "first",
+        `
+          w.writeHeader(201);
+          stampAudit(w);
+          w.write("created");
+        `,
+      ),
+    ).toEqual([201]);
+  });
+
+  it("leaves a path that didn't hand the response on as it was", async () => {
+    expect(
+      await expressing(`
+        if (req.params.id === "0") {
+          return res.json({ missing: true });
+        }
+        stampAudit(res);
+        res.json({ id: req.params.id });
+      `),
+    ).toEqual([200, [200, doubt]]);
   });
 });

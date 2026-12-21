@@ -489,6 +489,12 @@ export interface RawTerminal {
   producesResponse?: boolean;
   /** Set on a response that code suss didn't read sends, from the pattern's `unreadSend`. */
   unreadSend?: true;
+  /**
+   * On a response, why its status may be another one: code suss didn't
+   * read was handed the response first and may set it. The transition
+   * comes out at low confidence with this reason.
+   */
+  statusDoubt?: string;
   component: string | null;
   /** Null when the pack read only the root element name, not the tree under it. */
   renderTree: RenderNode | null;
@@ -1092,7 +1098,10 @@ export function assembleSummary(
         ...(handedOn ? { handedOn: true } : {}),
       });
     }
-    const why = leaves === "maybe" ? whyRaiseMayLeave(rawBranch) : undefined;
+    const why =
+      leaves === "maybe"
+        ? whyRaiseMayLeave(rawBranch)
+        : branch.terminal.statusDoubt;
     if (why !== undefined) {
       transition.confidence = lowConfidence(why);
     }

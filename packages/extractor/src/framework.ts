@@ -1519,8 +1519,10 @@ export type StatusWritePattern =
  * from a write earlier on its path, as net/http's `w.WriteHeader(201)`
  * before `w.Write(body)` and Koa's `ctx.status = 404` before
  * `ctx.body = x`, or `otherwise` on a path that wrote none. A write whose
- * status doesn't settle gives the terminal no status. The extractor's
- * DESIGN.md describes the reading.
+ * status doesn't settle gives the terminal no status. When the path hands
+ * the value to a function suss can't read before the terminal, the status
+ * comes out at low confidence, since that function may set another one.
+ * The extractor's DESIGN.md describes the reading.
  */
 export interface StatusFrom {
   earlier: EarlierStatusWrite;
