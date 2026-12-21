@@ -516,6 +516,39 @@ func save(w http.ResponseWriter, r *http.Request) {
       '200 when not r.Method == "PUT"',
     ]);
   });
+
+  it("claims no default where a library was handed the writer earlier on the path", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"example.com/audit"
+)
+
+func save(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "PUT" {
+		audit.Record(w, r)
+	}
+	json.NewEncoder(w).Encode(map[string]string{})
+}
+`,
+    });
+    const branches = await branchesOf(
+      project,
+      "app/app.go",
+      "func save",
+      NET_HTTP,
+      WRITER,
+    );
+
+    expect(sent(branches)).toEqual([
+      'unread audit.Record(w, r) when r.Method == "PUT"',
+      '200 when not r.Method == "PUT"',
+    ]);
+  });
 });
 
 describe("paths that end without a response", () => {

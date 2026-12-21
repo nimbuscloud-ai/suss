@@ -44,6 +44,7 @@ import {
   terminalOf,
   unitObjects,
   unreadSendTerminal,
+  unreadStatusOf,
 } from "./terminals.js";
 import { argumentsOf } from "./values/expressions.js";
 
@@ -356,12 +357,7 @@ function readBody(scope: GoResponseScope, following: Following): BodyRead {
         ...onPaths(statement, (conditions, passed) => ({
           ...branchOf(
             conditions,
-            terminalOf(
-              sends.pattern,
-              sends.call,
-              sends,
-              lastWritten(passed) ?? null,
-            ),
+            terminalOf(sends.pattern, sends.call, sends, statusBefore(passed)),
             sends.call,
           ),
           ...placed(statement),
@@ -475,6 +471,21 @@ function firstUnread(passed: readonly Mark[]): GoNode | null {
 function lastWritten(passed: readonly Mark[]): StatusCode | undefined {
   const found = [...passed].reverse().find((mark) => mark.kind === "status");
   return found?.kind === "status" ? found.status : undefined;
+}
+
+/**
+ * The status the path set before a terminal that sends the written one.
+ * With no write on the path, a call that was handed the response object
+ * and not read may have set it, so the status is that call's, unread,
+ * and the pattern's default doesn't apply.
+ */
+function statusBefore(passed: readonly Mark[]): StatusCode {
+  const written = lastWritten(passed);
+  if (written !== undefined) {
+    return written;
+  }
+  const unread = firstUnread(passed);
+  return unread === null ? null : unreadStatusOf(unread);
 }
 
 function idMapOf<V>(entries: readonly [GoNode, V][]): IdMap<GoNode, V> {

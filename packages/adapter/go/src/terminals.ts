@@ -614,14 +614,19 @@ export function terminalOf(
 export function unreadSendTerminal(at: GoNode, handedTo: GoNode): RawTerminal {
   return {
     ...bareTerminal("response", at),
-    statusCode: {
-      type: "dynamic",
-      sourceText:
-        handedTo.type === "call_expression"
-          ? chainFrom(handedTo).text
-          : handedTo.text,
-    },
+    statusCode: unreadStatusOf(handedTo),
     unreadSend: true,
+  };
+}
+
+/** The status code suss didn't read that the code handed the response object may have set, with that code's text. */
+export function unreadStatusOf(handedTo: GoNode): StatusCode {
+  return {
+    type: "dynamic",
+    sourceText:
+      handedTo.type === "call_expression"
+        ? chainFrom(handedTo).text
+        : handedTo.text,
   };
 }
 
