@@ -1,17 +1,33 @@
 /**
  * The Go language adapter. So far it parses Go source, finds a project's
  * modules, packages and files, resolves each import to a folder in the
- * project or a module that go.mod requires, and states the facts about
- * which declaration each name refers to. The CLI does not call it yet.
+ * project or a module that go.mod requires, states the facts about which
+ * declaration each name refers to, lowers a function's body to paths,
+ * evaluates values, and runs a pack declared with `@suss/recognize` over
+ * the facts through the fact source. The CLI does not call it yet.
  */
 
+export {
+  bindGoProject,
+  factSourceOf,
+  goFactSource,
+  goNodeAt,
+} from "./factSource.js";
 export {
   assumedPackageName,
   emitGoFacts,
   packageScopesOf,
   readGoFiles,
 } from "./facts/modules.js";
-export { isNameRead, nodeKey, readName } from "./facts/names.js";
+export {
+  isNameRead,
+  localNameKey,
+  nameKey,
+  nodeKey,
+  rangeMember,
+  readName,
+  typeKeyOf,
+} from "./facts/names.js";
 export {
   compareModuleVersions,
   importsIn,
@@ -21,14 +37,57 @@ export {
   unquoteGoString,
 } from "./modules.js";
 export {
+  goDeclaredEffectsAt,
+  goDeclaredUnits,
+  goModuleOps,
+  goReadSites,
+  goRequestsAt,
+  goRouteSets,
+} from "./pack.js";
+export {
   GO_GRAMMAR_PATH,
   parseGo,
   parseGoSync,
   preloadGoGrammar,
   syntaxErrors,
 } from "./parser.js";
+export { bodyReadingIn, goBodyPaths } from "./paths/bodyPaths.js";
+export { errorResultOf, goExitsOf, returnOutcomeOn } from "./paths/exits.js";
 export { discoverGoProject, testCodeIn } from "./project.js";
+export {
+  fieldTagOf,
+  jsonFieldsOf,
+  jsonTagOf,
+  lookupStructTag,
+  parseStructTag,
+} from "./tags.js";
+export {
+  listItemsOf,
+  literalKindOf,
+  shapeOfType,
+  writtenShapeOf,
+} from "./typeShapes.js";
+export {
+  bindGoEvaluator,
+  evaluatedValue,
+  forksAt,
+  soundValueOf,
+  stringValueOf,
+} from "./values/evaluator.js";
+export {
+  HTTP_STATUS,
+  httpStatusNumber,
+  NET_HTTP,
+} from "./values/httpStatus.js";
+export {
+  calledFunctionKey,
+  everyWrittenAs,
+  mayGiveNil,
+  writtenAs,
+  writtenAsUnder,
+} from "./values/resolve.js";
 
+export type { GoFactSource } from "./factSource.js";
 export type {
   GoFacts,
   GoFilesRead,
@@ -54,7 +113,29 @@ export type {
   Replacement,
   ReplacementTarget,
 } from "./modules.js";
+export type {
+  GoDeclaredUnit,
+  GoPack,
+  GoPackFile,
+  GoRequestRead,
+  GoRoutePattern,
+  GoRouteSet,
+} from "./pack.js";
 export type { GoNode, GoTree } from "./parser.js";
+export type {
+  GoBodyPaths,
+  GoBodyReading,
+  GoExitPath,
+  GoExitPaths,
+  GoRun,
+} from "./paths/bodyPaths.js";
+export type {
+  ErrorResult,
+  GoExit,
+  GoExitKind,
+  ReturnOutcome,
+  ReturnReading,
+} from "./paths/exits.js";
 export type {
   GoPackage,
   GoProject,
@@ -63,3 +144,11 @@ export type {
   TestCodeReason,
   UnreadManifest,
 } from "./project.js";
+export type {
+  JsonField,
+  JsonFields,
+  JsonTag,
+  ResolveType,
+  StructTagPair,
+} from "./tags.js";
+export type { GoEvaluatedProject } from "./values/evaluator.js";
