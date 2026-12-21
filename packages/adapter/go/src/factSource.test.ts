@@ -4,7 +4,7 @@ import { Database } from "@suss/datalog";
 
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
 import { goFactSource } from "./factSource.js";
-import { rangeMember } from "./facts/names.js";
+import { rangeMember, valueKeyOf } from "./facts/names.js";
 
 import type { FillingMethod } from "./factSource.js";
 
@@ -459,6 +459,54 @@ func handle(w http.ResponseWriter, r *http.Request, c *router.Context, other *ro
     expect(filled("json.NewEncoder(w).Encode(")).toBeNull();
     expect(filled("json.Marshal(")).toBeNull();
     expect(filled("decoder.Buffered(")).toBeNull();
+  });
+
+  it("gives the type a name is declared as, and what a named type in any file is declared as", async () => {
+    const at = await packProject({
+      "shapes/shapes.go": `package shapes
+
+type Order struct {
+	Sku string \`json:"sku"\`
+}
+`,
+      "main.go": `package main
+
+import (
+	"net/http"
+
+	"example.com/app/shapes"
+)
+
+type Local struct {
+	ID int \`json:"id"\`
+}
+
+func handle() {
+	var local Local
+	var req shapes.Order
+	var ptr *shapes.Order
+	var client http.Client
+	_, _, _, _ = local, req, ptr, client
+}
+`,
+    });
+    // The name a read of each refers to, in `_, _, _, _ = local, req, ptr, client`.
+    const declared = (name: string) => {
+      const read = at.node("main.go", name, "identifier", 1);
+      const key = valueKeyOf(at.names("main.go"), read);
+      return at.source.declaredTypeOf(key);
+    };
+
+    expect(declared("local")?.type).toBe("struct_type");
+    expect(declared("req")?.text).toBe("shapes.Order");
+    expect(declared("ptr")?.text).toBe("shapes.Order");
+    expect(declared("client")?.text).toBe("http.Client");
+    const named = declared("req");
+    expect(named === null ? null : at.source.resolveType(named)?.type).toBe(
+      "struct_type",
+    );
+    const library = declared("client");
+    expect(library === null ? null : at.source.resolveType(library)).toBeNull();
   });
 
   it("answers the questions a pack asks of the run as a whole", async () => {

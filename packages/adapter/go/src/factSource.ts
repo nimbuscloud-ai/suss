@@ -93,6 +93,15 @@ export type GoFactSource = FactSource & {
     call: string,
     methods?: readonly FillingMethod[],
   ): DecodedInto | null;
+  /**
+   * The type the key is declared as, through a pointer. A type declared
+   * in the same package comes back as its declaration, and one from
+   * another package as written, such as `shapes.Order`, for
+   * `resolveType` to follow. Null when the key has no one declared type.
+   */
+  declaredTypeOf(key: string): GoNode | null;
+  /** What a named type written in any file of the run is declared as. */
+  readonly resolveType: ResolveType;
 };
 
 /** A decode that writes what it decoded into one of its arguments. */
@@ -271,6 +280,13 @@ export function goFactSource(
   // A type key is a type written out, or a name a type spec binds.
   const typeNodeOf = (typeKey: string): GoNode | null =>
     nodeAt(typeKey) ?? declaredBy(typeKey);
+  const declaredTypeOf = (key: string): GoNode | null => {
+    const types = db.lookup("instanceOf", 0, key);
+    const [only] = types;
+    return types.length === 1 && only !== undefined
+      ? typeNodeOf(String(only[1]))
+      : null;
+  };
   const typeAccepted = (key: string, origin: Typed): boolean =>
     typesOf(db, key).some((type) =>
       originsOf(db, type).some(
@@ -282,6 +298,8 @@ export function goFactSource(
 
   return {
     db,
+    declaredTypeOf,
+    resolveType,
     read: () => undefined,
     writtenAs: writtenFor,
     writtenAsEach: (key) => everyWrittenAs(db, key).filter(keepFor(key)),
@@ -376,12 +394,7 @@ export function goFactSource(
       }
       // Go writes a value in the shape of its declared type, whatever
       // was assigned to it, so a name with one declared type reads as that.
-      const types = db.lookup("instanceOf", 0, key);
-      const [only] = types;
-      const declared =
-        types.length === 1 && only !== undefined
-          ? typeNodeOf(String(only[1]))
-          : null;
+      const declared = declaredTypeOf(key);
       if (declared !== null) {
         return shapeOfType(declared, resolveType);
       }
