@@ -39,6 +39,7 @@ import {
 } from "./items.js";
 import { fileLine, nodeKey, valueKeyOf } from "./keys.js";
 import { emitExpressionFacts } from "./macros.js";
+import { ProjectMacros } from "./macroTargets.js";
 import {
   emitNameRead,
   emitPathRead,
@@ -309,6 +310,7 @@ export function emitRustFacts(
   const impls = new ImplBlocks();
   const reads: NameRead[] | null = options.recordReads === true ? [] : null;
   const macros: MacroRead[] = [];
+  const ownMacros = new ProjectMacros(read.modules);
   for (const file of read.files) {
     for (const module of read.modules.modulesByFile.get(file.path) ?? []) {
       emitModuleItems(db, module, file.testCode !== null);
@@ -330,6 +332,7 @@ export function emitRustFacts(
       root: file.root,
       inTests: file.testCode !== null,
       macros: options.macros ?? [],
+      macroTargetOf: (invocation) => ownMacros.targetOf(ctx, invocation),
     });
     for (const node of expressions.reparsed) {
       emitNameFactsIn(ctx, node, options.visitors);

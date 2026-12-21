@@ -40,6 +40,7 @@ import type { FormatHole } from "../macros/format.js";
 import type {
   MacroDeclaration,
   MacroReading,
+  MacroTarget,
   StandardMacro,
 } from "../macros/forms.js";
 import type { JsonValue } from "../macros/json.js";
@@ -427,7 +428,7 @@ type FormEmitters = {
 };
 
 const FORM_EMITTERS: FormEmitters = {
-  argumentList: (ctx, invocation, { call, standard }) => {
+  argumentList: (ctx, invocation, { call, standard, slots }) => {
     const args = macroArguments(call);
     const key = stateCall(ctx, invocation, macroCallee(ctx, invocation), args);
     const template = templateOf(ctx, standard, args);
@@ -440,6 +441,7 @@ const FORM_EMITTERS: FormEmitters = {
     ctx.reparsed.push(
       ...args.positional,
       ...args.keyword.map(([, value]) => value),
+      ...slots,
     );
     return { form: "argumentList" };
   },
@@ -487,7 +489,11 @@ const FORM_EMITTERS: FormEmitters = {
 
 /** A macro call, read in its form. One left unread is a written value with nothing more stated about it. */
 function emitMacro(ctx: ExpressionContext, invocation: RustNode): void {
-  const reading = readMacro(invocation, ctx.macros);
+  const reading = readMacro(
+    invocation,
+    ctx.macros,
+    ctx.macroTargetOf?.(invocation),
+  );
   const emit = FORM_EMITTERS[reading.form] as (
     ctx: ExpressionContext,
     invocation: RustNode,
@@ -596,6 +602,8 @@ export interface FileExpressions {
   readonly inTests: boolean;
   /** The macros the packs say how to read. */
   readonly macros: readonly MacroDeclaration[];
+  /** What each macro call goes to, when the name reader has the project to follow its path in. */
+  readonly macroTargetOf?: (invocation: RustNode) => MacroTarget;
 }
 
 export interface ExpressionFacts {

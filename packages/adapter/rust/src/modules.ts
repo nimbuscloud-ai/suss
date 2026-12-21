@@ -53,6 +53,13 @@ export interface ModuleItems {
   readonly items: readonly ItemName[];
   /** The names its `use` declarations bring in, one per name. */
   readonly uses: readonly UsePath[];
+  readonly macros: readonly MacroDefinition[];
+}
+
+/** A `macro_rules!` written among a module's items. A macro's name is read only with `!`, so it is kept apart from the items. */
+export interface MacroDefinition {
+  readonly name: string;
+  readonly node: RustNode;
 }
 
 export type ItemKind =
@@ -147,6 +154,7 @@ export function moduleItemsIn(container: RustNode): ModuleItems {
   const externCrates: ExternCrateDeclaration[] = [];
   const items: ItemName[] = [];
   const uses: UsePath[] = [];
+  const macros: MacroDefinition[] = [];
   let outer: RustNode[] = [];
   for (const child of container.namedChildren) {
     if (COMMENTS.has(child.type)) {
@@ -169,11 +177,23 @@ export function moduleItemsIn(container: RustNode): ModuleItems {
     if (child.type === "use_declaration") {
       uses.push(...usePathsOf(child));
     }
+
+    if (child.type === "macro_definition") {
+      const name = identifierName(child.childForFieldName("name")?.text ?? "");
+      macros.push({ name, node: child });
+    }
     items.push(...itemNamesIn(child, outer));
     outer = [];
   }
   const inner = attributesOf(innerAttributeItems(container));
-  return { predicates: cfgPredicates(inner), mods, externCrates, items, uses };
+  return {
+    predicates: cfgPredicates(inner),
+    mods,
+    externCrates,
+    items,
+    uses,
+    macros,
+  };
 }
 
 /** `extern crate x as _;` links the crate and doesn't declare a name. */
@@ -247,6 +267,8 @@ export interface RustModule {
   readonly items: ReadonlyMap<string, readonly ItemName[]>;
   /** The names the module's own `use` declarations bring in, globs included. */
   readonly uses: readonly UsePath[];
+  /** The `macro_rules!` the module writes among its items, under each name. */
+  readonly macros: ReadonlyMap<string, readonly MacroDefinition[]>;
 }
 
 export interface ExternCrate {
@@ -493,6 +515,7 @@ class CrateWalk {
       externCrates: externCratesIn(found),
       items: namedMap(found.items.items),
       uses: found.items.uses,
+      macros: namedMap(found.items.macros),
     };
     this.modules.push(module);
     addTo(parent?.children, found.name, module);

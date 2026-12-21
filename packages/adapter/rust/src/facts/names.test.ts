@@ -971,6 +971,94 @@ describe("names in a macro's tokens", () => {
       [],
     );
   });
+
+  it("follows a macro's path out of the project to the listed macro of its name", async () => {
+    fixture = await rustFixture({
+      "Cargo.toml": `${CARGO_TOML}\n[dependencies]\nassert_matches = "1.5"\n`,
+      "src/main.rs": lines(
+        "enum Status { Done(u8) }",
+        "fn main() {}",
+        "fn check(status: Status) {",
+        "    let id = 1;",
+        "    assert_matches::assert_matches!(status, Status::Done(id));",
+        "}",
+      ),
+    });
+    expect(fixture.facts.reads.filter((read) => read.text === "id")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("a macro the project defines", () => {
+  const SOURCE = lines(
+    "enum Reply { Done(u8), Held }",
+    "struct Unix { name: u8, gidnumber: u8 }",
+    "macro_rules! expect_reply {",
+    "    ($value:expr, $want:pat) => { matches!($value, $want) };",
+    "}",
+    "macro_rules! sized { ($kind:ty) => { std::mem::size_of::<$kind>() }; }",
+    "macro_rules! try_from_entry {",
+    "    ($value:expr, $inner:expr) => { ($value, $inner) };",
+    "}",
+    "fn main() {}",
+    "fn check(reply: Reply) -> bool {",
+    "    let code = 3;",
+    "    expect_reply!(reply, Reply::Done(code)) && crate::expect_reply!(reply, code)",
+    "}",
+    "fn size() -> usize { sized!(Vec<Reply>) }",
+    "fn build(value: u8) {",
+    "    let name = 1;",
+    "    let gidnumber = 2;",
+    "    try_from_entry!(value, Unix { name, gidnumber });",
+    "}",
+  );
+
+  it("reads an argument its arms take as a pattern for the paths in it, and binds no name from it", async () => {
+    fixture = await rustFixture({ "src/main.rs": SOURCE });
+    const reply = fixture.key("src/main.rs", "reply: Reply", "identifier");
+    expect(
+      fixture.rows(
+        "binds",
+        fixture.key("src/main.rs", "reply, Reply::Done", "identifier"),
+      ),
+    ).toEqual([reply]);
+    expect(
+      fixture.facts.reads
+        .filter((read) => read.text === "code" || read.text === "Reply::Done")
+        .map((read) => [read.text, read.outcomes.map((one) => one.kind)]),
+    ).toEqual([["Reply::Done", ["member"]]]);
+  });
+
+  it("reads an argument its arms take as a type where a type goes", async () => {
+    fixture = await rustFixture({ "src/main.rs": SOURCE });
+    const reads = fixture.facts.reads.filter((read) => read.line === 15);
+    expect(
+      reads.map((read) => [read.text, read.outcomes.map((one) => one.kind)]),
+    ).toEqual([
+      ["Vec", ["outside"]],
+      ["Reply", ["item"]],
+    ]);
+  });
+
+  it("reads an argument its arms take as an expression as a value, so a struct literal reads the locals", async () => {
+    fixture = await rustFixture({ "src/main.rs": SOURCE });
+    const app = fixture;
+    const local = (text: string) => [
+      {
+        kind: "local",
+        declaration: app.key("src/main.rs", text, "identifier"),
+      },
+    ];
+    const reads = app.facts.reads.filter(
+      (read) =>
+        read.line === 19 && (read.text === "name" || read.text === "gidnumber"),
+    );
+    expect(reads.map((read) => read.outcomes)).toEqual([
+      local("name = 1"),
+      local("gidnumber = 2"),
+    ]);
+  });
 });
 
 describe("test code", () => {
