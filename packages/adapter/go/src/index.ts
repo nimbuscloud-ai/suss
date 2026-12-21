@@ -7,6 +7,7 @@
  * the facts through the fact source. The CLI does not call it yet.
  */
 
+export { goClientUnits } from "./clientCalls.js";
 export {
   bindGoProject,
   factSourceOf,
@@ -51,9 +52,19 @@ export {
   preloadGoGrammar,
   syntaxErrors,
 } from "./parser.js";
-export { bodyReadingIn, goBodyPaths } from "./paths/bodyPaths.js";
+export {
+  bodyReadingIn,
+  goBodyPaths,
+  unitConditionReader,
+} from "./paths/bodyPaths.js";
 export { errorResultOf, goExitsOf, returnOutcomeOn } from "./paths/exits.js";
+export { operandsOf, predicateOf } from "./paths/predicates.js";
 export { discoverGoProject, testCodeIn } from "./project.js";
+export {
+  readAt,
+  responsePlaces,
+  withResponseReads,
+} from "./responseReads.js";
 export {
   fieldTagOf,
   jsonFieldsOf,
@@ -87,6 +98,7 @@ export {
   writtenAsUnder,
 } from "./values/resolve.js";
 
+export type { GoClientOptions } from "./clientCalls.js";
 export type { GoFactSource } from "./factSource.js";
 export type {
   GoFacts,
@@ -136,6 +148,7 @@ export type {
   ReturnOutcome,
   ReturnReading,
 } from "./paths/exits.js";
+export type { GuardInputs } from "./paths/predicates.js";
 export type {
   GoPackage,
   GoProject,
@@ -144,6 +157,7 @@ export type {
   TestCodeReason,
   UnreadManifest,
 } from "./project.js";
+export type { GoRead, ResponseReads } from "./responseReads.js";
 export type {
   JsonField,
   JsonFields,
