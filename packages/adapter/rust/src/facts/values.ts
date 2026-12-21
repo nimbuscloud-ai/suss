@@ -23,6 +23,7 @@ import {
   isTestAttribute,
   outerAttributeItems,
 } from "../attributes.js";
+import { identifierName } from "../modules.js";
 import { nodeKey, outerOf, peeledValue, valueKeyOf } from "./keys.js";
 import { LITERAL_TYPES, stringLiteralValue } from "./literals.js";
 
@@ -30,6 +31,7 @@ import type { Database } from "@suss/datalog";
 import type { AddRow, WrittenEntry } from "@suss/resolution";
 import type { MacroDeclaration } from "../macros/forms.js";
 import type { RustNode } from "../parser.js";
+import type { FileMacroTargets } from "./macroTargets.js";
 
 /** One macro call or attribute, and how it was read. */
 export interface MacroRead {
@@ -56,6 +58,8 @@ export interface ExpressionContext {
   readonly inTests: boolean;
   /** The macros the packs say how to read. */
   readonly macros: readonly MacroDeclaration[];
+  /** What each macro call goes to, when the name reader has the project to follow its path in. */
+  readonly macroTargets?: FileMacroTargets;
   /** Each macro call and attribute, as the walk reads them. */
   readonly read: MacroRead[];
   /** Each expression or item of a macro's tokens parsed again that the walk reads, for the name walk to read too. */
@@ -358,7 +362,7 @@ function emitFallback(
   callee: RustNode,
   args: readonly RustNode[],
 ): boolean {
-  const method = callee.childForFieldName("field")?.text ?? "";
+  const method = identifierName(callee.childForFieldName("field")?.text ?? "");
   const fallback = Object.hasOwn(FALLBACKS, method)
     ? FALLBACKS[method]
     : undefined;
@@ -709,7 +713,7 @@ function heldField(
   value: RustNode,
 ): WrittenEntry {
   const valueKey = valueKeyOf(ctx.path, value);
-  ctx.db.add("holdsProperty", [key, name, valueKey]);
+  ctx.db.add("holdsProperty", [key, identifierName(name), valueKey]);
   return { key: valueKey, form: VALUE_ENTRY };
 }
 

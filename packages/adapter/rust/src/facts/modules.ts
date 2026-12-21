@@ -11,8 +11,14 @@
  * stated once every file is walked.
  */
 
-import { readModules, testCodeIn, usePathsOf } from "../modules.js";
+import {
+  identifierName,
+  readModules,
+  testCodeIn,
+  usePathsOf,
+} from "../modules.js";
 import { parseRust } from "../parser.js";
+import { emitCallbackElements, emitLoopElements } from "./elements.js";
 import {
   emitAssignment,
   emitClosure,
@@ -31,8 +37,9 @@ import {
   emitUse,
   ImplBlocks,
 } from "./items.js";
-import { nodeKey, valueKeyOf } from "./keys.js";
+import { fileLine, nodeKey, valueKeyOf } from "./keys.js";
 import { emitExpressionFacts } from "./macros.js";
+import { FileMacroTargets, ProjectMacros } from "./macroTargets.js";
 import {
   emitNameRead,
   emitPathRead,
@@ -42,6 +49,7 @@ import {
   Places,
   readRole,
 } from "./names.js";
+import { emitStore, FieldWrites } from "./stores.js";
 
 import type { Database } from "@suss/datalog";
 import type { MacroDeclaration } from "../macros/forms.js";
@@ -132,7 +140,7 @@ function record(
   ctx.reads?.push({
     key: nodeKey(ctx.file.path, node),
     file: ctx.file.path,
-    line: node.startPosition.row + 1,
+    line: fileLine(node),
     text: node.text,
     position: positionOf(node, pattern),
     outcomes,
@@ -189,9 +197,21 @@ function emitField(ctx: RustFactContext, node: RustNode): void {
     ctx.db.add("readsProperty", [
       nodeKey(ctx.file.path, node),
       valueKeyOf(ctx.file.path, value),
-      field.text,
+      identifierName(field.text),
     ]);
   }
+}
+
+/** A closure's parameters, and the element it is given when an iterator calls it with each one. */
+function visitClosure(ctx: RustFactContext, closure: RustNode): void {
+  emitClosure(ctx, closure);
+  emitCallbackElements(ctx, closure);
+}
+
+/** `x = v` writes the local x, and `x.f = v` and `xs[i] = v` write a field or an entry. */
+function visitAssignment(ctx: RustFactContext, assignment: RustNode): void {
+  emitAssignment(ctx, assignment);
+  emitStore(ctx, assignment);
 }
 
 function emitUses(ctx: RustFactContext, declaration: RustNode): void {
@@ -212,7 +232,8 @@ export const NAME_VISITORS: Readonly<Record<string, Visitor>> = {
   mod_item: emitMod,
   function_item: emitFunction,
   function_signature_item: emitFunction,
-  closure_expression: emitClosure,
+  closure_expression: visitClosure,
+  for_expression: emitLoopElements,
   struct_item: emitStruct,
   union_item: emitStruct,
   enum_item: emitEnum,
@@ -222,8 +243,8 @@ export const NAME_VISITORS: Readonly<Record<string, Visitor>> = {
   static_item: emitConstant,
   type_item: emitTypeAlias,
   let_declaration: emitLet,
-  assignment_expression: emitAssignment,
-  compound_assignment_expr: emitAssignment,
+  assignment_expression: visitAssignment,
+  compound_assignment_expr: visitAssignment,
   match_expression: emitMatch,
   let_condition: emitLetCondition,
 };
@@ -289,6 +310,7 @@ export function emitRustFacts(
   const impls = new ImplBlocks();
   const reads: NameRead[] | null = options.recordReads === true ? [] : null;
   const macros: MacroRead[] = [];
+  const ownMacros = new ProjectMacros(read.modules);
   for (const file of read.files) {
     for (const module of read.modules.modulesByFile.get(file.path) ?? []) {
       emitModuleItems(db, module, file.testCode !== null);
@@ -298,6 +320,7 @@ export function emitRustFacts(
       file,
       paths,
       writes: new LocalWrites(),
+      stores: new FieldWrites(),
       places: new Places(file),
       impls,
       reads,
@@ -309,12 +332,14 @@ export function emitRustFacts(
       root: file.root,
       inTests: file.testCode !== null,
       macros: options.macros ?? [],
+      macroTargets: new FileMacroTargets(ownMacros, ctx),
     });
     for (const node of expressions.reparsed) {
       emitNameFactsIn(ctx, node, options.visitors);
     }
     macros.push(...expressions.macros);
     ctx.writes.emit(db);
+    ctx.stores.emit(db);
   }
   impls.emit(db);
   return { reads: reads ?? [], implBlocks: impls.byType(), macros };

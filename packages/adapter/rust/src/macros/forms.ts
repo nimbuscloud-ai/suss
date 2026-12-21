@@ -5,10 +5,13 @@
  * which form its own macros take, and the standard library's are listed
  * here. A macro no list mentions is read as an argument list when its
  * tokens are in parentheses, and stays one opaque value otherwise, or
- * when its tokens don't parse. Nothing inside an unread macro is guessed.
+ * when its tokens don't parse. When the project defines it with
+ * `macro_rules!`, the arms say which arguments are a pattern or a type.
+ * Nothing inside an unread macro is guessed.
  */
 
 import { reparse, takenBetween } from "./reparse.js";
+import { argumentKinds } from "./rules.js";
 import {
   delimiterOf,
   pathText,
@@ -19,6 +22,7 @@ import {
 
 import type { RustNode } from "../parser.js";
 import type { TakenText } from "./reparse.js";
+import type { ArgumentKind, MacroArm } from "./rules.js";
 
 /**
  * How a pack says its macro's tokens read: as an argument list, `f(..)`;
@@ -51,14 +55,17 @@ const ARGUMENTS: StandardMacro = { form: "argumentList" };
  * The standard library's macros. `env!` and `option_env!` read a variable
  * when the crate is compiled, so they are calls of the macro and never a
  * read of the environment at run time. `vec!` is the list it builds.
- * `matches!` takes a pattern after its first argument, and `stringify!`
- * takes any tokens as text, so neither has those tokens read as code.
+ * `matches!` and the two `assert_matches` take a pattern after their
+ * first argument, and `stringify!` takes any tokens as text, so none of
+ * them has those tokens read as code.
  */
 const STANDARD_MACROS: Readonly<Record<string, StandardMacro>> = {
   format: { form: "argumentList", formatsAt: 0 },
   format_args: { form: "argumentList", formatsAt: 0 },
   concat: { form: "argumentList", joins: true },
   matches: { form: "argumentList", expressions: 1 },
+  assert_matches: { form: "argumentList", expressions: 1 },
+  debug_assert_matches: { form: "argumentList", expressions: 1 },
   stringify: { form: "opaque" },
   vec: { form: "list" },
   thread_local: { form: "items" },
@@ -99,7 +106,12 @@ export function standardMacro(path: string): StandardMacro | null {
     (segments.length === 2 &&
       crate !== undefined &&
       STANDARD_CRATES.has(crate));
-  return standard && Object.hasOwn(STANDARD_MACROS, name)
+  return standard ? listedMacro(name) : null;
+}
+
+/** The standard library macro with this name, for a path the name reader has followed out of the project. */
+export function listedMacro(name: string): StandardMacro | null {
+  return Object.hasOwn(STANDARD_MACROS, name)
     ? (STANDARD_MACROS[name] ?? null)
     : null;
 }
@@ -114,9 +126,11 @@ export function macroPathOf(invocation: RustNode): string {
 export type MacroReading =
   | {
       readonly form: "argumentList";
-      /** The tokens parsed as `f(..)`, a call whose arguments are the macro's. */
+      /** The tokens parsed as `f(..)`, a call whose arguments are the macro's values. */
       readonly call: RustNode;
       readonly standard: StandardMacro | null;
+      /** The arguments the project's own macro takes as a pattern or a type, each parsed where one goes. */
+      readonly slots: readonly RustNode[];
     }
   | { readonly form: "list"; readonly list: RustNode }
   | { readonly form: "jsonBody"; readonly tokens: readonly RustNode[] }
@@ -143,10 +157,16 @@ function onlyExpression(root: RustNode, type: string): RustNode | null {
     : expression;
 }
 
+/** What a macro call goes to, as the name reader works it out: a standard macro, or the arms of the project's own `macro_rules!`. */
+export interface MacroTarget {
+  readonly standard: StandardMacro | null;
+  readonly arms: readonly MacroArm[] | null;
+}
+
 type Reader = (
   invocation: RustNode,
   tree: RustNode,
-  standard: StandardMacro | null,
+  target: MacroTarget,
 ) => MacroReading;
 
 /**
@@ -171,25 +191,103 @@ function withoutRef(tree: RustNode): string {
 /** The text of a macro's first `count` arguments, or null when it has fewer. */
 function leadingArguments(tree: RustNode, count: number): TakenText | null {
   const groups = tokenGroups(tree)?.slice(0, count) ?? [];
-  const first = groups[0]?.[0];
-  const last = groups.at(-1)?.at(-1);
-  return groups.length < count || first === undefined || last === undefined
+  return groups.length < count ? null : textOf(groups.flat());
+}
+
+/**
+ * The text inside a token tree with the groups at `left` turned to
+ * spaces, each with the comma after it, or before it for the last one.
+ * Every other token keeps its place, so `m!(x, Some(n), y)` reads as
+ * `f(x, y)` with x and y where they are written.
+ */
+function withoutGroups(tree: RustNode, left: ReadonlySet<number>): TakenText {
+  const inside = textInside(tree);
+  const commas = tokensIn(tree).filter((token) => token.type === ",");
+  const groups = tokenGroups(tree) ?? [];
+  const pieces = [...left].flatMap((index) => {
+    const comma = commas[index] ?? commas[index - 1];
+    return [groups[index] ?? [], comma === undefined ? [] : [comma]].flatMap(
+      (tokens) => textOf(tokens) ?? [],
+    );
+  });
+  let text = inside.text;
+  for (const piece of pieces) {
+    const start = piece.at - inside.at;
+    const end = start + piece.text.length;
+    text = `${text.slice(0, start)}${" ".repeat(end - start)}${text.slice(end)}`;
+  }
+  return { text, at: inside.at };
+}
+
+/** The text from a run of tokens' first to its last, or null for none. */
+function textOf(tokens: readonly RustNode[]): TakenText | null {
+  const first = tokens[0];
+  const last = tokens.at(-1);
+  return first === undefined || last === undefined
     ? null
     : takenBetween(first, last);
 }
 
+const SLOTS: Readonly<
+  Record<Exclude<ArgumentKind, "value">, { before: string; field: string }>
+> = {
+  pattern: { before: "let ", field: "pattern" },
+  type: { before: "let _: ", field: "type" },
+};
+
+/** A pattern or a type a macro takes, parsed in a `let` where one goes, or null when it doesn't parse there. */
+function slotOf(
+  invocation: RustNode,
+  taken: TakenText,
+  kind: Exclude<ArgumentKind, "value">,
+): RustNode | null {
+  const slot = SLOTS[kind];
+  const root = reparse(taken, { before: slot.before, after: ";" }, invocation);
+  const [statement, ...rest] = root.namedChildren;
+  return root.hasError ||
+    rest.length > 0 ||
+    statement?.type !== "let_declaration"
+    ? null
+    : statement.childForFieldName(slot.field);
+}
+
+/** The text the values of an argument list are parsed from: the leading ones a standard macro reads, or all of them but those left for a slot. */
+function valueText(
+  tree: RustNode,
+  standard: StandardMacro | null,
+  left: ReadonlySet<number>,
+): TakenText | null {
+  if (standard?.expressions !== undefined) {
+    return leadingArguments(tree, standard.expressions);
+  }
+  return left.size === 0 ? textInside(tree) : withoutGroups(tree, left);
+}
+
 const READERS: Record<MacroReading["form"], Reader> = {
-  argumentList: (invocation, tree, standard) => {
-    const taken =
-      standard?.expressions === undefined
-        ? textInside(tree)
-        : leadingArguments(tree, standard.expressions);
+  argumentList: (invocation, tree, { standard, arms }) => {
+    const groups = tokenGroups(tree) ?? [];
+    const kinds = arms === null ? [] : argumentKinds(arms, groups.length);
+    const left = new Set(
+      kinds.flatMap((kind, index) => (kind === "value" ? [] : [index])),
+    );
+    const taken = valueText(tree, standard, left);
     const root =
       taken === null
         ? null
         : reparse(taken, { before: "f(", after: ");" }, invocation);
     const call = root === null ? null : onlyExpression(root, "call_expression");
-    return call === null ? UNPARSED : { form: "argumentList", call, standard };
+    const slots = [...left].flatMap((index) => {
+      const kind = kinds[index];
+      const taken = textOf(groups[index] ?? []);
+      const slot =
+        kind === undefined || kind === "value" || taken === null
+          ? null
+          : slotOf(invocation, taken, kind);
+      return slot === null ? [] : [slot];
+    });
+    return call === null
+      ? UNPARSED
+      : { form: "argumentList", call, standard, slots };
   },
   list: (invocation, tree) => {
     const root = reparse(
@@ -215,7 +313,7 @@ const READERS: Record<MacroReading["form"], Reader> = {
       ? UNPARSED
       : { form: "items", items: root.namedChildren };
   },
-  opaque: (_invocation, _tree, standard) =>
+  opaque: (_invocation, _tree, { standard }) =>
     opaque(
       standard === null
         ? "no pack says how its tokens read, and they aren't in parentheses"
@@ -223,30 +321,43 @@ const READERS: Record<MacroReading["form"], Reader> = {
     ),
 };
 
-/** The form a macro call reads in: a pack's word, the standard library's, or the argument list when its tokens are in parentheses. */
+const NOTHING_KNOWN: MacroTarget = { standard: null, arms: null };
+
+/**
+ * The form a macro call reads in: a pack's word, the standard library's,
+ * or the argument list when its tokens are in parentheses. A project's
+ * own macro reads the way an unlisted one does, with its arms saying
+ * what each argument is.
+ */
 function formOf(
   path: string,
   tree: RustNode,
   declared: readonly MacroDeclaration[],
-): { form: MacroReading["form"]; standard: StandardMacro | null } {
+  target: MacroTarget,
+): { form: MacroReading["form"]; target: MacroTarget } {
   const declaration = declared.find((each) => each.path.includes(path));
   if (declaration !== undefined) {
-    return { form: declaration.form, standard: null };
+    return { form: declaration.form, target: NOTHING_KNOWN };
   }
-  const standard = standardMacro(path);
-  if (standard !== null) {
-    return { form: standard.form, standard };
+
+  if (target.standard !== null && target.arms === null) {
+    return { form: target.standard.form, target };
   }
   return {
     form: delimiterOf(tree) === "(" ? "argumentList" : "opaque",
-    standard: null,
+    target: { standard: null, arms: target.arms },
   };
 }
 
-/** Reads a macro call's tokens in its form. */
+/**
+ * Reads a macro call's tokens in its form. Without a `target` from the
+ * name reader, a path is a standard macro when it is written bare or
+ * under `std`, `core` or `alloc`.
+ */
 export function readMacro(
   invocation: RustNode,
   declared: readonly MacroDeclaration[],
+  target?: MacroTarget,
 ): MacroReading {
   const tree = invocation.namedChildren.find(
     (child) => child.type === "token_tree",
@@ -254,6 +365,11 @@ export function readMacro(
   if (tree === undefined || tree.hasError) {
     return opaque("its tokens have a syntax error");
   }
-  const { form, standard } = formOf(macroPathOf(invocation), tree, declared);
-  return READERS[form](invocation, tree, standard);
+  const path = macroPathOf(invocation);
+  const chosen = formOf(path, tree, declared, target ?? writtenTarget(path));
+  return READERS[chosen.form](invocation, tree, chosen.target);
+}
+
+function writtenTarget(path: string): MacroTarget {
+  return { standard: standardMacro(path), arms: null };
 }

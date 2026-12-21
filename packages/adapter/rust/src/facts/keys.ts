@@ -41,6 +41,53 @@ export function fileEnd(node: RustNode): number {
   return node.endIndex + offsetOf(node);
 }
 
+const LINE_STARTS = new WeakMap<RustTree, readonly number[]>();
+
+/** Where each line of a file's tree starts. */
+function lineStartsOf(tree: RustTree): readonly number[] {
+  const known = LINE_STARTS.get(tree);
+  if (known !== undefined) {
+    return known;
+  }
+  const starts = [0];
+  for (let at = tree.source.indexOf("\n"); at !== -1; ) {
+    starts.push(at + 1);
+    at = tree.source.indexOf("\n", at + 1);
+  }
+  LINE_STARTS.set(tree, starts);
+  return starts;
+}
+
+/** The tree of the file a node is in, past every tree parsed again around it. */
+function fileTreeOf(node: RustNode): RustTree {
+  let tree = node.tree;
+  for (let from = REPARSED.get(tree); from !== undefined; ) {
+    tree = from.outer.tree;
+    from = REPARSED.get(tree);
+  }
+  return tree;
+}
+
+/** The line a node starts on in its file, counted from 1, for a node of a tree parsed again too. */
+export function fileLine(node: RustNode): number {
+  if (!REPARSED.has(node.tree)) {
+    return node.startPosition.row + 1;
+  }
+  const starts = lineStartsOf(fileTreeOf(node));
+  const start = fileStart(node);
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if ((starts[middle] ?? 0) <= start) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return low + 1;
+}
+
 /** The node around this one: its parent, or at the root of a tree parsed again, the node its tokens were read out of. */
 export function outerOf(node: RustNode): RustNode | null {
   return node.parent ?? REPARSED.get(node.tree)?.outer ?? null;

@@ -23,6 +23,7 @@ Load the grammar with `preloadRustGrammar()` first. A macro's tokens are parsed 
 | File | What it does |
 |---|---|
 | `forms.ts` | Decides the form a macro call is read in, and parses its tokens that way |
+| `rules.ts` | Reads a project's own `macro_rules!` arms for what each argument is |
 | `reparse.ts` | Parses text taken out of the file, and records where it came from so its nodes get file keys |
 | `tokens.ts` | Helpers over a token tree: its delimiter, its tokens, its text and its comma groups |
 | `format.ts` | Splits a format string into text and holes |
@@ -30,6 +31,7 @@ Load the grammar with `preloadRustGrammar()` first. A macro's tokens are parsed 
 | `attributes.ts` | Lists the attributes in an `#[..]`, opening `cfg_attr`, and parses each one |
 | `../facts/values.ts` | States the facts of an expression |
 | `../facts/macros.ts` | Walks the file, states the facts of macro calls and attributes, and walks into what their tokens parse as |
+| `../facts/macroTargets.ts` | Works out which macro a call goes to, by following its path the way any other path is followed |
 | `../facts/literals.ts` | The value a literal writes |
 | `../serde.ts` | The JSON shape of a type with a serde derive |
 
@@ -64,7 +66,7 @@ A fallback, `x?` and `x.unwrap_or(d)` included, is never a `writtenValue` as wel
 
 A branch that ends in `return`, `break`, `continue`, `panic!`, `unreachable!`, `todo!` or `unimplemented!` doesn't give a value and doesn't get a branch row. A `fn` that doesn't declare a return type gives back `()`, and its last expression isn't stated as its value.
 
-The module reader states the name facts: `binds`, `readsProperty`, `func` for a `fn` or a closure, and the parameters.
+The module reader states the name facts: `binds`, `readsProperty`, `func` for a `fn` or a closure, the parameters, and the writes to a field or an entry. DESIGN.md lists them.
 
 ## Macro forms
 
@@ -84,7 +86,7 @@ The names in those expressions get name facts too. `emitExpressionFacts` lists e
 
 ## Standard library macros
 
-These are read without a pack, written bare or under `std::`, `core::` or `alloc::`.
+These are read without a pack, written bare or through any path that leads out of the project, such as `std::assert_matches::assert_matches!` or `assert_matches::assert_matches!` from the crate of that name. A bare name the project's own `macro_rules!` defines goes to that macro instead.
 
 | Macro | Form | Beside the call |
 |---|---|---|
@@ -92,7 +94,7 @@ These are read without a pack, written bare or under `std::`, `core::` or `alloc
 | `concat!` | Argument list | A template: each literal is text, and each other argument a hole |
 | `vec!` | List | |
 | `thread_local!` | Items | |
-| `matches!` | Argument list, of its first argument only | The pattern after it isn't read |
+| `matches!`, `assert_matches!`, `debug_assert_matches!` | Argument list, of its first argument only | The pattern after it isn't read |
 | `print!`, `println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `panic!`, `unreachable!`, `todo!`, `unimplemented!`, `assert!`, `assert_eq!`, `assert_ne!`, the `debug_assert` three, `dbg!` | Argument list | |
 | `env!`, `option_env!` | Argument list | A call of the macro. Each reads a variable when the crate is compiled. Neither reads the environment at run time |
 | `stringify!` | Opaque | Its tokens are text, not code |
@@ -111,6 +113,25 @@ macros: [
 ```
 
 A pack's entry wins over the standard list. The path is matched as written at the call, so a macro brought in under another name with `use .. as ..` needs that name listed too.
+
+## Macros the project defines
+
+A call in parentheses to a `macro_rules!` the project defines in the same crate is read as an argument list, and the macro's arms say what each argument is. Only the arms that take as many arguments as the call writes count, and every definition of the name in the crate counts.
+
+| Every arm takes | The argument is read |
+|---|---|
+| `$p:pat`, `$p:pat_param` | As a pattern. A path or a constant in it is read, and a name it binds isn't |
+| `$t:ty`, `$p:path` | Where a type goes |
+| anything else, or the arms disagree | As a value, the same as for a macro no list mentions |
+
+```rust
+macro_rules! expect_reply {
+    ($value:expr, $want:pat) => { matches!($value, $want) };
+}
+expect_reply!(reply, Reply::Done(code)) // reads reply and Reply::Done, and no local code
+```
+
+A pattern or a type argument isn't an argument of the call, so the call's arguments are its values, counted from 0.
 
 ## Macros without a form
 

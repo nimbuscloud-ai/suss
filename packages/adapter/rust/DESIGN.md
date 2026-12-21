@@ -461,12 +461,48 @@ A local's writes are settled once its file is walked. One `let` with a
 value is the value. Assignments too go through `valueLeftByWrites` in
 @suss/resolution, which the other adapters share.
 
+A member or a field written as a raw identifier, `r#type`, is stated
+under `type`.
+
+### Writes to a field or an entry
+
+| written | facts |
+|---|---|
+| `job.retries = v`, where a `let` in the same function declares `job` | the object `job` refers to has `v` in `retries`, once the writes settle the way a local's do |
+| `self.retries = v` in a method | an object of the impl's type has `v` in `retries` |
+| `job.retries = v` through a parameter, a local a closure captures, or a chain of fields | `v` went into `retries` of some object the rules can't tell |
+| `slots[at] = v` | `slots` has `v` under some key |
+| any of these, and `job.retries += 1` | the target is assigned the value on the right, and a compound write stores nothing |
+
+The first three are `storesProperty` with the last column `name`,
+`receiver` or `unplaced`. A write through a local that doesn't settle is
+`unplaced` too.
+
+### Loops and iterator callbacks
+
+| written | facts |
+|---|---|
+| `for user in users`, `for user in &users`, `for user in users.iter()` | `user` is each element of `users` (`elementOf`) |
+| `users.iter().map(\|user\| ..)`, and the other iterator methods that call a closure with each element | the same, for the closure's first parameter |
+| `for (name, kind) in pairs`, `for Badge { label, .. } in badges` | each name is a part of each element, `0` and `1` or `label` (`elementPartOf`) |
+| `for (at, user) in users.iter().enumerate()` | `user` is each element of `users`, and `at` is its position (`positionOf`) |
+| `for n in load()` | `n` is each element of what `load()` returns |
+
+A closure counts only when the iterator starts at `iter()`, `into_iter()`
+or `iter_mut()`, because `Option` and `Result` have their own `map` and
+`filter`. Between that call and the closure, the iterator can have steps
+that pass elements on unchanged, such as `filter`, `skip` or `rev`, and
+one `enumerate()` right after the start. A step that changes the
+elements, such as `map`, leaves the next closure with no element. When
+a `for` loop's value isn't such a chain, the loop's name is each element
+of the whole value.
+
 ### Left for later
 
 - A macro's tokens are skipped. `emitNameFactsIn(ctx, root)` walks a
   tree parsed from them, and a read there looks names up from the code
   around the macro.
-- A `for` binding gets no value, and a call's result gets no type.
+- A call's result gets no type.
 - `T::f()` on a type parameter, and a method on a trait object, are left
   open.
 - A glob `use` inside a function body, such as `use Mode::*;`, brings in
