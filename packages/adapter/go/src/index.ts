@@ -60,11 +60,13 @@ export {
 export { errorResultOf, goExitsOf, returnOutcomeOn } from "./paths/exits.js";
 export { operandsOf, predicateOf } from "./paths/predicates.js";
 export { discoverGoProject, testCodeIn } from "./project.js";
+export { goRequestBodies } from "./requestBodies.js";
 export {
   readAt,
   responsePlaces,
   withResponseReads,
 } from "./responseReads.js";
+export { goResponseBranches } from "./responses.js";
 export {
   fieldTagOf,
   jsonFieldsOf,
@@ -99,7 +101,11 @@ export {
 } from "./values/resolve.js";
 
 export type { GoClientOptions } from "./clientCalls.js";
-export type { GoFactSource } from "./factSource.js";
+export type {
+  DecodedInto,
+  FillingMethod,
+  GoFactSource,
+} from "./factSource.js";
 export type {
   GoFacts,
   GoFilesRead,
@@ -157,7 +163,12 @@ export type {
   TestCodeReason,
   UnreadManifest,
 } from "./project.js";
+export type {
+  GoRequestBody,
+  GoRequestBodyReading,
+} from "./requestBodies.js";
 export type { GoRead, ResponseReads } from "./responseReads.js";
+export type { GoResponseReading, GoResponses } from "./responses.js";
 export type {
   JsonField,
   JsonFields,
@@ -165,4 +176,5 @@ export type {
   ResolveType,
   StructTagPair,
 } from "./tags.js";
+export type { GoResponsePatterns } from "./terminals.js";
 export type { GoEvaluatedProject } from "./values/evaluator.js";
