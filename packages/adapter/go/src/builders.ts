@@ -349,11 +349,13 @@ export function heldKey(held: Held): string {
   if (held.kind !== "builder") {
     return JSON.stringify(held);
   }
-  const { id, pointer, type, keeps } = held;
+  const { id, pointer, type, keeps, declares } = held;
   const fields = [...keeps]
     .map(([field, one]) => `${field}=${heldKey(one)}`)
     .sort();
-  return JSON.stringify([id, pointer, type, fields]);
+  // Types in two packages can have one name, and different fields.
+  const declared = declares === null ? null : [...declares];
+  return JSON.stringify([id, pointer, type, fields, declared]);
 }
 
 /** The builder whose own field `field` names, going through the builders a struct embeds, as Go promotes their fields. */

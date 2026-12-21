@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  DependencyLedger,
+  noDependencies,
+  observeDemand,
+} from "@suss/resolution";
+
 import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
 import {
   branchesOf,
@@ -10,6 +16,7 @@ import {
   WRITER,
 } from "./__fixtures__/responseUnits.js";
 import { goResponseBranches } from "./responses.js";
+import { forgetEvaluations } from "./values/evaluator.js";
 
 import type { GoResponsePatterns } from "./terminals.js";
 
@@ -967,6 +974,135 @@ func save(w http.ResponseWriter, r *http.Request) {
     expect(sent(branches)).toEqual([
       "unread validate(w, r) (unread) when always",
     ]);
+  });
+});
+
+describe("a helper several handlers call", () => {
+  /** What each handler sends, reading them in the order given over one project. */
+  async function sentInOrder(
+    files: Record<string, string>,
+    handlers: readonly string[],
+  ): Promise<Map<string, string[]>> {
+    const project = await packProject(files);
+    const read = new Map<string, string[]>();
+    for (const handler of handlers) {
+      const branches = await branchesOf(
+        project,
+        "app/app.go",
+        `func ${handler}(`,
+        NET_HTTP,
+        WRITER,
+      );
+      read.set(handler, sent(branches));
+    }
+    return read;
+  }
+
+  it("sends each handler the same whichever is read first, where helpers call each other or go past the depth", async () => {
+    const chain = Array.from(
+      { length: 7 },
+      (_, at) => `func call${at}(w http.ResponseWriter) { call${at + 1}(w) }\n`,
+    ).join("\n");
+    const files = {
+      "app/app.go": `package app
+
+import "net/http"
+
+func attempt(w http.ResponseWriter, left int) {
+	if left == 0 {
+		http.Error(w, "no", 503)
+		return
+	}
+	again(w, left)
+}
+
+func again(w http.ResponseWriter, left int) {
+	if left > 5 {
+		http.Error(w, "busy", 429)
+		return
+	}
+	attempt(w, left-1)
+}
+
+func start(w http.ResponseWriter, r *http.Request) { attempt(w, 3) }
+
+func resume(w http.ResponseWriter, r *http.Request) { again(w, 3) }
+
+${chain}
+func call7(w http.ResponseWriter) { http.Error(w, "no", 400) }
+
+func deep(w http.ResponseWriter) { call0(w) }
+
+func eight(w http.ResponseWriter, r *http.Request) { call0(w) }
+
+func nine(w http.ResponseWriter, r *http.Request) { deep(w) }
+`,
+    };
+    const handlers = ["start", "resume", "eight", "nine"];
+    const forward = await sentInOrder(files, handlers);
+    const backward = await sentInOrder(files, [...handlers].reverse());
+
+    expect(Object.fromEntries(forward)).toEqual({
+      start: ["429 when not left == 0, left > 5", "503 when left == 0"],
+      resume: ["503 when not left > 5, left == 0", "429 when left > 5"],
+      eight: ["400 when always"],
+      nine: ["unread deep(w) (unread) when always"],
+    });
+    expect(Object.fromEntries(backward)).toEqual(Object.fromEntries(forward));
+  });
+
+  it("charges each handler for what the helper read, while a ledger keeps track", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"net/http"
+
+	"example.com/app/web"
+)
+
+func first(w http.ResponseWriter, r *http.Request) { web.Fail(w) }
+
+func second(w http.ResponseWriter, r *http.Request) { web.Fail(w) }
+`,
+      "web/web.go": `package web
+
+import (
+	"net/http"
+
+	"example.com/app/reply"
+)
+
+func Fail(w http.ResponseWriter) { reply.Refuse(w) }
+`,
+      "reply/reply.go": `package reply
+
+import "net/http"
+
+func Refuse(w http.ResponseWriter) { http.Error(w, "no", 403) }
+`,
+    });
+    const files = ["app/app.go", "web/web.go", "reply/reply.go"];
+    const ledger = new DependencyLedger(files.map((one) => project.path(one)));
+    const stop = observeDemand(project.db, ledger);
+    const chargedFor = async (handler: string): Promise<Set<string | null>> => {
+      const charged = noDependencies();
+      const branches = await ledger.chargingAsync(charged, () =>
+        branchesOf(project, "app/app.go", `func ${handler}`, NET_HTTP, WRITER),
+      );
+      expect(sent(branches)).toEqual(["403 when always"]);
+      return new Set([
+        ...charged.files,
+        ...[...charged.values].map((value) => ledger.fileOf(value)),
+      ]);
+    };
+    const first = await chargedFor("first");
+    forgetEvaluations(project.db);
+    const second = await chargedFor("second");
+    stop();
+
+    expect(first).toContain(project.path("reply/reply.go"));
+    expect(second).toEqual(first);
   });
 });
 

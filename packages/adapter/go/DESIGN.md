@@ -815,6 +815,13 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   only the matching side is kept.
 - A function that calls itself is read again until its responses stop
   changing, up to four times.
+- Since a helper is read without its caller, one read serves every call
+  that gives it the same things, and the run keeps it. The reader reads
+  the helper again where the result could differ: when a function it
+  calls is already being read further up, when it would go past the
+  depth, and when it is passed a function literal. It also reads again
+  while a dependency ledger observes the database, because a kept read
+  wouldn't tell the ledger what it depended on.
 - When the writer goes to code suss can't read, the response is unread,
   never a 200. If that happens where the unread code's status would be
   the one sent, the status the path wrote comes out at low confidence

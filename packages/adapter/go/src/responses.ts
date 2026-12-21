@@ -23,6 +23,7 @@ import {
   splitAtHandOffs,
   unmodeledFlowCondition,
 } from "@suss/extractor";
+import { isObserved } from "@suss/resolution";
 import { scalarOf } from "@suss/values";
 
 import {
@@ -353,7 +354,81 @@ interface Frame {
   readonly fn: GoNode;
   /** What the function was found to do so far, which a call back into it gets. */
   readonly soFar: BodyRead;
+  readonly reached: Reached;
   calledBack: boolean;
+}
+
+/** What reading a function led to, which decides where else the same read can be used. */
+interface Reached {
+  /** The ids of the function and of every function called below it. */
+  readonly functions: Set<number>;
+  /** How many calls down the deepest of those calls is, counting from the unit. */
+  deepest: number;
+}
+
+/** A read kept for the next call that gives the function the same things. */
+interface KeptRead {
+  readonly read: BodyRead | null;
+  readonly functions: ReadonlySet<number>;
+  /** How many more calls down its deepest call is. */
+  readonly height: number;
+}
+
+type KeptReads = Map<string, KeptRead>;
+
+/** Two packs' patterns give a function different responses, so each has its own reads. */
+const keptReads = new WeakMap<
+  GoRun["db"],
+  WeakMap<GoResponsePatterns, KeptReads>
+>();
+
+/**
+ * Where a function's read is kept for the run, or null when it isn't. A
+ * literal's responses depend on the function it is written in. While
+ * something observes the database, each unit has to ask its own questions,
+ * since a kept read wouldn't show what it depended on.
+ */
+function keptReadsFor({
+  run,
+  patterns,
+  outer,
+  passed,
+}: ScopeToRead): KeptReads | null {
+  const takesLiteral = [...passed.values()].some(
+    ({ node }) => node.type === "func_literal",
+  );
+  if (outer !== undefined || takesLiteral || isObserved(run.db)) {
+    return null;
+  }
+  const byPatterns = keptReads.get(run.db) ?? new WeakMap();
+  keptReads.set(run.db, byPatterns);
+  const reads: KeptReads = byPatterns.get(patterns) ?? new Map();
+  byPatterns.set(patterns, reads);
+  return reads;
+}
+
+/** Whether a read comes out the same under these frames: none of its functions is being read there, and none of its calls is past the depth. */
+function isSameUnder(
+  { functions, height }: Omit<KeptRead, "read">,
+  frames: readonly Frame[],
+): boolean {
+  return (
+    frames.length + height < MAX_HELPER_DEPTH &&
+    !frames.some(({ fn }) => functions.has(fn.id))
+  );
+}
+
+function noteReached(
+  frames: readonly Frame[],
+  functions: Iterable<number>,
+  deepest: number,
+): void {
+  for (const { reached } of frames) {
+    for (const id of functions) {
+      reached.functions.add(id);
+    }
+    reached.deepest = Math.max(reached.deepest, deepest);
+  }
 }
 
 function followingScope(
@@ -1846,6 +1921,7 @@ function readHelper(
   frames: readonly Frame[],
 ): BodyRead | null {
   const key = givenKey(scope);
+  noteReached(frames, [scope.fn.id], frames.length);
   const open = frames.find((frame) => frame.key === key);
   if (open !== undefined) {
     open.calledBack = true;
@@ -1855,10 +1931,37 @@ function readHelper(
   if (frames.length >= MAX_HELPER_DEPTH) {
     return null;
   }
+  const reads = keptReadsFor(scope);
+  const known = reads?.get(key);
+  if (known !== undefined && isSameUnder(known, frames)) {
+    noteReached(frames, known.functions, frames.length + known.height);
+    return known.read;
+  }
+  const reached: Reached = {
+    functions: new Set([scope.fn.id]),
+    deepest: frames.length,
+  };
+  const read = readInRounds(scope, key, frames, reached);
+  const { functions, deepest } = reached;
+  const height = deepest - frames.length;
+  if (isSameUnder({ functions, height }, frames)) {
+    reads?.set(key, { read, functions, height });
+  }
+  return read;
+}
+
+/** Reads the function until what a call back into it gets is what the function does. */
+function readInRounds(
+  scope: ScopeToRead,
+  key: string,
+  frames: readonly Frame[],
+  reached: Reached,
+): BodyRead | null {
+  const { fn } = scope;
   // A call back into the function first counts as never returning, and then as what the last round found.
   let soFar = neverReturns(scope);
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const frame: Frame = { key, fn: scope.fn, soFar, calledBack: false };
+    const frame: Frame = { key, fn, soFar, reached, calledBack: false };
     const inside = followingScope(scope, [...frames, frame]);
     const read = withinLimits(readBody(inside));
     if (read === null || !frame.calledBack) {
