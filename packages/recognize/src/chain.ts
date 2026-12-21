@@ -21,7 +21,7 @@ import type {
 import type {
   ClientResponse,
   RedirectDelivery,
-  RequestRead,
+  RequestPartRead,
 } from "@suss/extractor";
 import type {
   CallOps,
@@ -1278,7 +1278,7 @@ export interface BuiltRequestDeclaration extends RequestDeclaration {
 }
 
 /** A part of a request other than its method and URL. */
-export type RequestPart = NonNullable<RequestRead["parts"]>[number]["part"];
+export type RequestPart = RequestPartRead["part"];
 
 /** The later call that sends a request another call built. */
 export type RequestEnd = ChainedEnd | PassedEnd;
