@@ -89,3 +89,15 @@ export class ProjectMacros {
     return arms.length > 0 ? { standard: null, arms } : null;
   }
 }
+
+/** The project's macros as the calls in one file see them. */
+export class FileMacroTargets {
+  constructor(
+    private readonly macros: ProjectMacros,
+    private readonly ctx: RustFactContext,
+  ) {}
+
+  targetOf(invocation: RustNode): MacroTarget {
+    return this.macros.targetOf(this.ctx, invocation);
+  }
+}

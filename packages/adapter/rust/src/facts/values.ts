@@ -29,8 +29,9 @@ import { LITERAL_TYPES, stringLiteralValue } from "./literals.js";
 
 import type { Database } from "@suss/datalog";
 import type { AddRow, WrittenEntry } from "@suss/resolution";
-import type { MacroDeclaration, MacroTarget } from "../macros/forms.js";
+import type { MacroDeclaration } from "../macros/forms.js";
 import type { RustNode } from "../parser.js";
+import type { FileMacroTargets } from "./macroTargets.js";
 
 /** One macro call or attribute, and how it was read. */
 export interface MacroRead {
@@ -58,7 +59,7 @@ export interface ExpressionContext {
   /** The macros the packs say how to read. */
   readonly macros: readonly MacroDeclaration[];
   /** What each macro call goes to, when the name reader has the project to follow its path in. */
-  readonly macroTargetOf?: (invocation: RustNode) => MacroTarget;
+  readonly macroTargets?: FileMacroTargets;
   /** Each macro call and attribute, as the walk reads them. */
   readonly read: MacroRead[];
   /** Each expression or item of a macro's tokens parsed again that the walk reads, for the name walk to read too. */

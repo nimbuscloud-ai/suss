@@ -39,7 +39,7 @@ import {
 } from "./items.js";
 import { fileLine, nodeKey, valueKeyOf } from "./keys.js";
 import { emitExpressionFacts } from "./macros.js";
-import { ProjectMacros } from "./macroTargets.js";
+import { FileMacroTargets, ProjectMacros } from "./macroTargets.js";
 import {
   emitNameRead,
   emitPathRead,
@@ -332,7 +332,7 @@ export function emitRustFacts(
       root: file.root,
       inTests: file.testCode !== null,
       macros: options.macros ?? [],
-      macroTargetOf: (invocation) => ownMacros.targetOf(ctx, invocation),
+      macroTargets: new FileMacroTargets(ownMacros, ctx),
     });
     for (const node of expressions.reparsed) {
       emitNameFactsIn(ctx, node, options.visitors);

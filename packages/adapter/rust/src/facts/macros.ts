@@ -40,11 +40,11 @@ import type { FormatHole } from "../macros/format.js";
 import type {
   MacroDeclaration,
   MacroReading,
-  MacroTarget,
   StandardMacro,
 } from "../macros/forms.js";
 import type { JsonValue } from "../macros/json.js";
 import type { RustNode } from "../parser.js";
+import type { FileMacroTargets } from "./macroTargets.js";
 import type { CallArguments, ExpressionContext, MacroRead } from "./values.js";
 
 /** The nodes whose children are not expressions of the file: tokens, and what the macro and attribute readers read themselves. */
@@ -492,7 +492,7 @@ function emitMacro(ctx: ExpressionContext, invocation: RustNode): void {
   const reading = readMacro(
     invocation,
     ctx.macros,
-    ctx.macroTargetOf?.(invocation),
+    ctx.macroTargets?.targetOf(invocation),
   );
   const emit = FORM_EMITTERS[reading.form] as (
     ctx: ExpressionContext,
@@ -603,7 +603,7 @@ export interface FileExpressions {
   /** The macros the packs say how to read. */
   readonly macros: readonly MacroDeclaration[];
   /** What each macro call goes to, when the name reader has the project to follow its path in. */
-  readonly macroTargetOf?: (invocation: RustNode) => MacroTarget;
+  readonly macroTargets?: FileMacroTargets;
 }
 
 export interface ExpressionFacts {
