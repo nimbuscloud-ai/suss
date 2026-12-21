@@ -124,11 +124,21 @@ export function withResponseReads(
   });
 }
 
+const filesByRead = new WeakMap<GoRun["read"], Map<GoNode["tree"], string>>();
+
+/** The path of the file a node is in. */
+function fileOf(run: GoRun, node: GoNode): string | undefined {
+  let files = filesByRead.get(run.read);
+  if (files === undefined) {
+    files = new Map(run.read.files.map((one) => [one.root.tree, one.path]));
+    filesByRead.set(run.read, files);
+  }
+  return files.get(node.tree);
+}
+
 /** The value a node gives, read where the node is. */
 export function readAt(reads: ResponseReads, node: GoNode): GoRead | null {
-  const file = reads.run.read.files.find(
-    (one) => one.root.tree === node.tree,
-  )?.path;
+  const file = fileOf(reads.run, node);
   const names =
     file === undefined ? undefined : reads.run.facts.files.get(file);
   return names === undefined
