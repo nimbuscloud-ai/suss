@@ -13,6 +13,10 @@ import type { FactIndex } from "./factIndex.js";
 import type { Atom, Tuple } from "./index.js";
 
 export interface Relation {
+  /** Dense id assigned by the Database when the relation is created. */
+  readonly id: number;
+  /** The relation's name in the Database. */
+  readonly name: string;
   /** Which tuples are here, and what identifies each of them. */
   index: FactIndex;
   tuples: Tuple[];
