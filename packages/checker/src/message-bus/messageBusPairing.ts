@@ -60,6 +60,9 @@ import {
   sentEventOf,
 } from "./eventPatternMatch.js";
 import {
+  busesOf,
+  noConsumerReadReason,
+  noSenderReadReason,
   unreadByBus,
   unreadConsumerReason,
   unreadSenderReason,
@@ -199,6 +202,17 @@ export function checkMessageBus(
         binding: identity.boundaryBinding,
       })),
   );
+  // A delivery the template declares sends without any code, and a
+  // schedule runs its function without a message. Neither one shows that
+  // the run read that side of the bus.
+  const busesSentOn = busesOf(
+    producers.filter((p) => !isWire(p.summary)).map((p) => p.effect.binding),
+  );
+  const busesReceivedOn = busesOf(
+    messageBusSummaries
+      .filter((s) => readPatternResolution(s) !== "schedule")
+      .map((s) => s.identity.boundaryBinding),
+  );
 
   // A handler bound to the subject counts as a declaration, so a
   // producer sending to it pairs even when no queue in scope has that
@@ -242,8 +256,11 @@ export function checkMessageBus(
         onlySubscriberDisabled: hasPair(disabledChannels, ch),
       });
       findings.push(
+        // When nothing on the bus was read, a channel suss couldn't settle
+        // can't be one the run declares, so that reason isn't given.
         markedLowForEach(orphan, [
-          unresolved,
+          noConsumerReadReason(busesReceivedOn, semantics.messageBus) ??
+            unresolved,
           unreadConsumerReason(unreadConsumers, semantics.messageBus),
         ]),
       );
@@ -277,6 +294,7 @@ export function checkMessageBus(
     }
     findings.push(
       markedLowForEach(makeOrphanConsumerFinding(c, semantics), [
+        noSenderReadReason(busesSentOn, semantics.messageBus),
         mayBeSentToReason(unresolvedSends, semantics),
         unreadSenderReason(unreadSenders, semantics.messageBus),
       ]),

@@ -75,9 +75,9 @@ statements:
 
 ## What it can't read
 
-- Object-form patterns such as `{ cmd: "findOrder" }` record the handler or the send without a channel name and don't pair by channel. The same goes for a pattern only known at run time, such as `this.topic`. While a run has one, `suss check` gives low confidence to a finding that the other side is missing.
+- Object-form patterns such as `{ cmd: "findOrder" }` record the handler or the send without a channel name and don't pair by channel. The same goes for a pattern only known at run time, such as `this.topic`. While a run has one, `suss check` gives low confidence to a finding that the other side is missing. It does the same in a service that only sends or only handles messages, since the other side is probably in another repository.
 - `@Payload("orderId")` records that the handler reads the message payload without narrowing to `"orderId"`.
-- A method that only NestJS calls, such as a `@Cron()` job or `onModuleInit()`, isn't read, so a message it sends is missing. `suss check` may then report the handler as one that nothing sends to.
+- A method that only NestJS calls, such as a `@Cron()` job or `onModuleInit()`, isn't read, so a message it sends is missing. `suss check` may then report the handler as one that nothing sends to, at high confidence if other code in the project sends messages.
 - suss records the body of a send and doesn't yet compare its fields with the ones the handler reads.
 - `emitBatch` on a Kafka client isn't read, and suss has no pack for the `nats` or `kafkajs` clients.
 - `@MessagePattern` return values aren't paired back to request-reply callers, and transports other than `"nats"`, `"kafka"`, and `"bullmq"` aren't selectable.

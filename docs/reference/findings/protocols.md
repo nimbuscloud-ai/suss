@@ -70,15 +70,17 @@ The queue may be declared in a stack suss didn't read. Without the provider side
 
 **Fix:** add the contract source that declares the queue, or suppress.
 
-When the code reads the queue's URL from a variable, and nothing in the run sets that variable for the code, the finding has low confidence. The variable may be a queue you do declare. A template that sets it with `!Ref` settles it.
-
 An EventBridge send reaches a rule when the rule's pattern lets it through. So a send whose literal `Source` the pattern doesn't list is an orphan even when a rule routes its detail-type.
 
 A send whose source isn't a literal, or a rule that filters with a prefix, may match, and then suss doesn't report a finding.
 
 A background job is never reported here. A job sent by its name, such as Celery's `send_task`, usually runs in another service, and one sent through its code always has that code in the run.
 
-The finding has low confidence when a consumer on the same bus has a channel suss couldn't read, such as NestJS's `@MessagePattern({ cmd: "find" })`. That consumer may be the one that takes the message, and the reason gives its name.
+The finding has low confidence in three cases, and the reason says which one it is:
+
+- The run didn't read a consumer or a declared channel on that bus. That happens in a service that only sends, such as an API gateway, when the handlers are in another repository.
+- The code reads the queue's URL from a variable, and nothing in the run sets that variable for the code. It may be a queue you do declare. A template that sets it with `!Ref` settles it.
+- A consumer on the same bus has a channel suss couldn't read, such as NestJS's `@MessagePattern({ cmd: "find" })`. That consumer may be the one that takes the message.
 
 ### `messageBusConsumerOrphan`
 
@@ -104,7 +106,10 @@ A background job on ActiveJob, Sidekiq, Celery or BullMQ never gets this finding
 
 A job is also often enqueued by another service, or through code suss can't follow to the queue. So a job that the run's code never enqueues may still run.
 
-The finding has low confidence when code sends to a channel on the same bus that suss couldn't read, such as `client.emit(this.topic, order)`. That send may be the missing one, and the reason gives the name of the unit that makes it.
+The finding has low confidence in two cases, and the reason says which one it is:
+
+- The run didn't read any code that sends on that bus. The senders may all be in another repository, or use a library suss doesn't read.
+- Code sends to a channel on the same bus that suss couldn't read, such as `client.emit(this.topic, order)` or a queue URL in a variable that nothing sets. That send may be the missing one.
 
 ### `messageBusUnused`
 
