@@ -77,6 +77,30 @@ re-exported name is followed through to its last declaration first.
 Otherwise a barrel forwarding a dependency's function would look like
 project code.
 
+The type checker follows a name to one function even when the name gets
+its value in several places:
+
+```js
+let load = require("./fast").load;
+if (process.env.SLOW) {
+  load = require("./slow").load;
+}
+```
+
+So `declarationsBehind` stops at a name like this one, wherever it comes
+between the call and the function, and the call stops with
+`multipleSources`. `severalWrites.ts` lists the values a name is given.
+It leaves out `null`, `undefined` and `load = trace(load)`. Two `var`s of
+one name in a function count as one name. `m.load()` stops the same way
+when `m` is one of several required modules. When the writes are
+top-level statements that run in order, the store says which one is last,
+and the call goes there if the store can follow it.
+
+`const load = m.load` and `const { load } = m`, where `m` is a required
+module, are followed to the module's `load`. In a `.ts` file the type
+checker gives `require` no type, so nothing read off it is followed.
+`import m = require("./fast")` is followed there.
+
 A stop that would come out `unsettledValue` gets one more try first. The
 closure asks the resolution store, through `functionValueOf`, which
 function the callee is. The store follows what the syntax cannot: a
@@ -84,9 +108,11 @@ function destructured off a hook's result (`const { openModal } =
 useModal()`), a name written as a factory call (`const navigate =
 useNavigator()`), and a value a declared wrapper such as `useCallback`
 or `forwardRef` hands back. When it settles on one function with a body,
-the closure follows that function. Only this reason is asked about,
-because the store reads the files a question leads to, and every other
-stop is already settled by its declaration.
+the closure follows that function. A name with several values is asked
+about too, and followed only when each value comes to the same function.
+No other reason is asked about, because the store reads the files a
+question leads to, and every other stop is already settled by its
+declaration.
 
 The questions are asked once per body, all of that body's callees
 together, and each answer is kept under the callee's declaration for
