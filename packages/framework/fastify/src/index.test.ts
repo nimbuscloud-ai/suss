@@ -343,6 +343,26 @@ describe("fastifyFramework: a project function the handler hands the reply to", 
   });
 });
 
+describe("fastifyFramework: however a file loads Fastify", () => {
+  it.each([
+    ['import server from "fastify";', "server()"],
+    ['import { fastify } from "fastify";', "fastify()"],
+    ['const Fastify = require("fastify");', "Fastify({ logger: true })"],
+    ['const server = require("fastify");', "server()"],
+    ['const lib = require("fastify");', "lib.fastify()"],
+    ["", 'require("fastify")()'],
+    ["", 'require("fastify").fastify()'],
+  ])("reads a route after %s with an app from %s", async (load, made) => {
+    expect(
+      Object.keys(
+        await routesIn(`${load}
+          const app = ${made};
+          app.get("/a", async (request, reply) => reply.send({}));`),
+      ),
+    ).toEqual(["/a"]);
+  });
+});
+
 /** What each route sends, by path: its statuses, with the text of one suss didn't read, and its confidence. */
 async function routesIn(
   app: string,

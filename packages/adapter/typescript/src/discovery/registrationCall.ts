@@ -19,6 +19,7 @@ import {
 
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 
+import { calledThroughComma } from "../facts/commonJs.js";
 import { nodeId } from "../facts/extract.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
@@ -731,7 +732,7 @@ export function registrationSubjectsOf(
       }
       const calleeText =
         Node.isCallExpression(init) || Node.isNewExpression(init)
-          ? init.getExpression().getText()
+          ? calledThroughComma(init.getExpression()).getText()
           : null;
       if (calleeText !== null && spellings.includes(calleeText)) {
         subjects.set(node.getName(), init);
@@ -872,7 +873,7 @@ function unboundConstructionsOf(
   sourceFile.forEachDescendant((node) => {
     if (
       (Node.isCallExpression(node) || Node.isNewExpression(node)) &&
-      spellings.includes(node.getExpression().getText()) &&
+      spellings.includes(calledThroughComma(node.getExpression()).getText()) &&
       !Node.isVariableDeclaration(node.getParent())
     ) {
       constructions.push(node);

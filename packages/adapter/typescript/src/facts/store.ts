@@ -37,6 +37,7 @@ import {
   CALLS_LEADING_TO_QUESTION,
   CALLS_RUN_QUESTION,
   CLASS_BODY_QUESTION,
+  DEFAULT_IMPORT_NAME,
   DISPATCH_QUESTION,
   ELEMENTS_RUN_QUESTION,
   type ExplainStats,
@@ -46,6 +47,7 @@ import {
   type HandedInAt,
   type HeldUses,
   HOLDERS_QUESTION,
+  NAMESPACE_IMPORT_NAME,
   PASSED_THROUGH_ANSWER,
   PASSED_THROUGH_QUESTION,
   proofRules,
@@ -2226,7 +2228,11 @@ export class ResolutionStore {
         continue;
       }
       const name = String(tuple[3]);
-      if (name === importName) {
+      // Calling a whole module, as `require("p")()` does, calls its default.
+      if (
+        name === importName ||
+        (name === NAMESPACE_IMPORT_NAME && importName === DEFAULT_IMPORT_NAME)
+      ) {
         return true;
       }
       if (

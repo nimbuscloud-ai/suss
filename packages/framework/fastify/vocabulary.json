@@ -1,6 +1,5 @@
 {
-  "fastify": "fastify: the default export, called to build an app",
-  "Fastify": "fastify: the named export, called to build an app",
+  "fastify": "fastify: the named export, called to build an app",
   "code": "fastify: reply method setting the status code",
   "status": "fastify: reply method setting the status code, Express compatible alias",
   "send": "fastify: reply method sending a body",

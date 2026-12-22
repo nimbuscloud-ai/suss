@@ -70,6 +70,28 @@ describe("axiosPack — pack shape", () => {
 });
 
 describe("axiosPack — integration", () => {
+  it.each([
+    'import http from "axios";',
+    'const http = require("axios");',
+    'const http = require("axios").default;',
+    'const { default: http } = require("axios");',
+  ])("reads a request after %s", async (load) => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `${load}
+      export async function load() { return http.get("https://api.example.com/orders"); }`,
+    );
+    const [summary] = await createTypeScriptAdapter({
+      project,
+      frameworks: [axiosPack()],
+    }).extractAll();
+    expect(summary?.identity.boundaryBinding?.semantics).toMatchObject({
+      method: "GET",
+      path: "/orders",
+    });
+  });
+
   it("discovers axios.get(url) and extracts GET + path from arg 0", async () => {
     const project = createTestProject();
     project.createSourceFile(
