@@ -386,7 +386,7 @@ describe("inspect output snapshots", () => {
       "+ LOADERS[kind], which may run loadUser or loadTeam\n",
     );
     expect(two).toContain(
-      "reads postgresql:users  through LOADERS[kind], which may run loadUser\n",
+      "reads postgresql:users  through LOADERS[kind], which may run loadTeam\n",
     );
 
     expect(

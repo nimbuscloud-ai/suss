@@ -35,11 +35,15 @@ Walking those edges is a job the engine does well. You follow an edge to a node,
 
 ## Call reach
 
-`readCallFacts` turns the calls a set of summaries records into one-hop datalog facts. From those facts it works out which functions end up calling into a target and which ones a function ends up calling, with the shortest call path for each. `suss ask` runs its reach questions on these facts, and `inspect --diff` walks the edges they give. They live here so a check that needs to know what reaches what can use them without going through the CLI. Working out which functions a typed spelling means stays in the CLI, next to the resolver `--at` uses.
+`readCallFacts` turns the calls a set of summaries records into one-hop datalog facts. From those facts it works out which functions end up calling into a target and which ones a function ends up calling, with the best call path for each. `suss ask` runs its reach questions on these facts, and `inspect` walks the edges they give with `functionsFrom`, because it asks about every route at once. They live here so a check that needs to know what reaches what can use them without going through the CLI. Working out which functions a typed spelling means stays in the CLI, next to the resolver `--at` uses.
+
+A call such as `HANDLERS[kind](x)` may run the function at the end of a path, or it may run another one. When there is a path without such a call, the function surely runs, and that is the path to show even if it is longer. `compareChains` puts the path with fewer of these calls first, then the one with fewer calls in all, then the one whose callees sort first.
+
+It counts them for a reason. Both searches keep one path per function and add calls to it as they go, which finds the best path only when adding the same call to two paths can't change which of them is better. If it asked only whether a path has such a call, a short path with one of them could lose to a longer certain path, and then win again once both had one. The answer would depend on the order the calls were read in.
 
 ## How a construct is used
 
-`constructUsage` takes a helper the team wrote, or a boundary, and gives back every call into it, grouped by what each call passes into the boundary, with the callers and the entry points that reach them. `suss ask "how is <unit> used"` prints it. The reach helpers ask uses, such as `ownBoundariesOf` and `shortestFirst`, live here too, so the map and MCP get the answer the CLI gives. `src/constructs/README.md` explains how calls are grouped.
+`constructUsage` takes a helper the team wrote, or a boundary, and gives back every call into it, grouped by what each call passes into the boundary, with the callers and the entry points that reach them. `suss ask "how is <unit> used"` prints it. The reach helpers ask uses, such as `ownBoundariesOf` and `surestFirst`, live here too, so the map and MCP get the answer the CLI gives. `src/constructs/README.md` explains how calls are grouped.
 
 ## Confidence and causes
 

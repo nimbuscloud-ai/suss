@@ -10,6 +10,7 @@
 
 import { bindingIs } from "@suss/behavioral-ir";
 import {
+  compareChains,
   functionOf,
   touchesOfUnits,
   touchesReached,
@@ -47,7 +48,7 @@ export function gatherReach(
 
   for (const entry of entries) {
     const code = servedBy.get(entry) ?? [];
-    const reached = shortestOfAll(
+    const reached = bestOfAll(
       code.map((summary) => each.get(functionOf(summary))?.functions),
     );
     const touches = oneTouchPerCall(
@@ -80,15 +81,15 @@ export function recordsUnfollowedCall(summary: BehavioralSummary): boolean {
   return summary.gaps.some((gap) => gap.type === "unfollowedCall");
 }
 
-/** Every function any of the maps reaches, with the shortest path among them. */
-function shortestOfAll(
+/** Every function any of the maps reaches, with the best path among them. */
+function bestOfAll(
   maps: ReadonlyArray<ReadonlyMap<FunctionKey, CallPath> | undefined>,
 ): Map<FunctionKey, CallPath> {
   const merged = new Map<FunctionKey, CallPath>();
   for (const map of maps) {
     for (const [fn, path] of map ?? []) {
       const seen = merged.get(fn);
-      if (seen === undefined || path.length < seen.length) {
+      if (seen === undefined || compareChains(path, seen) < 0) {
         merged.set(fn, path);
       }
     }

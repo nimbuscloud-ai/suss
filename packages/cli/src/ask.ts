@@ -32,7 +32,7 @@ import {
   providesKeyOf,
   type ReachedTouch,
   reachedFunctions,
-  shortestFirst,
+  surestFirst,
   type TargetTouch,
   touchesOfUnits,
   touchesReached,
@@ -985,7 +985,7 @@ function answerReachedBy(subject: string, loaded: LoadedSummaries): Answer {
         ];
   const items: AnswerItem[] = [];
   const said = new Set<string>();
-  for (const [fn, through, possible] of shortestFirst(reaching, facts)) {
+  for (const [fn, through, possible] of surestFirst(reaching, facts)) {
     for (const own of ownBoundariesOf(facts, fn)) {
       const hops =
         through.length === 0 ? "" : `, by calling ${through.join(", then ")}`;

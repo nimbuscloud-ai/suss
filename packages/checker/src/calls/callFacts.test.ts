@@ -306,6 +306,19 @@ describe("readCallFacts, a call that takes its function from a table", () => {
     ]);
   });
 
+  it("doesn't call it possible when the same call is also recorded as certain", () => {
+    const both = unit("both", [
+      calls("run", undefined, { possibleSummaries: [init.identity.id ?? ""] }),
+      calls("run", init),
+    ]);
+    expect(
+      readCallFacts([init, both]).callersOf({
+        functions: [functionOf(init)],
+        keys: [],
+      }),
+    ).toEqual([{ caller: functionOf(both), callee: "run" }]);
+  });
+
   it("leaves the possible calls out when asked for the ones the source settles", () => {
     const start = functionOf(dispatch);
     expect(
@@ -320,6 +333,97 @@ describe("readCallFacts, a call that takes its function from a table", () => {
     const reached = facts.reachedFromEach([start], { paths: false }).get(start);
     expect(reached?.functions.size).toBe(2);
     expect([...(reached?.functions.values() ?? [])]).toEqual([[], []]);
+  });
+});
+
+describe("readCallFacts, which chain it keeps", () => {
+  const mayRun = (callee: string, target: BehavioralSummary): Effect =>
+    calls(callee, undefined, { possibleSummaries: [target.identity.id ?? ""] });
+
+  /** The callees from `start` to `end`, as each of the three questions finds them. */
+  const chains = (
+    summaries: BehavioralSummary[],
+    start: BehavioralSummary,
+    end: BehavioralSummary,
+  ): string[][] => {
+    const facts = readCallFacts(summaries);
+    const [from, to] = [functionOf(start), functionOf(end)];
+    return [
+      facts.reachedFrom([from]).get(to),
+      facts.reaching({ functions: [to], keys: [] }).get(from),
+      facts.reachedFromEach([from]).get(from)?.functions.get(to),
+    ].map((chain) => callSpellings(chain ?? []));
+  };
+
+  it("takes a certain call over a possible one whose callee sorts first", () => {
+    const created = unit("onCreated");
+    const handler = unit("handler", [
+      mayRun("HANDLERS[kind]", created),
+      calls("onCreated", created),
+    ]);
+    expect(chains([created, handler], handler, created)).toEqual([
+      ["onCreated"],
+      ["onCreated"],
+      ["onCreated"],
+    ]);
+  });
+
+  it("takes a longer chain of certain calls over a possible one", () => {
+    const store = unit("store");
+    const service = unit("service", [calls("store", store)]);
+    const route = unit("route", [
+      mayRun("STEPS[at]", store),
+      calls("service", service),
+    ]);
+    expect(chains([store, service, route], route, store)).toEqual([
+      ["service", "store"],
+      ["service", "store"],
+      ["service", "store"],
+    ]);
+  });
+
+  it("takes the chain with fewer possible calls, however many it has in all", () => {
+    const store = unit("store");
+    const near = unit("near", [mayRun("NEAR[at]", store)]);
+    const last = unit("last", [calls("store", store)]);
+    const far = unit("far", [calls("last", last)]);
+    const route = unit("route", [
+      mayRun("ROUTE[at]", near),
+      mayRun("FAR[at]", far),
+    ]);
+    expect(chains([store, near, last, far, route], route, store)).toEqual([
+      ["FAR[at]", "last", "store"],
+      ["FAR[at]", "last", "store"],
+      ["FAR[at]", "last", "store"],
+    ]);
+  });
+
+  it("takes the shorter chain when a job runs later on it, since the job does run", () => {
+    const channel = messageBusBinding({
+      recognition: "activejob",
+      messageBus: "activejob",
+      channel: "ExportJob",
+    });
+    const job: BehavioralSummary = {
+      ...unit("perform"),
+      kind: "consumer",
+      identity: { ...unit("perform").identity, boundaryBinding: channel },
+    };
+    const middle = unit("middle", [calls("perform", job)]);
+    const route = unit("route", [
+      {
+        type: "interaction",
+        binding: channel,
+        callee: "ExportJob.perform_later",
+        interaction: { class: "message-send" },
+      },
+      calls("middle", middle),
+    ]);
+    expect(chains([job, middle, route], route, job)).toEqual([
+      ["ExportJob.perform_later"],
+      ["ExportJob.perform_later"],
+      ["ExportJob.perform_later"],
+    ]);
   });
 });
 

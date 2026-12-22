@@ -88,6 +88,11 @@ function reportedByItsOwnPass(summary: BehavioralSummary): boolean {
 export { checkBodyCompatibility } from "./body/bodyCompatibility.js";
 export { bodyShapesMatch, compareBodyShapes } from "./body/bodyMatch.js";
 export { describeShape } from "./body/shapeDifferences.js";
+export {
+  compareChains,
+  functionsFrom,
+  possibleCallsOn,
+} from "./calls/callChains.js";
 export { calledMethod, methodName } from "./calls/calledName.js";
 export {
   type CallEdge,
@@ -250,7 +255,7 @@ export {
   type ReachedTouch,
   reachedFunctions,
   servesItself,
-  shortestFirst,
+  surestFirst,
   touchesReached,
 } from "./reach/unitReach.js";
 export { checkRenderProps } from "./render/renderProps.js";
