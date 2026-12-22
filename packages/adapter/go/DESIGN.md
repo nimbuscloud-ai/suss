@@ -877,6 +877,26 @@ response in doubt. `http.NewResponseController` goes there with
 `returnsResponse`, so a `Flush` on the controller is read as a flush of
 the writer.
 
+A router's response object is often a `context.Context` too, and
+handlers pass it to their services. A function can't respond through a
+parameter of that type unless it turns the context back into what it was.
+What suss does with such a call depends on what it can see:
+
+| The call goes to | What suss does |
+|---|---|
+| one function of the run | It reads the function. A type assertion there gives the response back, so what is sent through it is read. A type switch leaves the status in doubt. |
+| an interface's method with several implementations in the run | It reads each one, and the status is in doubt unless all of them leave the context alone. |
+| an interface's method with none, or a field or a local name of a function type | It goes by the parameter's declared type. A `context.Context` can't respond, and any other type may. |
+| a library's function | It doesn't know the parameter's type, so the status is in doubt. |
+
+A result declared as a `context.Context` may be the one that was passed
+in, so it counts as the response too.
+
+suss can be wrong in two places here. An implementation it didn't find
+could turn the context back and respond. A router's context can also give
+itself back from its own `Value` method, as gin's does for
+`gin.ContextKey`, and the reader doesn't follow that.
+
 `randomHandlers.test.ts` checks all of this on made-up handlers. It works
 out what each one sends for several inputs, and fails when suss gives a
 certain status that a run didn't send or has no branch for a run.
@@ -892,8 +912,8 @@ names exactly.
 
 #### What the response reader leaves unread
 
-- A method called through an interface, since the call has no one
-  target.
+- A method called through an interface with several implementations in
+  the run, or none, unless all it gets of the response is a context.
 - A builder that goes somewhere the reader doesn't follow: a map, a
   list, a channel, a package variable, or a pointer moved to another
   builder. A field a loop sets is left as the expression from the loop
