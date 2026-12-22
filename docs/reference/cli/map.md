@@ -36,9 +36,9 @@ suss map [<directory>] [--dir <summaries>] [-o <page.html>] [--json] [--confiden
 | `--confidence <level>` | `high` leaves the findings suss marked low confidence off the page and out of its counts. `low` keeps every finding, and the page's Findings tab can filter by confidence either way. | `low` |
 | `--links <target>` | `editor` links each line to the file on disk, in VS Code, Cursor or the browser, which the page lets you pick. `github` links to the file on GitHub at the commit that was read, and leaves this machine's folders out of the page. Use `github` for a page you publish. | `editor` |
 | `--cache-dir <path>` | Where the page, the summaries and the extraction cache go. See [Cache and files](/reference/cli/#where-suss-writes). | `.suss` in the project |
-| `--jobs <n>` | How many reads run at once. | up to 4 |
+| `--jobs <n>` | How many reads run at once. They split the memory, so a higher number gives each one a smaller heap. | up to 4 |
 | `--read-timeout <minutes>` | How long one read may run before it is stopped. `0` turns the limit off. | `20` |
-| `--read-memory <MB>` | The heap one read may grow to. | the heap one `suss` run gets, at most 8192 |
+| `--read-memory <MB>` | The heap one read may grow to. | an even share of [the machine's memory](/reference/cli/#memory), at most 16384 |
 
 An `-o` path ending in `.html` or `.htm` with `--json`, or in `.json` without it, is a usage error.
 

@@ -7,13 +7,19 @@
  * out of memory is stopped without taking the others with it. A monorepo
  * can list over a hundred reads, and one of them can run for half an
  * hour, so the defaults stop a read after twenty minutes and run up to four
- * at once. Fewer run at once when the machine does not have the memory
- * for four reads at full heap.
+ * at once. Fewer run at once when the machine can't give each of them
+ * enough heap, and a project with a large read needs more for each. The
+ * reads that run together share the machine's memory.
  */
 
 import os from "node:os";
 
-import { availableMemoryMb, heapSizeFor } from "./heapSize.js";
+import {
+  availableMemoryMb,
+  heapSizeFor,
+  heapSizeIn,
+  processesThatFit,
+} from "./heapSize.js";
 import { UsageError } from "./usageError.js";
 
 export interface ReadLimits {
@@ -23,14 +29,22 @@ export interface ReadLimits {
   timeoutMs: number;
   /** The V8 heap one read may grow to, in megabytes. */
   memoryMb: number;
+  /** The machine's memory when suss picked `memoryMb` from it. Absent when the user picked the size. */
+  machineMb?: number;
 }
 
 export const DEFAULT_READ_TIMEOUT_MINUTES = 20;
 
 const MOST_JOBS_BY_DEFAULT = 4;
 
-/** Reads at full heap may use this share of memory between them. */
-const SHARE_OF_MEMORY = 0.75;
+// Size doesn't predict how much memory a read needs, but it does set the
+// largest apart: of 33 measured, all that peaked above 6 GB loaded at least
+// 13 MB of source. This is lower than that to leave a margin.
+const LARGE_SOURCE_MB = 8;
+
+/** Reads run side by side only when each can have this much heap. */
+const HEAP_WITH_A_LARGE_READ_MB = 8192;
+const HEAP_WITHOUT_ONE_MB = 6144;
 
 /** The flags that set the limits, as `parseArgs` takes them. */
 export const READ_LIMIT_OPTIONS = {
@@ -49,38 +63,106 @@ export const READ_LIMIT_FLAGS = Object.keys(
   READ_LIMIT_OPTIONS,
 ) as (keyof typeof READ_LIMIT_OPTIONS)[];
 
-/** The limits the flags ask for, with a default for each flag left off. */
-export function readLimitsFrom(
+interface Machine {
+  memoryMb: number;
+  cpus: number;
+  /** NODE_OPTIONS, whose heap size counts for every read unless `--read-memory` gives one. */
+  nodeOptions?: string | undefined;
+}
+
+/** What the user asked for, before suss knows how large the project's reads are. */
+export interface ReadLimitChoices {
+  timeoutMs: number;
+  /** How many reads to run at once. Null leaves it to suss. */
+  jobs: number | null;
+  /** The heap each read may grow to, in megabytes. Null leaves it to suss. */
+  memoryMb: number | null;
+  machine: Machine;
+}
+
+/** What the flags and NODE_OPTIONS ask for. A flag with a bad value throws. */
+export function readLimitChoices(
   flags: ReadLimitFlags,
-  machine: { memoryMb: number; cpus: number } = thisMachine(),
-): ReadLimits {
-  const memoryMb =
-    flags["read-memory"] === undefined
-      ? heapSizeFor(machine.memoryMb)
-      : wholeNumber("--read-memory", flags["read-memory"], 1, "megabytes");
+  machine: Machine = thisMachine(),
+): ReadLimitChoices {
   const timeoutMinutes =
     flags["read-timeout"] === undefined
       ? DEFAULT_READ_TIMEOUT_MINUTES
       : minutes(flags["read-timeout"]);
-  const jobs =
-    flags.jobs === undefined
-      ? defaultJobs(machine, memoryMb)
-      : wholeNumber("--jobs", flags.jobs, 1, "reads");
-  return { jobs, timeoutMs: Math.round(timeoutMinutes * 60_000), memoryMb };
+  return {
+    timeoutMs: Math.round(timeoutMinutes * 60_000),
+    jobs:
+      flags.jobs === undefined
+        ? null
+        : wholeNumber("--jobs", flags.jobs, 1, "reads"),
+    memoryMb: chosenHeapMb(flags, machine),
+    machine,
+  };
 }
 
-function defaultJobs(
-  machine: { memoryMb: number; cpus: number },
-  memoryMb: number,
-): number {
-  const fitInMemory = Math.floor(
-    (machine.memoryMb * SHARE_OF_MEMORY) / memoryMb,
-  );
+/** The limits a project's reads run under, given the megabytes of source each extract loads. */
+export function limitsForReads(
+  choices: ReadLimitChoices,
+  sourceMb: readonly number[],
+): ReadLimits {
+  const { timeoutMs, machine } = choices;
+  if (choices.memoryMb !== null) {
+    const { memoryMb } = choices;
+    const jobs = choices.jobs ?? jobsWithHeap(machine, memoryMb);
+    return { jobs, timeoutMs, memoryMb };
+  }
+  return {
+    ...shareOfMemory(sourceMb, machine, choices.jobs),
+    timeoutMs,
+    machineMb: machine.memoryMb,
+  };
+}
+
+/**
+ * How many reads run at once and the heap each gets, from the megabytes
+ * of source each one loads and the machine's memory. `chosenJobs` is the
+ * user's own number, when they gave one.
+ */
+export function shareOfMemory(
+  sourceMb: readonly number[],
+  machine: Machine,
+  chosenJobs: number | null = null,
+): { jobs: number; memoryMb: number } {
+  const needsMb = sourceMb.some((mb) => mb >= LARGE_SOURCE_MB)
+    ? HEAP_WITH_A_LARGE_READ_MB
+    : HEAP_WITHOUT_ONE_MB;
+  const jobs = chosenJobs ?? jobsWithHeap(machine, needsMb);
+  // Fewer reads than jobs leaves each of them a larger share.
+  const atOnce = Math.max(1, Math.min(jobs, sourceMb.length));
+  return { jobs, memoryMb: heapSizeFor(machine.memoryMb, atOnce) };
+}
+
+/** The heap a read gets with nothing running beside it. A size the user picked stays as it is. */
+export function heapForOneRead(limits: ReadLimits): number {
+  return limits.machineMb === undefined
+    ? limits.memoryMb
+    : heapSizeFor(limits.machineMb);
+}
+
+function chosenHeapMb(flags: ReadLimitFlags, machine: Machine): number | null {
+  if (flags["read-memory"] !== undefined) {
+    return wholeNumber("--read-memory", flags["read-memory"], 1, "megabytes");
+  }
+  return heapSizeIn(machine.nodeOptions);
+}
+
+/** How many reads run at once by default, when each needs this much heap. */
+function jobsWithHeap(machine: Machine, heapMb: number): number {
+  const fitInMemory = processesThatFit(machine.memoryMb, heapMb);
   return Math.max(1, Math.min(MOST_JOBS_BY_DEFAULT, machine.cpus, fitInMemory));
 }
 
-function thisMachine(): { memoryMb: number; cpus: number } {
-  return { memoryMb: availableMemoryMb(), cpus: os.availableParallelism() };
+function thisMachine(): Machine {
+  return {
+    memoryMb: availableMemoryMb(),
+    cpus: os.availableParallelism(),
+    nodeOptions: process.env.NODE_OPTIONS,
+  };
 }
 
 function wholeNumber(

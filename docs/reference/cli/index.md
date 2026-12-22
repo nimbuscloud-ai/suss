@@ -124,13 +124,27 @@ The checkout that is writing keeps what it stored however large it is. What a re
 
 ## Memory
 
-suss runs with a V8 heap limit of 8 GB. Node picks a smaller limit from the machine's memory, about 4 GB on a 16 GB machine. Extracting a large TypeScript service with every pack `suss init` suggests can use more than that, and under Node's limit such a run stops partway with "JavaScript heap out of memory".
+suss picks a V8 heap limit from the memory of the machine, or of the container when that has less. Node's own limit is about 4 GB on a 16 GB machine. A large project can need more than that, and under Node's limit such a run stops partway with "JavaScript heap out of memory".
 
-To choose the size yourself, put it in `NODE_OPTIONS`. suss leaves a size set there alone, whether it is larger or smaller than its own:
+A bare `check` or `map` reads a project in several processes at once, and they share the memory. When one of the reads has 8 MB of source or more, suss may run fewer at once and give each one a larger heap:
+
+| Machine or container | One read | Three reads, all under 8 MB | Three reads, one of them larger |
+|---|---|---|---|
+| 8 GB | 5 GB | one at a time, 5 GB each | one at a time, 5 GB each |
+| 16 GB | 11 GB | one at a time, 11 GB each | one at a time, 11 GB each |
+| 24 GB | 16 GB | two at a time, 8 GB each | two at a time, 8 GB each |
+| 32 GB | 16 GB | three at a time, 7 GB each | two at a time, 11 GB each |
+| 64 GB | 16 GB | three at a time, 15 GB each | three at a time, 15 GB each |
+
+The reads together stay under three quarters of the memory, counting the 1 GB or so each process uses beside its heap. suss can't see what other programs use, so several suss commands at once can still run a machine out of memory.
+
+To choose the size yourself, put it in `NODE_OPTIONS`. suss uses a size set there as it is, for every read:
 
 ```bash
 NODE_OPTIONS=--max-old-space-size=12288 suss extract
 ```
+
+On `check` and `map`, `--read-memory` does the same and wins over `NODE_OPTIONS`.
 
 ### Memory cost
 
@@ -139,8 +153,6 @@ The limit is a ceiling on growth. A small project doesn't use more memory than i
 A large one uses more, because V8 lets the heap grow before it collects garbage instead of collecting over and over near a lower limit. On a NestJS service of about 7,000 units with eleven packs, peak memory went from 4.7 GB to 6.2 GB, and the run got faster.
 
 If memory matters more than time on a large project, set a lower size as shown above.
-
-On a machine or container with less than about 11 GB, suss keeps the limit to three quarters of the memory there. A run that outgrows it then stops with V8's heap error, and the operating system doesn't have to kill it.
 
 ### Raising the limit
 

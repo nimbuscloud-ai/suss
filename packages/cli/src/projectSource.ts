@@ -178,9 +178,34 @@ export function extractReadsAnything(
   return false;
 }
 
+/**
+ * The megabytes of source an extract of `root` loads. Files outside
+ * `root` that the tsconfig includes count, since they take memory too.
+ * Files that only an import reaches are left out.
+ */
+export function extractSourceMb(
+  root: string,
+  language: Language,
+  tsconfig?: string,
+): number {
+  const candidates =
+    language === "typescript"
+      ? typescriptCandidates(root, tsconfig)
+      : filesInProject(root, root, language, 0);
+  let bytes = 0;
+  for (const file of candidates) {
+    if (languageOfFile(file) === language) {
+      bytes += fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+    }
+  }
+  return bytes / (1024 * 1024);
+}
+
 /** The files an extract of `root` walks, before it keeps the ones under `root`. */
-function typescriptCandidates(root: string): Iterable<string> {
-  const tsconfig = findNearestTsconfig(root);
+function typescriptCandidates(
+  root: string,
+  tsconfig: string | null = findNearestTsconfig(root),
+): Iterable<string> {
   if (tsconfig !== null) {
     return readTsconfigFileList(tsconfig);
   }
