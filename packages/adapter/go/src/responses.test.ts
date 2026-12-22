@@ -1606,6 +1606,88 @@ sw:
     ]);
   });
 
+  it("still sends the status an earlier statement of a block around the response wrote", async () => {
+    const checks = Array.from(
+      { length: 9 },
+      (_, at) => `	if r.ContentLength == ${at} {
+		seen++
+	}`,
+    ).join("\n");
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+var seen int
+
+func add(w http.ResponseWriter, r *http.Request) {
+${checks}
+	if r.Method == "PUT" {
+		w.WriteHeader(204)
+		return
+	}
+	w.WriteHeader(201)
+	if seen > 0 {
+		json.NewEncoder(w).Encode(seen)
+	} else {
+		json.NewEncoder(w).Encode(0)
+	}
+}
+
+func poll(w http.ResponseWriter, r *http.Request) {
+	tries := 0
+again:
+	if tries < 3 {
+		tries++
+		goto again
+	}
+	w.WriteHeader(202)
+	json.NewEncoder(w).Encode(tries)
+}
+
+func jump(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "" {
+		goto failed
+	}
+	w.WriteHeader(201)
+	json.NewEncoder(w).Encode(seen)
+	return
+failed:
+	http.Error(w, "no", 500)
+}
+
+func later(w http.ResponseWriter, r *http.Request) {
+${checks}
+	json.NewEncoder(w).Encode(seen)
+	w.WriteHeader(201)
+}
+
+func mark(w http.ResponseWriter, r *http.Request) {
+${checks}
+	w.WriteHeader(203)
+}
+
+func marked(w http.ResponseWriter, r *http.Request) {
+	mark(w, r)
+	json.NewEncoder(w).Encode(seen)
+}
+`,
+    });
+    const statuses = async (declaration: string) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER),
+      ).map((text) => text.split(" when ")[0]);
+
+    expect(await statuses("func add")).toEqual(["201", "201", "204"]);
+    expect(await statuses("func poll")).toEqual(["202"]);
+    expect(await statuses("func jump")).toEqual(["201", "500"]);
+    expect(await statuses("func later")).toEqual(["200"]);
+    expect(await statuses("func marked")).toEqual(["203"]);
+  });
+
   it("reads nothing from a file the run didn't read", async () => {
     const project = await packProject({
       "app/app.go": `package app

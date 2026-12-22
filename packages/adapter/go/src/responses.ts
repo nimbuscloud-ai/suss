@@ -597,16 +597,31 @@ function readBody(scope: FollowingScope): BodyRead {
       node === null ? undefined : enumerated.placement.get(node)?.loopAround;
     return loopAround === undefined ? {} : { loopAround };
   };
+  // What a body whose paths weren't followed has still done by a node.
+  const stepsRunBy = (at: GoNode | null): Step[] => {
+    const hasRun = (statement: GoNode) =>
+      hasRunBy(at, statement, fn, enumerated.lowered.gotoLabels);
+    return [
+      ...writes
+        .filter(({ call }) => hasRun(call.parent ?? call))
+        .map(stepOfStatus),
+      ...terminals
+        .filter((one) => endsItsPath(one) && hasRun(one.statement))
+        .map(() => ({ kind: "responded" }) as const),
+    ];
+  };
   // A path that sent a response earlier sends nothing more. The steps a
   // terminal's own statement takes count as passed, so its own is left out.
   const onPaths = (at: GoNode | null): PathAt[] => {
     const { paths, marks } = pathsTo(at);
+    const certain = isPlaced ? [] : stepsRunBy(at);
     return paths.flatMap((path, index) => {
-      const steps = (marks[index] ?? []).flatMap((key) =>
+      const passed = (marks[index] ?? []).flatMap((key) =>
         (stepsAt.get(key) ?? []).filter(
           (step) => key.id !== at?.id || step.kind !== "responded",
         ),
       );
+      const steps = [...certain, ...passed];
       const state = steps.some((step) => step.kind === "responded")
         ? null
         : stateAfter([...atStart, ...steps], scope);
@@ -753,6 +768,33 @@ function stepOfStatus({ call, status, sends }: GoStatusWrite): Mark {
   return runsLater(call)
     ? { kind: "unread", call }
     : { kind: "status", first: status, last: status, sends, at: call };
+}
+
+/**
+ * Whether a statement has run by the time a later node does, whatever path
+ * led there, for a body whose paths suss didn't follow. That is true of an
+ * earlier statement of a block around the node, unless a `goto` can land
+ * between the two. A null node is the end of the function.
+ */
+function hasRunBy(
+  at: GoNode | null,
+  statement: GoNode,
+  fn: GoNode,
+  gotoLabels: readonly GoNode[],
+): boolean {
+  const { parent: list, endIndex } = statement;
+  const from = at === null ? fn.endIndex : at.startIndex;
+  const isAround =
+    at === null
+      ? list?.parent?.parent?.id === fn.id
+      : from >= endIndex && at.endIndex <= (list?.endIndex ?? endIndex);
+  const isLandedIn = gotoLabels.some(
+    (label) =>
+      label.parent?.id === list?.id &&
+      label.startIndex >= endIndex &&
+      label.startIndex <= from,
+  );
+  return isAround && !isLandedIn;
 }
 
 function stepOfCall(followed: Followed): Step {

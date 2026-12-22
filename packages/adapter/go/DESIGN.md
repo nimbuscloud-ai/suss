@@ -840,6 +840,10 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
 - A deferred call that sets a status runs after the statements below it,
   so its status never takes the place of theirs. The reader treats it as
   code it can't read.
+- A function with a `goto`, or with more paths than suss follows, still
+  sends a status that an earlier statement of the same block or of one
+  around it wrote, since that statement has always run. A label a `goto`
+  can land on between the two ends that.
 - A path that calls `w.WriteHeader(204)` and returns has sent a 204. For
   a library where setting a status doesn't send it, such a path gets a
   response only when the pack declares a return terminal.
