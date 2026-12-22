@@ -886,8 +886,9 @@ export function looksForRegistrations(
  * calls `express()`. The README's "a receiver is what the store says
  * it is" explains why widening this stays safe.
  *
- * A file that never imports the library can still register on a
- * router a project function returned, `const router = buildItems()`.
+ * A file that never imports the library is let through when an app was
+ * already followed into it. It can still register on a router a project
+ * function returned, `const router = buildItems()`.
  * It is let through only when one of `methods` is called on a variable
  * set to a call's result, so the store is asked about nothing else.
  */
@@ -900,7 +901,10 @@ export function storeCanFindSubjects(
   if (resolution === undefined) {
     return false;
   }
-  if (loadsOfModules(sourceFile, [match.importModule]).length > 0) {
+  if (
+    loadsOfModules(sourceFile, [match.importModule]).length > 0 ||
+    resolution.isGivenRoutable(sourceFile)
+  ) {
     return true;
   }
   return methods.length > 0 && callsOnCallResult(sourceFile, methods);

@@ -259,10 +259,8 @@ function heldEntries(
 }
 
 /**
- * Each route registered on an app or a router the pack builds in a file
- * whose registrations discovery does not read, such as a file that
- * imports the app and not the framework, unless a project helper's call
- * sites fill it in. It may serve its method on any path.
+ * Routes in files discovery doesn't read, such as one outside the walked
+ * directory. A route that a helper's call sites fill in isn't included.
  */
 function routesNotRead(
   pack: PatternPack,
