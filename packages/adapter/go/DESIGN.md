@@ -795,6 +795,13 @@ pack's terminals, which match a call by the position or role of the
 parameter it is made on, as `w.WriteHeader(404)` on a handler's
 `http.ResponseWriter`.
 
+- A pack that lists a function under `functionCall` says it responds. In
+  a handler, a call of one counts when it is passed the response object,
+  as `http.Error(w, "no", 400)` is, or when the handler returns what it
+  gives back, as `return web.NewHTTPError(400)` does. So
+  `http.Error(recorder, "no", 400)` sends nothing. A function that
+  returns something and also takes a writer goes under
+  `parameterArgumentCall`, which asks for the response object.
 - The status comes from the evaluator, and the body from the fact
   source, including what an encoder built on the writer encodes.
 - A status written earlier on the path, as `w.WriteHeader(201)` before
@@ -820,19 +827,38 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
 - A helper that writes its own parameter, as `if code == 0 { code = 500 }`
   does, is followed the same way, so a caller that passes 0 gets the 500
   and a caller that passes 404 gets the 404.
-- A function that calls itself is read again until its responses stop
-  changing, up to four times. The call back into it says nothing about
-  the inner call's own tests, since the same text there tests other
-  values, so those branches get an unmodeled condition instead.
+- So is a variable that a handler picks its status in, as in
+  `code := 500; if missing { code = 404 }; http.Error(w, "no", code)`.
+  The reader follows one that is passed to a call and is set to a status
+  somewhere. It leaves the status unread when a pointer, a function
+  literal or a loop can write the variable, or when it is one of several
+  results of a call.
+- A helper's paths become one branch per status, body and certainty. The
+  branch keeps the conditions its paths share and joins the others with
+  `or`, as in `r.Method == "" || r.Host == ""`. It gets an unmodeled
+  condition instead when that would take more than six tests. A certain
+  500 and a 500 in doubt stay two branches, because a single one would
+  have to be in doubt and hide that the other path is certain.
+- Two conditions with the same text are the same condition only when they
+  come from the same place in the code. Two calls that each test
+  `err != nil` test two different errors.
+- Functions that call each other in a circle are read in rounds. A call
+  back into the circle gets what the round before found, and the reading
+  ends when a round finds what the one before did, after eight rounds at
+  most. The call back says nothing about the inner call's own tests,
+  since the same text there tests other values, so those branches get an
+  unmodeled condition instead.
 - Since a helper is read without its caller, one read serves every call
   that gives it the same things, and the run keeps it. The reader reads
-  the helper again where the result could differ: when a function it
-  calls is already being read further up, when it would go past the
-  depth, and when it is passed a function literal. While a dependency
-  ledger observes the database, a read serves only the handler that
-  asked for it, because another handler's read wouldn't tell the ledger
-  what this one depends on. One handler reads a function given the same
-  things 16 times at most, and the call is unread after that.
+  the helper again where the result could differ: at another depth when
+  the limit cut it short, and when it is passed a function literal. A
+  handler gets the same branches whichever handler was read before it.
+  While a dependency ledger observes the database, a read serves only the
+  handler that asked for it, because another handler's read wouldn't tell
+  the ledger what this one depends on.
+- A handler that middleware wraps, as in `auth(created)(w, r)`, isn't
+  read as `created`, since `auth` decides whether `created` runs. The
+  response is unread.
 - A path that calls `w.WriteHeader(204)` and returns has sent a 204. For
   a library where setting a status doesn't send it, such a path gets a
   response only when the pack declares a return terminal.
@@ -863,13 +889,24 @@ These are the cases a reader may not expect:
 
 - A deferred call runs when the function leaves, in reverse order, with
   the arguments it had at the `defer`. It sends its status only when
-  nothing was sent before. A deferred function that recovers puts its own
-  status in doubt when the handler had sent one and could still panic.
+  nothing was sent before.
+- The status a recovering `defer` sends is certain only when nothing can
+  panic after a response was sent, in the handler or in a helper. A
+  handler that calls `audit.Log("created")` after `w.WriteHeader(201)`
+  may panic there, and then the 500 is never sent.
 - `controller.Flush()` can fail and send nothing, so a status after it is
   in doubt. `w.(http.Flusher).Flush()` can't fail, and sends a 200.
-- `json.NewEncoder(w).Encode(v)` can also fail before it writes. On the
-  path where its error isn't nil, a status written next is in doubt.
+- `json.NewEncoder(w).Encode(v)` can also fail before it writes, and a
+  handler may then send something else. The next section says what suss
+  does with it.
 - A 1xx status other than 101 isn't the response, so the next one is sent.
+- A method called on one field of a builder, as `b.headers.Set("a", "b")`
+  is, can have a pointer to that field and to nothing else of the
+  builder's. The other fields stay as they were, unless the field was
+  given the builder, as in `b.hooks = &hooks{of: b}`.
+- Something with a pointer to a field can change it while a helper runs.
+  That only matters when the helper stores a value in the field and then
+  reads it back. Its responses are then in doubt.
 
 A pack lists the library calls that take the writer and never send, such
 as `http.MaxBytesReader`, under `neverSends`, and those don't put a
@@ -894,13 +931,48 @@ A result declared as a `context.Context` may be the one that was passed
 in, so it counts as the response too.
 
 suss can be wrong in two places here. An implementation it didn't find
-could turn the context back and respond. A router's context can also give
+could turn the context back and respond. It doesn't find one when the
+service is a field of the handler's receiver, as in `s.store.Save(c)`,
+which is how most Go services are written. A router's context can also give
 itself back from its own `Value` method, as gin's does for
 `gin.ContextKey`, and the reader doesn't follow that.
 
 `randomHandlers.test.ts` checks all of this on made-up handlers. It works
-out what each one sends for several inputs, and fails when suss gives a
-certain status that a run didn't send or has no branch for a run.
+out what each one sends for several inputs, and for encoders that fail.
+The test fails when:
+
+- suss gives a certain status that a run didn't send
+- a run has no branch
+- a statement that can't change a status, such as `b.headers.Set`, changes
+  which runs get a certain one
+- more than a few branches have conditions that rule each other out
+
+#### When a response fails
+
+```go
+if err := json.NewEncoder(w).Encode(v); err != nil {
+	http.Error(w, "no", 500)
+}
+```
+
+An encoder that fails before it writes hasn't sent a status, so the 500 is
+what the client gets. One that fails halfway has sent a 200 already. The
+handler gets two branches: the 200 when `err` is nil, and the 500 in doubt
+when it isn't.
+
+| What the code does with the error | What suss does |
+|---|---|
+| tests it, and sends something or panics | It lists both, as above. |
+| sends a status first, and then encodes | It lists that status, since a failure comes too late to change it. |
+| returns it from a helper, as it is or wrapped by `fmt.Errorf` or `errors.Join` | The caller's test of the helper's error counts as the test. |
+| logs it and goes on, or doesn't test it | It takes the error as one that never comes, so the 200 is the only response. |
+
+This applies to every response a pack declares. `w.Write(b)` sends its
+status even when it returns an error, and a pack has no way to say that
+yet, so a 500 after a failed `Write` is in doubt though it's never sent.
+
+suss doesn't see a failure that a helper reports some other way, such as a
+`false`, or one that the handler returns for a framework to send.
 
 #### What it reads from the request
 
@@ -924,7 +996,26 @@ names exactly.
 - A package constant written as `http.StatusForbidden`. The facts stop at
   a name from a package outside the run, so neither evaluator has a value
   for it. One written as `403` reads.
-- A writer wrapped by a library, as `bufio.NewWriter(w)` does.
+- A writer wrapped by a library, as `bufio.NewWriter(w)` does. A status
+  sent on `w` after `gzip.NewWriter(w)` is in doubt, though the gzip
+  writer only passes bytes on and never sets a status. A pack has no way
+  to say that about a function yet. The most common case is a builder
+  that takes its compressor from a `sync.Pool`.
+- A writer wrapped by the project's own type, as in
+  `http.Error(&recorder{ResponseWriter: w}, "no", 400)`.
+- A function that gives back a handler, when the handler is called right
+  there, as in `http.HandlerFunc(show)(w, r)`,
+  `http.HandlerFunc(show).ServeHTTP(w, r)` or `auth(show)(w, r)`.
+- A generic helper whose type is written out, as in
+  `respond[User](w, 200, user)`. Without the type, `respond(w, 200, user)`
+  reads.
+- What a deferred function literal sends, as in
+  `defer func() { w.WriteHeader(code) }()`. One that recovers from a
+  panic and then calls `http.Error(w, "no", 500)` reads.
+- A builder's name that can refer to one of several builders. Every use
+  of it puts the statuses of all of them in doubt.
+- A status taken from an error, as in `http.Error(w, "no", err.Status)`,
+  or looked up in a map.
 - A status set as a property and sent after the handler returns, as
   `c.Err = err; return`.
 
