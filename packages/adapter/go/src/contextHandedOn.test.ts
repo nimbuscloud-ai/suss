@@ -222,9 +222,19 @@ func save(ctx context.Context, id string) string {
 }
 
 func saveAll(ctx context.Context) { save(ctx, "a"); save(ctx, "b") }
-${handlersThat({ direct: 'save(c, "a")', nested: "saveAll(c)" })}`);
 
-    expect(found).toEqual({ direct: CERTAIN, nested: CERTAIN });
+func saveIn(one store, ctx context.Context) { one.Create(ctx, "a") }
+${handlersThat({
+  direct: 'save(c, "a")',
+  nested: "saveAll(c)",
+  toOneFromLibrary: "saveIn(driver.Open(), c)",
+})}`);
+
+    expect(found).toEqual({
+      direct: CERTAIN,
+      nested: CERTAIN,
+      toOneFromLibrary: CERTAIN,
+    });
   });
 
   it("may respond when it turns the context back into what it was", async () => {
@@ -345,12 +355,35 @@ func inStruct(c *web.Context) {
 	s.store.Create(p, "a")
 	c.JSON(201, nil)
 }
+
+func wait(ctx context.Context) {
+	<-ctx.Done()
+	if ctx.Err() == nil {
+		s.store.Create(ctx, "a")
+	}
+}
+
+func inStructRead(c *web.Context) {
+	p := &page{Context: c, title: "a"}
+	wait(p)
+	c.JSON(201, nil)
+}
+
+func (p *page) fail() { p.JSON(400, nil) }
+
+func inStructSent(c *web.Context) {
+	p := &page{Context: c, title: "a"}
+	p.fail()
+	c.JSON(201, nil)
+}
 `);
 
     expect({ ...found, ...embedded }).toEqual({
       written: CERTAIN,
       toLibrary: DOUBTFUL,
       inStruct: CERTAIN,
+      inStructRead: CERTAIN,
+      inStructSent: DOUBTFUL,
     });
   });
 });

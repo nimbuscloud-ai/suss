@@ -888,6 +888,7 @@ What suss does with such a call depends on what it can see:
 | an interface's method with several implementations in the run | It reads each one, and the status is in doubt unless all of them leave the context alone. |
 | an interface's method with none, or a field or a local name of a function type | It goes by the parameter's declared type. A `context.Context` can't respond, and any other type may. |
 | a library's function | It doesn't know the parameter's type, so the status is in doubt. |
+| a method of something declared as a `context.Context`, such as `ctx.Err()` | It can't respond. |
 
 A result declared as a `context.Context` may be the one that was passed
 in, so it counts as the response too.

@@ -4,7 +4,8 @@
  * services. A function can't respond through a parameter of that type
  * unless it turns the context back into what it was, so where suss has no
  * body to read, the type its parameter is declared with decides. A
- * function suss can read is read instead.
+ * function suss can read is read instead. A method of the context itself,
+ * such as `ctx.Err()`, can't respond either.
  *
  * The declaration comes from an interface's method, or from the function
  * type of a field or a local name. A library suss didn't read has none.
@@ -57,10 +58,14 @@ export function handedAsContexts(
 ): HandedAsContexts {
   const signature = signatureOf(call, scope);
   const taken = declaredIn(signature, "parameters");
-  const contexts = handed.filter(
-    ({ position }) =>
-      typeof position === "number" && isContext(taken[position], scope),
-  );
+  const calledOn =
+    call.childForFieldName("function")?.childForFieldName("operand") ?? null;
+  const contexts = handed.filter(({ position }) => {
+    if (position === "receiver") {
+      return calledOn !== null && isContext(typeOf(calledOn, scope), scope);
+    }
+    return typeof position === "number" && isContext(taken[position], scope);
+  });
   const given = joined(contexts.map(({ held }) => held));
   const givenBack = declaredIn(signature, "result").map((type) =>
     isContext(type, scope) ? given : null,
@@ -93,7 +98,10 @@ function declaredIn(
   });
 }
 
-function isContext(type: Written | undefined, scope: GoResponseScope): boolean {
+function isContext(
+  type: Written | null | undefined,
+  scope: GoResponseScope,
+): boolean {
   return typesBehind(type ?? null, scope.run).some((one) => {
     const key = keyOfType(one, scope.run);
     return (
@@ -111,10 +119,14 @@ function signatureOf(call: GoNode, scope: GoResponseScope): Written | null {
   if (declared === null || declared.node.type === "method_elem") {
     return declared;
   }
-  const type = declared.node.parent?.childForFieldName("type") ?? null;
-  const behind =
-    type === null ? [] : typesBehind({ ...declared, node: type }, scope.run);
+  const behind = typesBehind(typeBeside(declared), scope.run);
   return behind.find(({ node }) => node.type === "function_type") ?? null;
+}
+
+/** The type written beside a name where it is declared. A name declared with `:=` has none. */
+function typeBeside(declared: Written): Written | null {
+  const type = declared.node.parent?.childForFieldName("type") ?? null;
+  return type === null ? null : { ...declared, node: type };
 }
 
 /** The method of an interface, the field or the local name that a callee reads. */
@@ -159,6 +171,13 @@ function typeOf(node: GoNode, scope: GoResponseScope): Written | null {
       ? null
       : (declaredIn(signature, "result")[0] ?? null);
   }
+  const declared =
+    node.type === "identifier" ? declarationRead(node, scope) : null;
+  const beside = declared === null ? null : typeBeside(declared);
+  if (beside !== null) {
+    return beside;
+  }
+  // The rules leave a parameter's type out when an argument passed to it has none, so they come second.
   const key = valueKeyOf(names, node);
   const own = run.db.lookup("instanceOf", 0, key).map((row) => String(row[1]));
   const [type, ...others] = new Set(
