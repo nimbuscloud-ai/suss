@@ -7,7 +7,7 @@
  * written as a named constant comes out as its number.
  */
 
-import { constantOf, literalOf, writtenLiteralOf } from "@suss/values";
+import { takenOverUnread, writtenLiteralOf } from "@suss/values";
 
 import { allChildren, children, field } from "../ast.js";
 import {
@@ -20,6 +20,7 @@ import { caseArmOf, patternTestText } from "./caseArms.js";
 
 import type { ComparisonOp, Predicate, ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
+import type { Value } from "@suss/values";
 import type { PyNode } from "../parser.js";
 import type { CaseArm, PatternTest } from "./caseArms.js";
 
@@ -51,18 +52,18 @@ function operatorText(node: PyNode): string {
  */
 export type GuardInputs = ReadonlyMap<number, ValueRef>;
 
+/** The one literal a value is. The default in `found or "UNKNOWN"` doesn't count when suss couldn't read `found`. */
+function settledLiteral(value: Value): ReturnType<typeof writtenLiteralOf> {
+  return takenOverUnread(value) ? undefined : writtenLiteralOf(value);
+}
+
 function valueRefOf(
   node: PyNode,
   facts: Database | undefined,
   inputs: GuardInputs | undefined,
 ): ValueRef {
-  const value = evaluatedValue(node, facts);
-  const constant = constantOf(value);
-  if (constant !== undefined) {
-    return { type: "literal", value: constant };
-  }
-  const literal = literalOf(value);
-  if (literal !== null) {
+  const literal = settledLiteral(evaluatedValue(node, facts));
+  if (literal !== undefined) {
     return { type: "literal", value: literal };
   }
   const input = inputs?.get(node.id);
@@ -83,6 +84,40 @@ function operandOf(node: PyNode): PyNode {
   return inner?.type === "named_expression"
     ? (field(inner, "value") ?? node)
     : node;
+}
+
+/**
+ * What a test is about. An input is given as the input, even when the
+ * callers suss read all pass it the same literal, since a test of a
+ * literal says nothing about when the path runs.
+ */
+function subjectRefOf(
+  node: PyNode,
+  facts: Database | undefined,
+  inputs: GuardInputs | undefined,
+): ValueRef {
+  const read = inputs?.get(node.id);
+  return read?.type === "input" ? read : valueRefOf(node, facts, inputs);
+}
+
+/** `left <op> right`. A literal beside something unread stays, as the status in `response.status_code == expected`. */
+function comparing(
+  left: PyNode,
+  op: ComparisonOp,
+  right: PyNode,
+  facts: Database | undefined,
+  inputs: GuardInputs | undefined,
+): Predicate {
+  const sides = [left, right].map((side) => valueRefOf(side, facts, inputs));
+  const refOf = sides.every(({ type }) => type === "literal")
+    ? subjectRefOf
+    : valueRefOf;
+  return {
+    type: "comparison",
+    left: refOf(left, facts, inputs),
+    op,
+    right: refOf(right, facts, inputs),
+  };
 }
 
 /**
@@ -124,7 +159,7 @@ function nullCheckOf(
 ): Predicate {
   return {
     type: "nullCheck",
-    subject: valueRefOf(subject, facts, inputs),
+    subject: subjectRefOf(subject, facts, inputs),
     negated,
   };
 }
@@ -143,12 +178,7 @@ function chainedComparison(
       const [left, right] = [operands[at], operands[at + 1]];
       return op === undefined || left === undefined || right === undefined
         ? null
-        : {
-            type: "comparison",
-            left: valueRefOf(left, facts, inputs),
-            op,
-            right: valueRefOf(right, facts, inputs),
-          };
+        : comparing(left, op, right, facts, inputs);
     });
   const read = pairs.filter((pair): pair is Predicate => pair !== null);
   return read.length < pairs.length ? opaqueOf(node) : joined("and", read);
@@ -183,18 +213,22 @@ function membershipOf(
   facts: Database | undefined,
   inputs: GuardInputs | undefined,
 ): Predicate | null {
-  const subject = valueRefOf(tested, facts, inputs);
+  const subject = subjectRefOf(tested, facts, inputs);
   const bounds = rangeBounds(collection, facts);
   if (bounds !== null) {
     return fromUpTo(subject, ...bounds);
   }
 
   const items = evaluatedValue(collection, facts);
-  if (items.kind !== "sequence" || items.items.length === 0) {
+  if (
+    items.kind !== "sequence" ||
+    items.items.length === 0 ||
+    takenOverUnread(items)
+  ) {
     return null;
   }
   const values = items.items.map((item) =>
-    item.presence === "optional" ? undefined : writtenLiteralOf(item.value),
+    item.presence === "optional" ? undefined : settledLiteral(item.value),
   );
   const settled = values.flatMap((value) =>
     value === undefined ? [] : [value],
@@ -225,7 +259,7 @@ function rangeBounds(
   }
   const [first, end, ...step] = children(
     call === null ? null : field(call, "arguments"),
-  ).map((argument) => constantOf(evaluatedValue(argument, facts)));
+  ).map((argument) => settledLiteral(evaluatedValue(argument, facts)));
   return typeof first === "number" &&
     typeof end === "number" &&
     step.length === 0
@@ -250,8 +284,8 @@ function classOfStatus(
   }
   const divided = field(left, "left");
   const by = field(left, "right");
-  const size = by === null ? null : constantOf(evaluatedValue(by, facts));
-  const quotient = constantOf(evaluatedValue(right, facts));
+  const size = by === null ? null : settledLiteral(evaluatedValue(by, facts));
+  const quotient = settledLiteral(evaluatedValue(right, facts));
   if (
     divided === null ||
     typeof size !== "number" ||
@@ -261,7 +295,7 @@ function classOfStatus(
     return null;
   }
   const within = fromUpTo(
-    valueRefOf(operandOf(divided), facts, inputs),
+    subjectRefOf(operandOf(divided), facts, inputs),
     quotient * size,
     (quotient + 1) * size,
   );
@@ -306,16 +340,9 @@ function comparisonOf(
   }
 
   const op = COMPARISONS[operator];
-  if (op === undefined) {
-    return opaqueOf(node);
-  }
-
-  return {
-    type: "comparison",
-    left: valueRefOf(left, facts, inputs),
-    op,
-    right: valueRefOf(right, facts, inputs),
-  };
+  return op === undefined
+    ? opaqueOf(node)
+    : comparing(left, op, right, facts, inputs);
 }
 
 type PatternReading<T> = {
@@ -327,12 +354,8 @@ type PatternReading<T> = {
 };
 
 const PATTERN_PREDICATES: PatternReading<Predicate> = {
-  equals: (test, facts, inputs) => ({
-    type: "comparison",
-    left: valueRefOf(test.subject, facts, inputs),
-    op: "eq",
-    right: valueRefOf(test.pattern, facts, inputs),
-  }),
+  equals: ({ subject, pattern }, facts, inputs) =>
+    comparing(subject, "eq", pattern, facts, inputs),
   isNone: (test, facts, inputs) =>
     nullCheckOf(test.subject, false, facts, inputs),
   matches: (test) => ({
@@ -416,7 +439,7 @@ export function predicateOf(
   ) {
     return {
       type: "truthinessCheck",
-      subject: valueRefOf(node, facts, inputs),
+      subject: subjectRefOf(node, facts, inputs),
       negated: false,
     };
   }

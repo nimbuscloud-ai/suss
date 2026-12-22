@@ -16,6 +16,7 @@ import { extractPythonProject } from "./project.js";
 
 import type {
   BehavioralSummary,
+  Predicate,
   ProvenanceEntry,
   ValueRef,
 } from "@suss/behavioral-ir";
@@ -482,6 +483,183 @@ describe("which part of the request a FastAPI parameter is", () => {
       ["session_id", "cookies", "session_id"],
       ["page", "queryParams", "page"],
     ]);
+  });
+});
+
+describe("what a condition tests", () => {
+  const literal = (value: string | number | boolean): ValueRef => ({
+    type: "literal",
+    value,
+  });
+  const input = (inputRef: string): ValueRef => ({
+    type: "input",
+    inputRef,
+    path: [],
+  });
+  const written = (sourceText: string): ValueRef => ({
+    type: "unresolved",
+    sourceText,
+  });
+  const equal = (left: ValueRef, right: ValueRef): Predicate => ({
+    type: "comparison",
+    left,
+    op: "eq",
+    right,
+  });
+  const either = (...operands: Predicate[]): Predicate => ({
+    type: "compound",
+    op: "or",
+    operands,
+  });
+
+  /** The first condition of the unit `name`, in a file with one app, `app`. */
+  async function firstTestOf(name: string, lines: string[]) {
+    const file = write("app/routes.py", [
+      "from fastapi import FastAPI, HTTPException",
+      "from vendor import found, given",
+      "",
+      "app = FastAPI()",
+      "",
+      ...lines,
+      "",
+    ]);
+    const unit = await unitNamed(name, [file], [fastapiLike]);
+    return unit.transitions.flatMap((t) => t.conditions)[0];
+  }
+
+  it.each<[string, string, string, Predicate]>([
+    [
+      "an equality",
+      'found(q) or "none"',
+      'kind == "none"',
+      equal(written("kind"), literal("none")),
+    ],
+    [
+      "a converted default",
+      'str(found(q) or "none")',
+      'kind == "none"',
+      equal(written("kind"), literal("none")),
+    ],
+    [
+      "a dictionary's default",
+      'given.get(q, "none")',
+      'kind == "none"',
+      equal(written("kind"), literal("none")),
+    ],
+    [
+      "a membership",
+      'found(q) or "none"',
+      'kind in {"", "none"}',
+      either(
+        equal(written("kind"), literal("")),
+        equal(written("kind"), literal("none")),
+      ),
+    ],
+    [
+      "a membership in a default list",
+      'given.kinds or ["a", "b"]',
+      "q in kind",
+      { type: "opaque", sourceText: "q in kind", reason: "complexExpression" },
+    ],
+    [
+      "a truth test",
+      "found(q) or True",
+      "kind",
+      { type: "truthinessCheck", subject: written("kind"), negated: false },
+    ],
+  ])(
+    "keeps the name of a value whose default suss could read and nothing else, in %s",
+    async (_, value, test, expected) => {
+      expect(
+        await firstTestOf("route", [
+          '@app.get("/orders")',
+          "def route(q: str):",
+          `    kind = ${value}`,
+          `    if ${test}:`,
+          "        raise HTTPException(status_code=404)",
+          "    return []",
+        ]),
+      ).toEqual(expected);
+    },
+  );
+
+  it.each<[string, string, Predicate]>([
+    ["an equality", 'kind == "a"', equal(input("kind"), literal("a"))],
+    [
+      "a membership",
+      'kind in ("a", "b")',
+      either(
+        equal(input("kind"), literal("a")),
+        equal(input("kind"), literal("b")),
+      ),
+    ],
+    [
+      "a null check",
+      "kind is None",
+      { type: "nullCheck", subject: input("kind"), negated: false },
+    ],
+    [
+      "a truth test",
+      "kind",
+      { type: "truthinessCheck", subject: input("kind"), negated: false },
+    ],
+    [
+      "a constant beside it",
+      "kind == FIRST",
+      equal(input("kind"), literal("a")),
+    ],
+  ])(
+    "keeps a parameter that a caller passes a literal, in %s",
+    async (_, test, expected) => {
+      const helper = (indent: string, self: string[]) => [
+        ...self,
+        `${indent}def pick(kind: str):`,
+        `${indent}    if ${test}:`,
+        `${indent}        return 1`,
+        `${indent}    raise HTTPException(status_code=404)`,
+      ];
+      const routes = (pick: string) => [
+        "",
+        '@app.get("/fixed")',
+        "def fixed():",
+        `    return ${pick}("a")`,
+        "",
+        '@app.get("/given")',
+        "def given_one(kind: str):",
+        `    return ${pick}(kind)`,
+      ];
+
+      expect(
+        await firstTestOf("pick", [
+          'FIRST = "a"',
+          ...helper("", []),
+          ...routes("pick"),
+        ]),
+      ).toEqual(expected);
+      expect(
+        await firstTestOf("pick", [
+          'FIRST = "a"',
+          "class Picks:",
+          ...helper("    ", ["    @staticmethod"]),
+          ...routes("Picks.pick"),
+        ]),
+      ).toEqual(expected);
+    },
+  );
+
+  it("gives a parameter's literal beside a value suss couldn't read", async () => {
+    expect(
+      await firstTestOf("check", [
+        "def check(response, expected):",
+        "    if response.status_code == expected:",
+        "        return 1",
+        "    raise HTTPException(status_code=502)",
+        "",
+        '@app.get("/orders")',
+        "def route(q: str):",
+        "    return check(found(q), 200)",
+      ]),
+    ).toMatchObject({ type: "comparison", op: "eq", right: literal(200) });
   });
 });
 
