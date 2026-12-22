@@ -192,6 +192,10 @@ ${handlersThat({
       turnsBack:
         "s.store.InTx(c, func(ctx context.Context) error { ctx.(*web.Context).JSON(400, nil); return nil })",
       besideResponse: 'driver.Put(c, func() { s.store.Create(c, "a") })',
+      inStruct: "driver.Run(driver.Options{Work: func() { c.JSON(400, nil) }})",
+      inList: "driver.Run([]func(){func() { c.JSON(400, nil) }})",
+      inOneOfTwo:
+        "work := func() { c.Err() }; work = func() { c.JSON(400, nil) }; driver.Run(work)",
     });
     const found = await sentBy(`
 var kept context.Context
@@ -213,6 +217,9 @@ ${quiet}${loud}`);
       sendsOn: DOUBTFUL,
       turnsBack: DOUBTFUL,
       besideResponse: DOUBTFUL,
+      inStruct: DOUBTFUL,
+      inList: DOUBTFUL,
+      inOneOfTwo: DOUBTFUL,
     });
   });
 
@@ -393,6 +400,38 @@ func (r *router) nested(c *web.Context) {
 `);
 
       expect(found).toEqual({ direct: DOUBTFUL, nested: DOUBTFUL });
+    },
+  );
+
+  // It comes out certain today, for the same reason.
+  it.fails(
+    "is read in the implementations of a service that an interface's method gives back",
+    async () => {
+      const found = await sentBy(`
+type saver interface{ Save(ctx context.Context) }
+
+type loud struct{}
+
+func (l *loud) Save(ctx context.Context) { ctx.(*web.Context).JSON(400, nil) }
+
+type savers interface{ Pick(id string) (saver, error) }
+
+type disk struct{}
+
+func (d *disk) Pick(id string) (saver, error) { return &loud{}, nil }
+
+type app struct{ savers savers }
+
+func start() *app { return &app{savers: &disk{}} }
+
+func (a *app) picked(c *web.Context) {
+	one, _ := a.savers.Pick("a")
+	one.Save(c)
+	c.JSON(201, nil)
+}
+`);
+
+      expect(found).toEqual({ picked: DOUBTFUL });
     },
   );
 });

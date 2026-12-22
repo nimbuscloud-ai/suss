@@ -943,13 +943,17 @@ A result declared as a `context.Context` may be the one that was passed
 in, so it counts as the response too. So does a literal's parameter, as in
 `s.store.InTx(c, func(tx context.Context) error { … })`.
 
-suss can be wrong in three places here. A function passed by its name, as
-in `s.store.InTx(c, s.saveAll)`, isn't read the way a literal is. An implementation it didn't find
-could turn the context back and respond. It doesn't find one when the
-service is a field of the handler's receiver, as in `s.store.Save(c)`,
-which is how most Go services are written. A router's context can also give
-itself back from its own `Value` method, as gin's does for
-`gin.ContextKey`, and the reader doesn't follow that.
+suss can give a certain status that is wrong in these cases:
+
+- An implementation it didn't find turns the context back and responds. It
+  doesn't find one when the service is a field of the handler's receiver,
+  as in `s.store.Save(c)`, which is how most Go services are written. It
+  doesn't find one either when an interface's method gives the service
+  back, as in `one, err := s.stores.Pick(id)`.
+- A function passed by its name, as in `s.store.InTx(c, s.saveAll)`, turns
+  the context back. suss doesn't read it the way it reads a literal.
+- A router's context gives itself back from its own `Value` method, as
+  gin's does for `gin.ContextKey`.
 
 `randomHandlers.test.ts` checks all of this on made-up handlers. It works
 out what each one sends for several inputs, and for encoders that fail.
