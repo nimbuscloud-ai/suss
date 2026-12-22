@@ -715,6 +715,95 @@ func MaxBytesReader(w http.ResponseWriter, r *http.Request) { w.WriteHeader(413)
   });
 });
 
+describe("net/http's calls that take the writer and never send", () => {
+  const LISTED: GoResponsePatterns = {
+    ...NET_HTTP,
+    neverSends: [
+      { functionName: "SetCookie", requiresImport: ["net/http"] },
+      { functionName: "MaxBytesReader", requiresImport: ["net/http"] },
+      {
+        functionName: "NewResponseController",
+        requiresImport: ["net/http"],
+        returnsResponse: true,
+      },
+    ],
+  };
+
+  it("leave the response read, and a flush through the controller sends it", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"net/http"
+	"time"
+
+	"example.com/audit"
+)
+
+func signIn(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: "session"})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func upload(w http.ResponseWriter, r *http.Request) {
+	body := http.MaxBytesReader(w, r.Body, 1024)
+	audit.Copy(body)
+	w.Write([]byte("ok"))
+}
+
+func slow(w http.ResponseWriter, r *http.Request) {
+	control := http.NewResponseController(w)
+	control.SetWriteDeadline(time.Time{})
+	w.WriteHeader(http.StatusCreated)
+}
+
+func events(w http.ResponseWriter, r *http.Request) {
+	control := http.NewResponseController(w)
+	if err := control.Flush(); err != nil {
+		http.Error(w, "too late", 500)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func inline(w http.ResponseWriter, r *http.Request) {
+	http.NewResponseController(w).Flush()
+	w.WriteHeader(http.StatusCreated)
+}
+
+func controlled(w http.ResponseWriter) *http.ResponseController {
+	return http.NewResponseController(w)
+}
+
+func helped(w http.ResponseWriter, r *http.Request) {
+	controlled(w).Flush()
+	w.WriteHeader(http.StatusCreated)
+}
+
+func handedOn(w http.ResponseWriter, r *http.Request) {
+	audit.Watch(http.NewResponseController(w))
+	w.WriteHeader(http.StatusCreated)
+}
+`,
+    });
+    const at = async (declaration: string) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, LISTED, WRITER),
+      );
+
+    expect(await at("func signIn")).toEqual(["204 when always"]);
+    expect(await at("func upload")).toEqual(["200 when always"]);
+    expect(await at("func slow")).toEqual(["201 when always"]);
+    expect(await at("func events")).toEqual([
+      "200 when err != nil",
+      "200 when not err != nil",
+    ]);
+    expect(await at("func inline")).toEqual(["200 when always"]);
+    expect(await at("func helped")).toEqual(["200 when always"]);
+    expect(await at("func handedOn")).toEqual(["201 (in doubt) when always"]);
+  });
+});
+
 describe("a flush", () => {
   it("sends 200 where the path set no status, so one set after it is too late", async () => {
     const project = await packProject({

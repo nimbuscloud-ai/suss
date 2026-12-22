@@ -46,7 +46,7 @@ export interface GoResponsePatterns {
   /** Calls that set the status a later terminal sends, besides the ones a terminal's `statusFrom` points to. */
   readonly statusWrites?: readonly StatusWritePattern[];
   /** Library calls that take the response object and never send through it, as `http.MaxBytesReader` does. Any other call suss can't read may have sent. */
-  readonly neverSends?: readonly LibraryCallee[];
+  readonly neverSends?: readonly QuietCallee[];
   /** Methods that send the status set so far. */
   readonly flushes?: readonly FlushPattern[];
 }
@@ -68,6 +68,14 @@ export type LibraryCallee = Extract<
   TerminalMatch,
   { type: "parameterArgumentCall" }
 >["callee"];
+
+/**
+ * A library call that takes the response object and sends nothing. Set
+ * `returnsResponse` when a method called on the result acts on the
+ * response, as `http.NewResponseController(w).Flush()` does. The result of
+ * `http.MaxBytesReader` is a body to read, so it leaves the flag out.
+ */
+export type QuietCallee = LibraryCallee & { readonly returnsResponse?: true };
 
 /**
  * Every call that sets a status a later terminal sends: the pack's own
@@ -459,11 +467,22 @@ function callsLibrary(
   return isWanted && !callsProjectCode(call, scope);
 }
 
-/** Whether the pack lists the call as one that never sends what it is passed. */
-export function neverSends(call: GoNode, scope: GoResponseScope): boolean {
-  return (scope.patterns.neverSends ?? []).some((callee) =>
-    callsLibrary(call, callee, scope),
-  );
+/** The pack's entry for a call that never sends what it is passed, or null for any other call. */
+export function quietCalleeOf(
+  call: GoNode,
+  scope: GoResponseScope,
+): QuietCallee | null {
+  const { neverSends = [] } = scope.patterns;
+  return neverSends.find((callee) => callsLibrary(call, callee, scope)) ?? null;
+}
+
+/** The response object a quiet call was passed and gives back in another type, or null when it gives back something else. */
+export function givenBackBy(call: GoNode, scope: GoResponseScope): Held | null {
+  if (quietCalleeOf(call, scope)?.returnsResponse !== true) {
+    return null;
+  }
+  const passed = argumentsOf(call).map((one) => heldAt(one, scope));
+  return passed.find((held) => held !== null) ?? null;
 }
 
 const MATCHERS: CallMatchers = {

@@ -52,12 +52,13 @@ import {
   bareTerminal,
   bodyOfValue,
   endingPattern,
+  givenBackBy,
   linesOf,
-  neverSends,
   ownCalls,
   parameterKey,
   parameterSlots,
   passedFor,
+  quietCalleeOf,
   runsLater,
   statusDoubtOf,
   statusOfValue,
@@ -452,7 +453,8 @@ function followingScope(
       askedAgain.add(call.id);
       return null;
     }
-    const handed = neverSends(call, following) ? [] : handedAt(call, following);
+    const isQuiet = quietCalleeOf(call, following) !== null;
+    const handed = isQuiet ? [] : handedAt(call, following);
     open.add(call.id);
     const followed = followedAt(call, handed, following, frames);
     const circular =
@@ -468,6 +470,10 @@ function followingScope(
     kept: noKeptValues(),
     follow,
     resultsOf: (call) => {
+      const givenBack = givenBackBy(call, following);
+      if (givenBack !== null) {
+        return [givenBack];
+      }
       const followed = follow(call);
       return followed === null || !isRead(followed)
         ? null

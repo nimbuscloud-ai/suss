@@ -831,7 +831,9 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   the one sent, the status the path wrote comes out at low confidence
   with the reason. A pack lists the library calls that take the writer
   and never send, such as `http.MaxBytesReader`, under `neverSends`, and
-  those don't put a response in doubt.
+  those don't put a response in doubt. `http.NewResponseController` goes
+  there with `returnsResponse`, so a `Flush` on the controller is read as
+  a flush of the writer.
 - A deferred call that sets a status runs after the statements below it,
   so its status never takes the place of theirs. The reader treats it as
   code it can't read.
