@@ -42,6 +42,8 @@ export interface BodyRead {
   readonly made: ReadonlySet<string>;
   /** The fields it or a function it calls stored a value in and read back. */
   readonly readBack: FieldsReadBack;
+  /** Whether it can panic after it sent a status. */
+  readonly canPanicLate: boolean;
 }
 
 export interface Returned {

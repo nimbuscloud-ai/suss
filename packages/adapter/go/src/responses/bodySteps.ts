@@ -140,19 +140,3 @@ export function isRecovering(followed: FollowedRead): boolean {
     changedBy({ kind: "called", followed }).length === 0
   );
 }
-
-/** Whether a path can send a status and go on, and so panic after it. */
-export function canPanicAfterSending({ written, sending }: BodySteps): boolean {
-  const ending = new IdSet(sending.filter(endsItsPath).map(({ call }) => call));
-  return written.some(({ node, step }) => {
-    if (step.kind === "called") {
-      const { returned } = step.followed.read;
-      return returned.some(({ ending: { state } }) => state.marks.length > 0);
-    }
-
-    if (step.kind === "responded") {
-      return !ending.has(node);
-    }
-    return step.kind === "unread" || (step.kind === "status" && step.sends);
-  });
-}

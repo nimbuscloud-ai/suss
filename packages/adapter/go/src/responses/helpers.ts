@@ -378,6 +378,7 @@ function neverReturns(scope: ScopeToRead): BodyRead {
     results: [],
     made: new Set(),
     readBack: new Map(),
+    canPanicLate: false,
   };
 }
 
@@ -399,7 +400,12 @@ function outcomesOf(read: BodyRead): string {
     ...read.ended.map(({ terminal }) => endedText(terminal)),
     ...read.returned.map((one) => returnedText(one, read.scope.run)),
   ]);
-  return JSON.stringify([...outcomes].sort());
+  const readBack = [...read.readBack].map(([id, fields]) => [id, ...fields]);
+  return JSON.stringify([
+    [...outcomes].sort(),
+    readBack.map(String).sort(),
+    read.canPanicLate,
+  ]);
 }
 
 function endedText({ location: _where, ...terminal }: RawTerminal): string {

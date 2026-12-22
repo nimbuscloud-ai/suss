@@ -21,7 +21,6 @@ import { lowerGoBody } from "../paths/lowering.js";
 import { askAboutCallsOf, bareTerminal, linesOf } from "../terminals.js";
 import {
   bodyStepsOf,
-  canPanicAfterSending,
   endsItsPath,
   evaluationOrder,
   isRecovering,
@@ -35,6 +34,7 @@ import {
   stateAfter,
   stateLeaving,
 } from "./landings.js";
+import { canPanicAfterSending } from "./panics.js";
 import { inDoubt } from "./placing.js";
 import { idByCaller, noteReadBack, withMark, withoutCopies } from "./state.js";
 import { isWithinStatementOf, stepsWithoutPaths } from "./withoutPaths.js";
@@ -275,7 +275,7 @@ export function readBody(scope: FollowingScope): BodyRead {
   }
   returned.push(...returnedAt(null, fn));
 
-  const canPanicLate = canPanicAfterSending(steps);
+  const canPanicLate = canPanicAfterSending(steps.written, scope.names);
   const beforeCall = (one: FollowedRead, state: PathState): PathState =>
     canPanicLate && isRecovering(one)
       ? withMark(state, { kind: "unread", call: one.call, why: PANICKED_AFTER })
@@ -326,6 +326,7 @@ export function readBody(scope: FollowingScope): BodyRead {
     results,
     made: new Set([...made].filter((id) => givenBack.has(id))),
     readBack: readBackIn(steps.written, scope),
+    canPanicLate,
   };
 }
 
