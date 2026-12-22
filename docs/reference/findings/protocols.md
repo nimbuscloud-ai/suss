@@ -120,6 +120,7 @@ A queue or a topic is declared in infrastructure and neither produced to nor con
 ```
 [WARNING] messageBusUnused
   aws_sqs channel "LeftoverQueue" is declared in infrastructure, but this run has no code that sends to it or receives from it. It is often left over from a feature that was removed.
+  confidence: low, because this run didn't read any code that sends on aws_sqs, so it may have missed the sender
   boundary: cloudformation (aws_sqs)
 ```
 
@@ -133,7 +134,10 @@ A queue that another queue redrives into, that a rule or a subscription delivers
 
 A rule's channel isn't reported when the rule has any target, even one suss doesn't read, such as a state machine.
 
-The finding has low confidence when a send or a consumer on the same bus has a channel suss couldn't read, since either one may use this channel.
+The finding has high confidence only when the run read a sender and a consumer on that bus. It's low in two cases, and the reasons say which:
+
+- The run didn't read one of the two sides, as in the example above. A repository that has only the templates gets a reason for each side, because the code that uses the queues is somewhere else.
+- A send or a consumer on the same bus has a channel suss couldn't read. Either one may use this channel.
 
 ### `messageBusConsumerDisabled`
 

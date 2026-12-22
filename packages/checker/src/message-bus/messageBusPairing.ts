@@ -213,6 +213,13 @@ export function checkMessageBus(
       .filter((s) => readPatternResolution(s) !== "schedule")
       .map((s) => s.identity.boundaryBinding),
   );
+  // A declared queue says where a send can go, and it doesn't say who
+  // takes the messages off, so an unused queue needs a consumer.
+  const busesConsumedOn = busesOf(
+    [...allConsumers, ...codeReceivers]
+      .filter((c) => !isWire(c) && readPatternResolution(c) !== "schedule")
+      .map((c) => c.identity.boundaryBinding),
+  );
 
   // A handler bound to the subject counts as a declaration, so a
   // producer sending to it pairs even when no queue in scope has that
@@ -338,6 +345,8 @@ export function checkMessageBus(
     );
     findings.push(
       markedLowForEach(unused, [
+        noSenderReadReason(busesSentOn, semantics.messageBus),
+        noConsumerReadReason(busesConsumedOn, semantics.messageBus),
         mayBeSentToReason(unresolvedSends, semantics),
         unreadSenderReason(unreadSenders, semantics.messageBus),
         unreadConsumerReason(unreadConsumers, semantics.messageBus),

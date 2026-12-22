@@ -2076,6 +2076,60 @@ describe("a missing side the run may not have read", () => {
     ]);
   });
 
+  describe("an unused queue", () => {
+    const NO_SENDER =
+      "this run didn't read any code that sends on aws_sqs, so it may have missed the sender";
+    const NO_CONSUMER =
+      "this run didn't read anything that receives on aws_sqs, so it may have missed the consumer";
+    const confidenceOfUnused = (...others: BehavioralSummary[]) =>
+      checkAll([
+        queueProvider("LeftoverQueue"),
+        queueProvider("OrdersQueue"),
+        ...others,
+      ])
+        .findings.filter(
+          ({ kind, description }) =>
+            kind === "messageBusUnused" &&
+            description.includes("LeftoverQueue"),
+        )
+        .map(({ confidence }) => confidence);
+
+    it("has low confidence with both reasons when the run read only templates", () => {
+      expect(confidenceOfUnused()).toEqual([
+        lowBecause(NO_SENDER, NO_CONSUMER),
+      ]);
+    });
+
+    it("has low confidence when the run read only the senders", () => {
+      expect(
+        confidenceOfUnused(sendTo("place", "OrdersQueue", "aws_sqs")),
+      ).toEqual([lowBecause(NO_CONSUMER)]);
+    });
+
+    it("has low confidence when the run read only the consumers", () => {
+      expect(
+        confidenceOfUnused(receiveFrom("onPlaced", "OrdersQueue", "aws_sqs")),
+      ).toEqual([lowBecause(NO_SENDER)]);
+    });
+
+    it("has high confidence when the run read both sides of the bus", () => {
+      expect(
+        confidenceOfUnused(
+          sendTo("place", "OrdersQueue", "aws_sqs"),
+          receiveFrom("onPlaced", "OrdersQueue", "aws_sqs"),
+        ),
+      ).toEqual([{ level: "high", reasons: [] }]);
+    });
+
+    it("doesn't count a delivery the template declares for either side", () => {
+      expect(
+        confidenceOfUnused(
+          deliveryWire("OrdersQueue.RedrivePolicy", "OrdersDlq"),
+        ),
+      ).toEqual([lowBecause(NO_SENDER, NO_CONSUMER)]);
+    });
+  });
+
   it("leaves both orphans high for a channel unread on another bus", () => {
     expect(
       found([
