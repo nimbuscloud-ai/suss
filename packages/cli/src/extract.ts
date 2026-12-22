@@ -63,7 +63,12 @@ import {
   readSubmodules,
 } from "./gitSubmodules.js";
 import { writeSummaries } from "./jsonStream.js";
-import { LANGUAGE_LABEL, languageOfProject } from "./language.js";
+import {
+  LANGUAGE_LABEL,
+  LANGUAGES,
+  languageOfProject,
+  parseLanguage,
+} from "./language.js";
 import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
 import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
@@ -116,7 +121,7 @@ import type {
   TimingReport,
   TsconfigProblem,
 } from "@suss/extractor";
-import type { PackDeclaration, PackSide } from "@suss/ir-core";
+import type { PackDeclaration, PackLanguage, PackSide } from "@suss/ir-core";
 import type { z } from "zod";
 import type { Diagnosis } from "./diagnosis.js";
 import type { Submodule } from "./gitSubmodules.js";
@@ -351,8 +356,11 @@ export const BUILTIN_FRAMEWORKS: Record<string, string> = {
   "grpc-ruby": "@suss/packs/grpc-ruby",
 };
 
-/** Packs that read something other than TypeScript. */
-const PACK_LANGUAGE: Record<string, Language> = {
+/**
+ * Packs that read something other than TypeScript. One in a language the
+ * CLI doesn't run yet has a row here too, and asking for it stops the run.
+ */
+export const PACK_LANGUAGE: Record<string, PackLanguage> = {
   fastapi: "python",
   "flask-restx": "python",
   "graphql-ruby": "ruby",
@@ -382,9 +390,34 @@ const PACK_LANGUAGE: Record<string, Language> = {
   "grpc-ruby": "ruby",
 };
 
-/** Which language's adapter reads the code this pack describes. */
-export function languageOfPack(name: string): Language {
+/** Which language's adapter reads the code this pack describes. The CLI may not run that adapter yet. */
+export function languageOfPack(name: string): PackLanguage {
   return PACK_LANGUAGE[name] ?? "typescript";
+}
+
+/** The language to run a pack in. A pack in a language the CLI doesn't run yet stops the run. */
+function runLanguageOf(name: string): Language {
+  const belongs = languageOfPack(name);
+  const language = parseLanguage(belongs);
+  if (language !== null) {
+    return language;
+  }
+
+  const label = LANGUAGE_LABEL[belongs];
+  const read = listOf(LANGUAGES.map((one) => LANGUAGE_LABEL[one]));
+  throw new UsageError(
+    [
+      `suss doesn't read ${label} yet, and the ${name} pack only reads ${label}.`,
+      `suss reads ${read}. Take out -f ${name} and run it again.`,
+    ].join("\n"),
+  );
+}
+
+/** The `-f` names a run can use today. */
+function packsToOffer(): string[] {
+  return Object.keys(BUILTIN_FRAMEWORKS).filter(
+    (name) => parseLanguage(languageOfPack(name)) !== null,
+  );
 }
 
 /** A `-f` spec split at its `=` into the pack name and the config path. */
@@ -793,7 +826,7 @@ async function loadPackFactory(
     [
       `Unknown pack: "${name}".`,
       `Tried to import ${candidates.map((c) => `"${c}"`).join(" and ")}.`,
-      `Built in: ${Object.keys(BUILTIN_FRAMEWORKS).join(", ")}`,
+      `Built in: ${packsToOffer().join(", ")}`,
     ].join("\n"),
   );
 }
@@ -859,7 +892,7 @@ interface PacksOfRun {
 }
 
 function assertPackLanguage(name: string, language: Language): void {
-  const belongs = languageOfPack(name);
+  const belongs = runLanguageOf(name);
   if (belongs === language) {
     return;
   }
@@ -1520,7 +1553,7 @@ export function languageOfRun(options: ExtractOptions): Language {
 }
 
 function specLanguage(spec: string): Language {
-  return languageOfPack(splitSpec(spec).name);
+  return runLanguageOf(splitSpec(spec).name);
 }
 
 export async function extract(

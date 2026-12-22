@@ -18,6 +18,7 @@ import {
   incompletenessPathFor,
   languageOfPack,
 } from "./extract.js";
+import { parseLanguage } from "./language.js";
 
 import type { PackDeclaration } from "@suss/ir-core";
 import type { Language } from "./language.js";
@@ -66,15 +67,18 @@ async function stderrOf(run: () => Promise<unknown>): Promise<string> {
   return written;
 }
 
+/** The ones the CLI runs, since no run reports on any other pack. */
 async function packsThatNeedConfig(): Promise<
-  Array<{ name: string; option: string }>
+  Array<{ name: string; language: Language; option: string }>
 > {
   const found = [];
   for (const { name, declares } of await builtinDeclarations()) {
     const configuration = declares.configuration;
-    if (configuration?.required === true) {
+    const language = parseLanguage(languageOfPack(name));
+    if (configuration?.required === true && language !== null) {
       found.push({
         name,
+        language,
         option: Object.keys(configuration.example)[0] as string,
       });
     }
@@ -95,13 +99,12 @@ describe("a pack that needs an option the run did not give", () => {
 
   it("is reported by every pack that declares its config required", async () => {
     for (const pack of await packsThatNeedConfig()) {
-      const language = languageOfPack(pack.name);
       process.exitCode = undefined;
 
       const stderr = await stderrOf(() =>
         extract({
-          dir: PROJECT_OF[language],
-          lang: language,
+          dir: PROJECT_OF[pack.language],
+          lang: pack.language,
           frameworks: [pack.name],
           noCache: true,
           output: path.join(scratch, `${pack.name}.json`),

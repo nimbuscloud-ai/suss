@@ -15,23 +15,17 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { coveragePackages } from "./coverage-packages.mjs";
+import { packNames, runnablePackNames } from "./packInventory.mjs";
 import { findManifests, PACKAGES_DIR } from "./workspacePackages.mjs";
 
 const REPO_ROOT = path.join(PACKAGES_DIR, "..");
 
 /**
  * The `-f` names and the package behind each, in the CLI's own order,
- * with what each one declares. The coverage page reads the same list.
+ * with what each one declares and whether the CLI runs its language yet.
  */
 export function builtinPacks() {
-  const extract = fs.readFileSync(
-    path.join(PACKAGES_DIR, "cli", "src", "extract.ts"),
-    "utf8",
-  );
-  const entries = [
-    ...extract.matchAll(/^\s*"?([\w-]+)"?:\s*"@suss\/packs\/[\w-]+",$/gm),
-  ].map(([, name]) => name);
-
+  const runnable = new Set(runnablePackNames());
   const directoryByPackage = new Map(
     findManifests().map((file) => [
       JSON.parse(fs.readFileSync(file, "utf8")).name,
@@ -40,7 +34,7 @@ export function builtinPacks() {
   );
   const badgeByDirectory = new Map(coveragePackages);
 
-  return entries.map((name) => {
+  return packNames().map((name) => {
     const entry = fs.readFileSync(
       path.join(PACKAGES_DIR, "packs", "src", `${name}.ts`),
       "utf8",
@@ -62,9 +56,13 @@ export function builtinPacks() {
       directory,
       badge: badgeByDirectory.get(directory),
       declares: declarationIn(path.join(REPO_ROOT, directory), declaration),
+      runs: runnable.has(name),
     };
   });
 }
+
+/** The packs a run can use today, which are the ones the catalog and the coverage page list. */
+export const runnablePacks = () => builtinPacks().filter((pack) => pack.runs);
 
 /**
  * What a pack declares, read out of its source. Importing the built
@@ -114,7 +112,7 @@ const HEADER = ["| Name | What it reads | Coverage |", "|---|---|---|"];
  * in.
  */
 export function packTables() {
-  const packs = builtinPacks();
+  const packs = runnablePacks();
   const tableFor = (kind) =>
     [
       ...HEADER,
