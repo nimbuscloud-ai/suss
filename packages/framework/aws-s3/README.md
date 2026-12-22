@@ -1,56 +1,54 @@
 # @suss/framework-aws-s3
 
-This pack records which S3 buckets a TypeScript service reads and writes, and which objects in them.
+Storage pack for [Amazon S3](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/s3/) (`@aws-sdk/client-s3`) object operations in TypeScript and JavaScript.
 
-## What this package is
-
-A pack declared with `@suss/recognize`. It matches the command a call is given, and reads everything else from the command: which bucket, which key, and whether the call reads or writes.
-
-```ts
-import { s3Framework } from "@suss/framework-aws-s3";
-
-const pack = s3Framework();
+```sh
+suss extract -f node -f aws-s3
 ```
 
-The pack matches on the command class, so it fires wherever the command goes, including calls other than `client.send`:
+Pass `-f aws-s3` alongside `-f aws-lambda`, a route pack (such as `-f express` or `-f fastify`), or `-f node` to attach S3 bucket reads and writes to your handlers and functions.
 
 ```ts
-const command = new GetObjectCommand({ Bucket: bucket, Key: key });
-await client.send(command);                          // runs it now
-const url = await getSignedUrl(client, command);     // hands back a URL that runs it later
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
+const s3 = new S3Client({});
+const bucket = process.env.INVOICES_BUCKET ?? "invoices-prod";
+
+export async function storeInvoice(tenantId: string, id: string, pdf: Uint8Array) {
+  const key = `invoices/${tenantId}/${id}.pdf`;
+  await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: pdf }));
+  return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }));
+}
 ```
 
-Both calls address the same object, so both are recorded the same way. A command is read once however many calls it passes through, because the innermost call that takes it claims it. A class with the same name from another module is ignored. The pack fires only when the class comes from `@aws-sdk/client-s3`, including through a module in the project that re-exports the SDK.
+## What suss reads
 
-## What each command contributes
+| You write | suss records |
+|---|---|
+| `GetObjectCommand`, `HeadObjectCommand`, `ListObjectsV2Command`, `ListObjectsCommand` | a read on `Bucket`, recording `Key` (or `Prefix` on listing commands) as the addressed object path |
+| `PutObjectCommand`, `DeleteObjectCommand`, `DeleteObjectsCommand`, `CopyObjectCommand` | a write on `Bucket`, recording `Key` when present |
+| `CreateMultipartUploadCommand`, `UploadPartCommand`, `CompleteMultipartUploadCommand`, `AbortMultipartUploadCommand` | a write on `Bucket` and `Key` for each command in a multipart upload |
+| `s3.send(command)` or `getSignedUrl(s3, command)` | matches any call receiving an `@aws-sdk/client-s3` command instance (once per command, including project re-exports and local variables) |
+| `Bucket` in a class field, template (`` `${stage}-media` ``), fallback (`?? "invoices-prod"`), or `process.env.MEDIA_BUCKET` | resolves template bucket patterns (`{stage}-media`), fallback literals, and runtime environment references (`{MEDIA_BUCKET}`, grounded against deployment config in `suss check`) |
+| `` Key: `invoices/${tenantId}/${id}.pdf` `` | records template keys as `invoices/{tenantId}/{id}.pdf` |
 
-| Input | What it becomes |
-| --- | --- |
-| `Bucket` | the container |
-| `Key` | the selector, the object the call addressed |
-| `Prefix` | the selector for a listing, which is the set of objects it asked for |
+## Options
 
-A key built from a template becomes a pattern, so `` `uploads/${tenant}/${id}` `` is recorded as `uploads/{tenant}/{id}`. A bucket's key convention would be compared against that pattern.
+This pack doesn't take any options.
 
-An object has no fields the way a row does, so `fields` is always empty. A call records the bucket it reached and the key it addressed.
+## What it can't read
 
-The commands it reads:
+- Helpers that don't take an `@aws-sdk/client-s3` command instance, such as `new Upload({ client, params }).done()` from `@aws-sdk/lib-storage` or `createPresignedPost(...)` from `@aws-sdk/s3-presigned-post`, aren't matched.
+- `DeleteObjectsCommand({ Bucket, Delete: { Objects } })` records the write on `Bucket` without individual keys from `Delete.Objects`, and `CopyObjectCommand` records the destination `Bucket` without recording a read on `CopySource`.
+- AWS SDK v2 calls (`new AWS.S3().getObject(...).promise()`) aren't read.
 
-- Reads: `GetObject`, `HeadObject`, `ListObjects`, `ListObjectsV2`
-- Writes: `PutObject`, `DeleteObject`, `DeleteObjects`, `CopyObject`
-- Writes, one object across several calls: `CreateMultipartUpload`, `UploadPart`, `CompleteMultipartUpload`, `AbortMultipartUpload`
+## More
 
-## The bucket a call reaches
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
-The bucket name is usually built somewhere other than the call site, so the pack follows the same two hops the DynamoDB pack does. A command built into a local variable resolves back to where it was built, and a field resolves to what the constructor set it to. A value with a fallback is recorded as the fallback, since that is the bucket the service reaches unless a caller passes another.
+![coverage](../../../.github/badges/coverage-aws-s3.svg)
 
-```ts
-this.bucket = process.env.MEDIA_BUCKET ?? "media-prod";  // "media-prod"
-this.bucket = `${stage}-media`;                          // "{stage}-media"
-```
-
-When the pack cannot settle a name, it records null, and null pairs with nothing, even a bucket spelled the same way. A bucket that comes only from an env var (`Bucket: process.env.MEDIA_BUCKET`, with no default) is one of these, because all the code shows is which variable the name comes from. Grounding a reference like that against the value a deployment sets is still open work.
-
-## Where it fits in suss
-
-The pack depends only on `@suss/recognize`, which compiles the declaration into the recognizer hooks the adapters call and asks the running adapter whether a command came from `@aws-sdk/client-s3` and what a name was written as. The storage pass in `@suss/checker` pairs what this pack records with whatever declares the bucket. For an `aws_s3_bucket` resource, that is `@suss/terraform-aws`.
+Apache 2.0. See [LICENSE](../../../LICENSE).
