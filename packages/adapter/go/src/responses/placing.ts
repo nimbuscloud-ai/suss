@@ -12,7 +12,7 @@
 import { FUNCTION_TYPES } from "../facts/names.js";
 import { handedOver } from "./builderSteps.js";
 import { testsBefore } from "./shortCircuit.js";
-import { changedBy } from "./state.js";
+import { changedBy, hasSent } from "./state.js";
 import { OWN_VALUE, variableNameIn } from "./values.js";
 
 import type { IdSet } from "@suss/extractor";
@@ -193,6 +193,29 @@ export function inDoubt(step: Step, node: GoNode): Step[] {
   return (IN_DOUBT[step.kind] as (step: Step, node: GoNode) => Step[])(
     step,
     node,
+  );
+}
+
+/**
+ * What is left of a step that only some of the paths to a place ran, in a
+ * function whose paths aren't listed. A call can send a response on some
+ * of its paths and leave it alone on the others. The first ones end at
+ * the call, where they are listed, so any path past it still has its
+ * response to send.
+ */
+export function onSomePaths(step: Step, node: GoNode): Step[] {
+  return step.kind === "called" && endsWhereItSends(step.followed)
+    ? unsettled(step, node)
+    : inDoubt(step, node);
+}
+
+function endsWhereItSends({ call, read }: FollowedRead): boolean {
+  const cameBack = read.returned.map(({ ending }) => ending.state.marks);
+  return (
+    runsInPlace(call) &&
+    read.failed.length === 0 &&
+    cameBack.some((marks) => marks.length === 0) &&
+    cameBack.every((marks) => marks.length === 0 || hasSent(marks))
   );
 }
 

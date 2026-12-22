@@ -8,8 +8,8 @@
 import { ownNodesOfType } from "../paths/syntax.js";
 import {
   canGoOnPast,
-  inDoubt,
   loopsAround,
+  onSomePaths,
   whatEndsTheList,
 } from "./placing.js";
 
@@ -38,7 +38,7 @@ export function stepsWithoutPaths(
     if (hasRunBy(at, node, body)) {
       return { hasRun: true, steps: [step] };
     }
-    const steps = canComeBefore(at, node, body) ? inDoubt(step, node) : [];
+    const steps = canComeBefore(at, node, body) ? onSomePaths(step, node) : [];
     return { hasRun: false, steps };
   });
   // The ones in doubt can come in any order, so they count before the others too.
