@@ -143,24 +143,25 @@ describe("handlers that share helpers", () => {
     expect(await sentInOrder(source, ["one", "many"])).toEqual(alone);
   });
 
-  it("get the same responses in any order, over random helpers", async () => {
-    const orders = [
-      [0, 1, 2],
-      [2, 1, 0],
-      [1, 2, 0],
-    ].map((order) => order.map((at) => `serve${at}`));
-    for (const seed of upTo(30)) {
+  // One test for each program, so the time limit covers one program and a
+  // slow machine doesn't run out of it partway through all thirty.
+  it.each(upTo(30))(
+    "get the same responses in any order, over random helpers from seed %i",
+    async (seed) => {
+      const orders = [
+        [0, 1, 2],
+        [2, 1, 0],
+        [1, 2, 0],
+      ].map((order) => order.map((at) => `serve${at}`));
       const source = randomCircles(diceFrom(seed));
       const alone = await sentAlone(source, ["serve0", "serve1", "serve2"]);
       for (const order of orders) {
         const found = await sentInOrder(source, order);
-        expect(found, `seed ${seed}, ${order.join()}\n${source}`).toEqual(
-          alone,
-        );
+        expect(found, `${order.join()}\n${source}`).toEqual(alone);
       }
       removePackProjects();
-    }
-  });
+    },
+  );
 });
 
 const HELPERS = 5;
