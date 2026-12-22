@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { findSecondReaders, readExemptions } from "./checkReaders.mjs";
+import {
+  findSecondReaders,
+  readExemptions,
+  readerLayout,
+} from "./checkReaders.mjs";
+import { ROOT } from "./workspacePackages.mjs";
 
 const fixtures = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -105,6 +111,46 @@ test("a package's readerExempt.json exempts its own files", () => {
     }),
     [],
   );
+});
+
+test("every adapter folder is scanned and has a facility", () => {
+  const { scopes, facility, problems } = readerLayout(ROOT);
+  assert.deepEqual(problems, []);
+  for (const name of fs.readdirSync(path.join(ROOT, "packages/adapter"))) {
+    const src = `packages/adapter/${name}/src`;
+    assert.ok(scopes.includes(src), `${name} is not scanned`);
+    assert.ok(
+      facility.some((entry) => entry.startsWith(`${src}/`)),
+      `${name} has no facility`,
+    );
+  }
+});
+
+test("an adapter left out of the facility list is an error", () => {
+  const { problems } = readerLayout(ROOT, { cobol: ["values"] });
+  assert.ok(
+    problems.some((problem) =>
+      problem.startsWith("packages/adapter/go/src: adapter has no facility"),
+    ),
+    problems.join("\n"),
+  );
+  assert.ok(
+    problems.some((problem) => problem.startsWith("cobol: facility listed")),
+    problems.join("\n"),
+  );
+});
+
+test("a facility that does not exist is an error", () => {
+  const offenses = findSecondReaders({
+    root: ROOT,
+    scopes: [],
+    facility: ["packages/adapter/go/src/nothing"],
+    exempt: new Map(),
+    treeSitterScopes: [],
+  });
+  assert.deepEqual(offenses, [
+    "packages/adapter/go/src/nothing: facility is missing; update this script",
+  ]);
 });
 
 test("an exempt entry without a reason is refused", () => {

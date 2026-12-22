@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { readAdapters } from "./adapterPackages.mjs";
 import { findManifests, isOutsideSource } from "./workspacePackages.mjs";
 
 const repoRoot = path.resolve(
@@ -23,11 +24,8 @@ const repoRoot = path.resolve(
   "..",
 );
 
-/** Where a value gets read: the adapters outside the facility, and every pack. */
-const SCOPES = [
-  "packages/adapter/typescript/src",
-  "packages/adapter/python/src",
-  "packages/adapter/ruby/src",
+/** Where a value gets read outside the adapters: every pack. */
+const PACK_SCOPES = [
   "packages/framework",
   "packages/contract",
   "packages/runtime",
@@ -35,36 +33,66 @@ const SCOPES = [
 ];
 
 /**
- * The facility itself. These modules read syntax because reading it is
- * the job they do for everybody else.
+ * Each adapter's facility, relative to its `src`. These modules read
+ * syntax because reading it is the job they do for everybody else. Rust
+ * has no `values` folder: its literals and expression values are read in
+ * `facts`.
  */
-const FACILITY = [
-  "packages/adapter/typescript/src/values",
-  "packages/adapter/typescript/src/facts",
-  "packages/adapter/typescript/src/walk",
-  "packages/adapter/typescript/src/moduleExports.ts",
-  "packages/adapter/typescript/src/resolve/functionBehind.ts",
-  "packages/adapter/typescript/src/discovery/resolveValue.ts",
-  "packages/adapter/typescript/src/discovery/importScan.ts",
-  "packages/adapter/python/src/values",
-  "packages/adapter/python/src/facts",
-  "packages/adapter/python/src/ast.ts",
-  "packages/adapter/ruby/src/values",
-  "packages/adapter/ruby/src/facts",
-  "packages/adapter/ruby/src/ast.ts",
-];
+const ADAPTER_FACILITIES = {
+  go: ["values", "facts", "parser.ts"],
+  python: ["values", "facts", "ast.ts"],
+  ruby: ["values", "facts", "ast.ts"],
+  rust: ["facts", "parser.ts"],
+  typescript: [
+    "values",
+    "facts",
+    "walk",
+    "moduleExports.ts",
+    "resolve/functionBehind.ts",
+    "discovery/resolveValue.ts",
+    "discovery/importScan.ts",
+  ],
+};
 
-/** A file under a tree-sitter adapter reads a different syntax from a ts-morph one. */
-const TREE_SITTER_SCOPES = [
-  "packages/adapter/python/src",
-  "packages/adapter/ruby/src",
-];
+/**
+ * What to scan and what to leave out, from the adapters that are there.
+ * `problems` lists where the adapters and their facilities disagree.
+ */
+export function readerLayout(root, facilities = ADAPTER_FACILITIES) {
+  const adapters = readAdapters(root);
+  const names = new Set(adapters.map((adapter) => adapter.name));
+  const unlisted = adapters
+    .filter((adapter) => facilities[adapter.name] === undefined)
+    .map(
+      (adapter) =>
+        `${adapter.src}: adapter has no facility listed; add it to ADAPTER_FACILITIES in this script`,
+    );
+  const gone = Object.keys(facilities)
+    .filter((name) => !names.has(name))
+    .map(
+      (name) =>
+        `${name}: facility listed for an adapter that is gone; drop it from ADAPTER_FACILITIES in this script`,
+    );
+
+  return {
+    scopes: [...adapters.map((adapter) => adapter.src), ...PACK_SCOPES],
+    facility: adapters.flatMap((adapter) =>
+      (facilities[adapter.name] ?? []).map(
+        (entry) => `${adapter.src}/${entry}`,
+      ),
+    ),
+    treeSitterScopes: adapters
+      .filter((adapter) => !adapter.usesTsMorph)
+      .map((adapter) => adapter.src),
+    problems: [...unlisted, ...gone],
+  };
+}
 
 /**
  * The textual tells of a second reader. `reads` is "ts-morph" for a
  * probe that only makes sense against the TypeScript adapter's syntax,
- * "tree-sitter" for one that only makes sense against Python's or
- * Ruby's, and "any" for a spelling that turns up in both.
+ * "tree-sitter" for one that only makes sense against the other
+ * adapters', and "any" for a spelling that turns up in both.
  */
 const PROBES = [
   {
@@ -249,14 +277,20 @@ function hitsIn(line, probe) {
  */
 export function findSecondReaders({
   root,
-  scopes = SCOPES,
-  facility = FACILITY,
+  scopes,
+  facility,
   probes = PROBES,
   exempt = readExemptions(root),
-  treeSitterScopes = TREE_SITTER_SCOPES,
+  treeSitterScopes,
 }) {
   const offenses = [];
   const stillReading = new Set();
+  for (const entry of facility) {
+    if (!fs.existsSync(path.join(root, entry))) {
+      offenses.push(`${entry}: facility is missing; update this script`);
+    }
+  }
+
   for (const scope of scopes) {
     const dir = path.join(root, scope);
     if (!fs.existsSync(dir)) {
@@ -313,7 +347,11 @@ export function findSecondReaders({
 }
 
 function main() {
-  const offenses = findSecondReaders({ root: repoRoot });
+  const { problems, ...layout } = readerLayout(repoRoot);
+  const offenses = [
+    ...problems,
+    ...findSecondReaders({ root: repoRoot, ...layout }),
+  ];
   if (offenses.length > 0) {
     console.error(
       "A value is read through the evaluator or the resolution store, never off the syntax at the position.",
