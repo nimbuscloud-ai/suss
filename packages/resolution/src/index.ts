@@ -104,6 +104,10 @@ export {
   type ValueUses,
 } from "./passedOn.js";
 export {
+  PASSED_THROUGH_ANSWER,
+  PASSED_THROUGH_QUESTION,
+} from "./passedThrough.js";
+export {
   ASKING_RELATIONS,
   askResolution,
   askResolutionUnder,
@@ -239,6 +243,7 @@ import { constant, lit, rule, variable as v } from "@suss/datalog";
 import { CLASS_BODY_QUESTIONS, CLASS_BODY_RULES } from "./classBody.js";
 import { HELD_BY_QUESTIONS, heldByRules } from "./heldBy.js";
 import { PASSED_ON_RULES, USES_QUESTIONS } from "./passedOn.js";
+import { passedThroughQuestions } from "./passedThrough.js";
 import { SELF_QUESTIONS, SELF_RULES } from "./receiverSelf.js";
 import { RUNS_CALL_QUESTIONS, RUNS_CALL_RULES } from "./runsCall.js";
 import { RUNS_ELEMENT_QUESTIONS, RUNS_ELEMENT_RULES } from "./runsElement.js";
@@ -3319,6 +3324,8 @@ export const RESOLUTION_QUESTIONS = [
 
   ...CLASS_BODY_QUESTIONS,
   ...RUNS_ELEMENT_QUESTIONS,
+
+  ...passedThroughQuestions(VALUE_STEP),
 
   // Where a value came from, asked from the value. DESIGN.md says why the
   // walk takes `hop`, why it descends into the object a read is off, and

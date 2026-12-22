@@ -238,9 +238,14 @@ export function describeWrites(values: ReadonlyArray<Node>): NameWrite[] {
   }));
 }
 
-/** A `null` or `undefined` literal, which a later write is expected to replace. */
+/** `null`, `undefined`, or the `void 0` a compiler writes for it, which a later write is expected to replace. */
 export function isNotYetPlaceholder(value: Node): boolean {
-  return value.getKind() === SyntaxKind.NullKeyword || writesUndefined(value);
+  return (
+    value.getKind() === SyntaxKind.NullKeyword ||
+    writesUndefined(value) ||
+    (Node.isVoidExpression(value) &&
+      Node.isLiteralExpression(value.getExpression()))
+  );
 }
 
 /** A call, a `new`, or an object or array literal: a value built where it is written. */

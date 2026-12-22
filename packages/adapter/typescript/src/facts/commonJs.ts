@@ -1,0 +1,320 @@
+/**
+ * What `require` brings into a file, and what `module.exports` hands out.
+ *
+ * In a JavaScript file the type checker follows both. In a TypeScript file
+ * it gives `require("./fast")` the type `any` and knows nothing of
+ * `module.exports`, so these are read off the syntax and stated as facts.
+ */
+
+import { Node, SyntaxKind, ts } from "ts-morph";
+
+import { createPerFileCache } from "../perFileCache.js";
+import { propertyNameOf } from "../walk/propertyName.js";
+import {
+  forEachDescendantWhere,
+  statementsOfKind,
+} from "../walk/rawDescent.js";
+import { peelValue } from "../walk/unwrap.js";
+import { isNotYetPlaceholder } from "./assignments.js";
+
+import type { BinaryExpression, Expression, SourceFile } from "ts-morph";
+
+/** The export name of what `module.exports = value` or `export = value` makes the whole module. */
+export const WHOLE_EXPORT_NAME = "export=";
+
+/** The module `require("./fast")` loads, or null when the expression is something else or the specifier is computed. */
+export function requiredSpecifierOf(expression: Node): string | null {
+  const call = Node.isExpression(expression)
+    ? peelValue(expression)
+    : expression;
+  if (!Node.isCallExpression(call)) {
+    return null;
+  }
+  const callee = call.getExpression();
+  const [argument] = call.getArguments();
+  return Node.isIdentifier(callee) &&
+    callee.getText() === "require" &&
+    Node.isStringLiteral(argument) &&
+    !hasItsOwnRequire(callee)
+    ? argument.getLiteralText()
+    : null;
+}
+
+/** Whether the project declares the `require` called here, other than as `createRequire(import.meta.url)`. */
+function hasItsOwnRequire(callee: Node): boolean {
+  const declarations = callee.getSymbol()?.getDeclarations() ?? [];
+  return declarations.some(
+    (declaration) =>
+      !declaration.getSourceFile().isDeclarationFile() &&
+      !(
+        Node.isVariableDeclaration(declaration) &&
+        /\bcreateRequire\(/.test(declaration.getInitializer()?.getText() ?? "")
+      ),
+  );
+}
+
+const exportsByFile = createPerFileCache<ReadonlyMap<string, Node>>();
+
+/**
+ * The value each CommonJS export is given. `module.exports = main` drops
+ * what was exported before it, and a placeholder isn't counted. A name is
+ * left out unless one write remains and it is a top-level statement, since
+ * any other write may not be the one that counts.
+ */
+export function commonJsExportsOf(
+  sourceFile: SourceFile,
+): ReadonlyMap<string, Node> {
+  const known = exportsByFile.get(sourceFile);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = readCommonJsExports(sourceFile);
+  exportsByFile.set(sourceFile, found);
+  return found;
+}
+
+function readCommonJsExports(
+  sourceFile: SourceFile,
+): ReadonlyMap<string, Node> {
+  // `export = load` takes the place of every other export a file has.
+  const whole = statementsOfKind(sourceFile, SyntaxKind.ExportAssignment).find(
+    (one) => one.isExportEquals(),
+  );
+  if (whole !== undefined) {
+    return new Map([[WHOLE_EXPORT_NAME, whole.getExpression()]]);
+  }
+
+  if (!/\bexports\b/.test(sourceFile.getFullText())) {
+    return new Map();
+  }
+  const writes = exportWritesIn(sourceFile);
+  const replacements = writes.filter((one) => one.name === null);
+  const byName = new Map<string, ExportWrite[]>();
+  for (const write of writes) {
+    if (write.name !== null && isKept(write, replacements)) {
+      byName.set(write.name, [...(byName.get(write.name) ?? []), write]);
+    }
+  }
+  const wholes = replacements.filter((one) => one.through === "module.exports");
+  const [only, ...rest] = wholes;
+  const members =
+    only === undefined || rest.length > 0 ? null : membersOf(only);
+  // A member written again after the object is left to its own writes, so
+  // the object's other members are stated one by one.
+  if (members?.some((one) => byName.has(one.name ?? ""))) {
+    const others = members.filter((one) => !byName.has(one.name ?? ""));
+    for (const one of others) {
+      byName.set(one.name ?? "", [one]);
+    }
+  } else {
+    byName.set(WHOLE_EXPORT_NAME, wholes);
+  }
+  return new Map(
+    [...byName].flatMap(([name, [write, ...others]]) =>
+      write !== undefined && others.length === 0 && write.runsInOrder
+        ? [[name, write.value] as const]
+        : [],
+    ),
+  );
+}
+
+/**
+ * Whether these declarations of one name are writes to a CommonJS export,
+ * and none is the value the file ends up exporting. The type checker in a
+ * JavaScript file follows `exports.load = load` whatever is written after.
+ */
+export function isLostExport(declarations: readonly Node[]): boolean {
+  const writes = declarations.flatMap((one) => {
+    const assignment = one.getParent();
+    const name = exportTargetOf(one)?.name ?? null;
+    return name !== null &&
+      Node.isBinaryExpression(assignment) &&
+      assignment.getLeft() === one
+      ? [{ name, assignment }]
+      : [];
+  });
+  return (
+    writes.length > 0 &&
+    !writes.some(
+      ({ name, assignment }) =>
+        commonJsExportsOf(assignment.getSourceFile()).get(name) ===
+        lastValueOf(assignment),
+    )
+  );
+}
+
+/** One assignment to an export, or to the object the exports are on. */
+interface ExportWrite {
+  readonly through: "exports" | "module.exports";
+  /** The export written, or null when the assignment replaces the object. */
+  readonly name: string | null;
+  readonly value: Node;
+  readonly at: number;
+  /** Whether it is a top-level statement, so its place in the file says when it runs. */
+  readonly runsInOrder: boolean;
+  /** Whether `exports` and `module.exports` are one object once it has run, as after `exports = module.exports = main`. */
+  readonly joinsBoth: boolean;
+}
+
+function exportWritesIn(sourceFile: SourceFile): readonly ExportWrite[] {
+  const writes: ExportWrite[] = [];
+  forEachDescendantWhere(sourceFile, isAssignment, (node) => {
+    const assignment = node as BinaryExpression;
+    const target = exportTargetOf(assignment.getLeft());
+    const value = lastValueOf(assignment);
+    // Compiled output starts with `exports.load = void 0`.
+    if (target !== null && !isNotYetPlaceholder(value)) {
+      writes.push({
+        ...target,
+        value,
+        at: assignment.getStart(),
+        runsInOrder: isOwnStatement(assignment),
+        joinsBoth: joinsBoth(assignment),
+      });
+    }
+    return false;
+  });
+  return writes;
+}
+
+/**
+ * Whether a member written here is still exported after each assignment
+ * that replaces the object it was written on. A write inside a function or
+ * a condition is kept, since its place doesn't say when it runs, and that
+ * leaves its name with no one value.
+ */
+function isKept(
+  write: ExportWrite,
+  replacements: readonly ExportWrite[],
+): boolean {
+  return replacements.every((replaced) => {
+    const comesAfter = write.at > replaced.at || !write.runsInOrder;
+    if (replaced.joinsBoth) {
+      return comesAfter;
+    }
+    if (replaced.through === "exports") {
+      return write.through === "module.exports" || write.at < replaced.at;
+    }
+    return write.through === "module.exports" && comesAfter;
+  });
+}
+
+/** Each member of an exported object literal as a write of its own, or null for any other value. */
+function membersOf(whole: ExportWrite): readonly ExportWrite[] | null {
+  const object = Node.isExpression(whole.value)
+    ? peelValue(whole.value)
+    : whole.value;
+  if (!Node.isObjectLiteralExpression(object)) {
+    return null;
+  }
+  const properties = object.getProperties();
+  // A spread or a computed key may replace a member written before it.
+  const lastUnnamed = properties.map(propertyNameOf).lastIndexOf(null);
+  return properties.flatMap((property, i) => {
+    const name = propertyNameOf(property);
+    const value = memberValueOf(property);
+    const runsInOrder = whole.runsInOrder && i > lastUnnamed;
+    return name === null || value === undefined
+      ? []
+      : [{ ...whole, name, value, runsInOrder }];
+  });
+}
+
+function memberValueOf(property: Node): Node | undefined {
+  if (Node.isPropertyAssignment(property)) {
+    return property.getInitializer();
+  }
+  return Node.isShorthandPropertyAssignment(property)
+    ? property.getNameNode()
+    : property;
+}
+
+function isAssignment(raw: ts.Node): boolean {
+  return (
+    ts.isBinaryExpression(raw) &&
+    raw.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  );
+}
+
+function exportTargetOf(
+  target: Node,
+): Pick<ExportWrite, "through" | "name"> | null {
+  const whole = exportsObjectOf(target);
+  if (whole !== null) {
+    return { through: whole, name: null };
+  }
+  const object = Node.isPropertyAccessExpression(target)
+    ? exportsObjectOf(target.getExpression())
+    : null;
+  return object === null || !Node.isPropertyAccessExpression(target)
+    ? null
+    : { through: object, name: target.getName() };
+}
+
+function exportsObjectOf(node: Node): ExportWrite["through"] | null {
+  if (isFree(node, "exports")) {
+    return "exports";
+  }
+  return isModuleExports(node) ? "module.exports" : null;
+}
+
+/** Whether the chain an assignment is part of gives `exports` and `module.exports` one value. */
+function joinsBoth(assignment: BinaryExpression): boolean {
+  const parent = assignment.getParent();
+  if (Node.isBinaryExpression(parent) && isAssignment(parent.compilerNode)) {
+    return joinsBoth(parent);
+  }
+  const parts: Node[] = [];
+  let at: Node = assignment;
+  while (Node.isBinaryExpression(at) && isAssignment(at.compilerNode)) {
+    parts.push(at.getLeft());
+    at = at.getRight();
+  }
+  const objects = [...parts, at].map(exportsObjectOf);
+  return objects.includes("exports") && objects.includes("module.exports");
+}
+
+function isModuleExports(node: Node): boolean {
+  return (
+    Node.isPropertyAccessExpression(node) &&
+    node.getName() === "exports" &&
+    isFree(node.getExpression(), "module")
+  );
+}
+
+/** Whether a node is this name, with nothing in the file declaring a variable or a parameter under it. */
+function isFree(node: Node, name: string): boolean {
+  return (
+    Node.isIdentifier(node) &&
+    node.getText() === name &&
+    !(node.getSymbol()?.getDeclarations() ?? []).some(
+      (one) =>
+        Node.isParameterDeclaration(one) ||
+        Node.isBindingElement(one) ||
+        (Node.isVariableDeclaration(one) &&
+          !one.getSourceFile().isDeclarationFile()),
+    )
+  );
+}
+
+/** Whether an assignment is a statement at the top of its file, or the right side of one, as in `exports = module.exports = load`. */
+function isOwnStatement(write: BinaryExpression): boolean {
+  const parent = write.getParent();
+  if (
+    Node.isBinaryExpression(parent) &&
+    parent.getOperatorToken().getKind() === SyntaxKind.EqualsToken
+  ) {
+    return isOwnStatement(parent);
+  }
+  return (
+    Node.isExpressionStatement(parent) && Node.isSourceFile(parent.getParent())
+  );
+}
+
+function lastValueOf(write: BinaryExpression): Expression {
+  const value = write.getRight();
+  return Node.isBinaryExpression(value) &&
+    value.getOperatorToken().getKind() === SyntaxKind.EqualsToken
+    ? lastValueOf(value)
+    : value;
+}

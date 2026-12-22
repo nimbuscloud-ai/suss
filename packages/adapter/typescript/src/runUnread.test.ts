@@ -233,6 +233,28 @@ describe("a handler that calls a function a CommonJS file requires", () => {
     fs.writeFileSync(file("compat.js"), ONE);
     expect(whereTotalGoes(await partialRun([HANDLERS]))).toEqual(["sub.js"]);
   });
+
+  // No import joins these files, so only what the facts read says which
+  // edit a cached summary depends on.
+  it("is read again in TypeScript, where only the facts follow the require", async () => {
+    const exported = "export function total() {\n  return 1;\n}\n";
+    fs.writeFileSync(file("sub.ts"), exported);
+    fs.writeFileSync(file("third.ts"), exported);
+    fs.writeFileSync(file("compat.ts"), ONE);
+    fs.writeFileSync(
+      file("caller.ts"),
+      'const m = require("./compat");\nexport function handler() {\n  return m.total();\n}\n',
+    );
+    expect(whereTotalGoes(await run([HANDLERS]))).toEqual(["sub.ts"]);
+
+    fs.writeFileSync(file("compat.ts"), EITHER);
+    expect(whereTotalGoes(await partialRun([HANDLERS]))).toEqual([
+      expect.stringContaining("couldn't work out"),
+    ]);
+
+    fs.writeFileSync(file("compat.ts"), ONE.replace("./sub", "./third"));
+    expect(whereTotalGoes(await partialRun([HANDLERS]))).toEqual(["third.ts"]);
+  });
 });
 
 describe("a pack hook that throws on one file", () => {

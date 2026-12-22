@@ -46,6 +46,8 @@ import {
   type HandedInAt,
   type HeldUses,
   HOLDERS_QUESTION,
+  PASSED_THROUGH_ANSWER,
+  PASSED_THROUGH_QUESTION,
   proofRules,
   queryFacts,
   RESOLUTION_QUESTIONS,
@@ -73,6 +75,7 @@ import { checkerReads, sourceFileFor } from "../bootstrap/sourceFileLookup.js";
 import { recordFileDependency } from "../depTracking.js";
 import { isFunctionRoot } from "../discovery/shared.js";
 import { inTestFile } from "../testCode.js";
+import { commonJsExportsOf, WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { emitContainerWrites } from "./containerWrites.js";
 import {
   createNodeTable,
@@ -88,6 +91,7 @@ import {
   extractFileFacts,
   factKeyOf,
   importedModuleKeys,
+  loadsProjectFile,
   NO_RUNTIME_SPELLINGS,
   type NodeTable,
   nodeId,
@@ -174,6 +178,7 @@ type Question =
   | typeof CALLS_LEADING_TO_QUESTION
   | typeof CLASS_BODY_QUESTION
   | typeof ELEMENTS_RUN_QUESTION
+  | typeof PASSED_THROUGH_QUESTION
   | "wantedSubject"
   | "wantedUses"
   | typeof HOLDERS_QUESTION
@@ -784,6 +789,36 @@ export class ResolutionStore {
         return found;
       },
     );
+  }
+
+  /**
+   * For each value the rules follow through a `require` of a project file,
+   * every name and value on the way. The rules skip a write they can't
+   * follow, so a caller checks these for a name with another write.
+   */
+  passedThroughRequire(values: readonly Node[]): Map<Node, Node[]> {
+    const found = new Map<Node, Node[]>();
+    // Only a `require` states an import under this name.
+    if (
+      values.length === 0 ||
+      this.db.lookup("imports", 2, WHOLE_EXPORT_NAME).length === 0
+    ) {
+      return found;
+    }
+    const targets = values.map((value) => factKeyOf(value));
+    return this.askAboutAll(targets, PASSED_THROUGH_QUESTION, () => {
+      this.derive();
+      values.forEach((value, i) => {
+        const key = nodeId(targets[i] ?? value);
+        const passed = this.answersFor(PASSED_THROUGH_ANSWER, key).flatMap(
+          (one) => this.table.byId.get(one) ?? [],
+        );
+        if (passed.some(loadsProjectFile)) {
+          found.set(value, passed);
+        }
+      });
+      return found;
+    });
   }
 
   private calledFunctionOf(target: Node): Node | null {
@@ -2965,6 +3000,11 @@ export class ResolutionStore {
         continue;
       }
       const name = String(tuple[1]);
+      // Stated for a call that goes through a `require`. Discovery asks
+      // here, and would make a unit of every one.
+      if (commonJsExportsOf(node.getSourceFile()).has(name)) {
+        continue;
+      }
       const bucket = exports.get(name);
       if (bucket === undefined) {
         exports.set(name, [node]);
