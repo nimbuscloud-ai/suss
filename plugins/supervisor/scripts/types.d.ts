@@ -124,4 +124,6 @@ export interface SussRun {
   stderr: string;
   /** Set when the process could not start or was killed at its deadline. */
   failure?: string;
+  /** Whether it ran out of time. */
+  late?: boolean;
 }

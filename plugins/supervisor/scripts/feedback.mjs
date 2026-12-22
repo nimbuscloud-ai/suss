@@ -13,7 +13,7 @@ import { findSuss, runSuss } from "./suss.mjs";
 /** @typedef {import("./types.js").SussRun} SussRun */
 /** @typedef {(args: string[]) => Promise<SussRun>} RunSuss */
 /** @typedef {{ link: string, search: string | null, offer: string }} Report */
-/** @typedef {{ crash: Report, "support-request": Report }} Reports */
+/** @typedef {{ crash: Report, "support-request": Report, slow?: Report }} Reports `slow` is missing in a suss from before that kind. */
 
 /** A hook waits this long at most, so a suss that hangs does not keep the agent waiting. */
 export const FEEDBACK_LIMIT_MS = 10_000;
@@ -52,15 +52,22 @@ export async function crashOfferFor(projectDir, pluginRoot) {
 }
 
 /**
- * What to offer when suss read nothing in the project. From here a crash
- * and a project no pack matched look the same, so both are offered.
+ * What to offer when suss read nothing in the project. A run stopped at
+ * its time limit was slow. For any other, a crash and a project no pack
+ * matched look the same from here, so both are offered.
  *
  * @param {Reports | null} reports
+ * @param {Pick<SussRun, "late">} run
  */
-export function unreadProjectOffer(reports) {
+export function unreadProjectOffer(reports, run) {
   if (reports === null) {
     return "";
   }
+
+  if (run.late === true && isReport(reports.slow)) {
+    return `\n${reports.slow.offer}`;
+  }
+
   return [
     "",
     `If suss crashed, report it. Nothing is posted until you submit the form: ${reports.crash.link}`,
@@ -68,7 +75,10 @@ export function unreadProjectOffer(reports) {
   ].join("\n");
 }
 
-/** @param {unknown} value */
+/**
+ * @param {unknown} value
+ * @returns {value is Report}
+ */
 function isReport(value) {
   return (
     typeof value === "object" &&

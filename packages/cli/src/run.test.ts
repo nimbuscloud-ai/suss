@@ -55,6 +55,24 @@ async function capture(fn: () => Promise<number>): Promise<{
   };
 }
 
+/**
+ * Checks what `suss feedback slow` tells people about these lines before
+ * they paste them into a public issue: suss's own words and counts only.
+ */
+function expectOnlyStepsAndCounts(stderr: string): void {
+  const lines = stderr.split("\n");
+  const cacheLine = lines.findIndex((line) => line.startsWith("  cache: "));
+  const steps = lines.slice(lines.indexOf("Timing:") + 1, cacheLine);
+
+  expect(steps.at(-1)).toMatch(/^ +\d+ms {2}100\.0% {2}total$/);
+  for (const step of steps) {
+    expect(step).toMatch(
+      /^ +\d+ms +\d+\.\d% {2}[A-Za-z. -]+(?: \(\d+ calls\))?$/,
+    );
+  }
+  expect(lines[cacheLine]).toMatch(/^ {2}cache: miss \([a-z-]+\)$/);
+}
+
 const minimalSummary: BehavioralSummary = {
   kind: "handler",
   location: { file: "x.ts", range: { start: 1, end: 5 }, exportName: "h" },
@@ -637,6 +655,7 @@ describe("runCli extract", () => {
     expect(exit).toBe(0);
     expect(io.stderr).toContain("Wrote");
     expect(io.stderr).toContain("Timing:");
+    expectOnlyStepsAndCounts(io.stderr);
     const written = JSON.parse(fs.readFileSync(outFile, "utf8"));
     expect(Array.isArray(written)).toBe(true);
   });
@@ -939,6 +958,7 @@ describe("runCli extract", () => {
     expect(io.stderr).toContain("files fastapi looked at");
     expect(io.stderr).toContain("summaries from fastapi");
     expect(io.stderr).toContain("Timing:");
+    expectOnlyStepsAndCounts(io.stderr);
     expect(io.stderr).not.toContain("does not write a file-by-file breakdown");
   });
 
