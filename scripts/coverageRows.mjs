@@ -576,7 +576,7 @@ export const OTHER_ROWS = [
     status: "part",
     pack: "nestjs-microservices",
     reads:
-      "NestJS `@EventPattern` and `@MessagePattern` handlers, when the pack's transport is set to Kafka. kafkajs producers and consumers are not read.",
+      "NestJS `@EventPattern` and `@MessagePattern` handlers and the messages a NestJS client sends, when the pack's transport is set to Kafka. kafkajs producers and consumers are not read.",
   },
   {
     technology: "NATS",
@@ -585,7 +585,7 @@ export const OTHER_ROWS = [
     status: "part",
     pack: "nestjs-microservices",
     reads:
-      "NestJS `@EventPattern` and `@MessagePattern` handlers, since NATS is the pack's default transport. The `nats` client is not read.",
+      "NestJS `@EventPattern` and `@MessagePattern` handlers and the messages a NestJS client sends, since NATS is the pack's default transport. The `nats` client is not read.",
   },
   {
     technology: "Google Cloud Pub/Sub",

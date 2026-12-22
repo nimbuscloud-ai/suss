@@ -1,15 +1,30 @@
 /**
- * Discovery works the way it does in the REST pack, by decorator, and
- * the boundary comes from a declared binding. The channel is the first
- * argument of `@EventPattern` or `@MessagePattern`. The broker comes from
- * pack options, because bootstrap wires the transport and the handler's
- * file never mentions it. The README lists what the pack does not read.
+ * Reads both sides of a NestJS microservice. A decorated handler becomes
+ * a consumer, found by decorator the way the REST pack finds a route, and
+ * each `emit` or `send` on a client records a message send. The channel is
+ * the first argument on both sides, so the two pair.
+ *
+ * The broker comes from pack options, because bootstrap wires the
+ * transport, and neither the handler's file nor the client's use mentions
+ * it. The README lists what the pack does not read.
  */
 
 import { z } from "zod";
 
+import {
+  anyOf,
+  constructedFrom,
+  imported,
+  messageSends,
+  pack,
+  returnedBy,
+  typed,
+} from "@suss/recognize";
+
 import type { DeclaredBinding, PatternPack } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
+
+const MICROSERVICES = "@nestjs/microservices";
 
 /** The NestJS transports that suss has a message bus name for. */
 export type NestjsTransport = Extract<
@@ -45,25 +60,72 @@ export const optionsSchema = z
 
 export type NestjsMicroservicesPackOptions = z.infer<typeof optionsSchema>;
 
+/**
+ * The clients that `emit` and `send` work on. They all extend
+ * `ClientProxy`, and each one is listed because the name written in the
+ * code is all there is to go on when the library isn't installed.
+ * `ClientKafkaProxy` is a type from version 10 on, and the rest are
+ * classes in every version since 7.
+ */
+const CLIENTS = [
+  "ClientProxy",
+  "ClientKafka",
+  "ClientKafkaProxy",
+  "ClientMqtt",
+  "ClientNats",
+  "ClientRMQ",
+  "ClientRedis",
+  "ClientTCP",
+];
+
+/** Nest usually injects a client, so the type written on it is what says it is one. */
+const CLIENT = anyOf(
+  typed({ from: [MICROSERVICES], named: CLIENTS }),
+  constructedFrom({ from: [MICROSERVICES], named: CLIENTS }),
+  returnedBy(
+    "create",
+    imported({ from: [MICROSERVICES], named: ["ClientProxyFactory"] }),
+  ),
+);
+
 export function nestjsMicroservicesFramework(
   options: NestjsMicroservicesPackOptions = {},
 ): PatternPack {
+  const messageBus = options.transport ?? "nats";
+  const sends = pack(
+    "nestjs-microservices",
+    [
+      messageSends({
+        wire: messageBus,
+        client: CLIENT,
+        messages: { each: "theCall" },
+        channel: [{ argument: { at: 0 } }],
+        body: { argument: { at: 1 } },
+        unsettledName: "nothing",
+      })
+        .methods({ emit: {}, send: {} })
+        .example('client.emit("order.placed", { orderId })'),
+    ],
+    {
+      languages: ["typescript"],
+      recognizedAs: "@suss/framework-nestjs-microservices",
+      protocol: "message-bus",
+    },
+  );
   const binding: DeclaredBinding = {
     semantics: "message-bus",
-    messageBus: options.transport ?? "nats",
+    messageBus,
     channel: { from: "decoratorArgument", position: 0 },
   };
   return {
-    name: "nestjs-microservices",
-    languages: ["typescript"],
-    protocol: "message-bus",
+    ...sends,
 
     discovery: [
       {
         kind: "consumer",
         match: {
           type: "decoratedRoute",
-          importModule: ["@nestjs/microservices", "@nestjs/common"],
+          importModule: [MICROSERVICES, "@nestjs/common"],
           classDecorators: ["Controller", ...(options.classDecorators ?? [])],
           // These values only label the handler. The boundary comes from
           // the declared binding.
@@ -73,7 +135,7 @@ export function nestjsMicroservicesFramework(
           },
         },
         binding,
-        requiresImport: ["@nestjs/microservices"],
+        requiresImport: [MICROSERVICES],
       },
     ],
 
@@ -106,10 +168,13 @@ export function nestjsMicroservicesFramework(
 export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-nestjs-microservices",
-  sides: [{ semantics: "message-bus", role: "consumer" }],
+  sides: [
+    { semantics: "message-bus", role: "provider" },
+    { semantics: "message-bus", role: "consumer" },
+  ],
   dependencies: [{ ecosystem: "npm", name: "@nestjs/microservices" }],
   reads:
-    "NestJS microservice handlers: \`@EventPattern\` and \`@MessagePattern\` consumers on the channel the decorator states.",
+    "NestJS microservices: each `@EventPattern` and `@MessagePattern` handler is a consumer on the channel its decorator states, and each `emit` and `send` on a client is a message send on the channel it's called with.",
 };
 
 export default nestjsMicroservicesFramework;

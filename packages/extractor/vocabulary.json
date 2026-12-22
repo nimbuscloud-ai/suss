@@ -205,6 +205,7 @@
   "subscription": "GraphQL spec: operation type",
   "testCases": "suss: TestCasesMatch tag, the test cases a runner collects",
   "text": "shape kind the extractor records, and the render-tree text node kind",
+  "theCall": "suss: message location, the call's own arguments are one message",
   "theInput": "suss: message location, the call's whole input is one message",
   "throw": "suss: terminal kind",
   "throwExpression": "suss: TerminalMatch variant tag",

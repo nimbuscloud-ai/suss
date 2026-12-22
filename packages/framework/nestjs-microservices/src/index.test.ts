@@ -1,12 +1,33 @@
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import { interactionsOf, packUnderTest } from "@suss/pack-harness";
 import { createTestProject } from "@suss/test-project";
 
 import { nestjsMicroservicesFramework } from "./index.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { NestjsMicroservicesPackOptions } from "./index.js";
+
+/** The clients as the library declares them, with the parts these tests call. */
+const CLIENT_TYPES = `
+  export declare abstract class ClientProxy {
+    send<TResult = any, TInput = any>(pattern: any, data: TInput): Promise<TResult>;
+    emit<TResult = any, TInput = any>(pattern: any, data: TInput): Promise<TResult>;
+  }
+  export declare class ClientKafka extends ClientProxy {}
+  export declare class ClientNats extends ClientProxy {}
+  export declare class ClientTCP extends ClientProxy {
+    constructor(options: unknown);
+  }
+  export interface ClientKafkaProxy extends Omit<ClientProxy, "on"> {
+    producer: unknown;
+  }
+  export declare class ClientProxyFactory {
+    static create(options: unknown): ClientProxy;
+  }
+  export declare function Client(options?: unknown): PropertyDecorator;
+`;
 
 const NEST_TYPES: Readonly<Record<string, string>> = {
   "/node_modules/@nestjs/common/package.json": JSON.stringify({
@@ -25,6 +46,7 @@ const NEST_TYPES: Readonly<Record<string, string>> = {
     export declare function MessagePattern(pattern?: string): MethodDecorator;
     export declare function Payload(field?: string): ParameterDecorator;
     export declare function Ctx(): ParameterDecorator;
+    ${CLIENT_TYPES}
   `,
 };
 
@@ -158,5 +180,166 @@ describe("nestjsMicroservicesFramework", () => {
     `);
 
     expect(channelsOf(summaries).sort()).toEqual(["get.order", "order.placed"]);
+  });
+});
+
+/** Each message a source sends, with its bus, its channel and its body. */
+function sendsIn(
+  source: string,
+  options?: NestjsMicroservicesPackOptions,
+  library: Record<string, string> = { "@nestjs/microservices": CLIENT_TYPES },
+) {
+  const { effectsIn } = packUnderTest(nestjsMicroservicesFramework(options), {
+    library,
+  });
+  return interactionsOf(effectsIn(source), "message-send").map((sent) => {
+    const { messageBus, channel } = sent.binding.semantics as {
+      messageBus?: string;
+      channel?: string | null;
+    };
+    return { messageBus, channel, body: sent.interaction.body };
+  });
+}
+
+/** A class with a client on a field, and one method that sends with it. */
+const sendingWith = (imports: string, field: string, call: string) => `
+  import { ${imports} } from "@nestjs/microservices";
+  export class Orders {
+    ${field}
+    place(orderId: string) {
+      ${call}
+    }
+  }
+`;
+
+const PLACED = {
+  messageBus: "nats",
+  channel: "order.placed",
+  body: { kind: "object", fields: { orderId: expect.anything() } },
+};
+
+describe("a message a client sends", () => {
+  it.each(["emit", "send"])(
+    "is recorded on the channel %s is called with",
+    (method) => {
+      const source = sendingWith(
+        "ClientProxy",
+        "constructor(private readonly client: ClientProxy) {}",
+        `this.client.${method}("order.placed", { orderId });`,
+      );
+
+      expect(sendsIn(source)).toEqual([PLACED]);
+    },
+  );
+
+  it.each([
+    [
+      "a Kafka client Nest injects",
+      "ClientKafka",
+      "constructor(private readonly client: ClientKafka) {}",
+    ],
+    [
+      "the Kafka client's own type",
+      "ClientKafkaProxy",
+      "constructor(private readonly client: ClientKafkaProxy) {}",
+    ],
+    [
+      "a client on a decorated property",
+      "Client, ClientNats",
+      "@Client({}) client: ClientNats;",
+    ],
+    [
+      "a client the factory builds",
+      "ClientProxyFactory",
+      "private client = ClientProxyFactory.create({});",
+    ],
+    [
+      "a client the class builds",
+      "ClientTCP",
+      "private client = new ClientTCP({});",
+    ],
+  ])("is recorded for %s", (_which, imports, field) => {
+    const source = sendingWith(
+      imports,
+      field,
+      'this.client.emit("order.placed", { orderId });',
+    );
+
+    expect(sendsIn(source)).toEqual([PLACED]);
+  });
+
+  it("is recorded from the written type when the library isn't installed", () => {
+    const source = sendingWith(
+      "ClientProxy",
+      "constructor(private readonly client: ClientProxy) {}",
+      'this.client.emit("order.placed", { orderId });',
+    );
+
+    expect(sendsIn(source, undefined, {})).toEqual([PLACED]);
+  });
+
+  it("goes on the broker the pack's options give", () => {
+    const source = sendingWith(
+      "ClientKafka",
+      "constructor(private readonly client: ClientKafka) {}",
+      'this.client.emit("order.placed", { orderId });',
+    );
+
+    expect(sendsIn(source, { transport: "kafka" })).toEqual([
+      { ...PLACED, messageBus: "kafka" },
+    ]);
+  });
+
+  it.each([
+    ["an object pattern", '{ cmd: "find" }'],
+    ["a topic only known at run time", "this.topic"],
+  ])("has no channel for %s", (_which, pattern) => {
+    const source = sendingWith(
+      "ClientProxy",
+      "constructor(private readonly client: ClientProxy, private topic: string) {}",
+      `this.client.send(${pattern}, { orderId });`,
+    );
+
+    expect(sendsIn(source)).toEqual([{ ...PLACED, channel: null }]);
+  });
+
+  it("isn't recorded for an emit on something else in the same file", () => {
+    const source = `
+      import { EventEmitter } from "node:events";
+      ${sendingWith(
+        "ClientProxy",
+        "private readonly events = new EventEmitter();",
+        'this.events.emit("order.placed", { orderId });',
+      )}
+    `;
+
+    expect(sendsIn(source)).toEqual([]);
+  });
+
+  it("is on the same channel as the handler that takes it", async () => {
+    const summaries = await extract(`
+      import { Controller } from "@nestjs/common";
+      import { ClientProxy, MessagePattern, Payload } from "@nestjs/microservices";
+
+      @Controller()
+      export class OrdersController {
+        constructor(private readonly client: ClientProxy) {}
+
+        @MessagePattern("orders.find")
+        find(@Payload() id: string) {
+          this.client.send("orders.find", id);
+          return id;
+        }
+      }
+    `);
+    const sent = interactionsOf(
+      summaries.flatMap((one) => one.transitions.flatMap((t) => t.effects)),
+      "message-send",
+    );
+
+    expect(channelsOf(summaries)).toEqual(["orders.find"]);
+    expect(sent.map((one) => one.binding.semantics)).toMatchObject([
+      { messageBus: "nats", channel: "orders.find" },
+    ]);
   });
 });
