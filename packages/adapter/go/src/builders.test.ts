@@ -190,6 +190,18 @@ func above(w http.ResponseWriter, r *http.Request) {
 	(&reply{w: w, status: 404}).sendAbove()
 }
 
+func (p *reply) sendInRange() {
+	if p.status == 0 || p.status > 599 {
+		p.w.WriteHeader(500)
+		return
+	}
+	p.w.WriteHeader(p.status)
+}
+
+func outside(w http.ResponseWriter, r *http.Request) {
+	(&reply{w: w, status: 404}).sendInRange()
+}
+
 func (p *reply) finish() {
 	if p.err != nil {
 		p.w.WriteHeader(500)
@@ -246,9 +258,10 @@ func finishNow(p *reply) { p.finish() }
     expect(sent(await handlers("chosen"))).toEqual(["418 when always"]);
     expect(sent(await handlers("loud"))).toEqual(["202 when always"]);
     expect(sent(await handlers("quiet"))).toEqual(["204 when always"]);
-    expect(sent(await handlers("above"))).toEqual([
-      "404 when p.status > 399",
-      "200 when not p.status > 399",
+    expect(sent(await handlers("above"))).toEqual(["404 when always"]);
+    expect(sent(await handlers("outside"))).toEqual([
+      "500 when p.status == 0 || p.status > 599",
+      "404 when not p.status == 0 || p.status > 599",
     ]);
     expect(sent(await handlers("fine"))).toEqual(["200 when always"]);
     expect(sent(await handlers("failed"))).toEqual(["500 when always"]);

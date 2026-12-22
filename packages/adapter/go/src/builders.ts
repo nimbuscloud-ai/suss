@@ -69,10 +69,17 @@ export interface KeptValues {
   /** The ones being worked out, which two names written from each other ask about again. */
   readonly open: Set<string>;
   readonly askedAgain: Set<string>;
+  /** The parameters the function writes again, or null until something asks. */
+  rewritten: ReadonlySet<string> | null;
 }
 
 export function noKeptValues(): KeptValues {
-  return { found: new Map(), open: new Set(), askedAgain: new Set() };
+  return {
+    found: new Map(),
+    open: new Set(),
+    askedAgain: new Set(),
+    rewritten: null,
+  };
 }
 
 /**
@@ -550,11 +557,73 @@ function isPassed(key: string, scope: GoResponseScope): boolean {
   );
 }
 
+/**
+ * The field a parameter the function writes again is followed under, as if
+ * it were a builder with one field. No field of a struct has this name.
+ */
+const OWN_VALUE = "";
+
+/** The parameter a value is read from as the caller passed it, by its key, or null for any other value. */
+export function parameterIn(value: SentValue): string | null {
+  if (value.kind === "field" && value.field === OWN_VALUE) {
+    return value.id;
+  }
+  return value.kind === "parameter" ? value.key : null;
+}
+
+/** Whether the function writes the parameter again, itself or in a literal, so what the caller passed may be gone. */
+function isRewritten(key: string, scope: GoResponseScope): boolean {
+  const { kept, fn, outer, passed } = scope;
+  if (outer !== undefined && !passed.has(key)) {
+    return isRewritten(key, outer);
+  }
+  kept.rewritten ??= new Set(
+    fn
+      .descendantsOfType([...WRITING])
+      .flatMap(writesOf)
+      .flatMap((write) => parameterWritten(write, scope) ?? []),
+  );
+  return kept.rewritten.has(key);
+}
+
+/** The key of the parameter a write changes, or null for a write to anything else. */
+function parameterWritten(
+  { target }: Write,
+  scope: GoResponseScope,
+): string | null {
+  const key = target.type === "identifier" ? localKeyOf(target, scope) : null;
+  return key !== null && isPassed(key, scope) ? key : null;
+}
+
+/** What the function's own body writes to its parameters. A handler has none, since nothing in the run calls it. */
+export function parameterStepsIn(scope: GoResponseScope): PlacedStep[] {
+  if (scope.passed.size === 0 && scope.outer === undefined) {
+    return [];
+  }
+  return ownNodesOfType(scope.fn, WRITING)
+    .flatMap(writesOf)
+    .flatMap((write): PlacedStep[] => {
+      const id = parameterWritten(write, scope);
+      if (id === null) {
+        return [];
+      }
+      const value = valueWritten(write, scope);
+      return [
+        {
+          node: write.statement,
+          step: { kind: "set", id, field: OWN_VALUE, value },
+        },
+      ];
+    });
+}
+
 /** The value an expression gives, left open for a parameter and for a builder's field. */
 export function valueAt(node: GoNode, scope: GoResponseScope): SentValue {
   const key = valueKeyOf(scope.names, node);
   if (isPassed(key, scope)) {
-    return { kind: "parameter", key, text: node.text };
+    return isRewritten(key, scope)
+      ? { kind: "field", id: key, field: OWN_VALUE, text: node.text }
+      : { kind: "parameter", key, text: node.text };
   }
   const value = peeledValue(scope.names, node);
   const field = fieldRead(value, scope);
@@ -787,7 +856,7 @@ function madeInPlace(
 
 /** A write to a field, an element, or what a pointer points to. */
 function stepsOfPlace(write: Write, scope: GoResponseScope): BuilderStep[] {
-  const { statement, target, value } = write;
+  const { statement, target } = write;
   const unread: BuilderStep = { kind: "unread", call: statement };
   const held = heldByWrite(write, scope);
   const operand = target.childForFieldName("operand");
@@ -811,12 +880,19 @@ function stepsOfPlace(write: Write, scope: GoResponseScope): BuilderStep[] {
           kind: "set",
           id: owner.id,
           field,
-          value:
-            write.replaces && write.result === null && value !== null
-              ? valueAt(value, scope)
-              : { kind: "unsettled", text: target.text },
+          value: valueWritten(write, scope),
         },
       ];
+}
+
+/** The value a write leaves in its target, unsettled for `+=` and for one result of a call. */
+function valueWritten(
+  { target, value, result, replaces }: Write,
+  scope: GoResponseScope,
+): SentValue {
+  return replaces && result === null && value !== null
+    ? valueAt(value, scope)
+    : { kind: "unsettled", text: target.text };
 }
 
 /** The value a struct literal gives each field that doesn't keep the response. */

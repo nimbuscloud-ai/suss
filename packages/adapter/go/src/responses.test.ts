@@ -474,6 +474,113 @@ func show(c *router.Context) error {
 
     expect(statuses).toEqual([200, 404]);
   });
+
+  it("sends the status the helper's parameter has where it sends, once the helper writes the parameter again", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import "net/http"
+
+func fail(w http.ResponseWriter, code int) {
+	if code == 0 {
+		code = http.StatusInternalServerError
+	}
+	http.Error(w, "no", code)
+}
+
+func byDefault(w http.ResponseWriter, r *http.Request) { fail(w, 0) }
+
+func given(w http.ResponseWriter, r *http.Request) { fail(w, 404) }
+
+func through(w http.ResponseWriter, code int) { fail(w, code) }
+
+func passedOn(w http.ResponseWriter, r *http.Request) { through(w, 0) }
+
+func always(w http.ResponseWriter, code int) {
+	code = 503
+	http.Error(w, "no", code)
+}
+
+func replaced(w http.ResponseWriter, r *http.Request) { always(w, 404) }
+
+func shifted(w http.ResponseWriter, code int) {
+	code += 100
+	http.Error(w, "no", code)
+}
+
+func added(w http.ResponseWriter, r *http.Request) { shifted(w, 404) }
+
+func retried(w http.ResponseWriter, code int) {
+	for code < 500 {
+		code = 500
+	}
+	http.Error(w, "no", code)
+}
+
+func looped(w http.ResponseWriter, r *http.Request) { retried(w, 404) }
+
+func atLeast(w http.ResponseWriter, code int) {
+	if code < 400 {
+		code = 400
+	}
+	http.Error(w, "no", code)
+}
+
+func low(w http.ResponseWriter, r *http.Request) { atLeast(w, 200) }
+
+func high(w http.ResponseWriter, r *http.Request) { atLeast(w, 404) }
+
+func caught(w http.ResponseWriter, code int, run func(func())) {
+	run(func() { code = 502 })
+	http.Error(w, "no", code)
+}
+
+func called(w http.ResponseWriter, r *http.Request) {
+	caught(w, 404, func(next func()) { next() })
+}
+
+func inside(w http.ResponseWriter, code int, run func(func())) {
+	if code == 0 {
+		code = 500
+	}
+	run(func() { http.Error(w, "no", code) })
+}
+
+func sentInside(w http.ResponseWriter, r *http.Request) {
+	inside(w, 0, func(next func()) { next() })
+}
+
+func shadowed(w http.ResponseWriter, code int) {
+	if code := 503; code > 0 {
+		http.Error(w, "no", code)
+		return
+	}
+	http.Error(w, "no", code)
+}
+
+func shadowing(w http.ResponseWriter, r *http.Request) { shadowed(w, 404) }
+`,
+    });
+    const at = async (declaration: string) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER),
+      );
+
+    expect(await at("func byDefault")).toEqual(["500 when always"]);
+    expect(await at("func given")).toEqual(["404 when always"]);
+    expect(await at("func passedOn")).toEqual(["500 when always"]);
+    expect(await at("func replaced")).toEqual(["503 when always"]);
+    expect(await at("func added")).toEqual(["unread code when always"]);
+    expect(await at("func looped")).toEqual(["unread code = 500 when always"]);
+    expect(await at("func low")).toEqual(["400 when always"]);
+    expect(await at("func high")).toEqual(["404 when always"]);
+    expect(await at("func called")).toEqual(["502 when always"]);
+    expect(await at("func sentInside")).toEqual(["500 when always"]);
+    expect(await at("func shadowing")).toEqual([
+      "503 when code > 0",
+      "404 when not code > 0",
+    ]);
+  });
 });
 
 describe("a response suss can't read", () => {

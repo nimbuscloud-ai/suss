@@ -36,6 +36,8 @@ import {
   openText,
   openValueIn,
   ownerOf,
+  parameterIn,
+  parameterStepsIn,
   receiverIn,
   valueAt,
 } from "./builders.js";
@@ -527,6 +529,7 @@ function readBody(scope: FollowingScope): BodyRead {
       .filter((one) => !endsItsPath(one))
       .map((one) => ({ node: one.call, step: { kind: "responded" } as const })),
     ...followed.map((one) => ({ node: one.call, step: stepOfCall(one) })),
+    ...parameterStepsIn(scope),
     ...builderStepsIn(scope),
   ];
   const placed = [...written, ...loopSteps(written, fn)].sort((one, other) =>
@@ -704,13 +707,13 @@ function readBody(scope: FollowingScope): BodyRead {
   const results = resultsIn(returnStatements, scope);
   const made = madeIn(placed);
   const givenBack = new Set(results.flatMap(buildersIn));
+  const isGoneAfter = (id: string) =>
+    scope.passed.has(id) || (made.has(id) && !givenBack.has(id));
   const endingFor = ({ state, ...ending }: Ending): Ending => ({
     ...ending,
     state: {
       ...state,
-      fields: new Map(
-        [...state.fields].filter(([id]) => !made.has(id) || givenBack.has(id)),
-      ),
+      fields: new Map([...state.fields].filter(([id]) => !isGoneAfter(id))),
     },
   });
   return {
@@ -989,15 +992,18 @@ function valueByCaller(
   followed: Followed,
   before: Fields,
 ): SentValue {
-  if (value.kind === "field") {
-    const id = followed.from.get(value.id) ?? value.id;
-    return resolvedIn({ ...value, id }, before);
-  }
+  const parameter = parameterIn(value);
   const passed =
-    value.kind === "parameter" ? followed.passed.get(value.key) : undefined;
-  return passed === undefined
-    ? value
-    : resolvedIn(valueAt(passed.node, passed.scope), before);
+    parameter === null ? undefined : followed.passed.get(parameter);
+  if (passed !== undefined) {
+    return resolvedIn(valueAt(passed.node, passed.scope), before);
+  }
+
+  if (value.kind !== "field") {
+    return value;
+  }
+  const id = followed.from.get(value.id) ?? value.id;
+  return resolvedIn({ ...value, id }, before);
 }
 
 /** The caller's id for a builder of the function it called. A copy, or a builder made there, is a new one to the caller. */
@@ -1559,14 +1565,18 @@ function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
 }
 
 /** A test of a builder's field against a literal, for the caller to settle from what the field had at the call. */
-interface FieldTest {
+interface FieldTest extends Comparison {
   /** The scope whose terms `value` is in. */
   readonly scope: GoResponseScope;
-  readonly value: OpenField;
+  readonly value: Exclude<OpenValue, EarlierStatus>;
   /** The literal the field is compared with, null for `nil`. */
   readonly literal: string | number | boolean | null;
-  /** Whether the condition holds where the two are equal. */
-  readonly whenEqual: boolean;
+}
+
+interface Comparison {
+  readonly compares: "equal" | "less" | "atMost";
+  /** Whether the condition is true where the comparison is. */
+  readonly whenTrue: boolean;
 }
 
 const fieldTests = new WeakMap<RawCondition, FieldTest>();
@@ -1583,7 +1593,14 @@ function testText(condition: RawCondition): string {
   return JSON.stringify([conditionText(condition), test?.value ?? null]);
 }
 
-const EQUALITY: Record<string, boolean> = { "==": true, "!=": false };
+const COMPARISONS: Record<string, Comparison> = {
+  "==": { compares: "equal", whenTrue: true },
+  "!=": { compares: "equal", whenTrue: false },
+  "<": { compares: "less", whenTrue: true },
+  ">=": { compares: "less", whenTrue: false },
+  "<=": { compares: "atMost", whenTrue: true },
+  ">": { compares: "atMost", whenTrue: false },
+};
 
 /** Remembers what a condition tests, when it tests a builder's field as the function got it. */
 function noteFieldTest(
@@ -1600,11 +1617,13 @@ function noteFieldTest(
   ) {
     return;
   }
-  const whenEqual = test.whenEqual === (condition.polarity === "positive");
-  fieldTests.set(condition, { ...test, scope, whenEqual });
+  const whenTrue = test.whenTrue === (condition.polarity === "positive");
+  fieldTests.set(condition, { ...test, scope, whenTrue });
 }
 
-type TestedField = Omit<FieldTest, "scope">;
+interface TestedField extends Omit<FieldTest, "scope"> {
+  readonly value: OpenField;
+}
 
 const FIELD_TESTS: Record<
   string,
@@ -1620,20 +1639,20 @@ const FIELD_TESTS: Record<
       operand === null || expression.childForFieldName("operator")?.text !== "!"
         ? null
         : fieldTestIn(operand, scope);
-    return inner === null ? null : { ...inner, whenEqual: !inner.whenEqual };
+    return inner === null ? null : { ...inner, whenTrue: !inner.whenTrue };
   },
   selector_expression: (expression, scope) => {
     const value = valueAt(expression, scope);
     return value.kind === "field"
-      ? { value, literal: true, whenEqual: true }
+      ? { value, literal: true, compares: "equal", whenTrue: true }
       : null;
   },
   binary_expression: (expression, scope) => {
     const operator = expression.childForFieldName("operator")?.text ?? "";
-    const whenEqual = EQUALITY[operator];
+    const comparison = COMPARISONS[operator];
     const left = expression.childForFieldName("left");
     const right = expression.childForFieldName("right");
-    if (whenEqual === undefined || left === null || right === null) {
+    if (comparison === undefined || left === null || right === null) {
       return null;
     }
     const value = valueAt(left, scope);
@@ -1642,10 +1661,10 @@ const FIELD_TESTS: Record<
     }
 
     if (right.type === "nil") {
-      return { value, literal: null, whenEqual };
+      return { value, literal: null, ...comparison };
     }
     const literal = scalarOf(evaluatedValue(right, scope.run.db));
-    return literal === null ? null : { value, literal, whenEqual };
+    return literal === null ? null : { value, literal, ...comparison };
   },
 };
 
@@ -1783,14 +1802,14 @@ function conditionsAtCall(
       continue;
     }
     const value = valueByCaller(test.value, followed, before.fields);
-    const equal = equalsLiteral(value, test.literal, read.scope.run);
-    if (equal !== null && equal !== test.whenEqual) {
+    const isTrue = COMPARES[test.compares](value, test.literal, read.scope.run);
+    if (isTrue !== null && isTrue !== test.whenTrue) {
       return null;
     }
 
-    if (equal === null) {
+    if (isTrue === null) {
       const still = { ...condition };
-      if (value.kind === "field") {
+      if (value.kind === "field" || value.kind === "parameter") {
         fieldTests.set(still, { ...test, scope, value });
       }
       kept.push(still);
@@ -1807,7 +1826,32 @@ const NEVER_NIL: ReadonlySet<string> = new Set([
   "func_literal",
 ]);
 
-/** Whether the value equals the literal, or null when suss can't tell. */
+/** Compares a value with a literal, or gives null when suss can't tell. */
+type Compare = (
+  value: SentValue,
+  literal: FieldTest["literal"],
+  run: GoRun,
+) => boolean | null;
+
+const COMPARES: Record<Comparison["compares"], Compare> = {
+  equal: equalsLiteral,
+  less: byNumber((one, other) => one < other),
+  atMost: byNumber((one, other) => one <= other),
+};
+
+function byNumber(compare: (one: number, other: number) => boolean): Compare {
+  return (value, literal, run) => {
+    const settled =
+      value.kind === "written"
+        ? scalarOf(evaluatedValue(value.node, run.db))
+        : null;
+    const number = value.kind === "zero" ? 0 : settled;
+    return typeof number === "number" && typeof literal === "number"
+      ? compare(number, literal)
+      : null;
+  };
+}
+
 function equalsLiteral(
   value: SentValue,
   literal: FieldTest["literal"],

@@ -817,6 +817,9 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   fields along each path, so `Write` sends the status that path left in
   the field. When a method tests a field and the path settles the test,
   only the matching side is kept.
+- A helper that writes its own parameter, as `if code == 0 { code = 500 }`
+  does, is followed the same way, so a caller that passes 0 gets the 500
+  and a caller that passes 404 gets the 404.
 - A function that calls itself is read again until its responses stop
   changing, up to four times.
 - Since a helper is read without its caller, one read serves every call
