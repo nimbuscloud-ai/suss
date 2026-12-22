@@ -42,6 +42,24 @@ export interface Grammar {
   parseSync(source: string): MirroredTree;
 }
 
+let treeSitterStart: Promise<void> | null = null;
+
+/**
+ * Starts web-tree-sitter once per process, and every caller waits on that
+ * one start. Two `Parser.init` calls that overlap each build a WASM module,
+ * and the one that finishes last replaces the module every later parse
+ * uses, so a grammar loaded under the other can't be read any more. A
+ * start that fails is forgotten, so a process that runs for hours, such
+ * as the MCP server, tries again on the next call.
+ */
+export function initTreeSitter(): Promise<void> {
+  treeSitterStart ??= Parser.init().catch((error: unknown) => {
+    treeSitterStart = null;
+    throw error;
+  });
+  return treeSitterStart;
+}
+
 /** Keyed by the grammar's path, so two modules that load one file compile it once. */
 const loading = new Map<string, Promise<Language>>();
 /** Filled when a load finishes, so a synchronous parse can use it without waiting again. */
@@ -74,7 +92,11 @@ export function treeSitterGrammar(grammar: GrammarFile): Grammar {
   };
 }
 
-/** A load that failed stays failed, so every later parse reports the same missing file. */
+/**
+ * A missing file stays failed, so every later parse reports it the same
+ * way. A load that failed because web-tree-sitter didn't start is
+ * forgotten, so the next parse starts it again.
+ */
 function loadOnce(grammarPath: string, language: string): Promise<Language> {
   const started = loading.get(grammarPath);
   if (started !== undefined) {
@@ -87,7 +109,12 @@ function loadOnce(grammarPath: string, language: string): Promise<Language> {
         `${language} grammar not found at ${grammarPath}. See grammar/README.md.`,
       );
     }
-    await Parser.init();
+    try {
+      await initTreeSitter();
+    } catch (error) {
+      loading.delete(grammarPath);
+      throw error;
+    }
     const compiled = await Language.load(grammarPath);
     loaded.set(grammarPath, compiled);
     return compiled;
