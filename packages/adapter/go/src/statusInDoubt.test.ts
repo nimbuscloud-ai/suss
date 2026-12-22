@@ -7,6 +7,7 @@ import {
   branchesOf,
   NET_HTTP,
   sent,
+  sentByHandlers,
   WRITER,
 } from "./__fixtures__/responseUnits.js";
 
@@ -48,29 +49,12 @@ func (q *quiet) WriteHeader(code int) { q.code = code }
 func fail(w http.ResponseWriter, code int) { http.Error(w, "no", code) }
 `;
 
-/** What each handler in the file sends, by its name. */
-async function sentByHandlers(source: string): Promise<object> {
-  const project = await packProject({ "app/app.go": `${HEADER}${source}` });
-  const names = [...source.matchAll(/^func (\w+)\(w http\.\w+, r /gm)].map(
-    ([, name = ""]) => name,
-  );
-  const all: [string, string[]][] = [];
-  for (const name of names) {
-    const branches = await branchesOf(
-      project,
-      "app/app.go",
-      `func ${name}(`,
-      NET_HTTP,
-      WRITER,
-    );
-    all.push([name, sent(branches)]);
-  }
-  return Object.fromEntries(all);
-}
+const sentBy = (source: string) =>
+  sentByHandlers({ "app/app.go": `${HEADER}${source}` }, "app/app.go");
 
 describe("a step that may not have run", () => {
   it("leaves the status in doubt past a loop, and unread where the loop writes the status", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 type option func(*reply)
 
 func withCode(code int) option { return func(p *reply) { p.status = code } }
@@ -137,7 +121,7 @@ func leaves(w http.ResponseWriter, r *http.Request) {
   });
 
   it("leaves it in doubt past a call on the right of && or ||", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func refused(w http.ResponseWriter) bool {
 	http.Error(w, "no", 401)
 	return true
@@ -178,7 +162,7 @@ func onTheLeft(w http.ResponseWriter, r *http.Request) {
   });
 
   it("leaves it in doubt beside a goroutine, and where a library may call a function literal", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func beside(w http.ResponseWriter, r *http.Request) {
 	go w.WriteHeader(500)
 	w.WriteHeader(201)
@@ -224,7 +208,7 @@ func byHeader(w http.ResponseWriter, r *http.Request) {
   });
 
   it("counts for nothing, and hides nothing, in code after a break", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func dead(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case "PUT":
@@ -249,7 +233,7 @@ func dead(w http.ResponseWriter, r *http.Request) {
 
 describe("the first status sent", () => {
   it("is the one the response has, whatever the field or a helper says later", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func fieldAfter(w http.ResponseWriter, r *http.Request) {
 	p := to(w)
 	p.w.WriteHeader(p.status)
@@ -307,7 +291,7 @@ func continued(w http.ResponseWriter, r *http.Request) {
   });
 
   it("is the one a deferred call was passed at the defer, unless the function sent one before it left", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func finish(w http.ResponseWriter, code int) {
 	defer w.WriteHeader(code)
 	code = 500
@@ -345,7 +329,7 @@ func twoDeferred(w http.ResponseWriter, r *http.Request) {
   });
 
   it("is in doubt where a recovering defer may respond after another one was sent", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func rescue(w http.ResponseWriter) {
 	if err := recover(); err != nil {
 		http.Error(w, "failed", 500)
@@ -373,7 +357,7 @@ func afterOne(w http.ResponseWriter, r *http.Request) {
 
 describe("a builder's status", () => {
   it("is the copy's own after a copy, and unread once something has a pointer to it", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func (p *reply) copied(code int) *reply {
 	c := *p
 	c.status = code
@@ -430,7 +414,7 @@ func writtenAgain(w http.ResponseWriter, r *http.Request) {
   });
 
   it("is unread where two fields swap, and through a method expression", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func swapped(w http.ResponseWriter, r *http.Request) {
 	one, other := to(w), to(w)
 	one.status, other.status = 201, 404
@@ -452,7 +436,7 @@ func byExpression(w http.ResponseWriter, r *http.Request) {
   });
 
   it("is settled by a disjunction and by a switch once the helper has the parameter", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func clamp(w http.ResponseWriter, code int) {
 	if code < 400 || code > 599 {
 		code = 500
@@ -489,7 +473,7 @@ func other(w http.ResponseWriter, r *http.Request) { mapped(w, 7) }
   });
 
   it("is unread where a parameter is written through a pointer, by a literal, or from a list", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func fixed(w http.ResponseWriter, code int) {
 	audit.Fix(&code)
 	w.WriteHeader(code)
@@ -524,7 +508,7 @@ func fromList(w http.ResponseWriter, r *http.Request) { lastOf(w, 200) }
 
 describe("a status in a variable", () => {
   it("is certain when it is a constant, or written once from one", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 const refused = 403
 
 func codeOf() int { return refused }
@@ -563,7 +547,7 @@ func inOrder(w http.ResponseWriter, r *http.Request) {
   });
 
   it("is unread when a run can give it another value", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 const refused = 403
 
 var limit = 429
@@ -689,7 +673,7 @@ var Changed = Shared
   });
 
   it("is unread on a builder whose field steps down or comes from a type switch", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func steppedDown(w http.ResponseWriter, r *http.Request) {
 	p := to(w)
 	p.status--
@@ -717,7 +701,7 @@ func byType(w http.ResponseWriter, r *http.Request) {
 
 describe("another writer", () => {
   it("keeps what it is sent to itself, whether it wraps the handler's or takes its name", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func reassigned(w http.ResponseWriter, r *http.Request) {
 	w = &quiet{ResponseWriter: w}
 	w.WriteHeader(500)
@@ -737,8 +721,45 @@ func recorded(w http.ResponseWriter, r *http.Request) {
     });
   });
 
+  it("may send once a name that could be any of several writers is used, and not where the name is given one", async () => {
+    const found = await sentBy(`
+type buffered struct{ http.ResponseWriter }
+
+func givenOne(w http.ResponseWriter, r *http.Request) {
+	p := to(w).with(404)
+	var out http.ResponseWriter = &quiet{ResponseWriter: w}
+	if r.Method == "PUT" {
+		out = &buffered{w}
+	}
+	p.send()
+	audit.Copy(out, r.Body)
+}
+
+func usedFirst(w http.ResponseWriter, r *http.Request) {
+	p := to(w).with(404)
+	var out http.ResponseWriter = &quiet{ResponseWriter: w}
+	if r.Method == "PUT" {
+		out = &buffered{w}
+	}
+	audit.Copy(out, r.Body)
+	p.send()
+}
+`);
+
+    expect(found).toEqual({
+      givenOne: [
+        '404 when r.Method == "PUT"',
+        '404 when not r.Method == "PUT"',
+      ],
+      usedFirst: [
+        'unread p.status when r.Method == "PUT"',
+        'unread p.status when not r.Method == "PUT"',
+      ],
+    });
+  });
+
   it("is the handler's own through a function literal that has it", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func literal(w http.ResponseWriter, r *http.Request) {
 	refuse := func(code int) { http.Error(w, "no", code) }
 	if r.Method == "PUT" {
@@ -757,7 +778,7 @@ func literal(w http.ResponseWriter, r *http.Request) {
 
 describe("a call suss doesn't read", () => {
   it("leaves a later status in doubt, and the path unread where the connection was taken over", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func written(w http.ResponseWriter, r *http.Request) {
 	audit.Copy(w, r.Body)
 	http.Error(w, "no", 500)
@@ -785,7 +806,7 @@ func taken(w http.ResponseWriter, r *http.Request) {
 
 describe("a helper's own tests", () => {
   it("stay apart for two paths that send the same status, or say they are left out", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func allowed(w http.ResponseWriter, r *http.Request, user string) bool {
 	if r.Host == "" {
 		w.WriteHeader(401)
@@ -816,7 +837,7 @@ func show(w http.ResponseWriter, r *http.Request) {
   });
 
   it("are left out for a call back into a helper being read, which can send from any level", async () => {
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 func attempt(w http.ResponseWriter, left int, code int) {
 	if left == 0 {
 		http.Error(w, "no", code)
@@ -852,7 +873,7 @@ ${calls.join("\n")}
 }`;
     });
     const start = performance.now();
-    const found = await sentByHandlers(`
+    const found = await sentBy(`
 ${helpers.join("\n\n")}
 
 func circle(w http.ResponseWriter, r *http.Request) { step0(w, len(r.Method)) }

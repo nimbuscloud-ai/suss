@@ -156,7 +156,8 @@ function stepsOfWrite(write: Write, scope: GoResponseScope): BuilderStep[] {
 /**
  * A write to a name. When it gives the name something else than the
  * reader takes the name to keep, everything done through the name after
- * it is in doubt.
+ * it is in doubt. A name whose value is lost needs no step here, since
+ * the write runs no code and each use of the name has a step of its own.
  */
 function stepsOfName(write: Write, scope: GoResponseScope): BuilderStep[] {
   const { statement, target, value } = write;
@@ -167,6 +168,10 @@ function stepsOfName(write: Write, scope: GoResponseScope): BuilderStep[] {
   const named = heldInLocal(target, scope);
   if (named === null) {
     return held === null ? [] : handedOver(statement, [held]);
+  }
+
+  if (named.kind === "lost") {
+    return [];
   }
   const declaration = localDeclarationFor(target)?.name;
   const isMadeHere =
