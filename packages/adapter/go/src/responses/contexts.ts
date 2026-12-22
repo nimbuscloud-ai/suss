@@ -40,7 +40,7 @@ export interface HandedAsContexts {
 }
 
 /** A type or a declaration, and the file its names are read in. */
-interface Written {
+export interface Written {
   readonly node: GoNode;
   readonly file: string;
 }
@@ -91,7 +91,7 @@ export function contextsGiven(
 }
 
 /** The type of each parameter or result a signature declares, in order. */
-function declaredIn(
+export function declaredIn(
   signature: Written | null,
   part: "parameters" | "result",
 ): Written[] {
@@ -115,7 +115,7 @@ function declaredIn(
   });
 }
 
-function isContext(
+export function isContext(
   type: Written | null | undefined,
   scope: GoResponseScope,
 ): boolean {

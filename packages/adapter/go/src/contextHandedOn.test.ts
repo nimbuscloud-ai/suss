@@ -360,24 +360,52 @@ func through(c *web.Context) {
       written: { through: DOUBTFUL },
     });
   });
+});
 
-  // Both come out certain today. suss doesn't know which types a field of
-  // the handler's receiver can have, so the interface's method decides.
-  it.fails(
-    "is read in the implementations a service of the handler's struct has",
-    async () => {
-      const found = await sentBy(`
-type saver interface{ Save(ctx context.Context) }
+describe("a method suss can't find for a service", () => {
+  const SERVICES = `
+type saver interface {
+	Save(ctx context.Context)
+	Load(ctx context.Context)
+	Find(ctx context.Context)
+	Close(ctx context.Context)
+}
 
 type loud struct{}
 
-func (l *loud) Save(ctx context.Context) { ctx.(*web.Context).JSON(400, nil) }
+func (l *loud) Save(ctx context.Context) { (ctx).(*web.Context).JSON(400, nil) }
+
+func (l *loud) Load(ctx context.Context) {
+	switch one := ctx.(type) {
+	case *web.Context:
+		one.JSON(400, nil)
+	}
+}
+
+func (l *loud) Find(ctx context.Context) { respond(ctx) }
+
+func respond(ctx context.Context) { ctx.(*web.Context).JSON(400, nil) }
+
+func (l *loud) Close(ctx context.Context) { ctx.Done() }
 
 type quiet struct{}
 
 func (q *quiet) Save(ctx context.Context) { ctx.Done() }
 
-type app struct{ saves saver }
+type savers interface{ Pick(id string) (saver, error) }
+
+type registry struct{ found map[string]saver }
+
+func (r *registry) Pick(id string) (saver, bool) {
+	one, ok := r.found[id]
+	return one, ok
+}
+
+type app struct {
+	saves  saver
+	savers savers
+	known  *registry
+}
 
 type router struct{ app *app }
 
@@ -387,9 +415,17 @@ func start(fast bool) *router {
 	}
 	return &router{app: &app{saves: &quiet{}}}
 }
+`;
 
-func (a *app) direct(c *web.Context) {
+  it("may respond when a method of the run with its name turns its context back", async () => {
+    const found = await sentBy(`${SERVICES}
+func (a *app) asserts(c *web.Context) {
 	a.saves.Save(c)
+	c.JSON(201, nil)
+}
+
+func (a *app) switches(c *web.Context) {
+	a.saves.Load(c)
 	c.JSON(201, nil)
 }
 
@@ -397,43 +433,62 @@ func (r *router) nested(c *web.Context) {
 	r.app.saves.Save(c)
 	c.JSON(201, nil)
 }
-`);
-
-      expect(found).toEqual({ direct: DOUBTFUL, nested: DOUBTFUL });
-    },
-  );
-
-  // It comes out certain today, for the same reason.
-  it.fails(
-    "is read in the implementations of a service that an interface's method gives back",
-    async () => {
-      const found = await sentBy(`
-type saver interface{ Save(ctx context.Context) }
-
-type loud struct{}
-
-func (l *loud) Save(ctx context.Context) { ctx.(*web.Context).JSON(400, nil) }
-
-type savers interface{ Pick(id string) (saver, error) }
-
-type disk struct{}
-
-func (d *disk) Pick(id string) (saver, error) { return &loud{}, nil }
-
-type app struct{ savers savers }
-
-func start() *app { return &app{savers: &disk{}} }
 
 func (a *app) picked(c *web.Context) {
 	one, _ := a.savers.Pick("a")
 	one.Save(c)
 	c.JSON(201, nil)
 }
+
+func (a *app) fromMap(c *web.Context) {
+	one, _ := a.known.Pick("a")
+	one.Save(c)
+	c.JSON(201, nil)
+}
 `);
 
-      expect(found).toEqual({ picked: DOUBTFUL });
-    },
-  );
+    expect(found).toEqual({
+      asserts: DOUBTFUL,
+      switches: DOUBTFUL,
+      nested: DOUBTFUL,
+      picked: DOUBTFUL,
+      fromMap: DOUBTFUL,
+    });
+  });
+
+  // Following the functions too would doubt many statuses that are right. Reading the method itself needs the types a field can have.
+  it.fails("may respond when that method leaves it to a function", async () => {
+    const found = await sentBy(`${SERVICES}
+func (a *app) throughFunction(c *web.Context) {
+	a.saves.Find(c)
+	c.JSON(201, nil)
+}
+`);
+
+    expect(found).toEqual({ throughFunction: DOUBTFUL });
+  });
+
+  it("can't respond when none does", async () => {
+    const found = await sentBy(`${SERVICES}
+type page struct{ value any }
+
+// A page's Close turns back something other than a context it was passed.
+func (p *page) Close(value any) { p.value.(*web.Context).JSON(400, value) }
+
+func (a *app) closes(c *web.Context) {
+	a.saves.Close(c)
+	c.JSON(201, nil)
+}
+
+func (a *app) asksContext(c *web.Context) {
+	ctx := context.WithValue(context.Background(), "a", 1)
+	a.saves.Save(ctx)
+	c.JSON(201, nil)
+}
+`);
+
+    expect(found).toEqual({ closes: CERTAIN, asksContext: CERTAIN });
+  });
 });
 
 describe("any writer that is also a context", () => {

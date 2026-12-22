@@ -21,6 +21,7 @@ import { isReadAgain, readHelper } from "./helperReads.js";
 import { errorsSentAt } from "./passedOn.js";
 import { canSend } from "./placing.js";
 import { heldByCaller, isRead } from "./state.js";
+import { mayTurnContextBack } from "./turnedBack.js";
 
 import type { Closure, Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
@@ -117,7 +118,12 @@ function followedAt(
       target !== null &&
       leavesAlone(followedInto(target, call, contexts, scope, trail)),
   );
-  if (!isPassedOn) {
+  // Until suss can tell which types a service in a field can be, a method it didn't find is judged by its name.
+  const isTurnedBack =
+    targets.length === 0 &&
+    contexts.some(({ position }) => position !== "receiver") &&
+    mayTurnContextBack(call, scope);
+  if (!isPassedOn || isTurnedBack) {
     return unfollowed(call, handed);
   }
   const rest = handed.filter((one) => !contexts.includes(one));
