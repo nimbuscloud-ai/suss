@@ -174,7 +174,7 @@ function fail(message) {
 
 /** Waits for the load left by the previous run to die down. */
 function settleBetweenRuns() {
-  settle({
+  return settle({
     maxLoadPerCore: MAX_LOAD_PER_CORE,
     limitMs: SETTLE_LIMIT_MS,
     pollMs: SETTLE_POLL_MS,
@@ -392,7 +392,7 @@ for (let repeat = 1; repeat <= requestedPairs; repeat++) {
     for (const build of builds) {
       // Checking before every run stops a benchmark that has already been
       // spoiled from spending another ten minutes proving it.
-      settleBetweenRuns();
+      await settleBetweenRuns();
       refuseIfLoaded();
       calibrations.push(bestCalibration(1));
       const run = extractOnce(build, target, targetsDir, nodeFlags);
@@ -405,7 +405,7 @@ for (let repeat = 1; repeat <= requestedPairs; repeat++) {
   }
 }
 
-settleBetweenRuns();
+await settleBetweenRuns();
 calibrations.push(bestCalibration());
 const calibrationMedian = median(calibrations);
 const calibrationDrift =

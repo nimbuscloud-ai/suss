@@ -16,14 +16,14 @@ export const LARGE_BYTES = 5 * GIGABYTE;
 /** What an app nobody has measured is taken to need. */
 export const UNMEASURED_BYTES = 8 * GIGABYTE;
 
-/** Half the memory and a third of the cores, so other work on the machine has room. */
+/** A third of the memory and of the cores, so other work on the machine has room. */
 export function roomOn({
   memoryBytes = os.totalmem(),
   cores = os.cpus().length,
 } = {}) {
   return {
     limit: Math.max(1, Math.floor(cores / 3)),
-    memoryBytes: memoryBytes / 2,
+    memoryBytes: memoryBytes / 3,
   };
 }
 

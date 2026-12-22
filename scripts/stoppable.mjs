@@ -49,7 +49,10 @@ export function restoreHidden(base, relatives = []) {
   }
 }
 
-/** Ends every child and puts back every hidden path when the script exits or is told to stop. */
+/**
+ * Ends every child and puts back every hidden path when the script exits or
+ * is told to stop. A process that a child started may live a little longer.
+ */
 export function undoWhenStopped() {
   process.on("exit", () => {
     for (const child of running) {

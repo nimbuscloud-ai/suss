@@ -16,8 +16,8 @@ function nextName(waiting, running, room = ROOM) {
   return nextToRun(waiting, running, room)?.name ?? null;
 }
 
-test("the default is a third of the cores and half the memory", () => {
-  assert.deepEqual(roomOn({ cores: 12, memoryBytes: 32 * GB }), ROOM);
+test("the default is a third of the cores and of the memory", () => {
+  assert.deepEqual(roomOn({ cores: 12, memoryBytes: 48 * GB }), ROOM);
   assert.equal(roomOn({ cores: 2, memoryBytes: 8 * GB }).limit, 1);
 });
 
