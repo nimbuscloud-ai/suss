@@ -98,7 +98,7 @@ export function needsFailure(
   }
   const inputs = new Map(
     operandsOf(expression)
-      .filter((operand) => isResultOf(operand, call))
+      .filter((operand) => isErrorOf(operand, call))
       .map((operand): [number, ValueRef] => [operand.id, THE_ERROR]),
   );
   const values = new Map([[THE_ERROR.name, NO_ERROR]]);
@@ -117,16 +117,27 @@ const THE_ERROR = {
 
 const NO_ERROR: SentValue = { kind: "zero", text: "nil" };
 
-function isResultOf(operand: GoNode, call: GoNode): boolean {
-  if (operand.id === call.id) {
+/** Whether an expression is the call, or a name with the last thing the call gives back, which is where Go puts an error. */
+export function isErrorOf(expression: GoNode, call: GoNode): boolean {
+  if (expression.id === call.id) {
     return true;
   }
   const declared =
-    operand.type === "identifier" ? localDeclarationFor(operand) : null;
+    expression.type === "identifier" ? localDeclarationFor(expression) : null;
   return (
     declared !== null &&
-    writesToName(declared.name).some(({ value }) => value?.id === call.id)
+    writesToName(declared.name).some(
+      ({ value, target, taken }) =>
+        value?.id === call.id && (taken === null || isLastOfItsList(target)),
+    )
   );
+}
+
+function isLastOfItsList({ id, parent, fieldName }: GoNode): boolean {
+  const beside = (parent?.namedChildren ?? []).filter(
+    (one) => one.fieldName === fieldName,
+  );
+  return beside.at(-1)?.id === id;
 }
 
 /** Whether a value a test reads is still what the function was given. */

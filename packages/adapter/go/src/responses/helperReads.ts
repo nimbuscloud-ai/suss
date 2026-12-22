@@ -314,6 +314,7 @@ function neverReturns(scope: ScopeToRead): BodyRead {
     },
     ended: [],
     returned: [],
+    failed: [],
     results: [],
     made: new Set(),
     readBack: new Map(),
@@ -396,9 +397,11 @@ function outcomesOf(read: BodyRead | null): string {
     ...read.ended.map(({ terminal }) => endedText(terminal)),
     ...read.returned.map((one) => returnedText(one, read.scope.run)),
   ]);
+  const failed = read.failed.map((one) => returnedText(one, read.scope.run));
   const readBack = [...read.readBack].map(([id, fields]) => [id, ...fields]);
   return JSON.stringify([
     [...outcomes].sort(),
+    [...new Set(failed)].sort(),
     readBack.map(String).sort(),
     read.canPanicLate,
   ]);
@@ -439,18 +442,20 @@ function withinLimits(read: BodyRead): BodyRead | null {
  * way, and the calls below it can respond where none of them is met.
  */
 function withoutTests(read: BodyRead): BodyRead {
-  const { ended, returned, ...rest } = oncePerOutcome(read);
+  const { ended, returned, failed, ...rest } = oncePerOutcome(read);
   const stripped = (branch: RawBranch): RawBranch => ({
     ...branch,
     conditions: branch.conditions.length === 0 ? [] : withoutAll([]),
   });
+  const comingBack = (one: Returned): Returned => ({
+    ...one,
+    branch: stripped(one.branch),
+  });
   return {
     ...rest,
     ended: ended.map(stripped),
-    returned: returned.map((one) => ({
-      ...one,
-      branch: stripped(one.branch),
-    })),
+    returned: returned.map(comingBack),
+    failed: failed.map(comingBack),
   };
 }
 
@@ -461,23 +466,29 @@ function oncePerOutcome(read: BodyRead): BodyRead {
     conditions: path.conditions,
     text: endedText(path.terminal),
   }));
-  const returned = read.returned.map((path) => ({
-    path,
-    conditions: path.branch.conditions,
-    text: returnedText(path, read.scope.run),
-  }));
+  const comingBack = (paths: readonly Returned[]) =>
+    paths.map((path) => ({
+      path,
+      conditions: path.branch.conditions,
+      text: returnedText(path, read.scope.run),
+    }));
+  const returned = comingBack(read.returned);
   const conditionsOf = (one: { conditions: readonly RawCondition[] }) =>
     one.conditions;
+  const once = (
+    paths: ReturnType<typeof comingBack>,
+    others: readonly (readonly RawCondition[])[],
+  ) =>
+    onePerOutcome(paths, others).map(([path, conditions]) => ({
+      ...path,
+      branch: { ...path.branch, conditions },
+    }));
   return {
     ...read,
     ended: onePerOutcome(ended, returned.map(conditionsOf)).map(
       ([path, conditions]) => ({ ...path, conditions }),
     ),
-    returned: onePerOutcome(returned, ended.map(conditionsOf)).map(
-      ([path, conditions]) => ({
-        ...path,
-        branch: { ...path.branch, conditions },
-      }),
-    ),
+    returned: once(returned, ended.map(conditionsOf)),
+    failed: once(comingBack(read.failed), returned.map(conditionsOf)),
   };
 }

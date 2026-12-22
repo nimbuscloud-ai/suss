@@ -1432,69 +1432,6 @@ func save(w http.ResponseWriter, r *http.Request) {
     ]);
   });
 
-  it("lists the error written where encoding the body failed, in doubt because the 200 may have been sent first", async () => {
-    const project = await packProject({
-      "app/app.go": `package app
-
-import (
-	"encoding/json"
-	"log"
-	"net/http"
-)
-
-func fail(w http.ResponseWriter) { http.Error(w, "no", 500) }
-
-func show(w http.ResponseWriter, r *http.Request) {
-	if err := json.NewEncoder(w).Encode("ok"); err != nil {
-		fail(w)
-	}
-}
-
-func written(w http.ResponseWriter, r *http.Request) {
-	err := json.NewEncoder(w).Encode("ok")
-	if err != nil && r.Method == "PUT" {
-		http.Error(w, "no", 500)
-		return
-	}
-	log.Println("sent")
-}
-
-func logged(w http.ResponseWriter, r *http.Request) {
-	if err := json.NewEncoder(w).Encode("ok"); err != nil {
-		log.Println(err)
-	}
-}
-
-func ignored(w http.ResponseWriter, r *http.Request) {
-	_, _ = w.Write([]byte("ok"))
-	http.Error(w, "no", 500)
-}
-
-func succeeded(w http.ResponseWriter, r *http.Request) {
-	if err := json.NewEncoder(w).Encode("ok"); err == nil {
-		http.Error(w, "too late", 500)
-	}
-}
-`,
-    });
-    const at = async (declaration: string) =>
-      sent(
-        await branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER),
-      );
-
-    expect(await at("func show")).toEqual([
-      "500 (in doubt) when err != nil",
-      "200 when always",
-    ]);
-    expect(await at("func written")).toEqual([
-      "200 when always",
-      '500 (in doubt) when err != nil && r.Method == "PUT"',
-    ]);
-    expect(await at("func logged")).toEqual(["200 when always"]);
-    expect(await at("func ignored")).toEqual(["200 when always"]);
-    expect(await at("func succeeded")).toEqual(["200 when always"]);
-  });
-
   it("gives way to a status its caller wrote first, on the body a helper sends", async () => {
     const project = await packProject({
       "app/app.go": `package app

@@ -113,8 +113,8 @@ const STEPS_PAST: StepsPast = {
       pointedTo,
     });
   },
-  called: ({ followed }, state, scope) =>
-    landingOn(followed, state, scope).past,
+  called: ({ followed, hasFailed }, state, scope) =>
+    landingOn(followed, state, scope, hasFailed).past,
   deferred: ({ steps }, state, scope) => {
     const fill = fillOn(state, scope);
     const ready = steps.flatMap((step): Step | Step[] =>
@@ -195,12 +195,14 @@ interface CameBack {
  * test of a builder's field rules out are left out. When the rest sent
  * different statuses, or some sent none, each path that sent one ends the
  * caller's there and the caller goes on from the others. When they agree
- * the caller goes on from the call with what they sent.
+ * the caller goes on from the call with what they sent. `hasFailed` says
+ * the caller's path found out that the function's response failed.
  */
 export function landingOn(
   followed: FollowedRead,
   reached: PathState,
   scope: GoResponseScope,
+  hasFailed = false,
 ): Landing {
   const { read, call } = followed;
   const before = isChangedMeanwhile(followed, reached.fields)
@@ -209,31 +211,32 @@ export function landingOn(
   const fill = fillAtCall(followed, before, scope);
   const conditionsOf = ({ conditions }: RawBranch) =>
     conditionsAtCall(conditions, followed, before, scope);
-  const back = read.returned.flatMap(
-    ({ branch, ending }, index): CameBack[] => {
-      const conditions = conditionsOf(branch);
-      const { marks, fields } = ending.state;
-      return conditions === null
-        ? []
-        : [
-            {
-              index,
-              conditions,
-              marks: marks.flatMap((mark) => markAtCall(mark, call, fill)),
-              fields: fieldsPast(followed, before.fields, fields, scope),
-            },
-          ];
-    },
-  );
+  const returning = [...read.returned, ...(hasFailed ? read.failed : [])];
+  const back = returning.flatMap(({ branch, ending }, index): CameBack[] => {
+    const conditions = conditionsOf(branch);
+    const { marks, fields } = ending.state;
+    return conditions === null
+      ? []
+      : [
+          {
+            index,
+            conditions,
+            marks: marks.flatMap((mark) => markAtCall(mark, call, fill)),
+            fields: fieldsPast(followed, before.fields, fields, scope),
+          },
+        ];
+  });
   const statuses = new Set(back.map(({ marks }) => sentText(marks)));
   const splits = statuses.size > 1 && !hasSent(before.marks);
   const ends = splits ? back.filter(({ marks }) => hasSent(marks)) : [];
   const goesOn = back.filter((one) => !ends.includes(one));
   const ended = [
-    ...read.ended.flatMap((branch) => {
-      const conditions = conditionsOf(branch);
-      return conditions === null ? [] : [conditions];
-    }),
+    ...read.ended
+      .filter((branch) => !(hasFailed && canFail(branch)))
+      .flatMap((branch) => {
+        const conditions = conditionsOf(branch);
+        return conditions === null ? [] : [conditions];
+      }),
     ...ends.map(({ conditions }) => conditions),
   ];
   return {
@@ -339,7 +342,8 @@ function settledMark(mark: StatusMark, fill: Fill): StatusMark | null {
  * don't all set one, leave a status suss doesn't know.
  */
 function marksPast(each: readonly (readonly Mark[])[], call: GoNode): Mark[] {
-  const unread: Mark = { kind: "unread", call };
+  const [first] = each.flat().filter((mark) => mark.kind === "unread");
+  const unread: Mark = first ?? { kind: "unread", call };
   const writes = each.map((marks) => marks.filter(isStatus));
   if (writes.every((one) => one.length === 0)) {
     return each.some((marks) => firstUnread(marks) !== null) ? [unread] : [];
@@ -486,9 +490,23 @@ function joinedBuilder(
   };
 }
 
-/** A terminal at a call. `onReturn` is the index of the function's returning path that sent it. */
+/** A terminal at a call. */
 interface LandingTerminal extends RawTerminal {
+  /** The index of the function's returning path that sent it. */
   readonly onReturn?: number;
+  /** Set when sending it can fail and the function returns the error, so its caller can find out. */
+  readonly mayFail?: true;
+}
+
+export function canFail({ terminal }: RawBranch): boolean {
+  return (terminal as LandingTerminal).mayFail === true;
+}
+
+/** Marks a function's branch as one its caller can find out has failed, or takes the mark off. */
+export function withMayFail(branch: RawBranch, mayFail: boolean): RawBranch {
+  const { mayFail: _before, ...terminal } = branch.terminal as LandingTerminal;
+  const marked: LandingTerminal = { ...terminal, mayFail: true };
+  return { ...branch, terminal: mayFail ? marked : terminal };
 }
 
 /**
@@ -560,7 +578,8 @@ export function landedBranches(
   });
   const outcomes = landed.map((path) => {
     const { conditions, terminal } = path;
-    // Two paths can have different reasons to doubt the same status, and one of those is enough.
+    // One reason to doubt a status is enough. A certain status stays a
+    // branch of its own, since one shared with a doubtful path would be in doubt.
     const { statusDoubt, ...sent } = terminal;
     const isInDoubt = statusDoubt !== undefined;
     const text = JSON.stringify([sent, isInDoubt, openTests(conditions)]);

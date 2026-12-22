@@ -27,17 +27,33 @@ import {
 } from "./bodySteps.js";
 import { buildersIn } from "./builderSteps.js";
 import { noteWhereWritten, withoutCopies } from "./conditions.js";
-import { needsFailure, noteFieldTest } from "./fieldTests.js";
 import {
+  errorReturnedAt,
+  noFailuresSeen,
+  noteSentAfter,
+  onlyFailed,
+  whenSent,
+  withFailures,
+} from "./failures.js";
+import { noteFieldTest } from "./fieldTests.js";
+import {
+  canFail,
   handOffOf,
   landedBranches,
   landingOn,
   stateAfter,
   stateLeaving,
+  withMayFail,
 } from "./landings.js";
 import { canPanicAfterSending } from "./panics.js";
 import { inDoubt } from "./placing.js";
-import { idByCaller, noteReadBack, withMark } from "./state.js";
+import {
+  AT_START,
+  hasSent,
+  idByCaller,
+  noteReadBack,
+  withMark,
+} from "./state.js";
 import { isWithinStatementOf, stepsWithoutPaths } from "./withoutPaths.js";
 import { terminalOn } from "./written.js";
 
@@ -53,6 +69,7 @@ import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoLowering } from "../paths/lowering.js";
 import type { FieldsReadBack, GoResponseScope } from "../terminals.js";
 import type { PlacedStep } from "./builderSteps.js";
+import type { Failure } from "./failures.js";
 import type {
   BodyRead,
   Ending,
@@ -67,6 +84,14 @@ import type {
 interface PathAt {
   readonly conditions: RawCondition[];
   readonly state: PathState;
+  /** The responses on the way that failed, by the path's own tests. */
+  readonly failures: readonly Failure[];
+}
+
+/** A branch that ends in the function, and the call that sent it when that call can fail before the status is sent. */
+interface SentAt {
+  readonly branch: RawBranch;
+  readonly by: GoNode | null;
 }
 
 /** The paths to one place, and the nodes with steps each passed, at the same index. */
@@ -96,9 +121,6 @@ const PANICKED_AFTER =
 
 const DROPPED =
   "the error is returned to code that may not return it unchanged, and then this status isn't sent";
-
-const MAY_HAVE_SENT =
-  "the response before it failed, and suss can't tell whether that was after its status was sent";
 
 export function readBody(scope: FollowingScope): BodyRead {
   const { fn, run } = scope;
@@ -195,45 +217,77 @@ export function readBody(scope: FollowingScope): BodyRead {
       node === null ? undefined : enumerated.placement.get(node)?.loopAround;
     return loopAround === undefined ? {} : { loopAround };
   };
-  /** The paths to `at`, where `sends` picks out the step that responds there. */
+  /** The paths to `at`, where `sends` picks out the step that responds there and the error `returning` gives back counts as a failure. */
   const onPaths = (
     at: GoNode | null,
     sends: ((step: Step) => boolean) | null = null,
+    returning: GoNode | null = null,
   ): PathAt[] => {
     const { paths, marks } = pathsTo(at);
     return paths.flatMap((path, index) => {
       const passed = stepsTo(at, marks[index] ?? [], sends ?? (() => false));
-      const taken = passed.map((step): Step => {
-        const hasFailed =
-          sends !== null &&
-          step.kind === "responded" &&
-          path.some((info) => needsFailure(step.call, info, scope));
-        return hasFailed
-          ? { kind: "unread", call: step.call, why: MAY_HAVE_SENT }
-          : step;
-      });
+      const { steps: taken, failures } = withFailures(
+        passed,
+        path,
+        scope,
+        returning,
+      );
       // A path that sent a response earlier sends nothing more.
       const state = taken.some(({ kind }) => kind === "responded")
         ? null
         : stateAfter(taken, scope);
       return state === null
         ? []
-        : [{ conditions: conditionsAt(path, state), state }];
+        : [{ conditions: conditionsAt(path, state), state, failures }];
     });
   };
 
   const sendingAt = idMapOf(sending.map((one) => [one.statement, one]));
   const exitAt = idMapOf(exits.map((exit) => [exit.statement, exit]));
-  const own: RawBranch[] = [];
-  const returnedAt = (statement: GoNode | null, at: GoNode): Returned[] =>
-    onPaths(statement).map(({ conditions, state }) => ({
+  const seen = noFailuresSeen();
+  const own: SentAt[] = [];
+  const returnedOn = (
+    { conditions, state }: PathAt,
+    statement: GoNode | null,
+  ): Returned => {
+    const at = statement ?? fn;
+    return {
       branch: {
         ...branchOf(conditions, bareTerminal("return", at), at),
         ...placedIn(statement),
       },
       ending: { statement, at, state: stateLeaving(state, scope) },
-    }));
+    };
+  };
   const returned: Returned[] = [];
+  const failed: Returned[] = [];
+  const afterFailure: { one: Returned; failures: readonly Failure[] }[] = [];
+  const isHandedUp = (statement: GoNode | null): statement is GoNode =>
+    scope.hasCaller &&
+    statement !== null &&
+    errorReturnedAt(statement) !== null;
+  const noteReturned = (statement: GoNode | null) => {
+    for (const path of onPaths(statement)) {
+      const one = returnedOn(path, statement);
+      if (!onlyFailed(path.state, path.failures)) {
+        noteSentAfter(seen, path.failures);
+        returned.push(one);
+        continue;
+      }
+
+      if (!isHandedUp(statement)) {
+        afterFailure.push({ one, failures: path.failures });
+      }
+    }
+  };
+  const noteFailed = (statement: GoNode) => {
+    for (const path of onPaths(statement, null, statement)) {
+      if (onlyFailed(path.state, path.failures)) {
+        path.failures.forEach(({ call }) => seen.returned.add(call));
+        failed.push(returnedOn(path, statement));
+      }
+    }
+  };
   for (const statement of ownStatements) {
     const sends = sendingAt.get(statement);
     const exit = exitAt.get(statement);
@@ -244,16 +298,19 @@ export function readBody(scope: FollowingScope): BodyRead {
         sends.mayBeDropped === true
           ? withMark(state, { kind: "unread", call: sends.call, why: DROPPED })
           : state;
-      own.push(
-        ...onPaths(statement, isItself).map(({ conditions, state }) => ({
-          ...branchOf(
-            conditions,
-            terminalOn(stateOf(state), sends, scope),
-            sends.call,
-          ),
+      for (const path of onPaths(statement, isItself)) {
+        noteSentAfter(seen, path.failures);
+        const terminal = terminalOn(stateOf(path.state), sends, scope);
+        const branch = {
+          ...branchOf(path.conditions, terminal, sends.call),
           ...placedIn(statement),
-        })),
-      );
+        };
+        own.push({ branch, by: hasSent(path.state.marks) ? null : sends.call });
+      }
+    }
+
+    if (exit?.kind === "return" && isHandedUp(statement)) {
+      noteFailed(statement);
     }
 
     if (sends !== undefined && sends.mayBeDropped !== true) {
@@ -261,21 +318,23 @@ export function readBody(scope: FollowingScope): BodyRead {
     }
 
     if (exit?.kind === "return") {
-      returned.push(...returnedAt(statement, statement));
+      noteReturned(statement);
       continue;
     }
 
     if (exit !== undefined) {
-      const kind = exit.kind === "panic" ? "throw" : "exit";
-      own.push(
-        ...onPaths(statement).map(({ conditions }) => ({
-          ...branchOf(conditions, bareTerminal(kind, statement), statement),
-          ...placedIn(statement),
-        })),
+      const terminal = bareTerminal(
+        exit.kind === "panic" ? "throw" : "exit",
+        statement,
       );
+      for (const { conditions, failures } of onPaths(statement)) {
+        noteSentAfter(seen, failures);
+        const branch = branchOf(conditions, terminal, statement);
+        own.push({ branch: { ...branch, ...placedIn(statement) }, by: null });
+      }
     }
   }
-  returned.push(...returnedAt(null, fn));
+  noteReturned(null);
 
   const canPanicLate = canPanicAfterSending(steps.written, scope.names);
   const beforeCall = (one: FollowedRead, state: PathState): PathState =>
@@ -290,7 +349,8 @@ export function readBody(scope: FollowingScope): BodyRead {
     }
     const isItself = (step: Step) =>
       step.kind === "called" && step.followed === followed;
-    return onPaths(key, isItself).flatMap(({ conditions, state }) => {
+    return onPaths(key, isItself).flatMap((path) => {
+      const { conditions, state, failures } = path;
       const landing = landingOn(followed, beforeCall(followed, state), scope);
       const reaching: RawBranch = {
         conditions,
@@ -300,8 +360,36 @@ export function readBody(scope: FollowingScope): BodyRead {
         isDefault: false,
       };
       const split = splitAtHandOffs([reaching], [site]);
-      return landedBranches(split, landing, scope);
+      const landed = landedBranches(split, landing, scope);
+      if (landed.length > 0) {
+        noteSentAfter(seen, failures);
+      }
+      return landed.map((branch): SentAt => {
+        const isFinal = !canFail(branch) || hasSent(state.marks);
+        return { branch, by: isFinal ? null : call };
+      });
     });
+  });
+  const isFollowedBySend = ({ call }: Failure) => seen.sentAfter.has(call);
+  returned.push(
+    ...afterFailure
+      .filter(({ failures }) => failures.some(isFollowedBySend))
+      .map(({ one }) => one),
+  );
+  const ended = [...endedAtCalls, ...own].map(({ branch, by }): RawBranch => {
+    const tests = by === null ? [] : whenSent(seen, by);
+    const conditions = conditionsAt(tests, AT_START);
+    const mayFail = by !== null && seen.returned.has(by);
+    return withMayFail(
+      tests.length === 0
+        ? branch
+        : {
+            ...branch,
+            conditions: [...branch.conditions, ...conditions],
+            isDefault: false,
+          },
+      mayFail,
+    );
   });
   const returnStatements = exits.flatMap((exit) =>
     exit.kind === "return" ? [exit.statement] : [],
@@ -318,13 +406,15 @@ export function readBody(scope: FollowingScope): BodyRead {
       fields: new Map([...state.fields].filter(([id]) => !isGoneAfter(id))),
     },
   });
+  const leaving = ({ branch, ending }: Returned): Returned => ({
+    branch,
+    ending: endingFor(ending),
+  });
   return {
     scope,
-    ended: withoutCopies([...endedAtCalls, ...own]),
-    returned: returned.map(({ branch, ending }) => ({
-      branch,
-      ending: endingFor(ending),
-    })),
+    ended: withoutCopies(ended),
+    returned: returned.map(leaving),
+    failed: failed.map(leaving),
     results,
     made: new Set([...made].filter((id) => givenBack.has(id))),
     readBack: readBackIn(steps.written, scope),

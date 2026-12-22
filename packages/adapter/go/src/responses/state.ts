@@ -34,6 +34,8 @@ export interface BodyRead {
   readonly scope: GoResponseScope;
   readonly ended: readonly RawBranch[];
   readonly returned: readonly Returned[];
+  /** The paths that return the error of a response that may not have been sent. Only a caller that tests the error goes on from them. */
+  readonly failed: readonly Returned[];
   /** Which of the function's results are the response object or a builder. */
   readonly results: readonly (Held | null)[];
   /** The builders the function makes, itself or through a call. */
@@ -126,7 +128,12 @@ export type Step =
   | Mark
   | BuilderStep
   | { readonly kind: "responded"; readonly call: GoNode }
-  | { readonly kind: "called"; readonly followed: FollowedRead }
+  | {
+      readonly kind: "called";
+      readonly followed: FollowedRead;
+      /** Set on a path that found out from the function's error that its response failed. */
+      readonly hasFailed?: boolean;
+    }
   | { readonly kind: "deferred"; readonly steps: readonly Step[] };
 
 /** A call that hands the response object or a builder to a function, and what that function does. */
@@ -333,7 +340,7 @@ const CHANGES_OF: ChangesOf = {
   pointedTo: ({ id, field }) => [{ id, field }],
   set: ({ id, field }) => [{ id, field }],
   called: ({ followed }) =>
-    followed.read.returned.flatMap(({ ending }) =>
+    [...followed.read.returned, ...followed.read.failed].flatMap(({ ending }) =>
       [...ending.state.fields].flatMap(([changed, { set, rest }]): Change[] => {
         const id = idByCaller(changed, followed);
         return rest.kind === "entry" && rest.id === changed
