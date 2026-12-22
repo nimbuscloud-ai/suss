@@ -8,6 +8,7 @@ import type {
   Effect,
   MessageBusTechnology,
 } from "@suss/behavioral-ir";
+import type { RecordedArgument } from "../calls/passedArguments.js";
 import type { ComparedPair } from "../pairing/comparedPair.js";
 import type { EventPattern } from "./eventPatternMatch.js";
 
@@ -2254,6 +2255,156 @@ describe("a missing side the run may not have read", () => {
           "onAny receives on aws_sqs from a channel suss couldn't read, so it may be this one",
         ),
       },
+    ]);
+  });
+});
+
+/** `publish(queue, body)`, which sends to whichever queue it is given. */
+function publishWrapper(channel = "{queue}"): BehavioralSummary {
+  const send = producerSummary({
+    name: "publish",
+    filePath: "src/publish.ts",
+    channel,
+    ...(channel.includes("#") ? { messageBus: "eventbridge" } : {}),
+  });
+  return {
+    ...send,
+    identity: { ...send.identity, id: "shop::src/publish.ts::publish" },
+    inputs: [
+      {
+        type: "parameter",
+        name: "queue",
+        position: 0,
+        role: null,
+        shape: null,
+      },
+    ],
+  };
+}
+
+/** A function that calls `publish` once with each of these for its queue. */
+function publishCaller(...queues: RecordedArgument[]): BehavioralSummary {
+  const caller = producerSummary({
+    name: "placeOrder",
+    filePath: "src/orders.ts",
+    channel: null,
+  });
+  return {
+    ...caller,
+    transitions: [
+      emptyTransition(
+        "t-0",
+        queues.map((queue) => ({
+          type: "invocation",
+          callee: "publish",
+          summary: "shop::src/publish.ts::publish",
+          args: [queue],
+          async: false,
+        })),
+      ),
+    ],
+  };
+}
+
+describe("a wrapper that takes its queue as an argument", () => {
+  const written = (value: string): RecordedArgument => ({
+    kind: "string",
+    value,
+  });
+
+  it("counts as a producer for each queue its callers pass", () => {
+    const findings = checkMessageBus([
+      queueProvider("OrdersQueue"),
+      queueProvider("RefundsQueue"),
+      queueProvider("ArchiveQueue"),
+      publishWrapper(),
+      publishCaller(written("OrdersQueue"), written("RefundsQueue")),
+    ]);
+
+    expect(findings.map((f) => [f.kind, f.boundary?.semantics])).toEqual([
+      [
+        "messageBusUnused",
+        { name: "message-bus", messageBus: "aws_sqs", channel: "ArchiveQueue" },
+      ],
+    ]);
+  });
+
+  it("reports a queue a caller passes that isn't declared, and says where the name is from", () => {
+    const findings = checkMessageBus([
+      queueProvider("OrdersQueue"),
+      publishWrapper(),
+      publishCaller(written("OrdersQueue"), written("OrderQueue")),
+    ]);
+
+    expect(findings.map((f) => f.kind)).toEqual(["messageBusProducerOrphan"]);
+    expect(findings[0]?.description).toContain(
+      'publish sends to aws_sqs channel "OrderQueue" (passed by a caller as "{queue}")',
+    );
+  });
+
+  it("keeps the send whose queue one caller works out", () => {
+    const findings = checkMessageBus([
+      queueProvider("OrdersQueue"),
+      publishWrapper(),
+      publishCaller(written("OrdersQueue"), {
+        kind: "identifier",
+        name: "queueFor(kind)",
+      }),
+    ]);
+
+    expect(findings.map((f) => f.kind)).toEqual(["messageBusProducerOrphan"]);
+    expect(findings[0]?.description).toContain('channel "{queue}"');
+  });
+
+  it("puts the bus a caller passes in front of the subject", () => {
+    const findings = checkMessageBus([
+      eventBridgeProvider("OrderEvents#order.placed"),
+      publishWrapper("{queue}#order.placed"),
+      publishCaller(written("OrderEvents")),
+    ]);
+
+    expect(findings).toEqual([]);
+  });
+
+  const unusedArchive = (...queues: RecordedArgument[]) =>
+    checkAll([
+      queueProvider("OrdersQueue"),
+      queueProvider("ArchiveQueue"),
+      consumerSummary({
+        name: "onOrder",
+        channel: "OrdersQueue",
+        codeScopePath: "src/orders/",
+      }),
+      publishWrapper(),
+      publishCaller(...queues),
+    ]).findings.filter(
+      ({ kind, description }) =>
+        kind === "messageBusUnused" && description.includes("ArchiveQueue"),
+    );
+
+  it("doesn't put the bus in doubt when every caller passes a name", () => {
+    expect(
+      unusedArchive(written("OrdersQueue"), written("OrdersQueue")),
+    ).toEqual([
+      expect.objectContaining({ confidence: { level: "high", reasons: [] } }),
+    ]);
+  });
+
+  it("puts the bus in doubt when one caller passes something suss can't read", () => {
+    expect(
+      unusedArchive(written("OrdersQueue"), {
+        kind: "identifier",
+        name: "queueFor(kind)",
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        confidence: {
+          level: "low",
+          reasons: [
+            `publish sends to "{queue}", and suss couldn't tell which channel that is, so it may be this one`,
+          ],
+        },
+      }),
     ]);
   });
 });
