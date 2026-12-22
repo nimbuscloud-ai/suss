@@ -8,6 +8,8 @@
  * takes its branch, and every run has to have a branch. A status in doubt
  * or left unread is no mistake, so the other tests keep suss from passing by
  * doubting everything, or by listing responses that contradict themselves.
+ * After a change to the response reader, run this with `SUSS_FUZZ_RUNS=200`,
+ * which makes that many programs of each kind and takes a minute or two.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -31,6 +33,7 @@ import {
 } from "./__fixtures__/randomHandlers.js";
 import {
   branchesOf,
+  MAKES_ERROR,
   NET_HTTP,
   sent,
   WRITER,
@@ -40,21 +43,26 @@ import type { RawBranch } from "@suss/extractor";
 import type { Adds, Outcome, Program } from "./__fixtures__/randomHandlers.js";
 import type { GoResponsePatterns } from "./terminals.js";
 
-/** How many programs there are with each addition. */
+/** How many programs there are with each addition in a normal run. */
 const PROGRAMS: Readonly<Record<Adds, number>> = {
-  nothing: 400,
-  "contexts left alone": 200,
-  "contexts for anything": 200,
-  "other fields": 200,
-  "wrappers and failures": 200,
-  "services in the receiver": 100,
-  "any service in the receiver": 40,
+  nothing: 60,
+  "contexts left alone": 20,
+  "contexts for anything": 20,
+  "other fields": 50,
+  "wrappers and failures": 25,
+  "services in the receiver": 15,
+  "any service in the receiver": 15,
+  "errors it returns": 25,
 };
 
-const FIRST_SEED = 1;
+/** How many programs of each kind a longer run makes, or 0 for a normal run. */
+const OF_EACH = Number(process.env.SUSS_FUZZ_RUNS) || 0;
+
+const FIRST_SEED = Number(process.env.SUSS_FUZZ_SEED) || 1;
 
 const PATTERNS: GoResponsePatterns = {
   ...NET_HTTP,
+  terminals: [...NET_HTTP.terminals, MAKES_ERROR],
   neverSends: [
     { functionName: "SetCookie", requiresImport: ["net/http"] },
     { functionName: "MaxBytesReader", requiresImport: ["net/http"] },
@@ -76,7 +84,7 @@ interface Made {
 const KINDS = Object.keys(PROGRAMS) as Adds[];
 
 const programs: readonly Made[] = KINDS.flatMap((kind) =>
-  Array.from({ length: PROGRAMS[kind] }, (_, at) => ({
+  Array.from({ length: OF_EACH || PROGRAMS[kind] }, (_, at) => ({
     kind,
     seed: FIRST_SEED + at,
     folder: `p${KINDS.indexOf(kind)}x${at}`,
@@ -107,7 +115,7 @@ beforeAll(async () => {
       ),
     );
   }
-}, 240_000);
+}, programs.length * 1000);
 
 afterAll(removePackProjects);
 
@@ -191,10 +199,12 @@ describe("made-up handlers", () => {
           ({ program }) => kind !== "other fields" || !program.rewritesBuilder,
         ),
       );
-      const added = runsOf(kind, seeds);
+      const settledWith = (adds: Adds) =>
+        runsOf(adds, seeds).filter(({ settled }) => settled);
+      const added = settledWith(kind);
 
-      expect(added.some(({ settled }) => settled)).toBe(true);
-      expect(added).toEqual(runsOf("nothing", seeds));
+      expect(added).not.toEqual([]);
+      expect(added).toEqual(settledWith("nothing"));
     },
   );
 

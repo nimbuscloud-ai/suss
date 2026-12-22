@@ -78,7 +78,15 @@ class Abandoned extends Error {}
 /** A `panic` the program wrote, which a deferred call can recover from. */
 class Panicked extends Error {}
 
-type Completion = "next" | "break" | "continue" | "goto" | { returns: boolean };
+/** What a function gives back: a test's answer, or an error, which is the status the framework sends for it. */
+type Returned = boolean | number | null;
+
+type Completion =
+  | "next"
+  | "break"
+  | "continue"
+  | "goto"
+  | { returns: Returned };
 
 interface Expression<Value> {
   readonly text: string;
@@ -106,8 +114,8 @@ export interface Program {
  * each time. The writer can be passed on as a `context.Context`, as a
  * router's own context often is: to functions that leave it alone, to any
  * function, or to the services in the handler's receiver. Or the builder's
- * other fields can be used, or the forms that wrap a handler and that
- * respond after something failed.
+ * other fields can be used, or the forms in `WRAPS` and `FAILS`, or the
+ * handler returns an error that its framework responds with.
  */
 export type Adds =
   | "nothing"
@@ -116,7 +124,8 @@ export type Adds =
   | "services in the receiver"
   | "any service in the receiver"
   | "other fields"
-  | "wrappers and failures";
+  | "wrappers and failures"
+  | "errors it returns";
 
 /** The names a statement can use, by what they are. */
 interface Names {
@@ -147,6 +156,9 @@ interface Names {
   readonly added: Pick<Names, "dice" | "some">;
   /** Names declared as a `context.Context`. */
   readonly contexts: string[];
+  readonly errors: string[];
+  /** Whether the statement is in a handler that returns an error, and in no function literal of it. */
+  readonly returnsError: boolean;
   /** The builders of the whole program that a statement gives another value. */
   readonly rewritten: Set<string>;
 }
@@ -204,7 +216,7 @@ function copyOf(struct: Struct): Struct {
 }
 
 /** Runs a function's body, and then what it deferred, last first, also when the body panicked. */
-function runBody(body: Statement, env: Env): boolean {
+function runBody(body: Statement, env: Env): Returned {
   const { world } = env;
   const own: Env = { ...inside(env), deferred: [] };
   world.calls += 1;
@@ -506,7 +518,8 @@ function callOf(
         around: null,
         deferred: [],
       };
-      return () => runBody(world.program.helpers[index] as Statement, given);
+      return () =>
+        runBody(world.program.helpers[index] as Statement, given) === true;
     },
   };
 }
@@ -579,17 +592,23 @@ function addressIn(names: Names): Expression<Cell> {
   };
 }
 
+/** The names inside a function literal, which can't leave the loops, the switches and the function around it. */
+function inLiteral(names: Names): Names {
+  return {
+    ...names,
+    breaks: false,
+    continues: false,
+    jumps: false,
+    returnsError: false,
+  };
+}
+
 /** A function literal with no parameters, and a way to run it. */
 function closureIn(names: Names): Expression<() => void> & {
   readonly body: Statement;
   readonly withBody: (body: Statement) => Expression<() => void>;
 } {
-  const body = blockIn({
-    ...names,
-    breaks: false,
-    continues: false,
-    jumps: false,
-  });
+  const body = blockIn(inLiteral(names));
   const withBody = (inner: Statement): Expression<() => void> => ({
     text: `func() {\n${inner.text}\n}`,
     run: (env) => () => {
@@ -1254,11 +1273,8 @@ const CLOSURES: readonly Maker[] = [
       smaller: () => body.smaller().map(around),
     });
     const body = blockIn({
-      ...names,
+      ...inLiteral(names),
       numbers: [...names.numbers, given, given],
-      breaks: false,
-      continues: false,
-      jumps: false,
     });
     names.takers.push(name);
     return around(body);
@@ -1613,7 +1629,7 @@ function switched(
 
 /** A statement that leaves the block it is in. */
 function jumpIn(names: Names): Statement {
-  const { dice, breaks, continues, jumps } = names;
+  const { dice, breaks, continues, jumps, returnsError } = names;
   const jump = (text: string, completion: Completion): Statement => ({
     text,
     smaller: noSmaller,
@@ -1624,8 +1640,8 @@ function jumpIn(names: Names): Statement {
   });
   return pick(dice, [
     ...(dice(3) === 0 ? [panics] : []),
-    jump("return true", { returns: true }),
-    jump("return false", { returns: false }),
+    jump(returnsError ? "return nil" : "return true", { returns: true }),
+    jump(returnsError ? "return nil" : "return false", { returns: false }),
     ...(breaks ? [jump("break", "break")] : []),
     ...(continues ? [jump("continue", "continue")] : []),
     ...(jumps ? [jump("goto done", "goto")] : []),
@@ -1922,15 +1938,37 @@ function wrappedIn(names: Names): Statement {
       smaller: () => body.smaller().map(around),
     };
   };
-  return around(
-    blockIn({ ...names, breaks: false, continues: false, jumps: false }),
+  return around(blockIn(inLiteral(names)));
+}
+
+/** An `if` that calls a helper after another test, as `if isFresh && notModified(w, tag) { return }` does. */
+function calledAfterTest(names: Names): Statement {
+  const { dice } = names;
+  const first = testIn(names, 0);
+  const call = helperCall(names);
+  const operator = pick(dice, ["&&", "||"]);
+  const runsOn = operator === "&&";
+  const test = asked(`${first.text} ${operator} ${call.text}`, (env) =>
+    first.run(env) === runsOn ? call.ready(env)() : !runsOn,
+  );
+  const leaves: Statement = {
+    text: "return true",
+    smaller: noSmaller,
+    run: () => ({ returns: true }),
+  };
+  return guarded(
+    `if ${test.text}`,
+    dice(2) === 0 ? leaves : blockIn(names),
+    (env) => (test.run(env) ? env : null),
   );
 }
 
-/** Forms with a block in them, that wrap a handler or respond after something failed. Their functions are in `FAILURES_PRELUDE`. */
+/** Forms with a block in them, that wrap a handler, respond after something failed or call a helper after a test. Their functions are in `FAILURES_PRELUDE`. */
 const WRAPS: readonly Maker[] = [
   wrappedIn,
   failedIn,
+  (names) =>
+    names.helper + 1 < HELPERS ? calledAfterTest(names) : wrappedIn(names),
   (names) => {
     const writer = writerIn(names);
     const code = numberIn(names);
@@ -2017,6 +2055,160 @@ function wrapperOrFailureIn(names: Names): Statement {
   return pick(dice, some(forms))(names);
 }
 
+/** An error, as the status the framework sends for it, or null for `nil`. The functions are in `ERRORS_PRELUDE`. */
+function errorIn(names: Names): Expression<number | null> {
+  const { dice, writers } = names;
+  const status = 400 + dice(4);
+  const writer = pick(dice, writers);
+  const refused = (n: number) => (n === 2 ? 409 : null);
+  const made: Expression<number | null> = {
+    text: `web.NewHTTPError(${status}, "x")`,
+    run: () => status,
+  };
+  return pick(dice, [
+    made,
+    made,
+    made,
+    {
+      text: `refuse(${writer}, n)`,
+      run: ({ world: { n } }) => refused(n),
+    },
+    {
+      text: `turnDown(${writer}, n)`,
+      run: ({ world: { n } }) => (n === 1 ? 410 : refused(n)),
+    },
+    { text: "nil", run: () => null },
+  ]);
+}
+
+function written(name: string, error: Expression<number | null>): Statement {
+  return simple(`${name} = ${error.text}`, (env) => {
+    cellOf(env, name).value = error.run(env);
+  });
+}
+
+/** Gives a declared error another value: in some cases of a switch or an `if`, or always. */
+function errorWrittenIn(names: Names, name: string): Statement {
+  const { dice } = names;
+  const write = () => {
+    const one = written(name, errorIn(names));
+    return dice(3) === 0
+      ? listOf([callStatement(callIn(names), names), one])
+      : one;
+  };
+  const form = dice(4);
+  if (form === 0) {
+    return write();
+  }
+
+  if (form === 1) {
+    return switched([write(), write()].slice(dice(2)), write(), false);
+  }
+  const tests = Array.from({ length: form - 1 }, () => testIn(names, 0));
+  const other = dice(2) === 0 ? write() : listOf([]);
+  return casesOf(tests, [...tests.map(write), other]);
+}
+
+/** Statements in the list around them, so what they declare is declared there. */
+function inPlace(statements: readonly Statement[]): Statement {
+  return {
+    text: statements.map(({ text }) => text).join("\n"),
+    smaller: noSmaller,
+    run: (env) => {
+      for (const one of statements) {
+        const completion = one.run(env);
+        if (completion !== "next") {
+          return completion;
+        }
+      }
+      return "next";
+    },
+  };
+}
+
+/** What a handler does with an error once it tested that there is one. */
+function errorTestedIn(names: Names, name: string): Statement {
+  const { dice, returnsError } = names;
+  const test = asked(
+    `${name} != nil`,
+    (env) => cellOf(env, name).value !== null,
+  );
+  const returns: Statement = {
+    text: `${dice(2) === 0 ? `audit.Log(${name})\n` : ""}return ${name}`,
+    smaller: noSmaller,
+    run: (env) => ({ returns: cellOf(env, name).value as number | null }),
+  };
+  const isReturned = returnsError && dice(4) > 0;
+  return guarded(
+    `if ${test.text}`,
+    isReturned ? returns : blockIn(names),
+    (env) => (test.run(env) ? env : null),
+  );
+}
+
+/** Forms that declare an error the framework responds with. */
+const DECLARES_ERROR: readonly Maker[] = [
+  (names) => {
+    const name = names.fresh();
+    const error = errorIn(names);
+    names.errors.push(name);
+    return simple(`${name} := ${error.text}`, (env) =>
+      declare(env, name, error.run(env)),
+    );
+  },
+  (names) => {
+    const name = names.fresh();
+    const declared = simple(`var ${name} error`, (env) =>
+      declare(env, name, null),
+    );
+    const rest = [errorWrittenIn(names, name), errorTestedIn(names, name)];
+    names.errors.push(name);
+    return inPlace([declared, ...rest]);
+  },
+];
+
+/** Forms that use an error the program declared. */
+const USES_ERROR: readonly Maker[] = [
+  (names) => errorWrittenIn(names, pick(names.dice, names.errors)),
+  (names) => errorTestedIn(names, pick(names.dice, names.errors)),
+  (names) => {
+    const name = pick(names.dice, names.errors);
+    return simple(`run(func() { ${name} = nil })`, (env) => {
+      cellOf(env, name).value = null;
+    });
+  },
+  (names) => {
+    const { dice, errors, returnsError } = names;
+    const name = pick(dice, errors);
+    const given: Expression<number | null> = {
+      text: name,
+      run: (env) => cellOf(env, name).value as number | null,
+    };
+    const returned = pick(dice, [errorIn(names), given]);
+    const test = testIn(names, 0);
+    return returnsError
+      ? guarded(
+          `if ${test.text}`,
+          {
+            text: `return ${returned.text}`,
+            smaller: noSmaller,
+            run: (env) => ({ returns: returned.run(env) }),
+          },
+          (env) => (test.run(env) ? env : null),
+        )
+      : errorTestedIn(names, name);
+  },
+];
+
+function errorStatementIn(names: Names): Statement {
+  const { dice, depth, errors, some } = names;
+  if (depth >= MAX_DEPTH) {
+    return simple("_ = 0", () => undefined);
+  }
+  const forms = errors.length === 0 ? [] : USES_ERROR;
+  return pick(dice, some([...DECLARES_ERROR, ...forms]))(names);
+}
+
 function callStatement(call: Call<unknown>, { dice }: Names): Statement {
   const word = pick(dice, ["", "", "", "", "", "", "", "defer", "go"]);
   const later = LATER[word];
@@ -2047,6 +2239,7 @@ const ADDED: Readonly<Record<Adds, Maker | null>> = {
   "any service in the receiver": contextStatementIn,
   "other fields": otherFieldIn,
   "wrappers and failures": wrapperOrFailureIn,
+  "errors it returns": errorStatementIn,
 };
 
 function statementsIn(names: Names, length: number): Statement[] {
@@ -2075,6 +2268,7 @@ function blockIn(around: Names): Statement {
     encoders: [...around.encoders],
     embedding: [...around.embedding],
     contexts: [...around.contexts],
+    errors: [...around.errors],
   };
   const { dice } = names;
   const statements = statementsIn(names, 1 + dice(3));
@@ -2151,6 +2345,8 @@ export function randomProgram(seed: number, adds: Adds = "nothing"): Program {
     adds,
     added,
     contexts: [],
+    errors: [],
+    returnsError: adds === "errors it returns" && helper === -1,
     rewritten,
   });
   return {
@@ -2407,6 +2603,30 @@ func check(n int) {
 }
 `;
 
+/** Helpers that return an error the framework responds with. */
+const ERRORS_PRELUDE = `
+func refuse(w http.ResponseWriter, n int) error {
+	if n == 2 {
+		return web.NewHTTPError(409, "x")
+	}
+	return nil
+}
+
+func turnDown(w http.ResponseWriter, n int) error {
+	var err error
+	switch n {
+	case 1:
+		err = web.NewHTTPError(410, "x")
+	default:
+		err = refuse(w, n)
+	}
+	if err != nil {
+		return err
+	}
+	return nil
+}
+`;
+
 const withContexts = (prelude: string): string =>
   `${prelude
     .replaceAll("http.ResponseWriter", "ResponseWriter")
@@ -2421,6 +2641,8 @@ const PRELUDE_FOR: Readonly<Record<Adds, (prelude: string) => string>> = {
   "other fields": (prelude) =>
     `${prelude.replace(STATUS_FIELD, OTHER_FIELD_TYPES)}${FIELDS_PRELUDE}`,
   "wrappers and failures": (prelude) => `${prelude}${FAILURES_PRELUDE}`,
+  "errors it returns": (prelude) =>
+    `${prelude.replace("import (", 'import (\n\t"example.com/web"')}${ERRORS_PRELUDE}`,
 };
 
 const CONTEXTS: ReadonlySet<Adds> = new Set([
@@ -2443,6 +2665,8 @@ export function ownText({ helpers, handler }: Program): string {
 export function sourceOf(program: Program, packageName: string): string {
   const { adds } = program;
   const writer = CONTEXTS.has(adds) ? "ResponseWriter" : "http.ResponseWriter";
+  const [result, atTheEnd] =
+    adds === "errors it returns" ? [" error", "\nreturn nil"] : ["", ""];
   const helpers = program.helpers.map(
     ({ text }, at) =>
       `func h${at}(w ${writer}, b *B, code int, n int, only int) bool {\n${text}\nreturn false\n}`,
@@ -2452,10 +2676,10 @@ export function sourceOf(program: Program, packageName: string): string {
 ${PRELUDE_FOR[adds](PRELUDE)}
 ${helpers.join("\n\n")}
 
-${handlerStart(program)}w ${writer}, r *http.Request) {
+${handlerStart(program)}w ${writer}, r *http.Request)${result} {
 	n := len(r.Method)
 	b := New(w, 299)
-${program.handler.text}
+${program.handler.text}${atTheEnd}
 }
 `;
 }
@@ -2529,7 +2753,10 @@ function runsUnder(program: Program, all: readonly Turns[]): Outcome[] {
         deferred: [],
       };
       try {
-        runBody(program.handler, env);
+        const returned = runBody(program.handler, env);
+        if (typeof returned === "number") {
+          send(world, returned);
+        }
       } catch (error) {
         if (error instanceof Abandoned || error instanceof Panicked) {
           return [];
