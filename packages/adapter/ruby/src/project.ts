@@ -119,6 +119,7 @@ import {
   EVERY_ARGLESS_CALL,
   moduleScopeInvocationEffects,
 } from "./paths/effects.js";
+import { bindResponseClasses } from "./paths/statusClasses.js";
 import { bindRequestAccessors } from "./provenance.js";
 import {
   dropPropertyReads,
@@ -405,6 +406,7 @@ export class RunFacts {
       { files: this.parsed, definitions: this.definitions },
       argumentsLeftAloneBy(this.packs),
     );
+    bindResponseClasses(this.db, this.packs);
     if (this.testPatterns.length > 0) {
       this.sharedGroups = new SharedGroupIndex(this.db, this.testFiles);
       emitSharedGroupBinds(this.db, this.sharedGroups, this.testFiles);

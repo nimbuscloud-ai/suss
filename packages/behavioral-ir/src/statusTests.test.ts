@@ -28,11 +28,15 @@ const pythonStatus: ValueRef = {
 const literal = (value: number): ValueRef => ({ type: "literal", value });
 
 describe("statusWithin", () => {
-  const bound = (op: "gte" | "lte", value: number): Predicate => ({
+  const bound = (op: "eq" | "gte" | "lte", value: number): Predicate => ({
     type: "comparison",
     left: pythonStatus,
     op,
     right: literal(value),
+  });
+
+  it("compares with the one status in a range of one", () => {
+    expect(statusWithin(pythonStatus, [404, 404])).toEqual(bound("eq", 404));
   });
 
   it("compares with both ends of the range", () => {

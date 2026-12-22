@@ -17,12 +17,14 @@ import {
   verbs,
 } from "@suss/recognize";
 
+import { RESPONSE_CLASSES } from "./responseClasses.js";
+
 import type { RubyPack } from "@suss/adapter-ruby";
 import type { PackDeclaration } from "@suss/ir-core";
 import type { RequestMethod, UrlArgument } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "4";
+const PACK_VERSION = "5";
 
 /** Methods that send a request without a request object. */
 const VERB_METHODS: Record<string, string> = {
@@ -70,8 +72,8 @@ const REQUEST_OBJECT: RequestMethod = {
 
 const LEAVES_ARGUMENTS_ALONE = { leavesArgumentsAlone: true } as const;
 
-// `code` is a string, so callers write `response.code.to_i == 404`. That
-// comparison is read the same way as one on any other member.
+// `code` is a string, so callers write `response.code.to_i == 404` or
+// `response.code == "404"`. The adapter reads both as a test for 404.
 const RESPONSE = {
   statusCode: ["code"],
   body: ["body"],
@@ -125,6 +127,7 @@ export function netHttpClient(): RubyPack {
     protocol: "http",
     discovery: [],
     requestRecognizers: requestRecognizersOf([NET_HTTP, NET_HTTP_CONNECTION]),
+    responseClasses: { statusMember: "code", statuses: RESPONSE_CLASSES },
   };
 }
 

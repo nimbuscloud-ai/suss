@@ -21,6 +21,7 @@ import {
 } from "../ast.js";
 import { mayRescueAny } from "../caughtBy.js";
 import { suppressionAt } from "../suppressingCalls.js";
+import { isTailExpression } from "../values/lowering.js";
 import { isBareMethodCall, localNamesIn } from "./bareCalls.js";
 import {
   caseArmOf,
@@ -101,6 +102,12 @@ export interface RubyLoweringOptions {
   readonly catchers?: Catchers | undefined;
   /** The run's facts, which say which calls rescue what their block raises. */
   readonly facts?: Database | undefined;
+  /**
+   * The tests to list both ways through when they are inside a statement:
+   * `r.success? ? r.body : nil`, or `r.success?` as what the method gives
+   * back. A client asks this for its tests on a status.
+   */
+  readonly splitsOn?: ((test: RbNode) => boolean) | undefined;
 }
 
 /** The begins around a raise whose rescues may catch it, innermost first. */
@@ -228,6 +235,17 @@ function branchAssignedBy(node: RbNode): AssignedBranch | null {
   return header === undefined
     ? null
     : { branch: value, header: field(value, header) };
+}
+
+/** What a body lists after its statements when it handles its own exceptions. */
+const CLAUSES = new Set(["rescue", "ensure", "else"]);
+
+/** The expression a statement gives back or assigns, and the statement itself when it is only an expression. */
+function valueWrittenBy(node: RbNode): RbNode | null {
+  if (node.type === "return") {
+    return node.namedChild(0)?.namedChild(0) ?? null;
+  }
+  return ASSIGNMENTS.has(node.type) ? field(node, "right") : node;
 }
 
 /**
@@ -591,14 +609,55 @@ class Lowerer {
     }
     const headers = this.headersOf(node);
     if (headers === null) {
-      return this.exitsWithin(node) ? this.flowIn(node) : [this.lower(node)];
+      return this.exitsWithin(node)
+        ? this.flowIn(node)
+        : [...this.splitWithin(node), this.lower(node)];
     }
     const before = this.inOrder(
       headers.filter((header) => this.exitsWithin(header)),
     );
     return before.length === 0
-      ? [this.lower(node)]
+      ? [...this.splitWithin(node), this.lower(node)]
       : this.followedBy(before, () => [this.lower(node)]);
+  }
+
+  /** A test inside a statement whose arms do nothing the engine reads, so a path goes on from each. */
+  private splitWithin(node: RbNode): StatementBlock<RbNode> {
+    const value = valueWrittenBy(node);
+    const test =
+      value?.type === "conditional"
+        ? field(value, "condition")
+        : this.isResult(node)
+          ? value
+          : null;
+    return test !== null && this.options.splitsOn?.(test) === true
+      ? [
+          {
+            kind: "if",
+            condition: handleOf(test),
+            thenBody: [],
+            elseBody: null,
+            exitKind: null,
+          },
+        ]
+      : [];
+  }
+
+  /** Whether a statement's value is what the method gives back: a `return`, or the last one on its path. */
+  private isResult(node: RbNode): boolean {
+    // A method's own `rescue` and `ensure` are written after its last statement.
+    const last =
+      this.body === null
+        ? undefined
+        : children(this.body)
+            .filter((child) => !CLAUSES.has(child.type))
+            .at(-1);
+    return (
+      node.type === "return" ||
+      last?.id === node.id ||
+      this.body?.id === node.id ||
+      isTailExpression(node)
+    );
   }
 
   /** The expressions a statement evaluates before anything `lower` reads of it, or null for a statement that is only an expression. */

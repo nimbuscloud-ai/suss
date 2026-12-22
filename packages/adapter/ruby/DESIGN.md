@@ -155,7 +155,7 @@ The adapter lowers a method body into the statement form that the shared path en
 
 Ruby lets a `return`, a `raise` or a call that responds be part of an expression, so a caller that asks for the ways out of a body sets `endings`, and the lowering then reads each expression that has one in the order Ruby evaluates it. `found = read or return head(:not_found)` becomes an `if` on `found = read` whose else arm leaves. A statement whose expression leaves on every path, as `render(...) and return` does, ends there. A caller that only asks under which conditions its calls run leaves `endings` out, because a call on the left of an `or` runs whichever side the path goes on from.
 
-A `when` arm's condition compares the case's subject with each of its patterns, so `when :put, :patch` under `case method` reads `method == :put || method == :patch`, one comparison per pattern. `when` compares with `===`, which for a literal is `==`. A class, a range, a regex or a name compares some other way, which the condition vocabulary cannot say, so that pattern stays opaque and quotes the source, `Integer === value`. An `in` arm reads the same, with a pattern other than a literal quoted as `value in {status: 200}`, and its guard joined on with `&&`. `paths/caseArms.ts` reads an arm once for the lowering, which writes the text, and for `predicateOf`, which writes the comparison.
+A `when` arm's condition compares the case's subject with each of its patterns, so `when :put, :patch` under `case method` reads `method == :put || method == :patch`, one comparison per pattern. `when` compares with `===`, which for a literal is `==`. A range of numbers, a constant or a response class becomes the comparison it means, as [What a condition tests](#what-a-condition-tests) describes. Any other class, a regex or a name suss can't resolve compares in a way the condition vocabulary cannot say, so that pattern stays opaque and quotes the source, `Integer === value`. An `in` arm reads the same, with a pattern other than a literal quoted as `value in {status: 200}`, and its guard joined on with `&&`. `paths/caseArms.ts` reads an arm once for the lowering, which writes the text, and for `predicateOf`, which writes the comparison.
 
 Three things differ from Python, and they are why Ruby has its own lowering instead of sharing one:
 
@@ -302,6 +302,19 @@ The pack also lists which members of the response give the status, the success f
 ## What a condition tests
 
 The adapter records what a condition tests instead of only its source text. A comparison keeps its two sides and its operator. `nil?` becomes a null check, a member read becomes a truthiness check, `!` becomes a negation, and `&&` and `||` become compound conditions. A member read is recorded as the name it starts from plus the members read off it, so `response.status` is `response` and `["status"]`. A reader can then ask which member a test read. Ruby's own conversions are looked through, so `response.code.to_i` is the same member as `response.code`. Anything not modelled here stays opaque, with its source text.
+
+`paths/predicates.ts` turns these ways of writing a test into the comparisons they mean, so the reader of a status needs one form:
+
+| Written | Read as |
+| --- | --- |
+| `[404, 410].include?(r.status)`, or a constant for the list | an equality with each value, joined with `or`. A list with a value suss can't tell stays opaque |
+| `(200..299).cover?(r.status)`, `r.status.between?(200, 299)`, `when 200...300`, `when 500..` | the bounds the range has, joined with `and` |
+| `r.is_a?(Net::HTTPSuccess)`, `Net::HTTPSuccess === r`, `when Net::HTTPSuccess` | a test on the status, between the bounds the pack gives that class under `responseClasses` |
+| `status = r.status` and then `status == 404` | in a client, a comparison on `r.status`. A local that more than one statement sets keeps its own name. So does a copy of anything but the response's status, such as `before = task.status`, because the program may have changed `task` by the time it tests `before` |
+| `Faraday.get(url).status == 404` | in a client, a comparison on the member of that call, with the call's text, so two calls with different arguments are two tests |
+| `r.code == "404"` | in a client, a comparison with the number 404 |
+
+A test inside one statement of a client makes two paths as well when it is on the status: `r.success? ? r.body : nil`, and `r.success?` as what the method gives back.
 
 ## What a body does with the database
 

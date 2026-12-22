@@ -12,7 +12,12 @@
  * read off the method's body here.
  */
 
-import { restBinding, statusMembersOf, testsStatus } from "@suss/behavioral-ir";
+import {
+  refEndsInMember,
+  restBinding,
+  statusMembersOf,
+  testsStatus,
+} from "@suss/behavioral-ir";
 import {
   requestBindingFrom,
   requestFieldsOf,
@@ -39,11 +44,13 @@ import {
 import { positionalParameters } from "./reach/closure.js";
 import {
   type HandOffOptions,
+  type ResponseInHand,
   raiseEndings,
   responseHandOffs,
 } from "./responseHandOff.js";
 import { type ResponseReads, withResponseReads } from "./responseReads.js";
 import { returnPathBranches } from "./responseStatus.js";
+import { statusReadsIn } from "./statusReads.js";
 import {
   askWrittenValues,
   evaluatedValue,
@@ -52,7 +59,7 @@ import {
 } from "./values/evaluator.js";
 import { forkArmCondition } from "./values/forks.js";
 
-import type { StatusMembers } from "@suss/behavioral-ir";
+import type { Predicate, StatusMembers, ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   CallOps,
@@ -297,16 +304,30 @@ function clientUnit(
   const accessors = responseAccessors(response);
   const statusMembers = statusMembersOf(accessors);
   const { facts, exceptions } = options;
-  const reading: CallerReading = {
+  const testing = {
     facts,
     exceptions,
     statusMembers,
+    statusCodes: {
+      members: new Set(accessors.statusAccessors),
+      body: statusMembers.body,
+    },
+  };
+  const inHand: ResponseInHand = {
+    request: request.call,
+    bodyMethods: accessors.bodyAccessors ?? [],
+    facts,
+  };
+  const reading: CallerReading = {
+    ...testing,
+    inHand,
     handOff: {
-      request: request.call,
-      bodyMethods: accessors.bodyAccessors ?? [],
-      facts,
-      readHelper: (helper) =>
-        callerBranches(helper, { facts, exceptions, statusMembers }),
+      ...inHand,
+      readHelper: (helper, handed) =>
+        callerBranches(helper, {
+          ...testing,
+          inHand: { ...inHand, handed },
+        }),
     },
     reads: {
       request: request.call,
@@ -427,15 +448,24 @@ function requestGate(
     }
   }
   return sharedGatingConditions(paths, (condition) =>
-    predicateOf(condition, read),
+    predicateOf(condition, read, facts),
   );
 }
 
 function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
   const sites = invocationSites(method, undefined, undefined, reading.facts);
   const effects = sites.map((site) => site.effect);
-  const keepsArms = (condition: RbNode): boolean =>
-    testsStatus(predicateOf(condition), reading.statusMembers);
+  const known = statusReadsIn(
+    method,
+    reading.statusMembers.members,
+    reading.inHand,
+  );
+  const keepsArms = (condition: RbNode): boolean => {
+    const test = predicateOf(condition, known, reading.facts);
+    return (
+      testsStatus(test, reading.statusMembers) && !asksForStatus(test, reading)
+    );
+  };
   const handOffs =
     reading.handOff === undefined
       ? []
@@ -450,22 +480,78 @@ function callerBranches(method: RbNode, reading: CallerReading): RawBranch[] {
     undefined,
     handOffs.map(({ call, site }) => ({ call, terminal: site.ending })),
     reading.exceptions,
+    known,
   ) ?? [returnBranch(rangeOf(method), effects)];
   const found =
     reading.reads === undefined
       ? paths
       : withResponseReads(paths, method, reading.reads);
   return splitAtHandOffs(
-    found,
+    found.map((branch) => ({
+      ...branch,
+      conditions: branch.conditions.map((condition) => ({
+        ...condition,
+        structured:
+          condition.structured === null
+            ? null
+            : withStatusAsNumber(condition.structured, reading.statusCodes),
+      })),
+    })),
     handOffs.map(({ site }) => site),
   );
 }
 
+/** Whether a condition is the status and nothing about it, as `r.status` is. Every status is truthy. */
+function asksForStatus(test: Predicate, reading: CallerReading): boolean {
+  return (
+    test.type === "truthinessCheck" &&
+    refEndsInMember(test.subject, reading.statusCodes)
+  );
+}
+
+const STATUS_TEXT = /^[1-5]\d\d$/;
+
+/** `r.code == "404"` as a comparison with 404, since a library such as Net::HTTP gives the status as a string. */
+function withStatusAsNumber(
+  test: Predicate,
+  statusCodes: StatusMembers,
+): Predicate {
+  if (test.type === "compound") {
+    return {
+      ...test,
+      operands: test.operands.map((one) =>
+        withStatusAsNumber(one, statusCodes),
+      ),
+    };
+  }
+  if (test.type === "negation") {
+    return { ...test, operand: withStatusAsNumber(test.operand, statusCodes) };
+  }
+  if (test.type !== "comparison") {
+    return test;
+  }
+  const numberBeside = (side: ValueRef, other: ValueRef): ValueRef =>
+    side.type === "literal" &&
+    typeof side.value === "string" &&
+    STATUS_TEXT.test(side.value) &&
+    refEndsInMember(other, statusCodes)
+      ? { type: "literal", value: Number(side.value) }
+      : side;
+  return {
+    ...test,
+    left: numberBeside(test.left, test.right),
+    right: numberBeside(test.right, test.left),
+  };
+}
+
 /** What reading a caller's paths needs beyond its body. */
 interface CallerReading {
+  /** The members that give the status itself, without the success flag. */
+  statusCodes: StatusMembers;
   facts: Database | undefined;
   exceptions: RunExceptions | undefined;
   statusMembers: StatusMembers;
+  inHand: ResponseInHand;
   /** Unset for a helper, whose own hand-offs are not followed. */
   handOff?: HandOffOptions;
   /** Unset for a helper, which reads what it was handed rather than the response. */

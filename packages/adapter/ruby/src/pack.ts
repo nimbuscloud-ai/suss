@@ -26,6 +26,7 @@ import type {
 import type { UnwrapsByName } from "@suss/resolution";
 import type { BodyBlockKind, BodyBlocks } from "./ast.js";
 import type { ConstantPathConvention } from "./constantPath.js";
+import type { ResponseClasses } from "./paths/statusClasses.js";
 import type { GraphqlTypeNameConvention } from "./scope.js";
 
 /** The inflections every pack in the run read from its project, pooled in the order the packs are listed. */
@@ -96,6 +97,8 @@ export interface RubyPack {
   declaredDiscovery?: DeclaredDiscoveryPattern[];
   /** The requests the library sends, as a pack declared with `@suss/recognize` compiles them. */
   requestRecognizers?: readonly RequestRecognizer[];
+  /** The classes the library's responses come in, by status, as Net::HTTP's `Net::HTTPNotFound`. */
+  responseClasses?: ResponseClasses;
   /** The library's model calls that read or write the database. */
   storage?: RbStoragePattern[];
   /**
