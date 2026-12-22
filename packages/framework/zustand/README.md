@@ -1,37 +1,52 @@
 # @suss/framework-zustand
 
-The pack for zustand stores.
+State pack for [Zustand](https://zustand.docs.pmnd.rs/) client stores in TypeScript and JavaScript.
 
-A store is client-side state with readers and writers, the same way a
-table has them. So the pack records each access as a `storage-access`
-effect against `client-store:<name>`:
-
-```ts
-useAppStore.setState({ bears: 5 })    // write of fields [bears]
-useAppStore.getState().bears          // read
-useAppStore((s) => s.bears)           // read of fields [bears]
+```sh
+suss extract -f react -f zustand
 ```
 
-That means `ask "what writes client-store:useAppStore"` works the way
-the same question about a database does, and the checker's storage
-pass compares the two sides. The client is anything built from
-zustand's `create`, or from `zustand/vanilla`'s. The container is the
-store's variable name, since that is what the project calls the store.
+Pass `-f zustand` alongside `-f react` or `-f node` to attach store reads and writes to your components, hooks, and exported functions.
 
-## Usage
+```tsx
+import { create } from "zustand";
 
-```bash
-suss extract -f react -f zustand -p tsconfig.json
+export const useCartStore = create(() => ({
+  items: [] as string[],
+  coupon: null as string | null,
+}));
+
+export function CartBanner() {
+  const items = useCartStore((s) => s.items);
+  const clear = () => useCartStore.setState({ items: [] });
+  return <button onClick={clear}>{items.length}</button>;
+}
 ```
 
-The hook's selector form matches as a bare call of the store, and the
-fields it reads come from the selector's parameter: `(s) => s.bears`
-reads `bears`, and `(s) => s` reads everything.
+## What suss reads
 
-## What this leaves out
+| You write | suss records |
+|---|---|
+| `const useCartStore = create(...)` (from `zustand` or `zustand/vanilla`) | tracks reads and writes against `client-store:useCartStore` in `suss ask` and `suss check` |
+| `useCartStore((s) => s.items)` | a read of `items` on `client-store:useCartStore` (or all fields when `(s) => s` returns the whole state) |
+| `useCartStore.getState()`, `useCartStore.subscribe(listener)` | a read on `client-store:useCartStore` |
+| `useCartStore.setState({ items: [], coupon: null })` | a write of `items` and `coupon` on `client-store:useCartStore` |
 
-- The curried creator (`create<T>()(init)`), which suss does not follow
-  back to a client yet.
-- A functional `setState((s) => ({...}))`, whose fields are in the
-  lambda's return value. Such a write comes out with no fields, so at
-  least it never lists the wrong ones.
+## Options
+
+This pack doesn't take any options.
+
+## What it can't read
+
+- Stores created with TypeScript's curried form (`create<CartState>()((set) => ...)`) aren't traced back to `create`.
+- Functional updaters (`useCartStore.setState((s) => ({ items: [...s.items, item] }))`) record a write on the store without field names, and internal `set(...)` calls inside a `create((set) => ...)` initializer aren't recorded as store writes.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-zustand.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

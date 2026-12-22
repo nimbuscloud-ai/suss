@@ -342,7 +342,7 @@ The other three fields come from the project's own config. Which service a clien
 | `graphqlOperationScopes` | Which service the operations in a set of files talk to, for a frontend with two clients. The first entry whose globs match wins. | unset |
 | `graphqlUnboundClients` | What happens to an operation that a binding or a scope doesn't tie to a service, when the project builds clients for more than one endpoint. `"unchecked"` lists it as not checked, and `"pairWithAll"` pairs it with every resolver that serves its fields, with a warning. | `"unchecked"` |
 
-The Apollo client pack sets `graphqlClients`, and its `clients`, `operationScopes` and `unboundClients` options fill the other three. [Its README](https://github.com/nimbuscloud-ai/suss/blob/main/packages/client/apollo/README.md#which-service-an-operation-goes-to) shows the spellings it reads.
+The Apollo client pack sets `graphqlClients`, and its `clients`, `operationScopes` and `unboundClients` options fill the other three. [Its README](https://github.com/nimbuscloud-ai/suss/blob/main/packages/client/apollo/README.md#options) shows the spellings it reads.
 
 ## Library internals
 

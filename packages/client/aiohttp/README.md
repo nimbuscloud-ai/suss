@@ -1,43 +1,48 @@
 # @suss/client-aiohttp
 
-Client pack for [aiohttp](https://docs.aiohttp.org/), read by the Python adapter.
+Client pack for the Python [aiohttp](https://docs.aiohttp.org/) HTTP client library.
 
-## What this package is
-
-`@suss/client-aiohttp` exports a `PythonPack` that declares the calls an aiohttp session offers. A function that makes one of those calls is a client of the route in its URL:
+```sh
+suss extract -f aiohttp
+```
 
 ```python
 import aiohttp
 
 async def fetch_order(order_id: str) -> dict:
-    async with aiohttp.ClientSession() as session:
-        async with session.get(f"/orders/{order_id}") as response:
-            return await response.json()
+    async with aiohttp.ClientSession(
+        base_url="https://api.example.com/v1/"
+    ) as session:
+        async with session.get(f"orders/{order_id}") as res:
+            return await res.json()
 ```
 
-`fetch_order` comes back as a client of `GET /orders/{order_id}`, which pairs with whatever serves that route in the same run.
+## What suss reads
 
-- **The session methods**: `get`, `post`, `put`, `patch`, `delete`, `head` and `options`, each taking the URL first or as `url=`, and `session.request("PATCH", url)`. `head` hands a 3xx back to the caller unless the call passes `allow_redirects=True`, and every other call follows the redirect unless it passes `allow_redirects=False`, which is what aiohttp does.
-- **The session**: `aiohttp.ClientSession()`, opened with `async with` or kept in a plain assignment, in the same function that makes the call.
-- **`base_url`**, passed first or by keyword: a call's relative URL is resolved against it the way aiohttp's `URL.join` does, so `"orders"` under `https://api.example.com/v1/` goes to `/v1/orders`, and `"/orders"` replaces the base's path.
-- **The URL**: read through the same value evaluator a route's path goes through.
+| You write | suss records |
+|---|---|
+| `session.get(url)`, `.post(...)`, `.put(...)`, `.patch(...)`, `.delete(...)`, `.head(...)`, `.options(...)` | an HTTP client summary on the calling function for that verb and URL path (positional or `url=`, evaluating f-strings, constants, and concatenations) |
+| `session.request(method, url)` | an HTTP client summary for `method` and `url` (positional or `method=` / `url=`) |
+| `aiohttp.ClientSession(base_url="https://api.example.com/v1/")` | joins relative paths (`"orders"` becomes `/v1/orders`, while `"/orders"` replaces `/v1/`) on sessions opened with `async with`, stored on `self.session`, or passed in by a caller in the run |
+| `if res.status == 404:` | records status-code branches on the client summary so `suss check` compares them against the server's statuses |
+| `allow_redirects=False` (or `session.head(url)` without `allow_redirects=True`) | treats 3xx responses as returned to the caller instead of followed automatically |
 
-## Where it stops
+## Options
 
-- **A session built somewhere else**, passed in as a parameter or kept on `self`, is not followed, so a call on it records nothing. Long-lived sessions in large services are usually set up this way. Following them needs the transitive consumer contract, since a read one hop back is not enough.
-- **A base whose path has no trailing `/`**, such as `ClientSession(base_url="https://api.example.com/v1")`, is one aiohttp 3.10 refuses, so a call on that session is reported by its own path alone. A base that ends in a value suss cannot settle is read the same way.
-- **The response** is not read yet.
+This pack doesn't take any options.
 
-## Usage
+## What it can't read
 
-```sh
-suss extract --dir src -f fastapi -f aiohttp
-```
+- `res.raise_for_status()` and response body field reads from `await res.json()` aren't modeled yet on the client summary.
+- A `base_url` whose path lacks a trailing `/` (such as `"https://api.example.com/v1"`) is ignored, leaving relative calls with only their own path.
+- When a `ClientSession` arrives as a function parameter and the function isn't called with one anywhere in the run, suss skips the call. When a URL comes from an unresolved parameter, suss records the HTTP call without a path and doesn't pair it against routes.
 
-## Where it fits in suss
+## More
 
-The pack declares its calls with `@suss/recognize`'s `httpRequests`, and depends on `@suss/adapter-python` for the `PythonPack` type.
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
-## License
+![coverage](../../../.github/badges/coverage-aiohttp.svg)
 
-Apache-2.0
+Apache 2.0. See [LICENSE](../../../LICENSE).

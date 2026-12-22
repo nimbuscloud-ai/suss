@@ -1,33 +1,76 @@
 # @suss/framework-nestjs-microservices
 
-Reads NestJS microservice handlers: methods on a `@Controller()` class
-decorated with `@EventPattern("order.placed")` or
-`@MessagePattern("get.order")`. Each handler becomes a message-bus
-consumer on the channel in its decorator, and pairs against whatever
-produces on that channel.
+Framework pack for [NestJS Microservices](https://docs.nestjs.com/microservices/basics) (`@nestjs/microservices`) handlers in TypeScript.
 
-```bash
+```sh
 suss extract -f nestjs-microservices
 ```
 
-The transport is wired at bootstrap, so the handler's file never
-mentions the broker. The pack assumes NATS. If the project uses a
-different transport, set it in config:
+```ts
+import { Controller } from "@nestjs/common";
+import { Ctx, EventPattern, MessagePattern, Payload } from "@nestjs/microservices";
 
-```bash
-suss extract -f nestjs-microservices=config.json
+@Controller()
+export class OrdersController {
+  @EventPattern("order.placed")
+  handleOrderPlaced(@Payload() event: { orderId: string }) {
+    return this.orders.record(event.orderId);
+  }
+
+  @MessagePattern("orders.find")
+  findOrder(@Payload() id: string, @Ctx() _ctx: unknown) {
+    return this.orders.find(id);
+  }
+}
+```
+
+## What suss reads
+
+| You write | suss records |
+|---|---|
+| `@EventPattern("order.placed")` on a `@Controller()` class | a message-bus consumer on `order.placed` (resolving string constants as well as string literals) |
+| `@MessagePattern("orders.find")` on a `@Controller()` class | a message-bus consumer on `orders.find` tagged with the configured transport |
+| `@Payload()` and `@Ctx()` | maps decorated parameters to the message payload and transport context roles |
+| `return value` or `throw err` | return values and thrown error paths on the consumer |
+
+## Options
+
+```sh
+suss extract -f nestjs-microservices=suss.nestjs-microservices.json
 ```
 
 ```json
-{ "transport": "kafka" }
+{
+  "transport": "kafka"
+}
 ```
 
-A channel passed as a constant resolves to the string it was set to.
-The pack does not read an object-form pattern such as
-`@MessagePattern({ cmd: "sum" })` yet. suss still records that handler
-as a consumer on the wire, with no channel name.
+`transport` (`"nats"`, `"kafka"`, or `"bullmq"`, optional) sets the broker name on discovered consumers and defaults to `"nats"` when omitted, because NestJS connects the broker at bootstrap outside controller files. Any other key stops the run with an unknown-option error.
 
-Two more cases are not read yet. `@Payload("field")` does not narrow
-the input, so every payload becomes one input. An `@MessagePattern`
-handler's return value is the reply, and nothing pairs that reply with
-the caller waiting for it.
+Project decorators that call `Controller` from `@nestjs/common` work automatically. Setting the removed `classDecorators` key stops the run and points you to a dependency stub under `suss/stubs/` for external wrapper packages:
+
+```yaml
+# suss/stubs/acme-service-kit.yaml
+package: "@acme/service-kit"
+statements:
+  - kind: composes-decorator
+    export: ServiceController
+    composes: { module: "@nestjs/common", name: Controller }
+```
+
+## What it can't read
+
+- Object-form patterns such as `@MessagePattern({ cmd: "findOrder" })` record the consumer without a channel name and don't pair by channel.
+- `@Payload("orderId")` records that the handler reads the message payload without narrowing to `"orderId"`.
+- `ClientProxy.send(...)` and `ClientProxy.emit(...)` producers aren't read, and suss ships no NATS or Kafka producer pack (only BullMQ producers from `-f bullmq` pair when `transport` is `"bullmq"`).
+- `@MessagePattern` return values aren't paired back to request-reply callers, and transports other than `"nats"`, `"kafka"`, and `"bullmq"` aren't selectable.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-nestjs-microservices.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

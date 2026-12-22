@@ -1,51 +1,54 @@
 # @suss/framework-react-query
 
-The pack for TanStack Query (`@tanstack/react-query`, and the v3
-`react-query` module).
+Framework pack for [TanStack Query](https://tanstack.com/query) (`@tanstack/react-query` and `react-query`) hooks in TypeScript and JavaScript.
 
-A component that calls `useQuery({ queryKey, queryFn })` reaches an API
-through the query function. The HTTP call is inside `queryFn`, and
-without this pack nothing ties it to the component. The pack matches
-calls to `useQuery`, `useSuspenseQuery`, `useInfiniteQuery`,
-`useSuspenseInfiniteQuery` and `useMutation`, and records a schedule
-interaction on the calling unit with the function the hook runs.
-
-```ts
-const orders = useQuery({ queryKey: ["orders"], queryFn: fetchOrders });
+```sh
+suss extract -f react -f react-query -f fetch
 ```
 
-- An inline function (`queryFn: async () => { ... }`, or a method
-  written `queryFn() { ... }`) becomes a `scheduled-callback` sub-unit
-  of the component, so the client packs (`fetch`, `axios`) read the
-  HTTP call inside it.
-- A named function (`queryFn: fetchOrders`) is recorded by identifier,
-  and the walk follows it to that function's own summary.
-- The v3 positional forms (`useQuery(key, fn)`, `useMutation(fn)`) are
-  read the same way.
+Pass `-f react-query` alongside `-f react` and a client pack (such as `-f fetch` or `-f axios`) to record hook calls on your components and extract HTTP requests inside inline `queryFn` and `mutationFn` callbacks.
 
-## Usage
+```tsx
+import { useQuery } from "@tanstack/react-query";
 
-```bash
-suss extract -f react -f react-query -f fetch -p tsconfig.json
+export function OrdersList() {
+  const { data } = useQuery({
+    queryKey: ["orders"],
+    queryFn: async () => {
+      const res = await fetch("/api/orders");
+      return res.json();
+    },
+  });
+
+  return <div>{data?.length ?? 0}</div>;
+}
 ```
 
-The react pack finds the components, the client packs read the calls,
-and this pack connects the two. It also works alone. A run with only
-`-f react-query` reports the schedule effects through the adapter's
-closure roots.
+## What suss reads
 
-The pack only matches hooks imported from `@tanstack/react-query` or
-`react-query`, so a project's own function named `useQuery` is never
-mistaken for the library's. An alias counts, and so does a hook a
-project file re-exports and the component imports from there.
+| You write | suss records |
+|---|---|
+| `useQuery({ queryKey, queryFn })`, `useSuspenseQuery`, `useInfiniteQuery`, `useSuspenseInfiniteQuery` | records the query hook on the calling component or custom hook (from `@tanstack/react-query` or v3 `react-query`, including aliases and project re-exports) |
+| `useMutation({ mutationFn })` | records the mutation hook on the calling component or custom hook |
+| `queryFn: async () => { ... }` or `queryFn() { ... }` | extracts the inline callback as its own summary (such as `OrdersList.useQuery#0`) so client packs (`-f fetch`, `-f axios`) check its HTTP requests against server routes |
+| `queryFn: fetchOrders`, `useQuery(["orders"], fetchOrders)`, `useMutation(saveOrder)` | records the referenced callback name on the component (including v3 positional forms) without adding a call edge to that function |
 
-## What v0 leaves out
+## Options
 
-- `useQueries` and the `queryOptions` helper.
-- Options kept in a variable and handed to the hook by name,
-  `useMutation(saveOptions)`. The pack reads options only where the call
-  writes them out, so the call is recorded with no function.
-- Query keys. suss does not record the key yet, so two components that
-  share a cache entry are not paired by key.
-- RTK Query and SWR. They are different libraries and get their own
-  packs.
+This pack doesn't take any options.
+
+## What it can't read
+
+- Named callbacks (`queryFn: fetchOrders`, `mutationFn: saveOrder`) aren't linked by a call edge, and `suss ask` doesn't connect the component summary to an inline callback's HTTP request.
+- `useQueries(...)` and options built with `queryOptions(...)` or passed from a variable (`useQuery(ordersOptions)`, `useMutation(saveOptions)`) don't record a TanStack Query hook entry, though an inline `fetch` inside `useQueries` still appears on the component.
+- `queryKey` values aren't recorded, components sharing a cache key aren't paired by key, and SWR or RTK Query hooks aren't covered.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-react-query.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

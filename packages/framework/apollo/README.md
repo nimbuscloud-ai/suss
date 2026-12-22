@@ -1,46 +1,54 @@
 # @suss/framework-apollo
 
-Framework pack for [Apollo Server](https://www.apollographql.com/docs/apollo-server/) resolvers written code-first. It finds the resolver functions in the config object passed to `ApolloServer`, and gives each one a `graphql-resolver(typeName, fieldName)` boundary binding.
+Framework pack for [Apollo Server](https://www.apollographql.com/docs/apollo-server/) GraphQL resolvers in TypeScript and JavaScript.
+
+```sh
+suss extract -f apollo
+```
 
 ```ts
-const server = new ApolloServer({
+import { ApolloServer } from "@apollo/server";
+
+const typeDefs = `#graphql
+  type Order { id: ID!, total: Int! }
+  type Query { order(id: ID!): Order }
+`;
+
+export const server = new ApolloServer({
   typeDefs,
   resolvers: {
     Query: {
-      order: (parent, args, context, info) => context.orders.find(args.id),
+      order: (_parent, { id }, context) => context.orders.find(id),
     },
   },
 });
 ```
 
-## What this package is
+## What suss reads
 
-`@suss/framework-apollo` exports a `PatternPack`, which is data the adapter reads. It covers:
+| You write | suss records |
+|---|---|
+| `new ApolloServer({ resolvers: { Query: { order: fn } } })` | a GraphQL resolver for `Query.order` (and every type and field in `resolvers`, across `@apollo/server`, `apollo-server`, and `apollo-server-express`) |
+| `resolvers: { ...orderResolvers, ...userResolvers }` | follows spread and imported resolver objects across modules (plus identity wrappers that return their argument unchanged) |
+| `(parent, args, context, info) => ...` | labels the four positional parameters as `parent`, `args`, `context`, and `info` on the resolver summary |
+| `return value`, falling off the end of a resolver, or `throw err` | return values (including default-resolver fallthrough) and thrown errors (`errors[]` on the GraphQL response) |
 
-- **Discovery** of the `resolvers` map passed to `new ApolloServer({ ... })`. Every inner property of that map becomes a `resolver` unit. The pack covers three modules: `@apollo/server` for v4, and `apollo-server` and `apollo-server-express` for the versions before it, which use the same pattern under a different name.
-- **Terminals**: a `return`, a `throw`, and a resolver that falls off the end of its body without returning. Apollo turns a thrown error into an entry in `errors[]` on the response.
-- **Input mapping**: the four positional parameters `(parent, args, context, info)`, each with its role, so a later check can tell a resolver that reads `args` from one that hands off to `context`.
+## Options
 
-The pack declares `http` as its protocol, because Apollo Server runs over HTTP. The GraphQL part of the identity is set per resolver, on the binding.
+This pack doesn't take any options.
 
-## Not covered yet
+## What it can't read
 
-- Schema-first wiring, where resolvers reach the schema through `addResolversToSchema` or `makeExecutableSchema`. That needs its own discovery pattern.
-- A resolver map that a function returns, such as `mergeResolvers(...)`. A map built by writing out objects and spreading them works, whichever module each part is in, because the adapter follows the identifiers. A map a function returns has no written form for it to follow.
-- The `{ subscribe, resolve }` form of a subscription resolver. Only the plain function form is discovered.
+- Schema-first setups wired through `makeExecutableSchema(...)` or `addResolversToSchema(...)` aren't discovered.
+- A resolver map returned by a function call (`resolvers: makeResolvers()`, `{ ...typed() }`, `Query: typeMap()`, or `mergeResolvers([...])`) isn't followed unless the function returns its argument unchanged.
+- Object-form subscription resolvers (`{ Subscription: { orderUpdated: { subscribe, resolve } } }`) aren't discovered, and `suss check` doesn't validate `args` field reads or `context` method calls.
 
-## Where it fits in suss
+## More
 
-The pack depends only on `@suss/extractor`, for the `PatternPack` type. It has no analysis logic of its own.
-
-## Coverage
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
 ![coverage](../../../.github/badges/coverage-apollo.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../../LICENSE).
-
----
-
-For how framework packs work, see [`docs/packs/what-a-pack-is.md`](../../../docs/packs/what-a-pack-is.md).
+Apache 2.0. See [LICENSE](../../../LICENSE).
