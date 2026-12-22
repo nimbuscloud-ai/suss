@@ -78,6 +78,8 @@ A send whose source isn't a literal, or a rule that filters with a prefix, may m
 
 A background job is never reported here. A job sent by its name, such as Celery's `send_task`, usually runs in another service, and one sent through its code always has that code in the run.
 
+The finding has low confidence when a consumer on the same bus has a channel suss couldn't read, such as NestJS's `@MessagePattern({ cmd: "find" })`. That consumer may be the one that takes the message, and the reason gives its name.
+
 ### `messageBusConsumerOrphan`
 
 **Severity:** warning.
@@ -102,6 +104,8 @@ A background job on ActiveJob, Sidekiq, Celery or BullMQ never gets this finding
 
 A job is also often enqueued by another service, or through code suss can't follow to the queue. So a job that the run's code never enqueues may still run.
 
+The finding has low confidence when code sends to a channel on the same bus that suss couldn't read, such as `client.emit(this.topic, order)`. That send may be the missing one, and the reason gives the name of the unit that makes it.
+
 ### `messageBusUnused`
 
 **Severity:** warning.
@@ -123,6 +127,8 @@ It doesn't break anything at runtime. Whether to remove it is a judgement.
 A queue that another queue redrives into, that a rule or a subscription delivers to, or that a function uses as its dead-letter queue or destination has a producer and isn't reported.
 
 A rule's channel isn't reported when the rule has any target, even one suss doesn't read, such as a state machine.
+
+The finding has low confidence when a send or a consumer on the same bus has a channel suss couldn't read, since either one may use this channel.
 
 ### `messageBusConsumerDisabled`
 

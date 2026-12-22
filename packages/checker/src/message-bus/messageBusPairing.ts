@@ -30,7 +30,7 @@ import {
   MESSAGE_BUS_TRAITS,
 } from "@suss/ir-core";
 
-import { allMarkedLow } from "../contract/partlyRead.js";
+import { markedLowForEach } from "../confidence.js";
 import {
   buildInteractionIndex,
   type InteractionIndex,
@@ -59,6 +59,11 @@ import {
   patternMatch,
   sentEventOf,
 } from "./eventPatternMatch.js";
+import {
+  unreadByBus,
+  unreadConsumerReason,
+  unreadSenderReason,
+} from "./unreadChannels.js";
 import {
   mayBeSentToReason,
   type UnresolvedSend,
@@ -178,6 +183,23 @@ export function checkMessageBus(
   }
 
   const unresolvedSends: UnresolvedSend[] = [];
+  const unreadSenders = unreadByBus(
+    producers.map((p) => ({
+      unit: p.summary.identity.name,
+      binding: p.effect.binding,
+    })),
+  );
+  // A rule's pattern says which sends it takes, so a rule that has one
+  // was read even without a channel.
+  const unreadConsumers = unreadByBus(
+    consumers
+      .filter((c) => !isWire(c) && patternOf(c) === undefined)
+      .map(({ identity }) => ({
+        unit: identity.name,
+        binding: identity.boundaryBinding,
+      })),
+  );
+
   // A handler bound to the subject counts as a declaration, so a
   // producer sending to it pairs even when no queue in scope has that
   // name.
@@ -219,7 +241,12 @@ export function checkMessageBus(
       const orphan = makeOrphanProducerFinding(p, semantics, ch, {
         onlySubscriberDisabled: hasPair(disabledChannels, ch),
       });
-      findings.push(...allMarkedLow([orphan], unresolved));
+      findings.push(
+        markedLowForEach(orphan, [
+          unresolved,
+          unreadConsumerReason(unreadConsumers, semantics.messageBus),
+        ]),
+      );
       continue;
     }
     recordCompared(compared, semantics.messageBus, ch, declarers, [
@@ -249,29 +276,13 @@ export function checkMessageBus(
       continue;
     }
     findings.push(
-      ...allMarkedLow(
-        [makeOrphanConsumerFinding(c, semantics)],
+      markedLowForEach(makeOrphanConsumerFinding(c, semantics), [
         mayBeSentToReason(unresolvedSends, semantics),
-      ),
+        unreadSenderReason(unreadSenders, semantics.messageBus),
+      ]),
     );
   }
 
-  // A send whose queue the code only works out at runtime could reach
-  // any queue on its own bus, so the unused finding says how many of
-  // those sends there were.
-  const unnamedSendsByBus = new Map<string, number>();
-  for (const p of producers) {
-    const sendSemantics = p.effect.binding.semantics;
-    if (
-      sendSemantics.name === "message-bus" &&
-      sendSemantics.channel === null
-    ) {
-      unnamedSendsByBus.set(
-        sendSemantics.messageBus,
-        (unnamedSendsByBus.get(sendSemantics.messageBus) ?? 0) + 1,
-      );
-    }
-  }
   for (const p of queueProviders) {
     const semantics = p.identity.boundaryBinding?.semantics;
     if (semantics?.name !== "message-bus" || semantics.channel === null) {
@@ -305,10 +316,14 @@ export function checkMessageBus(
     const unused = makeUnusedQueueFinding(
       p,
       semantics,
-      unnamedSendsByBus.get(semantics.messageBus) ?? 0,
+      unreadSenders.get(semantics.messageBus)?.length ?? 0,
     );
     findings.push(
-      ...allMarkedLow([unused], mayBeSentToReason(unresolvedSends, semantics)),
+      markedLowForEach(unused, [
+        mayBeSentToReason(unresolvedSends, semantics),
+        unreadSenderReason(unreadSenders, semantics.messageBus),
+        unreadConsumerReason(unreadConsumers, semantics.messageBus),
+      ]),
     );
   }
 

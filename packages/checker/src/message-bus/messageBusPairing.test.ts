@@ -24,7 +24,8 @@ function emptyTransition(id: string, effects: Effect[] = []) {
 
 function consumerSummary(opts: {
   name: string;
-  channel: string;
+  /** Null is a handler whose channel suss couldn't read. */
+  channel: string | null;
   codeScopePath: string;
   /** The template's `Handler` module, joined under the code scope. */
   entry?: string;
@@ -1927,6 +1928,108 @@ describe("sends whose queue the code names at runtime, recorded with a null chan
           f.description.includes("OrdersQueue"),
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("a missing side that a channel suss couldn't read may be", () => {
+  const sendTo = (
+    name: string,
+    channel: string | null,
+    messageBus: MessageBusTechnology = "nats",
+  ) =>
+    producerSummary({
+      name,
+      filePath: "src/orders.service.ts",
+      channel,
+      messageBus,
+    });
+  const receiveFrom = (
+    name: string,
+    channel: string | null,
+    messageBus: MessageBusTechnology = "nats",
+  ) =>
+    consumerSummary({
+      name,
+      channel,
+      codeScopePath: "src/orders/",
+      messageBus,
+    });
+  const found = (summaries: BehavioralSummary[]) =>
+    checkMessageBus(summaries).map(({ kind, confidence }) => ({
+      kind,
+      confidence: confidence ?? "high",
+    }));
+
+  const lowBecause = (...reasons: string[]) => ({ level: "low", reasons });
+
+  it("lowers a consumer orphan for a send with no channel on the same bus", () => {
+    expect(
+      found([receiveFrom("onPlaced", "order.placed"), sendTo("publish", null)]),
+    ).toEqual([
+      {
+        kind: "messageBusConsumerOrphan",
+        confidence: lowBecause(
+          "publish sends on nats to a channel suss couldn't read, so it may be this one",
+        ),
+      },
+    ]);
+  });
+
+  it("lowers a producer orphan for a consumer with no channel on the same bus", () => {
+    expect(
+      found([sendTo("find", "orders.find"), receiveFrom("onAny", null)]),
+    ).toEqual([
+      {
+        kind: "messageBusProducerOrphan",
+        confidence: lowBecause(
+          "onAny receives on nats from a channel suss couldn't read, so it may be this one",
+        ),
+      },
+    ]);
+  });
+
+  it("leaves both orphans high for a channel unread on another bus", () => {
+    expect(
+      found([
+        receiveFrom("onPlaced", "order.placed"),
+        sendTo("find", "orders.find"),
+        sendTo("publish", null, "kafka"),
+        receiveFrom("onAny", null, "kafka"),
+      ]),
+    ).toEqual([
+      { kind: "messageBusProducerOrphan", confidence: "high" },
+      { kind: "messageBusConsumerOrphan", confidence: "high" },
+    ]);
+  });
+
+  it("leaves both orphans high when each side's channels were read", () => {
+    expect(
+      found([
+        receiveFrom("onArchive", "orders.archive"),
+        sendTo("find", "orders.fnd"),
+      ]),
+    ).toEqual([
+      { kind: "messageBusProducerOrphan", confidence: "high" },
+      { kind: "messageBusConsumerOrphan", confidence: "high" },
+    ]);
+  });
+
+  it("lowers an unused queue with a reason for each side that wasn't read", () => {
+    expect(
+      found([
+        queueProvider("OrdersQueue"),
+        sendTo("publish", null, "aws_sqs"),
+        receiveFrom("onAny", null, "aws_sqs"),
+      ]),
+    ).toEqual([
+      {
+        kind: "messageBusUnused",
+        confidence: lowBecause(
+          "publish sends on aws_sqs to a channel suss couldn't read, so it may be this one",
+          "onAny receives on aws_sqs from a channel suss couldn't read, so it may be this one",
+        ),
+      },
+    ]);
   });
 });
 

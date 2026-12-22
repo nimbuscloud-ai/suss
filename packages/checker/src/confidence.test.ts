@@ -5,6 +5,7 @@ import { restBinding } from "@suss/behavioral-ir";
 import {
   eitherConfidence,
   markedLow,
+  markedLowForEach,
   withSideConfidence,
 } from "./confidence.js";
 import { countCompared, countFindings } from "./tally.js";
@@ -152,6 +153,21 @@ describe("markedLow", () => {
     const twice = markedLow(markedLow(finding(), "unread"), "unread");
 
     expect(twice.confidence).toEqual({ level: "low", reasons: ["unread"] });
+  });
+});
+
+describe("markedLowForEach", () => {
+  it("gives every reason there is", () => {
+    const marked = markedLowForEach(finding(), ["first", null, "second"]);
+
+    expect(marked.confidence).toEqual({
+      level: "low",
+      reasons: ["first", "second"],
+    });
+  });
+
+  it("leaves a finding alone when there is no reason", () => {
+    expect(markedLowForEach(finding(), [null, null])).toEqual(finding());
   });
 });
 

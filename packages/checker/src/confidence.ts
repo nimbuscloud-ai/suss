@@ -40,6 +40,17 @@ export function markedLow(finding: Finding, reason: string): Finding {
   };
 }
 
+/** The finding marked low with every reason that isn't null, or left alone when they all are. */
+export function markedLowForEach(
+  finding: Finding,
+  reasons: readonly (string | null)[],
+): Finding {
+  return reasons.reduce<Finding>(
+    (marked, reason) => (reason === null ? marked : markedLow(marked, reason)),
+    finding,
+  );
+}
+
 /**
  * The confidence of two findings merged into one. Either one shows the
  * claim, so one that is high makes the merged finding high.
