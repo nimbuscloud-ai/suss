@@ -21,7 +21,10 @@ import { goReadSites } from "./pack.js";
 import { pathKeyOf } from "./paths/lowering.js";
 import { sentByName } from "./responses/passedOn.js";
 import { openText, settledScalar, valueAt } from "./responses/values.js";
+import { writesToName } from "./responses/writes.js";
+import { localDeclarationFor } from "./values/bindings.js";
 import { argumentsOf } from "./values/expressions.js";
+import { peelParens } from "./values/nodes.js";
 
 import type {
   EarlierStatusWrite,
@@ -216,8 +219,8 @@ export interface GoTerminalCall {
   readonly body: RawTerminal["body"];
   /** Set for an error the function makes, which the framework responds with once the function returns it. */
   readonly isError?: boolean;
-  /** Set for an error that may not get back to the framework. Its paths also go on. */
-  readonly mayBeDropped?: boolean;
+  /** Why the call may not send this response, for one that may not. Its paths also go on. */
+  readonly unsure?: string;
 }
 
 /** A call that sets the status a later terminal sends. */
@@ -388,7 +391,7 @@ interface Matched {
   /** The body, when the match reads it some other way than an argument. */
   readonly body?: RawTerminal["body"];
   readonly isError?: boolean;
-  readonly mayBeDropped?: boolean;
+  readonly unsure?: string;
 }
 
 type CallMatcher<M extends TerminalMatch = TerminalMatch> = (
@@ -571,9 +574,14 @@ const MATCHERS: CallMatchers = {
       return matched;
     }
     const sent = errorSentBy(call, scope);
-    return sent === "never"
-      ? null
-      : { ...matched, isError: true, mayBeDropped: sent === "maybe" };
+    if (sent !== "never") {
+      const unsure = sent === "maybe" ? { unsure: DROPPED } : {};
+      return { ...matched, isError: true, ...unsure };
+    }
+    return isRunForItsEffect(call) &&
+      argumentsOf(call).some((one) => comesFromResponse(one, scope))
+      ? { ...matched, unsure: OTHER_WRITER }
+      : null;
   },
   parameterArgumentCall: (call, match, scope) =>
     isPassedObjectAt(call, match, scope) &&
@@ -608,6 +616,53 @@ function isPassedResponse(call: GoNode, scope: GoResponseScope): boolean {
     const held = heldAt(argument, scope);
     return held?.kind === "response" && held.through?.by !== "encoder";
   });
+}
+
+const DROPPED =
+  "the error can be replaced or left out before the framework gets it, and then this status isn't sent";
+
+const OTHER_WRITER =
+  "the call is passed something that comes from the response, and suss can't tell whether that is what sends it";
+
+/** Whether nothing uses what a call gives back, so it isn't an error the function makes. */
+function isRunForItsEffect(call: GoNode): boolean {
+  return call.parent !== null && RUNS_A_CALL.has(call.parent.type);
+}
+
+const RUNS_A_CALL: ReadonlySet<string> = new Set([
+  "expression_statement",
+  "go_statement",
+  "defer_statement",
+]);
+
+/** Whether an expression is a field or a method of the response object, as `c.Writer` and `c.Response()` are, itself or through a name it was given. */
+function comesFromResponse(
+  node: GoNode,
+  scope: GoResponseScope,
+  seen: ReadonlySet<number> = new Set(),
+): boolean {
+  const name = chainStart(node);
+  if (heldAt(name, scope)?.kind === "response") {
+    return true;
+  }
+  const declared = localDeclarationFor(name)?.name;
+  return (
+    declared !== undefined &&
+    !seen.has(declared.id) &&
+    writesToName(declared).some(
+      ({ value }) =>
+        value !== null &&
+        comesFromResponse(value, scope, new Set([...seen, declared.id])),
+    )
+  );
+}
+
+/** What a chain of fields and methods starts at, as `c` in `c.Response().Writer`. */
+function chainStart(node: GoNode): GoNode {
+  const bare = peelParens(node);
+  const before =
+    bare.childForFieldName("operand") ?? bare.childForFieldName("function");
+  return before === null ? bare : chainStart(before);
 }
 
 /** Whether the framework gets the error a call makes, or that a chain of calls on it does. */
@@ -722,8 +777,9 @@ function sendingAt(
     if (matched !== null) {
       const status = statusOf(extraction, matched.statusCall, scope);
       const body = matched.body ?? bodyOf(extraction, matched.bodyCall, scope);
-      const { isError = false, mayBeDropped = false } = matched;
-      return { call, pattern, status, body, isError, mayBeDropped };
+      const { isError = false, unsure } = matched;
+      const sends = { call, pattern, status, body, isError };
+      return unsure === undefined ? sends : { ...sends, unsure };
     }
   }
   return null;

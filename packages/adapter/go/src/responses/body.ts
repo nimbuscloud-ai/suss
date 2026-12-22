@@ -138,9 +138,6 @@ function conditionReaderOf(run: GoRun): ReturnType<typeof unitConditionReader> {
 const PANICKED_AFTER =
   "a panic can come after another status is sent, and then this one isn't";
 
-const DROPPED =
-  "the error can be replaced or left out before the framework gets it, and then this status isn't sent";
-
 export function readBody(scope: FollowingScope): BodyRead {
   const { fn, run } = scope;
   askAboutCallsOf(run, scope.file, fn);
@@ -314,14 +311,14 @@ export function readBody(scope: FollowingScope): BodyRead {
   };
   /** What a path that got to a terminal has done by the time it responds. */
   const stateSending = (
-    { call, isError, mayBeDropped }: GoTerminalCall,
+    { call, isError, unsure }: GoTerminalCall,
     reached: PathState,
   ): PathState => {
     const state =
       isError === true ? stateOnceReturned(reached, scope) : reached;
-    return mayBeDropped === true
-      ? withMark(state, { kind: "unread", call, why: DROPPED })
-      : state;
+    return unsure === undefined
+      ? state
+      : withMark(state, { kind: "unread", call, why: unsure });
   };
   for (const statement of ownStatements) {
     const sends = sendingAt.get(statement);
@@ -329,7 +326,8 @@ export function readBody(scope: FollowingScope): BodyRead {
     if (sends !== undefined) {
       const itself: Reaching = {
         sends: (step) =>
-          step.kind === "responded" && step.call.id === sends.call.id,
+          (step.kind === "responded" || step.kind === "unread") &&
+          step.call.id === sends.call.id,
       };
       for (const path of onPaths(statement, itself)) {
         noteSentAfter(seen, path.failures);
@@ -351,7 +349,7 @@ export function readBody(scope: FollowingScope): BodyRead {
       noteFailed(statement);
     }
 
-    if (sends !== undefined && sends.mayBeDropped !== true) {
+    if (sends !== undefined && sends.unsure === undefined) {
       continue;
     }
 

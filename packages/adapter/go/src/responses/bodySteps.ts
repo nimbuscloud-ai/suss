@@ -66,12 +66,9 @@ export function bodyStepsOf(
         at: node,
       } as const,
     })),
-    ...terminals
-      .filter(({ mayBeDropped }) => mayBeDropped !== true)
-      .map(({ call: node, isError = false }) => ({
-        node,
-        step: { kind: "responded", call: node, isError } as const,
-      })),
+    ...terminals.flatMap((one) =>
+      stepsOfTerminal(one).map((step) => ({ node: one.call, step })),
+    ),
     ...followed.flatMap((one) =>
       stepsOfCall(one).map((step) => ({ node: one.call, step })),
     ),
@@ -80,7 +77,7 @@ export function bodyStepsOf(
   ];
   // An error that is sure to get back to the framework is returned next, so nothing in the function runs again after it.
   const returnedNext = terminals.filter(
-    ({ isError, mayBeDropped }) => isError === true && mayBeDropped !== true,
+    ({ isError, unsure }) => isError === true && unsure === undefined,
   );
   const leaves = new IdSet(
     [...exits, ...returnedNext].map(({ statement }) => statement),
@@ -103,6 +100,15 @@ export function bodyStepsOf(
     written,
     placed,
   };
+}
+
+/** What a path past a response has done. An error that may be dropped is sent after the function returns, if at all. */
+function stepsOfTerminal(sends: GoTerminalCall): Step[] {
+  const { call, isError = false, unsure } = sends;
+  if (unsure === undefined) {
+    return [{ kind: "responded", call, isError }];
+  }
+  return isError ? [] : [{ kind: "unread", call }];
 }
 
 function calledStep(followed: FollowedRead): CalledStep {
@@ -136,8 +142,8 @@ function firstPerStatement(
 }
 
 /** A response written as a statement of its own ends the path there, and one written in a header or an assignment is remembered. */
-export function endsItsPath(terminal: GoTerminalCall): boolean {
-  return terminal.statement.type === "expression_statement";
+export function endsItsPath({ statement, unsure }: GoTerminalCall): boolean {
+  return statement.type === "expression_statement" && unsure === undefined;
 }
 
 /**
