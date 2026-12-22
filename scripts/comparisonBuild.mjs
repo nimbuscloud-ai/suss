@@ -83,16 +83,21 @@ function runOrFail(cwd, command, args, env = {}) {
 }
 
 /**
- * Gives every build the heap and young generation this checkout's CLI
- * picks, so the CLI never starts itself again and the measured process
- * is the one doing the work.
+ * The same on every machine, and in the logs of earlier runs, so peaks
+ * and times compare. The CLI picks its own from the machine's memory.
+ */
+const COMPARISON_HEAP_MB = 8192;
+
+/**
+ * Gives every build the same heap and young generation, so the CLI never
+ * starts itself again and the measured process is the one doing the work.
  */
 export async function heapFlags() {
   const heap = await import(
     pathToFileURL(path.join(ROOT, "packages", "cli", "dist", "heapSize.js"))
       .href
   );
-  const size = heap.heapSizeFor(heap.availableMemoryMb());
+  const size = COMPARISON_HEAP_MB;
   const young = heap.youngGenerationFlag(size);
   // A size set in NODE_OPTIONS reaches every build and wins.
   if (heap.heapSizeWasChosen(process.env.NODE_OPTIONS, [])) {

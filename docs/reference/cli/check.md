@@ -108,9 +108,9 @@ Without files or `--dir`, `check` reads the project it's run in first. See [Read
 | `--sussignore <path>` | Read this suppressions file instead of searching for one. | the nearest `.sussignore` |
 | `--no-suppressions` | Report every finding, ignoring any `.sussignore`. | off |
 | `--cache-dir <path>` | Where the extraction cache goes when `check` reads the project itself. See [Where suss writes](/reference/cli/#where-suss-writes). | `.suss/cache` under the project, or `SUSS_CACHE_DIR` |
-| `--jobs <n>` | How many reads run at once when `check` reads the project itself. | up to 4 |
+| `--jobs <n>` | How many reads run at once when `check` reads the project itself. They split the memory, so a higher number gives each one a smaller heap. | up to 4 |
 | `--read-timeout <minutes>` | How long one read may run before it's stopped, when `check` reads the project itself. `0` turns the limit off. | `20` |
-| `--read-memory <MB>` | The heap one read may grow to, when `check` reads the project itself. | the heap one `suss` run gets, at most 8192 |
+| `--read-memory <MB>` | The heap one read may grow to, when `check` reads the project itself. | an even share of [the machine's memory](/reference/cli/#memory), at most 16384 |
 
 ### Flag combinations
 
@@ -298,13 +298,20 @@ No suss.json in /work/shop, so this reads what `suss init` would pick. Run `suss
       was stopped after 20m 0s, the time limit for one read. Pass --read-timeout with more minutes to give it longer, or 0 for no limit.
 ```
 
-`--jobs` defaults to 4, or fewer when the machine has fewer cores or not enough memory for that many reads at `--read-memory`.
+`--jobs` defaults to 4, or fewer when the machine has fewer cores or not enough memory. Each read needs 6 GB of heap to run beside others, or 8 GB when any of them has 8 MB of source or more. With `--read-memory`, it counts how many reads of that size fit. [Memory](/reference/cli/#memory) has the sizes for common machines.
 
 Without a `suss.json`, a pack whose config `suss init` can work out by itself gets it in the command, the way `init` would have written it to a file. A Rails app's ActiveRecord read shows `-f activerecord={"storageSystem":"postgresql"}` when `config/database.yml` gives that adapter.
 
 ### Failed reads
 
-A read that runs past `--read-timeout` is stopped, and one that grows past its `--read-memory` heap dies. Either one, or one that exits with an error, is left out while the others carry on.
+A read that runs past `--read-timeout` is stopped, and one that grows past its heap limit dies. Either one, or one that exits with an error, is left out while the others carry on.
+
+A read that ran out of memory while others were running gets a second try by itself, once they end:
+
+| What happened | The second try |
+|---|---|
+| It reached its heap limit | Gets the heap a read gets by itself, when that is at least a quarter larger. A size you set is kept, so there is no second try |
+| The system killed it | Gets the same heap, with the memory the other reads were using now free |
 
 The check compares what the finished reads wrote. The report gets a `readFailed` run finding for each read that didn't finish, and a line for it under [Not read](#not-read). That finding is a warning, and it fails the run only under `--fail-on warning`.
 

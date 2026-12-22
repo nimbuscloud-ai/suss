@@ -68,7 +68,7 @@ import {
 import {
   READ_LIMIT_FLAGS,
   READ_LIMIT_OPTIONS,
-  readLimitsFrom,
+  readLimitChoices,
 } from "./readLimits.js";
 import { stubDraft } from "./stubDraftCommand.js";
 import { readSummaries } from "./summaryFile.js";
@@ -81,7 +81,7 @@ import type { ContractSource } from "./contract.js";
 import type { ExtractOptions } from "./extract.js";
 import type { Language } from "./language.js";
 import type { ReadEntry } from "./projectRead.js";
-import type { ReadLimits } from "./readLimits.js";
+import type { ReadLimitChoices } from "./readLimits.js";
 
 export const USAGE = `
 Usage:
@@ -166,7 +166,8 @@ Options (a bare check or map, and extract --out-dir, which run every read):
   --read-timeout   Minutes one read may run before it is stopped and the
                    rest carry on. 20 by default, and 0 turns it off
   --read-memory    The heap one read may grow to, in megabytes. By default
-                   the heap one suss run gets, at most 8192
+                   the size in NODE_OPTIONS, or an even share of the
+                   machine's memory, at most 16384
   A bare extract runs every read too when suss.json lists several, and
   takes the same three.
 
@@ -726,7 +727,7 @@ async function withProjectRead(
   run: (dir: string) => number,
   root = process.cwd(),
   nothingMatched: (root: string) => number = sayNothingMatched,
-  limits: ReadLimits = readLimitsFrom({}),
+  limits: ReadLimitChoices = readLimitChoices({}),
 ): Promise<number> {
   const dir = mkdtempSync(path.join(os.tmpdir(), "suss-read-"));
   try {
@@ -764,7 +765,7 @@ async function extractProjectInto(
   outDir: string,
   root: string | undefined,
   allowEmpty: boolean,
-  limits: ReadLimits,
+  limits: ReadLimitChoices,
   quiet = false,
 ): Promise<number> {
   const resolved = path.resolve(outDir);
@@ -797,7 +798,7 @@ async function extractProjectMerged(
   root: string,
   output: string | undefined,
   allowEmpty: boolean,
-  limits: ReadLimits,
+  limits: ReadLimitChoices,
 ): Promise<number> {
   const dir = mkdtempSync(path.join(os.tmpdir(), "suss-read-"));
   try {
@@ -921,7 +922,7 @@ async function runExtract(args: string[]): Promise<number> {
       values["out-dir"],
       values.dir,
       values["allow-empty"] === true,
-      readLimitsFrom(values),
+      readLimitChoices(values),
     );
   }
 
@@ -938,7 +939,7 @@ async function runExtract(args: string[]): Promise<number> {
       root,
       values.output,
       values["allow-empty"] === true,
-      readLimitsFrom(values),
+      readLimitChoices(values),
     );
   }
 
@@ -1248,7 +1249,7 @@ export async function runCheck(args: string[]): Promise<number> {
     refuseFailOnEmpty();
   }
 
-  const limits = readLimitsFrom(values);
+  const limits = readLimitChoices(values);
   const failOn = values["fail-on"] as
     | "error"
     | "warning"

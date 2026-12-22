@@ -302,7 +302,7 @@ If a run stops with "JavaScript heap out of memory", give it more:
 
 suss uses a size set there as it is. [Memory](/reference/cli/#memory) says how it picks the limit.
 
-suss runs with a heap limit of up to 8 GB. A large TypeScript server can come close to that: the largest public NestJS server suss is measured on peaks at 8.1 to 8.6 GB of memory under the 8 GB heap, and spends much of its time collecting garbage.
+suss picks a limit of up to 16 GB from the machine's memory. The largest public NestJS server suss is measured on peaks at 8.1 to 8.6 GB of memory under an 8 GB heap, and spends much of its time collecting garbage.
 
 ### Which coding agents does it work with?
 

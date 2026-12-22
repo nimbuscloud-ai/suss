@@ -10,8 +10,10 @@ import {
   availableMemoryMb,
   flagsToRelaunchWith,
   heapSizeFor,
+  heapSizeIn,
   heapSizeWasChosen,
-  PREFERRED_HEAP_MB,
+  MOST_HEAP_MB,
+  processesThatFit,
   youngGenerationFlag,
 } from "./heapSize.js";
 
@@ -37,21 +39,65 @@ describe("heapSizeWasChosen", () => {
   });
 });
 
+describe("heapSizeIn", () => {
+  it.each([
+    ["--max-old-space-size=2048", 2048],
+    ["--inspect --max_old_space_size=2048", 2048],
+    ["--max-old-space-size=2048 --max-old-space-size=4096", 4096],
+    ["--max-old-space-size=0", null],
+    ["--enable-source-maps", null],
+    [undefined, null],
+  ])("reads %o as %o", (nodeOptions, size) => {
+    expect(heapSizeIn(nodeOptions)).toBe(size);
+  });
+});
+
 describe("heapSizeFor", () => {
-  it("uses the preferred size on a machine with room for it", () => {
-    expect(heapSizeFor(32768)).toBe(PREFERRED_HEAP_MB);
+  it.each([
+    [2, 1228],
+    [8, 5120],
+    [16, 11_264],
+    [24, 16_384],
+    [32, 16_384],
+    [64, 16_384],
+  ])("gives one process on a %d GB machine %d MB", (gigabytes, heapMb) => {
+    expect(heapSizeFor(gigabytes * 1024)).toBe(heapMb);
   });
 
-  it("keeps to three quarters of memory on a small machine", () => {
-    expect(heapSizeFor(4096)).toBe(3072);
+  it("splits the same memory between processes running at once", () => {
+    expect(heapSizeFor(32_768, 2)).toBe(11_264);
+    expect(heapSizeFor(65_536, 3)).toBe(15_360);
+  });
+
+  it.each([1, 2, 3, 4])(
+    "keeps %d processes and what they use beside the heap within three quarters of memory",
+    (processes) => {
+      for (const gigabytes of [2, 7, 8, 16, 24, 32, 64, 256]) {
+        const memoryMb = gigabytes * 1024;
+        const heapMb = heapSizeFor(memoryMb, processes);
+        const youngMb =
+          3 * Number(youngGenerationFlag(heapMb).replace(/\D+/, ""));
+        expect(processes * (heapMb + youngMb)).toBeLessThan(memoryMb * 0.75);
+      }
+    },
+  );
+});
+
+describe("processesThatFit", () => {
+  it.each([
+    [8, 0],
+    [16, 1],
+    [24, 2],
+    [32, 2],
+    [64, 5],
+  ])("fits 8 GB heaps on a %d GB machine %d at a time", (gigabytes, fit) => {
+    expect(processesThatFit(gigabytes * 1024, 8192)).toBe(fit);
   });
 });
 
 describe("youngGenerationFlag", () => {
   it("uses the preferred size for a large heap", () => {
-    expect(youngGenerationFlag(PREFERRED_HEAP_MB)).toBe(
-      "--max-semi-space-size=256",
-    );
+    expect(youngGenerationFlag(MOST_HEAP_MB)).toBe("--max-semi-space-size=256");
   });
 
   it("keeps to a sixteenth of a small heap", () => {
@@ -66,11 +112,11 @@ describe("flagsToRelaunchWith", () => {
     heapLimitMb: 4144,
     memoryMb: 32768,
   };
-  const young = youngGenerationFlag(PREFERRED_HEAP_MB);
+  const young = youngGenerationFlag(MOST_HEAP_MB);
 
   it("relaunches with both when nobody chose either", () => {
     expect(flagsToRelaunchWith(unset)).toEqual([
-      `--max-old-space-size=${PREFERRED_HEAP_MB}`,
+      `--max-old-space-size=${MOST_HEAP_MB}`,
       young,
     ]);
   });
@@ -105,8 +151,8 @@ describe("flagsToRelaunchWith", () => {
   });
 
   it("asks only for the young generation when the default heap is already as large", () => {
-    expect(flagsToRelaunchWith({ ...unset, heapLimitMb: 9000 })).toEqual([
-      youngGenerationFlag(9000),
+    expect(flagsToRelaunchWith({ ...unset, heapLimitMb: 17_000 })).toEqual([
+      youngGenerationFlag(17_000),
     ]);
   });
 });

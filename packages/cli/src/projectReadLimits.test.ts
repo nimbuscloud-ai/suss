@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkDir } from "./check.js";
+import { availableMemoryMb, largestHeapThatFits } from "./heapSize.js";
 import {
   clearEarlierReads,
   commandFor,
@@ -18,6 +19,7 @@ import {
   readProjectSaying,
 } from "./projectRead.js";
 import { stopEveryRead } from "./readInChild.js";
+import { readLimitChoices } from "./readLimits.js";
 
 import type { ReadProgress } from "./projectRead.js";
 import type { ReadLimits } from "./readLimits.js";
@@ -64,6 +66,7 @@ paths:
 `;
 
 const roomy: ReadLimits = { jobs: 2, timeoutMs: 120_000, memoryMb: 2048 };
+const roomyFlags = { jobs: "2", "read-timeout": "2", "read-memory": "2048" };
 
 describe("a project with no suss.json", () => {
   it("reads each workspace package on its own, as init would list them", async () => {
@@ -145,8 +148,9 @@ describe("reading a project with limits", () => {
       },
     );
 
+    const fits = largestHeapThatFits(availableMemoryMb());
     expect(report.failed).toEqual([
-      "suss extract --lang typescript -f axios: ran out of its 8 MB heap. Pass --read-memory with more megabytes, or --jobs 1 so it has the machine to itself.",
+      `suss extract --lang typescript -f axios: ran out of its 8 MB heap. Pass --read-memory ${fits} with --jobs 1, the most this machine has room for.`,
     ]);
   }, 180_000);
 
@@ -179,7 +183,7 @@ describe("reading a project with limits", () => {
     }
 
     expect(report.failed).toEqual([
-      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the system ran out of memory. Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
+      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the machine ran out of memory. Close other programs, or give the machine or container more memory.",
     ]);
     const checked = checkDir({
       dir,
@@ -190,9 +194,9 @@ describe("reading a project with limits", () => {
       kind: "readFailed",
       severity: "warning",
       description:
-        "`suss extract --lang typescript -f axios` was stopped by SIGKILL, probably because the system ran out of memory, so the summaries it would have written are missing from this check.",
+        "`suss extract --lang typescript -f axios` was stopped by SIGKILL, probably because the machine ran out of memory, so the summaries it would have written are missing from this check.",
       remedy:
-        "Pass --jobs 1 to run one read at a time, or give the machine or container more memory. Then run the check again.",
+        "Close other programs, or give the machine or container more memory. Then run the check again.",
     });
   }, 180_000);
 
@@ -228,7 +232,12 @@ describe("reading a project with limits", () => {
       return true;
     }) as typeof process.stderr.write;
     try {
-      await readProjectSaying(root, tempDir(), true, roomy);
+      await readProjectSaying(
+        root,
+        tempDir(),
+        true,
+        readLimitChoices(roomyFlags),
+      );
     } finally {
       process.stderr.write = write;
     }
@@ -249,7 +258,7 @@ describe("reading a project with limits", () => {
     ]);
 
     const text = await stderrOf(() =>
-      readProjectSaying(root, tempDir(), false, roomy),
+      readProjectSaying(root, tempDir(), false, readLimitChoices(roomyFlags)),
     );
 
     expect(text).toContain("\n  suss extract --lang typescript -f axios\n");
@@ -306,7 +315,7 @@ describe("stopping the reads", () => {
     );
 
     expect((await reading).failed).toEqual([
-      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the system ran out of memory. Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
+      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the machine ran out of memory. Close other programs, or give the machine or container more memory.",
     ]);
   }, 180_000);
 });
