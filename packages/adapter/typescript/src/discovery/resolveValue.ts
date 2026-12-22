@@ -22,7 +22,7 @@ import {
   takenOverUnread,
 } from "@suss/values";
 
-import { factKeyOf } from "../facts/extract.js";
+import { factKeyOf, loadsProjectFile } from "../facts/extract.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { toFunctionRoot } from "./shared.js";
@@ -319,7 +319,8 @@ export function writtenNodesOf(
       found.set(value, written);
       continue;
     }
-    if (Node.isCallExpression(written)) {
+    // `require("./router")` comes to what that file exports, as a name does.
+    if (Node.isCallExpression(written) && !loadsProjectFile(written)) {
       calls.set(value, written);
       continue;
     }
