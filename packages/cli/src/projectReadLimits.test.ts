@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -149,6 +150,52 @@ describe("reading a project with limits", () => {
     ]);
   }, 180_000);
 
+  it("reports exit code 137 from a child read as an out-of-memory kill", async () => {
+    const root = monorepo([
+      { kind: "extract", language: "typescript", packs: ["axios"] },
+      { kind: "contract", from: "openapi", file: "openapi.yaml" },
+    ]);
+    fs.writeFileSync(path.join(root, "openapi.yaml"), SPEC);
+    const reads = await declaredReads(root);
+    const dir = tempDir();
+    const hook = path.join(tempDir(), "exit-137.mjs");
+    fs.writeFileSync(
+      hook,
+      'if (process.argv.includes("extract")) process.exit(137);\n',
+    );
+    const before = process.env.NODE_OPTIONS;
+    process.env.NODE_OPTIONS = [before, `--import=${pathToFileURL(hook).href}`]
+      .filter(Boolean)
+      .join(" ");
+    let report: Awaited<ReturnType<typeof readProjectInto>>;
+    try {
+      report = await readProjectInto(root, dir, reads, { limits: roomy });
+    } finally {
+      if (before === undefined) {
+        delete process.env.NODE_OPTIONS;
+      } else {
+        process.env.NODE_OPTIONS = before;
+      }
+    }
+
+    expect(report.failed).toEqual([
+      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the system ran out of memory. Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
+    ]);
+    const checked = checkDir({
+      dir,
+      json: true,
+      output: path.join(tempDir(), "out.json"),
+    });
+    expect(checked.run).toContainEqual({
+      kind: "readFailed",
+      severity: "warning",
+      description:
+        "`suss extract --lang typescript -f axios` was stopped by SIGKILL, probably because the system ran out of memory, so the summaries it would have written are missing from this check.",
+      remedy:
+        "Pass --jobs 1 to run one read at a time, or give the machine or container more memory. Then run the check again.",
+    });
+  }, 180_000);
+
   it("gives the error a read stopped on", async () => {
     const root = monorepo([
       { kind: "extract", language: "typescript", packs: ["no-such-pack"] },
@@ -259,7 +306,7 @@ describe("stopping the reads", () => {
     );
 
     expect((await reading).failed).toEqual([
-      "suss extract --lang typescript -f axios: was stopped by SIGKILL",
+      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the system ran out of memory. Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
     ]);
   }, 180_000);
 });
