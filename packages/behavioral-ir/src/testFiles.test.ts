@@ -21,6 +21,19 @@ describe("isTestFile", () => {
     "src/api/orders.fixture.ts",
     ".storybook/preview.tsx",
     "/repo/app/lib/google.test.ts",
+    "vitest.config.ts",
+    "packages/api/vitest.integration.setup.ts",
+    "vitest.workspace.ts",
+    "vitest-setup.ts",
+    "jest.config.cjs",
+    "jest.setup-e2e.ts",
+    "jest-global-setup.ts",
+    "playwright.config.ts",
+    "cypress.config.js",
+    "karma.conf.js",
+    "wdio.conf.ts",
+    "src/setupTests.ts",
+    "src/test-setup.tsx",
   ])("reads %s as test code", (file) => {
     expect(isTestFile(file)).toBe(true);
   });
@@ -33,6 +46,12 @@ describe("isTestFile", () => {
     "src/contest.py",
     "fixtures/react-router/routes.tsx",
     "/repo/test/routes.ts",
+    "vite.config.ts",
+    "src/setup.ts",
+    "src/config/setup.ts",
+    "src/jest.ts",
+    "src/playwright-client.ts",
+    "src/setupTestimonials.ts",
   ])("reads %s as production code", (file) => {
     expect(isTestFile(file)).toBe(false);
   });

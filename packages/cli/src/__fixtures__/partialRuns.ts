@@ -172,7 +172,7 @@ export async function runBothWays(
   return { empty: { before, after }, reused: { made, undone, again } };
 }
 
-function writeInto(root: string, files: Files): void {
+export function writeInto(root: string, files: Files): void {
   for (const [name, text] of Object.entries(files)) {
     const file = path.join(root, name);
     if (text === null) {

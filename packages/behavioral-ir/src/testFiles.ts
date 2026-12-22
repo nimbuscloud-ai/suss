@@ -18,6 +18,10 @@ const TEST_FILE_NAMES: readonly RegExp[] = [
   /_test\.(py|rb|go)$/,
   /_spec\.rb$/,
   /^conftest\.py$/,
+  // A test runner's own files. One that imports a helper from `__fixtures__`
+  // would otherwise make that helper production code.
+  /^(vitest|jest|playwright|cypress|karma|wdio)([.-][^/]*)?[.-](conf|config|setup|teardown|workspace)([.-][^/]*)?\.[cm]?[jt]sx?$/,
+  /^(setupTests?|setup-tests?|testSetup|tests?-setup)\.[cm]?[jt]sx?$/,
 ];
 
 const TEST_FOLDERS_ANYWHERE = new Set([

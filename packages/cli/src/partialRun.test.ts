@@ -11,6 +11,8 @@
  * suite.
  */
 
+import path from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -20,9 +22,11 @@ import {
   type Direction,
   json,
   projectFor,
+  type Run,
   removeProjects,
   runBothWays,
   runIn,
+  writeInto,
 } from "./__fixtures__/partialRuns.js";
 
 interface Edit extends Change {
@@ -231,6 +235,12 @@ bikes.get("/bikes", (req, res) => {
 /** A helper whose call sends whatever kind of request its caller asks for. */
 const SEND = `export function send(options: { method: string; path: string }) {
   return fetch(options.path, { method: options.method });
+}
+`;
+
+const SEED = `import { send } from "../send";
+export function seed() {
+  return send({ method: "POST", path: "/parcels" });
 }
 `;
 
@@ -804,6 +814,27 @@ it.each(GUARD_EDITS.map((edit) => [edit.name, edit] as const))(
     }
   },
 );
+
+it("says the same about the app's code when a test runner's setup file starts to run a test helper", async () => {
+  const setup = "src/vitest.setup.ts";
+  const edit: Change = {
+    files: { "src/send.ts": SEND, "src/__fixtures__/seed.ts": SEED },
+    before: { [setup]: "export {};\n" },
+    after: {
+      [setup]: 'import { seed } from "./__fixtures__/seed";\nseed();\n',
+    },
+  };
+  const root = projectFor(edit);
+  const before = await runIn(root, "cache");
+  writeInto(path.join(root, "shop"), edit.after);
+  const reused = await runIn(root, "cache");
+  const empty = await runIn(root, "empty");
+
+  expect(reused.text).toBe(empty.text);
+  const ofTheApp = (run: Run) =>
+    run.summaries.filter((one) => one.location.file !== setup);
+  expect(ofTheApp(empty)).toEqual(ofTheApp(before));
+});
 
 const BY_NAME = EDITS.map((edit) => [edit.name, edit] as const);
 
