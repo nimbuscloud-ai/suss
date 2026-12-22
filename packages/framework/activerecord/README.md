@@ -29,6 +29,7 @@ end
 | `Order.find(id)` | a read on `Order` filtered by `id`, plus an `ActiveRecord::RecordNotFound` error path (along with `find_by!`, `find_sole_by`, `sole`, `first!`, `last!`, `take!`) |
 | `Order.pluck(:name, :email)`, `.pick(...)`, `.select(...)` | a read on `Order` limited to the named columns |
 | `Order.create(name: n)`, `.update(...)`, `.save`, `.destroy`, `.upsert`, `.update_all(...)`, `.find_or_create_by(...)` | a write on `Order`, recording keyword arguments as the written columns |
+| `Order.create(attrs)` | a write on `Order` without column names when attributes are passed as a variable |
 | `Order.create!(...)`, `order.save!`, `order.update!(...)`, `Order.find_or_create_by!(...)` | the same write on `Order`, plus an `ActiveRecord::RecordInvalid` error path |
 | `has_many`, `has_one`, `belongs_to`, `has_and_belongs_to_many` | model associations (including inside concerns), resolving `account.orders.find(...)` to `Order` |
 | `scope :recent, -> { order(:created_at) }` | a scope method on the model and its subclasses, followed when callers invoke `Order.recent` |

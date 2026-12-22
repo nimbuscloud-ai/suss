@@ -6,17 +6,22 @@ Storage pack for [Drizzle ORM](https://orm.drizzle.team/) in TypeScript and Java
 suss extract -f express -f drizzle
 ```
 
-Pass `-f drizzle` alongside the pack that reads your routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, `-f nextjs`, or `-f package-exports`).
+Pass `-f drizzle` alongside a route pack (such as `-f express`, `-f fastify`, `-f hono`, or `-f nextjs`) or `-f node` for standalone exported functions.
 
 ```ts
+import express from "express";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 
-export const orders = pgTable("orders", { id: uuid("id"), status: text("status") });
+const db = drizzle(process.env.DATABASE_URL!);
+const orders = pgTable("orders", { id: uuid("id"), status: text("status") });
+const app = express();
 
-export async function cancelOrder(id: string) {
-  await db.update(orders).set({ status: "cancelled" }).where(eq(orders.id, id));
-}
+app.post("/orders/:id/cancel", async (req, res) => {
+  await db.update(orders).set({ status: "cancelled" }).where(eq(orders.id, req.params.id));
+  res.status(204).end();
+});
 ```
 
 ## What suss reads

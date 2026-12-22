@@ -9,12 +9,22 @@ suss extract -f fastapi -f sqlalchemy=suss.sqlalchemy.json
 Pass `-f sqlalchemy=suss.sqlalchemy.json` alongside the pack that reads your routes or tasks (such as `-f fastapi`, `-f flask-restx`, or `-f celery`).
 
 ```python
+from fastapi import Depends, FastAPI
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
-def get_order(db: Session, order_id: int) -> Order | None:
-    stmt = select(Order).where(Order.id == order_id)
-    return db.execute(stmt).scalar_one_or_none()
+app = FastAPI()
+
+class Base(DeclarativeBase):
+    pass
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+@app.get("/orders/{order_id}")
+def get_order(order_id: int, db: Session = Depends()):
+    return db.execute(select(Order).where(Order.id == order_id)).scalar_one_or_none()
 ```
 
 ## What suss reads

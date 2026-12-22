@@ -16,7 +16,7 @@ Unlike Express or Hono, a plain Cloudflare Worker doesn't register route paths. 
 - `queue`: `consumer` unit on `cloudflare-queues`
 - `tail`: `consumer` unit on `cloudflare-tail`
 
-Worker source code never names the cron schedule or queue feeding those triggers; `@suss/contract-wrangler` reads `wrangler.toml` to supply the deployment's bindings. `cloudflare-cron` and `cloudflare-tail` are producerless platform wires (like AWS EventBridge schedules), and `@suss/checker` exempts them from orphan-consumer findings.
+Worker source code never names the queue or cron schedule feeding those triggers. `@suss/contract-wrangler` reads `queues.producers` and `queues.consumers` in `wrangler.toml` to pair `queue` triggers, while `cloudflare-cron` and `cloudflare-tail` stay unpaired producerless platform wires (like AWS EventBridge schedules) that `@suss/checker` exempts from orphan-consumer findings.
 
 Because a Worker entrypoint doesn't have to import any Cloudflare package to export `{ fetch }`, neither `entrypointObject` nor `listener` sets `requiresImport`.
 

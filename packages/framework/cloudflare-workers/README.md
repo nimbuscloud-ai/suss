@@ -9,8 +9,14 @@ suss extract -f cloudflare-workers
 If your Worker mounts a router such as Hono, pass that router's pack (for example `-f hono`) in the same run.
 
 ```ts
+interface Env {
+  ORDERS_TABLE?: string;
+  SESSIONS: KVNamespace;
+  DB: D1Database;
+}
+
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env) {
     const table = env.ORDERS_TABLE ?? "orders";
     await env.SESSIONS.put("session:current", "active");
     const row = await env.DB.prepare("SELECT total FROM orders").first();
@@ -28,7 +34,7 @@ export default {
 | `export default { fetch, scheduled, queue, tail }` | one summary per trigger, following handlers imported from other files |
 | `addEventListener("fetch", handler)` | the same trigger summary for `"fetch"`, `"scheduled"`, `"queue"`, or `"tail"` |
 | `fetch(request, env, ctx)` | an HTTP handler matching any method without a fixed path |
-| `scheduled`, `queue`, `tail` | cron, queue, and tail consumers paired against `wrangler.toml` |
+| `scheduled`, `queue`, `tail` | cron, queue, and tail consumers (`queue` consumers pair against `wrangler.toml`) |
 | `new Response(body, { status })`, `Response.json(body, { status })` | a response with `status` (or 200) and `body` |
 | `Response.redirect(url, status?)` | a 302 redirect (unless `status` is given) |
 | `env.ORDERS_TABLE ?? "orders"` | a config read of `env.ORDERS_TABLE` with default `"orders"`, followed through local variables and helpers |
@@ -52,9 +58,9 @@ suss extract -f cloudflare-workers=suss.workers.json
 ## What it can't read
 
 - Store calls on `env.<BINDING>` rely on the TypeScript type on `Env` (`KVNamespace`, `R2Bucket`, or `D1Database`). In JavaScript Workers or on untyped bindings, suss records `env.<BINDING>` as a config read without recording KV, R2, or D1 accesses.
-- When a class stores `env` on a field (such as `this.env.API_KEY`) or code reads `env["API_KEY"]` with bracket syntax, suss doesn't follow the read.
+- Bracket reads on `env` (such as `env["API_KEY"]`) aren't recorded as config reads.
 - `DurableObject` subclasses aren't part of the entrypoint object and aren't discovered by this pack.
-- When `fetch` returns a response from a custom project helper (such as `return jsonResponse(data)`), suss records a function return without an HTTP status code.
+- When `fetch` returns a `Response` built inside an external package whose function body isn't in your project, suss records a function return without an HTTP status code.
 
 ## More
 

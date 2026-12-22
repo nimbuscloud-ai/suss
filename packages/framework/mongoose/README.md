@@ -3,10 +3,10 @@
 Storage pack for [Mongoose](https://mongoosejs.com/) MongoDB models in TypeScript and JavaScript.
 
 ```sh
-suss extract -f express -f mongoose
+suss extract -f node -f mongoose
 ```
 
-Pass `-f mongoose` alongside the pack that reads your routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, or `-f package-exports`).
+Pass `-f mongoose` alongside a route pack (such as `-f express`, `-f fastify`, or `-f hono`) or `-f node` for standalone exported functions.
 
 ```ts
 import mongoose, { Schema } from "mongoose";
@@ -31,8 +31,10 @@ export async function listOrders(customerId: string) {
 | `Order.countDocuments(filter)`, `.exists(filter)`, `.distinct(field, filter)` | a read on `orders` filtered by `filter` keys (recording `field` on `distinct`) |
 | `Order.create(doc)`, `.insertMany(docs)`, `.replaceOne(filter, doc)`, `.findOneAndReplace(filter, doc)` | a write of the document keys on `orders` |
 | `Order.updateOne(filter, update)`, `.updateMany(...)`, `.findOneAndUpdate(...)`, `.findByIdAndUpdate(id, update)` | a write of fields under `$set`, `$inc`, and other `$` operators (plus direct keys), filtered by `filter` or `_id` |
+| `Order.updateMany(filter, [{ $set: ... }])` | a full-document write on `orders` when the update is an aggregation-pipeline array |
 | `Order.deleteOne(filter)`, `.deleteMany(...)`, `.findOneAndDelete(...)`, `.findByIdAndDelete(id)` | a full-document write on `orders`, filtered by `filter` or `_id` |
 | `doc.save()` | a full-document write on `orders`, tracing `doc` back to `new Order(...)` or the query that loaded it |
+| query on a Mongoose `Model` whose `.model(...)` call can't be traced | a MongoDB read or write recorded without a collection name |
 
 ## Options
 
@@ -51,7 +53,7 @@ suss extract -f express -f mongoose=suss.mongoose.json
 ## What it can't read
 
 - Irregular English plurals (such as `Person` to `people`) aren't built into the default pluralizer unless an explicit collection name is passed to `mongoose.model(...)` or `new Schema(..., { collection })`.
-- `aggregate(...)`, `bulkWrite(...)`, `populate(...)`, array-pipeline updates, `Model.where(...)` query chains, `Model.discriminator(...)`, `Model.collection` driver calls, and document instance methods other than `save()` aren't read.
+- `aggregate(...)`, `bulkWrite(...)`, `populate(...)`, `Model.where(...)` query chains, `Model.discriminator(...)`, `Model.collection` driver calls, and document instance methods other than `save()` aren't read.
 
 ## More
 

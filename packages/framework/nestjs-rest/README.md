@@ -54,7 +54,7 @@ statements:
 - `@Param("id")` and `@Query("search")` record that the handler reads path or query parameters, not the individual field names.
 - When code throws `new HttpException(body, status)`, suss records the throw without reading `status` (built-in subclasses like `BadRequestException` record their status code).
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.
-- Controllers split across an abstract base class and a subclass are read as separate units rather than merged.
+- Route methods declared on a base class without `@Controller` aren't discovered on the base class and are missing from the `@Controller` subclass too.
 
 ## More
 

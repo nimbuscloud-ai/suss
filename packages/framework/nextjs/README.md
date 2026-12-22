@@ -14,9 +14,10 @@ import { NextResponse } from "next/server";
 
 export async function GET(
   request: Request,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
-  const order = await findOrder(params.id);
+  const { id } = await params;
+  const order = await findOrder(id);
   return order
     ? NextResponse.json(order)
     : NextResponse.json({ error: "not found" }, { status: 404 });
@@ -56,6 +57,7 @@ This pack doesn't take any options.
 
 ## What it can't read
 
+- `NextResponse.redirect(url, 301)` (passing a status code or init object as the second argument) is always recorded as a `307` redirect.
 - When a route file re-exports handlers built inside an external library (such as `export { GET, POST } from "@/auth"` from NextAuth), suss skips the route because its handler body isn't in your project.
 - When a `"use server"` action is built through a library builder (such as `client.schema(s).action(...)`), suss can't follow the export to the function it runs.
 - When a project helper wraps a `"use server"` action, suss reads the inner function without merging redirects or responses from the wrapper around it.

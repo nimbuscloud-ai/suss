@@ -8,6 +8,8 @@ suss extract -f hey-api
 
 ```ts
 // src/client/sdk.gen.ts
+import { client } from "./client.gen";
+
 export class OrdersService {
   public static getOrder(options: Options<GetOrderData>) {
     return (options.client ?? client).get({
@@ -28,6 +30,7 @@ export class OrdersService {
 | `client.setConfig(...)` or `OpenAPI.BASE = ...` outside tests | marks relative SDK paths as having an unread runtime base URL, preventing false missing-route findings |
 | `if (error)` or `throwOnError: true` | non-2xx checks on `error` by default, or thrown errors when `throwOnError: true`, plus `data` reads for the response body |
 | `return client.get(...)` or `return { ...result, data }` | passes status-handling checks up to whoever called the SDK function |
+| `await OrdersService.getOrder({ path: { id } })` | a normal function call into `OrdersService.getOrder` rather than a second HTTP client summary on the caller |
 
 ## Options
 

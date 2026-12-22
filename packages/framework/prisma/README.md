@@ -6,19 +6,24 @@ Storage pack for [Prisma](https://www.prisma.io/) client queries in TypeScript a
 suss extract -f express -f prisma
 ```
 
-Pass `-f prisma` alongside the pack that reads your routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, `-f nextjs`, or `-f package-exports`).
+Pass `-f prisma` alongside a route pack (such as `-f express`, `-f fastify`, `-f hono`, or `-f nextjs`) or `-f node` for standalone exported functions.
 
 ```ts
+import express from "express";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 
-const db = new PrismaClient();
+const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+const db = new PrismaClient({ adapter });
+const app = express();
 
-export async function listOrders(customerId: string) {
-  return db.order.findMany({
-    where: { customerId },
-    select: { id: true, total: true, items: { select: { sku: true } } },
+app.get("/orders", async (req, res) => {
+  const orders = await db.order.findMany({
+    where: { customerId: String(req.query.customerId) },
+    select: { id: true, total: true },
   });
-}
+  res.json(orders);
+});
 ```
 
 ## What suss reads

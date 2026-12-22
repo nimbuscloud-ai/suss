@@ -28,7 +28,7 @@ export async function getOrder(id: string) {
 | `res.data`, `res.status`, `res.headers` | which response fields and status codes the caller inspects |
 | `try { await api.get(...) } catch (err) { ... }` | treats non-2xx responses as thrown errors handled in `catch`, and follows 3xx redirects unless `maxRedirects: 0` is set |
 | `return api.get(...)` or `return { ...res, data: res.data.items }` | passes status-handling checks up to whoever called this function |
-| `static get(path: string) { return api.get(path); }` | creates a separate client summary for each caller that passes a literal path such as `Api.get("/orders/1")` |
+| `static get(path: string) { return api.get(path); }` | creates a separate client summary for each caller that passes a path (including across multi-hop helper functions and static methods) |
 
 ## Options
 
@@ -49,8 +49,7 @@ statements:
 ## What it can't read
 
 - Calling a renamed default import directly (`import ax from "axios"; ax.get(...)`) isn't matched. Calling `ax.create(...)` on a renamed import still works.
-- Wrapper delegation only follows one hop (`Api.get` calling `api.get` works, while a wrapper calling a second wrapper doesn't).
-- When an axios instance arrives as a function parameter or behind a conditional rather than tracing back to `axios.create(...)` (or a stubbed factory), suss skips it rather than guessing a route.
+- When an axios instance arrives as a function parameter, suss traces it when a caller in the run passes an instance and skips it when the function isn't called with one (or when the instance comes from a branch that doesn't trace to `axios.create(...)` or a stubbed factory).
 
 ## More
 

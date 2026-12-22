@@ -9,16 +9,22 @@ suss extract -f nestjs-rest -f typeorm
 Pass `-f typeorm` alongside `-f nestjs-rest` (or another NestJS pack) to record repository queries on your controllers and handlers.
 
 ```ts
-import { Injectable } from "@nestjs/common";
+import { Controller, Get } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { Entity, Repository } from "typeorm";
 
-@Injectable()
-export class OrdersService {
+@Entity("orders")
+export class Order {
+  status!: string;
+}
+
+@Controller("orders")
+export class OrdersController {
   constructor(
     @InjectRepository(Order) private readonly orders: Repository<Order>,
   ) {}
 
+  @Get("open")
   findOpen() {
     return this.orders.find({ where: { status: "open" }, select: ["id"] });
   }
@@ -33,7 +39,7 @@ export class OrdersService {
 | `.find({ where, select })`, `.findOne(...)`, `.findOneOrFail(...)`, `.findAndCount(...)` | a read of the `select` columns (or all columns), filtered by the keys in `where` |
 | `.findBy(where)`, `.findOneBy(...)`, `.findOneByOrFail(...)`, `.findAndCountBy(...)` | a read of all columns, filtered by the keys in `where` |
 | `.count({ where })`, `.exists({ where })`, `.countBy(where)`, `.existsBy(where)` | a read filtered by the keys in `where` |
-| `.save(entity)`, `.insert(entity)`, `.upsert(entity, ...)` | a write of the keys on the entity or entity array (or all columns when passed as a variable) |
+| `.save(entity)`, `.insert(entity)`, `.upsert(entity, ...)` | a write of the keys on the entity or entity array (or all columns when suss can't trace which fields were set, such as an uncalled parameter) |
 | `.update(where, partial)`, `.increment(where, col, n)`, `.decrement(where, col, n)` | a write of the updated keys or named column, filtered by `where` |
 | `.delete(where)`, `.softDelete(where)`, `.restore(where)` | a full-row write filtered by `where` |
 | `.remove(entity)`, `.softRemove(entity)` | a full-row write on the entity's table |

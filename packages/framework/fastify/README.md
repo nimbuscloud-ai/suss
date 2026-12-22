@@ -29,7 +29,7 @@ app.get("/orders/:id", async (request, reply) => {
 | `reply.send(body)` or `return body` | a 200 response, or the status set earlier on that path |
 | `reply.code(201)`, `reply.status(201)`, `reply.statusCode = 201` | sets the status for the next send or return on that path |
 | `reply.raw.writeHead(201)`, `reply.raw.end(body)` | sets the status or sends a response through Node's raw response (including piped streams) |
-| `reply.redirect(url)` or `reply.redirect(301, url)` | a 302 redirect, or the status passed as the first argument |
+| `reply.redirect(url)` or Fastify 4's `reply.redirect(301, url)` | a 302 redirect, or the status passed first in Fastify 4's two-argument form |
 | `return reply`, `await reply`, `reply.hijack()`, `reply.sent = true` | marks a path that hasn't sent a response as an unread response at low confidence |
 | `throw err` | an uncaught error on the route |
 | `request.headers.x`, `request.query.x`, `request.params.x`, `request.body.x` | which request fields the handler reads |
@@ -54,7 +54,8 @@ This pack doesn't take any options. If an older config file still sets `registra
 
 ## What it can't read
 
-- When a handler ends with a bare `return;` or falls off the end of its body without returning a value or calling `reply.send(...)`, Fastify doesn't send a response. suss doesn't record a response on that path and flags the body as having an unrecognized exit.
+- A bare `return;` or falling off the end of a handler doesn't record a response on that branch. suss only flags the handler with an unrecognized-exit warning when none of its branches sends or returns a response.
+- Fastify 5's two-argument `reply.redirect(url, 301)` puts the URL first, and suss reads that first argument in the status slot instead of recording `301`.
 - When a handler returns a value after calling `reply.hijack()`, suss still records a 200 response for that return even though Fastify ignores it at runtime.
 - When a handler throws an error from a Fastify error helper (such as `httpErrors.notFound()`), suss records the thrown error without an HTTP status code.
 

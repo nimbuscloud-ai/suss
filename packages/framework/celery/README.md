@@ -3,22 +3,26 @@
 Framework pack for [Celery](https://docs.celeryq.dev/) tasks and task enqueues in Python.
 
 ```sh
-suss extract -f celery
+suss extract -f fastapi -f celery
 ```
 
-Pass `-f fastapi` or `-f flask-restx` in the same run when HTTP routes enqueue tasks.
+`@app.task` and `@shared_task` create task summaries directly. Pass `-f fastapi` or `-f flask-restx` in the same run to read HTTP routes that enqueue tasks.
 
 ```python
 from celery import Celery
+from fastapi import FastAPI
 
+app = FastAPI()
 celery_app = Celery("shop")
 
 @celery_app.task(name="orders.ship", queue="fulfillment")
 def ship_order(order_id: int) -> None:
     mark_shipped(order_id)
 
-def confirm_checkout(order_id: int) -> None:
+@app.post("/orders/{order_id}/ship")
+def confirm_checkout(order_id: int) -> dict:
     ship_order.delay(order_id)
+    return {"queued": True}
 ```
 
 ## What suss reads
