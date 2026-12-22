@@ -385,6 +385,26 @@ describe("with a stand-in suss the project installs", () => {
     expect(stop.stdout).toBe("");
   });
 
+  it("switches the session off when every read failed and left only its note", () => {
+    installFakeSuss(project, { everyReadFails: true });
+
+    const start = runHook(event("session-start"), project, {});
+
+    expect(String(start.output?.systemMessage)).toContain(
+      "suss could not read this project, so it is not checking edits in this session.",
+    );
+  });
+
+  it("still compares an edit after which the read has nothing left to note", () => {
+    installFakeSuss(project, { missedSomething: true });
+    runHook(event("session-start"), project, {});
+    scriptFakeSuss(project, { check: sinceReport([storeError()]) });
+
+    const edit = runHook(edited("tsconfig.json"), project, {});
+
+    expect(edit.output?.decision).toBe("block");
+  });
+
   it("stops a worker that is still reading when the session ends", async () => {
     installFakeSuss(project, { extractMs: 60_000 });
     runHook(event("session-start"), project, { SUSS_SUPERVISOR_START_MS: "0" });

@@ -132,7 +132,8 @@ export class Session {
   }
 
   /**
-   * The summary files in a snapshot, sorted by name.
+   * The summary files in a snapshot, sorted by name. The notes beside them
+   * are left out, because a note comes and goes with what a read missed.
    *
    * @param {Snapshot} name
    */
@@ -143,7 +144,9 @@ export class Session {
     }
     return fs
       .readdirSync(dir)
-      .filter((file) => file.endsWith(".json"))
+      .filter(
+        (file) => file.endsWith(".json") && !file.endsWith(".incomplete.json"),
+      )
       .sort();
   }
 
