@@ -62,7 +62,7 @@ The entry points in the TypeScript adapter are these:
 - `discovery/importScan.ts`, for imports
 - `values/receiverType.ts` (`receiverTypesOf`), for whether a receiver's type is a library's type. It lists the named types behind a union, an intersection, an alias, a subclass or a type parameter, each with the files that declare it, and the pack tests them. A pack calling `getSymbol()` on the type itself misses all of those.
 
-In the Python and Ruby adapters the entry points are `values/evaluator.ts` (`evaluatedValue`, `stringValueOf`), `facts/resolve.ts` (`writtenValueOf`, `originsOf`) and the literal readers in `ast.ts`. A pack uses what its adapter exports. When the helper a pack needs is not exported, export it from the adapter's index instead of copying it.
+In the Python and Ruby adapters the entry points are `values/evaluator.ts` (`evaluatedValue`, `stringValueOf`), `facts/resolve.ts` (`writtenValueOf`, `originsOf`) and the literal readers in `ast.ts`. In the Go adapter the facility is `values`, `facts` and `parser.ts`, and in the Rust adapter, which has no `values` folder, it is `facts` and `parser.ts`. A pack uses what its adapter exports. When the helper a pack needs is not exported, export it from the adapter's index instead of copying it.
 
 Following a declaration's initializer:
 
