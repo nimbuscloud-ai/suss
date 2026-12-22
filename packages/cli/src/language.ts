@@ -24,9 +24,9 @@ import type { Ecosystem, PackLanguage } from "@suss/ir-core";
  * Every language the CLI runs an adapter for. A pack can be listed in one
  * it doesn't run yet, which is what `PackLanguage` covers.
  *
- * Anything else in the CLI that differs by language is a `Record<Language>`
- * or is worked out from this list, so adding a language here fails the
- * typecheck, or languageTables.test.ts, everywhere it is still missing.
+ * Adding one here fails the typecheck or a test wherever a list in the CLI
+ * leaves it out. Nothing checks code with one language in it, such as
+ * `?? "typescript"`, or other packages, so look for those by hand.
  */
 export const LANGUAGES = [
   "typescript",

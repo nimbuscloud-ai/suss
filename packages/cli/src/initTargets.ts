@@ -54,9 +54,9 @@ export async function findInitTargets(root: string): Promise<InitTarget[]> {
     }
   };
 
-  // A workspace file only lists TypeScript packages, and a server and a
-  // client folder often sit side by side with no workspace file at all,
-  // so look for every project below.
+  // A workspace file can leave out projects in another language, and many
+  // repositories with a server folder and a client folder have no
+  // workspace file at all, so look for every project below.
   for (const directory of projectsNoWorkspaceLists(root)) {
     add(directory);
   }
