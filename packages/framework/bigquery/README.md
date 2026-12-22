@@ -1,70 +1,55 @@
 # @suss/framework-bigquery
 
-This pack records which BigQuery datasets and tables a TypeScript service reads and writes.
+Storage pack for [Google BigQuery](https://cloud.google.com/nodejs/docs/reference/bigquery/latest) (`@google-cloud/bigquery`) in TypeScript and JavaScript.
 
-## What this package is
-
-A pattern pack. It records the same `storage-access` effects the Postgres and DynamoDB packs do, so a warehouse table is the same kind of boundary as any other store.
-
-```ts
-import { bigqueryFramework } from "@suss/framework-bigquery";
-
-const pack = bigqueryFramework();
+```sh
+suss extract -f node -f bigquery
 ```
 
-A caller reaches BigQuery in two ways, and the pack reads both.
-
-## A statement
+Pass `-f bigquery` alongside a route pack (such as `-f hono` or `-f express`) or `-f node` to attach BigQuery dataset and table accesses to your handlers and functions.
 
 ```ts
-await bigquery.query("SELECT id, name FROM `analytics-prod.core.dim_account` WHERE tier = @tier");
+import { BigQuery } from "@google-cloud/bigquery";
+
+const bigquery = new BigQuery();
+
+export async function recordAndLoadAccounts(tier: string, rows: unknown[]) {
+  await bigquery.dataset("core").table("fct_event").insert(rows);
+  return bigquery.query({
+    query: "SELECT id, name FROM `analytics-prod.core.dim_account` WHERE tier = @tier",
+    params: { tier },
+  });
+}
 ```
 
-`@suss/sql` parses that in BigQuery's own dialect and works out what the statement touches. A table is written as `` `project.dataset.table` ``, so the parser splits it: `dim_account` becomes the container and `core` becomes the scope. A join comes out as one effect per table.
+## What suss reads
 
-The statement is passed either as the argument or under the `query` key of an options object, and the pack reads both:
+| You write | suss records |
+|---|---|
+| `bigquery.query(sql)` or `bigquery.query({ query: sql })` (and `createQueryJob`, `createQueryStream`) | parses BigQuery SQL (including module constants and string templates) into one read or write per table (`gcp.bigquery:<dataset>/<table_id>`), recording selected or written columns and `WHERE` filter columns |
+| `bigquery.dataset(d).table(t).getRows()` | a whole-row read on `gcp.bigquery:<d>/<t>` (tracing `dataset(d)` through local or module variables) |
+| `bigquery.dataset(d).table(t).insert(rows)` or `.load(source)` | a whole-row write on `gcp.bigquery:<d>/<t>` |
+| `bigquery.dataset(d).table(t).exists()` or `.delete()` | a table-level read (`exists`) or write (`delete`) on `gcp.bigquery:<d>/<t>` |
 
-```ts
-await bigquery.query({ query: sql, params: { tier }, location: "US" });
-await bigquery.createQueryJob({ query: sql });
-bigquery.createQueryStream({ query: sql });
-```
+Extracted accesses pair with `google_bigquery_table` schemas from `suss contract --from terraform` in `suss check` (flagging unknown columns in SQL queries), and answer `suss ask 'what reads gcp.bigquery:core/dim_account'` and `suss ask 'what writes gcp.bigquery:core/fct_event'`.
 
-A parameter stays a parameter, so `WHERE tier = @tier` records `tier` as the selector.
+## Options
 
-## A table reached through a chain
+This pack doesn't take any options.
 
-```ts
-await bigquery.dataset("core").table("fct_event").insert(rows);
-```
+## What it can't read
 
-`.dataset(d)` gives the scope and `.table(t)` gives the container. A statement produces the same pair, so the two ways of writing an access pair with each other. When a dataset was stored in a variable first, the pack follows it back to where it was built.
+- `@google-cloud/bigquery` type declarations must be installed in `node_modules` so suss can verify that `query`, `dataset`, and `table` methods belong to the client library.
+- `table.insert(rows)` and `table.load(source)` record a whole-row write without inspecting individual property names on `rows`, and `table.copy(...)` or `table.extract(...)` aren't matched.
+- Calling `dataset("core").query("SELECT id FROM events")` with an unqualified table name records `gcp.bigquery:events` under the default scope rather than inheriting `"core"` from the `Dataset` receiver.
+- SQL statements loaded from external files at runtime, DDL or transaction control statements (`CREATE TABLE`, `BEGIN`, `COMMIT`), and queries whose table name can't be resolved statically don't produce table accesses.
 
-Operations that read: `getRows`, `exists`. Operations that write: `insert`, `load`, `delete`.
+## More
 
-`insert`, `load` and `getRows` touch whole rows, so their fields are `["*"]`. `exists` and `delete` act on the table itself, so they do not list any field.
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
-## A table name the source builds
+![coverage](../../../.github/badges/coverage-bigquery.svg)
 
-```ts
-const TABLE = "analytics-prod.core.dim_account";
-await bigquery.query(`SELECT id, name FROM \`${TABLE}\``);
-```
-
-The hole is inside a backtick-quoted name, so the value the source gives it becomes part of the table. A part that cannot be settled is dropped, and the rest is still read:
-
-```ts
-await bigquery.query(`SELECT id FROM \`${project}.${dataset}.dim_account\``);
-// container dim_account, scope default
-```
-
-## What it will not tell you
-
-- **A table that cannot be settled produces nothing.** The pack never invents a project or dataset for one.
-- **Which columns a row insert writes.** `insert(rows)` records `["*"]` and does not read the keys of whatever was inserted.
-- **A query run through a job the code did not write.** A statement that comes from a file, from a template the code loads at run time, or from another service is not visible in the source.
-- **Anything about the schema.** Pairing a table this pack reads with one that Terraform or a schema file declares is the checker's job.
-
-## Where it fits in suss
-
-The pack depends on `@suss/recognize` for both chains, and through it on `@suss/sql` for the parse. The storage pass in `@suss/checker` pairs what this pack records with whatever declares the table.
+Apache 2.0. See [LICENSE](../../../LICENSE).

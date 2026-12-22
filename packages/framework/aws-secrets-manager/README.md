@@ -1,50 +1,62 @@
 # @suss/framework-aws-secrets-manager
 
-Pattern pack for AWS Secrets Manager. It reads the calls a service makes against a secret and records each one as a storage access, so `suss ask "what reads aws.secretsmanager:prod/db/password"` has an answer.
+Storage pack for [AWS Secrets Manager](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/client/secrets-manager/) (`@aws-sdk/client-secrets-manager`) in TypeScript and JavaScript.
 
-```ts
-import { GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
-
-await client.send(new GetSecretValueCommand({ SecretId: process.env.DB_SECRET_ID }));
+```sh
+suss extract -f node -f aws-secrets-manager
 ```
 
-## What this package is
+Pass `-f aws-secrets-manager` alongside `-f aws-lambda`, a route pack (such as `-f hono` or `-f express`), or `-f node` to attach secret reads and writes to your handlers and functions.
 
-`@suss/framework-aws-secrets-manager` exports a `PatternPack` built from one `@suss/recognize` declaration, with no walk written by hand. The pack matches on the command, the same way the S3 pack reads an object call. The method is `send` at every AWS SDK v3 call site, and the command class tells you which operation it is.
+```ts
+import {
+  GetSecretValueCommand,
+  PutSecretValueCommand,
+  SecretsManagerClient,
+} from "@aws-sdk/client-secrets-manager";
 
-| Command | What it records |
+const secrets = new SecretsManagerClient({});
+
+export async function rotateApiKey(nextValue: string) {
+  const current = await secrets.send(
+    new GetSecretValueCommand({ SecretId: "prod/api/key" }),
+  );
+  await secrets.send(
+    new PutSecretValueCommand({ SecretId: "prod/api/key", SecretString: nextValue }),
+  );
+  return current;
+}
+```
+
+## What suss reads
+
+| You write | suss records |
 |---|---|
-| `GetSecretValueCommand` | a read of the secret `SecretId` gives |
-| `BatchGetSecretValueCommand` | one read per secret in `SecretIdList` |
-| `CreateSecretCommand` | a write of the secret `Name` gives |
-| `PutSecretValueCommand`, `UpdateSecretCommand`, `DeleteSecretCommand` | a write of the secret `SecretId` gives |
+| `GetSecretValueCommand({ SecretId })` | a read on `aws.secretsmanager:<SecretId>` |
+| `BatchGetSecretValueCommand({ SecretIdList })` | one read per secret in `SecretIdList` when the list resolves statically, or one unnamed read on `aws.secretsmanager` when built at runtime |
+| `CreateSecretCommand({ Name })` | a write on `aws.secretsmanager:<Name>` |
+| `PutSecretValueCommand`, `UpdateSecretCommand`, `DeleteSecretCommand` | a write on `aws.secretsmanager:<SecretId>` |
+| `SecretId: process.env.DB_SECRET_ID` | records `{DB_SECRET_ID}` as the secret reference alongside a `runtime-config` read of `DB_SECRET_ID` |
 
-A secret is one blob with no fields, so a call records which secret it reached and nothing about what is inside. When the code takes the `SecretId` from `process.env.DB_SECRET_ID`, suss keeps the env var name. The access records the container `{DB_SECRET_ID}`, and a later resolver can ground it.
+Recorded accesses answer `suss ask 'what reads aws.secretsmanager:prod/api/key'` and `suss ask 'what writes aws.secretsmanager:prod/api/key'`.
 
-The pack covers only the AWS SDK v3 call pattern. The command class has to come from `@aws-sdk/client-secrets-manager`, so a class with the same name from another module is ignored.
+## Options
 
-## Why suss treats a secret as a store
+This pack doesn't take any options.
 
-Reading a secret is reading configuration, and suss already has a `runtime-config` boundary for that. So the choice needs explaining before the code.
+## What it can't read
 
-`runtime-config` does not fit, for two reasons. First, its identity is `(deploymentTarget, instanceName)`, which is a deployable unit, and its fields are the env var names that unit declares. A secret is neither. It is a resource outside the unit, and a boundary built around one unit cannot express two services reading the same secret. Second, `checkRuntimeConfig` reports a config read that the unit's environment does not declare as `boundaryFieldUnknown`, at error severity. Putting secret ids on that boundary would fail the run once for every secret a service reads.
+- Secrets are treated as opaque blobs without internal JSON key tracking.
+- Lifecycle and metadata commands outside the six above (`RotateSecretCommand`, `RestoreSecretCommand`, `DescribeSecretCommand`, `ListSecretsCommand`, `TagResourceCommand`) and AWS SDK v2 calls (`new AWS.SecretsManager().getSecretValue(...)`) aren't matched.
+- Terraform and CloudFormation contract readers don't emit `aws.secretsmanager` provider summaries yet, and `suss check` doesn't compare secret names against deployment templates.
 
-`storage` describes what happens without stretching. A secret is a named container that many units read and write, addressed by name, the same way a bucket or a table is. Nothing declares secrets as storage providers today, and suss stays silent about a storage access with no pair, so recording one adds a fact and no finding. When a template reader starts recording `AWS::SecretsManager::Secret` as a provider, these accesses will pair with it and nothing here has to change.
+## More
 
-## Where it fits in suss
-
-The pack depends only on `@suss/recognize`, which compiles the declaration into the recognizer hook the adapters call. It does not use `ts-morph`.
-
-`aws.secretsmanager` is suss's own name for the store. OpenTelemetry's `db.system.name` has no value for it, the same as for `s3`.
-
-## Coverage
+- [Design notes](./DESIGN.md)
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
 ![coverage](../../../.github/badges/coverage-aws-secrets-manager.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../../LICENSE).
-
----
-
-For how framework packs work, see [`docs/packs/what-a-pack-is.md`](../../../docs/packs/what-a-pack-is.md).
+Apache 2.0. See [LICENSE](../../../LICENSE).

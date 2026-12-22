@@ -1,58 +1,54 @@
 # @suss/framework-bigquery-ruby
 
-This pack records which BigQuery tables a Ruby service reads and writes through the google-cloud-bigquery gem.
+Storage pack for [google-cloud-bigquery](https://googleapis.dev/ruby/google-cloud-bigquery/latest/) in Ruby.
 
-## What this package is
-
-A pack for the Ruby adapter, declared with `@suss/recognize`. It records the same `storage-access` effects an ActiveRecord call does. So a table a job reads or writes is the same kind of boundary whether the query went through an ORM or was written out as SQL.
-
-```ts
-import { bigqueryRubyFramework, withBigquery } from "@suss/framework-bigquery-ruby";
-
-const standalone = bigqueryRubyFramework();
-const alongsideRails = withBigquery(railsFramework(options));
+```sh
+suss extract -f rails -f bigquery-ruby
 ```
 
-A Rails app reaches BigQuery through the gem, outside ActiveRecord, so `withBigquery` combines this pack with whichever pack already discovers the units.
-
-## What it reads
+Pass `-f bigquery-ruby` alongside a Ruby discovery pack (such as `-f rails`, `-f sidekiq`, `-f activejob`, `-f graphql-ruby`, `-f aws-lambda-ruby`, `-f rspec`, or `-f minitest`) to attach BigQuery dataset and table accesses to your actions, jobs, resolvers, and tests.
 
 ```ruby
-bigquery = Google::Cloud::Bigquery.new(project_id: ENV["GCP_PROJECT"])
-bigquery.query("SELECT id, name FROM `analytics-prod.core.dim_account` WHERE tier = @tier", params: { tier: tier })
-bigquery.dataset("core").query("SELECT id FROM events")
-bigquery.dataset("core").table("report_runs").insert(rows)
+class AccountsController < ApplicationController
+  def index
+    bigquery = Google::Cloud::Bigquery.new
+    rows = bigquery.query(
+      "SELECT id, name FROM `analytics-prod.core.dim_account` WHERE tier = @tier",
+      params: { tier: params[:tier] }
+    )
+    bigquery.dataset("core").table("report_runs").insert([{ ran_at: Time.now }])
+    render json: { count: rows.count }
+  end
+end
 ```
 
-Ruby code has no type annotations, so the pack works out a receiver's type by following it back to the gem call that produced it. The chain starts at `Google::Cloud::Bigquery.new` or at the shorthand `Google::Cloud.bigquery`. A client kept in a local, an instance variable or a method is read the same as one built at the call.
+## What suss reads
 
-The statement goes to `@suss/sql`, which works out the tables it touches, the columns it lists, and what it selects rows by. The value evaluator runs over it first, so a table kept in a constant another file set is read the same as one written out:
+| You write | suss records |
+|---|---|
+| `Google::Cloud::Bigquery.new` or `Google::Cloud.bigquery` | tracks the client across local variables, `@instance` variables, and project helper methods that return it |
+| `bigquery.query(sql)` or `bigquery.query_job(sql)` (or on `bigquery.dataset("core")`) | parses BigQuery SQL (including constants across files and `#{...}` interpolations) into reads and writes on `gcp.bigquery:<dataset>/<table>`, taking `<dataset>` from `.dataset(...)` when the SQL writes an unqualified table name |
+| `.data` or `.exists?` on `dataset.table("t")` (or `dataset.data("t")` / `dataset.exists?("t")`) | a read on `gcp.bigquery:<dataset>/<t>` |
+| `.insert`, `.insert_async`, `.load`, `.load_job`, `.delete` on `dataset.table("t")` (or on `dataset` with `"t"` first) | a write on `gcp.bigquery:<dataset>/<t>` (`table.load("gs://...")` records the write on the destination BigQuery table) |
 
-```ruby
-ACCOUNTS_TABLE = Tables::ACCOUNTS   # "analytics-prod.core.dim_account"
-bigquery.query("SELECT id FROM `#{ACCOUNTS_TABLE}`")
-```
+Extracted accesses pair with `google_bigquery_table` schemas from `suss contract --from terraform` in `suss check` and answer `suss ask 'what reads gcp.bigquery:core/dim_account'`.
 
-| Written as | What it becomes |
-| --- | --- |
-| `project.dataset.table` in the statement | `dataset` is the scope, `table` the container |
-| `.dataset("core")` | the scope, for a statement that writes a bare table |
-| `.table("report_runs")` | the container, for a call with no statement |
-| a `@tier` or `#{...}` in the statement | a parameter, so the selector reads and the value does not |
+## Options
 
-Calls that take a statement: `query`, `query_job`. Calls that reach rows with no statement: `insert`, `insert_async`, `load`, `load_job`, `data`, `exists?`, `delete`. Called on a dataset, these take the table as their first argument. Called on a table, they take the rows or a file there instead, so the pack reads the table from the chain whenever the chain has one. `table.load("gs://exports/accounts.json")` writes the table, not the file. Both ways of calling `insert` come out the same.
+This pack doesn't take any options.
 
-## What it will not tell you
+## What it can't read
 
-A statement passed in from outside cannot be read. In `bigquery.query(sql)`, where `sql` is a parameter, the pack cannot settle a table, so it records nothing instead of guessing. The same goes for a table interpolated from a value no code in the project sets, and for `BEGIN`, `COMMIT` and anything else that does not touch a table.
+- Because Ruby has no parameter type annotations, a BigQuery client passed into a method as a parameter (`def run(bq)`) isn't traced back to `Google::Cloud::Bigquery` and records an unfollowed call instead of a table access.
+- `table.copy` and `table.extract` aren't matched, and non-SQL row writes (`insert`, `load`) don't extract individual column names from row hashes.
+- SQL queries whose table name comes from an unresolved parameter or runtime input, and DDL or transaction statements (`CREATE TABLE`, `BEGIN`, `COMMIT`), don't produce table accesses.
 
-`copy` and `extract` read one table and write another. An effect cannot yet describe one call doing two things to two tables, so the pack leaves them out.
+## More
 
-The pack only knows which project a dataset belongs to when the statement spells it out, and it does not check that a dataset the code writes exists. The other side of the boundary comes from whatever declares the dataset, and the checker pairs this pack's accesses with that.
-
-## Where it fits in suss
-
-The pack depends on `@suss/recognize`, where its calls are declared, on `@suss/adapter-ruby` for the `RubyPack` contract, and on `@suss/ir-core` for the `PackDeclaration` it exports. The storage pass in `@suss/checker` pairs what this pack records with whatever declares the dataset.
-
-- [Documentation](https://nimbuscloud-ai.github.io/suss/)
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-bigquery-ruby.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

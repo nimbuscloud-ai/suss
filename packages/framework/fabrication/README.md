@@ -1,48 +1,55 @@
 # @suss/framework-fabrication
 
-The pack for [Fabrication](https://fabricationgem.org). It tells suss
-which class each fabricator builds, so a test that builds a record and
-calls a method on it reaches that method. Run it next to a test pack
-such as `rspec`:
+Test helper pack for [Fabrication](https://fabricationgem.org/) in Ruby.
 
-```bash
-suss extract --lang ruby -f rails -f rspec -f fabrication --intent intent/ -o .suss/code.json
+```sh
+suss extract -f rails -f rspec -f fabrication --intent intent/ -o summaries/code.json
 ```
 
+Pass `-f fabrication` alongside `-f rspec` or `-f minitest` so suss types records built with `Fabricate` and follows method calls on them into your models.
+
 ```ruby
-Fabricator(:status) do
-  text "hello"
+# spec/fabricators/shipment_fabricator.rb
+Fabricator(:shipment) do
+  carrier "ups"
 end
 
-Fabricator(:reblog, from: :status) do
+Fabricator(:express_shipment, from: :shipment) do
+  priority "overnight"
 end
 
-RSpec.describe Status do
-  let(:reblog) { Fabricate(:reblog) }
+# spec/models/shipment_spec.rb
+RSpec.describe Shipment do
+  let(:shipment) { Fabricate(:express_shipment) }
 
-  it "is a reblog" do
-    expect(reblog.reblog?).to be true
+  it "dispatches an express shipment" do
+    expect(shipment.dispatch!).to eq(true)
   end
 end
 ```
 
-`Fabricate(:reblog)` gives back a `Status`, since `reblog` builds on
-`status`, so `reblog.reblog?` reaches `Status#reblog?` and a PRD
-scenario can list the test under `coveredBy`.
+## What suss reads
 
-## What it reads
+| You write | suss records |
+|---|---|
+| `Fabricator(:name)` (with optional `class_name: LineItem`, `class_name: "LineItem"`, or `from: :parent`) | maps `:name` to its project Ruby class (`class_name:`, then the parent fabricator or class in `from:`, or the camelized fabricator name honoring Rails inflection acronyms) |
+| `Fabricate(:name)`, `Fabricate.build(:name)`, `Fabricate.create(:name)` inside test files | types the returned value as an instance of that fabricator's class so `shipment.dispatch!` resolves to `Shipment#dispatch!` in `suss check --intent` and `suss ask` |
 
-- Definitions: `Fabricator(:name)` wherever the run reads it, such as
-  `spec/fabricators`. A fabricator's class is its `class_name:`, else
-  the fabricator or class it gives as `from:`, else the class its own
-  name camelizes to, with the project's inflection acronyms.
-- Builds: `Fabricate(:name)`, `Fabricate.build(:name)` and
-  `Fabricate.create(:name)`. Only builds in the files the run reads as
-  tests are typed.
+## Options
 
-## What this leaves out
+This pack doesn't take any options.
 
-- `Fabricate.times` and the list builders, which give back an array,
-  and `Fabricate.attributes_for`, which gives back a hash.
-- A fabricator whose class the run does not define, such as one for a
-  class a gem provides.
+## What it can't read
+
+- Multi-record and hash builders (`Fabricate.times`, `Fabricate.build_times`, `Fabricate.attributes_for`), `Fabricate` calls outside test files, and fabricators targeting classes defined only in external gems aren't typed.
+- Transients and lifecycle callbacks (`before_validation`, `after_build`, `after_create`) inside `Fabricator` blocks aren't traced for side effects.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-fabrication.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

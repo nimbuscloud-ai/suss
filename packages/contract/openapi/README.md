@@ -1,91 +1,65 @@
 # @suss/contract-openapi
 
-Part of [suss](https://github.com/nimbuscloud-ai/suss), which reads both sides of every call in a repository and reports where the two disagree.
-
-This package builds suss `BehavioralSummary[]` from an [OpenAPI 3.x](https://swagger.io/specification/) or Swagger 2.0 specification. With it you can check TypeScript consumers against a published API contract, or check your own provider against a contract you publish, without extracting summaries from the provider's source code.
-
-## What this package is
-
-`@suss/contract-openapi` reads an OpenAPI document and produces one `BehavioralSummary` per operation. Each summary has:
-
-- A `kind: "handler"` provider-side form.
-- `boundaryBinding: { protocol: "http", method, path, framework: "openapi" }`, which pairs with extracted handlers and clients through the checker's path normalization (`:id` ↔ `{id}`).
-- One transition per declared response status, with body shapes converted from OpenAPI Schema to suss `TypeShape`.
-- `confidence: { source: "derived", level: "high" }`, since the behavior is declared and not inferred.
-
-`suss check` accepts these summaries exactly as it accepts extracted ones.
-
-## Minimal usage
-
-```ts
-import { openApiFileToSummaries } from "@suss/contract-openapi";
-import fs from "node:fs";
-
-const summaries = openApiFileToSummaries("openapi.yaml");
-fs.writeFileSync("provider.json", JSON.stringify(summaries, null, 2));
-```
-
-Then pair it with a consumer extracted from your TS code:
+Contract reader for [OpenAPI 3.x](https://spec.openapis.org/oas/latest.html) and Swagger 2.0 documents (YAML or JSON, local files or `http(s)` URLs).
 
 ```sh
-suss check provider.json consumer.json
+suss contract --from openapi openapi.yaml -o summaries/openapi.json
+suss extract -f fetch -o summaries/client.json
+suss check --dir summaries/
 ```
 
-Or from code:
-
-```ts
-import { openApiToSummaries } from "@suss/contract-openapi";
-import type { OpenApiSpec } from "@suss/contract-openapi";
-
-const spec: OpenApiSpec = { openapi: "3.0.3", paths: { /* ... */ } };
-const summaries = openApiToSummaries(spec);
+```yaml
+openapi: 3.1.0
+info:
+  title: Orders API
+  version: 1.0.0
+servers:
+  - url: https://api.example.com/v1
+paths:
+  /orders/{id}/refund:
+    post:
+      operationId: refundOrder
+      responses:
+        "201":
+          description: Refunded
+          content:
+            application/json:
+              schema:
+                $ref: "./schemas/order.yaml#/Order"
+        "4XX":
+          description: Client error
 ```
 
-## What's covered
+## What suss reads
 
-- All standard HTTP methods on `paths.<path>.<method>`
-- Numeric status codes (`"200"`, `"404"`, etc.), range codes (`"2XX"` through `"5XX"`), and `default`
-- Response body schemas under `content.<media-type>.schema` (the JSON one when the operation offers it, otherwise the media types in sorted order)
-- Path, query, header, and cookie parameters mapped to `Input.role`
-- Request body schemas mapped to a single `requestBody` input
-- `$ref` on a path item, a parameter, a request body, a response or a schema, in 3.x and 2.0, with cycle protection (a recursive schema resolves to a `{ type: "ref", name }` placeholder)
-- A document split across files. `openApiFileToSummaries` reads every file a `$ref` reaches, each ref resolved relative to the file it is written in, and reports on stderr each file it could not read and each ref that points at nothing. A ref with a URL scheme is never fetched.
-- Schema features: `object`/`array`/`string`/`integer`/`number`/`boolean`, a 3.1 `type` list with several types (as a union), `enum`, `oneOf`/`anyOf`, `allOf` (object merge), `additionalProperties` (as `dictionary`)
-- Null as each version states it: 3.0's `nullable`, 3.1's `"null"` type and 2.0's vendor key `x-nullable`. Where the version can't state it, at a bare 3.0 `$ref` or a 2.0 schema without `x-nullable`, the shape gets `{ type: "null", unstated: true }`, which the checker doesn't treat as a claim either way.
-- `readOnly` and `writeOnly` with `required`: a required `writeOnly` property is optional in a response, and a required `readOnly` one is optional in a request.
+| You write | suss records |
+|---|---|
+| HTTP operations under `paths.<path>.<method>` (with `servers[0].url` pathname or Swagger 2.0 `basePath`) | one HTTP route summary per operation (named by `operationId` or `<METHOD> <path>`), prepending the server path prefix |
+| numeric response keys (`"200"`, `"404"`), range keys (`"1XX"` through `"5XX"`), and `default` | response branches for each declared status, status range (satisfied when a client handles at least one code in the range), and `default` catch-all |
+| `content.<media-type>.schema` (preferring JSON media types) or Swagger 2.0 `response.schema` | response body fields, types, enums, `const`, `oneOf` / `anyOf` (narrowing variants listed in `discriminator.mapping`), `allOf` object merges, and `additionalProperties` dictionaries |
+| `path`, `query`, `header`, and `cookie` parameters (merging path-item and operation parameters) plus `requestBody` or Swagger 2.0 `body` / `formData` | typed request inputs (`readOnly` fields become optional on requests, and `writeOnly` fields become optional on responses) |
+| `nullable: true` (3.0), `"null"` in `type` (3.1), or `x-nullable: true` (2.0) | nullable field shapes, leaving nullability open where the spec version can't state it (bare `$ref` in 3.0 or 2.0 schemas without `x-nullable`) |
+| local and multi-file `$ref` pointers on path items, operations, parameters, request bodies, responses, and schemas | resolves relative file `$ref` chains across split specs with cycle detection on recursive schemas, reporting broken local refs on stderr |
 
-## Range codes and `default`
+Generated summaries pair against both HTTP clients (`-f fetch`, `-f axios`) and HTTP servers (`-f hono`, `-f express`, `-f rails`, `-f fastapi`) in `suss check`, and answer `suss ask 'what calls POST /v1/orders/{id}/refund'`.
 
-A document can declare a response as `"4XX"` instead of one code. That entry means the operation can return some status between 400 and 499, without saying which. The reader keeps that meaning in two places. The entry's transition has `statusCode: null`, with the range under `metadata.http.statusRange`, and the declared contract records it under `responseRanges`. The checker treats a consumer branch on any status in the range (a branch on 404 against a declared `4XX`) as agreeing with the contract. It asks whether the consumer covers the range at all, and does not require it to cover every status in it.
+## Options
 
-In OpenAPI, `default` covers every status the other entries leave out. It becomes the summary's `isDefault` transition and the contract's `defaultResponse`. The checker reads it as "the provider may return any status", so against an operation with a `default`, no consumer status is ever undeclared or dead. The checker does not ask the consumer to handle the default case either. That case has no concrete status to state an outcome for, and requiring a catch-all would be a rule about style, with no behavior behind it.
+On the CLI, `suss contract --from openapi <spec>` accepts `-o <file>` and `--allow-empty`. From Node, `openApiFileToSummaries(path, { source?, projectRoot?, warnings? })` and `openApiToSummaries(spec, { source? })` accept an optional `source` label, `projectRoot` for relative labels, and a `warnings` array to collect broken `$ref` messages instead of printing them to stderr.
 
-## Limitations (v0)
+## What it can't read
 
-- **Headers, links, callbacks and webhooks** sections are not modeled.
-- **Security schemes** do not become transitions, so there is no synthetic 401/403.
-- **Multiple content types** per response: one media type gives the body shape, and the reader does not record which one. So a producer and a consumer are never compared on the media type itself. #387 tracks that.
-- **Polymorphism through `discriminator`** is not modeled. The union shape is correct, but the discriminator field is not marked.
-- **Spec validation is not strict.** An invalid spec may produce odd summaries instead of errors.
-
-## Where it fits in suss
-
-The package depends only on `@suss/behavioral-ir`, for the IR types it produces, and `yaml`, for parsing the spec. It does not use the language adapter or pattern packs, since it does not extract from source.
+- Remote `$ref` URLs (`https://...`) inside a document aren't fetched over the network and remain unresolved.
+- Response `headers`, `links`, `callbacks`, `webhooks`, and `security` schemes (which don't synthesize 401 or 403 transitions) aren't modeled.
+- Only one media type schema per request or response is selected (preferring `application/json` or `*+json`), and `discriminator` without an explicit `mapping` table doesn't narrow variant properties.
 
 ## More
 
+- [Design notes](./DESIGN.md)
+- [Contract sources](../../../docs/packs/contract-sources.md)
 - [Documentation](https://suss.sh/)
-- [Every package and pack suss ships](https://suss.sh/packs/catalog)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)
-
-## Coverage
 
 ![coverage](../../../.github/badges/coverage-contract-openapi.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../../LICENSE).
-
----
-
-For the format the summaries conform to, see [`docs/reference/summary-format.md`](../../../docs/reference/summary-format.md).
+Apache 2.0. See [LICENSE](../../../LICENSE).
