@@ -526,7 +526,7 @@ function storeKeyOf(callee: Node): Node {
  * can't follow, so what it says of the name counts only when each of
  * these comes to the same function.
  */
-function writesOfName(callee: Node): (Node | null)[] {
+function writesOfName(callee: Node): readonly (Node | null)[] {
   return Node.isIdentifier(callee)
     ? valuesInNoOrder(declarationsBehind(callee.getSymbol()))
     : [];

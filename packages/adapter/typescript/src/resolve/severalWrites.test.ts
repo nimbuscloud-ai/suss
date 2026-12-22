@@ -212,6 +212,22 @@ describe("a name that has several values and one answer", () => {
     expect(found).toBe("/entry.ts");
   });
 
+  it("stops when an exported setter can replace it, whoever calls the setter", async () => {
+    const found = await whereLoadGoes({
+      "/entry.ts": `
+        function realLoad() { return 1; }
+        let load = realLoad;
+        export function setLoad(other: () => number) { load = other; }
+        ${CALL}
+      `,
+      "/entry.test.ts": `
+        import { setLoad } from "./entry";
+        setLoad(() => 2);
+      `,
+    });
+    expect(found).toContain(SEVERAL);
+  });
+
   it("keeps two vars of one name in two functions apart", async () => {
     const found = await whereLoadGoes({
       "/first.js": loadModule("module.exports", 1),

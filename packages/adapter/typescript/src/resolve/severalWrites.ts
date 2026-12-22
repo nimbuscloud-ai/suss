@@ -8,7 +8,7 @@
  * functions a call may run, so the walk has to know not to take it.
  */
 
-import { Node, SyntaxKind, ts } from "ts-morph";
+import { Node, ts } from "ts-morph";
 
 import { valueLeftByWrites } from "@suss/resolution";
 
@@ -39,16 +39,49 @@ import type {
  * later write replaces them, and so is `load = trace(load)`, which leads
  * back to what `load` was. Empty when nothing here is a variable.
  */
-export function valuesGiven(declarations: readonly Node[]): (Node | null)[] {
-  if (!declarations.some(isLocal)) {
+export function valuesGiven(
+  declarations: readonly Node[],
+): readonly (Node | null)[] {
+  const [asked] = declarations;
+  if (asked === undefined || !declarations.some(isLocal)) {
     return [];
   }
-  const given = new Map<string, Node | null>();
-  for (const declaration of new Set(declarations.flatMap(declaredTogether))) {
+  const [first = asked] = declaredTogether(asked);
+  // Every call of a name asks again, and a bundled file can declare one
+  // name thousands of times.
+  const known = givenByFirst.get(first);
+  if (known?.declared === declarations.length) {
+    return known.values;
+  }
+  const values = valuesOf(allDeclaring(declarations));
+  givenByFirst.set(first, { declared: declarations.length, values });
+  return values;
+}
+
+/** What `valuesGiven` found, by the first declaration of the name and how many it was asked about. */
+const givenByFirst = new WeakMap<
+  Node,
+  { declared: number; values: readonly (Node | null)[] }
+>();
+
+function valuesOf(declarations: ReadonlySet<Node>): readonly (Node | null)[] {
+  // Each `var` of a name lists the others' values as well as its own.
+  const written = new Set<Node | null>();
+  for (const declaration of declarations) {
     for (const value of valuesFrom(declaration)) {
-      if (value === null || !addsNoSource(declaration, value)) {
-        given.set(sourceKey(value), value);
+      if (value === null || !isNotYetPlaceholder(value)) {
+        written.add(value);
       }
+    }
+  }
+  if (written.size < 2) {
+    return [...written];
+  }
+  const names = new Set([...declarations].map(nameOf));
+  const given = new Map<string, Node | null>();
+  for (const value of written) {
+    if (value === null || !wrapsWhatItWas(names, declarations, value)) {
+      given.set(sourceKey(value), value);
     }
   }
   return [...given.values()];
@@ -61,18 +94,22 @@ export function hasSeveralValues(declarations: readonly Node[]): boolean {
 /** The values, when there are several and no order says which one the name is left with. */
 export function valuesInNoOrder(
   declarations: readonly Node[],
-): (Node | null)[] {
+): readonly (Node | null)[] {
   const given = valuesGiven(declarations);
   return given.length > 1 && !endsWithOneValue(declarations) ? given : [];
 }
 
 function endsWithOneValue(declarations: readonly Node[]): boolean {
-  const [only, ...others] = declarations.flatMap(declaredTogether);
+  const [only, ...others] = allDeclaring(declarations);
   if (others.length > 0 || !Node.isVariableDeclaration(only)) {
     return false;
   }
   const { values, inOrder } = writesToBinding(only);
   return valueLeftByWrites(describeWrites(values), inOrder) !== null;
+}
+
+function allDeclaring(declarations: readonly Node[]): ReadonlySet<Node> {
+  return new Set([...new Set(declarations.map(declaredTogether))].flat());
 }
 
 /**
@@ -85,10 +122,8 @@ function declaredTogether(declaration: Node): readonly Node[] {
   if (!isLocal(declaration) || !JAVASCRIPT.test(file.getFilePath())) {
     return [declaration];
   }
-  const owner = bodyOwning(declaration);
-  const others = (varsIn(file).get(nameOf(declaration)) ?? []).filter(
-    (one) => bodyOwning(one) === owner,
-  );
+  const others =
+    varsIn(file).get(bodyOwning(declaration))?.get(nameOf(declaration)) ?? [];
   return others.includes(declaration) ? others : [declaration];
 }
 
@@ -98,20 +133,35 @@ function nameOf(declaration: Node): string {
   return isLocal(declaration) ? declaration.getNameNode().getText() : "";
 }
 
-const varsByFile = createPerFileCache<Map<string, Node[]>>();
+/** Every `var` in a file, by the function or file it belongs to and then by its name. */
+type FileVars = Map<Node, Map<string, Node[]>>;
 
-function varsIn(file: SourceFile): Map<string, Node[]> {
+const varsByFile = createPerFileCache<FileVars>();
+
+function varsIn(file: SourceFile): FileVars {
   const known = varsByFile.get(file);
   if (known !== undefined) {
     return known;
   }
-  const found = new Map<string, Node[]>();
+  const found: FileVars = new Map();
   forEachDescendantWhere(file, isVarName, (node) => {
-    found.set(nameOf(node), [...(found.get(nameOf(node)) ?? []), node]);
+    addVar(found, node);
     return false;
   });
   varsByFile.set(file, found);
   return found;
+}
+
+function addVar(found: FileVars, node: Node): void {
+  const owner = bodyOwning(node);
+  const byName = found.get(owner) ?? new Map<string, Node[]>();
+  found.set(owner, byName);
+  const vars = byName.get(nameOf(node));
+  if (vars === undefined) {
+    byName.set(nameOf(node), [node]);
+    return;
+  }
+  vars.push(node);
 }
 
 function isVarName(raw: ts.Node): boolean {
@@ -151,18 +201,26 @@ function valuesFrom(declaration: Node): (Node | null)[] {
     : [];
 }
 
-function addsNoSource(declaration: Node, value: Node): boolean {
-  return (
-    isNotYetPlaceholder(value) ||
-    (Node.isCallExpression(value) &&
-      value
-        .getDescendantsOfKind(SyntaxKind.Identifier)
-        .some((one) => refersTo(one, declaration)))
+/** Whether a value is a call that takes the name's own value, as `trace(load)` does. */
+function wrapsWhatItWas(
+  names: ReadonlySet<string>,
+  declarations: ReadonlySet<Node>,
+  value: Node,
+): boolean {
+  if (!Node.isCallExpression(value)) {
+    return false;
+  }
+  let found = false;
+  forEachDescendantWhere(
+    value,
+    (raw) => !found && ts.isIdentifier(raw) && names.has(raw.text),
+    (node) => {
+      const declared = node.getSymbol()?.getDeclarations() ?? [];
+      found = declared.some((one) => declarations.has(one));
+      return found;
+    },
   );
-}
-
-function refersTo(name: Node, declaration: Node): boolean {
-  return name.getSymbol()?.getDeclarations().includes(declaration) ?? false;
+  return found;
 }
 
 /** Writing the same expression twice gives one value. Two functions are never the same one. */
