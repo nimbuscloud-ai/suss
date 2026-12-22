@@ -76,6 +76,7 @@ The rest of the pack's fields:
 | [`protocol`](#protocol) | the transport class the boundary crosses |
 | [`servedBeside`](#servedbeside) | what a framework serves besides its routes |
 | [`requestSpelling`](#requestspelling) | where a REST handler reads each part of the request |
+| [`requestMethod`](#requestmethod) | where a REST handler reads which method the request used |
 | [Declared calls](/packs/patterns/calls-and-hooks#declared-calls) | the calls a library offers: queries, sends, requests and callbacks |
 | [`responseSemantics`, `failureDelivery`](/packs/patterns/calls-and-hooks#responsesemantics-and-failuredelivery) | what a client's response members mean, and how it hands back a refusal |
 | [`invocationRecognizers`, `accessRecognizers`](/packs/patterns/calls-and-hooks#recognizers) | a call or a property access that a builder doesn't describe |
@@ -114,6 +115,7 @@ interface PatternPack {
   version?: string;
   contractReading?: ContractPattern;
   requestSpelling?: RequestSpellingMetadata;
+  requestMethod?: string[][];
   servedBeside?: ServedBesideDeclaration;
   responseSemantics?: ResponsePropertyMapping[];
   failureDelivery?: "response" | "exception";
@@ -238,3 +240,24 @@ requestSpelling: {
 Leave a section out when the framework doesn't have a path for it. Set `saysWhichField: false` when a read under the path never says which field it wanted. Lambda hands the body over as a string the handler parses, and Hono puts a header's name in a call argument.
 
 Express, Fastify, Hono, Lambda, FastAPI, flask-restx and Rails state it. A `PythonPack` and a `RubyPack` take the same field.
+
+### `requestMethod`
+
+```typescript
+requestMethod?: string[][];
+```
+
+One handler can serve every method at a path and test the method itself, as a Next.js API route does:
+
+```ts
+export default function handler(req, res) {
+  if (req.method === "POST") {
+    return res.status(201).json({ id: 1 });
+  }
+  return res.status(200).json({ orders: [] });
+}
+```
+
+`requestMethod` says where a handler reads the method: the parameter's role, then the path below it. The Next.js pack states `[["request", "method"]]`. `check` then compares a GET client with the 200 and leaves the 201 out. List each place when a framework has several, as Lambda does for its two event formats.
+
+The Next.js, Express, Fastify, Hono, NestJS and Lambda packs state it.

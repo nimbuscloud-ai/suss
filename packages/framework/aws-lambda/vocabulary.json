@@ -12,6 +12,8 @@
   "body": "API Gateway: proxy response envelope field",
   "queryStringParameters": "API Gateway: proxy request event field with the query string",
   "pathParameters": "API Gateway: proxy request event field with the path parameters",
+  "httpMethod": "API Gateway: REST API event field with the request's method",
+  "requestContext": "API Gateway: proxy request event field that describes the request",
   "batchItemFailures": "AWS Lambda: partial batch response field",
   "POWERTOOLS_": "@aws-lambda-powertools: env-var prefix the library's configuration reads",
   "wrapHandler": "@sentry/aws-serverless: the handler wrapper, which hands back the handler it was given",

@@ -1902,6 +1902,7 @@ function extractFromSourceFile(
       } else if (unit.routeInfo !== undefined) {
         raw.boundaryBinding = bindingOfDiscoveredUnit(unit, pack);
         stampRequestSpelling(raw, pack);
+        stampRequestMethod(raw, pack);
       } else if (
         unit.channelInfo !== undefined ||
         unit.invocationInfo !== undefined
@@ -1953,6 +1954,7 @@ function extractFromSourceFile(
         );
         if (binding !== null) {
           raw.boundaryBinding = binding;
+          stampRequestMethod(raw, pack);
         }
       } else if (unit.callSite?.request !== undefined) {
         const { request } = unit.callSite;
@@ -2217,6 +2219,13 @@ function stampRequestSpelling(raw: RawCodeStructure, pack: PatternPack): void {
     return;
   }
   raw.requestSpelling = pack.requestSpelling;
+}
+
+/** Say where this route's handler reads the method, so a checker can tell which of its paths one client reaches. */
+function stampRequestMethod(raw: RawCodeStructure, pack: PatternPack): void {
+  if (pack.requestMethod !== undefined) {
+    raw.requestMethod = pack.requestMethod;
+  }
 }
 
 /**

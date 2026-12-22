@@ -2324,6 +2324,13 @@ export interface PatternPack {
    */
   requestSpelling?: RequestSpellingMetadata;
   /**
+   * For a REST pack, where a handler reads which method the request used,
+   * in the same words: `[["request", "method"]]` for Express. A handler
+   * can serve every method and test it, and `check` then compares a client
+   * with the responses for the method it sends.
+   */
+  requestMethod?: string[][];
+  /**
    * For a REST framework, what else serves a request that no route in
    * the table matches, and where the pack reads each one. A check reports
    * a call to a path no route serves only in a service whose packs all

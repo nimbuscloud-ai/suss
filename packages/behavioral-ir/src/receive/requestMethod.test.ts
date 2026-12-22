@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+
+import { withHttpMetadata } from "../metadata.js";
+import { servingMethods } from "./requestMethod.js";
+
+import type {
+  BehavioralSummary,
+  Predicate,
+  Transition,
+  ValueRef,
+} from "../index.js";
+
+const read = (from: ValueRef, property: string): ValueRef => ({
+  type: "derived",
+  from,
+  derivation: { type: "propertyAccess", property },
+});
+const called = (from: ValueRef, method: string): ValueRef => ({
+  type: "derived",
+  from,
+  derivation: { type: "methodCall", method, args: [] },
+});
+const text = (value: string): ValueRef => ({ type: "literal", value });
+const is = (left: ValueRef, value: string): Predicate => ({
+  type: "comparison",
+  left,
+  op: "eq",
+  right: text(value),
+});
+const not = (operand: Predicate): Predicate => ({ type: "negation", operand });
+
+const request: ValueRef = { type: "input", inputRef: "req", path: [] };
+const method = read(request, "method");
+const cached: Predicate = {
+  type: "truthinessCheck",
+  subject: read(request, "cached"),
+  negated: false,
+};
+
+function path(id: string, conditions: Predicate[]): Transition {
+  return {
+    id,
+    conditions,
+    output: {
+      type: "response",
+      statusCode: { type: "literal", value: 200 },
+      body: null,
+      headers: {},
+    },
+    effects: [],
+    location: { start: 1, end: 1 },
+    isDefault: conditions.length === 0,
+  };
+}
+
+function handler(transitions: Transition[]): BehavioralSummary {
+  return {
+    kind: "handler",
+    location: {
+      file: "pages/api/orders.ts",
+      range: { start: 1, end: 9 },
+      exportName: "default",
+    },
+    identity: { name: "handler", exportPath: null, boundaryBinding: null },
+    inputs: [
+      {
+        type: "parameter",
+        name: "req",
+        position: 0,
+        role: "request",
+        shape: null,
+      },
+    ],
+    transitions,
+    gaps: [],
+    confidence: { source: "inferred_static", level: "high" },
+    metadata: withHttpMetadata(undefined, {
+      requestMethod: [["request", "method"]],
+    }),
+  };
+}
+
+/** The ids of the paths left, for a handler with a path under the condition and one under its negation. */
+function left(condition: Predicate, ...methods: string[]): string[] {
+  return servingMethods(
+    handler([path("then", [condition]), path("else", [not(condition)])]),
+    methods,
+  ).transitions.map((one) => one.id);
+}
+
+describe("servingMethods", () => {
+  it.each<[string, ValueRef]>([
+    ["a property", method],
+    [
+      "a destructured name",
+      {
+        type: "derived",
+        from: request,
+        derivation: { type: "destructured", field: "method" },
+      },
+    ],
+    [
+      "an index",
+      {
+        type: "derived",
+        from: request,
+        derivation: { type: "indexAccess", index: "method" },
+      },
+    ],
+    ["a path on the input", { ...request, path: ["method"] } as ValueRef],
+    ["a raised method", called(method, "toUpperCase")],
+  ])("decides a test that reads the method through %s", (_, ref) => {
+    expect(left(is(ref, "GET"), "GET")).toEqual(["then"]);
+    expect(left(is(ref, "GET"), "POST")).toEqual(["else"]);
+  });
+
+  it("compares a lowered method with lower case text", () => {
+    expect(left(is(called(method, "toLowerCase"), "get"), "GET")).toEqual([
+      "then",
+    ]);
+    expect(left(is(called(method, "toLowerCase"), "GET"), "GET")).toEqual([
+      "else",
+    ]);
+  });
+
+  it("decides a list of methods, and a test joined to one that isn't about the method", () => {
+    const listed: Predicate = {
+      type: "compound",
+      op: "or",
+      operands: [is(method, "GET"), is(method, "HEAD")],
+    };
+    expect(left(listed, "HEAD")).toEqual(["then"]);
+    expect(left(listed, "POST")).toEqual(["else"]);
+
+    const alsoCached: Predicate = {
+      type: "compound",
+      op: "and",
+      operands: [is(method, "GET"), cached],
+    };
+    expect(left(alsoCached, "GET")).toEqual(["then", "else"]);
+    expect(left(alsoCached, "POST")).toEqual(["else"]);
+  });
+
+  it("keeps a path any of the methods can take", () => {
+    expect(left(is(method, "GET"), "HEAD", "GET")).toEqual(["then", "else"]);
+    expect(left(is(method, "POST"), "HEAD", "GET")).toEqual(["else"]);
+  });
+
+  it.each<[string, ValueRef]>([
+    ["another method call on it", called(method, "trim")],
+    ["another field of the request", read(request, "url")],
+    ["a value nothing resolved", { type: "unresolved", sourceText: "verb" }],
+  ])("keeps both paths of a test on %s", (_, ref) => {
+    expect(left(is(ref, "GET"), "POST")).toEqual(["then", "else"]);
+  });
+
+  it("drops the test it decided and keeps the others", () => {
+    const [kept] = servingMethods(
+      handler([path("cached", [is(method, "GET"), cached])]),
+      ["GET"],
+    ).transitions;
+    expect(kept?.conditions).toEqual([cached]);
+  });
+
+  it("gives the same summary back with no method, no declared read, or nothing to decide", () => {
+    const tested = handler([path("get", [is(method, "GET")])]);
+    expect(servingMethods(tested, [])).toBe(tested);
+
+    const { metadata: _, ...undeclared } = tested;
+    expect(servingMethods(undeclared, ["POST"])).toBe(undeclared);
+
+    const untested = handler([path("cached", [cached]), path("rest", [])]);
+    expect(servingMethods(untested, ["POST"])).toBe(untested);
+  });
+});

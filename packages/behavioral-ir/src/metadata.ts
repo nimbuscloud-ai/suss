@@ -999,6 +999,8 @@ export const HttpMetadataSchema = z.object({
    * alone, so the document check does not ask a path to produce them.
    */
   declaredStatuses: z.array(z.number()).optional(),
+  /** Where a handler reads which method the request used, each as the parameter's role and the path below it. */
+  requestMethod: z.array(z.array(z.string())).optional(),
   /** Code that implements this declared route, when the manifest says which. */
   implementingHandler: HttpHandlerPointerSchema.optional(),
   /** The range spec ("2XX", "5xx", and so on) this transition's response covers. */

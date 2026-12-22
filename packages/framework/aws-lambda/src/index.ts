@@ -43,7 +43,7 @@ export { clearTemplateCache } from "./templateIndex.js";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "1";
+const VERSION = "2";
 
 /** The handlers the template points at in each file, found by the path the `Handler` spells. */
 function handlers(
@@ -112,6 +112,12 @@ export function awsLambdaFramework(
       params: { path: ["event", "pathParameters"], saysWhichField: true },
       body: { path: ["event", "body"], saysWhichField: false },
     },
+    // A REST API event has it at the top, and an HTTP API event below `http`.
+    requestMethod: [
+      ["event", "httpMethod"],
+      ["event", "requestContext", "httpMethod"],
+      ["event", "requestContext", "http", "method"],
+    ],
 
     // Powertools reads these variables from inside node_modules, where no
     // walk over the project goes, so without this entry they look unread.

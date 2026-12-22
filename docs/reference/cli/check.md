@@ -526,7 +526,7 @@ Each finding has its `confidence` and its `causes`, as [the findings catalog](/r
 |---|---|---|
 | `unchecked.runtimeConfig` | environment read the check didn't judge | `{ runtime, reader, variable, reason }` |
 | `unchecked.contracts` | contract document the code doesn't serve or call | `{ document, source, operations, reason }` |
-| `unchecked.routes` | REST call suss read in full and couldn't tie to a service | `{ consumer, name, call, reason }` |
+| `unchecked.routes` | REST call suss couldn't compare with the route it goes to | `{ consumer, name, call, reason }` |
 
 An environment read is listed when it's in a file the runtime loads and its handler's calls don't reach it (`notReached`), or when only a call through a table reaches it (`possibleCall`).
 
@@ -535,6 +535,8 @@ Only a read that would otherwise have been a finding is listed. The text report 
 A contract document is listed when the code doesn't serve or call it, such as an OpenAPI document for another team's service. Its operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about it.
 
 A REST call is listed when suss couldn't tie it to a service. Without a service, suss doesn't judge whether the route it calls exists. [`restMethodOnUnknownPath`](/reference/findings/rest#restmethodonunknownpath) says when a call is judged.
+
+A call is also listed when one handler serves every method, tests `req.method` itself, and suss didn't read a response for the method the call sends. When suss did read one, `check` compares the call with the responses for its method and leaves the others out.
 
 ### `--at` fields
 

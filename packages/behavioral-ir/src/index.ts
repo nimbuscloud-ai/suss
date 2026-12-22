@@ -732,3 +732,4 @@ export {
   readsBesideTheRequest,
   type StandDown,
 } from "./receive/inputContract.js";
+export { servingMethods } from "./receive/requestMethod.js";

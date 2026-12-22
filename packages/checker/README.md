@@ -25,6 +25,14 @@ The checker does no I/O and writes nothing to disk. It does not care where the s
 
 The checker depends only on `@suss/behavioral-ir`. The extractor, adapters and framework packs produce the summaries it consumes, but the checker has no runtime dependency on them. It works on the serialized IR and never sees the AST or compiler state. See [`docs/theory/architecture.md`](../../docs/theory/architecture.md).
 
+## A handler for every method
+
+A Next.js API route or an Express `app.all` serves every method and tests `req.method` itself, so its summary has the responses for all of them. `checkPair` settles those tests for the method the client sends, in `servedTo`, and compares the client with the paths left. A test suss can't decide keeps its path.
+
+Two things still look at every path. A declared contract covers the whole handler, and a status the handler sends for another method is one it produces, so the client's branch for it isn't reported as dead.
+
+A HEAD client counts as a GET client too, because Next.js and Express send HEAD to the code written for GET. When no response is left for the client's method, `checkAll` lists the call under `unchecked.routes`.
+
 ## Flow reachability
 
 Working out which unit a request reaches happens in two stages. The split between them follows from what a datalog engine can and cannot do.
