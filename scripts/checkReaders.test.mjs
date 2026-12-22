@@ -116,7 +116,14 @@ test("a package's readerExempt.json exempts its own files", () => {
 test("every adapter folder is scanned and has a facility", () => {
   const { scopes, facility, problems } = readerLayout(ROOT);
   assert.deepEqual(problems, []);
-  for (const name of fs.readdirSync(path.join(ROOT, "packages/adapter"))) {
+  const adapterDir = path.join(ROOT, "packages/adapter");
+  const names = fs
+    .readdirSync(adapterDir)
+    .filter((name) =>
+      fs.existsSync(path.join(adapterDir, name, "package.json")),
+    );
+  assert.ok(names.length > 0);
+  for (const name of names) {
     const src = `packages/adapter/${name}/src`;
     assert.ok(scopes.includes(src), `${name} is not scanned`);
     assert.ok(

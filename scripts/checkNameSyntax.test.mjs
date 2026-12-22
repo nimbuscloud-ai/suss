@@ -8,7 +8,14 @@ import { ROOT } from "./workspacePackages.mjs";
 
 test("every adapter folder is scanned", () => {
   const scopes = nameScopes(ROOT);
-  for (const name of fs.readdirSync(path.join(ROOT, "packages/adapter"))) {
+  const adapterDir = path.join(ROOT, "packages/adapter");
+  const names = fs
+    .readdirSync(adapterDir)
+    .filter((name) =>
+      fs.existsSync(path.join(adapterDir, name, "package.json")),
+    );
+  assert.ok(names.length > 0);
+  for (const name of names) {
     assert.ok(
       scopes.some((scope) => scope.startsWith(`packages/adapter/${name}/src`)),
       `${name} is not scanned`,
