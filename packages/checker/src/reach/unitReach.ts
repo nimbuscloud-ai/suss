@@ -9,12 +9,14 @@
  * route at once and hands each route its own paths.
  */
 
+import { possibleCallsOn } from "../calls/callChains.js";
 import { functionOf } from "../calls/callFacts.js";
 import { touchesOfUnits } from "./touches.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
   CallFacts,
+  CallHop,
   CallPath,
   CallRecord,
   FunctionKey,
@@ -28,8 +30,8 @@ export interface ReachedTouch extends TargetTouch {
 
 /**
  * The touches of `start`, then the touches of each function in `reached`,
- * nearest first. `direct` is what `start` touches itself, which a caller
- * may have narrowed already. A unit's own boundary is left out, since
+ * the ones that surely run first. `direct` is what `start` touches itself,
+ * which a caller may have narrowed already. A unit's own boundary is left out, since
  * listing that a route serves itself would bury what it calls.
  */
 export function touchesReached(
@@ -40,7 +42,7 @@ export function touchesReached(
   const own = direct.filter((touch) => !servesItself(touch));
   const already = new Set(own.map((touch) => touchKey(touch)));
   const found: ReachedTouch[] = [];
-  for (const [fn, through, possible] of shortestFirst(reached, facts)) {
+  for (const [fn, through, possible] of surestFirst(reached, facts)) {
     for (const touch of touchesOfUnits(facts.units.get(fn) ?? [])) {
       if (servesItself(touch) || already.has(touchKey(touch))) {
         continue;
@@ -52,7 +54,7 @@ export function touchesReached(
   return [...own, ...found];
 }
 
-/** The functions the calls out of `start` lead to, with the shortest path to each. */
+/** The functions the calls out of `start` lead to, with the best path to each. */
 export function reachedFunctions(
   start: readonly BehavioralSummary[],
   facts: CallFacts,
@@ -60,35 +62,40 @@ export function reachedFunctions(
   return facts.reachedFrom(start.map((unit) => functionOf(unit)));
 }
 
-/** Nearest functions first, so the path shown for a boundary is the shortest one. */
-export function shortestFirst(
+/**
+ * The functions that surely run first, and the nearest first among those,
+ * so the path shown for a boundary is the best one. The boolean says
+ * whether a call on the path may run another function.
+ */
+export function surestFirst(
   paths: ReadonlyMap<FunctionKey, CallPath>,
   facts: CallFacts,
 ): Array<[FunctionKey, string[], boolean]> {
   return [...paths]
-    .map(([fn, path]): [FunctionKey, string[], boolean] => [
+    .map(([fn, path]) => ({
       fn,
-      hopSpellings(path, facts),
-      path.some((hop) => hop.recorded === "possible"),
-    ])
+      through: path.map((hop) => hopSpelling(hop, facts)),
+      possible: possibleCallsOn(path),
+    }))
     .sort(
-      ([, a], [, b]) =>
-        a.length - b.length || a.join(" ").localeCompare(b.join(" ")),
-    );
+      (a, b) =>
+        a.possible - b.possible ||
+        a.through.length - b.through.length ||
+        a.through.join(" ").localeCompare(b.through.join(" ")),
+    )
+    .map(({ fn, through, possible }) => [fn, through, possible > 0]);
 }
 
 /**
  * A call that picks its function at run time may never pick the one this
  * path goes through, and an enqueued job runs later, so those hops say so.
  */
-function hopSpellings(path: CallPath, facts: CallFacts): string[] {
-  return path.map((hop) => {
-    const picked = hop.to === null ? undefined : facts.units.get(hop.to)?.[0];
-    if (picked === undefined) {
-      return hop.callee;
-    }
-    return HOP_SPELLING[hop.recorded]?.(hop.callee, picked) ?? hop.callee;
-  });
+export function hopSpelling(hop: CallHop, facts: CallFacts): string {
+  const picked = hop.to === null ? undefined : facts.units.get(hop.to)?.[0];
+  if (picked === undefined) {
+    return hop.callee;
+  }
+  return HOP_SPELLING[hop.recorded]?.(hop.callee, picked) ?? hop.callee;
 }
 
 const HOP_SPELLING: Partial<

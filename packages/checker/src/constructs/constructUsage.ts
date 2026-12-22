@@ -17,7 +17,7 @@ import { summaryIdentifier } from "@suss/behavioral-ir";
 import { calledMethod, methodName } from "../calls/calledName.js";
 import { functionOf, writtenFunctionOf } from "../calls/callFacts.js";
 import { ownBoundariesOf } from "../reach/ownBoundaries.js";
-import { shortestFirst } from "../reach/unitReach.js";
+import { surestFirst } from "../reach/unitReach.js";
 import {
   callKeys,
   constructMembers,
@@ -637,9 +637,9 @@ function ranksBefore(entry: UsageEntryPoint, other: UsageEntryPoint): boolean {
 }
 
 /**
- * The entry points that reach a function, through ask's reach: the
- * shortest path back from each one, marked possible when a hop on it
- * picks its function at run time. Each function is asked once.
+ * The entry points that reach a function, through ask's reach: the best
+ * path back from each one, marked possible when a hop on it picks its
+ * function at run time. Each function is asked once.
  */
 class EntryPointReach {
   private readonly asked = new Map<FunctionKey, UsageEntryPoint[]>();
@@ -662,10 +662,7 @@ class EntryPointReach {
     }
     const found = this.own(fn);
     const reaching = this.facts.reaching({ functions: [fn], keys: [] });
-    for (const [from, through, possible] of shortestFirst(
-      reaching,
-      this.facts,
-    )) {
+    for (const [from, through, possible] of surestFirst(reaching, this.facts)) {
       for (const own of ownBoundariesOf(this.facts, from)) {
         found.push({
           boundary: own.touched.label,

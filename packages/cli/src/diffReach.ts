@@ -8,9 +8,9 @@
  * at every unit serving a boundary, follows the calls out of it, and
  * collects the boundaries it reaches.
  *
- * It walks the `calls` facts breadth-first instead of running a reach
- * query per boundary, because a project with a thousand routes would run
- * a thousand fixpoints that way.
+ * It walks the `calls` facts itself, since a reach query per boundary would
+ * run a thousand fixpoints for a thousand routes. It orders chains the way
+ * those queries do, so a report and `suss ask` show the same one.
  */
 
 import {
@@ -22,7 +22,10 @@ import {
   boundariesTouchedBy,
   boundarySpelling,
   functionOf,
+  functionsFrom,
+  hopSpelling,
   NO_ACCESS,
+  possibleCallsOn,
   readCallFacts,
   runtimeReads,
   touchLabel,
@@ -30,7 +33,13 @@ import {
 import { labelWithDetail } from "@suss/ir-core";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { Access, CallEdge, EnvVarRead, FunctionKey } from "@suss/checker";
+import type {
+  Access,
+  CallEdge,
+  CallFacts,
+  EnvVarRead,
+  FunctionKey,
+} from "@suss/checker";
 import type { BoundaryBinding, Relation } from "@suss/ir-core";
 
 /** One boundary a unit reaches, and the chain of calls that gets there. */
@@ -44,6 +53,8 @@ export interface ReachedEffect {
   readonly detail?: string;
   /** The calls from the unit serving the boundary to the unit that touches this one. */
   readonly through: readonly string[];
+  /** Set when a call in `through` may run another function instead. */
+  readonly possible?: true;
   /** What each access along any chain states about the columns it touches. */
   readonly accesses: readonly Access[];
 }
@@ -117,65 +128,48 @@ function adjacency(edges: readonly CallEdge[]): Map<FunctionKey, CallEdge[]> {
 }
 
 /**
- * Every boundary reachable from one function, with the shortest chain of
+ * Every boundary reachable from one function, with the best chain of
  * calls to each. The routes that function serves are left out.
  */
 function reachedFrom(
   start: FunctionKey,
   out: ReadonlyMap<FunctionKey, CallEdge[]>,
-  units: ReadonlyMap<FunctionKey, BehavioralSummary[]>,
+  facts: CallFacts,
 ): Map<string, ReachedEffect> {
   const reached = new Map<string, ReachedEffect>();
-  const seen = new Set<FunctionKey>([start]);
-  let frontier: Array<{ fn: FunctionKey; through: string[] }> = [
-    { fn: start, through: [] },
-  ];
-  let walked = 0;
-
-  while (frontier.length > 0 && walked < WALK_LIMIT) {
-    const next: Array<{ fn: FunctionKey; through: string[] }> = [];
-    for (const { fn, through } of frontier) {
-      walked += 1;
-      for (const summary of units.get(fn) ?? []) {
-        for (const touch of boundariesTouchedBy(summary)) {
-          if (
-            !leavesTheProcess(touch.binding) ||
-            (fn === start && touch.relation === "provides")
-          ) {
-            continue;
-          }
-          // Two variables read through one boundary get a line each.
-          const label = touchLabel(touch);
-          const key = effectKey(touch.relation, label);
-          const access = touch.access ?? NO_ACCESS;
-          const already = reached.get(key);
-          if (already !== undefined) {
-            reached.set(key, {
-              ...already,
-              accesses: [...already.accesses, access],
-            });
-            continue;
-          }
-          reached.set(key, {
-            relation: touch.relation,
-            label,
-            boundary: touch.label,
-            binding: touch.binding,
-            ...(touch.detail === undefined ? {} : { detail: touch.detail }),
-            through,
-            accesses: [access],
-          });
-        }
-      }
-      for (const edge of out.get(fn) ?? []) {
-        if (seen.has(edge.to)) {
+  for (const { fn, path } of functionsFrom(start, out, WALK_LIMIT)) {
+    for (const summary of facts.units.get(fn) ?? []) {
+      for (const touch of boundariesTouchedBy(summary)) {
+        if (
+          !leavesTheProcess(touch.binding) ||
+          (fn === start && touch.relation === "provides")
+        ) {
           continue;
         }
-        seen.add(edge.to);
-        next.push({ fn: edge.to, through: [...through, edge.callee] });
+        // Two variables read through one boundary get a line each.
+        const label = touchLabel(touch);
+        const key = effectKey(touch.relation, label);
+        const access = touch.access ?? NO_ACCESS;
+        const already = reached.get(key);
+        if (already !== undefined) {
+          reached.set(key, {
+            ...already,
+            accesses: [...already.accesses, access],
+          });
+          continue;
+        }
+        reached.set(key, {
+          relation: touch.relation,
+          label,
+          boundary: touch.label,
+          binding: touch.binding,
+          ...(touch.detail === undefined ? {} : { detail: touch.detail }),
+          through: path.map((hop) => hopSpelling(hop, facts)),
+          ...(possibleCallsOn(path) > 0 ? { possible: true } : {}),
+          accesses: [access],
+        });
       }
     }
-    frontier = next;
   }
 
   return reached;
@@ -212,7 +206,7 @@ export function boundaryReach(
       continue;
     }
     const boundary = boundarySpelling(binding);
-    const reached = reachedFrom(functionOf(summary), out, facts.units);
+    const reached = reachedFrom(functionOf(summary), out, facts);
     for (const effect of environments.get(summary) ?? []) {
       reached.set(effectKey(effect.relation, effect.label), effect);
     }

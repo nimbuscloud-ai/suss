@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { messageBusBinding, storageBinding } from "@suss/behavioral-ir";
+import {
+  messageBusBinding,
+  storageBinding,
+  summaryIdentifier,
+} from "@suss/behavioral-ir";
 
 import { readCallFacts } from "../calls/callFacts.js";
 import { touchesOfUnits } from "./touches.js";
@@ -36,6 +40,16 @@ function unit(
     ],
     gaps: [],
     confidence: { source: "inferred_static", level: "high" },
+  };
+}
+
+function calls(callee: string, target: BehavioralSummary): Effect {
+  return {
+    type: "invocation",
+    callee,
+    args: [],
+    async: false,
+    summary: summaryIdentifier(target),
   };
 }
 
@@ -90,5 +104,30 @@ describe("touchesReached", () => {
     expect(read?.through).toEqual([
       "ReportExportJob.perform_later, which ReportExportJob.perform runs later",
     ]);
+  });
+
+  it("shows the certain way to a table over a nearer function that may not run", () => {
+    const find = unit("find", "library", 40, [exportRead]);
+    const audit = unit("audit", "library", 50, [exportRead]);
+    const load = unit("load", "library", 60, [calls("find", find)]);
+    const show = unit("show", "library", 70, [
+      {
+        type: "invocation",
+        callee: "HOOKS[kind]",
+        args: [],
+        async: false,
+        possibleSummaries: [summaryIdentifier(audit)],
+      },
+      calls("load", load),
+    ]);
+    const facts = readCallFacts([find, audit, load, show]);
+    const [read, ...rest] = touchesReached(
+      touchesOfUnits([show]),
+      reachedFunctions([show], facts),
+      facts,
+    );
+    expect(rest).toEqual([]);
+    expect(read?.through).toEqual(["load", "find"]);
+    expect(read).not.toHaveProperty("possible");
   });
 });

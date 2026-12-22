@@ -1937,6 +1937,72 @@ describe("suss ask what reaches, over a chain", () => {
     expect(output).toContain("writeOrder");
   });
 
+  const calls = (callee: string, rest: object): object => ({
+    type: "invocation",
+    callee,
+    args: [],
+    async: false,
+    ...rest,
+  });
+
+  it("counts the calls that resolved to no unit, leaving out one whose possible functions are known", () => {
+    const job = like("runJob", null, [
+      calls("JOBS[kind]", {
+        possibleSummaries: ["repo::src/writeOrder.ts::writeOrder"],
+      }),
+      calls("client.send", {}),
+    ]);
+    const app = JSON.parse(fs.readFileSync(path.join(dir, "app.json"), "utf8"));
+    fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify([...app, job]));
+
+    expect(answer("what reaches aws.dynamodb:editions").output).toContain(
+      "warning: 1 call here didn't resolve to any unit",
+    );
+  });
+
+  it("answers a why question about a file from the function that surely gets there", () => {
+    const inJobs = (name: string, effects: unknown[], line: number) => {
+      const made = like(name, null, effects);
+      return {
+        ...made,
+        location: {
+          ...made.location,
+          file: "src/jobs.ts",
+          range: { start: line, end: line + 5 },
+        },
+      };
+    };
+    const jobs = [
+      inJobs(
+        "pick",
+        [
+          calls("JOBS[kind]", {
+            possibleSummaries: ["repo::src/writeOrder.ts::writeOrder"],
+          }),
+        ],
+        1,
+      ),
+      inJobs(
+        "place",
+        [
+          calls("orderService", {
+            summary: "repo::src/orderService.ts::orderService",
+          }),
+        ],
+        20,
+      ),
+    ];
+    const app = JSON.parse(fs.readFileSync(path.join(dir, "app.json"), "utf8"));
+    fs.writeFileSync(
+      path.join(dir, "app.json"),
+      JSON.stringify([...app, ...jobs]),
+    );
+
+    expect(
+      answer("why does src/jobs.ts reach aws.dynamodb:editions").output,
+    ).toContain("place -> orderService -> writeOrder");
+  });
+
   it("warns that a call suss did not follow in the code a route calls could hide a boundary", () => {
     expect(answer("what does POST /orders reach").output).toContain(
       "warning: a boundary it reaches could be hidden behind an unfollowed call to loadCursor in the code it calls.",

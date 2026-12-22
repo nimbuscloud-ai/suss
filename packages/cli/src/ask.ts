@@ -32,7 +32,7 @@ import {
   providesKeyOf,
   type ReachedTouch,
   reachedFunctions,
-  shortestFirst,
+  surestFirst,
   type TargetTouch,
   touchesOfUnits,
   touchesReached,
@@ -936,7 +936,11 @@ function unresolvedCallCount(summaries: BehavioralSummary[]): number {
   for (const summary of writtenOnly(summaries)) {
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
-        if (effect.type === "invocation" && effect.summary === undefined) {
+        if (
+          effect.type === "invocation" &&
+          effect.summary === undefined &&
+          effect.possibleSummaries === undefined
+        ) {
           count += 1;
         }
       }
@@ -981,7 +985,7 @@ function answerReachedBy(subject: string, loaded: LoadedSummaries): Answer {
         ];
   const items: AnswerItem[] = [];
   const said = new Set<string>();
-  for (const [fn, through, possible] of shortestFirst(reaching, facts)) {
+  for (const [fn, through, possible] of surestFirst(reaching, facts)) {
     for (const own of ownBoundariesOf(facts, fn)) {
       const hops =
         through.length === 0 ? "" : `, by calling ${through.join(", then ")}`;

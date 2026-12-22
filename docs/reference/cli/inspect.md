@@ -162,6 +162,7 @@ Under each output, a line starting with `+ ` records what that branch also does 
 | `+ <callee>` | A plain call. Without a marker, the callee isn't a separate summary to navigate to. |
 | `+ <callee> →` | A follow reference: the callee resolves to another summary in the same file. |
 | `+ <path/file>.<callee> →` | A cross-file follow reference, the path shown without its extension. |
+| `+ <callee>, which may run <name> or <name>` | A call that picks its function at run time, such as one out of a table. One of the functions listed runs. After three, the line counts the rest. |
 | `+ <Parent>.effect#N →` | A sub-unit reference. A React component with `useEffect(...)` calls splits into the component's own summary and one per effect body, and the parent's effect line points at `effect#0`, `effect#1` and so on. |
 
 A summary longer than about 50 body lines re-emits a compact `↳ <file> (cont.)` marker every 50 lines.
@@ -365,7 +366,7 @@ When the line reads the same before and after, the entry has `fields` in its pla
 
 Each effect is `{ change, effect, through }`. An effect at a boundary also has `relation` and `boundary`, and `detail` for the variable a config read takes.
 
-`through` lists every call between the boundary's unit and the unit that has the effect, and it is empty when the boundary's unit has the effect itself.
+`through` lists every call between the boundary's unit and the unit that has the effect, and it is empty when the boundary's unit has the effect itself. An effect has `possible: true` when one of those calls picks its function at run time, since it may run another one.
 
 The `outcome` and `effect` strings are the words the text prints. A program should match on `relation` and `boundary` rather than parse them.
 

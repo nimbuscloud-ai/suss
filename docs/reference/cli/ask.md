@@ -32,7 +32,7 @@ Each one is written in these words. You fill in the placeholders, and the other 
 | `what reaches <target>` | Every boundary whose unit ends up going through the target, however many calls away, and the calls it took to get there. See [Reach](#reach). |
 | `what does <package or unit> provide` | Every boundary it provides, one per line, sorted by boundary key. Also written `what does <package> export`. |
 | `how is <unit or boundary> used` | Every call into a helper, a class or a boundary, grouped by what each call passes into the boundary, then the callers and what reaches them. See [Helper usage](#helper-usage). |
-| `why does <unit> reach <target>` | The shortest call chain from the unit to a boundary, a function or a package export, with each written hop's resolution proved from source. |
+| `why does <unit> reach <target>` | One call chain from the unit to a boundary, a function or a package export, with each written hop's resolution proved from source. See [Reach](#reach) for which chain it shows. |
 | `why does <name> at <file>:<line> resolve to <target>` | The chain from a written name to the function it comes down to, one reason per hop. |
 
 ```bash
@@ -157,6 +157,8 @@ A unit that serves a route or a GraphQL field gets the answer its boundary gets,
 ### Reach
 
 When a call on the way takes its function out of a table, the `what does <unit> reach` chain says which function it may run. The JSON item has `possible: true`, since the call may pick another one. `what reaches` marks such a call the same way.
+
+When several chains lead to the same place, suss shows one. It picks a chain where every call surely runs, even if a shorter one goes through a table. Between two of those it picks the shorter one.
 
 `what reaches` lists only the units that serve a boundary: routes, queues, the jobs a consumer runs (such as `bus:sidekiq RefreshWorker`), and package exports. The functions in between are left out.
 
