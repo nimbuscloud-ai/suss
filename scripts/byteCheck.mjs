@@ -275,25 +275,32 @@ function resolveOptions(value, base) {
   );
 }
 
-/** The input's arguments, with each `withConfig` written to a file. */
+/** The input's arguments, with each `withConfig` and `withTsconfig` written to a file. */
 function argumentsFor(input, base) {
   const configDir = path.join(values.out, "configs", slugOf(input));
   return input.args.map((arg) => {
     if (typeof arg === "string") {
       return arg;
     }
+    const isTsconfig = arg.tsconfig !== undefined;
     fs.mkdirSync(configDir, { recursive: true });
-    const file = path.join(configDir, `suss.${arg.pack}.json`);
-    const options = resolveOptions(arg.options, base);
-    fs.writeFileSync(file, `${JSON.stringify(options, null, 2)}\n`);
-    return `${arg.pack}=${file}`;
+    const file = path.join(
+      configDir,
+      isTsconfig ? "tsconfig.json" : `suss.${arg.pack}.json`,
+    );
+    const contents = resolveOptions(arg.tsconfig ?? arg.options, base);
+    fs.writeFileSync(file, `${JSON.stringify(contents, null, 2)}\n`);
+    return isTsconfig ? file : `${arg.pack}=${file}`;
   });
 }
 
 function describeArg(arg) {
-  return typeof arg === "string"
-    ? arg
-    : `${arg.pack}=${JSON.stringify(arg.options)}`;
+  if (typeof arg === "string") {
+    return arg;
+  }
+  return arg.tsconfig === undefined
+    ? `${arg.pack}=${JSON.stringify(arg.options)}`
+    : JSON.stringify(arg.tsconfig);
 }
 
 // ---------------------------------------------------------------------------
