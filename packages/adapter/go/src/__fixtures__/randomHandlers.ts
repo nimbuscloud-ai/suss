@@ -5,12 +5,9 @@
  * Each piece of a program has its Go text and a function that does what
  * the text does, so the two can't differ. `outcomesOf` runs a program
  * once for each value of `n` and each way the library calls in it can go,
- * and notes how every test came out. `mistakeIn` compares those runs with
- * the branches suss read. The programs parse as Go and wouldn't all
- * compile, since Go rejects a name nothing uses.
+ * and notes how every test came out. The programs parse as Go and wouldn't
+ * all compile, since Go rejects a name nothing uses.
  */
-
-import type { RawBranch } from "@suss/extractor";
 
 /** Draws a whole number from 0 up to `sides`. */
 export type Dice = (sides: number) => number;
@@ -59,6 +56,12 @@ interface World {
   panicking: boolean;
   /** The struct the package variable `saved` points to. */
   saved: Struct | null;
+  /** How many statements a goroutine waits for its turn, or null for one that never gets it. */
+  readonly turn: number | null;
+  /** The goroutines still waiting, and the step each one runs after. */
+  readonly waiting: { readonly after: number; readonly run: () => void }[];
+  /** An encoder whose error the program tests can fail before it writes anything, or after. */
+  readonly encoders: "send" | "fail at once" | "fail late";
 }
 
 /** A function being run: its variables, and the calls it deferred. */
@@ -93,16 +96,27 @@ export interface Statement {
 export interface Program {
   readonly helpers: readonly Statement[];
   readonly handler: Statement;
-  readonly handsOn: HandsOn;
+  readonly adds: Adds;
+  /** Whether a name that has a builder is given another one. */
+  readonly rewritesBuilder: boolean;
 }
 
 /**
- * What a program calls with its writer as a `context.Context`, which a
- * router's own context often is too: nothing, only functions that leave it
- * alone, or any function. A seed gives the same program each time, with
- * these calls added.
+ * What is added to the program a seed gives, which is otherwise the same
+ * each time. The writer can be passed on as a `context.Context`, as a
+ * router's own context often is: to functions that leave it alone, to any
+ * function, or to the services in the handler's receiver. Or the builder's
+ * other fields can be used, or the forms that wrap a handler and that
+ * respond after something failed.
  */
-export type HandsOn = "nothing" | "to be left alone" | "to anything";
+export type Adds =
+  | "nothing"
+  | "contexts left alone"
+  | "contexts for anything"
+  | "services in the receiver"
+  | "any service in the receiver"
+  | "other fields"
+  | "wrappers and failures";
 
 /** The names a statement can use, by what they are. */
 interface Names {
@@ -128,11 +142,13 @@ interface Names {
   readonly encoders: string[];
   /** Structs that embed a builder, whose fields and methods are the builder's. */
   readonly embedding: string[];
-  readonly handsOn: HandsOn;
-  /** What the statements about contexts draw from, so adding them leaves the others as they were. */
+  readonly adds: Adds;
+  /** What the added statements draw from, so adding them leaves the others as they were. */
   readonly added: Pick<Names, "dice" | "some">;
   /** Names declared as a `context.Context`. */
   readonly contexts: string[];
+  /** The builders of the whole program that a statement gives another value. */
+  readonly rewritten: Set<string>;
 }
 
 const HELPERS = 4;
@@ -265,6 +281,7 @@ function listOf(statements: readonly Statement[]): Statement {
         if (world.steps > MAX_STEPS) {
           throw new Abandoned("too many steps");
         }
+        runWaiting(world);
         const completion = (statements[at] as Statement).run(own);
         const label = statements.findIndex(({ text }) => text === LABEL);
         if (completion === "goto" && label !== -1) {
@@ -387,7 +404,7 @@ function asked(text: string, run: (env: Env) => boolean): Expression<boolean> {
   };
 }
 
-const COMPARES: Readonly<
+export const COMPARES: Readonly<
   Record<string, (one: number, other: number) => boolean>
 > = {
   "==": (one, other) => one === other,
@@ -914,21 +931,37 @@ function usualCallIn(names: Names): Call {
   };
 }
 
-/** What `defer` and `go` do with a call that is ready. In a run, a goroutine goes first or never gets a turn. */
+/** What `defer` and `go` do with a call that is ready. */
 const LATER: Readonly<Record<string, (env: Env, run: () => void) => void>> = {
   defer: (env, run) => {
     env.deferred.push(run);
   },
   go: ({ world }, run) => {
-    if (world.libraryActs) {
-      unlessItPanics(world, run);
-    }
-
-    if (world.panicking) {
-      throw new Abandoned("a goroutine panicked");
+    if (world.turn !== null) {
+      world.waiting.push({ after: world.steps + world.turn, run });
+      runWaiting(world);
     }
   },
 };
+
+/** Runs the goroutines whose turn it is. */
+function runWaiting(world: World): void {
+  const { waiting, steps, panicking } = world;
+  const ready = waiting.filter(({ after }) => after <= steps);
+  waiting.splice(
+    0,
+    waiting.length,
+    ...waiting.filter(({ after }) => after > steps),
+  );
+  for (const { run } of ready) {
+    world.panicking = false;
+    unlessItPanics(world, run);
+    if (world.panicking) {
+      throw new Abandoned("a goroutine panicked");
+    }
+  }
+  world.panicking = panicking;
+}
 
 type Maker = (names: Names) => Statement;
 
@@ -967,6 +1000,7 @@ const WRITES: readonly Maker[] = [
     );
     const name = pick(names.dice, plain);
     const pointer = pointerIn(names);
+    names.rewritten.add(name);
     return simple(`${name} = ${pointer.text}`, (env) => {
       cellOf(env, name).value = pointer.run(env);
     });
@@ -1229,22 +1263,28 @@ const CLOSURES: readonly Maker[] = [
     names.takers.push(name);
     return around(body);
   },
-  () =>
-    simple(
-      'defer func() {\nif e := recover(); e != nil {\nhttp.Error(w, "x", 500)\n}\n}()',
-      (env) => {
-        env.deferred.push(() => {
-          const { world } = env;
-          if (world.panicking) {
-            world.panicking = false;
-            const to = cellOf(env, "w").value as Writer;
-            to.header(500);
-            to.body();
-          }
-        });
-      },
-    ),
+  () => recovering(),
 ];
+
+/** The defer that sends a 500 when something below it panics. */
+function recovering(): Statement {
+  const test = "e != nil";
+  return simple(
+    `defer func() {\nif e := recover(); ${test} {\nhttp.Error(w, "x", 500)\n}\n}()`,
+    (env) => {
+      env.deferred.push(() => {
+        const { world } = env;
+        noteAnswer(world, test, world.panicking);
+        if (world.panicking) {
+          world.panicking = false;
+          const to = cellOf(env, "w").value as Writer;
+          to.header(500);
+          to.body();
+        }
+      });
+    },
+  );
+}
 
 /** What decides which statements run. */
 const FLOWS: readonly Maker[] = [
@@ -1293,18 +1333,49 @@ function selected(
   };
 }
 
-/** The error a response gave back is always `nil` in a run, so the block never runs. */
+/** A response that gives back an error, and what the handler does about it. */
 function failedIn(names: Names): Statement {
   const writer = writerIn(names);
-  const test = asked("err != nil", () => false);
-  return guarded(
-    `if err := json.NewEncoder(${writer.text}).Encode(1); ${test.text}`,
+  return whenItFails(
+    `json.NewEncoder(${writer.text}).Encode(1)`,
+    () => undefined,
+    writer,
     blockIn(names),
-    (env) => {
-      writer.run(env).body();
-      return test.run(env) ? env : null;
-    },
   );
+}
+
+/** Tests the error of a call that runs `first` and then encodes to the writer. */
+function whenItFails(
+  call: string,
+  first: (env: Env) => void,
+  writer: Expression<Writer>,
+  block: Statement,
+): Statement {
+  const test = asked("err != nil", ({ world }) => world.encoders !== "send");
+  const around = (body: Statement): Statement => ({
+    text: `if err := ${call}; ${test.text} {\n${body.text}\n}`,
+    smaller: () => body.smaller().map(around),
+    run: (env) => {
+      const { world } = env;
+      const to = writer.run(env);
+      first(env);
+      if (world.encoders !== "fail at once") {
+        to.body();
+      }
+
+      if (!test.run(env)) {
+        return "next";
+      }
+      const completion = body.run(env);
+      // Suss takes a handler that does this to have responded, which DESIGN.md lists as a limit.
+      const goesOn = typeof completion !== "object" || world.calls > 1;
+      if (goesOn && world.sent === null) {
+        throw new Abandoned("the handler goes on as if it had responded");
+      }
+      return completion;
+    },
+  });
+  return around(block);
 }
 
 /** Asks whether a writer can flush, which a wrapper can't. */
@@ -1366,6 +1437,17 @@ function guarded(
 function casesIn(names: Names): Statement {
   const inSwitch = { ...names, breaks: true };
   const tests = [testIn(names), testIn(names)];
+  return casesOf(
+    tests,
+    [...tests, null].map(() => blockIn(inSwitch)),
+  );
+}
+
+/** Such a switch with a block for each test, and one more for the default. */
+function casesOf(
+  tests: readonly Expression<boolean>[],
+  first: readonly Statement[],
+): Statement {
   const around = (blocks: readonly Statement[]): Statement => ({
     text: `switch {\n${blocks
       .map(({ text }, at) => {
@@ -1388,7 +1470,7 @@ function casesIn(names: Names): Statement {
       return completion === "break" ? "next" : completion;
     },
   });
-  return around([...tests, null].map(() => blockIn(inSwitch)));
+  return around(first);
 }
 
 function ifIn(names: Names): Statement {
@@ -1620,12 +1702,42 @@ const USED: readonly HandOff[] = [
   },
 ];
 
+/** Calls of the services in the handler's receiver, whose types say which function runs. */
+const IN_RECEIVER: readonly HandOff[] = [
+  { text: (ctx) => `a.store.Load(${ctx})`, run: leavesAlone },
+  { text: (ctx) => `a.load(${ctx})`, run: leavesAlone },
+  { text: (ctx, code) => `a.quiet.Save(${ctx}, ${code})`, run: leavesAlone },
+  { text: (ctx, code) => `a.loud.Save(${ctx}, ${code})`, run: asksForWriter },
+];
+
+/** A service that can be any type with a `Save`, one of which responds. */
+const ANY_SAVER: HandOff = {
+  text: (ctx, code) => `a.saver.Save(${ctx}, ${code})`,
+  run: (to, code, world) => {
+    if (world.libraryActs) {
+      asksForWriter(to, code, world);
+    }
+  },
+};
+
+/** The handler's calls. A helper has no receiver, and makes calls that leave a context alone where it would need one. */
+const HANDED_TO: Readonly<Partial<Record<Adds, readonly HandOff[]>>> = {
+  "contexts for anything": [...USED, ...LEFT_ALONE],
+  "services in the receiver": IN_RECEIVER,
+  "any service in the receiver": [ANY_SAVER],
+};
+
+const IN_A_METHOD: ReadonlySet<Adds> = new Set([
+  "services in the receiver",
+  "any service in the receiver",
+]);
+
 function handOffIn(names: Names): Call {
-  const { dice, handsOn, some } = names;
+  const { dice, adds, some, helper } = names;
   const context = contextIn(names);
   const code = numberIn(names);
-  const forms =
-    handsOn === "to anything" ? [...USED, ...LEFT_ALONE] : LEFT_ALONE;
+  const lacksReceiver = IN_A_METHOD.has(adds) && helper !== -1;
+  const forms = (lacksReceiver ? null : HANDED_TO[adds]) ?? LEFT_ALONE;
   const { text, run } = pick(dice, some(forms));
   return {
     text: text(context.text, code.text),
@@ -1679,11 +1791,11 @@ function writerFromContext(names: Names): Statement {
 }
 
 function contextWriteIn(names: Names): Statement {
-  const { dice, contexts, handsOn, some, fresh } = names;
+  const { dice, contexts, adds, some, fresh } = names;
   const context = contextIn(names);
   const name = fresh();
   const forms =
-    handsOn === "to anything"
+    adds === "contexts for anything"
       ? [...CONTEXT_WRITES, FROM_LIBRARY]
       : CONTEXT_WRITES;
   const { text, gives } = pick(dice, some(forms));
@@ -1693,11 +1805,42 @@ function contextWriteIn(names: Names): Statement {
   );
 }
 
+/** A statement about one of a builder's other fields, which no status is read from. */
+const onOtherField =
+  (textOf: (builder: string) => string): Maker =>
+  (names) => {
+    const builder = builderIn(names);
+    return simple(textOf(builder.text), (env) => builder.run(env));
+  };
+
+/** What leaves every status as it was. The methods are in `FIELDS_PRELUDE`. */
+const OTHER_FIELDS: readonly Maker[] = [
+  onOtherField((b) => `${b}.headers.Set("a", "b")`),
+  onOtherField((b) => `${b}.clock.Tick()`),
+  onOtherField((b) => `${b}.Header("a", "b")`),
+  onOtherField((b) => `${b}.FirstHeader("a", "b")`),
+  onOtherField((b) => `${b}.headers = http.Header{}`),
+  onOtherField((b) => `audit.Watch(&${b}.failure)`),
+  onOtherField((b) => `${b}.failure = nil`),
+  // A name that can be any of several writers, and that nothing uses.
+  (names) => {
+    const [one, other] = [writerIn(names), writerIn(names)];
+    const name = names.fresh();
+    return simple(
+      `${name} := ${one.text}\nif n == 1 {\n${name} = &quiet{ResponseWriter: ${other.text}}\n}`,
+      (env) => [one.run(env), other.run(env)],
+    );
+  },
+];
+
+function otherFieldIn(names: Names): Statement {
+  return pick(names.dice, names.some(OTHER_FIELDS))(names);
+}
+
 /** A statement that does something with a context. */
-function contextStatementIn(around: Names): Statement {
-  const names: Names = { ...around, ...around.added };
-  const { dice, handsOn } = names;
-  const drawn = dice(handsOn === "to anything" ? 8 : 6);
+function contextStatementIn(names: Names): Statement {
+  const { dice, adds } = names;
+  const drawn = dice(adds === "contexts for anything" ? 8 : 6);
   if (drawn < 4) {
     return callStatement(handOffIn(names), names);
   }
@@ -1717,7 +1860,139 @@ function contextStatementIn(around: Names): Statement {
   );
 }
 
+/** A way to wrap a handler and run it. `auth` turns the request down itself when `n` is 2. */
+interface Wrapper {
+  readonly text: (handler: string, writer: string, name: string) => string;
+  readonly turnsDown: boolean;
+}
+
+const WRAPPERS: readonly Wrapper[] = [
+  { text: (handler, w) => `auth(n, ${handler})(${w}, nil)`, turnsDown: true },
+  {
+    text: (handler, w, name) =>
+      `${name} := auth(n, ${handler})\n${name}(${w}, nil)`,
+    turnsDown: true,
+  },
+  {
+    text: (handler, w) => `http.HandlerFunc(${handler}).ServeHTTP(${w}, nil)`,
+    turnsDown: false,
+  },
+];
+
+function wrappedIn(names: Names): Statement {
+  const { text, turnsDown } = pick(names.dice, WRAPPERS);
+  const writer = writerIn(names);
+  const name = names.fresh();
+  const around = (body: Statement): Statement => {
+    const handler = `func(w http.ResponseWriter, r *http.Request) {\n${body.text}\n}`;
+    return {
+      ...simple(text(handler, writer.text, name), (env) => {
+        const to = writer.run(env);
+        if (turnsDown && env.world.n === 2) {
+          to.header(401);
+          return;
+        }
+        const own = inside(env);
+        declare(own, "w", to);
+        runBody(body, own);
+      }),
+      smaller: () => body.smaller().map(around),
+    };
+  };
+  return around(
+    blockIn({ ...names, breaks: false, continues: false, jumps: false }),
+  );
+}
+
+/** Forms with a block in them, that wrap a handler or respond after something failed. Their functions are in `FAILURES_PRELUDE`. */
+const WRAPS: readonly Maker[] = [
+  wrappedIn,
+  failedIn,
+  (names) => {
+    const writer = writerIn(names);
+    const code = numberIn(names);
+    return whenItFails(
+      `sendJSON(${writer.text}, ${code.text})`,
+      (env) => writer.run(env).header(code.run(env)),
+      writer,
+      blockIn(names),
+    );
+  },
+  (names) => {
+    const writer = writerIn(names);
+    return whenItFails(
+      `encode(${writer.text})`,
+      () => undefined,
+      writer,
+      blockIn(names),
+    );
+  },
+];
+
+/** A switch whose blocks each call a helper, on `n` or on nothing. */
+function callsInCases(names: Names): Statement {
+  const { dice } = names;
+  const count = 2 + dice(3);
+  const callsIn = (length: number) =>
+    Array.from({ length }, () => {
+      const { text, ready } = helperCall(names);
+      return simple(text, (env) => ready(env)());
+    });
+  if (dice(2) === 0) {
+    const [otherwise, ...cases] = callsIn(count + 1);
+    return switched(cases, otherwise as Statement, false);
+  }
+  const tests = Array.from({ length: count }, () => testIn(names, 0));
+  return casesOf(tests, callsIn(count + 1));
+}
+
+/** Forms that fail, and what handlers do besides that the other tables have little of. */
+const FAILS: readonly Maker[] = [
+  recovering,
+  recovering,
+  (names) => {
+    const writer = writerIn(names);
+    const code = numberIn(names);
+    return simple(`mustSend(${writer.text}, ${code.text}, n)`, (env) => {
+      writer.run(env).header(code.run(env));
+      if (env.world.n === 1) {
+        throw new Panicked();
+      }
+    });
+  },
+  () =>
+    simple("check(n)", ({ world }) => {
+      if (world.n === 3) {
+        throw new Panicked();
+      }
+    }),
+  (names) => (names.helper + 1 < HELPERS ? callsInCases(names) : recovering()),
+  (names) => {
+    const [first, second] = [numberIn(names), numberIn(names)];
+    const [test, writer] = [testIn(names, 0), writerIn(names)];
+    const name = names.fresh();
+    names.numbers.push(name);
+    return simple(
+      `${name} := ${first.text}\nif ${test.text} {\n${name} = ${second.text}\n}\nhttp.Error(${writer.text}, "x", ${name})`,
+      (env) => {
+        declare(env, name, first.run(env));
+        if (test.run(env)) {
+          cellOf(env, name).value = second.run(env);
+        }
+        const to = writer.run(env);
+        to.header(cellOf(env, name).value as number);
+      },
+    );
+  },
+];
+
 const MAX_DEPTH = 3;
+
+function wrapperOrFailureIn(names: Names): Statement {
+  const { dice, depth, some } = names;
+  const forms = depth < MAX_DEPTH ? [...WRAPS, ...FAILS] : FAILS;
+  return pick(dice, some(forms))(names);
+}
 
 function callStatement(call: Call<unknown>, { dice }: Names): Statement {
   const word = pick(dice, ["", "", "", "", "", "", "", "defer", "go"]);
@@ -1741,12 +2016,23 @@ function statementIn(names: Names): Statement {
   return pick(dice, some(drawn < 20 ? CLOSURES : FLOWS))(names);
 }
 
+const ADDED: Readonly<Record<Adds, Maker | null>> = {
+  nothing: null,
+  "contexts left alone": contextStatementIn,
+  "contexts for anything": contextStatementIn,
+  "services in the receiver": contextStatementIn,
+  "any service in the receiver": contextStatementIn,
+  "other fields": otherFieldIn,
+  "wrappers and failures": wrapperOrFailureIn,
+};
+
 function statementsIn(names: Names, length: number): Statement[] {
-  const { handsOn, added } = names;
+  const { adds, added } = names;
+  const add = ADDED[adds];
   return Array.from({ length }, () => {
-    const isAdded = handsOn !== "nothing" && added.dice(3) === 0;
+    const isAdded = add !== null && added.dice(3) === 0;
     return [
-      ...(isAdded ? [contextStatementIn(names)] : []),
+      ...(isAdded ? [add({ ...names, ...added })] : []),
       statementIn(names),
     ];
   }).flat();
@@ -1808,21 +2094,19 @@ function someFormsBy(dice: Dice): Names["some"] {
 }
 
 /** The program a seed gives. */
-export function randomProgram(
-  seed: number,
-  handsOn: HandsOn = "nothing",
-): Program {
+export function randomProgram(seed: number, adds: Adds = "nothing"): Program {
   const dice = diceFrom(seed);
-  const contextDice = diceFrom(~seed);
+  const addedDice = diceFrom(~seed);
   let used = 0;
   const fresh = () => {
     used += 1;
     return `v${used}`;
   };
   const some = someFormsBy(dice);
-  const added = { dice: contextDice, some: someFormsBy(contextDice) };
+  const added = { dice: addedDice, some: someFormsBy(addedDice) };
   // In a big program one thing suss leaves in doubt hides a mistake about another, so most are small.
   const depth = dice(3) === 0 ? 0 : MAX_DEPTH - 1;
+  const rewritten = new Set<string>();
   const named = (helper: number): Names => ({
     dice,
     fresh,
@@ -1841,14 +2125,16 @@ export function randomProgram(
     takers: [],
     encoders: [],
     embedding: [],
-    handsOn,
+    adds,
     added,
     contexts: [],
+    rewritten,
   });
   return {
     helpers: Array.from({ length: HELPERS }, (_, at) => bodyIn(named(at))),
     handler: bodyIn(named(-1)),
-    handsOn,
+    adds,
+    rewritesBuilder: rewritten.size > 0,
   };
 }
 
@@ -1979,6 +2265,14 @@ type Services struct {
 
 var services *Services
 
+type App struct {
+	store Store
+	load  func(ctx context.Context)
+	quiet quietSaver
+	loud  loudSaver
+	saver Saver
+}
+
 type Saver interface{ Save(ctx context.Context, code int) }
 
 type quietSaver struct{}
@@ -2033,28 +2327,108 @@ func switchOn(ctx context.Context, code int) {
 func asAny(v any, code int) { v.(http.ResponseWriter).WriteHeader(code) }
 `;
 
-function preludeOf({ handsOn }: Program): string {
-  if (handsOn === "nothing") {
-    return PRELUDE;
-  }
-  const typed = PRELUDE.replaceAll("http.ResponseWriter", "ResponseWriter");
-  return `${typed.replace("import (", 'import (\n\t"context"')}${CONTEXT_PRELUDE}`;
+const STATUS_FIELD = "\tstatus int\n}";
+
+const OTHER_FIELD_TYPES = `	status int
+	headers http.Header
+	clock audit.Clock
+	failure *audit.Failure
+}`;
+
+/** The methods that use the builder's other fields. */
+const FIELDS_PRELUDE = `
+func (b *B) Header(name, value string) *B {
+	b.headers.Set(name, value)
+	return b
 }
 
-/** The Go file of a program, whose handler is `handle`. */
+func (b *B) FirstHeader(name, value string) *B {
+	if b.headers == nil {
+		b.headers = http.Header{}
+	}
+	b.headers.Set(name, value)
+	return b
+}
+`;
+
+const FAILURES_PRELUDE = `
+func auth(n int, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if n == 2 {
+			w.WriteHeader(401)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func encode(w http.ResponseWriter) error { return json.NewEncoder(w).Encode(1) }
+
+func sendJSON(w http.ResponseWriter, code int) error {
+	w.WriteHeader(code)
+	return encode(w)
+}
+
+func mustSend(w http.ResponseWriter, code int, n int) {
+	w.WriteHeader(code)
+	if n == 1 {
+		panic("late")
+	}
+}
+
+func check(n int) {
+	if n == 3 {
+		panic("early")
+	}
+}
+`;
+
+const withContexts = (prelude: string): string =>
+  `${prelude
+    .replaceAll("http.ResponseWriter", "ResponseWriter")
+    .replace("import (", 'import (\n\t"context"')}${CONTEXT_PRELUDE}`;
+
+const PRELUDE_FOR: Readonly<Record<Adds, (prelude: string) => string>> = {
+  nothing: (prelude) => prelude,
+  "contexts left alone": withContexts,
+  "contexts for anything": withContexts,
+  "services in the receiver": withContexts,
+  "any service in the receiver": withContexts,
+  "other fields": (prelude) =>
+    `${prelude.replace(STATUS_FIELD, OTHER_FIELD_TYPES)}${FIELDS_PRELUDE}`,
+  "wrappers and failures": (prelude) => `${prelude}${FAILURES_PRELUDE}`,
+};
+
+const CONTEXTS: ReadonlySet<Adds> = new Set([
+  "contexts left alone",
+  "contexts for anything",
+  ...IN_A_METHOD,
+]);
+
+/** How the declaration of a program's handler starts. */
+export function handlerStart({ adds }: Program): string {
+  return IN_A_METHOD.has(adds) ? "func (a *App) handle(" : "func handle(";
+}
+
+/** What the program itself wrote, without the functions they all share. */
+export function ownText({ helpers, handler }: Program): string {
+  return [...helpers, handler].map(({ text }) => text).join("\n");
+}
+
+/** The Go file of a program. */
 export function sourceOf(program: Program, packageName: string): string {
-  const writer =
-    program.handsOn === "nothing" ? "http.ResponseWriter" : "ResponseWriter";
+  const { adds } = program;
+  const writer = CONTEXTS.has(adds) ? "ResponseWriter" : "http.ResponseWriter";
   const helpers = program.helpers.map(
     ({ text }, at) =>
       `func h${at}(w ${writer}, b *B, code int, n int, only int) bool {\n${text}\nreturn false\n}`,
   );
   return `package ${packageName}
 
-${preludeOf(program)}
+${PRELUDE_FOR[adds](PRELUDE)}
 ${helpers.join("\n\n")}
 
-func handle(w ${writer}, r *http.Request) {
+${handlerStart(program)}w ${writer}, r *http.Request) {
 	n := len(r.Method)
 	b := New(w, 299)
 ${program.handler.text}
@@ -2069,14 +2443,49 @@ export interface Outcome {
   readonly asked: ReadonlyMap<string, ReadonlySet<boolean>>;
 }
 
-/** Every run of a program, less the ones a panic stops, where the server closes the connection. */
+type Turns = Pick<World, "libraryActs" | "turn" | "encoders">;
+
+const USUAL_TURNS: readonly Turns[] = [
+  { libraryActs: false, turn: null, encoders: "send" },
+  { libraryActs: true, turn: 0, encoders: "send" },
+];
+
+const INPUTS = [0, 1, 2, 3];
+
+/** How many runs `outcomesOf` gives for a program when none of them stops early. */
+export const USUAL_RUNS = INPUTS.length * USUAL_TURNS.length;
+
+/** Every run of a program, less the ones a panic stops, where the server closes the connection. A goroutine runs at once or never. */
 export function outcomesOf(program: Program): Outcome[] {
-  return [0, 1, 2, 3].flatMap((n) =>
-    [false, true].flatMap((libraryActs) => {
+  return runsUnder(program, USUAL_TURNS);
+}
+
+/** Runs in which a goroutine gets its turn between two later statements. */
+export function lateOutcomesOf(program: Program): Outcome[] {
+  return runsUnder(
+    program,
+    [1, 2, 3, 5].map((turn) => ({ libraryActs: true, turn, encoders: "send" })),
+  );
+}
+
+/** Runs in which the encoders whose error the program tests fail. Where the handler then sends nothing, net/http sends a 200 for it, so those runs are left out. */
+export function failingOutcomesOf(program: Program): Outcome[] {
+  return runsUnder(
+    program,
+    (["fail at once", "fail late"] as const).flatMap((encoders) =>
+      USUAL_TURNS.map((turns) => ({ ...turns, encoders })),
+    ),
+  ).filter(({ sent }) => sent !== null);
+}
+
+function runsUnder(program: Program, all: readonly Turns[]): Outcome[] {
+  return INPUTS.flatMap((n) =>
+    all.flatMap((turns) => {
       const world: World = {
         program,
         n,
-        libraryActs,
+        ...turns,
+        waiting: [],
         sent: null,
         hijacked: false,
         asked: new Map(),
@@ -2106,102 +2515,4 @@ export function outcomesOf(program: Program): Outcome[] {
       return [{ n, sent: world.sent, asked: world.asked }];
     }),
   );
-}
-
-const ON_N = /^n (==|!=|<|>=) (\d+)$/;
-
-/** Whether a branch's condition was true in a run, or null when the run asked it both ways or never. */
-function wasTrue(
-  { sourceText, polarity }: RawBranch["conditions"][number],
-  { n, asked: all }: Outcome,
-): boolean | null {
-  const [, operator = "", wanted = ""] = ON_N.exec(sourceText) ?? [];
-  const compare = COMPARES[operator];
-  const answers =
-    compare === undefined
-      ? [...(all.get(sourceText) ?? [])]
-      : [compare(n, Number(wanted))];
-  const [only] = answers;
-  return answers.length === 1 ? only === (polarity === "positive") : null;
-}
-
-export function isCertain({ terminal }: RawBranch): boolean {
-  return (
-    terminal.statusCode?.type === "literal" &&
-    terminal.statusDoubt === undefined
-  );
-}
-
-export interface Mistake {
-  /** `wrong` is a certain status the run didn't send, and `missed` a response no branch allows for. */
-  readonly kind: "wrong" | "missed";
-  readonly outcome: Outcome;
-}
-
-/** The branches a run could have taken, with how each of their tests came out in it. */
-function possibleIn(
-  branches: readonly RawBranch[],
-  outcome: Outcome,
-): { branch: RawBranch; tests: (boolean | null)[] }[] {
-  return branches
-    .map((branch) => ({
-      branch,
-      tests: branch.conditions.map((one) => wasTrue(one, outcome)),
-    }))
-    .filter(({ tests }) => !tests.includes(false));
-}
-
-/** Whether the branches leave one status for a run, and say it is certain. */
-export function isSettled(
-  branches: readonly RawBranch[],
-  outcome: Outcome,
-): boolean {
-  const possible = possibleIn(branches, outcome);
-  return (
-    possible.length > 0 &&
-    possible.every(
-      ({ branch }) => isCertain(branch) && literalIn(branch) === outcome.sent,
-    )
-  );
-}
-
-/** The runs that send a status no library has a say in: with the same `n` it is sent whatever the libraries do. */
-export function knowableIn(outcomes: readonly Outcome[]): Outcome[] {
-  return outcomes.filter(({ n, sent }) => {
-    const alike = outcomes.filter((other) => other.n === n);
-    return (
-      sent !== null &&
-      alike.length > 1 &&
-      alike.every((other) => other.sent === sent)
-    );
-  });
-}
-
-/** The first run the branches are wrong about, or null when they allow for every one. */
-export function mistakeIn(
-  branches: readonly RawBranch[],
-  outcomes: readonly Outcome[],
-): Mistake | null {
-  for (const outcome of outcomes) {
-    const { sent } = outcome;
-    const possible = possibleIn(branches, outcome);
-    const claims = possible.filter(
-      ({ branch, tests }) => isCertain(branch) && !tests.includes(null),
-    );
-    if (claims.some(({ branch }) => literalIn(branch) !== sent)) {
-      return { kind: "wrong", outcome };
-    }
-    const allows = possible.some(
-      ({ branch }) => !isCertain(branch) || literalIn(branch) === sent,
-    );
-    if (sent !== null && !allows) {
-      return { kind: "missed", outcome };
-    }
-  }
-  return null;
-}
-
-function literalIn({ terminal }: RawBranch): unknown {
-  const { statusCode } = terminal;
-  return statusCode?.type === "literal" ? statusCode.value : null;
 }
