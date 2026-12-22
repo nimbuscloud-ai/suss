@@ -7,7 +7,7 @@
 import { handOffAt } from "@suss/extractor";
 
 import { pathKeyOf } from "../paths/lowering.js";
-import { bareTerminal, linesOf } from "../terminals.js";
+import { linesOf } from "../terminals.js";
 import { conditionsAtCall, testText } from "./fieldTests.js";
 import {
   AT_START,
@@ -483,18 +483,12 @@ interface LandingTerminal extends RawTerminal {
   readonly onReturn?: number;
 }
 
-/** A branch that reaches a call, with the index of its landing, which the split at the call copies onto the branches it makes. */
-export interface OnPath extends RawBranch {
-  readonly landing?: number;
-}
-
 /**
  * The hand-off a call makes, or null when every path of the function
  * comes back with the same response or none. A path that sent a status
  * and came back is listed as one that ends the caller too, and
- * `landedBranches` keeps it where the path's landing says so. The paths
- * that go on are listed as one without a test, since a path's landings
- * already say which calls it passed and how each one came back.
+ * `landedBranches` keeps it where the landing says so. The paths that go
+ * on aren't listed, since the state of a path past the call has them.
  */
 export function handOffOf(followed: FollowedRead): HandOffCall<GoNode> | null {
   const { call, read } = followed;
@@ -515,17 +509,10 @@ export function handOffOf(followed: FollowedRead): HandOffCall<GoNode> | null {
     return null;
   }
   const statement = pathKeyOf(call) ?? call;
-  const goesOn: RawBranch = {
-    conditions: [],
-    terminal: bareTerminal("return", call),
-    effects: [],
-    location: linesOf(call),
-    isDefault: true,
-  };
   const found = handOffAt(
     call,
     { line: statement.startPosition.row + 1 },
-    [...ends, goesOn],
+    ends,
     linesOf(call),
   );
   return { ...found, site: { ...found.site, writesResponse: true } };
@@ -533,17 +520,13 @@ export function handOffOf(followed: FollowedRead): HandOffCall<GoNode> | null {
 
 /** Each branch the split ended at a call, with what the function left open filled in from the path that got there. */
 export function landedBranches(
-  branches: readonly OnPath[],
-  landings: readonly Landing[],
+  branches: readonly RawBranch[],
+  landing: Landing,
   scope: GoResponseScope,
 ): RawBranch[] {
-  return branches.flatMap(({ landing: at, ...branch }): RawBranch[] => {
-    const landing = at === undefined ? undefined : landings[at];
-    if (landing === undefined) {
-      return [branch];
-    }
+  const { followed, before, ends } = landing;
+  return branches.flatMap((branch): RawBranch[] => {
     const { onReturn, ...terminal } = branch.terminal as LandingTerminal;
-    const { followed, before, ends } = landing;
     const conditions = conditionsAtCall(
       branch.conditions,
       followed,

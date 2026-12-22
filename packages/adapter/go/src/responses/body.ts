@@ -9,7 +9,6 @@ import {
   IdMap,
   IdSet,
   reachingEnd,
-  sharedGatingConditions,
   splitAtHandOffs,
   unmodeledFlowCondition,
 } from "@suss/extractor";
@@ -19,7 +18,6 @@ import { parameterNamesIn } from "../facts/names.js";
 import { unitConditionReader } from "../paths/bodyPaths.js";
 import { goExitsOf } from "../paths/exits.js";
 import { lowerGoBody } from "../paths/lowering.js";
-import { predicateOf } from "../paths/predicates.js";
 import { askAboutCallsOf, bareTerminal, linesOf } from "../terminals.js";
 import {
   bodyStepsOf,
@@ -53,7 +51,6 @@ import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoLowering } from "../paths/lowering.js";
 import type { PlacedStep } from "./builderSteps.js";
-import type { Landing, OnPath } from "./landings.js";
 import type {
   BodyRead,
   Ending,
@@ -268,42 +265,27 @@ export function readBody(scope: FollowingScope): BodyRead {
     canPanicLate && isRecovering(one)
       ? withMark(state, { kind: "unread", call: one.call, why: PANICKED_AFTER })
       : state;
-  // The split takes a call no path gets to for one that every path makes, so it isn't told of those.
-  const reached = handOffs.flatMap((handOff, index) => {
+  // The split is given one call at a time, since a path's state already says what the calls before it did.
+  const endedAtCalls = handOffs.flatMap(({ site, call, followed }, index) => {
     const key = enumerated.keys[index];
-    if (key === undefined || !isWithinStatementOf(handOff.call, key)) {
+    if (key === undefined || !isWithinStatementOf(call, key)) {
       return [];
     }
-    const { paths } = pathsTo(key);
-    return paths.length === 0 ? [] : [{ ...handOff, key, paths }];
-  });
-  const landings: Landing[] = [];
-  const reaching = reached.flatMap(({ site, followed: one, key }) => {
     const isItself = (step: Step) =>
-      step.kind === "called" && step.followed === one;
-    return onPaths(key, isItself).map(({ conditions, state }): OnPath => {
-      landings.push(landingOn(one, beforeCall(one, state), scope));
-      return {
+      step.kind === "called" && step.followed === followed;
+    return onPaths(key, isItself).flatMap(({ conditions, state }) => {
+      const landing = landingOn(followed, beforeCall(followed, state), scope);
+      const reaching: RawBranch = {
         conditions,
         ...reachingEnd(site),
         effects: [],
         ...placedIn(key),
         isDefault: false,
-        landing: landings.length - 1,
       };
+      const split = splitAtHandOffs([reaching], [site]);
+      return landedBranches(split, landing, scope);
     });
   });
-  const sites = reached.map(({ site, paths }) => ({
-    ...site,
-    preconditions: sharedGatingConditions(paths, (expression) =>
-      predicateOf(expression, run.db),
-    ),
-  }));
-  const endings = new Map(returned.map((one) => [one.branch.terminal, one]));
-  const split = splitAtHandOffs(
-    [...own, ...returned.map((one) => one.branch), ...reaching],
-    sites,
-  );
   const returnStatements = exits.flatMap((exit) =>
     exit.kind === "return" ? [exit.statement] : [],
   );
@@ -321,19 +303,11 @@ export function readBody(scope: FollowingScope): BodyRead {
   });
   return {
     scope,
-    ended: withoutCopies(
-      landedBranches(
-        split.filter((branch) => !endings.has(branch.terminal)),
-        landings,
-        scope,
-      ),
-    ),
-    returned: split.flatMap((branch) => {
-      const one = endings.get(branch.terminal);
-      return one === undefined
-        ? []
-        : [{ branch, ending: endingFor(one.ending) }];
-    }),
+    ended: withoutCopies([...endedAtCalls, ...own]),
+    returned: returned.map(({ branch, ending }) => ({
+      branch,
+      ending: endingFor(ending),
+    })),
     results,
     made: new Set([...made].filter((id) => givenBack.has(id))),
   };
