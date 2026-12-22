@@ -91,3 +91,46 @@ func droppedError(c *web.Context) {
     droppedError: ["201 when always"],
   });
 });
+
+it("sends what a method does when it is called on the writer a helper gives back", async () => {
+  const found = await sentByHandlers(
+    {
+      "app/app.go": `package app
+
+import "net/http"
+
+type reply struct{ w http.ResponseWriter }
+
+func (b *reply) writer() http.ResponseWriter { return b.w }
+
+func asJSON(w http.ResponseWriter) http.ResponseWriter {
+	w.Header().Set("Content-Type", "application/json")
+	return w
+}
+
+func byBuilder(w http.ResponseWriter, r *http.Request) {
+	b := &reply{w: w}
+	b.writer().WriteHeader(400)
+	w.WriteHeader(201)
+}
+
+func byFunction(w http.ResponseWriter, r *http.Request) {
+	asJSON(w).WriteHeader(400)
+	w.Write(nil)
+}
+
+func body(w http.ResponseWriter, r *http.Request) {
+	asJSON(w).Write(nil)
+	w.WriteHeader(400)
+}
+`,
+    },
+    "app/app.go",
+  );
+
+  expect(found).toEqual({
+    byBuilder: ["400 when always"],
+    byFunction: ["400 when always"],
+    body: ["200 when always"],
+  });
+});

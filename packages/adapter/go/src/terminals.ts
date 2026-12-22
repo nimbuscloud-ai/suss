@@ -344,7 +344,17 @@ interface MethodChain {
   readonly methods: readonly string[];
 }
 
-function methodChainOf(call: GoNode): MethodChain | null {
+/** Whether a call goes to the project's code and gives back the response object, as `b.writer()` does, so a chain starts at it. */
+function givesBackResponse(call: GoNode, scope: GoResponseScope): boolean {
+  return (
+    callsProjectCode(call, scope) && heldAt(call, scope)?.kind === "response"
+  );
+}
+
+function methodChainOf(
+  call: GoNode,
+  scope: GoResponseScope,
+): MethodChain | null {
   const callee = call.childForFieldName("function");
   const method = callee?.childForFieldName("field")?.text;
   const operand = callee?.childForFieldName("operand") ?? null;
@@ -356,8 +366,8 @@ function methodChainOf(call: GoNode): MethodChain | null {
     return null;
   }
   const inner =
-    operand.type === "call_expression"
-      ? methodChainOf(operand)
+    operand.type === "call_expression" && !givesBackResponse(operand, scope)
+      ? methodChainOf(operand, scope)
       : { root: operand, calls: [], methods: [] };
   return inner === null
     ? null
@@ -548,7 +558,7 @@ function encoderAt(
 
 const MATCHERS: CallMatchers = {
   parameterMethodCall: (call, match, scope) => {
-    const chain = methodChainOf(call);
+    const chain = methodChainOf(call, scope);
     const kept =
       chain === null
         ? null
@@ -793,7 +803,7 @@ export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
     if (flushed !== null) {
       return [{ call, status: flushed, sends: true }];
     }
-    const chain = methodChainOf(call);
+    const chain = methodChainOf(call, scope);
     const written = writes.find(
       ({ pattern }) =>
         pattern.type === "parameterMethodCall" &&
