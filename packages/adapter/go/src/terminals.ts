@@ -2,8 +2,9 @@
  * Which calls in a Go function send its response, as a pack's terminal
  * patterns describe them, and what each one sends. A pattern finds the
  * response object by a parameter's position or role. A function read as
- * a helper finds it in the parameter its caller passed the object to,
- * and reads each other parameter as the argument that call passed.
+ * a helper finds it in the parameter its caller passed the object to, or
+ * in a field of a builder it was given, and leaves a status or a body
+ * its caller passed for the reader to fill in at the call.
  *
  * The status comes from the innermost call of a chain and the body from
  * the outermost, as in the TypeScript adapter. A status the value engine
@@ -12,19 +13,18 @@
  * passed, through the fact source. `responses.ts` puts these on paths.
  */
 
-import { askResolution, nodeOfKey } from "@suss/resolution";
-import { scalarOf } from "@suss/values";
+import { askResolution } from "@suss/resolution";
 
-import {
-  enclosingFunction,
-  nameKey,
-  nodeKey,
-  valueKeyOf,
-} from "./facts/names.js";
+import { heldAt, LOST } from "./builders.js";
+import { nameKey, nodeKey, valueKeyOf } from "./facts/names.js";
 import { goReadSites } from "./pack.js";
 import { pathKeyOf } from "./paths/lowering.js";
-import { evaluatedValue } from "./values/evaluator.js";
+import { sentByName } from "./responses/passedOn.js";
+import { openText, settledScalar, valueAt } from "./responses/values.js";
+import { writesToName } from "./responses/writes.js";
+import { localDeclarationFor } from "./values/bindings.js";
 import { argumentsOf } from "./values/expressions.js";
+import { peelParens } from "./values/nodes.js";
 
 import type {
   EarlierStatusWrite,
@@ -36,18 +36,50 @@ import type {
   TerminalMatch,
   TerminalPattern,
 } from "@suss/extractor";
+import type { Held, KeptValues } from "./builders.js";
 import type { GoFactSource } from "./factSource.js";
 import type { GoFileNames } from "./facts/names.js";
 import type { GoNode } from "./parser.js";
 import type { GoRun } from "./paths/bodyPaths.js";
 import type { CalledFunction } from "./paths/deferred.js";
+import type { SentValue } from "./responses/values.js";
 
 /** What a Go pack says a handler sends its response through. */
 export interface GoResponsePatterns {
   readonly terminals: readonly TerminalPattern[];
   /** Calls that set the status a later terminal sends, besides the ones a terminal's `statusFrom` points to. */
   readonly statusWrites?: readonly StatusWritePattern[];
+  /** Library calls that take the response object and never send through it, as `http.MaxBytesReader` does. Any other call suss can't read may have sent. */
+  readonly neverSends?: readonly QuietCallee[];
+  /** Methods that send the status set so far. */
+  readonly flushes?: readonly FlushPattern[];
 }
+
+/**
+ * A method that sends the status set so far, or `otherwise` where the path
+ * set none, as `w.(http.Flusher).Flush()` does. A status written after it
+ * is too late, so this is for a library that keeps the first one.
+ */
+export interface FlushPattern {
+  /** The role of the parameter it is called on, from the pack's input mapping. */
+  readonly on: string;
+  readonly method: string;
+  readonly otherwise: number;
+}
+
+/** A library's function or method, in the form a `parameterArgumentCall` pattern gives it. */
+export type LibraryCallee = Extract<
+  TerminalMatch,
+  { type: "parameterArgumentCall" }
+>["callee"];
+
+/**
+ * A library call that takes the response object and sends nothing. Set
+ * `returnsResponse` when a method called on the result acts on the
+ * response, as `http.NewResponseController(w).Flush()` does. The result of
+ * `http.MaxBytesReader` is a body to read, so it leaves the flag out.
+ */
+export type QuietCallee = LibraryCallee & { readonly returnsResponse?: true };
 
 /**
  * Every call that sets a status a later terminal sends: the pack's own
@@ -58,49 +90,64 @@ export interface GoResponsePatterns {
 export function statusWritePatternsOf(
   patterns: GoResponsePatterns,
 ): StatusWritePattern[] {
-  const earlier = patterns.terminals.flatMap(
-    (pattern): StatusWritePattern[] => {
-      const write = pattern.statusFrom?.earlier;
-      return write?.method === undefined
-        ? []
-        : [
-            {
+  return statusWriteRulesOf(patterns).map((one) => one.pattern);
+}
+
+/** A pack's status write, and whether it sends the status there and then, which it does where the library keeps the first one. */
+interface StatusWriteRule {
+  readonly pattern: StatusWritePattern;
+  readonly sends: boolean;
+}
+
+function statusWriteRulesOf(patterns: GoResponsePatterns): StatusWriteRule[] {
+  const own = (patterns.statusWrites ?? []).map((pattern) => ({
+    pattern,
+    sends: false,
+  }));
+  const earlier = patterns.terminals.flatMap((pattern): StatusWriteRule[] => {
+    const write = pattern.statusFrom?.earlier;
+    return write?.method === undefined
+      ? []
+      : [
+          {
+            pattern: {
               type: "parameterMethodCall",
               parameterRole: write.on,
               method: write.method,
               statusArgument: write.at,
             },
-          ];
-    },
-  );
-  return [...(patterns.statusWrites ?? []), ...earlier];
+            sends: write.keeps === "first",
+          },
+        ];
+  });
+  return [...own, ...earlier];
 }
 
 /** How a terminal that sends a status written earlier on its path picks it: which write wins, and the status where the path wrote none. */
 export interface WrittenStatusRule {
   readonly keeps: EarlierStatusWrite["keeps"];
   readonly otherwise: StatusCode;
+  /** Whether only a write that sent its status counts, as for a terminal with a status of its own. */
+  readonly onlySent: boolean;
 }
 
-/**
- * The pattern's rule for a status written earlier on the path, from its
- * `statusFrom`, or from `sendsWrittenStatus`, which keeps the last write
- * the way the TypeScript adapter reads it. Null for a terminal that sends
- * only its own status or its default.
- */
+/** How a terminal whose own status is `own` picks the status its path sends. A status already sent makes one of its own too late. */
 export function writtenStatusRule(
-  pattern: TerminalPattern,
-): WrittenStatusRule | null {
-  const { statusFrom, extraction } = pattern;
-  if (statusFrom !== undefined) {
+  { statusFrom, extraction }: TerminalPattern,
+  own: StatusCode,
+): WrittenStatusRule {
+  if (own === null && statusFrom !== undefined) {
     return {
       keeps: statusFrom.earlier.keeps,
       otherwise: { type: "literal", value: statusFrom.otherwise },
+      onlySent: false,
     };
   }
-  return extraction.sendsWrittenStatus === true
-    ? { keeps: "last", otherwise: defaultStatusOf(extraction) }
-    : null;
+  const otherwise = own ?? defaultStatusOf(extraction);
+  if (own === null && extraction.sendsWrittenStatus === true) {
+    return { keeps: "last", otherwise, onlySent: false };
+  }
+  return { keeps: "first", otherwise, onlySent: true };
 }
 
 function defaultStatusOf(extraction: TerminalExtraction): StatusCode {
@@ -130,11 +177,27 @@ export interface GoResponseScope {
   /** The functions of the run a call can go to. */
   readonly functionsOf: (call: GoNode) => readonly CalledFunction[];
   readonly patterns: GoResponsePatterns;
-  /** The key of the name each parameter address refers to here, by `addressKey`. */
-  readonly objects: ReadonlyMap<string, string>;
+  /** The parameters and the receiver that have the response object, or a builder with it in a field, by their keys. */
+  readonly given: ReadonlyMap<string, Held>;
   /** For a function read as a helper, the argument its caller passed for each parameter, by the parameter's key. */
   readonly passed: ReadonlyMap<string, PassedArgument>;
+  /** For a function literal, the function it is written in. */
+  readonly outer?: GoResponseScope;
+  /** Which results of a call are the response object or a builder, or null for a call the reader doesn't follow. */
+  readonly resultsOf?: (call: GoNode) => readonly (Held | null)[] | null;
+  readonly kept: KeptValues;
+  /** Added to while the function's body is read. */
+  readonly readBack: FieldsReadBack;
+  readonly errorsSent: ErrorsSent;
+  /** False for the unit itself, whose tests of its parameters nothing can settle. */
+  readonly hasCaller: boolean;
 }
+
+/** Whether an error a function returns gets back to the framework, which responds with it. */
+export type ErrorsSent = "always" | "maybe" | "never";
+
+/** The fields a function stored a value in and then read it back from, by their builder. */
+export type FieldsReadBack = Map<string, Set<string>>;
 
 /** An argument a caller passed, and the scope it is read in. */
 export interface PassedArgument {
@@ -148,20 +211,24 @@ export type StatusCode = RawTerminal["statusCode"];
 export interface GoTerminalCall {
   /** The call that sends. For a stream encoder built on the writer, the call that encodes. */
   readonly call: GoNode;
-  /** The call the pattern matched, which builds the encoder when that is a different call. */
-  readonly matched: GoNode;
   /** The statement or header the lowering keys the call's paths on. */
   readonly statement: GoNode;
   readonly pattern: TerminalPattern;
   /** The status the call writes itself, or null for one it leaves to an earlier write or the pattern's default. */
   readonly status: StatusCode;
   readonly body: RawTerminal["body"];
+  /** Set for an error the function makes, which the framework responds with once the function returns it. */
+  readonly isError?: boolean;
+  /** Why the call may not send this response, for one that may not. Its paths also go on. */
+  readonly unsure?: string;
 }
 
 /** A call that sets the status a later terminal sends. */
 export interface GoStatusWrite {
   readonly call: GoNode;
   readonly status: StatusCode;
+  /** Whether the call sends the status itself, so a path that ends after it has responded. */
+  readonly sends: boolean;
 }
 
 /** The key a parameter address is looked up by. Null for an address into a property of the parameter, which a Go handler has no form of. */
@@ -192,45 +259,26 @@ export function parameterKey(
   return name === null ? null : nameKey(nodeKey(file, fn), name.text);
 }
 
-/** The response objects of a unit, from the roles its route gave each parameter. */
+/** The response objects of a unit by their parameters' keys, from the roles its route gave each parameter, at the addresses the pack's patterns use. */
 export function unitObjects(
   fn: GoNode,
   file: string,
   parameters: readonly RawParameter[],
-): Map<string, string> {
+  addressed: ReadonlySet<string>,
+): Map<string, Held> {
   const slots = parameterSlots(fn);
-  const objects = new Map<string, string>();
+  const objects = new Map<string, Held>();
   for (const parameter of parameters) {
     const key = parameterKey(file, fn, slots[parameter.position] ?? null);
-    if (key === null) {
-      continue;
-    }
-
-    objects.set(`position:${parameter.position}`, key);
-    if (parameter.role !== null) {
-      objects.set(`role:${parameter.role}`, key);
+    const addresses = [
+      `position:${parameter.position}`,
+      `role:${parameter.role}`,
+    ].filter((address) => addressed.has(address));
+    if (key !== null && addresses.length > 0) {
+      objects.set(key, { kind: "response", addresses });
     }
   }
   return objects;
-}
-
-/** The argument a caller passed for the parameter `node` reads, when this scope is a helper's and `node` is one. */
-export function passedFor(
-  node: GoNode,
-  scope: GoResponseScope,
-): PassedArgument | null {
-  return scope.passed.size === 0
-    ? null
-    : (scope.passed.get(valueKeyOf(scope.names, node)) ?? null);
-}
-
-/** The key of the response object an expression refers to, or null. */
-export function objectReferredTo(
-  node: GoNode,
-  scope: GoResponseScope,
-): string | null {
-  const key = valueKeyOf(scope.names, node);
-  return [...scope.objects.values()].includes(key) ? key : null;
 }
 
 /** Whether `node` refers to the response object at the address. */
@@ -240,35 +288,53 @@ function refersToObjectAt(
   scope: GoResponseScope,
 ): boolean {
   const wanted = addressKey(address);
-  const key = wanted === null ? undefined : scope.objects.get(wanted);
-  return key !== undefined && objectReferredTo(node, scope) === key;
+  const held = heldAt(node, scope);
+  return (
+    held?.kind === "response" &&
+    wanted !== null &&
+    held.addresses.includes(wanted)
+  );
 }
 
-/** The status the expression gives, read through a helper's caller when it is a parameter. */
-export function statusAt(node: GoNode, scope: GoResponseScope): StatusCode {
-  const passed = passedFor(node, scope);
-  if (passed !== null) {
-    return statusAt(passed.node, passed.scope);
+/** The status a value gives, or its text where it settles to no number. */
+export function statusOfValue(value: SentValue, run: GoRun): StatusCode {
+  if (value.kind === "written") {
+    const settled = settledScalar(value, run);
+    return typeof settled === "number"
+      ? { type: "literal", value: settled }
+      : { type: "dynamic", sourceText: value.node.text };
   }
-  const settled = scalarOf(evaluatedValue(node, scope.run.db));
-  return typeof settled === "number"
-    ? { type: "literal", value: settled }
-    : { type: "dynamic", sourceText: node.text };
+  return { type: "dynamic", sourceText: unsettledText(value) };
 }
 
-/** The body the expression sends, read through a helper's caller when it is a parameter. */
-export function bodyAt(
-  node: GoNode,
-  scope: GoResponseScope,
+/** The text a terminal includes for a value with no expression here, which for an open one the call that fills it reads back. */
+function unsettledText(value: Exclude<SentValue, { kind: "written" }>): string {
+  return value.kind === "zero" || value.kind === "unsettled"
+    ? value.text
+    : openText(value);
+}
+
+/** The body a value gives, with the JSON shape of its type. */
+export function bodyOfValue(
+  value: SentValue,
+  source: GoFactSource,
 ): RawTerminal["body"] {
-  const passed = passedFor(node, scope);
-  if (passed !== null) {
-    return bodyAt(passed.node, passed.scope);
+  if (value.kind === "written") {
+    const { node, file } = value;
+    return {
+      typeText: node.text,
+      shape: source.typeShapeOf?.(valueKeyOf(file, node)) ?? null,
+    };
   }
-  return {
-    typeText: node.text,
-    shape: scope.source.typeShapeOf?.(valueKeyOf(scope.names, node)) ?? null,
-  };
+  return { typeText: unsettledText(value), shape: null };
+}
+
+function statusAt(node: GoNode, scope: GoResponseScope): StatusCode {
+  return statusOfValue(valueAt(node, scope), scope.run);
+}
+
+function bodyAt(node: GoNode, scope: GoResponseScope): RawTerminal["body"] {
+  return bodyOfValue(valueAt(node, scope), scope.source);
 }
 
 /** A method call made on a value through a chain, `c.Status(201).JSON(x)`, with its calls innermost first. */
@@ -278,7 +344,17 @@ interface MethodChain {
   readonly methods: readonly string[];
 }
 
-function methodChainOf(call: GoNode): MethodChain | null {
+/** Whether a call goes to the project's code and gives back the response object, as `b.writer()` does, so a chain starts at it. */
+function givesBackResponse(call: GoNode, scope: GoResponseScope): boolean {
+  return (
+    callsProjectCode(call, scope) && heldAt(call, scope)?.kind === "response"
+  );
+}
+
+function methodChainOf(
+  call: GoNode,
+  scope: GoResponseScope,
+): MethodChain | null {
   const callee = call.childForFieldName("function");
   const method = callee?.childForFieldName("field")?.text;
   const operand = callee?.childForFieldName("operand") ?? null;
@@ -290,8 +366,8 @@ function methodChainOf(call: GoNode): MethodChain | null {
     return null;
   }
   const inner =
-    operand.type === "call_expression"
-      ? methodChainOf(operand)
+    operand.type === "call_expression" && !givesBackResponse(operand, scope)
+      ? methodChainOf(operand, scope)
       : { root: operand, calls: [], methods: [] };
   return inner === null
     ? null
@@ -322,10 +398,10 @@ function chainMatching(
 interface Matched {
   readonly statusCall: GoNode;
   readonly bodyCall: GoNode;
-  /** The call that sends, when it is not the call matched. */
-  readonly sends?: GoNode;
   /** The body, when the match reads it some other way than an argument. */
   readonly body?: RawTerminal["body"];
+  readonly isError?: boolean;
+  readonly unsure?: string;
 }
 
 type CallMatcher<M extends TerminalMatch = TerminalMatch> = (
@@ -375,9 +451,114 @@ function callsProjectCode(call: GoNode, scope: GoResponseScope): boolean {
   return scope.functionsOf(call).length > 0;
 }
 
+/** Whether the call goes to the library's function or method, and not to one of the project's with the same name. */
+function callsLibrary(
+  call: GoNode,
+  callee: LibraryCallee,
+  scope: GoResponseScope,
+): boolean {
+  const isWanted =
+    "functionName" in callee
+      ? callsFunction(call, callee.functionName, callee.requiresImport, scope)
+      : call.childForFieldName("function")?.childForFieldName("field")?.text ===
+        callee.methodName;
+  return isWanted && !callsProjectCode(call, scope);
+}
+
+/** The pack's entry for a call that never sends what it is passed, or null for any other call. */
+export function quietCalleeOf(
+  call: GoNode,
+  scope: GoResponseScope,
+): QuietCallee | null {
+  const { neverSends = [] } = scope.patterns;
+  return neverSends.find((callee) => callsLibrary(call, callee, scope)) ?? null;
+}
+
+/** Go calls a function that builds something `NewEncoder`, and one that writes returns a count and an error, so it isn't one of these. */
+const BUILDS = /^New[A-Z]/;
+
+/**
+ * The stream encoder a call builds on the response object, as
+ * `json.NewEncoder(w)` does, for a pack that lists the call as one that
+ * sends. The call that encodes is the one that sends.
+ */
+function encoderBuiltBy(call: GoNode, scope: GoResponseScope): Held | null {
+  for (const pattern of scope.patterns.terminals) {
+    const { match, extraction } = pattern;
+    if (
+      match.type === "parameterArgumentCall" &&
+      "functionName" in match.callee &&
+      BUILDS.test(match.callee.functionName) &&
+      extraction.statusCode === undefined &&
+      isPassedObjectAt(call, match, scope) &&
+      callsLibrary(call, match.callee, scope)
+    ) {
+      const through = { by: "encoder", pattern } as const;
+      return { kind: "response", addresses: [], through };
+    }
+  }
+  return null;
+}
+
+function isPassedObjectAt(
+  call: GoNode,
+  address: ParameterAddress,
+  scope: GoResponseScope,
+): boolean {
+  return argumentsOf(call).some((argument) =>
+    refersToObjectAt(argument, address, scope),
+  );
+}
+
+/** What a library call gives back that is still the response object: the encoder it built, or the wrapper a quiet call returned. Null for any other call. */
+export function givenBackBy(call: GoNode, scope: GoResponseScope): Held | null {
+  if (quietCalleeOf(call, scope)?.returnsResponse !== true) {
+    return encoderBuiltBy(call, scope);
+  }
+  const held = argumentsOf(call)
+    .map((one) => heldAt(one, scope))
+    .find((one) => one !== null);
+  if (held?.kind !== "response") {
+    return held === undefined ? null : LOST;
+  }
+  return held.through?.by === "encoder"
+    ? LOST
+    : { ...held, through: { by: "wrapper" } };
+}
+
+/** An encoder's `SetIndent` and `SetEscapeHTML` change how it writes, and write nothing. */
+const CONFIGURES = /^Set[A-Z]/;
+
+/** Whether suss knows that a call sends nothing and sets no status: the pack lists it, or it builds or sets up an encoder. */
+export function isQuiet(call: GoNode, scope: GoResponseScope): boolean {
+  const callee = call.childForFieldName("function");
+  const operand = callee?.childForFieldName("operand") ?? null;
+  const method = callee?.childForFieldName("field")?.text ?? "";
+  const isSetUp =
+    CONFIGURES.test(method) &&
+    operand !== null &&
+    encoderAt(operand, scope) !== null;
+  return (
+    isSetUp ||
+    quietCalleeOf(call, scope) !== null ||
+    encoderBuiltBy(call, scope) !== null
+  );
+}
+
+/** The pattern of the call that built the encoder a node gives, or null when it gives none. */
+function encoderAt(
+  node: GoNode,
+  scope: GoResponseScope,
+): TerminalPattern | null {
+  const held = heldAt(node, scope);
+  return held?.kind === "response" && held.through?.by === "encoder"
+    ? held.through.pattern
+    : null;
+}
+
 const MATCHERS: CallMatchers = {
   parameterMethodCall: (call, match, scope) => {
-    const chain = methodChainOf(call);
+    const chain = methodChainOf(call, scope);
     const kept =
       chain === null
         ? null
@@ -394,36 +575,30 @@ const MATCHERS: CallMatchers = {
     }
     return { statusCall: first, bodyCall: last };
   },
-  functionCall: (call, match, scope) =>
-    callsFunction(call, match.functionName, match.requiresImport, scope)
-      ? { statusCall: call, bodyCall: call }
-      : null,
-  parameterArgumentCall: (call, match, scope) => {
-    const named =
-      "functionName" in match.callee
-        ? callsFunction(
-            call,
-            match.callee.functionName,
-            match.callee.requiresImport,
-            scope,
-          )
-        : call.childForFieldName("function")?.childForFieldName("field")
-            ?.text === match.callee.methodName;
-    const handed = argumentsOf(call).some((argument) =>
-      refersToObjectAt(argument, match, scope),
-    );
-    if (!named || !handed || callsProjectCode(call, scope)) {
+  functionCall: (call, match, scope) => {
+    if (!callsFunction(call, match.functionName, match.requiresImport, scope)) {
       return null;
     }
-    const encoded = encodingThrough(call, scope);
-    return {
-      statusCall: call,
-      bodyCall: call,
-      ...(encoded === null
-        ? { body: { typeText: null, shape: { type: "unknown" } } }
-        : { sends: encoded.call, body: bodyAt(encoded.value, scope) }),
-    };
+    const matched = { statusCall: call, bodyCall: call };
+    if (isPassedResponse(call, scope) || !isGivenResponse(scope)) {
+      return matched;
+    }
+    const sent = errorSentBy(call, scope);
+    if (sent !== "never") {
+      const unsure = sent === "maybe" ? { unsure: DROPPED } : {};
+      return { ...matched, isError: true, ...unsure };
+    }
+    return isRunForItsEffect(call) &&
+      argumentsOf(call).some((one) => comesFromResponse(one, scope))
+      ? { ...matched, unsure: OTHER_WRITER }
+      : null;
   },
+  parameterArgumentCall: (call, match, scope) =>
+    isPassedObjectAt(call, match, scope) &&
+    callsLibrary(call, match.callee, scope) &&
+    encoderBuiltBy(call, scope) === null
+      ? { statusCall: call, bodyCall: call, body: UNREAD_BODY }
+      : null,
   returnShape: null,
   returnStatement: null,
   throwExpression: null,
@@ -433,37 +608,104 @@ const MATCHERS: CallMatchers = {
   parameterPropertyWrite: null,
 };
 
+const UNREAD_BODY: RawTerminal["body"] = {
+  typeText: null,
+  shape: { type: "unknown" },
+};
+
 /**
- * The call that encodes a value through a stream encoder built at
- * `builder`, as `json.NewEncoder(w).Encode(v)` encodes `v`, chained or
- * through the name the encoder is kept in, and the value it encodes.
+ * A call a pack lists by its function sends this response when it is
+ * passed the response object, as `http.Error(w, "no", 500)` is, and not
+ * when it is passed another writer. One that is passed neither, such as
+ * `web.NewHTTPError(400)`, makes an error, which the framework sends when
+ * the function returns it. A function that was never given the response
+ * object can't tell the two apart, and then the call counts.
  */
-function encodingThrough(
-  builder: GoNode,
+function isPassedResponse(call: GoNode, scope: GoResponseScope): boolean {
+  return argumentsOf(call).some((argument) => {
+    const held = heldAt(argument, scope);
+    return held?.kind === "response" && held.through?.by !== "encoder";
+  });
+}
+
+const DROPPED =
+  "the error can be replaced or left out before the framework gets it, and then this status isn't sent";
+
+const OTHER_WRITER =
+  "the call is passed something that comes from the response, and suss can't tell whether that is what sends it";
+
+/** Whether nothing uses what a call gives back, so it isn't an error the function makes. */
+function isRunForItsEffect(call: GoNode): boolean {
+  return call.parent !== null && RUNS_A_CALL.has(call.parent.type);
+}
+
+const RUNS_A_CALL: ReadonlySet<string> = new Set([
+  "expression_statement",
+  "go_statement",
+  "defer_statement",
+]);
+
+/** Whether an expression is a field or a method of the response object, as `c.Writer` and `c.Response()` are, itself or through a name it was given. */
+function comesFromResponse(
+  node: GoNode,
   scope: GoResponseScope,
-): { call: GoNode; value: GoNode } | null {
-  const builderKey = nodeKey(scope.file, builder);
-  const encodes = (call: GoNode): GoNode | null => {
-    const found = scope.source.encodedOf?.(nodeKey(scope.file, call)) ?? null;
-    const operand = call
-      .childForFieldName("function")
-      ?.childForFieldName("operand");
-    const builtThere =
-      operand?.id === builder.id ||
-      (operand?.type === "identifier" &&
-        scope.source.writtenAs(valueKeyOf(scope.names, operand)) ===
-          builderKey);
-    return found === null || !builtThere
-      ? null
-      : (argumentsOf(call)[0] ?? null);
-  };
-  for (const call of ownCalls(scope.fn)) {
-    const value = encodes(call);
-    if (value !== null) {
-      return { call, value };
-    }
+  seen: ReadonlySet<number> = new Set(),
+): boolean {
+  const name = chainStart(node);
+  if (heldAt(name, scope)?.kind === "response") {
+    return true;
   }
-  return null;
+  const declared = localDeclarationFor(name)?.name;
+  return (
+    declared !== undefined &&
+    !seen.has(declared.id) &&
+    writesToName(declared).some(
+      ({ value }) =>
+        value !== null &&
+        comesFromResponse(value, scope, new Set([...seen, declared.id])),
+    )
+  );
+}
+
+/** What a chain of fields and methods starts at, as `c` in `c.Response().Writer`. */
+function chainStart(node: GoNode): GoNode {
+  const bare = peelParens(node);
+  const before =
+    bare.childForFieldName("operand") ?? bare.childForFieldName("function");
+  return before === null ? bare : chainStart(before);
+}
+
+/** Whether the framework gets the error a call makes, or that a chain of calls on it does. */
+function errorSentBy(call: GoNode, scope: GoResponseScope): ErrorsSent {
+  const made = chainFrom(call);
+  const list = made.parent;
+  const isReturned =
+    list?.type === "expression_list" &&
+    list.parent?.type === "return_statement";
+  return isReturned ? scope.errorsSent : sentByName(made, scope);
+}
+
+function isGivenResponse({ given, outer }: GoResponseScope): boolean {
+  return given.size > 0 || (outer !== undefined && isGivenResponse(outer));
+}
+
+/** The call that encodes a value with an encoder built on the response object, as `Encode` does in `json.NewEncoder(w).Encode(v)`. */
+function encodingAt(
+  call: GoNode,
+  scope: GoResponseScope,
+): Omit<GoTerminalCall, "statement"> | null {
+  const operand = call
+    .childForFieldName("function")
+    ?.childForFieldName("operand");
+  const pattern =
+    operand === undefined || operand === null
+      ? null
+      : encoderAt(operand, scope);
+  const encoded = scope.source.encodedOf?.(nodeKey(scope.file, call)) ?? null;
+  const [value] = argumentsOf(call);
+  return pattern === null || encoded === null || value === undefined
+    ? null
+    : { call, pattern, status: null, body: bodyAt(value, scope) };
 }
 
 /**
@@ -526,95 +768,111 @@ function bodyOf(
 
 /** Each call in the function's own body that a terminal pattern says sends the response. */
 export function terminalCallsIn(scope: GoResponseScope): GoTerminalCall[] {
-  const found: GoTerminalCall[] = [];
-  for (const call of ownCalls(scope.fn)) {
-    for (const pattern of scope.patterns.terminals) {
-      const matched = matcherFor(pattern.match)?.(call, pattern.match, scope);
-      const sends = matched?.sends ?? call;
-      const statement = pathKeyOf(sends);
-      if (matched === null || matched === undefined || statement === null) {
-        continue;
-      }
-
-      found.push({
-        call: sends,
-        matched: call,
-        statement,
-        pattern,
-        status: statusOf(pattern.extraction, matched.statusCall, scope),
-        body:
-          matched.body ?? bodyOf(pattern.extraction, matched.bodyCall, scope),
-      });
-      break;
-    }
-  }
-  return found;
+  return ownCalls(scope.fn).flatMap((call) => {
+    const statement = pathKeyOf(call);
+    const found = encodingAt(call, scope) ?? sendingAt(call, scope);
+    return found === null || statement === null
+      ? []
+      : [{ ...found, statement }];
+  });
 }
 
-/** Each call in the function's own body that sets the status a later terminal sends. */
+function sendingAt(
+  call: GoNode,
+  scope: GoResponseScope,
+): Omit<GoTerminalCall, "statement"> | null {
+  for (const pattern of scope.patterns.terminals) {
+    const { match, extraction } = pattern;
+    const matched = matcherFor(match)?.(call, match, scope) ?? null;
+    if (matched !== null) {
+      const status = statusOf(extraction, matched.statusCall, scope);
+      const body = matched.body ?? bodyOf(extraction, matched.bodyCall, scope);
+      const { isError = false, unsure } = matched;
+      const sends = { call, pattern, status, body, isError };
+      return unsure === undefined ? sends : { ...sends, unsure };
+    }
+  }
+  return null;
+}
+
+/** Each call in the function's own body that sets the status a later terminal sends, or sends the status itself. */
 export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
-  const writes = statusWritePatternsOf(scope.patterns);
+  const writes = statusWriteRulesOf(scope.patterns);
   return ownCalls(scope.fn).flatMap((call) => {
-    const chain = methodChainOf(call);
+    const flushed = flushedBy(call, scope);
+    if (flushed !== null) {
+      return [{ call, status: flushed, sends: true }];
+    }
+    const chain = methodChainOf(call, scope);
     const written = writes.find(
-      (write) =>
-        write.type === "parameterMethodCall" &&
+      ({ pattern }) =>
+        pattern.type === "parameterMethodCall" &&
         chain !== null &&
-        chainMatching(chain, [write.method], write.passThroughMethods) !==
+        chainMatching(chain, [pattern.method], pattern.passThroughMethods) !==
           null &&
-        refersToObjectAt(chain.root, write, scope),
+        refersToObjectAt(chain.root, pattern, scope),
     );
-    if (written?.type !== "parameterMethodCall") {
+    if (written?.pattern.type !== "parameterMethodCall") {
       return [];
     }
-    const node = argumentsOf(call)[written.statusArgument];
+    const node = argumentsOf(call)[written.pattern.statusArgument];
     return [
       {
         call,
         status: node === undefined ? null : statusAt(node, scope),
+        sends: written.sends,
       },
     ];
   });
 }
 
 /**
- * Where the function's own body keeps the response object for later, in
- * a struct literal or in a field, as a response builder does. A call
- * suss doesn't follow may send through it from there.
+ * The status a call sends by flushing the response, or null when it
+ * doesn't flush. A flush through a wrapper, such as a response
+ * controller, can fail and send nothing, so that one isn't read here.
  */
-export function escapesIn(scope: GoResponseScope): GoNode[] {
-  const { db } = scope.run;
-  const roots = rootsOf(scope.run);
-  const nodeAt = (key: string) => nodeOfKey(roots, key);
-  const kept = [...new Set(scope.objects.values())].flatMap((key) => [
-    ...db.lookup("holdsProperty", 2, key).map((row) => nodeAt(String(row[0]))),
-    ...db
-      .lookup("assigns", 1, key)
-      .map((row) => assignmentOf(nodeAt(String(row[0])))),
-  ]);
-  return kept.flatMap((node) =>
-    node !== null && enclosingFunction(node)?.id === scope.fn.id ? [node] : [],
+function flushedBy(call: GoNode, scope: GoResponseScope): StatusCode {
+  const callee = call.childForFieldName("function");
+  const method = callee?.childForFieldName("field")?.text;
+  const on = callee?.childForFieldName("operand") ?? null;
+  const held = on === null ? null : heldAt(on, scope);
+  if (held?.kind !== "response" || held.through?.by === "wrapper") {
+    return null;
+  }
+  const flush = (scope.patterns.flushes ?? []).find(
+    (one) =>
+      one.method === method &&
+      held.addresses.includes(addressKey({ parameterRole: one.on }) ?? ""),
   );
+  return flush === undefined
+    ? null
+    : { type: "literal", value: flush.otherwise };
 }
 
-/** The assignment statement an `assigns` row's target is written on the left of, so the escape reads as the whole `s.w = w`. */
-function assignmentOf(target: GoNode | null): GoNode | null {
-  return target?.parent?.parent ?? target;
-}
+const methodsListed = new WeakMap<GoResponsePatterns, ReadonlySet<string>>();
 
-const rootsByRun = new WeakMap<GoRun["read"], Map<string, GoNode>>();
-
-function rootsOf(run: GoRun): Map<string, GoNode> {
-  const known = rootsByRun.get(run.read);
+/** Every method of the response object that a pack lists as sending or setting a status. */
+export function listedMethods(
+  patterns: GoResponsePatterns,
+): ReadonlySet<string> {
+  const known = methodsListed.get(patterns);
   if (known !== undefined) {
     return known;
   }
-  const roots = new Map(run.read.files.map((file) => [file.path, file.root]));
-  rootsByRun.set(run.read, roots);
-  return roots;
+  const listed = new Set([
+    ...patterns.terminals.flatMap(({ match }) =>
+      match.type === "parameterMethodCall" ? match.methodChain : [],
+    ),
+    ...statusWritePatternsOf(patterns).flatMap((pattern) =>
+      pattern.type === "parameterMethodCall" ? [pattern.method] : [],
+    ),
+    ...(patterns.flushes ?? []).map(({ method }) => method),
+  ]);
+  methodsListed.set(patterns, listed);
+  return listed;
 }
 
-/** The whole chain a call is the start of, `NewBuilder(w).WithStatus(404).Write()` for `NewBuilder(w)`. */
+/** The whole chain a call is the start of,`NewBuilder(w).WithStatus(404).Write()` for `NewBuilder(w)`. */
 export function chainFrom(call: GoNode): GoNode {
   const parent = call.parent;
   const outer = parent?.type === "selector_expression" ? parent.parent : null;
@@ -645,28 +903,19 @@ export function bareTerminal(
   };
 }
 
-/**
- * What a pattern's terminal sends on a path: the status it writes
- * itself, or the one the path's earlier writes give it under the
- * pattern's rule, or the pattern's default.
- */
+/** What a pattern's terminal sends on a path, with the status the path gives it. */
 export function terminalOf(
   pattern: TerminalPattern,
   at: GoNode,
-  own: { status: StatusCode; body: RawTerminal["body"] },
-  written: WrittenStatus | null,
+  body: RawTerminal["body"],
+  { status, doubt }: WrittenStatus,
 ): RawTerminal {
-  const fromPath = own.status === null ? written : null;
   return {
     ...bareTerminal(pattern.kind, at),
-    statusCode:
-      own.status ??
-      (fromPath === null
-        ? defaultStatusOf(pattern.extraction)
-        : fromPath.status),
-    body: own.body,
+    statusCode: status,
+    body,
     ...(pattern.producesResponse === true ? { producesResponse: true } : {}),
-    ...(fromPath?.doubt === undefined ? {} : { statusDoubt: fromPath.doubt }),
+    ...(doubt === undefined ? {} : { statusDoubt: doubt }),
   };
 }
 
