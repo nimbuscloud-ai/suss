@@ -1,0 +1,3 @@
+{
+  "src/macros/tokens.ts": "textInside takes the text between a macro token tree's delimiters so it can be parsed again, which is not a string's quotes"
+}
