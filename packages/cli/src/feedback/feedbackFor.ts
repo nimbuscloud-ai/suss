@@ -6,16 +6,18 @@
  * A report is a link to a GitHub form and a draft of the rest, and suss
  * posts nothing. The link fills only fields from lists suss keeps, so
  * nothing from the user's code reaches GitHub until the user pastes it
- * there. A wrong finding, a missed bug and a crash open issue forms. A
- * support request opens the Ideas discussion form after a search, so
- * people vote on one request per library instead of filing it again.
+ * there. A support request opens the Ideas discussion form after a
+ * search, so people vote on one request per library instead of filing it
+ * again. Every other kind opens an issue form.
  */
 
 import {
   errorText,
   filesOf,
   findingText,
+  projectScript,
   reproductionSkeleton,
+  runTimesText,
   saidText,
   stringAt,
   summaryText,
@@ -39,6 +41,7 @@ export const FEEDBACK_KINDS = [
   "missed-bug",
   "support-request",
   "crash",
+  "slow",
 ] as const;
 
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
@@ -64,7 +67,7 @@ export interface FeedbackFacts {
   severity?: string;
   /** What the person, or their agent, said went wrong, in their words. */
   what?: string;
-  /** The command or tool call that was running, for a crash. */
+  /** The command or tool call that was running, for a crash or a slow run. */
   command?: string;
   /** The lines `ask` gave under needs, or what a run said it could not read. */
   needs?: readonly string[];
@@ -288,6 +291,44 @@ const KINDS: Record<FeedbackKind, KindSpec> = {
     ],
     offer: ({ link }) =>
       `This looks like a bug in suss. Report it with the error above. ${NOT_POSTED}: ${link}`,
+  },
+  slow: {
+    summary: "a run that takes too long",
+    fills: ["library", "language", ...ENVIRONMENT],
+    title: () => "Slow: ",
+    link: (title, prefill) => issueFormLink("slow_run.yml", title, prefill),
+    sections: (facts, fields) => [
+      section(
+        "command",
+        "What you ran",
+        facts.command,
+        "The suss command, or the agent's tool call, that was slow. `suss check` prints every `suss extract` it runs with the time it took, so add the slowest of those.",
+      ),
+      {
+        id: "times",
+        label: "How long it took, and what you expected",
+        text: runTimesText(facts.what),
+      },
+      section(
+        "steps",
+        "Where the time went",
+        null,
+        "Paste what `--timing` printed for the slow run, from `Timing:` to the `cache:` line. Those lines have only the names of suss's own steps, times and counts. Leave out the lines around them, such as the one that starts with `Wrote`, because they can have paths and names from your project. If the run never finished, say how long you waited.",
+      ),
+      section(
+        "size",
+        "How big the project is",
+        null,
+        "About how many files suss reads, such as 600 TypeScript files.",
+      ),
+      {
+        id: "reproduction",
+        label: "Reproduction",
+        text: projectScript(fields.language),
+      },
+    ],
+    offer: ({ link }) =>
+      `If suss takes too long here, report it. ${NOT_POSTED}: ${link}`,
   },
 };
 

@@ -437,7 +437,7 @@ describe("the suss MCP server", () => {
     }
   });
 
-  it.each(["wrong-finding", "missed-bug", "support-request", "crash"])(
+  it.each(["wrong-finding", "missed-bug", "support-request", "crash", "slow"])(
     "keeps every made-up name out of a %s link, whatever the agent passes",
     async (kind) => {
       const names = [

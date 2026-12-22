@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in suss does not work as it should, and it is not a wrong finding, a missed bug or a crash.
+description: Something in suss does not work as it should, and it is not a wrong finding, a missed bug, a crash or a slow run.
 labels: ["bug"]
 body:
   - type: markdown

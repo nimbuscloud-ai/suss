@@ -157,6 +157,7 @@ describe("asking the MCP server to run a command", () => {
 
     expect(Date.now() - started).toBeLessThan(2500);
     expect(run.failure).toBeDefined();
+    expect(run.late).toBe(true);
   });
 });
 

@@ -209,6 +209,7 @@ function runCli(suss, args, options) {
       stdout: "",
       stderr: "",
       failure: "suss had no time left to run",
+      late: true,
     });
   }
   return new Promise((resolve) => {
@@ -260,6 +261,7 @@ function runCli(suss, args, options) {
         ...(late
           ? {
               failure: `suss did not finish within ${spokenLimit(options.limitMs ?? options.timeoutMs)}`,
+              late,
             }
           : {}),
       });

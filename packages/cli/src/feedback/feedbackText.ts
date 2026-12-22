@@ -31,7 +31,7 @@ export function renderFeedbackKinds(
 ): string {
   const width = Math.max(...FEEDBACK_KINDS.map((kind) => kind.length));
   return [
-    "Four ways to report a problem with suss. Nothing is posted until you submit the form.",
+    "Five ways to report a problem with suss. Nothing is posted until you submit the form.",
     ...FEEDBACK_KINDS.flatMap((kind) => {
       const report = reports[kind];
       return [

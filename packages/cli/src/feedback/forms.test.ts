@@ -152,6 +152,7 @@ describe("every form", () => {
       "enhancement",
       "missed bug",
       "pack request",
+      "slow",
       "wrong finding",
     ]);
   });
