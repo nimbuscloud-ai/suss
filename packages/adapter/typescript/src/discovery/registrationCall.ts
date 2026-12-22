@@ -24,7 +24,7 @@ import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
 import { functionNameOrAnon } from "./graphqlShared.js";
-import { importDeclarationsOf } from "./importScan.js";
+import { loadsOfModules } from "./importScan.js";
 import {
   type BesideMounts,
   type MountBeside,
@@ -626,7 +626,7 @@ export function storeCanFindSubjects(
   if (resolution === undefined) {
     return false;
   }
-  if (importDeclarationsOf(sourceFile, [match.importModule]).length > 0) {
+  if (loadsOfModules(sourceFile, [match.importModule]).length > 0) {
     return true;
   }
   return methods.length > 0 && callsOnCallResult(sourceFile, methods);
