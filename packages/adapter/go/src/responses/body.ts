@@ -57,7 +57,11 @@ import {
   withMark,
 } from "./state.js";
 import { statusVariablesOf } from "./values.js";
-import { isWithinStatementOf, stepsWithoutPaths } from "./withoutPaths.js";
+import {
+  isWithinStatementOf,
+  jumpsBackTo,
+  stepsWithoutPaths,
+} from "./withoutPaths.js";
 import { terminalOn } from "./written.js";
 
 import type {
@@ -183,10 +187,12 @@ export function readBody(scope: FollowingScope): BodyRead {
     const steps = isWithinStatementOf(node, key) ? [step] : inDoubt(step, node);
     stepsAt.set(key, [...(stepsAt.get(key) ?? []), ...steps]);
   });
+  const { gotoLabels } = enumerated.lowered;
   const body = {
     fn,
     exits: new IdSet(exits.map(({ statement }) => statement)),
-    gotoLabels: enumerated.lowered.gotoLabels,
+    gotoLabels,
+    jumpsBack: jumpsBackTo(gotoLabels, fn),
   };
   /** The steps a path took, up to the step that got it to `at` when it stops there. */
   const stepsTo = (

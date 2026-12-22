@@ -24,6 +24,8 @@ interface Body {
   readonly exits: IdSet<GoNode>;
   /** The labeled statements a `goto` jumps to. */
   readonly gotoLabels: readonly GoNode[];
+  /** Whether one of them is jumped to from after it. */
+  readonly jumpsBack: boolean;
 }
 
 /** The steps a path has passed by `at`, or by the end of the function when it is null. */
@@ -113,15 +115,21 @@ function contains(around: GoNode, node: GoNode): boolean {
 
 const GOTOS: ReadonlySet<string> = new Set(["goto_statement"]);
 
-function jumpsBack({ fn, gotoLabels }: Body): boolean {
-  return ownNodesOfType(fn, GOTOS).some((jump) =>
-    gotoLabels.some((label) => label.startIndex < jump.startIndex),
+/** Whether a `goto` of the function jumps to one of the labels from after it. */
+export function jumpsBackTo(
+  gotoLabels: readonly GoNode[],
+  fn: GoNode,
+): boolean {
+  return gotoLabels.some((label) =>
+    ownNodesOfType(fn, GOTOS).some(
+      (jump) => label.startIndex < jump.startIndex,
+    ),
   );
 }
 
 /** Whether some path can run the node and get to `at` after it. */
 function canComeBefore(at: GoNode | null, node: GoNode, body: Body): boolean {
-  if (at === null || jumpsBack(body)) {
+  if (at === null || body.jumpsBack) {
     return canGoOnPast(node, body.fn, body.exits);
   }
 

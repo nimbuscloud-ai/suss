@@ -4,6 +4,7 @@
  * reader is back at the call.
  */
 
+import { IdSet } from "@suss/extractor";
 import { isObserved } from "@suss/resolution";
 import { scalarOf } from "@suss/values";
 
@@ -151,16 +152,13 @@ export function statusVariablesOf(scope: GoResponseScope): ReadonlySet<string> {
   if (known !== undefined) {
     return known;
   }
-  const passed = ownNodesOfType(scope.fn, ARGUMENTS).flatMap(
-    ({ namedChildren }) => namedChildren,
-  );
-  const keys = passed.flatMap((argument) => {
-    const declared =
-      argument.type === "identifier" ? localDeclarationFor(argument) : null;
-    return declared !== null && decidesStatus(declared.name, scope)
-      ? (keyOfLocal(declared.name, scope.file) ?? [])
-      : [];
-  });
+  const passed = ownNodesOfType(scope.fn, ARGUMENTS)
+    .flatMap(({ namedChildren }) => namedChildren)
+    .filter(({ type }) => type === "identifier")
+    .flatMap((argument) => localDeclarationFor(argument)?.name ?? []);
+  const keys = [...new IdSet(passed)]
+    .filter((declaration) => decidesStatus(declaration, scope))
+    .flatMap((declaration) => keyOfLocal(declaration, scope.file) ?? []);
   const found = new Set(keys);
   statusVariables.set(scope, found);
   return found;
@@ -182,8 +180,23 @@ function decidesStatus(declaration: GoNode, scope: GoResponseScope): boolean {
       ({ value, taken }) =>
         value !== null &&
         taken === null &&
+        !isMethodUnread(value, scope.run) &&
         isStatus(settledIn({ run: scope.run, known: new Map() }, value)),
     )
+  );
+}
+
+/**
+ * Whether a value comes from a method or a package function suss doesn't
+ * read, as in `err = store.Save(order)`. Those are most of what a handler
+ * writes to its variables, and evaluating one means evaluating the
+ * handler up to it, for a value that is never settled.
+ */
+function isMethodUnread(value: GoNode, run: GoRun): boolean {
+  return (
+    value.type === "call_expression" &&
+    value.childForFieldName("function")?.type === "selector_expression" &&
+    calledDefinition(value, run.db) === null
   );
 }
 
