@@ -13,7 +13,7 @@
  */
 
 import { readUnsettledKeys } from "@suss/behavioral-ir";
-import { typeDefinitionKey } from "@suss/ir-core";
+import { ownValue, typeDefinitionKey } from "@suss/ir-core";
 
 import { markedLow } from "../confidence.js";
 import { asExtracted } from "../spelledOut.js";
@@ -194,8 +194,10 @@ function reasonsFor(
     return [];
   }
   const where = owner.kind === "definition" ? owner.name : "the body";
-  const present = keys.filter((key) => record.properties[key] !== undefined);
-  const absent = keys.filter((key) => record.properties[key] === undefined);
+  const isPresent = (key: string): boolean =>
+    ownValue(record.properties, key) !== undefined;
+  const present = keys.filter(isPresent);
+  const absent = keys.filter((key) => !isPresent(key));
   const grouped = new Map<string, { entry: UnsettledKey; keys: string[] }>();
   for (const entry of own) {
     const covered =

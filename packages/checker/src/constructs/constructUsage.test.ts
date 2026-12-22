@@ -705,6 +705,36 @@ describe("constructUsage on the shapes a call can take", () => {
   it("leaves a response under 300 out of the ways the helper fails", () => {
     expect(usage.outcomes).toEqual([]);
   });
+
+  it("passes nothing for a destructured parameter called constructor that the object leaves out", () => {
+    const usageWith = (name: string) => {
+      const { lookup } = store();
+      const findKind = structuredClone(lookup);
+      findKind.inputs = [name, "include"].map((each) => ({
+        type: "parameter" as const,
+        name: each,
+        position: 0,
+        role: each,
+        shape: null,
+      }));
+      for (const written of findKind.transitions[0]?.provenance ?? []) {
+        written.from = [{ type: "input", inputRef: name, path: [] }];
+      }
+      const args = [object({ kind: "string", value: "u1" })];
+      const caller = unit({
+        id: "render",
+        file: "src/render.ts",
+        effects: [call("lookup", findKind, args, 4)],
+      });
+      return usageOf([findKind, caller], [findKind]).groups;
+    };
+
+    for (const name of ["kind", "constructor"]) {
+      expect(usageWith(name).map((group) => group.values)).toEqual([
+        [{ parameter: name, blanked: null }],
+      ]);
+    }
+  });
 });
 
 describe("constructUsage on a helper that touches storage only through another", () => {
