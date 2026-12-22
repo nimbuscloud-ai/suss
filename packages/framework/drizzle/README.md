@@ -1,35 +1,39 @@
 # @suss/framework-drizzle
 
-Pattern pack for [Drizzle ORM](https://orm.drizzle.team/). It matches query-builder calls in TypeScript and records `interaction(class: "storage-access")` effects on the transitions that contain them.
+Storage pack for [Drizzle ORM](https://orm.drizzle.team/) in TypeScript and JavaScript.
 
-## What this package is
+```sh
+suss extract -f express -f drizzle
+```
 
-`@suss/framework-drizzle` exports a `PatternPack` with an empty `discovery` list and no terminals. Drizzle calls become effects on handlers and services that another pack discovered. Run it alongside a handler pack such as Express or Lambda, or the effects have nothing to attach to.
+```ts
+import { eq } from "drizzle-orm";
+import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 
-Drizzle writes a query as a method chain. Each supported form has one anchor call that the pack reads the chain at, once per chain, and it reads the rest of the chain from the calls made on the anchor's result, however far out each one is:
+export const orders = pgTable("orders", { id: uuid("id"), status: text("status") });
 
-| Written as | Anchor |
-| --- | --- |
-| `db.select({...}).from(users).where(...)` | `.from(t)` |
-| `db.insert(users).values({...})` | `db.insert(t)` |
-| `db.update(users).set({...}).where(...)` | `db.update(t)` |
-| `db.delete(users).where(...)` | `db.delete(t)` |
-| `db.query.users.findMany({...})` | `.findMany()` / `.findFirst()` |
-| ``db.execute(sql`SELECT ...`)`` | `db.execute(s)` |
+export async function cancelOrder(id: string) {
+  await db.update(orders).set({ status: "cancelled" }).where(eq(orders.id, id));
+}
+```
 
-The pack checks the receiver by its type. The type's symbol has to be declared under `node_modules/drizzle-orm/`. That covers a `drizzle(...)` result from any driver entry point, a wrapped `ctx.db`, and the `tx` passed to a transaction callback, so the pack does not have to list the drivers. A project read before its dependencies are installed has no types, so a database the source makes with `drizzle(...)`, imported from `drizzle-orm` or one of its driver subpaths, counts as well. A select call kept in a variable before `.from`, `const query = db.select(); query.from(users)`, is read the same as one written in place.
+## What suss reads
 
-The table name comes from the schema declaration. The recognizer follows the table identifier back to its `pgTable("users", {...})` declaration (or `mysqlTable` / `sqliteTable`) and takes the first string argument, so the summary records the SQL table name. When the declaration cannot be resolved, the table comes out null and does not pair with anything.
-
-A relational query picks its table by a key, as in `db.query.users`. Drizzle types that key as a member of the schema passed to `drizzle(client, { schema })`, so the recognizer follows it to the schema export and on to the same table factory call. The key itself is never used as the table name, since a schema can export `accountDim = pgTable("dim_account", ...)`. When the key cannot be followed, for example because the database was made without a schema, the table comes out null.
-
-Fields and selectors come from the chain. A select's object argument gives the columns it returns. `.values(...)` and `.set(...)` give the columns a write touches. `.where(...)` gives the selector: every column the condition reads off the table expression, through the operator calls it is built from, such as `and(eq(users.id, id), isNull(users.deletedAt))`.
-
-A statement passed to `db.execute` as a tagged template is parsed as SQL instead, so a join comes out as one effect per table. An interpolated schema object resolves through the same table factory call.
+| You write | suss records |
+|---|---|
+| `db.select({ id: orders.id }).from(orders).where(...)` | a read on SQL table `"orders"` (and `selectDistinct`), with the selected object's keys as fields (`["*"]` when omitted) and columns in `.where(...)` as the selector |
+| `db.insert(orders).values({ ... })` | a write on `"orders"`, with `.values(...)` keys as fields (`["*"]` when omitted) |
+| `db.update(orders).set({ ... }).where(...)` | a write on `"orders"`, with `.set(...)` keys as fields and `.where(...)` columns as the selector |
+| `db.delete(orders).where(...)` | a write of `["*"]` on `"orders"`, with `.where(...)` columns as the selector |
+| `db.query.orders.findMany({ columns, with })`, `.findFirst(...)` | a read on the SQL table behind `orders` in the Drizzle schema, recording `columns` and `with` keys (`["*"]` when omitted) |
+| `` db.execute(sql`SELECT ... FROM ${orders}`) `` | SQL reads and writes parsed per table, resolving interpolated `pgTable`, `mysqlTable`, and `sqliteTable` declarations to their SQL names |
+| `drizzle(...)` clients, `ctx.db` wrappers, transaction `tx` parameters | calls across any Drizzle driver, matched by Drizzle's types (or `drizzle(...)` calls when dependencies aren't installed) |
 
 ## Options
 
-Both options make the effects this pack records pair with the provider side. Pass them to `drizzleFramework()`, or as JSON with `-f drizzle=packs/drizzle.json`.
+```sh
+suss extract -f express -f drizzle=suss.drizzle.json
+```
 
 ```json
 {
@@ -38,31 +42,26 @@ Both options make the effects this pack records pair with the provider side. Pas
 }
 ```
 
-- `storageSystem`: the storage system the matched calls target, one of `"postgresql"`, `"mysql"` or `"sqlite"`. It has to match the `storageSystem` on provider summaries for the pairing keys to line up. The default is `"postgresql"`, since most Drizzle projects run on Postgres.
-- `scope`: the scope label on the storage binding. The default is `"default"`.
+Both keys are optional:
 
-## Not covered yet
+- `storageSystem` (`"postgresql"`, `"mysql"`, or `"sqlite"`): defaults to `"postgresql"`. Set it when your app uses MySQL or SQLite to pair table accesses with your schema summaries.
+- `scope`: connection label, `"default"` when unset.
 
-- `alias(users, "u")` self-join aliases.
-- Join clauses (`.leftJoin(orders, ...)`). The joined table does not get a second effect.
-- A relational query on a schema written as an object literal, `drizzle(client, { schema: { users, orders } })`. The table comes out null. A whole-module import (`import * as schema`), or a spread of several, is followed.
-- A relational query whose table is copied from one variable into another before the call. A table kept in one variable, `const table = db.query.users; table.findMany()`, is read.
-- A `where` condition built by a helper function, or kept in a variable. The access is recorded without a selector.
+Any other key in the config file stops the run with an unknown-option error.
 
-## Where it fits in suss
+## What it can't read
 
-Every path is a `@suss/recognize` declaration, so the pack depends on `@suss/recognize` and on `@suss/extractor` for the `PatternPack` type, and doesn't read a syntax tree itself.
+- Pass `-f drizzle` alongside a pack that discovers routes or entrypoints. Drizzle calls attach to enclosing units rather than creating units themselves.
+- Join clauses (`.leftJoin(items, ...)`) and self-join aliases (`alias(orders, "o")`) don't record an extra access for the joined or aliased table.
+- Relational queries (`db.query.orders.findMany()`) resolve the table when `drizzle(client, { schema })` takes a module namespace (`import * as schema`) or spread, not an inline `{ schema: { orders } }` object literal.
+- When a `.where(...)` condition comes from a variable or helper function, suss records the access without a selector. SQLite driver shortcuts (`db.run`, `db.get`, `db.all`) aren't read as raw SQL; use `db.execute(...)`.
 
-A Drizzle schema uses SQL table names, and a Prisma schema uses PascalCase model names. The two still line up, because `@suss/contract-prisma` records an `@@map` rename as `storageContract.physicalTable` and the checker accepts that as another name to pair on. Accesses from both ORMs land on the same schema provider.
+## More
 
-## Coverage
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
 ![coverage](../../../.github/badges/coverage-drizzle.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../../LICENSE).
-
----
-
-For how framework packs work, see [`docs/packs/what-a-pack-is.md`](../../../docs/packs/what-a-pack-is.md).
+Apache 2.0. See [LICENSE](../../../LICENSE).

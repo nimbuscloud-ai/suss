@@ -1,157 +1,57 @@
 # @suss/framework-sqlalchemy
 
-This pack records which calls a Python body makes against the database,
-for a project that uses SQLAlchemy.
-
-## What this package is
-
-A pack declared with `@suss/recognize`. It declares the chains of calls
-a body makes through SQLAlchemy: one on each of its query types, a
-session and a query, and one on the functions it builds a statement
-with. It also says what a model's field reaches and what the library's
-calls give back. The Python adapter runs the chains over every call.
-
-```ts
-storageCalls({ system, client: typed({ from: ["sqlalchemy.orm"], named: ["Query", "Session"] }), clientAt }, { outermost: true })
-  .methods({ add: WRITE, commit: WRITE, delete: WRITE /* the other writes */ })
-  .otherwise(READ)
-  .container(MODEL);
-
-storageCalls({ system, client: imported({ from: ["sqlalchemy"], named: ["select", "insert", "update", "delete"] }), clientAt: [{ to: "chainStart" }] }, { outermost: true })
-  .methods({ select: READ, insert: WRITE, update: WRITE, delete: WRITE }, { of: [{ to: "chainStart" }] })
-  .container(MODEL);
-```
-
-```ts
-import { flaskRestxFramework } from "@suss/framework-flask-restx";
-import { withSqlalchemy } from "@suss/framework-sqlalchemy";
-
-const pack = withSqlalchemy(flaskRestxFramework({}), {
-  storageSystem: "postgresql",
-});
-```
-
-A project picks its web framework and its database library separately,
-so this pack combines with whichever route pack a run already uses.
-`sqlalchemyFramework` is for a run that wants the storage chains and no
-routes.
-
-You have to set `storageSystem`. SQLAlchemy works with Postgres, MySQL
-and SQLite, and the connection URL decides which, so the pack cannot
-work it out.
-
-From the CLI, the option comes from a config file. A bare
-`-f sqlalchemy` stops with a message asking for one:
+Storage pack for [SQLAlchemy](https://www.sqlalchemy.org/) ORM and Core queries in Python.
 
 ```sh
-echo '{ "storageSystem": "postgresql" }' > suss.sqlalchemy.json
-suss extract -f flask-restx -f sqlalchemy=suss.sqlalchemy.json
+suss extract -f fastapi -f sqlalchemy=suss.sqlalchemy.json
 ```
-
-## Why it matches on the return
-
-A call chain matches when the method behind it is declared to return one
-of SQLAlchemy's query types. Matching on what a file imports would be
-simpler, and would find almost nothing. One Flask service that suss was
-measured on imports `sqlalchemy` in 50 files, yet all 157 of its queries go through
-a base class that the call sites never import:
 
 ```python
-# in the project
-class Base:
-    @classmethod
-    def query(cls) -> Query: ...
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-class Orders(Base): ...
-
-# in a handler, importing neither the base nor SQLAlchemy
-found = Orders.query().filter_by(id=1).first()
+def get_order(db: Session, order_id: int) -> Order | None:
+    stmt = select(Order).where(Order.id == order_id)
+    return db.execute(stmt).scalar_one_or_none()
 ```
 
-Following `Orders.query` to the method `Base` declares, and reading its
-declared return type, finds all of them. On that service the run reports
-74 database effects across 129 routes, each with the model it is
-against.
+## What suss reads
 
-## What comes out
+| You write | suss records |
+|---|---|
+| `select(Order).where(Order.id == order_id)` | a read on `Order`'s `__tablename__` (or class name), with selected model columns (`select(Order.id)`) as fields and `where` / `filter` / `filter_by` columns (including inside `and_`, `or_`, `not_`) as the selector |
+| `insert(Order).values(status="paid")`, `update(Order)...`, `delete(Order)...` | a write on `Order`'s table, with `.values(...)` keyword arguments as fields |
+| `db.query(Order).filter_by(id=1).first()` or `Order.query().filter(...).all()` | one read per query chain on `Session` or `Query` (including sessions from `sessionmaker`, `scoped_session`, `with Session() as db:`, and custom base-class helpers typed `-> Query`) |
+| `db.add(order)`, `.add_all(...)`, `.merge(...)`, `.delete(...)`, `.flush()`, `.commit()`, `bulk_*` | a write on the model typed or constructed for the argument (`db.commit()` records a session write without a table name) |
+| `items = relationship("OrderItem")` or `Mapped[list[OrderItem]]` | model relationships from `sqlalchemy.orm.relationship`, resolving calls on `order.items` to `OrderItem` |
+| `text("SELECT id FROM orders WHERE tenant_id = :t")` | SQL reads and writes parsed per table, tracking bind parameters from `.bindparams(...)` or `db.execute(text(...), params)` |
 
-One `interaction` effect per chain, with `class: "storage-access"`. The
-three calls above make one read. The method at the end of the chain
-decides whether it is a read or a write, and the model it was called on
-becomes the table.
+## Options
 
-A `Session` is read the same way wherever the body gets it: a parameter
-annotated `db: Session`, a local built by `Session()` or opened by `with
-Session() as db:`, or a project function annotated `-> Session`. `db.add`,
-`db.commit`, `db.merge` and the bulk methods are writes. `db.execute(stmt)`
-records nothing itself, since the statement it runs is its own chain.
-`begin`, `rollback` and `close` record nothing either.
-
-The table is the model the call works on. `select(User)`, `select(User.id)`,
-`db.get(User, 1)` and `db.query(User)` give it in their first argument, and
-`select(func.count()).select_from(User)` gives it later in the chain.
-`db.add(user)` takes it from what the function declares `user` to be: a
-parameter annotated `user: User`, or a local assigned from `User(...)`,
-`db.get(User, 1)`, `User.model_validate(data)`, or a project function
-annotated `-> User | None`. A parameter annotated with an alias, such as
-`current_user: CurrentUser` with `CurrentUser = Annotated[User,
-Depends(get_current_user)]` in this module or another, is read as a `User`.
-The pack tells a class from a variable by its case, `User` against `user`,
-so a model written in lowercase is not read. `db.commit()` does not work on
-a table of its own, and comes out with no container name. A read whose table
-the pack cannot name records nothing, since no other side could pair with
-it. That covers `.all()` on a query a project function returns, whose
-model is inside the function.
-
-A 2.0 statement's operation comes from its constructor. `update(User).where(...).values(name="x")` is an update whose `fields` are the `values` keywords. Only a `values` call's keywords are fields: a session method's keywords are its options, and a project function's are its parameters. `select(User.id)` puts the column in `fields`. Only a column read off the model the chain works on counts, so `token.sub` in `session.get(User, token.sub)` is a value and stays out. A keyword the chain selects rows by, such as `id` in `filter_by(id=1)`, goes in `selector`. So does a column of the model compared in a `where` or `filter`, `id` in `where(User.id == 1)`, inside `and_`, `or_` and `not_` too.
-
-Raw SQL passed to `text("...")` is read as its own effect, with the kind
-and the table taken from the statement.
-
-## Relationships
-
-`relationship`, imported from `sqlalchemy.orm`, declares that a model's
-field reaches another model:
-
-```ts
-classBody({
-  fields: {
-    association: { madeBy: imported({ from: ["sqlalchemy.orm"], named: ["relationship"] }) },
-  },
-})
+```sh
+suss extract -f fastapi -f sqlalchemy=suss.sqlalchemy.json
 ```
 
-The model comes from the field's annotation when it has one, with the
-wrappers removed (`Mapped[Item]`, `Mapped[list["Item"]]`,
-`Optional[Item]`, `Item | None`). Otherwise it comes from the call's
-first argument, which is how `participants = relationship("Participant")`
-is read. The callable has to come from `sqlalchemy.orm`, so a project
-function called `relationship` does not match.
-
-With that, `case.participants` resolves to `Participant`, and a call on
-it works the same way as for any model suss has resolved.
-
-## What a call gives back
-
-Python declares no return types for the library's own methods, so the
-pack says which calls give back one of the model they work on. A method
-that narrows or runs a query, `filter` or `first`, gives back the model
-it was called on. `session.get(User, 1)` and `session.query(User)` give
-back the class they are handed, and so does `select(User)`. The pack
-states these as words for every base a model's ancestry reaches,
-`DeclarativeBase` and the others:
-
-```ts
-words: {
-  givesBackOne: [{ base: "DeclarativeBase", method: "first" }, /* ... */],
-  givesBackOneOfArgument: [{ base: "DeclarativeBase", method: "get", argument: 0 }, /* ... */],
-  givesBackOneOfImport: [{ module: "sqlalchemy", name: "select", argument: 0 }],
+```json
+{
+  "storageSystem": "postgresql"
 }
 ```
 
-So a method called on `session.get(User, 1)` resolves to the one `User`
-declares.
+`storageSystem` (`"postgresql"`, `"mysql"`, or `"sqlite"`) is required because the database engine comes from the runtime connection URL rather than Python code. When you pass `-f sqlalchemy` without config, suss leaves the pack out of the run and reports the missing option in [pack health](../../../docs/guides/fix-an-empty-run.md). Any other key in the config file stops the run with an unknown-option error.
 
-## License
+## What it can't read
 
-Apache-2.0
+- Pass `-f sqlalchemy=...` alongside a pack that discovers routes or tasks (such as `-f fastapi`, `-f flask-restx`, or `-f celery`). SQLAlchemy calls attach to enclosing units rather than creating units themselves.
+- When a helper function builds a query internally and returns it without the model visible at the `.all()` or `.first()` call site, suss can't see which table the read targets and skips it.
+- Model class names written in lowercase aren't recognized as models because suss tells classes apart from local variables by case.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-sqlalchemy.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

@@ -1,78 +1,73 @@
 # @suss/framework-typeorm
 
-This pack records which tables a NestJS service reads and writes through the TypeORM repositories NestJS injects into it.
+Storage pack for [TypeORM](https://typeorm.io/) repositories injected with `@nestjs/typeorm` in TypeScript and JavaScript.
 
-## What this package is
-
-A pattern pack. It matches calls on an injected repository and records the same `storage-access` effects the other storage packs do, so a writer and a reader of the same table become two ends of one boundary.
-
-```ts
-import { typeormFramework } from "@suss/framework-typeorm";
-
-const pack = typeormFramework();
+```sh
+suss extract -f nestjs-rest -f typeorm
 ```
 
-The pack is a declaration written with `@suss/recognize`. It lists the methods, the decorator the repository comes from, and where each argument is read. The table name and the rules that read a condition, a `select` and a saved entity are code.
-
-## How it settles a call
-
-NestJS builds the repository and hands it to the constructor:
-
 ```ts
+import { Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+
 @Injectable()
 export class OrdersService {
   constructor(
     @InjectRepository(Order) private readonly orders: Repository<Order>,
   ) {}
 
-  open() {
+  findOpen() {
     return this.orders.find({ where: { status: "open" }, select: ["id"] });
   }
 }
 ```
 
-Nothing the project wrote builds `this.orders`, so the pack says that `@nestjs/typeorm`'s `InjectRepository` supplies the parameter it decorates. The resolution store then reads `this.orders` as the `InjectRepository(Order)` call, and a call counts when its receiver came from that call. A field the constructor assigns from the parameter, `this.orders = orders`, reads the same way.
+## What suss reads
 
-The decorator is matched by the module it was imported from, so a project decorator called `InjectRepository` does not count. The pack needs neither library installed: it reads the imports the source writes.
-
-## The table a call reaches
-
-The table comes from the entity class passed to `InjectRepository`, checked in TypeORM's own order:
-
-1. The name `@Entity` is given: `@Entity("orders")` or `@Entity({ name: "orders" })`.
-2. TypeORM's default naming, which turns the class name into snake case: `OrderLine` is `order_line`.
-
-When the entity cannot be found, the call is still recorded, with no table.
-
-## What each call contributes
-
-| Method | Kind | Selector | Fields |
-| --- | --- | --- | --- |
-| `find`, `findOne`, `findOneOrFail`, `findAndCount` | read | the keys of `where` | `select`, or `*` |
-| `count`, `exists` | read | the keys of `where` | none |
-| `findBy`, `findOneBy`, `findOneByOrFail`, `findAndCountBy` | read | the keys of the argument | `*` |
-| `countBy`, `existsBy` | read | the keys of the argument | none |
-| `save`, `insert`, `upsert` | write | none | the keys of the entity, or of every entity in a list |
-| `update` | write | the keys of the condition | the keys of the partial entity |
-| `increment`, `decrement` | write | the keys of the condition | the column named |
-| `delete`, `softDelete`, `restore` | write | the keys of the condition | `*` |
-| `remove`, `softRemove` | write | none | `*` |
-
-A `where` written as a list of conditions selects on the keys of all of them. A saved entity that is not an object literal counts as writing every column.
-
-`query` on a data source injected with `InjectDataSource`, or an entity manager injected with `InjectEntityManager`, is read as SQL, the way the Prisma pack reads `$queryRaw`.
+| You write | suss records |
+|---|---|
+| `@InjectRepository(Order)` | repository calls on that constructor field against the table from `@Entity("orders")`, `@Entity({ name: "orders" })`, or the snake_case class name (`OrderLine` becomes `order_line`) |
+| `.find({ where, select })`, `.findOne(...)`, `.findOneOrFail(...)`, `.findAndCount(...)` | a read on the entity's table, with `where` keys as the selector and `select` columns (array or flag object) as fields (`["*"]` when omitted) |
+| `.findBy(where)`, `.findOneBy(...)`, `.findOneByOrFail(...)`, `.findAndCountBy(...)` | a read of `["*"]` with `where` keys as the selector |
+| `.count({ where })`, `.exists({ where })`, `.countBy(where)`, `.existsBy(where)` | a read with the condition's keys as the selector |
+| `.save(entity)`, `.insert(entity)`, `.upsert(entity, ...)` | a write of the keys on the entity or array of entities (`["*"]` when not written as an object literal) |
+| `.update(where, partial)`, `.increment(where, col, n)`, `.decrement(where, col, n)` | a write with `where` keys as the selector and the updated keys or named column as fields |
+| `.delete(where)`, `.softDelete(where)`, `.restore(where)`, `.remove(entity)`, `.softRemove(entity)` | a write of `["*"]` (with `where` keys as the selector on `delete`, `softDelete`, and `restore`) |
+| `this.dataSource.query(sql)` or `this.manager.query(sql)` | SQL reads and writes parsed per table on dependencies injected with `@InjectDataSource()` or `@InjectEntityManager()` |
 
 ## Options
 
-`-f typeorm=config.json` may set `storageSystem`, `"postgresql"` when unset, and `scope`, `"default"` when unset. Both have to match the other side of the boundary for the calls to pair.
+```sh
+suss extract -f nestjs-rest -f typeorm=suss.typeorm.json
+```
 
-`suss init` fills in `storageSystem` in `suss.typeorm.json` from the `type` the project hands `TypeOrmModule.forRoot`, `TypeOrmModule.forRootAsync` or `new DataSource`, when it is written as a string. `postgres` is `postgresql`, `mysql` and `mariadb` are `mysql`, and `sqlite` and `better-sqlite3` are `sqlite`. When the type is read from the environment, or the project connects to two kinds of database, init writes `postgresql` and you edit the file.
+```json
+{
+  "storageSystem": "postgresql",
+  "scope": "default"
+}
+```
 
-## Out of scope for now
+Both keys are optional:
 
-- **`create`**, which builds an entity in memory and touches no table.
-- **`createQueryBuilder`**. The builder chain decides whether the query reads or writes, and the pack does not follow it.
-- **`manager` and `transaction`** on a repository, and **`getRepository(Entity)`** on a data source.
-- **A repository the project builds itself**, with `dataSource.getRepository(Entity)` or a custom repository class.
-- **The entity's `schema` option.** The table is recorded without it.
-- **`relations`** in a find. A read across a relation is not resolved to the table on the other side.
+- `storageSystem` (`"postgresql"`, `"mysql"`, or `"sqlite"`): defaults to `"postgresql"`. `suss init` fills `suss.typeorm.json` from a string `type` in `TypeOrmModule.forRoot(...)`, `TypeOrmModule.forRootAsync(...)`, or `new DataSource(...)`.
+- `scope`: connection label, `"default"` when unset.
+
+Any other key in the config file stops the run with an unknown-option error.
+
+## What it can't read
+
+- Pass `-f typeorm` alongside `-f nestjs-rest` (or another NestJS pack) to attach repository calls to controller or handler units.
+- Repositories built directly with `dataSource.getRepository(Order)`, custom repository classes, `repo.manager`, `repo.transaction`, and `createQueryBuilder(...)` chains aren't followed.
+- `relations` options in `find(...)` aren't expanded into reads on the related entity's table, and `@Entity({ schema })` prefixes aren't added to the table name.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-typeorm.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).
