@@ -4,8 +4,6 @@
  * don't have, leaves out one they have, or doesn't state its sides.
  */
 
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -18,6 +16,11 @@ import { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "@suss/ir-core";
 import { createDecoratorFixtureProject } from "@suss/test-project";
 
 import { ADAPTER_SAMPLES, PACK_SAMPLES } from "./__fixtures__/packSamples.js";
+import {
+  inTemporaryDirectory,
+  specOf,
+  writeSample,
+} from "./__fixtures__/writtenSample.js";
 import {
   BUILTIN_FRAMEWORKS,
   builtinDeclarations,
@@ -116,35 +119,6 @@ const READ: Record<
     ).summaries,
 };
 
-/** Writes out a sample's files, with each library they import under `node_modules`. */
-function writeSample(root: string, { files = {}, library = {} }: PackSample) {
-  const packages = Object.entries(library).flatMap(([module, text]) => [
-    [
-      `node_modules/${module}/package.json`,
-      JSON.stringify({ name: module, types: "index.d.ts" }),
-    ],
-    [`node_modules/${module}/index.d.ts`, text],
-  ]);
-  for (const [file, text] of [...packages, ...Object.entries(files)]) {
-    const full = path.join(root, file as string);
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, text as string);
-  }
-}
-
-function specOf(pack: string, sample: PackSample, root: string): string {
-  if (sample.options === undefined) {
-    return pack;
-  }
-  const options = Object.fromEntries(
-    Object.entries(sample.options).map(([key, value]) => [
-      key,
-      key === "root" ? path.join(root, String(value)) : value,
-    ]),
-  );
-  return `${pack}=${JSON.stringify(options)}`;
-}
-
 async function summariesAt(
   pack: string,
   sample: PackSample,
@@ -167,15 +141,10 @@ async function summariesAt(
     return found;
   }
 
-  const root = fs.realpathSync(
-    fs.mkdtempSync(path.join(os.tmpdir(), "suss-pack-sample-")),
-  );
-  try {
+  return inTemporaryDirectory(async (root) => {
     writeSample(root, sample);
     return [...found, ...(await read(root))];
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
 async function summariesOf(pack: string): Promise<BehavioralSummary[]> {

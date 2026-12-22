@@ -168,7 +168,18 @@ export const PACK_SAMPLES: Readonly<Record<string, PackSample>> = {
   },
   vitest: { folders: ["covered-by-vitest"] },
   fetch: { folders: ["fetch"] },
-  axios: { folders: ["axios"] },
+  axios: {
+    folders: ["axios"],
+    files: {
+      "orders.ts": `
+        import axios from "axios";
+
+        export async function orders() {
+          return axios.get("https://api.example.com/orders");
+        }
+      `,
+    },
+  },
   "hey-api": { folders: ["hey-api"] },
   "openapi-fetch": {
     library: {
