@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { readHttpMetadata, withHttpMetadata } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  unfollowedCallGap,
+  withHttpMetadata,
+} from "@suss/behavioral-ir";
 
 import {
   catchEntry,
@@ -63,6 +67,63 @@ describe("checkContractConsistency", () => {
     const noted = findings.filter((f) => f.kind === "lowConfidence");
     expect(noted).toHaveLength(1);
     expect(noted[0].severity).toBe("info");
+  });
+
+  it("does not take a call suss couldn't follow for a contract violation", () => {
+    // `store.find(id)` on an interface lands on a declaration, and the
+    // handler still sends what its contract declares.
+    const p = withContract(
+      provider("getUser", [
+        transition("t-200", { output: response(200), isDefault: true }),
+      ]),
+      [200],
+      [unfollowedCallGap({ callee: "store.find", reason: "noBody" })],
+    );
+    const c = consumer("UserPage", [
+      transition("ct", {
+        conditions: [statusEq(200)],
+        output: { type: "return", value: null },
+      }),
+    ]);
+    expect(checkContractConsistency(p, c)).toEqual([]);
+  });
+
+  it("still reports a declared status never sent by a handler with a call suss couldn't follow", () => {
+    const p = withContract(
+      provider("getUser", [
+        transition("t-200", { output: response(200), isDefault: true }),
+      ]),
+      [200, 404],
+      [
+        unfollowedCallGap({ callee: "store.find", reason: "noBody" }),
+        unhandledCaseGap(
+          "Declared response 404 is never produced by the handler",
+        ),
+      ],
+    );
+    const c = consumer("UserPage", [
+      transition("ct-404", {
+        conditions: [statusEq(404)],
+        output: { type: "return", value: null },
+      }),
+      transition("ct-default", {
+        output: { type: "return", value: null },
+        isDefault: true,
+      }),
+    ]);
+    expect(
+      checkContractConsistency(p, c).map((f) => [
+        f.kind,
+        f.severity,
+        f.description,
+      ]),
+    ).toEqual([
+      [
+        "providerContractViolation",
+        "error",
+        "Declared response 404 is never produced by the handler",
+      ],
+    ]);
   });
 
   it("calls no declared status unhandled by a consumer that returns its response to its caller", () => {
