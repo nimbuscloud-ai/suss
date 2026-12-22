@@ -3,7 +3,12 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { errorLineOf, readInChild, stopReadsAndEnd } from "./readInChild.js";
+import {
+  endOf,
+  errorLineOf,
+  readInChild,
+  stopReadsAndEnd,
+} from "./readInChild.js";
 
 const limits = { jobs: 1, timeoutMs: 60_000, memoryMb: 1024 };
 
@@ -18,6 +23,47 @@ describe("a read in its own process", () => {
 
     expect(read.end).toEqual({ kind: "failed", exitCode: null, signal: null });
     expect(read.output).toContain("ENOENT");
+  });
+
+  it("classifies an unrequested SIGKILL signal as out of memory", () => {
+    expect(
+      endOf({
+        timedOut: false,
+        exitCode: null,
+        signal: "SIGKILL",
+        output: "",
+      }),
+    ).toEqual({ kind: "outOfMemory", cause: "killed" });
+  });
+
+  it("classifies exit code 137 as out of memory", () => {
+    expect(
+      endOf({
+        timedOut: false,
+        exitCode: 137,
+        signal: null,
+        output: "",
+      }),
+    ).toEqual({ kind: "outOfMemory", cause: "killed" });
+  });
+
+  it("keeps a timed-out read reported as timedOut even though stopProcess sends SIGKILL", () => {
+    expect(
+      endOf({
+        timedOut: true,
+        exitCode: null,
+        signal: "SIGKILL",
+        output: "",
+      }),
+    ).toEqual({ kind: "timedOut" });
+    expect(
+      endOf({
+        timedOut: true,
+        exitCode: 137,
+        signal: null,
+        output: "",
+      }),
+    ).toEqual({ kind: "timedOut" });
   });
 });
 

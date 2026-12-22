@@ -27,7 +27,7 @@ export type ChildReadEnd =
   | { kind: "finished" }
   | { kind: "failed"; exitCode: number | null; signal: string | null }
   | { kind: "timedOut" }
-  | { kind: "outOfMemory" };
+  | { kind: "outOfMemory"; cause: "heap" | "killed" };
 
 export interface ChildRead {
   end: ChildReadEnd;
@@ -40,6 +40,9 @@ const OUTPUT_KEPT_CHARS = 64 * 1024;
 
 /** What V8 prints when a process reaches its heap limit. */
 const OUT_OF_HEAP = /heap out of memory|Reached heap limit/;
+
+/** The exit code a shell or init wrapper reports when a child died on `SIGKILL` (128 + 9). */
+const SIGKILL_EXIT_CODE = 137;
 
 /** The arguments `suss` takes to run this entry, writing to `out`. */
 export function childArgsFor(
@@ -142,7 +145,7 @@ export function readInChild(
   });
 }
 
-function endOf(facts: {
+export function endOf(facts: {
   timedOut: boolean;
   exitCode: number | null;
   signal: string | null;
@@ -157,7 +160,11 @@ function endOf(facts: {
   }
 
   if (OUT_OF_HEAP.test(facts.output)) {
-    return { kind: "outOfMemory" };
+    return { kind: "outOfMemory", cause: "heap" };
+  }
+
+  if (facts.signal === "SIGKILL" || facts.exitCode === SIGKILL_EXIT_CODE) {
+    return { kind: "outOfMemory", cause: "killed" };
   }
   return { kind: "failed", exitCode: facts.exitCode, signal: facts.signal };
 }
