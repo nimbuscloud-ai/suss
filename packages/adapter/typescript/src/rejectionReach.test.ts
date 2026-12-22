@@ -5,9 +5,11 @@
  * through before it is registered.
  */
 
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readWrapperMetadata } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
@@ -15,7 +17,13 @@ import { createTestProject } from "@suss/test-project";
 import { createTypeScriptAdapter } from "./adapter.js";
 
 import type { RejectionReach } from "@suss/behavioral-ir";
-import type { PatternPack } from "@suss/extractor";
+import type { CacheDiagnostic, PatternPack } from "@suss/extractor";
+
+// A run from source declines to cache, and the cache tests here need it to.
+vi.mock("./version.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./version.js")>()),
+  declineWhenRunFromSource: (cacheDir: string | null) => cacheDir,
+}));
 
 const pack: PatternPack = {
   name: "express",
@@ -119,6 +127,100 @@ async function reachOf(
     ? undefined
     : readWrapperMetadata(route)?.rejections;
 }
+
+describe("a cached run after only a package.json changes", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "suss-reach-cache-")),
+    );
+    fs.mkdirSync(path.join(root, "src"));
+    fs.mkdirSync(path.join(root, ".git"));
+    fs.writeFileSync(
+      path.join(root, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, noLib: true },
+        include: ["src"],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(root, "src", "app.ts"),
+      `
+        import express from "express";
+        const app = express();
+        app.get("/items", ${ASYNC_ROUTE});
+      `,
+    );
+    fs.writeFileSync(
+      path.join(root, "src", "other.ts"),
+      "export const other = 1;",
+    );
+    declare("", "^4.18.0");
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const manifestIn = (dir: string) => path.join(root, dir, "package.json");
+  const declare = (dir: string, range: string) =>
+    fs.writeFileSync(
+      manifestIn(dir),
+      JSON.stringify({ dependencies: { express: range } }),
+    );
+
+  /** Whether the route's rejections reach the handlers on a run over the cache, and how it was served. */
+  async function cachedRun() {
+    vi.resetModules();
+    const module = await import("./adapter.js");
+    const served: CacheDiagnostic[] = [];
+    const [route] = await module
+      .createTypeScriptAdapter({
+        tsConfigFilePath: path.join(root, "tsconfig.json"),
+        projectRoot: root,
+        frameworks: [pack],
+        cacheDir: path.join(root, ".suss", "cache"),
+        onCacheDiagnostic: (diagnostic) => served.push(diagnostic),
+      })
+      .extractAll();
+    return {
+      reach:
+        route === undefined
+          ? "no route"
+          : (readWrapperMetadata(route)?.rejections?.reachHandlers ?? "yes"),
+      served: served.at(-1)?.kind,
+      readAgain: served.at(-1)?.partial?.rootsReextracted,
+    };
+  }
+
+  it("notices a new major version, and reads only the file that depended on it", async () => {
+    expect(await cachedRun()).toMatchObject({ reach: "no" });
+    expect(await cachedRun()).toMatchObject({ reach: "no", served: "hit" });
+    declare("", "^5.0.0");
+    expect(await cachedRun()).toEqual({
+      reach: "yes",
+      served: "partial",
+      readAgain: 1,
+    });
+  });
+
+  it("notices a package.json added nearer to the source", async () => {
+    await cachedRun();
+    declare("src", "^5.0.0");
+    expect(await cachedRun()).toMatchObject({
+      reach: "yes",
+      served: "partial",
+    });
+  });
+
+  it("notices a package.json that is deleted", async () => {
+    declare("src", "^5.0.0");
+    expect(await cachedRun()).toMatchObject({ reach: "yes" });
+    fs.rmSync(manifestIn("src"));
+    expect(await cachedRun()).toMatchObject({ reach: "no", served: "partial" });
+  });
+});
 
 describe("what an async route says of its rejections", () => {
   it("says nothing on a version that hands rejections on", async () => {

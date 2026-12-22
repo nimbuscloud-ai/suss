@@ -116,7 +116,7 @@ describe("createVersionReader", () => {
     });
   });
 
-  it("looks a named catalog range up in a Bun workspace's package.json, and records that file", () => {
+  it("looks a named catalog range up in a Bun workspace's package.json, and records every place it looked", () => {
     const versionOf = readerOver({
       "/repo/package.json": manifest({
         workspaces: {
@@ -133,8 +133,13 @@ describe("createVersionReader", () => {
       versionOf("/repo/api", "express"),
     );
     expect(declared?.major).toBe(5);
+    // The files that aren't there are recorded too, since adding one changes the answer.
     expect([...sink.files]).toEqual([
       "/repo/api/package.json",
+      "/repo/api/pnpm-workspace.yaml",
+      "/repo/api/.yarnrc.yml",
+      "/repo/pnpm-workspace.yaml",
+      "/repo/.yarnrc.yml",
       "/repo/package.json",
     ]);
   });

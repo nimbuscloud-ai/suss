@@ -49,6 +49,8 @@ import {
   filesStillMatch,
   hashOf,
   hashRecentChanges,
+  outsideChanged,
+  outsideStamp,
   recordedStamp,
   startRun,
   stillMatches,
@@ -61,8 +63,8 @@ import type { ShardContent } from "./cacheShards.js";
 import type { FileStamp, RunStart } from "./cacheStamps.js";
 import type { RunUnread } from "./runUnread.js";
 
-// 12: what the run could not read.
-const SCHEMA_VERSION = "12";
+// 13: stamps for the files a run read outside its walk.
+const SCHEMA_VERSION = "13";
 
 const INDEX = "index.json";
 
@@ -149,6 +151,8 @@ interface Manifest<UnitData> {
   adapterPacksDigest: string;
   configStamp: FileStamp | null;
   files: FileStamp[];
+  /** Every recorded dependency that isn't a walked file, such as a package.json. */
+  outside?: FileStamp[];
   summaryCount: number;
   /** One per source file that has units, sorted by file. */
   shards: ManifestShard[];
@@ -348,7 +352,10 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     if (!(await sameConfig(manifest.configStamp, run))) {
       return missDiag("config-changed");
     }
-    if (!(await filesStillMatch(manifest.files, run))) {
+    if (
+      !(await filesStillMatch(manifest.files, run)) ||
+      (await outsideChanged(manifest.outside ?? [], run)).length > 0
+    ) {
       return missDiag("files-changed");
     }
     const summaries = storedSummaries(place, manifest);
@@ -451,6 +458,12 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         ),
       );
       const files = recorded.filter((stamp) => stamp !== null);
+      const before = new Map(previous?.outside?.map((f) => [f.path, f]));
+      const outside = await Promise.all(
+        readOutsideWalk(attribution, run).map((file) =>
+          outsideStamp(file, run, before.get(file)),
+        ),
+      );
       const encoded =
         attribution === undefined
           ? null
@@ -466,6 +479,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         adapterPacksDigest: input.adapterPacksDigest,
         configStamp,
         files,
+        ...(outside.length === 0 ? {} : { outside }),
         summaryCount: summaries.length,
         shards,
         ...(encoded === null ? {} : encoded.stored),
@@ -891,7 +905,32 @@ async function changedSince<UnitData>(
       }
     }),
   );
+  for (const p of await outsideChanged(manifest.outside ?? [], run)) {
+    changed.add(p);
+  }
   return { changed, added, removed };
+}
+
+/**
+ * The project's own files a walk read without them being walked. An
+ * installed library's files are left out, since the packs' and adapter's
+ * hashes in the key stand in for what suss knows about libraries.
+ */
+function readOutsideWalk(
+  attribution: CacheAttribution | undefined,
+  run: RunStart,
+): string[] {
+  const walked = new Set(run.files.map((file) => file.stamp.path));
+  const read = [
+    ...(attribution?.roots ?? []),
+    ...(attribution?.units ?? []),
+  ].flatMap((record) => record.deps);
+  return [...new Set(read)]
+    .filter(
+      (file) =>
+        !walked.has(file) && !file.split(path.sep).includes("node_modules"),
+    )
+    .sort();
 }
 
 /** The attribution as the manifest stores it, with each summary's owners as root positions. */

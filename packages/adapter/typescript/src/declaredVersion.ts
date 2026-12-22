@@ -70,36 +70,51 @@ const DEPENDENCY_FIELDS = [
   "optionalDependencies",
 ];
 
-function declaredFrom(files: Files, fromDir: string, pkg: string): Lookup {
-  const read: string[] = [];
+/**
+ * `files` in the result lists every place looked, whether or not a file
+ * is there, since one added later nearer to the source changes the answer.
+ */
+function declaredFrom(from: Files, fromDir: string, pkg: string): Lookup {
+  const looked = new Set<string>();
+  const files: Files = {
+    ...from,
+    text: (filePath) => {
+      looked.add(filePath);
+      return from.text(filePath);
+    },
+  };
+  const found = declarationUp(files, fromDir, pkg);
+  return { found, files: [...looked] };
+}
+
+function declarationUp(
+  files: Files,
+  fromDir: string,
+  pkg: string,
+): DeclaredVersion | null {
   for (const dir of directoriesUp(files, fromDir)) {
-    const manifestPath = path.join(dir, "package.json");
-    const manifest = readJson(files, manifestPath);
-    if (manifest === undefined) {
-      continue;
-    }
-    read.push(manifestPath);
-    const written = rangeIn(manifest, pkg);
+    const written = rangeIn(
+      readJson(files, path.join(dir, "package.json")),
+      pkg,
+    );
     if (written === undefined) {
       continue;
     }
-    const catalog = written.startsWith("catalog:")
-      ? written.slice("catalog:".length).trim()
-      : undefined;
-    const range =
-      catalog === undefined
-        ? written
-        : catalogRange(files, { catalog, pkg, dir, read });
+
+    const range = written.startsWith("catalog:")
+      ? catalogRange(files, {
+          catalog: written.slice("catalog:".length).trim(),
+          pkg,
+          dir,
+        })
+      : written;
     return {
-      found: {
-        range: range ?? written,
-        major: majorOf(range ?? ""),
-        packageDir: dir,
-      },
-      files: read,
+      range: range ?? written,
+      major: majorOf(range ?? ""),
+      packageDir: dir,
     };
   }
-  return { found: null, files: read };
+  return null;
 }
 
 function rangeIn(manifest: unknown, pkg: string): string | undefined {
@@ -125,37 +140,30 @@ function* directoriesUp(files: Files, dir: string): Generator<string> {
   }
 }
 
-/** A catalog lookup: which catalog, for which package, starting where, and the files read so far. */
+/** A catalog lookup: which catalog, for which package, and starting where. */
 interface CatalogLookup {
   catalog: string;
   pkg: string;
   dir: string;
-  read: string[];
 }
 
 /** The range a workspace catalog gives the package, or null when no catalog file up from the directory lists it. */
 function catalogRange(files: Files, lookup: CatalogLookup): string | null {
-  const { pkg, read } = lookup;
+  const { pkg } = lookup;
   const name = lookup.catalog === "" ? "default" : lookup.catalog;
   for (const up of directoriesUp(files, lookup.dir)) {
     for (const file of ["pnpm-workspace.yaml", ".yarnrc.yml"]) {
-      const filePath = path.join(up, file);
-      const text = files.text(filePath);
+      const text = files.text(path.join(up, file));
       if (text === undefined) {
         continue;
       }
-      read.push(filePath);
       const range = yamlCatalogEntry(text, name, pkg);
       if (range !== undefined) {
         return range;
       }
     }
 
-    const manifestPath = path.join(up, "package.json");
-    const manifest = readJson(files, manifestPath);
-    if (manifest !== undefined && !read.includes(manifestPath)) {
-      read.push(manifestPath);
-    }
+    const manifest = readJson(files, path.join(up, "package.json"));
     const range = bunCatalogEntry(manifest, name, pkg);
     if (range !== undefined) {
       return range;

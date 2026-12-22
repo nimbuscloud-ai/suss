@@ -203,6 +203,55 @@ export async function recordedStamp(
   return hash === null ? start.stamp : { ...start.stamp, contentHash: hash };
 }
 
+/** Never what a stat gives, so the next run counts the file as changed. */
+const READ_WHILE_CHANGING = -2;
+
+/**
+ * The entry of a file the run read without walking it, such as a
+ * package.json. Which files those are is only known at the write, so one
+ * that changed after the run started is entered as changed.
+ */
+export async function outsideStamp(
+  filePath: string,
+  run: RunStart,
+  prior: FileStamp | undefined,
+): Promise<FileStamp> {
+  const { stamp, ctimeMs } = await statAtStart(filePath);
+  if (ctimeMs === null) {
+    return stamp;
+  }
+
+  if (Math.max(ctimeMs, stamp.mtimeMs) >= run.startedAt) {
+    return { ...stamp, mtimeMs: READ_WHILE_CHANGING };
+  }
+  const hash = reusableHash(prior, stamp) ?? (await hashFile(filePath));
+  return {
+    ...stamp,
+    ...(hash === null ? {} : { contentHash: hash }),
+    ...(stampMayMissAWrite({ mtimeMs: stamp.mtimeMs, ctimeMs }, run.startedAt)
+      ? { verifyHash: true as const }
+      : {}),
+  };
+}
+
+/** Each stored file outside the walk whose content isn't what the entry was made from. */
+export async function outsideChanged(
+  stored: ReadonlyArray<FileStamp>,
+  run: RunStart,
+): Promise<string[]> {
+  const checked = await Promise.all(
+    stored.map(async (file) => {
+      const { stamp } = await statAtStart(file.path);
+      const same =
+        (await stillMatches(file, stamp, run)) ||
+        (file.contentHash !== undefined &&
+          (await hashOf(run, file.path)) === file.contentHash);
+      return same ? [] : [file.path];
+    }),
+  );
+  return checked.flat();
+}
+
 function reusableHash(
   prior: FileStamp | undefined,
   stamp: FileStamp,
