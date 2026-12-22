@@ -880,7 +880,7 @@ given. What that does depends on what happens next on the path:
 A step suss does recognize gets the same treatment when a path that
 passes its statement may not have run it, or may run it later:
 
-- on the right of `&&` or `||`
+- on the right of `&&` or `||`, unless it calls a function suss reads
 - in a goroutine
 - in a loop, for the paths past the loop
 - in code after a `break` or a `return`
@@ -889,6 +889,11 @@ passes its statement may not have run it, or may run it later:
 
 These are the cases a reader may not expect:
 
+- In `if r.Method == "GET" && cached(w) { return }`, the paths past the
+  `if` are the ones where the method isn't GET and the ones where `cached`
+  came back without a response. suss follows both, so a status sent after
+  the `if` stays certain. The same goes for `||`, and for a name that is
+  given the result first.
 - A deferred call runs when the function leaves, in reverse order, with
   the arguments it had at the `defer`. It sends its status only when
   nothing was sent before.

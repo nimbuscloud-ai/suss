@@ -14,20 +14,27 @@ import {
   terminalCallsIn,
 } from "../terminals.js";
 import { builderStepsIn, handedOver, variableStepsIn } from "./builderSteps.js";
-import { placedSteps, runsWhen } from "./placing.js";
+import { placedSteps, runsInPlace, runsWhen } from "./placing.js";
+import { testsBefore } from "./shortCircuit.js";
 import { changedBy, isRead } from "./state.js";
 
 import type { GoNode } from "../parser.js";
 import type { GoExit } from "../paths/exits.js";
 import type { GoTerminalCall } from "../terminals.js";
 import type { PlacedStep } from "./builderSteps.js";
-import type { Followed, FollowedRead, FollowingScope, Step } from "./state.js";
+import type {
+  CalledStep,
+  Followed,
+  FollowedRead,
+  FollowingScope,
+  Step,
+} from "./state.js";
 
 export interface BodySteps {
   /** The calls that end a path with the response they send, one for each statement. */
   readonly sending: readonly GoTerminalCall[];
   /** The calls followed into a function whose paths split the caller's. */
-  readonly calls: readonly FollowedRead[];
+  readonly calls: readonly CalledStep[];
   /** Every step as it is written, before it is known whether a path runs it. */
   readonly written: readonly PlacedStep<Step>[];
   /** The steps where they count on a path, in the order they run. */
@@ -85,16 +92,21 @@ export function bodyStepsOf(
     ),
     calls: followed
       .filter(isRead)
-      .filter((one) => runsWhen(one.call) === "always" || isRecovering(one)),
+      .filter((one) => runsInPlace(one.call) || isRecovering(one))
+      .map(calledStep),
     written,
     placed,
   };
 }
 
+function calledStep(followed: FollowedRead): CalledStep {
+  return { kind: "called", followed, after: testsBefore(followed.call) };
+}
+
 /** A function the reader followed is one step, and a call it couldn't follow may do anything with what it was handed. */
 function stepsOfCall(followed: Followed): Step[] {
   if (isRead(followed)) {
-    return [{ kind: "called", followed }];
+    return [calledStep(followed)];
   }
   const { call, handed } = followed;
   return handed.length === 0 ? [] : handedOver(call, handed);
@@ -133,6 +145,6 @@ export function isRecovering(followed: FollowedRead): boolean {
     runsWhen(call) === "leaving" &&
     callsRecover(read.scope.fn, read.scope.names) &&
     read.returned.every(({ ending }) => ending.state.marks.length === 0) &&
-    changedBy({ kind: "called", followed }).length === 0
+    changedBy(calledStep(followed)).length === 0
   );
 }

@@ -47,6 +47,7 @@ import {
 } from "./landings.js";
 import { canPanicAfterSending } from "./panics.js";
 import { inDoubt } from "./placing.js";
+import { decidedOn } from "./shortCircuit.js";
 import {
   AT_START,
   hasSent,
@@ -73,6 +74,7 @@ import type { PlacedStep } from "./builderSteps.js";
 import type { Failure } from "./failures.js";
 import type {
   BodyRead,
+  CalledStep,
   Ending,
   FollowedRead,
   FollowingScope,
@@ -93,6 +95,13 @@ interface PathAt {
 interface SentAt {
   readonly branch: RawBranch;
   readonly by: GoNode | null;
+}
+
+/** What a path is being followed to, besides a place in the function. */
+interface Reaching {
+  readonly sends?: (step: Step) => boolean;
+  readonly after?: CalledStep["after"];
+  readonly returning?: GoNode | null;
 }
 
 /** The paths to one place, and the nodes with steps each passed, at the same index. */
@@ -132,7 +141,7 @@ export function readBody(scope: FollowingScope): BodyRead {
   const handOffs = steps.calls
     .flatMap((one) => {
       const handOff = handOffOf(one);
-      return handOff === null ? [] : [{ ...handOff, followed: one }];
+      return handOff === null ? [] : [{ ...handOff, called: one }];
     })
     .sort((one, other) => evaluationOrder(one.call, other.call));
   const ownStatements = [
@@ -201,34 +210,36 @@ export function readBody(scope: FollowingScope): BodyRead {
         };
   };
   const readCondition = conditionReaderOf(run);
+  const conditionOf = (info: ConditionInfo<GoNode>): RawCondition => {
+    const condition = readCondition(info);
+    noteWhereWritten(condition, info, scope);
+    noteFieldTest(condition, info.expression, scope, placed);
+    return condition;
+  };
   const conditionsAt = (
     path: PathsTo["paths"][number],
     { cameBackWhen }: PathState,
-  ): RawCondition[] => [
-    ...path.map((info) => {
-      const condition = readCondition(info);
-      noteWhereWritten(condition, info, scope);
-      noteFieldTest(condition, info.expression, scope, placed);
-      return condition;
-    }),
-    ...cameBackWhen,
-  ];
+  ): RawCondition[] => [...path.map(conditionOf), ...cameBackWhen];
   const placedIn = (node: GoNode | null): Pick<RawBranch, "loopAround"> => {
     const loopAround =
       node === null ? undefined : enumerated.placement.get(node)?.loopAround;
     return loopAround === undefined ? {} : { loopAround };
   };
-  /** The paths to `at`, where `sends` picks out the step that responds there and the error `returning` gives back counts as a failure. */
+  /**
+   * The paths to `at`. `sends` picks out the step that responds there, and
+   * `after` is what that step's own statement tests before it. The error
+   * `returning` gives back counts as a failure.
+   */
   const onPaths = (
     at: GoNode | null,
-    sends: ((step: Step) => boolean) | null = null,
-    returning: GoNode | null = null,
+    { sends = () => false, after = [], returning = null }: Reaching = {},
   ): PathAt[] => {
     const { paths, marks } = pathsTo(at);
-    return paths.flatMap((path, index) => {
-      const passed = stepsTo(at, marks[index] ?? [], sends ?? (() => false));
+    return paths.flatMap((toStatement, index) => {
+      const path = [...toStatement, ...after];
+      const passed = stepsTo(at, marks[index] ?? [], sends);
       const { steps: taken, failures } = withFailures(
-        passed,
+        decidedOn(path, passed, conditionOf),
         path,
         scope,
         returning,
@@ -282,7 +293,7 @@ export function readBody(scope: FollowingScope): BodyRead {
     }
   };
   const noteFailed = (statement: GoNode) => {
-    for (const path of onPaths(statement, null, statement)) {
+    for (const path of onPaths(statement, { returning: statement })) {
       const one = returnedOn(path, statement);
       if (onlyFailed(one.ending.state, path.failures)) {
         path.failures.forEach(({ call }) => seen.returned.add(call));
@@ -294,13 +305,15 @@ export function readBody(scope: FollowingScope): BodyRead {
     const sends = sendingAt.get(statement);
     const exit = exitAt.get(statement);
     if (sends !== undefined) {
-      const isItself = (step: Step) =>
-        step.kind === "responded" && step.call.id === sends.call.id;
+      const itself: Reaching = {
+        sends: (step) =>
+          step.kind === "responded" && step.call.id === sends.call.id,
+      };
       const stateOf = (state: PathState) =>
         sends.mayBeDropped === true
           ? withMark(state, { kind: "unread", call: sends.call, why: DROPPED })
           : state;
-      for (const path of onPaths(statement, isItself)) {
+      for (const path of onPaths(statement, itself)) {
         noteSentAfter(seen, path.failures);
         const terminal = terminalOn(stateOf(path.state), sends, scope);
         const branch = {
@@ -344,16 +357,19 @@ export function readBody(scope: FollowingScope): BodyRead {
       ? withMark(state, { kind: "unread", call: one.call, why: PANICKED_AFTER })
       : state;
   // The split is given one call at a time, since a path's state already says what the calls before it did.
-  const endedAtCalls = handOffs.flatMap(({ site, call, followed }, index) => {
+  const endedAtCalls = handOffs.flatMap(({ site, call, called }, index) => {
     const key = enumerated.keys[index];
     if (key === undefined || !isWithinStatementOf(call, key)) {
       return [];
     }
-    const isItself = (step: Step) =>
-      step.kind === "called" && step.followed === followed;
-    return onPaths(key, isItself).flatMap((path) => {
+    const { followed, after } = called;
+    const itself: Reaching = {
+      sends: (step) => step.kind === "called" && step.followed === followed,
+      after,
+    };
+    return onPaths(key, itself).flatMap((path) => {
       const { conditions, state, failures } = path;
-      const landing = landingOn(followed, beforeCall(followed, state), scope);
+      const landing = landingOn(called, beforeCall(followed, state), scope);
       const reaching: RawBranch = {
         conditions,
         ...reachingEnd(site),

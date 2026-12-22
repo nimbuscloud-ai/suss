@@ -8,7 +8,7 @@
 import { LOST } from "../builders.js";
 import { parameterIn, valueAt } from "./values.js";
 
-import type { RawBranch, RawCondition } from "@suss/extractor";
+import type { ConditionInfo, RawBranch, RawCondition } from "@suss/extractor";
 import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type {
@@ -18,6 +18,7 @@ import type {
   StatusCode,
 } from "../terminals.js";
 import type { BuilderStep } from "./builderSteps.js";
+import type { EitherWay } from "./shortCircuit.js";
 import type { SentValue } from "./values.js";
 
 /** Where a path that ends without a terminal leaves the function: a return, or the end of the body. */
@@ -128,13 +129,20 @@ export type Step =
   | Mark
   | BuilderStep
   | { readonly kind: "responded"; readonly call: GoNode }
-  | {
-      readonly kind: "called";
-      readonly followed: FollowedRead;
-      /** Set on a path that found out from the function's error that its response failed. */
-      readonly hasFailed?: boolean;
-    }
+  | CalledStep
   | { readonly kind: "deferred"; readonly steps: readonly Step[] };
+
+/** A call of a function the reader followed. */
+export interface CalledStep {
+  readonly kind: "called";
+  readonly followed: FollowedRead;
+  /** The tests the call runs after, when it is on the right of a `&&` or a `||`. */
+  readonly after: readonly ConditionInfo<GoNode>[];
+  /** Set on a path that doesn't say how those tests came out. */
+  readonly mayHaveRun?: EitherWay;
+  /** Set on a path that found out from the function's error that its response failed. */
+  readonly hasFailed?: boolean;
+}
 
 /** A call that hands the response object or a builder to a function, and what that function does. */
 export interface Followed {

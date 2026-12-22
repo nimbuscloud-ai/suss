@@ -50,6 +50,7 @@ import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope, StatusCode } from "../terminals.js";
 import type {
   BuilderFields,
+  CalledStep,
   Fields,
   FollowedRead,
   Mark,
@@ -113,8 +114,7 @@ const STEPS_PAST: StepsPast = {
       pointedTo,
     });
   },
-  called: ({ followed, hasFailed }, state, scope) =>
-    landingOn(followed, state, scope, hasFailed).past,
+  called: (step, state, scope) => landingOn(step, state, scope).past,
   deferred: ({ steps }, state, scope) => {
     const fill = fillOn(state, scope);
     const ready = steps.flatMap((step): Step | Step[] =>
@@ -182,12 +182,15 @@ export interface Landing {
   readonly goesOnWhen: readonly (readonly RawCondition[])[];
 }
 
-/** One of a function's returning paths, in the terms of the caller's path that reached the call. */
-interface CameBack {
-  readonly index: number;
+/** A path past a call, in the terms of the caller's path that reached it: one of the function's returning paths, or one that left the call out. */
+interface PastCall {
   readonly conditions: readonly RawCondition[];
   readonly marks: readonly Mark[];
   readonly fields: Fields;
+}
+
+interface CameBack extends PastCall {
+  readonly index: number;
 }
 
 /**
@@ -195,22 +198,26 @@ interface CameBack {
  * test of a builder's field rules out are left out. When the rest sent
  * different statuses, or some sent none, each path that sent one ends the
  * caller's there and the caller goes on from the others. When they agree
- * the caller goes on from the call with what they sent. `hasFailed` says
- * the caller's path found out that the function's response failed.
+ * the caller goes on from the call with what they sent. A call that runs
+ * after a test sends nothing when the test leaves it out, so its paths
+ * never all agree with that one.
  */
 export function landingOn(
-  followed: FollowedRead,
+  step: CalledStep,
   reached: PathState,
   scope: GoResponseScope,
-  hasFailed = false,
 ): Landing {
+  const { followed, after, mayHaveRun, hasFailed = false } = step;
   const { read, call } = followed;
+  const { ran = [], leftOut = [] } = mayHaveRun ?? {};
   const before = isChangedMeanwhile(followed, reached.fields)
     ? withMark(reached, { kind: "unread", call })
     : reached;
   const fill = fillAtCall(followed, before, scope);
-  const conditionsOf = ({ conditions }: RawBranch) =>
-    conditionsAtCall(conditions, followed, before, scope);
+  const conditionsOf = ({ conditions }: RawBranch) => {
+    const atCall = conditionsAtCall(conditions, followed, before, scope);
+    return atCall === null ? null : [...ran, ...atCall];
+  };
   const returning = [...read.returned, ...(hasFailed ? read.failed : [])];
   const back = returning.flatMap(({ branch, ending }, index): CameBack[] => {
     const conditions = conditionsOf(branch);
@@ -226,10 +233,20 @@ export function landingOn(
           },
         ];
   });
-  const statuses = new Set(back.map(({ marks }) => sentText(marks)));
-  const splits = statuses.size > 1 && !hasSent(before.marks);
+  const splits =
+    disagree(
+      back.map(({ marks }) => marks),
+      after,
+    ) && !hasSent(before.marks);
   const ends = splits ? back.filter(({ marks }) => hasSent(marks)) : [];
-  const goesOn = back.filter((one) => !ends.includes(one));
+  const goesOn: PastCall[] = [
+    ...leftOut.map((conditions) => ({
+      conditions,
+      marks: [],
+      fields: before.fields,
+    })),
+    ...back.filter((one) => !ends.includes(one)),
+  ];
   const ended = [
     ...read.ended
       .filter((branch) => !(hasFailed && canFail(branch)))
@@ -262,7 +279,7 @@ function isChangedMeanwhile(followed: FollowedRead, fields: Fields): boolean {
 
 /** The paths of a function a caller goes on from, and the conditions of the ones that end it. */
 interface CallPaths {
-  readonly goesOn: readonly CameBack[];
+  readonly goesOn: readonly PastCall[];
   readonly ended: readonly (readonly RawCondition[])[];
 }
 
@@ -297,6 +314,15 @@ function cameBackWhen(
     ended,
   );
   return shared.filter((condition) => !known.has(testText(condition)));
+}
+
+/** Whether the paths of a call sent different statuses, or some sent none, as one does that left the call out after its tests. */
+function disagree(
+  each: readonly (readonly Mark[])[],
+  after: CalledStep["after"],
+): boolean {
+  const all = after.length === 0 ? each : [...each, []];
+  return new Set(all.map(sentText)).size > 1;
 }
 
 /** The status a path already sent, as text, and "none" for a path that sent none. */
@@ -516,20 +542,23 @@ export function withMayFail(branch: RawBranch, mayFail: boolean): RawBranch {
  * `landedBranches` keeps it where the landing says so. The paths that go
  * on aren't listed, since the state of a path past the call has them.
  */
-export function handOffOf(followed: FollowedRead): HandOffCall<GoNode> | null {
+export function handOffOf({
+  followed,
+  after,
+}: CalledStep): HandOffCall<GoNode> | null {
   const { call, read } = followed;
-  const statuses = new Set(
-    read.returned.map(({ ending }) => sentText(ending.state.marks)),
+  const splits = disagree(
+    read.returned.map(({ ending }) => ending.state.marks),
+    after,
   );
-  const sentOnReturn =
-    statuses.size < 2
-      ? []
-      : read.returned.flatMap(({ branch, ending }, onReturn): RawBranch[] => {
-          const sent = sentTerminal(ending.state.marks);
-          const terminal: LandingTerminal | null =
-            sent === null ? null : { ...sent, onReturn };
-          return terminal === null ? [] : [{ ...branch, terminal }];
-        });
+  const sentOnReturn = splits
+    ? read.returned.flatMap(({ branch, ending }, onReturn): RawBranch[] => {
+        const sent = sentTerminal(ending.state.marks);
+        const terminal: LandingTerminal | null =
+          sent === null ? null : { ...sent, onReturn };
+        return terminal === null ? [] : [{ ...branch, terminal }];
+      })
+    : [];
   const ends = [...read.ended, ...sentOnReturn];
   if (ends.length === 0) {
     return null;

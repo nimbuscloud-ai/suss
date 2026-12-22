@@ -7,7 +7,7 @@
 
 import { FUNCTION_TYPES, importedPackageOf } from "../facts/names.js";
 import { isRecovering } from "./bodySteps.js";
-import { canSend, runsWhen } from "./placing.js";
+import { canSend, runsInPlace } from "./placing.js";
 
 import type { GoFileNames } from "../facts/names.js";
 import type { GoNode } from "../parser.js";
@@ -22,8 +22,7 @@ export function canPanicAfterSending(
   return written.some(
     ({ node, step }) =>
       panicsLate(step) ||
-      (mayHaveSent(step) &&
-        (runsWhen(node) !== "always" || canPanicAfter(node, names))),
+      (mayHaveSent(step) && (!runsInPlace(node) || canPanicAfter(node, names))),
   );
 }
 

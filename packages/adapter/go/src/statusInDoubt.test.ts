@@ -120,47 +120,6 @@ func leaves(w http.ResponseWriter, r *http.Request) {
     });
   });
 
-  it("leaves it in doubt past a call on the right of && or ||", async () => {
-    const found = await sentBy(`
-func refused(w http.ResponseWriter) bool {
-	http.Error(w, "no", 401)
-	return true
-}
-
-func both(w http.ResponseWriter, r *http.Request) {
-	if r.Method == "PUT" && refused(w) {
-		return
-	}
-	w.WriteHeader(200)
-}
-
-func either(w http.ResponseWriter, r *http.Request) {
-	if r.Method == "PUT" || refused(w) {
-		w.WriteHeader(200)
-	}
-}
-
-func onTheLeft(w http.ResponseWriter, r *http.Request) {
-	if refused(w) && r.Method == "PUT" {
-		return
-	}
-	w.WriteHeader(200)
-}
-`);
-
-    expect(found).toEqual({
-      both: [
-        'unread refused(w) (unread) when r.Method == "PUT" && refused(w)',
-        '200 (in doubt) when not r.Method == "PUT" && refused(w)',
-      ],
-      either: [
-        '200 (in doubt) when r.Method == "PUT" || refused(w)',
-        'unread refused(w) (unread) when not r.Method == "PUT" || refused(w)',
-      ],
-      onTheLeft: ["401 when always"],
-    });
-  });
-
   it("leaves it in doubt beside a goroutine, and where a library may call a function literal", async () => {
     const found = await sentBy(`
 func beside(w http.ResponseWriter, r *http.Request) {

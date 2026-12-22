@@ -4,11 +4,14 @@
  * A path did, unless the step is on the right of a `&&`, in a goroutine or
  * in a deferred call. A path past a loop doesn't say how often its body
  * ran. In all of those the step may have happened, so it leaves the status
- * and the fields it can change in doubt.
+ * and the fields it can change in doubt. A call of a function the reader
+ * followed is the exception on the right of a `&&`, where each path's own
+ * tests decide.
  */
 
 import { FUNCTION_TYPES } from "../facts/names.js";
 import { handedOver } from "./builderSteps.js";
+import { testsBefore } from "./shortCircuit.js";
 import { changedBy } from "./state.js";
 import { OWN_VALUE, variableNameIn } from "./values.js";
 
@@ -18,25 +21,18 @@ import type { PlacedStep } from "./builderSteps.js";
 import type { FollowedRead, Step } from "./state.js";
 
 /** When a node runs, on a path that passes the statement it is written in. */
-export type RunsWhen = "always" | "maybe" | "beside" | "leaving";
+export type RunsWhen =
+  | "always"
+  | "after tests"
+  | "maybe"
+  | "beside"
+  | "leaving";
 
-type RunsBy = (node: GoNode, parent: GoNode) => boolean;
-
-const JOINS: ReadonlySet<string> = new Set(["&&", "||"]);
-
-const inField =
-  (field: string): RunsBy =>
-  ({ fieldName }) =>
-    fieldName === field;
-
-/** The syntax a node can be in without running each time its statement does. */
-const MAY_RUN: Record<string, RunsBy> = {
-  binary_expression: ({ fieldName }, parent) =>
-    fieldName === "right" &&
-    JOINS.has(parent.childForFieldName("operator")?.text ?? ""),
-  expression_case: inField("value"),
-  communication_case: inField("communication"),
-  for_clause: inField("update"),
+/** The field a node can be in without running each time its statement does, by the type of what it is in. */
+const MAY_RUN_IN: Readonly<Record<string, string>> = {
+  expression_case: "value",
+  communication_case: "communication",
+  for_clause: "update",
 };
 
 /** The statements that run the call written in them some other time, after they have worked out what it is passed. */
@@ -52,15 +48,22 @@ export function runsWhen(node: GoNode): RunsWhen {
   }
   for (let at = node; at.parent !== null; at = at.parent) {
     const { type } = at.parent;
-    if (MAY_RUN[type]?.(at, at.parent) === true) {
+    if (type in MAY_RUN_IN && MAY_RUN_IN[type] === at.fieldName) {
       return "maybe";
     }
 
     if (type === "statement_list" || FUNCTION_TYPES.has(type)) {
-      return "always";
+      break;
     }
   }
-  return "always";
+  return testsBefore(node).length > 0 ? "after tests" : "always";
+}
+
+const IN_PLACE: ReadonlySet<RunsWhen> = new Set(["always", "after tests"]);
+
+/** Whether a node that runs does so where it is written, once a path is at its statement. */
+export function runsInPlace(node: GoNode): boolean {
+  return IN_PLACE.has(runsWhen(node));
 }
 
 /** The parts of a loop's header that run once, before the first pass. */
@@ -220,6 +223,8 @@ function leaving(step: Step, node: GoNode): Step[] {
 
 const PLACED: Record<RunsWhen, (step: Step, node: GoNode) => Step[]> = {
   always: itself,
+  "after tests": (step, node) =>
+    step.kind === "called" ? [step] : inDoubt(step, node),
   maybe: inDoubt,
   beside,
   leaving,
