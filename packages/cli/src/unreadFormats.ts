@@ -14,11 +14,9 @@ import path from "node:path";
 
 import { UNREAD_FORMATS } from "@suss/behavioral-ir";
 
-import { isSkippedDirectory } from "./language.js";
+import { isSkippedDirectory, LANGUAGES } from "./language.js";
 import { PROJECT_WALK_DEPTH, TEST_DIRECTORIES } from "./projectSource.js";
-import { isProjectIn } from "./projectsBelow.js";
-
-import type { Language } from "./language.js";
+import { hasManifest } from "./projectsBelow.js";
 
 /** Files in one format no adapter reads, under one folder. */
 export interface FormatCount {
@@ -34,22 +32,6 @@ export interface FoldersBelow {
   projects: string[];
   formats: FormatCount[];
 }
-
-export const MANIFEST_LANGUAGES: readonly Language[] = [
-  "typescript",
-  "python",
-  "ruby",
-];
-
-/** The files that make a folder a project of its own to init. */
-const HAS_MANIFEST: Record<Language, (dir: string) => boolean> = {
-  typescript: (dir) => fs.existsSync(path.join(dir, "package.json")),
-  python: (dir) => isProjectIn(dir, "python"),
-  ruby: (dir) => isProjectIn(dir, "ruby"),
-};
-
-export const hasManifest = (dir: string, language: Language): boolean =>
-  HAS_MANIFEST[language](dir);
 
 /** `owners` are more folders, relative to the root, that count files under them, such as the folders reads were pointed at. */
 export function foldersBelow(
@@ -103,7 +85,7 @@ function walk(
       }
 
       const relative = path.relative(root, full);
-      const isProject = MANIFEST_LANGUAGES.some((language) =>
+      const isProject = LANGUAGES.some((language) =>
         hasManifest(full, language),
       );
       if (isProject) {

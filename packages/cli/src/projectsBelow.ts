@@ -27,6 +27,17 @@ const MARKERS: Record<Language, string[]> = {
   ruby: ["Gemfile"],
 };
 
+/**
+ * The files that make a folder a project of its own to `init`, which
+ * reports on TypeScript by package. A run looks for a tsconfig instead,
+ * because that is where the aliases it would miss are written.
+ */
+const INIT_MARKERS: Record<Language, readonly string[]> = {
+  typescript: ["package.json"],
+  python: MARKERS.python,
+  ruby: MARKERS.ruby,
+};
+
 const SKIPPED = new Set([
   "node_modules",
   ".git",
@@ -43,14 +54,21 @@ const SKIPPED = new Set([
   "vendor",
 ]);
 
-/** Whether `dir` itself declares a project in `language`. */
-export function isProjectIn(dir: string, language: Language): boolean {
-  return MARKERS[language].some((name) => fs.existsSync(path.join(dir, name)));
-}
-
 /** Paths of the markers below `root`, relative to it, in a stable order. */
 export function projectsBelow(root: string, language: Language): string[] {
   return filesBelow(root, MARKERS[language]);
+}
+
+/** Whether `dir` is a project of its own to `init`. */
+export function hasManifest(dir: string, language: Language): boolean {
+  return INIT_MARKERS[language].some((name) =>
+    fs.existsSync(path.join(dir, name)),
+  );
+}
+
+/** Paths of the manifests of the projects `init` finds below `root`, relative to it. */
+export function manifestsBelow(root: string, language: Language): string[] {
+  return filesBelow(root, INIT_MARKERS[language]);
 }
 
 /**
@@ -59,7 +77,7 @@ export function projectsBelow(root: string, language: Language): string[] {
  * a marker in, or into a hidden one such as `.github`, whose projects are
  * tooling rather than the user's services.
  */
-export function filesBelow(root: string, markers: readonly string[]): string[] {
+function filesBelow(root: string, markers: readonly string[]): string[] {
   const found: string[] = [];
   const walk = (dir: string, depth: number): void => {
     if (depth > MAX_DEPTH) {

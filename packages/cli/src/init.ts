@@ -41,6 +41,8 @@ import {
   detectLanguages,
   isSkippedDirectory,
   LANGUAGE_LABEL,
+  LANGUAGES,
+  languageOfEcosystem,
   projectFilesOf,
 } from "./language.js";
 import {
@@ -62,7 +64,10 @@ import type {
 } from "@suss/ir-core";
 import type { ContractSource } from "./contract.js";
 import type { ContentByBoundary } from "./contractCopies.js";
-import type { UnreadDependencies } from "./dependencyManifests.js";
+import type {
+  DeclaredDependencies,
+  UnreadDependencies,
+} from "./dependencyManifests.js";
 import type { Language } from "./language.js";
 
 export type { PackConfiguration };
@@ -196,14 +201,6 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
   { ecosystem: "rubygems", dependency: "grape", sides: [REST_PROVIDER] },
 ];
 
-const ECOSYSTEM_LANGUAGE: Record<Ecosystem, Language | null> = {
-  npm: "typescript",
-  pypi: "python",
-  rubygems: "ruby",
-  go: null,
-  crates: null,
-};
-
 /**
  * The libraries `init` recognizes as having no pack yet, with the name
  * reports spell them under and the language their ecosystem uses.
@@ -216,7 +213,7 @@ export function recognizedWithoutPackEntries(): ReadonlyArray<{
   return RECOGNIZED_WITHOUT_A_PACK.map((entry) => ({
     name: entry.label ?? entry.dependency,
     dependency: entry.dependency,
-    language: ECOSYSTEM_LANGUAGE[entry.ecosystem],
+    language: languageOfEcosystem(entry.ecosystem),
   }));
 }
 
@@ -354,18 +351,6 @@ function textOf(file: string): string {
   }
 }
 
-/**
- * The language a manifest's dependencies are read in. The CLI has no
- * Rust or Go adapter yet, so a crate or a Go module leads to no pack.
- */
-const LANGUAGE_OF: Record<Ecosystem, Language | null> = {
-  npm: "typescript",
-  pypi: "python",
-  rubygems: "ruby",
-  crates: null,
-  go: null,
-};
-
 export async function inspectProject(root: string): Promise<InitReport> {
   const resolved = path.resolve(root);
   const packs = await builtinDeclarations();
@@ -389,7 +374,7 @@ export async function inspectProject(root: string): Promise<InitReport> {
           candidate.ecosystem === library.ecosystem &&
           candidate.name === library.name,
       );
-      const language = LANGUAGE_OF[library.ecosystem];
+      const language = languageOfEcosystem(library.ecosystem);
       // A read finds units only in its own files, and recognises calls in
       // every body it walks, a sibling package's included.
       if (
@@ -572,8 +557,8 @@ function withGeneratedClients(
   });
 }
 
-/** The pack that finds Lambda handlers in each language. */
-const LAMBDA_HANDLER_PACKS: Partial<Record<Language, string>> = {
+/** The pack that finds Lambda handlers in each language, or null when suss ships none. */
+const LAMBDA_HANDLER_PACKS: Record<Language, string | null> = {
   typescript: "aws-lambda",
   python: "aws-lambda-python",
   ruby: "aws-lambda-ruby",
@@ -596,7 +581,7 @@ function lambdaHandlerPacks(
   }
   return languages.flatMap((language) => {
     const name = LAMBDA_HANDLER_PACKS[language];
-    return name === undefined
+    return name === null
       ? []
       : [
           {
@@ -620,9 +605,11 @@ function functionManifestOf(
   );
 }
 
-/** The pack that reads the message a queue-triggered handler decodes, in each language that has one. */
-const QUEUE_CONSUMER_PACKS: Partial<Record<Language, string>> = {
+/** The pack that reads the message a queue-triggered handler decodes, or null in a language that has none. */
+const QUEUE_CONSUMER_PACKS: Record<Language, string | null> = {
   typescript: "aws-sqs",
+  python: null,
+  ruby: null,
 };
 
 /**
@@ -953,30 +940,42 @@ interface DeclaredLibrary {
   inLocalPackage?: boolean;
 }
 
+interface DeclaredLibraries {
+  named: DeclaredLibrary[];
+  unread: UnreadDependencies[];
+}
+
+const LIBRARIES_DECLARED: Record<
+  Language,
+  (root: string) => DeclaredLibraries
+> = {
+  typescript: (root) => ({ named: npmDependenciesOf(root), unread: [] }),
+  python: (root) => librariesFrom("pypi", readPythonDependencies(root)),
+  ruby: (root) => librariesFrom("rubygems", readRubyDependencies(root)),
+};
+
+function librariesFrom(
+  ecosystem: Ecosystem,
+  declared: DeclaredDependencies,
+): DeclaredLibraries {
+  return {
+    named: declared.named.map((dependency) => ({ ecosystem, ...dependency })),
+    unread: declared.unread,
+  };
+}
+
 /**
  * The libraries every manifest in the project declares, and the places
  * suss could not read. A submodule that was never checked out counts as
  * unread, because it hides its dependencies the same way an unreadable
  * manifest does.
  */
-function declaredLibraries(root: string): {
-  named: DeclaredLibrary[];
-  unread: UnreadDependencies[];
-} {
-  const named: DeclaredLibrary[] = npmDependenciesOf(root);
-  const unread: UnreadDependencies[] = [];
-
-  const python = readPythonDependencies(root);
-  for (const dependency of python.named) {
-    named.push({ ecosystem: "pypi", ...dependency });
-  }
-  unread.push(...python.unread);
-
-  const ruby = readRubyDependencies(root);
-  for (const dependency of ruby.named) {
-    named.push({ ecosystem: "rubygems", ...dependency });
-  }
-  unread.push(...ruby.unread);
+function declaredLibraries(root: string): DeclaredLibraries {
+  const byLanguage = LANGUAGES.map((language) =>
+    LIBRARIES_DECLARED[language](root),
+  );
+  const named = byLanguage.flatMap((declared) => declared.named);
+  const unread = byLanguage.flatMap((declared) => declared.unread);
 
   for (const submodule of readSubmodules(root)) {
     if (!submodule.checkedOut) {
@@ -1610,7 +1609,8 @@ function databaseFor(
       projectRoot,
       declaredLibraries(projectRoot).named.filter(
         (library) =>
-          language === undefined || LANGUAGE_OF[library.ecosystem] === language,
+          language === undefined ||
+          languageOfEcosystem(library.ecosystem) === language,
       ),
     ),
   ];

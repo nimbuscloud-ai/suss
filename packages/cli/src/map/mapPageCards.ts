@@ -4,6 +4,7 @@
  * Which cards appear, and why, is decided in `mapCards.ts`.
  */
 
+import { languageOfFile } from "../language.js";
 import { CARD_RULES, entryNoun } from "./mapCards.js";
 import {
   code,
@@ -21,6 +22,7 @@ import {
 } from "./mapHtml.js";
 import { icon } from "./mapIcons.js";
 
+import type { Language } from "../language.js";
 import type { Card, CardKind } from "./mapCards.js";
 import type { IconName } from "./mapIcons.js";
 import type { MapEntry, MapModel, MapTouch } from "./mapModel.js";
@@ -285,11 +287,13 @@ function excerpt(
   return `<figure class="excerpt"><figcaption><span class="ex-title">${esc(title)}</span>${unitLink(ctx.model, unit, mark, `${shortFile(found.file)}:${mark}`)}</figcaption><pre>${body}</pre></figure>`;
 }
 
-const LANG_BY_SUFFIX: Array<[RegExp, string]> = [
-  [/\.rb$/, "ruby"],
-  [/\.py$/, "python"],
-];
+/** What the page's highlighter calls each language. */
+const HIGHLIGHTED_AS: Record<Language, string> = {
+  typescript: "js",
+  python: "python",
+  ruby: "ruby",
+};
 
 function langOf(file: string): string {
-  return LANG_BY_SUFFIX.find(([pattern]) => pattern.test(file))?.[1] ?? "js";
+  return HIGHLIGHTED_AS[languageOfFile(file) ?? "typescript"];
 }

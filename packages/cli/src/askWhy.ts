@@ -27,7 +27,7 @@ import {
 import { gapCaveats } from "./askCaveats.js";
 import { groundedTouchesAt } from "./askGrounding.js";
 import { checkedOutSubmodules } from "./gitSubmodules.js";
-import { LANGUAGE_LABEL, languageOfFile } from "./language.js";
+import { LANGUAGE_LABEL, LANGUAGES, languageOfFile } from "./language.js";
 import { functionsSpelled } from "./reachTarget.js";
 import { resolveTarget } from "./target.js";
 import { NO_WHY_PACKS, unloadedPackCaveats, whyPacksFor } from "./whyPacks.js";
@@ -84,8 +84,9 @@ const SESSION_FOR: Record<
     new RubyWhySession({ dir, packs: whyPacks.packs.ruby }),
 };
 
-/** Loading a grammar is async and opening a session is not, so grammars load ahead of time. */
-const PRELOAD: Partial<Record<Language, () => Promise<void>>> = {
+/** Loading a grammar is async and opening a session is not, so grammars load ahead of time. The TypeScript parser needs none. */
+const PRELOAD: Record<Language, (() => Promise<void>) | null> = {
+  typescript: null,
   python: preloadPythonGrammar,
   ruby: preloadRubyGrammar,
 };
@@ -95,7 +96,7 @@ const PRELOAD: Partial<Record<Language, () => Promise<void>>> = {
  * `askWhy` has to stay synchronous for its other callers.
  */
 export async function preloadWhySessions(): Promise<void> {
-  await Promise.all(Object.values(PRELOAD).map((preload) => preload()));
+  await Promise.all(LANGUAGES.map((language) => PRELOAD[language]?.()));
 }
 
 /** Loads the parsers and the packs a why question about the source under `root` needs. */
