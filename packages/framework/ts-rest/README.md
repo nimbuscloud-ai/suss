@@ -39,7 +39,7 @@ export async function fetchOrder(id: string) {
 | You write | suss records |
 |---|---|
 | `initContract().router({ getOrder: { method, path, responses, pathParams } })` | the declared HTTP method, path, path parameters, and response status codes for each contract endpoint |
-| `const s = initServer(); s.router(contract, handlers)` | one route handler per endpoint across `@ts-rest/express`, `@ts-rest/fastify`, and sibling `@ts-rest/*` server packages, checked against `responses` |
+| `const s = initServer(); s.router(contract, handlers)` | one route handler per endpoint when `initServer` is imported from `@ts-rest/express`, checked against `responses` |
 | `return { status: 200, body }` | the HTTP response status code and body returned directly from a handler |
 | `{ params, body, query, headers }` | which sections of the request the handler destructures |
 | `initClient(contract, opts)` with `client.getOrder(...)` | an HTTP client summary for that contract endpoint, recording which `status`, `body`, and `headers` properties the caller checks |
@@ -50,7 +50,7 @@ This pack doesn't take any options.
 
 ## What it can't read
 
-- Chaining `initServer().router(contract, handlers)` inline without assigning `initServer()` to a variable first, nested sub-routers inside `c.router({ orders: ordersContract })`, and single-route `s.route(contract.getOrder, handler)` registrations aren't discovered.
+- Server routers built with `@ts-rest/fastify`, `@ts-rest/next`, or `@ts-rest/nest`, chaining `initServer().router(contract, handlers)` inline without assigning `initServer()` to a variable first, nested sub-routers inside `c.router({ orders: ordersContract })`, and single-route `s.route(contract.getOrder, handler)` registrations aren't discovered.
 - When a handler delegates constructing `{ status, body }` to a helper function (`return created(order)`), suss records a plain function return instead of an HTTP status response.
 
 ## More

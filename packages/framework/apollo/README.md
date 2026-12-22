@@ -29,8 +29,8 @@ export const server = new ApolloServer({
 | You write | suss records |
 |---|---|
 | `new ApolloServer({ resolvers: { Query: { order: fn } } })` | a GraphQL resolver for `Query.order` (and every type and field in `resolvers`, across `@apollo/server`, `apollo-server`, and `apollo-server-express`) |
-| `resolvers: { ...orderResolvers, ...userResolvers }` | follows spread and imported resolver objects across modules (including project helpers that return a resolver object) |
-| `(parent, args, context, info) => ...` | maps the four positional parameters so `suss check` distinguishes `args` reads from `context` calls |
+| `resolvers: { ...orderResolvers, ...userResolvers }` | follows spread and imported resolver objects across modules (plus identity wrappers that return their argument unchanged) |
+| `(parent, args, context, info) => ...` | labels the four positional parameters as `parent`, `args`, `context`, and `info` on the resolver summary |
 | `return value`, falling off the end of a resolver, or `throw err` | return values (including default-resolver fallthrough) and thrown errors (`errors[]` on the GraphQL response) |
 
 ## Options
@@ -40,8 +40,8 @@ This pack doesn't take any options.
 ## What it can't read
 
 - Schema-first setups wired through `makeExecutableSchema(...)` or `addResolversToSchema(...)` aren't discovered.
-- Resolver maps built by an external library helper (such as `mergeResolvers([...])` from `@graphql-tools/merge`) aren't followed.
-- Object-form subscription resolvers (`{ Subscription: { orderUpdated: { subscribe, resolve } } }`) aren't discovered; only function properties in `resolvers` are read.
+- A resolver map returned by a function call (`resolvers: makeResolvers()`, `{ ...typed() }`, `Query: typeMap()`, or `mergeResolvers([...])`) isn't followed unless the function returns its argument unchanged.
+- Object-form subscription resolvers (`{ Subscription: { orderUpdated: { subscribe, resolve } } }`) aren't discovered, and `suss check` doesn't validate `args` field reads or `context` method calls.
 
 ## More
 

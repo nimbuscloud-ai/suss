@@ -30,7 +30,7 @@ end
 
 | You write | suss records |
 |---|---|
-| `class ExportOrdersJob < ApplicationJob` (or `ActiveJob::Base`) | a job consumer on `perform` (including an inherited `perform`) |
+| `class ExportOrdersJob < ApplicationJob` (or `ActiveJob::Base`) | a job consumer on `perform` (including an inherited `perform` when the subclass body isn't empty) |
 | `queue_as :exports` or `queue_as "exports"` | binds the job to `exports#ExportOrdersJob` (`ExportOrdersJob` when `queue_as` isn't set in the class body) |
 | `ExportOrdersJob.perform_later(id)`, `.perform_now(id)` | a send to `ExportOrdersJob` with the passed arguments, linking callers to `perform` in `suss check` and `suss ask` |
 | `ExportOrdersJob.set(wait: 5.minutes).perform_later(id)` | a send to `ExportOrdersJob` (including bare `perform_later` in a class method and `self.class.set(...).perform_later(...)` in an instance method) |
@@ -45,7 +45,7 @@ This pack doesn't take any options. Any key in a config file stops the run with 
 
 - When the job class or mailer method is chosen at runtime (`job_class.perform_later(id)` or `public_send`), suss records the send without a target channel.
 - `ActiveJob.perform_all_later` and `deliver_now` aren't read.
-- When a subclass inherits `perform` from a base job and overrides a helper method that `perform` calls, the summary follows the base class's helper.
+- A subclass with an empty body that inherits `perform` isn't discovered, and when a non-empty subclass overrides a helper method that inherited `perform` calls, the summary follows the base class's helper.
 - A `queue_as` declared on a base class or written with a block (`queue_as { :exports }`) leaves the queue off the job's channel, pairing with enqueues on any queue. External scheduler files like Solid Queue's `recurring.yml` aren't read, and unenqueued jobs aren't flagged as missing a producer.
 
 ## More

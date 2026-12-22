@@ -30,9 +30,9 @@ end
 
 | You write | suss records |
 |---|---|
-| `include Sidekiq::Job` or `include Sidekiq::Worker` | a job consumer on `perform` (including when `Sidekiq::Job` or `perform` is inherited from a base class) |
+| `include Sidekiq::Job` or `include Sidekiq::Worker` | a job consumer on `perform` (including when `Sidekiq::Job` or `perform` is inherited from a base class and the subclass body isn't empty) |
 | `sidekiq_options queue: "mailers"` | binds the job to `mailers#OrderReceiptJob` (`OrderReceiptJob` when `queue:` isn't set in the class body) |
-| `OrderReceiptJob.perform_async(id)` | a send to `OrderReceiptJob` with the passed arguments, linking callers to `perform` in `suss check` and `suss ask` |
+| `OrderReceiptJob.perform_async(id)` | a send to `OrderReceiptJob` (including through a local variable assigned a job class), linking callers to `perform` in `suss check` and `suss ask` |
 | `OrderReceiptJob.perform_in(5.minutes, id)`, `.perform_at(time, id)` | a send to `OrderReceiptJob`, skipping the leading delay or timestamp argument |
 | `OrderReceiptJob.set(queue: "low").perform_async(id)` | a send to `OrderReceiptJob` when `.set(...)` is chained in front |
 | `perform_async(...)` in a class method, or `self.class.perform_async(...)` in an instance method | a re-enqueue to the job class where that method is written |
@@ -43,9 +43,9 @@ This pack doesn't take any options. Any key in a config file stops the run with 
 
 ## What it can't read
 
-- When the job class comes from a variable or parameter (`worker_class.perform_async(id)`), even when a caller passes a class, suss records the send without a target job and doesn't pair it.
+- When the job class arrives as a method parameter (`worker_class.perform_async(id)`), even when a caller passes a class, suss marks the enqueue in the summary as a call it couldn't follow and doesn't pair it.
 - `perform_bulk`, `perform_inline`, `Sidekiq::Client.push`, and `push_bulk` aren't read.
-- When a subclass inherits `perform` from a base job and overrides a helper method that `perform` calls, the summary follows the base class's helper.
+- A subclass with an empty body that inherits `perform` isn't discovered, `sidekiq_options queue:` isn't inherited from a base class, and when a non-empty subclass overrides a helper method that inherited `perform` calls, the summary follows the base class's helper.
 - `Sidekiq::IterableJob` workers (`build_enumerator` and `each_iteration`) aren't discovered, and external scheduler configs (`sidekiq-cron`, `sidekiq-scheduler`) aren't read. Unenqueued jobs aren't flagged as missing a producer.
 
 ## More

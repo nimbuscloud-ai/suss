@@ -27,4 +27,4 @@ Scalar mappings reuse `SCALAR_SHAPES` from `@suss/contract-graphql` (plus Ruby's
 
 ## Dataloader sources
 
-The `loaders` entry matches `dataloader.with(SourceClass, ModelConst)` followed by `load`, `load_all`, `request`, or `request_all`, as well as `dataload`, `dataload_all`, `dataload_record`, and `dataload_all_records`. The Ruby adapter follows `SourceClass#fetch` as part of the field's call graph and, when a storage pack such as `@suss/framework-activerecord` is active in the same run, records a read against `ModelConst`.
+The `loaders` entry matches `dataloader.with(SourceClass, ModelConst)` followed by `load`, `load_all`, `request`, or `request_all`, as well as `dataload`, `dataload_all`, `dataload_record`, and `dataload_all_records`. On `dataloader.with(SourceClass, ...)`, the Ruby adapter follows `SourceClass#fetch` as part of the field's call graph. Across both forms, when a model constant is passed and a configured storage pack such as `@suss/framework-activerecord` is active in the same run, it records a read against `ModelConst`; `dataload(SourceClass, id)` with no model constant records nothing.

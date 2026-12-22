@@ -34,11 +34,11 @@ end
 | `field :name, String, null: false` on a `Types::Base*` subclass | a GraphQL resolver on that type (named from `graphql_name` or the class name minus `Type`), camelCased unless `camelize: false` |
 | `field :cancel_order, mutation: Mutations::CancelOrder` (or `resolver:`) | reads `resolve`, `argument` inputs, and `type` or `field` outputs from the wired class across the extracted files or under `root` |
 | `field :total, Integer, resolver_method: :count_all` | reads `count_all` on the type class instead of `total` |
-| `def ready?(...)` and `def authorized?(...)` | wrapper summaries that run before `resolve` (including `super`); literal `false` from `authorized?` raises `GraphQL::UnauthorizedFieldError`, literal `false` or `nil` from `ready?` returns null, and `false, payload` returns `payload` |
+| `def ready?(...)` and `def authorized?(...)` on a `Mutation` or `Resolver` class | wrapper summaries that run before `resolve` (including `super`); literal `false` from `authorized?` raises `GraphQL::UnauthorizedFieldError`, literal `false` or `nil` from `ready?` returns null, and `false, payload` returns `payload` |
 | `raise ...` or returning `GraphQL::ExecutionError.new(...)` | error paths on the resolver (including exceptions constructed in a project helper) |
 | `Type.connection_type`, `Type.collection_type` | Relay connection (`edges`, `nodes`, `pageInfo`) and `graphql-pagination` collection (`collection`, `metadata`) return shapes |
 | `GraphQL::Schema::RelayClassicMutation` subclasses | wraps declared arguments plus optional `clientMutationId` inside a single `input` argument |
-| `dataloader.with(Source, Model).load(id)` and `dataload*` shortcuts | a read on `Model` and a call into `Source#fetch` (requires a storage pack such as `-f activerecord` for model reads; excludes `dataload_association`) |
+| `dataloader.with(Source, Model).load(id)` and `dataload_record(Source, Model, id)` | follows `Source#fetch` on `dataloader.with(...).load*` / `.request*`, and records a read on `Model` across both forms and `dataload*` shortcuts that pass a model when `-f activerecord=suss.activerecord.json` (setting `storageSystem`) is active |
 
 ## Options
 
@@ -71,8 +71,8 @@ statements:
 
 - `field :order_updated, subscription: Subscriptions::OrderUpdated` discovers the field name without reading `Subscriptions::OrderUpdated`.
 - Hook conditions evaluated at runtime (such as `context[:current_user].admin?`) are read as letting `resolve` proceed; only literal `false`, `nil`, `[false, payload]`, or bare `return` stops the field.
-- A `raise` inside a method with a `rescue` clause is treated as caught regardless of exception class, and returned project subclasses of `GraphQL::ExecutionError` aren't treated as errors.
-- `dataload_association`, interface fields added via `implements`, nested object field definitions past one level, and types whose project base class sits outside `--dir` aren't read.
+- Returned project subclasses of `GraphQL::ExecutionError` aren't treated as errors, and a `raise` inside a helper method called by `resolve` doesn't add a throw to the field.
+- `dataload(Source, id)` without a model argument and `dataload_association` record nothing; interface fields are read on the interface without copying onto implementing types; nested object field definitions stop after one level; and types extending an intermediate project base class outside the extracted directory aren't discovered.
 
 ## More
 

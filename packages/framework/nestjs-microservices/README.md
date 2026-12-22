@@ -29,7 +29,7 @@ export class OrdersController {
 | You write | suss records |
 |---|---|
 | `@EventPattern("order.placed")` on a `@Controller()` class | a message-bus consumer on `order.placed` (resolving string constants as well as string literals) |
-| `@MessagePattern("orders.find")` on a `@Controller()` class | a message-bus consumer on `orders.find`, paired with producers on the configured transport |
+| `@MessagePattern("orders.find")` on a `@Controller()` class | a message-bus consumer on `orders.find` tagged with the configured transport |
 | `@Payload()` and `@Ctx()` | maps decorated parameters to the message payload and transport context roles |
 | `return value` or `throw err` | return values and thrown error paths on the consumer |
 
@@ -62,6 +62,7 @@ statements:
 
 - Object-form patterns such as `@MessagePattern({ cmd: "findOrder" })` record the consumer without a channel name and don't pair by channel.
 - `@Payload("orderId")` records that the handler reads the message payload without narrowing to `"orderId"`.
+- `ClientProxy.send(...)` and `ClientProxy.emit(...)` producers aren't read, and suss ships no NATS or Kafka producer pack (only BullMQ producers from `-f bullmq` pair when `transport` is `"bullmq"`).
 - `@MessagePattern` return values aren't paired back to request-reply callers, and transports other than `"nats"`, `"kafka"`, and `"bullmq"` aren't selectable.
 
 ## More

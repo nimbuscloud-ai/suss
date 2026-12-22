@@ -27,7 +27,7 @@ end
 |---|---|
 | `PG.connect(...)`, `PG::Connection.new(...)`, `PG::Connection.open(...)` | tracks the connection across local variables, instance variables (`@conn`), and helper methods on the class |
 | `conn.exec(sql)`, `.exec_params(sql, params)`, `.query(sql, ...)` | SQL reads (`SELECT`) and writes (`INSERT`, `UPDATE`, `DELETE`) per table, plus `async_exec`, `async_exec_params`, `sync_exec`, `sync_exec_params`, `send_query`, and `send_query_params` |
-| `SELECT id, total FROM orders WHERE status = $1` | a read of `id` and `total` on `orders` filtered by `status`, pairing with schema or ORM definitions for `orders` |
+| `SELECT id, total FROM orders WHERE status = $1` | a read of `id` and `total` on `orders` filtered by `status` (paired in `suss check` when a Prisma schema contract is in the run) |
 | `conn.prepare(name, sql)`, `.async_prepare(...)`, `.sync_prepare(...)` | parses the SQL statement in the second argument for its table reads and writes |
 | `"SELECT name FROM accounts WHERE id = #{id}"` | resolves SQL constants across files and treats unsettled value interpolations as query parameters |
 

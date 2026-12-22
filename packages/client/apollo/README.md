@@ -29,7 +29,7 @@ export function OrderDetails({ id }: { id: string }) {
 | You write | suss records |
 |---|---|
 | `useQuery(DOC)`, `useLazyQuery`, `useSuspenseQuery`, `useBackgroundQuery`, `useLoadableQuery`, `useMutation`, `useSubscription` | a GraphQL client operation from `@apollo/client` or `@apollo/client/react`, paired against server resolvers or a `suss contract --from graphql` schema |
-| `client.query({ query })`, `.mutate({ mutation })`, `.subscribe({ query })` | an imperative GraphQL operation in files importing `ApolloClient` from `@apollo/client` |
+| `client.query({ query })`, `.mutate({ mutation })`, `.subscribe({ query })` | an imperative GraphQL operation on a local or imported client instance |
 | `` gql`...` ``, `.graphql` / `.gql` imports, `TypedDocumentNode`, `${FRAGMENT}` splices | resolves the operation type, name, `$variables`, and selected fields across imports and barrel re-exports |
 | generated `gql(...)` tags (`~/__generated__/gql`) or `InMemoryCache({ fragments: createFragmentRegistry(...) })` | resolves bare `...FragmentName` spreads defined elsewhere in the project |
 | `function useAppQuery(doc, opts) { return useQuery(doc, opts); }` | one operation summary per calling component (up to three hook hops deep), using that caller's document and `client` option |
@@ -56,9 +56,9 @@ suss extract -f apollo-client=suss.apollo.json
 
 All options are optional and separate operations when a frontend talks to more than one GraphQL service:
 
-- `clients`: maps each client's `uri` string (or written expression such as `import.meta.env.VITE_GRAPHQL_URL`) to a provider workspace name or schema path.
+- `clients`: maps each client's `uri` string (or written expression such as `import.meta.env.VITE_GRAPHQL_URL`) to a provider workspace name or a schema path resolved relative to `suss.json`.
 - `operationScopes`: maps file globs (first match wins) to a provider workspace for operations that don't pass `{ client }` at the call site.
-- `unboundClients`: `"unchecked"` (default) skips checking operations whose client can't be tied to a single service in a multi-endpoint app and lists them in `suss check`; `"pairWithAll"` checks them against every schema serving their root fields with an ambiguous-provider warning.
+- `unboundClients`: `"unchecked"` (default) skips checking operations whose client can't be tied to a single service in a multi-endpoint app and lists them in `suss check`; `"pairWithAll"` checks them against every schema serving their root fields, which can report type or field errors against schemas the client never calls.
 
 Any other key in the config file stops the run with an unknown-option error.
 

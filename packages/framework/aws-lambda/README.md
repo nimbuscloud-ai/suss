@@ -25,14 +25,14 @@ export const handler = async (event: APIGatewayProxyEventV2) => {
 | You write | suss records |
 |---|---|
 | `Handler` in `template.yaml` or `serverless.yml` (including nested stacks) | discovers each handler in TypeScript or JavaScript (`orders.handler`), Python (`orders.app.handler`), and Ruby (`src/orders.handler` or `app.Billing::Handler.process`) |
-| HTTP API and REST API events in the template (TypeScript and JavaScript) | one HTTP route handler per verb and path, paired against the template's declared routes in `suss check` |
+| HTTP API and REST API events in the template (TypeScript and JavaScript) | one HTTP route handler per verb and path, paired in `suss check` when the template declares an explicit API Gateway resource (such as `AWS::Serverless::HttpApi` or `AWS::Serverless::Api`) |
 | AppSync resolvers routed to a Lambda | one GraphQL resolver per `Query`, `Mutation`, or `Subscription` field across TypeScript, JavaScript, Python, and Ruby |
 | SQS, SNS, S3, Schedule, and EventBridge events in the template | binds the handler to that message bus (or `unit:lambda <LogicalId>` when invoked directly by name) |
 | `return { statusCode, body }` (inline or via a project response helper) | the HTTP status code and response body shape, unwrapping `JSON.stringify(...)` |
 | `return { batchItemFailures }`, returning an object, falling off the end of a non-HTTP handler, or `throw err` | partial batch failures, non-HTTP completion paths, and thrown errors |
 | `event.headers`, `event.queryStringParameters`, `event.pathParameters`, `event.body` | which request headers, query parameters, path parameters, and body the handler reads |
-| `wrapHandler(fn)` from `@sentry/aws-serverless` and `@aws-lambda-powertools/` (or `aws_lambda_powertools`) | unwraps Sentry handlers (alongside project wrapper factories) and marks `POWERTOOLS_*` environment variables as read |
-| `lambda.send(new InvokeCommand({ FunctionName, Payload }))`, `InvokeAsyncCommand` | a direct Lambda invocation, stripping ARNs to function names and resolving `process.env.*` references through the caller's `Environment` block |
+| `wrapHandler(fn)` from `@sentry/aws-serverless`, or `@aws-lambda-powertools/` / `aws_lambda_powertools` imports | unwraps Sentry `wrapHandler(fn)` (alongside project wrapper factories) and marks `POWERTOOLS_*` environment variables as read |
+| `lambda.send(new InvokeCommand({ FunctionName, Payload }))`, `InvokeAsyncCommand` | a direct Lambda invocation, stripping ARNs to function names and pairing `process.env.*` references in `suss check` when both functions set `CodeUri` |
 
 ## Options
 
@@ -40,9 +40,9 @@ This pack doesn't take any options. If an older config file still sets `subjectF
 
 ## What it can't read
 
-- Handlers without an ancestor SAM template (`template.yaml`, `template.yml`, `template.json`) or Serverless Framework file (`serverless.yml`, `serverless.yaml`, `serverless.json`), such as CDK or Terraform functions without a synthesized SAM template, aren't discovered.
-- Catch-all `ANY` HTTP routes in a template don't produce an HTTP route summary on the code side; the handler is recorded as a non-HTTP Lambda entry instead.
-- Python (`-f aws-lambda-python`) and Ruby (`-f aws-lambda-ruby`) handlers don't yet parse `{ statusCode, body }` response envelopes into HTTP route bindings, and Python handlers bound to a call or re-export (`handler = Mangum(app)`) aren't extracted.
+- Handlers outside a SAM `AWS::Serverless::Function` (`template.yaml`, `template.yml`, `template.json`) or a Serverless Framework file (`serverless.yml`, `serverless.yaml`, `serverless.json`), including plain CloudFormation `AWS::Lambda::Function` resources from CDK synth and Terraform functions, aren't discovered.
+- SAM `Events` on the implicit API (without an explicit `AWS::Serverless::HttpApi` or `AWS::Serverless::Api` resource) produce no contract routes to pair against, and catch-all `ANY` routes record the handler as a non-HTTP Lambda entry.
+- Python (`-f aws-lambda-python`) and Ruby (`-f aws-lambda-ruby`) handlers don't parse `{ statusCode, body }` response envelopes into HTTP route bindings, and Python handlers bound to an external adapter call (`handler = Mangum(app)`) or an imported re-export aren't extracted.
 
 ## More
 
