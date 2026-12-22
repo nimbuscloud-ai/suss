@@ -35,6 +35,7 @@
   "src/resolve/readName.ts": "isParameter, read, fromJoin, elementsOf, declarationOf, asCallable",
   "src/resolve/receiverClass.ts": "classSentTo, typeOf and memberOn ask the type checker which class a receiver is and which member that class has, which is type identity",
   "src/resolve/rethrowEnrichment.ts": "resolveCalleeSummary",
+  "src/resolve/severalWrites.ts": "wrapsWhatItWas, readsVaryingModule, assignedMember, destructuredMember and isModuleName ask how many values a name is given and whether one is a require, which is what decides if the facility's one value can be trusted",
   "src/resolve/unfollowedCall.ts": "declarationsBehind",
   "src/shapes/fieldAccesses.ts": "findResponseAccessor, prefixOfMemberExpr",
   "src/shapes/shapes.ts": "extractShapeInner, shapeFromArrayLiteral, shapeFromObjectLiteral, propertyName",
