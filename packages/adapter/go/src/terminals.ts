@@ -185,6 +185,8 @@ export interface GoResponseScope {
   /** Added to while the function's body is read. */
   readonly readBack: FieldsReadBack;
   readonly errorsSent: ErrorsSent;
+  /** False for the unit itself, whose tests of its parameters nothing can settle. */
+  readonly hasCaller: boolean;
 }
 
 /** Whether an error a function returns gets back to the framework, which responds with it. */

@@ -26,6 +26,7 @@ import {
   isRecovering,
 } from "./bodySteps.js";
 import { buildersIn } from "./builderSteps.js";
+import { noteWhereWritten, withoutCopies } from "./conditions.js";
 import { needsFailure, noteFieldTest } from "./fieldTests.js";
 import {
   handOffOf,
@@ -36,7 +37,7 @@ import {
 } from "./landings.js";
 import { canPanicAfterSending } from "./panics.js";
 import { inDoubt } from "./placing.js";
-import { idByCaller, noteReadBack, withMark, withoutCopies } from "./state.js";
+import { idByCaller, noteReadBack, withMark } from "./state.js";
 import { isWithinStatementOf, stepsWithoutPaths } from "./withoutPaths.js";
 import { terminalOn } from "./written.js";
 
@@ -183,6 +184,7 @@ export function readBody(scope: FollowingScope): BodyRead {
   ): RawCondition[] => [
     ...path.map((info) => {
       const condition = readCondition(info);
+      noteWhereWritten(condition, info, scope);
       noteFieldTest(condition, info.expression, scope, placed);
       return condition;
     }),

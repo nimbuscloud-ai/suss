@@ -8,10 +8,10 @@ import { handOffAt } from "@suss/extractor";
 
 import { pathKeyOf } from "../paths/lowering.js";
 import { linesOf } from "../terminals.js";
-import { conditionsAtCall, testText } from "./fieldTests.js";
+import { conditionsForOne, onePerOutcome } from "./conditions.js";
+import { conditionsAtCall, openTests, testText } from "./fieldTests.js";
 import {
   AT_START,
-  conditionsForOne,
   copyOf,
   EVERY_BUILDER,
   fieldsOf,
@@ -178,6 +178,8 @@ export interface Landing {
   readonly ends: ReadonlySet<number>;
   /** What the path has done after the call, or null when it always ends there. */
   readonly past: PathState | null;
+  /** The conditions of each of the function's paths that the caller goes on from. */
+  readonly goesOnWhen: readonly (readonly RawCondition[])[];
 }
 
 /** One of a function's returning paths, in the terms of the caller's path that reached the call. */
@@ -239,6 +241,7 @@ export function landingOn(
     before,
     ends: new Set(ends.map((one) => one.index)),
     past: stateAfterCall({ goesOn, ended }, followed, before, scope.run),
+    goesOnWhen: goesOn.map((one) => one.conditions),
   };
 }
 
@@ -523,14 +526,20 @@ export function handOffOf(followed: FollowedRead): HandOffCall<GoNode> | null {
   return { ...found, site: { ...found.site, writesResponse: true } };
 }
 
-/** Each branch the split ended at a call, with what the function left open filled in from the path that got there. */
+/**
+ * The branches the split ended at a call, with what the function left open
+ * filled in from the path that got there. Paths of the function that send
+ * the same thing become one, or every call of it would multiply the
+ * caller's branches by them. A test this function's own caller can settle
+ * keeps two of them apart, since it may leave one of them out.
+ */
 export function landedBranches(
   branches: readonly RawBranch[],
   landing: Landing,
   scope: GoResponseScope,
 ): RawBranch[] {
-  const { followed, before, ends } = landing;
-  return branches.flatMap((branch): RawBranch[] => {
+  const { followed, before, ends, goesOnWhen } = landing;
+  const landed = branches.flatMap((branch): RawBranch[] => {
     const { onReturn, ...terminal } = branch.terminal as LandingTerminal;
     const conditions = conditionsAtCall(
       branch.conditions,
@@ -549,6 +558,18 @@ export function landedBranches(
           },
         ];
   });
+  const outcomes = landed.map((path) => {
+    const { conditions, terminal } = path;
+    // Two paths can have different reasons to doubt the same status, and one of those is enough.
+    const { statusDoubt, ...sent } = terminal;
+    const isInDoubt = statusDoubt !== undefined;
+    const text = JSON.stringify([sent, isInDoubt, openTests(conditions)]);
+    return { path, conditions, text };
+  });
+  return onePerOutcome(outcomes, goesOnWhen).map(([branch, conditions]) => ({
+    ...branch,
+    conditions,
+  }));
 }
 
 /**

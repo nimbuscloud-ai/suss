@@ -9,13 +9,9 @@ import { scalarOf } from "@suss/values";
 import { operandsOf, predicateOf } from "../paths/predicates.js";
 import { localDeclarationFor } from "../values/bindings.js";
 import { evaluatedValue } from "../values/evaluator.js";
+import { broughtUp, conditionText, isOneOf } from "./conditions.js";
 import { loopsAround } from "./placing.js";
-import {
-  changedBy,
-  conditionText,
-  EVERY_BUILDER,
-  valueByCaller,
-} from "./state.js";
+import { changedBy, EVERY_BUILDER, valueByCaller } from "./state.js";
 import { settledScalar, valueAt } from "./values.js";
 import { writesToName } from "./writes.js";
 
@@ -55,6 +51,9 @@ export function noteFieldTest(
   scope: GoResponseScope,
   placed: readonly PlacedStep<Step>[],
 ): void {
+  if (!scope.hasCaller) {
+    return;
+  }
   const values = new Map<string, SentValue>();
   const inputs = new Map<number, ValueRef>();
   for (const operand of expression === null ? [] : operandsOf(expression)) {
@@ -171,12 +170,17 @@ export function conditionsAtCall(
   before: PathState,
   scope: GoResponseScope,
 ): RawCondition[] | null {
-  const { read } = followed;
+  const { read, call } = followed;
   const kept: RawCondition[] = [];
   for (const condition of conditions) {
-    const test = fieldTests.get(condition);
-    if (test === undefined || test.scope !== read.scope) {
+    if (!isOneOf(condition, read.scope)) {
       kept.push(condition);
+      continue;
+    }
+    const still = broughtUp(condition, call, scope);
+    const test = fieldTests.get(condition);
+    if (test === undefined) {
+      kept.push(still);
       continue;
     }
     const values = new Map(
@@ -187,7 +191,8 @@ export function conditionsAtCall(
     );
     const isTrue = settled(test.predicate, { values, run: read.scope.run });
     if (isTrue === null) {
-      kept.push(byCaller(condition, { ...test, scope, values }));
+      kept.push(still);
+      noteStillOpen(still, { ...test, scope, values });
       continue;
     }
 
@@ -198,16 +203,19 @@ export function conditionsAtCall(
   return kept;
 }
 
-/** The condition as the caller's own, which its caller can still settle when a value in it is open. */
-function byCaller(condition: RawCondition, test: FieldTest): RawCondition {
-  const still = { ...condition };
+/** Remembers a test that has come up to a caller, when that function's own caller can still settle it. */
+function noteStillOpen(condition: RawCondition, test: FieldTest): void {
   const isOpen = [...test.values.values()].some(
     ({ kind }) => kind === "field" || kind === "parameter",
   );
-  if (isOpen) {
-    fieldTests.set(still, test);
+  if (isOpen && test.scope.hasCaller) {
+    fieldTests.set(condition, test);
   }
-  return still;
+}
+
+/** The tests among a path's conditions that a caller can still settle, as text. */
+export function openTests(conditions: readonly RawCondition[]): string[] {
+  return conditions.filter((one) => fieldTests.has(one)).map(testText);
 }
 
 type Scalar = string | number | boolean | null;

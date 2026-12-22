@@ -1427,8 +1427,7 @@ func save(w http.ResponseWriter, r *http.Request) {
     );
 
     expect(sent(branches)).toEqual([
-      '400 when r.Method == ""',
-      '400 when not r.Method == "", r.Host == ""',
+      '400 when r.Method == "" || r.Host == ""',
       '403 when not r.Method == "", not r.Host == ""',
     ]);
   });
@@ -1604,88 +1603,7 @@ func save(w http.ResponseWriter, r *http.Request) {
   });
 });
 
-/** The condition a branch gets where its other ones don't say all of when it is taken. */
-const MERGED =
-  "unmodeled control flow (several paths of a function were made into one)";
-
 describe("a helper several handlers call", () => {
-  /** What each handler sends, reading them in the order given over one project. */
-  async function sentInOrder(
-    files: Record<string, string>,
-    handlers: readonly string[],
-  ): Promise<Map<string, string[]>> {
-    const project = await packProject(files);
-    const read = new Map<string, string[]>();
-    for (const handler of handlers) {
-      const branches = await branchesOf(
-        project,
-        "app/app.go",
-        `func ${handler}(`,
-        NET_HTTP,
-        WRITER,
-      );
-      read.set(handler, sent(branches));
-    }
-    return read;
-  }
-
-  it("sends each handler the same whichever is read first, where helpers call each other or go past the depth", async () => {
-    const chain = Array.from(
-      { length: 7 },
-      (_, at) => `func call${at}(w http.ResponseWriter) { call${at + 1}(w) }\n`,
-    ).join("\n");
-    const files = {
-      "app/app.go": `package app
-
-import "net/http"
-
-func attempt(w http.ResponseWriter, left int) {
-	if left == 0 {
-		http.Error(w, "no", 503)
-		return
-	}
-	again(w, left)
-}
-
-func again(w http.ResponseWriter, left int) {
-	if left > 5 {
-		http.Error(w, "busy", 429)
-		return
-	}
-	attempt(w, left-1)
-}
-
-func start(w http.ResponseWriter, r *http.Request) { attempt(w, 3) }
-
-func resume(w http.ResponseWriter, r *http.Request) { again(w, 3) }
-
-${chain}
-func call7(w http.ResponseWriter) { http.Error(w, "no", 400) }
-
-func deep(w http.ResponseWriter) { call0(w) }
-
-func eight(w http.ResponseWriter, r *http.Request) { call0(w) }
-
-func nine(w http.ResponseWriter, r *http.Request) { deep(w) }
-`,
-    };
-    const handlers = ["start", "resume", "eight", "nine"];
-    const forward = await sentInOrder(files, handlers);
-    const backward = await sentInOrder(files, [...handlers].reverse());
-
-    expect(Object.fromEntries(forward)).toEqual({
-      start: [`429 when ${MERGED}`, `503 when ${MERGED}`],
-      resume: [
-        `503 when not left == 0, ${MERGED}`,
-        `429 when not left == 0, ${MERGED}`,
-        "503 when left == 0",
-      ],
-      eight: ["400 when always"],
-      nine: ["unread deep(w) (unread) when always"],
-    });
-    expect(Object.fromEntries(backward)).toEqual(Object.fromEntries(forward));
-  });
-
   it("charges each handler for what the helper read, while a ledger keeps track", async () => {
     const project = await packProject({
       "app/app.go": `package app

@@ -15,9 +15,11 @@
 import { factSourceOf } from "./factSource.js";
 import { bodyReadingIn } from "./paths/bodyPaths.js";
 import { readBody } from "./responses/body.js";
-import { followingScope, newTrail } from "./responses/helpers.js";
+import { withoutCopies } from "./responses/conditions.js";
+import { newTrail } from "./responses/helperReads.js";
+import { followingScope } from "./responses/helpers.js";
 import { errorsSentByUnit } from "./responses/passedOn.js";
-import { firstUnread, hasSent, withoutCopies } from "./responses/state.js";
+import { firstUnread, hasSent } from "./responses/state.js";
 import {
   sentTerminal,
   settledTerminal,

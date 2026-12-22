@@ -4,6 +4,7 @@
  * reader is back at the call.
  */
 
+import { isObserved } from "@suss/resolution";
 import { scalarOf } from "@suss/values";
 
 import { heldAt, keyOfLocal, ownerOf } from "../builders.js";
@@ -165,10 +166,24 @@ export function settledScalar(
   { node }: WrittenValue,
   run: GoRun,
 ): Scalar | null {
-  return settledIn({ run, known: new Map() }, node);
+  const kept = scalarsOf.get(run.db) ?? new Map<number, Scalar | null>();
+  scalarsOf.set(run.db, kept);
+  const before = kept.get(node.id);
+  if (before !== undefined) {
+    return before;
+  }
+  const settled = settledIn({ run, known: new Map() }, node);
+  // An observer has to see what each unit asks, so nothing is kept for the next one.
+  if (!isObserved(run.db)) {
+    kept.set(node.id, settled);
+  }
+  return settled;
 }
 
 type Scalar = string | number | boolean;
+
+/** What each expression of a run settled on. Every path to a call settles the same arguments again. */
+const scalarsOf = new WeakMap<GoRun["db"], Map<number, Scalar | null>>();
 
 interface Settling {
   readonly run: GoRun;

@@ -805,7 +805,7 @@ func taken(w http.ResponseWriter, r *http.Request) {
 });
 
 describe("a helper's own tests", () => {
-  it("stay apart for two paths that send the same status, or say they are left out", async () => {
+  it("are one condition for two paths that send the same status, or say they are left out", async () => {
     const found = await sentBy(`
 func allowed(w http.ResponseWriter, r *http.Request, user string) bool {
 	if r.Host == "" {
@@ -829,8 +829,7 @@ func show(w http.ResponseWriter, r *http.Request) {
 
     expect(found).toMatchObject({
       show: [
-        '401 when r.Host == ""',
-        '401 when not r.Host == "", user == ""',
+        '401 when r.Host == "" || user == ""',
         '200 when not !allowed(w, r, audit.User(r)), not r.Host == "", not user == ""',
       ],
     });
@@ -872,16 +871,18 @@ func start(w http.ResponseWriter, r *http.Request) { attempt(w, 2, 500) }
 ${calls.join("\n")}
 }`;
     });
-    const start = performance.now();
-    const found = await sentBy(`
+    const start = process.cpuUsage();
+    const { circle = [] } = await sentBy(`
 ${helpers.join("\n\n")}
 
 func circle(w http.ResponseWriter, r *http.Request) { step0(w, len(r.Method)) }
 `);
 
-    // Reading them without a limit takes minutes.
-    expect(performance.now() - start).toBeLessThan(10_000);
-    expect(Object.values(found).flat().length).toBeGreaterThan(0);
+    // Reading them without a limit takes minutes. CPU time doesn't grow with what else the machine is running.
+    expect(process.cpuUsage(start).user).toBeLessThan(10_000_000);
+    expect(circle.map((one) => one.slice(0, 3)).sort()).toEqual(
+      all.map((at) => String(400 + at)),
+    );
   });
 });
 

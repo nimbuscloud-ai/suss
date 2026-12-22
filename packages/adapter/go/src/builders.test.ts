@@ -652,6 +652,18 @@ func check(code int) bool { return code > 0 }
 func shifted(w http.ResponseWriter, r *http.Request) {
 	shift(w, false, 400, 401, 402, 403)
 }
+
+func shiftFar(w http.ResponseWriter, ok bool, a, b, c, d, e, f, g, h, i int) {
+	if ok {
+		http.Error(w, "no", a)
+		return
+	}
+	shiftFar(w, check(b), b, c, d, e, f, g, h, i, 500)
+}
+
+func shiftedFar(w http.ResponseWriter, r *http.Request) {
+	shiftFar(w, false, 400, 401, 402, 403, 404, 405, 406, 407, 408)
+}
 `);
 
     expect(sent(await handlers("missing"))).toEqual([
@@ -665,9 +677,12 @@ func shifted(w http.ResponseWriter, r *http.Request) {
       `503 when ${MERGED}`,
       `unread open(w, r).retry(3) (unread) when ${MERGED}`,
     ]);
-    // Each reading of shift finds one status more, and suss stops before it has them all.
-    expect(sent(await handlers("shifted"))).toEqual([
-      "unread shift(w, false, 400, 401, 402, 403) (unread) when always",
+    // Each round finds one status more, and suss stops before it has all of the longer list.
+    expect(sent(await handlers("shifted"))).toEqual(
+      [500, 403, 402, 401].map((status) => `${status} when ${MERGED}`),
+    );
+    expect(sent(await handlers("shiftedFar"))).toEqual([
+      expect.stringMatching(/^unread shiftFar\(.*\(unread\) when always$/),
     ]);
   });
 });

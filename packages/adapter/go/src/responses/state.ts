@@ -5,8 +5,6 @@
  * `Followed`, which turns the helper's ids into its caller's.
  */
 
-import { unmodeledFlowCondition } from "@suss/extractor";
-
 import { LOST } from "../builders.js";
 import { parameterIn, valueAt } from "./values.js";
 
@@ -157,7 +155,7 @@ export function isRead(followed: Followed): followed is FollowedRead {
 
 export type ScopeToRead = Omit<
   GoResponseScope,
-  "resultsOf" | "kept" | "readBack"
+  "resultsOf" | "kept" | "readBack" | "hasCaller"
 >;
 
 /** A scope whose calls the reader follows, each read once. */
@@ -348,88 +346,4 @@ const CHANGES_OF: ChangesOf = {
 export function changedBy(step: Step): Change[] {
   // The table gives each kind the step of that kind, which TypeScript can't follow through the lookup.
   return (CHANGES_OF[step.kind] as (step: Step) => Change[])(step);
-}
-
-export function sharedConditions(
-  one: readonly RawCondition[],
-  other: readonly RawCondition[],
-): RawCondition[] {
-  const keys = new Set(other.map(conditionText));
-  return one.filter((condition) => keys.has(conditionText(condition)));
-}
-
-export function sharedByAll(
-  each: readonly (readonly RawCondition[])[],
-): readonly RawCondition[] {
-  const [first = [], ...rest] = each;
-  return rest.reduce(sharedConditions, first);
-}
-
-export function conditionText({
-  polarity,
-  sourceText,
-}: Pick<RawCondition, "polarity" | "sourceText">): string {
-  return `${polarity}:${sourceText}`;
-}
-
-const MADE_INTO_ONE = "several paths of a function were made into one";
-
-/** The condition a branch gets when the ones it has don't say all of when it is taken. */
-const NOT_ALL_OF_IT: RawCondition = {
-  sourceText: unmodeledFlowCondition<never>(MADE_INTO_ONE).sourceText,
-  polarity: "positive",
-  source: "explicit",
-  structured: null,
-};
-
-export function withoutAll(
-  conditions: readonly RawCondition[],
-): RawCondition[] {
-  const marked = conditions.some(
-    (one) => conditionText(one) === conditionText(NOT_ALL_OF_IT),
-  );
-  return marked ? [...conditions] : [...conditions, NOT_ALL_OF_IT];
-}
-
-/**
- * The conditions several paths share, for one branch in their place. When
- * that leaves some out, another path of the function can meet the ones
- * that are left, and then the branch says it doesn't have them all.
- */
-export function conditionsForOne(
-  paths: readonly (readonly RawCondition[])[],
-  others: readonly (readonly RawCondition[])[],
-): RawCondition[] {
-  const shared = sharedByAll(paths);
-  const isWhole = paths.every((one) => one.length === shared.length);
-  return isWhole || !others.some((other) => canMeet(other, shared))
-    ? [...shared]
-    : withoutAll(shared);
-}
-
-/** Whether no condition of one path is the opposite of one in the other. */
-function canMeet(
-  one: readonly RawCondition[],
-  other: readonly RawCondition[],
-): boolean {
-  const texts = new Set(one.map(conditionText));
-  return !other.some(({ polarity, sourceText }) =>
-    texts.has(conditionText({ polarity: OPPOSITE[polarity], sourceText })),
-  );
-}
-
-const OPPOSITE: Record<RawCondition["polarity"], RawCondition["polarity"]> = {
-  positive: "negative",
-  negative: "positive",
-};
-
-/** Each branch once, since two paths can come out the same once their calls are filled in. */
-export function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
-  const seen = new Set<string>();
-  return branches.filter((branch) => {
-    const key = JSON.stringify(branch);
-    const first = !seen.has(key);
-    seen.add(key);
-    return first;
-  });
 }

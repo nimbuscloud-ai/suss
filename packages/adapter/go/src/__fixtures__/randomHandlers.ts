@@ -13,9 +13,9 @@
 import type { RawBranch } from "@suss/extractor";
 
 /** Draws a whole number from 0 up to `sides`. */
-type Dice = (sides: number) => number;
+export type Dice = (sides: number) => number;
 
-function diceFrom(start: number): Dice {
+export function diceFrom(start: number): Dice {
   let seed = start;
   return (sides) => {
     seed = (seed + 0x6d2b79f5) | 0;
