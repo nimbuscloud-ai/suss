@@ -294,7 +294,7 @@ export function shapeFromName(
  * or an imported one. An imported class's file adds its scopes, so names
  * inside its body resolve too.
  */
-function projectClassNamed(
+export function projectClassNamed(
   name: string,
   scope: Scope,
   ctx: AnnotationContext,
@@ -809,18 +809,70 @@ function annotatedWith(
     : [];
 }
 
-/** A type read as what a request is validated against, with the definitions apart from the summary's own. */
-export function readForValidation(
-  ctx: AnnotationContext,
-  read: (ctx: AnnotationContext) => TypeShape | null,
-): { shape: TypeShape; definitions: Record<string, TypeShape> } {
-  const apart: AnnotationContext = {
+/** How far into an annotation the search for a call goes. `Optional[Annotated[T, Query()]]` needs seven, and the rest is headroom. */
+const MAX_ANNOTATION_DEPTH = 12;
+
+/**
+ * The first call in an annotation that `isOne` accepts, `Depends(f)` in
+ * `Annotated[User, Depends(f)]`. A name for an annotation written
+ * elsewhere, `db: SessionDep`, is read in the scope it's written in.
+ */
+export function callInAnnotation(
+  annotation: PyNode | null,
+  isOne: (call: PyNode) => boolean,
+  where: {
+    scope: Scope;
+    ctx: Pick<AnnotationContext, "importedDefinition">;
+  },
+): PyNode | null {
+  const followed = new Set<number>();
+  const inside = (
+    node: PyNode | null,
+    scope: Scope,
+    depth: number,
+  ): PyNode | null => {
+    if (node === null || depth > MAX_ANNOTATION_DEPTH) {
+      return null;
+    }
+    if (node.type === "call" && isOne(node)) {
+      return node;
+    }
+    if (node.type === "identifier" && !followed.has(node.id)) {
+      followed.add(node.id);
+      const alias = aliasValueOf(node.text, scope, where.ctx);
+      const found = alias === null ? null : inside(alias.node, alias.scope, 0);
+      if (found !== null) {
+        return found;
+      }
+    }
+    for (const child of children(node)) {
+      const found = inside(child, scope, depth + 1);
+      if (found !== null) {
+        return found;
+      }
+    }
+    return null;
+  };
+  return inside(annotation, where.scope, 0);
+}
+
+/** The same context reading a request, with the definitions it collects apart from the summary's own. */
+export function requestContextApart(ctx: AnnotationContext): AnnotationContext {
+  return {
     ...ctx,
     reading: REQUEST,
     definitions: new Map(),
     unsettled: new Map(),
     modelDefinitions: new Set(),
   };
+}
+
+/** A type read as what a request is validated against, with the definitions apart from the summary's own. */
+export function readForValidation(
+  ctx: AnnotationContext,
+  read: (ctx: AnnotationContext) => TypeShape | null,
+): { shape: TypeShape; definitions: Record<string, TypeShape> } {
+  const apart = requestContextApart(ctx);
   const shape = read(apart) ?? { type: "unknown" };
   return { shape, definitions: collectedDefinitions(apart) ?? {} };
 }

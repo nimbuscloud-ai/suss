@@ -100,7 +100,7 @@ describe("read a FastAPI service whose statuses come from around the handler", (
         },
       ],
     });
-    expect(statusesOf(audit)).toEqual([429, 401, 400, 422, 200]);
+    expect(statusesOf(audit)).toEqual([429, 401, 400, 200]);
   });
 
   it("puts the statuses on the wrappers that produce them", () => {
@@ -121,7 +121,7 @@ describe("read a FastAPI service whose statuses come from around the handler", (
 
     expect(
       statusesOf(routeFor(summaries, "GET", "/v1/tenants/{tenant_id}")),
-    ).toEqual([429, 401, 400, 422, 404, 200]);
+    ).toEqual([429, 401, 400, 404, 200]);
     const create = routeFor(summaries, "POST", "/v1/tenants");
     expect(statusesOf(create)).toEqual([429, 401, 400, 403, 422, 201, 500]);
     expect(fromOf(create)).toEqual([
@@ -136,7 +136,7 @@ describe("read a FastAPI service whose statuses come from around the handler", (
     ]);
     expect(
       statusesOf(routeFor(summaries, "DELETE", "/v1/tenants/{tenant_id}")),
-    ).toEqual([429, 401, 400, 403, 422, 204]);
+    ).toEqual([429, 401, 400, 403, 204]);
   });
 });
 

@@ -427,6 +427,8 @@ export interface RouteConventions {
    * sends 422. Unset means the library checks nothing on its own.
    */
   validationFailureStatus?: number;
+  /** What the library checks a declared input against, so a route whose inputs all take any text isn't given that status. */
+  requestChecks?: RequestChecks;
   /**
    * The number each of the library's status constants is, keyed by the
    * module and name it is imported as (`fastapi.status.HTTP_404_NOT_FOUND`),
@@ -441,6 +443,38 @@ export interface ParameterSource {
   role: string;
   /** What the library writes in place of `_` in the field's name, `-` for a FastAPI header. */
   underscoresAs?: string;
+}
+
+/** What narrows an input the library validates, beyond the type the parameter is annotated with. */
+export interface RequestChecks {
+  /**
+   * The keywords that set a constraint, on a call that says where a
+   * parameter comes from or inside its annotation: `max_length` in
+   * `Query(max_length=3)` and in `constr(max_length=3)`.
+   */
+  constraintKeywords: readonly string[];
+  /**
+   * The keywords that set a constraint only under some versions, on the
+   * call that says where a parameter comes from, and which versions those
+   * are, as a sentence without its period.
+   */
+  versionedConstraints?: Readonly<Record<string, string>>;
+  /** The keywords a parameter source takes a default under. Its first argument is one too. */
+  defaultKeywords: readonly string[];
+  /** Library types that refuse some text, by dotted path, `pydantic.EmailStr`. */
+  narrowTypes: readonly string[];
+  /**
+   * What each path converter hands over, as the types that take all of
+   * it: `integer`, `number`, or a dotted path. The router refuses other
+   * text itself, so `{id:int}` with `id: int` never fails validation.
+   */
+  pathConverters: Readonly<Record<string, readonly string[]>>;
+  /** The keyword an injector takes its function under. Its first argument is one too. */
+  dependencyKeyword: string;
+  /** The library's own dependencies whose inputs it validates, by dotted path. */
+  checkedDependencies: readonly string[];
+  /** Modules whose classes make dependencies that validate nothing, such as `fastapi.security`. */
+  uncheckedDependencyModules: readonly string[];
 }
 
 export type PyWrapperForm = PyDependencyForm | PyDecoratedWrapperForm;

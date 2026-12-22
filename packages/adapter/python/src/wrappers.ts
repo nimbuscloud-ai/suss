@@ -58,7 +58,11 @@ import {
 import { raisedResponses, statusNumberOf } from "./paths/raisedResponses.js";
 import { functionNamed } from "./reach/resolveCallee.js";
 import { resolveName, scopeAt } from "./scope.js";
-import { moduleOf, nodeOfResolutionKey } from "./values/evaluator.js";
+import {
+  moduleOf,
+  nodeOfResolutionKey,
+  resolutionKeyOf,
+} from "./values/evaluator.js";
 
 import type {
   CaughtClasses,
@@ -207,11 +211,8 @@ export class PythonWrapperIndex {
     string,
     { call: PyNode; file: string }[]
   >();
-  /** By wrapper reference: the parameters a dependency function declares, and its file. */
-  private readonly dependencyParameterTable = new Map<
-    string,
-    { file: string; names: string[]; declaresSource: boolean }
-  >();
+  /** By wrapper reference: the function a dependency runs. */
+  private readonly dependencies = new Map<string, ReachedFunction>();
   private readonly unitsByFile = new Map<string, RawCodeStructure[]>();
   /** The wrapper references whose middleware may send something other than what its continuation returned. */
   private readonly replacing = new Set<string>();
@@ -350,14 +351,7 @@ export class PythonWrapperIndex {
       this.replacing.add(referenceKey(reference));
     }
     if (declared.form.type === "dependency") {
-      this.dependencyParameterTable.set(referenceKey(reference), {
-        file: target.file.file,
-        names: parameterNamesOf(target.node),
-        declaresSource: declaresSourcedParameter(
-          target.node,
-          Object.keys(declared.pattern.parameterSources ?? {}),
-        ),
-      });
+      this.dependencies.set(referenceKey(reference), target);
     }
     return { reference, form: declared.form };
   }
@@ -404,31 +398,39 @@ export class PythonWrapperIndex {
   }
 
   /**
-   * The parameters the dependencies among these wrappers declare, and
-   * whether one is declared through a parameter source such as `Query()`.
-   * The library fills those from the request and validates them, the same
+   * The functions the dependencies among these wrappers run. The library
+   * fills their parameters from the request and validates them, the same
    * as parameters the route declares.
    */
-  dependencyParameters(references: readonly WrapperReference[]): {
-    names: ReadonlySet<string>;
-    declaresSource: boolean;
-  } {
-    const names = new Set<string>();
-    let declaresSource = false;
-    for (const reference of references) {
-      const found = this.dependencyParameterTable.get(referenceKey(reference));
-      if (found === undefined) {
-        continue;
-      }
-      if (this.options.facts !== undefined) {
-        noteKeyRead(this.options.facts, found.file);
-      }
-      for (const name of found.names) {
-        names.add(name);
-      }
-      declaresSource ||= found.declaresSource;
+  dependenciesAmong(references: readonly WrapperReference[]): PyNode[] {
+    return references.flatMap((reference) => {
+      const found = this.dependencies.get(referenceKey(reference));
+      return found === undefined ? [] : [this.readFrom(found)];
+    });
+  }
+
+  /** The project function an expression refers to, `f` in `Depends(f)`, or null for anything else. */
+  functionBehind(written: PyNode): PyNode | null {
+    const { facts, roots, definitions } = this.options;
+    const key = resolutionKeyOf(written, facts);
+    if (facts === undefined || key === null) {
+      return null;
     }
-    return { names, declaresSource };
+    const found = functionNamed(key, {
+      filesByPath: this.filesByPath,
+      roots,
+      facts,
+      definitions,
+    });
+    return found === null ? null : this.readFrom(found);
+  }
+
+  /** The function's node, for a caller about to read its signature in the file that writes it. */
+  private readFrom(found: ReachedFunction): PyNode {
+    if (this.options.facts !== undefined) {
+      noteKeyRead(this.options.facts, found.file.file);
+    }
+    return found.node;
   }
 
   wrappersFor(query: RouteWrapperQuery): WrapperReference[] {
@@ -757,26 +759,6 @@ function parameterNamesOf(definition: PyNode): string[] {
   return children(field(definition, "parameters")).flatMap((parameter) => {
     const named = parameterNameAndType(parameter);
     return named === null ? [] : [named.name];
-  });
-}
-
-/**
- * Whether a parameter defaults to a call to one of the library's
- * parameter sources, `page: int = Query(1)`. One written inside
- * `Annotated[...]` is not read here.
- */
-function declaresSourcedParameter(
-  definition: PyNode,
-  sources: readonly string[],
-): boolean {
-  return children(field(definition, "parameters")).some((parameter) => {
-    const value = field(parameter, "value");
-    const callee = value?.type === "call" ? field(value, "function") : null;
-    const name =
-      callee?.type === "attribute"
-        ? field(callee, "attribute")?.text
-        : callee?.text;
-    return name !== undefined && sources.includes(name);
   });
 }
 

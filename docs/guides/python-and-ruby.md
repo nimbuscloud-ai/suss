@@ -148,7 +148,7 @@ The pack joins every prefix on the way from the app, through as many routers mou
 
 FastAPI resolves `Depends(current_user)` on `create_item` itself, and the caller never sends it. suss leaves it out of the request.
 
-**The 422.** FastAPI itself returns the `422`. When a route reads a path parameter, a query value or a body and that input fails validation, FastAPI responds before the route's body runs. suss gives every such route that branch without any effects on it.
+**The 422.** FastAPI itself returns the `422`. When a route reads a path parameter, a query value or a body and that input fails validation, FastAPI responds before the route's body runs. suss gives that branch, without any effects on it, to every route where an input can fail. `item_id: int` can, because the caller may send text. A route whose only input is `item_id: str` in the path doesn't get one.
 
 The source doesn't say when validation fails. suss can't read the condition, and the route's `confidence` drops to `medium` or `low`.
 
