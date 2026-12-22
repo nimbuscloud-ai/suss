@@ -1,20 +1,40 @@
 # @suss/manifest-aws
 
-Part of [suss](https://github.com/nimbuscloud-ai/suss), which reads both sides of every call in a repository and says where the two disagree.
+Shared CloudFormation and SAM template parser for `@suss/contract-cloudformation`, `@suss/contract-appsync`, `@suss/contract-serverless`, and `@suss/framework-aws-lambda`.
 
-Reads a CloudFormation or SAM template into plain data: the resources, what each one declares, the globals every function inherits, the nested stacks, and the ARNs and event patterns written across them.
+```ts
+import {
+  loadTemplateTree,
+  readServerlessFunctions,
+} from "@suss/manifest-aws";
 
-Two kinds of reader work from that data. `@suss/contract-cloudformation` and `@suss/contract-serverless` turn a template into summaries. The Lambda pack pairs a handler in code with the route or queue the template assigns to it. Both used to parse the template themselves, and they disagreed about its contents.
+const tree = loadTemplateTree("template.yaml");
+```
 
-## Where it fits
+## What suss reads
 
-It depends on `@suss/ir-core` and a YAML parser. It produces plain data, and the readers build summaries from it. The readers also decide what each resource means, and this package leaves that to them.
+| Function | Returns |
+|---|---|
+| `loadCloudFormationTemplate(file)` | parsed YAML or JSON template with intrinsic tags |
+| `loadTemplateTree(file)` | root and local nested stacks with `!Ref` parameters |
+| `resourcesWithGlobals(doc)` | SAM functions with `Globals.Function` defaults applied |
+| `readServerlessFunctions(doc)` | parsed SAM handler paths, routes, and event triggers |
+| `readAppSyncResolvers(doc)` | AppSync resolver-to-Lambda mappings |
+| `resolveQueueChannel` / `readEventPattern` | normalized queue names and EventBridge match fields |
+
+## Options
+
+This package is a plain-data parser library without a standalone CLI `-f` or `--from` flag. Consumers pass a file path to `loadTemplateTree(filePath)` (which bounds recursion at `MAX_STACK_DEPTH`) or `loadCloudFormationTemplate(filePath)`.
+
+## What it can't read
+
+- Doesn't emit `BehavioralSummary[]` itself (summary construction stays in `@suss/contract-cloudformation`, `@suss/contract-appsync`, and `@suss/framework-aws-lambda`).
+- Doesn't follow nested stacks at `s3://` / `https://` URLs, intrinsic locations, missing local files, or stacks nested deeper than `MAX_STACK_DEPTH` (recorded in `tree.unfollowed`).
 
 ## More
 
-- [Contract sources](https://suss.sh/packs/contract-sources)
+- [Contract sources](../../../docs/packs/contract-sources.md)
 - [Documentation](https://suss.sh/)
-- [Every package and pack suss ships](https://suss.sh/packs/catalog)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
 ![coverage](../../../.github/badges/coverage-manifest-aws.svg)

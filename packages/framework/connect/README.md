@@ -1,18 +1,30 @@
 # @suss/framework-connect
 
-The pack for services and clients written with
-[Connect-ES](https://github.com/connectrpc/connect-es). It is
-registered under `-f connect` and has no patterns yet, so it reads
-nothing. It declares no dependency, so `suss init` suggests it to no
-project.
+Framework pack placeholder for [Connect-ES](https://github.com/connectrpc/connect-es) services and clients in TypeScript and JavaScript.
 
-A Connect method is a gRPC method reached over another wire, so a
-handler and a client bind to the same `rpc` boundary a gRPC server and
-client do, named `package.Service/Method`, with `connect` as the
-transport. [Boundary semantics](https://suss.sh/theory/boundary-semantics)
-describes the `rpc` boundary.
+```sh
+suss extract -f connect --allow-empty
+```
 
-## Where it fits in suss
+## What suss reads
 
-The pack is declared with `@suss/recognize`, and it ships inside
-`@suss/packs`. The TypeScript adapter runs it.
+This pack is registered under `-f connect` and has `rpc` provider and consumer sides declared, but it doesn't define any patterns yet. Extracting with `-f connect` doesn't write any summaries, and `suss init` doesn't suggest it.
+
+## Options
+
+This pack doesn't take any options.
+
+## What it can't read
+
+- Connect-ES router registrations, service handlers, and generated client calls aren't extracted yet.
+
+## More
+
+- [Boundary semantics](../../../docs/theory/boundary-semantics.md)
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-connect.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

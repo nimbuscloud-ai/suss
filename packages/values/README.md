@@ -8,8 +8,8 @@ adapter can lower.
 
 ## What this package is
 
-The package is an engine and a value domain. It does not parse anything
-and has no language of its own. An adapter gives the engine a
+The package is an engine and a value domain. It doesn't parse source text
+or tie itself to one language. An adapter gives the engine a
 `Lowering`, which turns each node of its syntax tree into one of a
 dozen expression or statement shapes on demand. The adapter also gives
 it a table of rows that describe what each operator and library method

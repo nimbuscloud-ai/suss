@@ -9,7 +9,7 @@ The team writes this side: what the code was *meant* to do, in a form that pairs
 It defines two kinds of document, told apart by `kind`. Both build on `@suss/ir-core`, so intent and behaviour describe boundaries the same way:
 
 - **System intent** (`kind: boundary`) describes what one boundary should do, as named outcomes. The boundary is REST, function-call, message-bus, storage or unit-invocation, and every field of one comes off the `@suss/ir-core` schema for that protocol.
-- **Outcome intent** (`kind: prd`) is a set of human `when` / `expect` scenarios. Each has an optional `link` to a system-intent outcome (`<intent-name>.<outcome-id>`). A scenario with no `link` is valid. It reads fully, and nobody has linked it to an outcome yet.
+- **Outcome intent** (`kind: prd`) is a set of human `when` / `expect` scenarios. Each has an optional `link` to a system-intent outcome (`<intent-name>.<outcome-id>`). A scenario without a `link` is valid and reads in full before it is linked to an outcome.
 
 ## Where it fits in suss
 
