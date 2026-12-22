@@ -202,6 +202,13 @@ export interface GoStatusWrite {
   readonly sends: boolean;
 }
 
+const LATER: ReadonlySet<string> = new Set(["defer_statement", "go_statement"]);
+
+/** Whether the call runs after the statements below it, or beside them. */
+export function runsLater(call: GoNode): boolean {
+  return LATER.has(call.parent?.type ?? "");
+}
+
 /** The key a parameter address is looked up by. Null for an address into a property of the parameter, which a Go handler has no form of. */
 export function addressKey(address: ParameterAddress): string | null {
   if (address.parameterProperty !== undefined) {

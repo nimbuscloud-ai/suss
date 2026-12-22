@@ -793,6 +793,67 @@ func audited(w http.ResponseWriter, r *http.Request) {
     ]);
   });
 
+  it("keeps it below a deferred call that sets a status, which runs after it", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+func late(w http.ResponseWriter, r *http.Request) {
+	defer w.WriteHeader(204)
+	if r.Method == "PUT" {
+		http.Error(w, "no", 409)
+		return
+	}
+	json.NewEncoder(w).Encode("ok")
+}
+
+func finish(w http.ResponseWriter) { w.WriteHeader(204) }
+
+func finished(w http.ResponseWriter, r *http.Request) {
+	defer finish(w)
+	http.Error(w, "no", 409)
+}
+
+func gone(w http.ResponseWriter) { http.Error(w, "gone", 410) }
+
+func always(w http.ResponseWriter, r *http.Request) {
+	defer gone(w)
+	http.Error(w, "no", 409)
+}
+
+func rescue(w http.ResponseWriter) {
+	if err := recover(); err != nil {
+		http.Error(w, "failed", 500)
+	}
+}
+
+func rescued(w http.ResponseWriter, r *http.Request) {
+	defer rescue(w)
+	http.Error(w, "no", 409)
+}
+`,
+    });
+    const at = async (declaration: string) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER),
+      );
+
+    expect(await at("func late")).toEqual([
+      '409 when r.Method == "PUT"',
+      '200 (in doubt) when not r.Method == "PUT"',
+    ]);
+    expect(await at("func finished")).toEqual(["409 when always"]);
+    expect(await at("func always")).toEqual(["409 when always"]);
+    expect(await at("func rescued")).toEqual([
+      "500 when err != nil",
+      "409 when not err != nil",
+    ]);
+  });
+
   it("wins over a status write that waits for a terminal to send it, as a router's c.Status does", async () => {
     const project = await packProject({
       "router/router.go": ROUTER_LIBRARY,

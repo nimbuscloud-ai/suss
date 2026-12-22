@@ -829,6 +829,9 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   with the reason. A pack lists the library calls that take the writer
   and never send, such as `http.MaxBytesReader`, under `neverSends`, and
   those don't put a response in doubt.
+- A deferred call that sets a status runs after the statements below it,
+  so its status never takes the place of theirs. The reader treats it as
+  code it can't read.
 - A path that calls `w.WriteHeader(204)` and returns has sent a 204. For
   a library where setting a status doesn't send it, such a path gets a
   response only when the pack declares a return terminal.

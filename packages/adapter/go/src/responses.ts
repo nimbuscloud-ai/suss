@@ -58,6 +58,7 @@ import {
   parameterKey,
   parameterSlots,
   passedFor,
+  runsLater,
   statusDoubtOf,
   statusOfValue,
   statusWritePatternsOf,
@@ -95,6 +96,7 @@ import type { GoLowering } from "./paths/lowering.js";
 import type {
   GoResponsePatterns,
   GoResponseScope,
+  GoStatusWrite,
   GoTerminalCall,
   PassedArgument,
   StatusCode,
@@ -514,16 +516,7 @@ function readBody(scope: FollowingScope): BodyRead {
     })
     .sort((one, other) => evaluationOrder(one.call, other.call));
   const written: PlacedStep<Step>[] = [
-    ...writes.map(({ call, status, sends }) => ({
-      node: call,
-      step: {
-        kind: "status",
-        first: status,
-        last: status,
-        sends,
-        at: call,
-      } as const,
-    })),
+    ...writes.map((one) => ({ node: one.call, step: stepOfStatus(one) })),
     ...terminals
       .filter((one) => !endsItsPath(one))
       .map((one) => ({ node: one.call, step: { kind: "responded" } as const })),
@@ -744,6 +737,13 @@ function buildersIn(held: Held | null): string[] {
 /** Orders two nodes of one function by which runs first: the one written before, or the inner one of two that end together. */
 function evaluationOrder(one: GoNode, other: GoNode): number {
   return one.endIndex - other.endIndex || other.startIndex - one.startIndex;
+}
+
+/** A status a deferred call sets comes after the others, so where it is written it only puts them in doubt. */
+function stepOfStatus({ call, status, sends }: GoStatusWrite): Mark {
+  return runsLater(call)
+    ? { kind: "unread", call }
+    : { kind: "status", first: status, last: status, sends, at: call };
 }
 
 function stepOfCall(followed: Followed): Step {
@@ -1859,14 +1859,12 @@ type Target = Pick<GoResponseScope, "fn" | "file" | "names" | "functionsOf"> & {
   readonly outer?: GoResponseScope;
 };
 
-/** The statements that run a call later, after a builder's fields may have changed. */
-const LATER: ReadonlySet<string> = new Set(["defer_statement", "go_statement"]);
-
 /**
  * What a call that passes the response object or a builder on does with
- * it. A call to one function of the run is read there. Any other call,
- * one past the depth, and one that runs later on a builder may send a
- * response suss didn't read.
+ * it. A call to one function of the run is read there. Any other call and
+ * one past the depth may send a response suss didn't read. So may a call
+ * that runs later, on a builder whose fields may have changed by then, or
+ * when it sets a status that isn't the first any more.
  */
 function followedAt(
   call: GoNode,
@@ -1884,10 +1882,9 @@ function followedAt(
   if (literal === null && reaching.length === 0) {
     return null;
   }
-  const runsLater = LATER.has(call.parent?.type ?? "");
+  const isLater = runsLater(call);
   const isLost = reaching.some(
-    ({ held }) =>
-      held.kind === "lost" || (held.kind === "builder" && runsLater),
+    ({ held }) => held.kind === "lost" || (held.kind === "builder" && isLater),
   );
   const given = target === null || isLost ? null : givenTo(target, reaching);
   if (target === null || given === null || isRunAgain(target, frames)) {
@@ -1901,11 +1898,25 @@ function followedAt(
   }
   const { run, source, patterns } = scope;
   const passed = argumentsPassed(target, call, scope);
-  const read = readHelper(
+  const helper = readHelper(
     { run, source, patterns, ...target, given: given.given, passed },
     frames,
   );
+  const read =
+    isLater && helper !== null && changesEveryCaller(helper) ? null : helper;
   return { call, read, passed, from: given.from, copied: given.copied };
+}
+
+/**
+ * Whether the function always responds, or can set a status and return.
+ * Read where a `defer` is written, it would take the place of a response
+ * sent below. A deferred `recover` helper does neither.
+ */
+function changesEveryCaller({ returned }: BodyRead): boolean {
+  return (
+    returned.length === 0 ||
+    returned.some(({ ending }) => ending.state.marks.length > 0)
+  );
 }
 
 /** What the function gets of something handed to the call. A method promoted from an embedded struct without the response gets nothing. */
