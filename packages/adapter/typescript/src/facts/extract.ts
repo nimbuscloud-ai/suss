@@ -440,6 +440,27 @@ function runtimeImportsOf(
   );
 }
 
+/**
+ * What `require("p").load` imports, the way `import { load } from "p"`
+ * does, or null for any other node. A project file gives null, since a
+ * member of one may be a property of whatever it exports.
+ */
+function packageMemberOf(
+  value: Expression,
+): ReadonlyArray<readonly [module: string, name: string]> | null {
+  const read = peelValue(value);
+  if (
+    !Node.isPropertyAccessExpression(read) ||
+    requiredProjectFile(read.getExpression()) !== null
+  ) {
+    return null;
+  }
+  const modules = runtimeImportsOf(read.getExpression())?.map(([one]) => one);
+  return modules === undefined
+    ? null
+    : [...new Set(modules)].map((one) => [one, read.getName()] as const);
+}
+
 function emitRuntimeImportFacts(
   db: Database,
   id: string,
@@ -1418,7 +1439,9 @@ function emitBindingValues(
     // `const mod = await import("x")` is `import * as mod from "x"`
     // written at run time, so it is recorded as one.
     const imported =
-      initializer === undefined ? null : runtimeImportsOf(initializer);
+      initializer === undefined
+        ? null
+        : (runtimeImportsOf(initializer) ?? packageMemberOf(initializer));
     for (const [module, name] of imported ?? []) {
       fact(db, "imports", declarationId, module, name);
     }
