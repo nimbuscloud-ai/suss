@@ -1,26 +1,26 @@
 {
   "total": {
     "lines": {
-      "total": 17266,
-      "covered": 16300,
+      "total": 17260,
+      "covered": 16295,
       "skipped": 0,
       "pct": 94.4
     },
     "statements": {
-      "total": 17567,
-      "covered": 16588,
+      "total": 17561,
+      "covered": 16583,
       "skipped": 0,
-      "pct": 94.42
+      "pct": 94.43
     },
     "functions": {
-      "total": 3883,
-      "covered": 3778,
+      "total": 3885,
+      "covered": 3780,
       "skipped": 0,
       "pct": 97.29
     },
     "branches": {
-      "total": 14404,
-      "covered": 12641,
+      "total": 14396,
+      "covered": 12634,
       "skipped": 0,
       "pct": 87.76
     },
@@ -189,28 +189,28 @@
   },
   "src/declaredVersion.ts": {
     "lines": {
-      "total": 105,
-      "covered": 101,
+      "total": 99,
+      "covered": 95,
       "skipped": 0,
-      "pct": 96.19
+      "pct": 95.95
     },
     "functions": {
-      "total": 16,
-      "covered": 16,
+      "total": 18,
+      "covered": 18,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 105,
-      "covered": 101,
+      "total": 99,
+      "covered": 95,
       "skipped": 0,
-      "pct": 96.19
+      "pct": 95.95
     },
     "branches": {
-      "total": 60,
-      "covered": 56,
+      "total": 52,
+      "covered": 48,
       "skipped": 0,
-      "pct": 93.33
+      "pct": 92.3
     }
   },
   "src/depTracking.ts": {
@@ -3336,9 +3336,9 @@
   "src/resolve/reachableClosure.ts": {
     "lines": {
       "total": 551,
-      "covered": 534,
+      "covered": 535,
       "skipped": 0,
-      "pct": 96.91
+      "pct": 97.09
     },
     "functions": {
       "total": 79,
@@ -3348,15 +3348,15 @@
     },
     "statements": {
       "total": 556,
-      "covered": 539,
+      "covered": 540,
       "skipped": 0,
-      "pct": 96.94
+      "pct": 97.12
     },
     "branches": {
       "total": 448,
-      "covered": 399,
+      "covered": 400,
       "skipped": 0,
-      "pct": 89.06
+      "pct": 89.28
     }
   },
   "src/resolve/readName.ts": {
