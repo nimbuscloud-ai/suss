@@ -86,19 +86,20 @@ describe("suss feedback <kind>", () => {
 });
 
 describe("suss feedback", () => {
-  it("lists the four kinds with a link each", async () => {
+  it("lists the five kinds with a link each", async () => {
     const { code, stdout } = await run([]);
 
     expect(code).toBe(0);
     const lines = stdout.split("\n");
     expect(lines[0]).toBe(
-      "Four ways to report a problem with suss. Nothing is posted until you submit the form.",
+      "Five ways to report a problem with suss. Nothing is posted until you submit the form.",
     );
     expect(lines.filter((line) => /^[a-z]/.test(line))).toEqual([
       "wrong-finding    a finding that is wrong",
       "missed-bug       a bug suss did not report",
       "support-request  a library, framework or file format suss has no pack for",
       "crash            suss stopped with an error",
+      "slow             a run that takes too long",
     ]);
     expect(stdout).toContain(
       "  search first: https://github.com/nimbuscloud-ai/suss/discussions/categories/ideas",
@@ -120,6 +121,7 @@ describe("suss feedback", () => {
       "missed-bug",
       "support-request",
       "crash",
+      "slow",
     ]);
     expect(reports["missed-bug"].link).toContain("template=missed_bug.yml");
   });
@@ -127,7 +129,7 @@ describe("suss feedback", () => {
   it("refuses a kind it does not have, and a second kind", async () => {
     await expect(run(["praise"])).rejects.toThrow(
       new UsageError(
-        'There is no "praise" kind of feedback. suss feedback takes wrong-finding, missed-bug, support-request, crash.',
+        'There is no "praise" kind of feedback. suss feedback takes wrong-finding, missed-bug, support-request, crash, slow.',
       ),
     );
     await expect(run(["crash", "wrong-finding"])).rejects.toThrow(

@@ -47,6 +47,12 @@ export const FAKE_REPORTS = {
       "https://github.com/nimbuscloud-ai/suss/discussions/categories/ideas",
     offer: "Search the Ideas category first.",
   },
+  slow: {
+    link: "https://github.com/nimbuscloud-ai/suss/issues/new?template=slow_run.yml",
+    search: null,
+    offer:
+      "If suss takes too long here, report it: https://github.com/nimbuscloud-ai/suss/issues/new?template=slow_run.yml",
+  },
 };
 
 const BIN = `import fs from "node:fs";

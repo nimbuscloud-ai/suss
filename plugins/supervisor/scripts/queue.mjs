@@ -134,7 +134,7 @@ async function takeBaseline(session, run) {
   const queued = session.editCount();
   const extracted = await run(["extract", "--out-dir", session.freshNext()]);
   if (session.snapshotFiles("next").length === 0) {
-    const offer = unreadProjectOffer(await askForReports(run));
+    const offer = unreadProjectOffer(await askForReports(run), extracted);
     session.disable(
       `suss could not read this project, so it is not checking edits in this session. ${whyItFailed(extracted)}${offer}`,
     );

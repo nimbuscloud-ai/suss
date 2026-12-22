@@ -107,7 +107,7 @@ Usage:
   suss intent outcomes --from <intent-directory> [--json]
   suss intent check <change-list> --before <dir | file> --after <dir | file> [--prompts <file>] [--json]
   suss intent keep <change-list> --dir <dir | file> --audience <text> [--into <directory>]
-  suss feedback [wrong-finding | missed-bug | support-request | crash] [--library <name>] [--language <lang>] [--finding-kind <kind>] [--severity <level>] [--json]
+  suss feedback [wrong-finding | missed-bug | support-request | crash | slow] [--library <name>] [--language <lang>] [--finding-kind <kind>] [--severity <level>] [--json]
   suss --version
 
 Commands:
@@ -152,7 +152,7 @@ Commands:
             changes that weren't asked for. "intent keep" writes a change
             list's entries as boundary intent documents.
   feedback  Draft a problem report and print the link to its GitHub form.
-            Posts nothing. Without a kind, it lists all four with a link
+            Posts nothing. Without a kind, it lists all five with a link
             each.
 
 Options (init, extract, inspect, check, ask, map):

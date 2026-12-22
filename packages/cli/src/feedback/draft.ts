@@ -139,6 +139,97 @@ const SKELETON: Record<Language, { fence: string; lines: string[] }> = {
   },
 };
 
+/**
+ * What the person said about the time, and a table for the three runs
+ * that say where it goes. A run with no cache, one with nothing changed
+ * and one after an edit can each be the slow one, for different reasons.
+ */
+export function runTimesText(what: string | undefined): string {
+  const said = what?.trim() ?? "";
+  return [
+    said === ""
+      ? "Say how long suss took, and how long you expected it to take."
+      : said,
+    "",
+    "Then run the same `suss extract` three times with `--timing`, and pass all three the same `--cache-dir`, an empty folder to start with. Fill in the table from what they print:",
+    "",
+    "| Run | Cache line | Time |",
+    "| --- | --- | --- |",
+    "| No cache | | |",
+    "| Nothing changed | | |",
+    "| One small change | | |",
+  ].join("\n");
+}
+
+/**
+ * A script that makes a project, in the language when there is one. A
+ * slow run usually takes a big project to show, and the person's own
+ * can't go in a public issue.
+ */
+export function projectScript(language: Language | null): string {
+  const { file, lines } = GENERATED[language ?? "typescript"];
+  return [
+    "A script that makes a project of about the same size, with made-up names like these in place of your own:",
+    "",
+    "```js",
+    "// make.mjs",
+    'import { mkdirSync, writeFileSync } from "node:fs";',
+    'import { dirname } from "node:path";',
+    "",
+    "const FILES = 600;",
+    `const file = "${file}";`,
+    "const source = `",
+    ...lines,
+    "`;",
+    "",
+    "mkdirSync(dirname(file), { recursive: true });",
+    "for (let i = 0; i < FILES; i++) {",
+    '  writeFileSync(file.replaceAll("NUMBER", i), source.replaceAll("NUMBER", i));',
+    "}",
+    "```",
+    "",
+    "and the suss commands you ran on it. If suss is fast on the made-up project, say so, and say what yours has that this one doesn't.",
+  ].join("\n");
+}
+
+/** One file of the made-up project. The script puts a number where NUMBER is. */
+const GENERATED: Record<Language, { file: string; lines: string[] }> = {
+  typescript: {
+    file: "src/widgetsNUMBER.ts",
+    lines: [
+      'import { Router } from "express";',
+      "",
+      "export const widgetsNUMBER = Router();",
+      "",
+      'widgetsNUMBER.get("/widgetsNUMBER/:id", (req, res) => {',
+      '  res.json({ id: req.params.id, color: "blue" });',
+      "});",
+    ],
+  },
+  python: {
+    file: "app/widgetsNUMBER.py",
+    lines: [
+      "from fastapi import APIRouter",
+      "",
+      "router = APIRouter()",
+      "",
+      '@router.get("/widgetsNUMBER/{widget_id}")',
+      "def read_widget(widget_id: str) -> dict:",
+      '    return {"id": widget_id, "color": "blue"}',
+    ],
+  },
+  ruby: {
+    file: "app/controllers/widgetsNUMBER_controller.rb",
+    lines: [
+      "class WidgetsNUMBERController < ApplicationController",
+      "  def show",
+      '    render json: { id: params[:id], color: "blue" }',
+      "  end",
+      "end",
+    ],
+  },
+};
+
 function sideText(side: string, finding: unknown): string | null {
   const file = stringAt(finding, [side, "location", "file"]);
   if (file === null) {

@@ -1,6 +1,6 @@
 /**
  * `suss feedback [kind]`: prints a draft report and the link to its form,
- * and posts nothing. With no kind it lists the four kinds with a link
+ * and posts nothing. With no kind it lists every kind with a link
  * each. `--json` prints the same as JSON, which is how the Claude Code
  * plugin and the inspect-diff Action get their links without building
  * one themselves.

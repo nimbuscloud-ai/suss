@@ -227,7 +227,7 @@ It also lists what the reads didn't read, one line each, the same lines `suss ch
 
 ### `suss_feedback`
 
-`suss_feedback` takes a `kind` (`wrong-finding`, `missed-bug`, `support-request` or `crash`) and what the agent knows, and returns a draft and a link to the GitHub form. It doesn't post anything.
+`suss_feedback` takes a `kind` (`wrong-finding`, `missed-bug`, `support-request`, `crash` or `slow`) and what the agent knows, and returns a draft and a link to the GitHub form. It doesn't post anything.
 
 The link fills in only suss's version, the Node major version, the operating system family, the language, a finding kind and severity, and a library name suss already knows. Nothing from your code enters the link. See [Report a problem](/guides/report-a-problem).
 

@@ -243,3 +243,5 @@ suss tells you when it couldn't read something. Look for that first.
 When something is missing and one of those markers is on it, that's a miss suss already reported.
 
 When the output shows a path the code doesn't have, or something is missing without any marker, that's a bug. Run `suss feedback missed-bug` for a draft report and the link to its form, and paste in the `inspect` output for the unit. [Report a problem](/guides/report-a-problem) covers what the link fills in and how to write a reproduction with made-up names.
+
+When suss takes longer than you'd expect for a project this size, run `suss feedback slow`. [Time a slow run](/guides/report-a-problem#time-a-slow-run) shows which times to put in the report.

@@ -1,0 +1,79 @@
+name: Slow run
+description: suss gives the right output, and takes too long to do it.
+title: "Slow: "
+labels: ["bug", "slow"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `suss feedback slow` prints a draft of this form and a link that fills in the fields suss knows about itself: its version, the language, and the like. Nothing from your code is filled in for you. Remove anything you do not want public before you submit, such as a path or a project name in the command. [Report a problem](https://suss.sh/guides/report-a-problem#time-a-slow-run) says how to time a run.
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      description: The suss command, or the agent's tool call, that was slow. `suss check` prints every `suss extract` it runs with the time it took, so add the slowest of those.
+    validations:
+      required: true
+  - type: textarea
+    id: times
+    attributes:
+      label: How long it took, and what you expected
+      description: Run the same `suss extract` three times with `--timing`, and pass all three the same `--cache-dir`, an empty folder to start with. Say if the machine was busy with something else. If you have a draft from `suss feedback slow`, paste it over this table.
+      value: |
+        | Run | Cache line | Time |
+        | --- | --- | --- |
+        | No cache | | |
+        | Nothing changed | | |
+        | One small change | | |
+
+        What I expected:
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Where the time went
+      description: What `--timing` printed for the slow run, from `Timing:` to the `cache:` line. Those lines have only the names of suss's own steps, times and counts. Leave out the lines around them, such as the one that starts with `Wrote`, because they can have paths and names from your project. If the run never finished, say how long you waited.
+      render: text
+  - type: input
+    id: size
+    attributes:
+      label: How big the project is
+      description: About how many files suss reads.
+      placeholder: 600 TypeScript files
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: A script that makes a project of about the same size, with made-up names in place of your own, and the suss commands you ran on it.
+  - type: input
+    id: library
+    attributes:
+      label: Library or framework
+      description: The framework or pack the code goes through, if you know it.
+      placeholder: express
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      placeholder: TypeScript
+  - type: input
+    id: version
+    attributes:
+      label: suss version
+      description: What `suss --version` prints.
+      placeholder: 0.41.0
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      placeholder: "22"
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS

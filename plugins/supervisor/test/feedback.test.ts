@@ -73,6 +73,7 @@ describe("the report links the plugin asks suss for", () => {
     expect(reports?.["support-request"].search).toBe(
       "https://github.com/nimbuscloud-ai/suss/discussions/categories/ideas",
     );
+    expect(reports?.slow?.offer).toContain("template=slow_run.yml");
   });
 
   it("gives none when suss has no feedback command or prints something else", async () => {
@@ -89,12 +90,23 @@ describe("the report links the plugin asks suss for", () => {
   });
 
   it("offers both the crash report and the Ideas search for a project suss read nothing in", () => {
-    expect(unreadProjectOffer(null)).toBe("");
-    expect(unreadProjectOffer(FAKE_REPORTS).split("\n")).toEqual([
+    expect(unreadProjectOffer(null, {})).toBe("");
+    expect(unreadProjectOffer(FAKE_REPORTS, {}).split("\n")).toEqual([
       "",
       `If suss crashed, report it. Nothing is posted until you submit the form: ${FAKE_REPORTS.crash.link}`,
       `If suss has no pack for this project's framework, search the Ideas category for a request and vote for it, or start one: ${FAKE_REPORTS["support-request"].search}`,
     ]);
+  });
+
+  it("offers the slow run report for a read stopped at its time limit, when suss has one", () => {
+    const { slow, ...beforeSlow } = FAKE_REPORTS;
+
+    expect(unreadProjectOffer(FAKE_REPORTS, { late: true })).toBe(
+      `\n${slow.offer}`,
+    );
+    expect(unreadProjectOffer(beforeSlow, { late: true })).toBe(
+      unreadProjectOffer(beforeSlow, {}),
+    );
   });
 });
 

@@ -204,7 +204,7 @@ export function createServer(options: ServerOptions): {
       inputSchema: {
         kind: z
           .enum(FEEDBACK_KINDS)
-          .describe("Which of the four kinds, as listed above."),
+          .describe("Which of the five kinds, as listed above."),
         finding: z
           .record(z.string(), z.unknown())
           .optional()

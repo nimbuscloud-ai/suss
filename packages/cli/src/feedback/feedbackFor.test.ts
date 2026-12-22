@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { FINDING_KINDS, RUN_FINDING_KINDS } from "@suss/behavioral-ir";
@@ -11,6 +16,7 @@ import { loadKnownLibraries } from "./knownLibraries.js";
 import { LINK_LIMIT } from "./links.js";
 
 import type { Finding, RunFinding } from "@suss/behavioral-ir";
+import type { FeedbackFacts } from "./feedbackFor.js";
 import type { KnownLibraries } from "./knownLibraries.js";
 import type { Environment } from "./linkFields.js";
 
@@ -388,6 +394,94 @@ describe("a crash", () => {
     expect(report.sections.find((s) => s.id === "error")?.text).toBe(
       "out of memory",
     );
+  });
+});
+
+describe("a slow run", () => {
+  const textOf = (facts: FeedbackFacts, id: string): string =>
+    feedbackFor("slow", facts, known, HERE).sections.find((s) => s.id === id)
+      ?.text ?? "";
+
+  it("fills the library and the language, and drafts the command and what the person said", () => {
+    const facts: FeedbackFacts = {
+      library: "express",
+      command: "suss check",
+      what: "It took 40 seconds. I expected about 10.",
+    };
+    const report = feedbackFor("slow", facts, known, HERE);
+
+    expect(report.title).toBe("Slow: ");
+    expect(query(report.link)).toEqual({
+      template: "slow_run.yml",
+      title: "Slow: ",
+      library: "express",
+      language: "TypeScript",
+      version: "0.41.0",
+      node: "22",
+      os: "macOS",
+    });
+    expect(report.sections.map((s) => s.id)).toEqual([
+      "command",
+      "times",
+      "steps",
+      "size",
+      "reproduction",
+    ]);
+    expect(textOf(facts, "command")).toBe("suss check");
+    expect(textOf(facts, "times")).toMatch(
+      /^It took 40 seconds\. I expected about 10\.\n/,
+    );
+    expect(report.offer).toBe(
+      `If suss takes too long here, report it. Nothing is posted until you submit the form: ${report.link}`,
+    );
+  });
+
+  it("asks for a run with no cache, one with nothing changed and one after a small change", () => {
+    const times = textOf({}, "times");
+
+    expect(times).toMatch(/^Say how long suss took/);
+    expect(times.split("\n").filter((line) => line.startsWith("|"))).toEqual([
+      "| Run | Cache line | Time |",
+      "| --- | --- | --- |",
+      "| No cache | | |",
+      "| Nothing changed | | |",
+      "| One small change | | |",
+    ]);
+  });
+
+  it("says which printed lines can have something from the project in them", () => {
+    const steps = textOf({}, "steps");
+
+    expect(steps).toContain("from `Timing:` to the `cache:` line");
+    expect(steps).toContain("they can have paths and names from your project");
+  });
+
+  it.each([
+    ["typescript", "src/widgets599.ts", "export const widgets599 = Router();"],
+    ["python", "app/widgets599.py", '@router.get("/widgets599/{widget_id}")'],
+    [
+      "ruby",
+      "app/controllers/widgets599_controller.rb",
+      "class Widgets599Controller < ApplicationController",
+    ],
+  ])("drafts a script that makes a %s project", (language, file, line) => {
+    const script = /```js\n([\s\S]*?)```/.exec(
+      textOf({ language }, "reproduction"),
+    )?.[1];
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), "suss-slow-"));
+    try {
+      fs.writeFileSync(path.join(project, "make.mjs"), script ?? "");
+      execFileSync(process.execPath, ["make.mjs"], { cwd: project });
+
+      expect(
+        fs.readFileSync(path.join(project, file), "utf8").split("\n"),
+      ).toContain(line);
+      expect(
+        fs.readdirSync(path.dirname(path.join(project, file))),
+      ).toHaveLength(600);
+    } finally {
+      fs.rmSync(project, { recursive: true, force: true });
+    }
   });
 });
 
