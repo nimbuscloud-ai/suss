@@ -775,7 +775,8 @@ Python adapter's declared discovery does:
   are the package-level names the file declares, and its body calls are
   the calls outside every function, as in a package variable's value.
 - `goRouteSets(files, packs, db)` composes each declared route table
-  over every file.
+  over every file. What a call in a test file says about a router that
+  production makes is left out.
 - `goDeclaredUnits(file, packs, db)` runs the declared discovery
   patterns.
 - `goRequestsAt(call, file, packs, db)` runs the request hooks at a

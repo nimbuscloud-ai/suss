@@ -161,12 +161,14 @@ const ROUTER: RouteTableDeclaration = {
 function outcomesOf(
   module: ModuleOps,
   table: RouteTableDeclaration = ROUTER,
+  inTestCode: (call: CallOps) => boolean = () => false,
 ): string[] {
   return composeRoutes(table, {
     files: [{ module, displayPath: "routes.tsx" }],
     ownerOf: () => ({ table: "app" }),
     include: () => null,
     naming: { singular: (word) => word, plural: (word) => word },
+    inTestCode,
   }).outcomes.map(shown);
 }
 
@@ -335,21 +337,20 @@ describe("a route table whose entries are objects in a list", () => {
       written({ source: "<R />", form: "element" }),
     );
     const scopes: CallScope[] = [];
+    const routers = file({
+      calls: [
+        call("createBrowserRouter", opaque("routes as never")),
+        fromElements,
+        handedAnElement,
+        call("createBrowserRouter"),
+      ],
+      scopes,
+    });
+    const said = ["rootListUnread routes as never at createBrowserRouter"];
 
-    expect(
-      outcomesOf(
-        file({
-          calls: [
-            call("createBrowserRouter", opaque("routes as never")),
-            fromElements,
-            handedAnElement,
-            call("createBrowserRouter"),
-          ],
-          scopes,
-        }),
-      ),
-    ).toEqual(["rootListUnread routes as never at createBrowserRouter"]);
+    expect(outcomesOf(routers)).toEqual(said);
     expect(scopes).toEqual(["file"]);
+    expect(outcomesOf(routers, ROUTER, () => true)).toEqual(said);
   });
 
   it("reads only calls in a list when the table reads no objects", () => {

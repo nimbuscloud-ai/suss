@@ -364,12 +364,14 @@ const NO_KEYS = (): undefined => undefined;
 export function composeAppRoutes(
   table: RouteTableDeclaration,
   files: RouteSources["files"],
+  inTestCode?: RouteSources["inTestCode"],
 ): RouteSet {
   return composeRoutes(table, {
     files,
     ownerOf: () => ({ table: "app" }),
     include: () => null,
     naming: { singular: (word) => word, plural: (word) => word },
+    ...(inTestCode === undefined ? {} : { inTestCode }),
   });
 }
 
@@ -633,14 +635,17 @@ function indexServed(walk: Walk): ReadonlySet<string> {
   for (const { module } of walk.sources.files) {
     for (const call of callsTo(module, methods)) {
       for (const before of callsBefore(call)) {
-        served.add(siteOf(routerOf(before, walk)));
+        const router = routerOf(before, walk);
+        if (!onlyTestsSay(call, router, walk)) {
+          served.add(siteOf(router));
+        }
       }
     }
     for (const { call: origin, at } of rule.handedTo ?? []) {
       for (const call of callsFrom(module, origin)) {
         const handed = call.valueAt(at);
         const router = handed === null ? null : routerBuilt(handed, walk);
-        if (router !== null) {
+        if (router !== null && !onlyTestsSay(call, router, walk)) {
           served.add(siteOf(router));
         }
       }
@@ -667,6 +672,18 @@ function callsFrom(module: ModuleOps, origin: Imported): CallOps[] {
 /** The key a call's site gives, or "" for ops that cannot say. */
 function siteOf(call: CallOps): string {
   return call.site?.() ?? "";
+}
+
+function inTestCode(call: CallOps, walk: Walk): boolean {
+  return walk.sources.inTestCode?.(call) ?? false;
+}
+
+/**
+ * Whether only tests run a call and production makes the value it is
+ * about. The table then reads the value as if the call weren't there.
+ */
+function onlyTestsSay(call: CallOps, value: CallOps, walk: Walk): boolean {
+  return inTestCode(call, walk) && !inTestCode(value, walk);
 }
 
 function collectRoot(
@@ -1138,7 +1155,36 @@ function childrenOf(
     args: EntryArgs | null,
     walk: Walk,
   ) => Children | null;
-  return read(source, rule, args, walk);
+  const children = read(source, rule, args, walk);
+  return children === null || source.form !== "call"
+    ? children
+    : reachedFrom(source.call, children, walk);
+}
+
+/**
+ * The entries a call reaches, without the ones production makes when only
+ * tests run the call. A test that hands its own app to a function that
+ * adds production's routes doesn't change where production serves them.
+ */
+function reachedFrom(call: CallOps, children: Children, walk: Walk): Children {
+  if (!inTestCode(call, walk)) {
+    return children;
+  }
+  return {
+    ...children,
+    entries: children.entries.filter((item) => {
+      const written = callWritten(item);
+      return written === null || inTestCode(written, walk);
+    }),
+  };
+}
+
+/** The call an entry is written as, or null for one that is an element, an object or unread. */
+function callWritten(item: Walked): CallOps | null {
+  if (item.form === "receiver" || item.form === "helper") {
+    return callOfMade(item);
+  }
+  return "call" in item ? item.call : null;
 }
 
 function callsAsChildren(calls: readonly CallOps[]): Children {
@@ -1526,10 +1572,7 @@ function indexReceivers(walk: Walk): Receivers {
     ].sort((a, b) =>
       bySourceOrder(a.call.site?.() ?? "", b.call.site?.() ?? ""),
     );
-    indexCarrierCalls(called, walk.table.roots.carrier, {
-      handed,
-      registered,
-    });
+    indexCarrierCalls(called, walk, { handed, registered });
     for (const entry of inFile) {
       const parameter = onParameter ? parameterOf(entry) : null;
       const value = entry.value?.site?.();
@@ -1550,10 +1593,13 @@ function indexReceivers(walk: Walk): Receivers {
         unlisted.push(entry);
       }
       if (mounted?.kind === "values") {
-        mounts.push({ entry, values: mounted.calls });
-      }
-      for (const call of mounted?.kind === "values" ? mounted.calls : []) {
-        pushTo(mountedBy, call.site?.() ?? "", entry);
+        const values = mounted.calls.filter(
+          (one) => !onlyTestsSay(entry.call, one, walk),
+        );
+        mounts.push({ entry, values });
+        for (const one of values) {
+          pushTo(mountedBy, siteOf(one), entry);
+        }
       }
     }
   }
@@ -1792,32 +1838,38 @@ function carrierMethods(rule: CarrierRule | undefined): string[] {
 /** Each call that hands a root its carrier, by the root its receiver comes to, and each that registers a carrier, by the carrier it registers. */
 function indexCarrierCalls(
   calls: readonly CallOps[],
-  rule: CarrierRule | undefined,
+  walk: Walk,
   into: {
     readonly handed: Map<string, CallOps[]>;
     readonly registered: Map<string, CallOps[]>;
   },
 ): void {
+  const rule = walk.table.roots.carrier;
   if (rule === undefined) {
     return;
   }
+  const keep = (
+    map: Map<string, CallOps[]>,
+    about: CallOps | null | undefined,
+    call: CallOps,
+  ): void => {
+    const site = about?.site?.();
+    if (about && site !== undefined && !onlyTestsSay(call, about, walk)) {
+      pushTo(map, site, call);
+    }
+  };
   for (const call of calls) {
     const method = call.method();
     if (method !== null && method === rule.handedBy) {
-      const root = call.receiver()?.site?.();
-      if (root !== undefined) {
-        pushTo(into.handed, root, call);
-      }
+      keep(into.handed, call.receiver(), call);
       continue;
     }
 
     if (method !== null && method === rule.registeredBy?.method) {
-      const carrier = pickedFrom(call, [rule.registeredBy.at])
-        ?.asCall?.({ follow: "namesAndFields" })
-        ?.site?.();
-      if (carrier !== undefined) {
-        pushTo(into.registered, carrier, call);
-      }
+      const carrier = pickedFrom(call, [rule.registeredBy.at])?.asCall?.({
+        follow: "namesAndFields",
+      });
+      keep(into.registered, carrier, call);
     }
   }
 }
@@ -2427,8 +2479,9 @@ function readReceiverEntry(
  */
 function readHelperCall(helper: HelperCall, scope: Scope, walk: Walk): void {
   const { key } = helper;
+  const entries = receiversOf(walk).byParameter.get(key) ?? [];
   walkChildren(
-    { entries: receiversOf(walk).byParameter.get(key) ?? [], list: key },
+    reachedFrom(helper.call, { entries, list: key }, walk),
     {
       ...scope,
       bindings: new Map(),
@@ -3990,7 +4043,15 @@ function readValueMount(
     read,
     base: prefix === "inFront" ? prefixBase(atValue, read, scope, walk) : null,
   };
-  const calls = mounted.kind === "unlisted" ? [] : mounted.calls;
+  const { source } = entry;
+  const all = mounted.kind === "unlisted" ? [] : mounted.calls;
+  const calls =
+    source.form === "call"
+      ? all.filter((value) => !onlyTestsSay(source.call, value, walk))
+      : all;
+  if (all.length > 0 && calls.length === 0) {
+    return;
+  }
   const walked = calls.map((value) =>
     walkMountedValue(
       value,
@@ -4182,15 +4243,18 @@ function rivalsOf(mount: CallOps, value: CallOps, walk: Walk): CallOps[] {
     return [];
   }
   const file = value.file?.() ?? null;
-  return loopsOnTable(walk).filter(
+  return loopsAbout(value, walk).filter(
     (loop) => (loop.callerSite?.() ?? null) !== site && mayMount(loop, file),
   );
 }
 
-/** The mounts in a loop the table cannot list that are made on a value the table reads, as a mount the walk would follow is. */
-function loopsOnTable(walk: Walk): CallOps[] {
+/** The mounts in a loop the table cannot list that are made on a value the table reads, as a mount the walk would follow is, without a test's loop for a value production makes. */
+function loopsAbout(value: CallOps, walk: Walk): CallOps[] {
   return receiversOf(walk)
-    .unlisted.filter((loop) => onTableValue(loop, walk))
+    .unlisted.filter(
+      (loop) =>
+        !onlyTestsSay(loop.call, value, walk) && onTableValue(loop, walk),
+    )
     .map((loop) => loop.call);
 }
 
@@ -4316,7 +4380,7 @@ function whyUnreached(found: ReceiverEntry, walk: Walk): UnreadWhy {
   if (onto !== null) {
     return { reason: "unreached", router: onto };
   }
-  const loops = loopsOnTable(walk).filter((loop) =>
+  const loops = loopsAbout(value, walk).filter((loop) =>
     mayMount(loop, found.call.file?.() ?? null),
   );
   return loops.length === 0
