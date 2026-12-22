@@ -13,23 +13,54 @@ import path from "node:path";
 
 import { findManifests, PACKAGES_DIR } from "./workspacePackages.mjs";
 
+const cliSource = (file) =>
+  fs.readFileSync(path.join(PACKAGES_DIR, "cli", "src", file), "utf8");
+
+/** The text of a list or table in the CLI's source, from `start` to the `close` after it. */
+function tableIn(source, start, close) {
+  const from = source.indexOf(start);
+  if (from === -1) {
+    throw new Error(`The CLI's source has no \`${start}\` any more.`);
+  }
+  return source.slice(from, source.indexOf(close, from));
+}
+
 /** Every name `-f` takes, in the order the CLI writes them. */
-export function packNames() {
-  const source = fs.readFileSync(
-    path.join(PACKAGES_DIR, "cli", "src", "extract.ts"),
-    "utf8",
-  );
+export function packNames(extract = cliSource("extract.ts")) {
   return [
-    ...source.matchAll(/^\s*"?([\w-]+)"?:\s*"@suss\/packs\/[\w-]+",$/gm),
+    ...extract.matchAll(/^\s*"?([\w-]+)"?:\s*"@suss\/packs\/[\w-]+",$/gm),
   ].map(([, name]) => name);
+}
+
+/**
+ * The names a run can use today. The CLI also lists packs in a language
+ * it doesn't run yet, and asking for one of those stops the run. The docs
+ * leave them out until the CLI runs their language.
+ */
+export function runnablePackNames(
+  extract = cliSource("extract.ts"),
+  language = cliSource("language.ts"),
+) {
+  const run = new Set(
+    [
+      ...tableIn(language, "export const LANGUAGES", "];").matchAll(/"(\w+)"/g),
+    ].map(([, name]) => name),
+  );
+  const languageOf = new Map(
+    [
+      ...tableIn(extract, "const PACK_LANGUAGE", "\n};").matchAll(
+        /^\s*"?([\w-]+)"?:\s*"(\w+)",$/gm,
+      ),
+    ].map(([, name, belongs]) => [name, belongs]),
+  );
+  return packNames(extract).filter((name) =>
+    run.has(languageOf.get(name) ?? "typescript"),
+  );
 }
 
 /** Every name `--from` takes. */
 export function contractSources() {
-  const source = fs.readFileSync(
-    path.join(PACKAGES_DIR, "cli", "src", "contract.ts"),
-    "utf8",
-  );
+  const source = cliSource("contract.ts");
   const table = source.slice(source.indexOf("const CONTRACT_LOADERS"));
   const body = table.slice(0, table.indexOf("\n};"));
   return [...body.matchAll(/^ {2}"?([\w-]+)"?:\s*async/gm)].map(

@@ -21,7 +21,8 @@ import {
   OTHER_ROWS,
   PACK_ROWS,
 } from "./coverageRows.mjs";
-import { builtinPacks } from "./packTables.mjs";
+import { packNames } from "./packInventory.mjs";
+import { runnablePacks } from "./packTables.mjs";
 import { PACKAGES_DIR } from "./workspacePackages.mjs";
 
 const ROOT = path.join(PACKAGES_DIR, "..");
@@ -42,12 +43,16 @@ const LANGUAGE_BY_ECOSYSTEM = {
   npm: "TypeScript, JavaScript",
   pypi: "Python",
   rubygems: "Ruby",
+  crates: "Rust",
+  go: "Go",
 };
 
 const LANGUAGE_SHIPPED_WITH = {
   typescript: "TypeScript, JavaScript",
   python: "Python",
   ruby: "Ruby",
+  rust: "Rust",
+  go: "Go",
 };
 
 const problems = [];
@@ -63,8 +68,8 @@ function languageOfPack(declares) {
 }
 
 function packRows() {
-  const packs = builtinPacks();
-  const names = new Set(packs.map((pack) => pack.name));
+  const packs = runnablePacks();
+  const names = new Set(packNames());
   for (const name of Object.keys(PACK_ROWS)) {
     if (!names.has(name)) {
       problems.push(
@@ -135,7 +140,7 @@ function contractRows() {
 }
 
 function otherRows() {
-  const packs = new Map(builtinPacks().map((pack) => [pack.name, pack]));
+  const packs = new Map(runnablePacks().map((pack) => [pack.name, pack]));
   return OTHER_ROWS.flatMap((row) => {
     const pack = row.pack === undefined ? undefined : packs.get(row.pack);
     if (row.pack !== undefined && pack === undefined) {

@@ -271,11 +271,14 @@ Contributing the pack to suss takes a few more edits. A check fails for each one
 | `packages/framework/<name>/`, with `private: true` on its manifest, a `README.md`, a `vocabulary.json` mapping each identifier the pack hardcodes to where in the library it comes from, and an exported `declares: PackDeclaration` | `npm run check:packs`, and `npm run check:vocabulary` for the vocabulary file |
 | `packages/packs/src/<name>.ts`, re-exporting `default`, `declares` and `optionsSchema` from the pack, plus a `./<name>` subpath in the exports of `packages/packs/package.json` and a devDependency on the pack so turbo builds it first | `npm run check:packs` |
 | `<name>: "@suss/packs/<name>"` in `BUILTIN_FRAMEWORKS` in `packages/cli/src/extract.ts`, since `-f <name>` resolves through that table | `npm run check:packs` |
+| `<name>: "<language>"` in `PACK_LANGUAGE` in the same file, when the pack reads a language other than TypeScript | `packages/cli/src/extract.test.ts`, which compares it with the language `declares` gives |
 | `sides` on `declares`, and a sample of code the pack reads in `packages/cli/src/__fixtures__/packSamples.ts` | `packages/cli/src/packSides.test.ts`, which runs every pack over its sample and compares the boundaries that come out with `sides` |
 | An entry in `scripts/coverage-packages.mjs` | the coverage gate and the badge in the catalog. `npm run check:coverage-packages` skips a manifest with `private: true`, and every pack has one. Without the entry the pack has no coverage baseline and no badge. |
 | A mention in the [pack catalog](/packs/catalog) | `npm run check:pack-counts` |
 
 Each entry in `sides` is one side of a boundary the pack reads, such as `{ semantics: "storage", role: "consumer", system: "redis" }` in the Redis pack. On a message bus the provider sends and the consumer receives. Leave `system` out when an option picks the store. When a pack leaves `sides` out, suss assumes it reads every side of its kind.
+
+A pack can be added before the CLI runs its language. Leave out its sample, and its mentions in the README and the catalog. Until the CLI runs the language, `-f <name>` stops with a message saying suss doesn't read it yet, and the checks above don't ask for any of the three.
 
 `npm run docs:packs` writes the catalog's tables from `declares`.
 
