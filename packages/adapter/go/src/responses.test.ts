@@ -294,6 +294,11 @@ func whenLeaving(c *web.Context) (err error) {
 	return web.NewHTTPError(400, "no")
 }
 
+func inGroup(c *web.Context) error {
+	tasks.Go(func() error { return web.NewHTTPError(400, c.Param("id")) })
+	return c.JSON(200, nil)
+}
+
 func stored(c *web.Context) error {
 	var err error
 	if c.Param("id") == "" {
@@ -338,6 +343,7 @@ func unsent(c *web.Context) error {
       ignored: ["200 when always"],
       either: ["403 (in doubt) when always", "200 when err == nil"],
       whenLeaving: ["400 (in doubt) when always"],
+      inGroup: ["200 (in doubt) when always"],
       stored: [
         '400 (in doubt) when c.Param("id") == ""',
         "200 when not err != nil",

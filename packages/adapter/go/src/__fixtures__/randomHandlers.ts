@@ -1666,6 +1666,19 @@ const asksForWriter: HandOff["run"] = (to, code, world) => {
   to?.header(code);
 };
 
+/** What a function literal does when it turns the context back, in a run where the library runs it. */
+const asksWhenRun: HandOff["run"] = (to, code, world) => {
+  if (world.libraryActs) {
+    asksForWriter(to, code, world);
+  }
+};
+
+const literalWith = (call: string): string => `func() {\n${call}\n}`;
+
+/** A literal that gets the context back as a parameter from the function it is passed to. */
+const inTransaction = (context: string, call: string): string =>
+  `services.store.InTx(${context}, func(tx context.Context) {\n${call}\n})`;
+
 /** Calls of functions that can't respond, or that don't. They are in `CONTEXT_PRELUDE`. */
 const LEFT_ALONE: readonly HandOff[] = [
   { text: (ctx) => `services.store.Load(${ctx})`, run: leavesAlone },
@@ -1675,6 +1688,11 @@ const LEFT_ALONE: readonly HandOff[] = [
     text: (ctx, code) => `quietFor(n).Save(${ctx}, ${code})`,
     run: leavesAlone,
   },
+  {
+    text: (ctx) => `audit.Each(${literalWith(`save(${ctx})`)})`,
+    run: leavesAlone,
+  },
+  { text: (ctx) => inTransaction(ctx, "save(tx)"), run: leavesAlone },
 ];
 
 const USED: readonly HandOff[] = [
@@ -1683,6 +1701,15 @@ const USED: readonly HandOff[] = [
   { text: (ctx) => `record(${ctx})`, run: mayRespond },
   { text: (ctx, code) => `turnBack(${ctx}, ${code})`, run: asksForWriter },
   { text: (ctx, code) => `switchOn(${ctx}, ${code})`, run: respondsIfWriter },
+  {
+    text: (ctx, code) =>
+      `audit.Each(${literalWith(`turnBack(${ctx}, ${code})`)})`,
+    run: asksWhenRun,
+  },
+  {
+    text: (ctx, code) => inTransaction(ctx, `turnBack(tx, ${code})`),
+    run: asksWhenRun,
+  },
   {
     text: (ctx, code) => `asAny(${ctx}, ${code})`,
     run: (to, code) => {
@@ -1713,11 +1740,7 @@ const IN_RECEIVER: readonly HandOff[] = [
 /** A service that can be any type with a `Save`, one of which responds. */
 const ANY_SAVER: HandOff = {
   text: (ctx, code) => `a.saver.Save(${ctx}, ${code})`,
-  run: (to, code, world) => {
-    if (world.libraryActs) {
-      asksForWriter(to, code, world);
-    }
-  },
+  run: asksWhenRun,
 };
 
 /** The handler's calls. A helper has no receiver, and makes calls that leave a context alone where it would need one. */
@@ -2255,6 +2278,7 @@ type Store interface {
 	Trace(ctx context.Context, name string) context.Context
 	Span(ctx context.Context) (context.Context, error)
 	Each(ctx context.Context, f func())
+	InTx(ctx context.Context, f func(tx context.Context))
 	Any(v any)
 }
 

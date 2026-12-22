@@ -53,6 +53,7 @@ type store interface {
 	Trace(ctx context.Context, name string) (context.Context, func())
 	Any(ctx any) string
 	Each(ctx context.Context, run func()) error
+	InTx(ctx context.Context, run func(ctx context.Context) error) error
 	Sender(ctx sender) string
 	Several(ids string, all ...any) string
 }
@@ -162,6 +163,49 @@ ${handlersThat({
     expect(found).toEqual(
       Object.fromEntries(Object.keys(found).map((name) => [name, DOUBTFUL])),
     );
+  });
+
+  it("can only run a function literal it is handed", async () => {
+    const quiet = handlersThat({
+      library: 'driver.Run(func() { s.store.Create(c, "a") })',
+      returnsError: 'driver.Do("a", func() error { return save(c) })',
+      inVariable: 'work := func() { s.store.Create(c, "a") }; driver.Run(work)',
+      converted: 'driver.Run(driver.Work(func() { s.store.Create(c, "a") }))',
+      besideContext: 's.store.Each(c, func() { s.store.Create(c, "a") })',
+      passedContext:
+        's.store.InTx(c, func(ctx context.Context) error { s.store.Create(ctx, "a"); return save(c) })',
+      inGoroutine: 'go driver.Run(func() { s.store.Create(c, "a") })',
+    });
+    const loud = handlersThat({
+      sends: "driver.Run(func() { c.JSON(400, nil) })",
+      givesBack: "driver.Run(func() any { return c })",
+      stores: "driver.Run(func() { kept = c })",
+      sendsOn: 'driver.Run(func() { driver.Put(c, "a") })',
+      turnsBack:
+        "s.store.InTx(c, func(ctx context.Context) error { ctx.(*web.Context).JSON(400, nil); return nil })",
+      besideResponse: 'driver.Put(c, func() { s.store.Create(c, "a") })',
+    });
+    const found = await sentBy(`
+var kept context.Context
+
+func save(ctx context.Context) error { return ctx.Err() }
+${quiet}${loud}`);
+
+    expect(found).toEqual({
+      library: CERTAIN,
+      returnsError: CERTAIN,
+      inVariable: CERTAIN,
+      converted: CERTAIN,
+      besideContext: CERTAIN,
+      passedContext: CERTAIN,
+      inGoroutine: CERTAIN,
+      sends: DOUBTFUL,
+      givesBack: DOUBTFUL,
+      stores: DOUBTFUL,
+      sendsOn: DOUBTFUL,
+      turnsBack: DOUBTFUL,
+      besideResponse: DOUBTFUL,
+    });
   });
 
   it("may give the same context back", async () => {

@@ -21,11 +21,12 @@ import {
 import { joined } from "../builders.js";
 import { goNodeAt } from "../factSource.js";
 import { typeKeyOf, valueKeyOf } from "../facts/names.js";
+import { parameterKey, parameterSlots } from "../terminals.js";
 import { localDeclarationFor } from "../values/bindings.js";
 import { peelParens } from "../values/nodes.js";
 import { writtenAs } from "../values/resolve.js";
 
-import type { Held } from "../builders.js";
+import type { Closure, Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope } from "../terminals.js";
@@ -71,6 +72,21 @@ export function handedAsContexts(
     isContext(type, scope) ? given : null,
   );
   return { contexts, givenBack };
+}
+
+/** The context for each parameter of a function literal declared as one, since whatever runs the literal may pass on the context it was given. */
+export function contextsGiven(
+  { literal, scope }: Closure,
+  context: Held,
+): Map<string, Held> {
+  const { file } = scope;
+  const types = declaredIn({ node: literal, file }, "parameters");
+  const keys = parameterSlots(literal)
+    .filter((_, position) => isContext(types[position], scope))
+    .map((name) => parameterKey(file, literal, name));
+  return new Map(
+    keys.flatMap((key) => (key === null ? [] : [[key, context] as const])),
+  );
 }
 
 /** The type of each parameter or result a signature declares, in order. */
