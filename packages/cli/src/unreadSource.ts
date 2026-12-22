@@ -24,13 +24,10 @@ import {
   languageOf,
   readCommands,
 } from "./init.js";
+import { LANGUAGES } from "./language.js";
 import { hasProjectSource } from "./projectSource.js";
-import { filesBelow, projectsBelow } from "./projectsBelow.js";
-import {
-  foldersBelow,
-  hasManifest,
-  MANIFEST_LANGUAGES,
-} from "./unreadFormats.js";
+import { hasManifest, manifestsBelow } from "./projectsBelow.js";
+import { foldersBelow } from "./unreadFormats.js";
 
 import type { InitTarget } from "./initTargets.js";
 import type { Language } from "./language.js";
@@ -111,7 +108,7 @@ async function packsThatWouldRead(
   covered: CoveredBy,
 ): Promise<string[]> {
   const full = path.join(root, directory);
-  const languages = MANIFEST_LANGUAGES.filter(
+  const languages = LANGUAGES.filter(
     (language) =>
       hasManifest(full, language) &&
       !covered(directory, language) &&
@@ -151,10 +148,8 @@ export function coveredByTargets(targets: readonly InitTarget[]): CoveredBy {
 /** The folders below the root that init inspects as projects of their own. */
 function foldersInitLooksAt(root: string): Set<string> {
   return new Set(
-    [
-      ...filesBelow(root, ["package.json"]),
-      ...projectsBelow(root, "python"),
-      ...projectsBelow(root, "ruby"),
-    ].map((marker) => path.dirname(marker)),
+    LANGUAGES.flatMap((language) => manifestsBelow(root, language)).map(
+      (manifest) => path.dirname(manifest),
+    ),
   );
 }
