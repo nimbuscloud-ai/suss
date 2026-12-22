@@ -13,7 +13,7 @@ import {
   terminalOf,
   writtenStatusRule,
 } from "../terminals.js";
-import { isSent, isStatus, resolvedIn, valueByCaller } from "./state.js";
+import { isSent, isStatus, readAt, valueByCaller } from "./state.js";
 import { openText, openValueIn } from "./values.js";
 
 import type { RawTerminal, TerminalPattern } from "@suss/extractor";
@@ -162,24 +162,24 @@ export function filledTerminal(terminal: RawTerminal, fill: Fill): RawTerminal {
 }
 
 /** Fills in what a function left open from the fields its own builders have at a point of a path. */
-export function fillOn(state: PathState, run: GoRun): Fill {
+export function fillOn(state: PathState, scope: GoResponseScope): Fill {
   const fill: Fill = {
-    run,
-    value: (open) => resolvedIn(open, state.fields),
+    run: scope.run,
+    value: (open) => readAt(open, state.fields, scope),
     earlier: (open) => orEarlier(open, filledStatus(open.otherwise, fill)),
   };
   return fill;
 }
 
-/** Fills in what a called function left open, from what its caller passed and had done by then. */
+/** Fills in what a called function left open, from what its caller, read in `scope`, passed and had done by then. */
 export function fillAtCall(
   followed: Followed,
   before: PathState,
-  run: GoRun,
+  scope: GoResponseScope,
 ): Fill {
   const fill: Fill = {
-    run,
-    value: (open) => valueByCaller(open, followed, before.fields),
+    run: scope.run,
+    value: (open) => valueByCaller(open, followed, before.fields, scope),
     earlier: (open) => {
       const otherwise = filledStatus(open.otherwise, fill);
       return keptStatus(before.marks, { ...open, otherwise }).status;
@@ -211,9 +211,9 @@ export function settledTerminal(
 export function terminalOn(
   state: PathState,
   { pattern, call, status, body }: GoTerminalCall,
-  { run }: GoResponseScope,
+  scope: GoResponseScope,
 ): RawTerminal {
-  const fill = fillOn(state, run);
+  const fill = fillOn(state, scope);
   const written = writtenFor(pattern, filledStatus(status, fill), state.marks);
   return terminalOf(pattern, call, filledBody(body, fill), written);
 }

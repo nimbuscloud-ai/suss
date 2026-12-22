@@ -6,13 +6,12 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
+import { removePackProjects } from "./__fixtures__/packProject.js";
 import {
-  branchesOf,
   CONTEXT,
   NET_HTTP,
   ROUTER,
-  sent,
+  sentByHandlers,
   WRITER,
 } from "./__fixtures__/responseUnits.js";
 
@@ -84,30 +83,17 @@ type Ctx = base
 type Store interface{ Find(ctx context.Context) string }
 `;
 
-/** What each handler in the file sends, by its name. */
-async function sentBy(
+const sentBy = (
   source: string,
   patterns: GoResponsePatterns = ROUTER,
   parameters: readonly RawParameter[] = CONTEXT,
-): Promise<object> {
-  const project = await packProject({
-    "app/app.go": `${HEADER}${source}`,
-    "data/data.go": DATA,
-  });
-  const names = [...source.matchAll(/^func (\w+)\((?:c|w) \S+(?:\)|, r )/gm)];
-  const all: [string, string[]][] = [];
-  for (const [, name = ""] of names) {
-    const branches = await branchesOf(
-      project,
-      "app/app.go",
-      `func ${name}(`,
-      patterns,
-      parameters,
-    );
-    all.push([name, sent(branches)]);
-  }
-  return Object.fromEntries(all);
-}
+) =>
+  sentByHandlers(
+    { "app/app.go": `${HEADER}${source}`, "data/data.go": DATA },
+    "app/app.go",
+    patterns,
+    parameters,
+  );
 
 /** A handler for each call, which responds with 201 after it. */
 function handlersThat(calls: Readonly<Record<string, string>>): string {

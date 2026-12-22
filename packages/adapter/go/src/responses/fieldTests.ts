@@ -182,7 +182,7 @@ export function conditionsAtCall(
     const values = new Map(
       [...test.values].map(([name, value]) => [
         name,
-        valueByCaller(value, followed, before.fields),
+        valueByCaller(value, followed, before.fields, scope),
       ]),
     );
     const isTrue = settled(test.predicate, { values, run: read.scope.run });

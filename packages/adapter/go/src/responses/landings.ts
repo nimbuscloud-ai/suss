@@ -12,6 +12,7 @@ import { conditionsAtCall, testText } from "./fieldTests.js";
 import {
   AT_START,
   conditionsForOne,
+  copyOf,
   EVERY_BUILDER,
   fieldsOf,
   firstUnread,
@@ -19,6 +20,7 @@ import {
   idByCaller,
   isSent,
   isStatus,
+  readAt,
   resolvedIn,
   UNSETTLED,
   valueByCaller,
@@ -67,15 +69,15 @@ type StepsPast = {
 };
 
 const STEPS_PAST: StepsPast = {
-  status: (step, state, { run }) => {
-    const mark = settledMark(step, fillOn(state, run));
+  status: (step, state, scope) => {
+    const mark = settledMark(step, fillOn(state, scope));
     return mark === null ? state : withMark(state, mark);
   },
   responded: (_step, state) => state,
   unread: (step, state) => withMark(state, step),
-  made: ({ id, fields, rest }, state) => {
+  made: ({ id, fields, rest }, state, scope) => {
     const written = [...fields].map(
-      ([field, value]) => [field, resolvedIn(value, state.fields)] as const,
+      ([field, value]) => [field, readAt(value, state.fields, scope)] as const,
     );
     return withFields(state, id, {
       set: new Map(written),
@@ -83,11 +85,8 @@ const STEPS_PAST: StepsPast = {
       pointedTo: new Set(),
     });
   },
-  copied: ({ from, to }, state) =>
-    withFields(state, to, {
-      ...fieldsOf(state.fields, from),
-      pointedTo: new Set(),
-    }),
+  copied: ({ from, to }, state, scope) =>
+    withFields(state, to, copyOf(from, state.fields, scope)),
   lost: ({ id }, state) =>
     id === EVERY_BUILDER
       ? { ...state, fields: new Map([[EVERY_BUILDER, UNSETTLED]]) }
@@ -103,11 +102,11 @@ const STEPS_PAST: StepsPast = {
       pointedTo: new Set([...pointedTo, field]),
     });
   },
-  set: ({ id, field, value }, state) => {
+  set: ({ id, field, value }, state, scope) => {
     const { set, rest, pointedTo } = fieldsOf(state.fields, id);
     const written = pointedTo.has(field)
       ? unsettledField(field)
-      : resolvedIn(value, state.fields);
+      : readAt(value, state.fields, scope);
     return withFields(state, id, {
       set: new Map([...set, [field, written]]),
       rest,
@@ -116,8 +115,8 @@ const STEPS_PAST: StepsPast = {
   },
   called: ({ followed }, state, scope) =>
     landingOn(followed, state, scope).past,
-  deferred: ({ steps }, state, { run }) => {
-    const fill = fillOn(state, run);
+  deferred: ({ steps }, state, scope) => {
+    const fill = fillOn(state, scope);
     const ready = steps.flatMap((step): Step | Step[] =>
       step.kind === "status" ? (settledMark(step, fill) ?? []) : step,
     );
@@ -202,10 +201,10 @@ export function landingOn(
   scope: GoResponseScope,
 ): Landing {
   const { read, call } = followed;
-  const before = isPointedInto(followed, reached.fields)
+  const before = isChangedMeanwhile(followed, reached.fields)
     ? withMark(reached, { kind: "unread", call })
     : reached;
-  const fill = fillAtCall(followed, before, scope.run);
+  const fill = fillAtCall(followed, before, scope);
   const conditionsOf = ({ conditions }: RawBranch) =>
     conditionsAtCall(conditions, followed, before, scope);
   const back = read.returned.flatMap(
@@ -219,7 +218,7 @@ export function landingOn(
               index,
               conditions,
               marks: marks.flatMap((mark) => markAtCall(mark, call, fill)),
-              fields: fieldsPast(followed, before.fields, fields),
+              fields: fieldsPast(followed, before.fields, fields, scope),
             },
           ];
     },
@@ -243,15 +242,16 @@ export function landingOn(
   };
 }
 
-/** Whether something has a pointer to a field of a builder the function is given, and so can write it while the function runs. */
-function isPointedInto(
-  { from, copied }: FollowedRead,
-  fields: Fields,
-): boolean {
-  return [...from].some(
-    ([given, id]) =>
-      !copied.has(given) && fieldsOf(fields, id).pointedTo.size > 0,
-  );
+/**
+ * Whether something has a pointer to a field that the function stores a
+ * value in and reads back, and so can change it in between. A field the
+ * function only reads is unsettled already, and the rest don't matter.
+ */
+function isChangedMeanwhile(followed: FollowedRead, fields: Fields): boolean {
+  return [...followed.read.readBack].some(([id, names]) => {
+    const { pointedTo } = fieldsOf(fields, idByCaller(id, followed));
+    return [...names].some((name) => pointedTo.has(name));
+  });
 }
 
 /** The paths of a function a caller goes on from, and the conditions of the ones that end it. */
@@ -379,6 +379,7 @@ function fieldsPast(
   followed: FollowedRead,
   before: Fields,
   after: Fields,
+  scope: GoResponseScope,
 ): Fields {
   const isEveryLost = after.has(EVERY_BUILDER);
   const past = new Map(
@@ -386,42 +387,46 @@ function fieldsPast(
   );
   for (const id of isEveryLost ? [] : followed.copied) {
     const source = followed.from.get(id) ?? id;
-    past.set(idByCaller(id, followed), {
-      ...fieldsOf(before, source),
-      pointedTo: new Set(),
-    });
+    past.set(idByCaller(id, followed), copyOf(source, before, scope));
   }
   for (const [id, left] of after) {
     if (id !== EVERY_BUILDER) {
-      past.set(idByCaller(id, followed), builderPast(left, followed, before));
+      const under = idByCaller(id, followed);
+      past.set(under, builderPast(under, left, followed, before, scope));
     }
   }
   return past;
 }
 
-/** One builder's fields as a called function left them, in its caller's terms. */
+/** One builder's fields as a called function left them, in its caller's terms. The caller has the builder under `id`. */
 function builderPast(
+  id: string,
   { set, rest, pointedTo }: BuilderFields,
   followed: FollowedRead,
   before: Fields,
+  scope: GoResponseScope,
 ): BuilderFields {
-  const base =
-    rest.kind === "entry"
-      ? fieldsOf(before, followed.from.get(rest.id) ?? rest.id)
-      : { ...UNSETTLED, rest };
+  const base = (): BuilderFields => {
+    if (rest.kind !== "entry") {
+      return { ...UNSETTLED, rest };
+    }
+    const source = followed.from.get(rest.id) ?? rest.id;
+    return source === id ? fieldsOf(before, id) : copyOf(source, before, scope);
+  };
+  const came = base();
   const lifted = [...set].map(
     ([field, value]) =>
       [
         field,
-        base.pointedTo.has(field)
+        came.pointedTo.has(field)
           ? unsettledField(field)
-          : valueByCaller(value, followed, before),
+          : valueByCaller(value, followed, before, scope),
       ] as const,
   );
   return {
-    set: new Map([...base.set, ...lifted]),
-    rest: base.rest,
-    pointedTo: new Set([...base.pointedTo, ...pointedTo]),
+    set: new Map([...came.set, ...lifted]),
+    rest: came.rest,
+    pointedTo: new Set([...came.pointedTo, ...pointedTo]),
   };
 }
 
@@ -540,7 +545,7 @@ export function landedBranches(
           {
             ...branch,
             conditions,
-            terminal: terminalAtCall(terminal, landing),
+            terminal: terminalAtCall(terminal, landing, scope),
           },
         ];
   });
@@ -554,9 +559,9 @@ export function landedBranches(
 function terminalAtCall(
   terminal: RawTerminal,
   { followed, before }: Landing,
+  scope: GoResponseScope,
 ): RawTerminal {
-  const { run } = followed.read.scope;
-  const filled = filledTerminal(terminal, fillAtCall(followed, before, run));
+  const filled = filledTerminal(terminal, fillAtCall(followed, before, scope));
   const open = openStatusIn(terminal.statusCode);
   if (open?.kind !== "earlier") {
     return filled;

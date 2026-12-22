@@ -180,6 +180,7 @@ export function followingScope(
   const following: FollowingScope = {
     ...scope,
     kept: noKeptValues(),
+    readBack: new Map(),
     follow,
     resultsOf: (call) => {
       const givenBack = givenBackBy(call, following);
@@ -361,11 +362,12 @@ function readInRounds(
 
 function neverReturns(scope: ScopeToRead): BodyRead {
   return {
-    scope: { ...scope, kept: noKeptValues() },
+    scope: { ...scope, kept: noKeptValues(), readBack: new Map() },
     ended: [],
     returned: [],
     results: [],
     made: new Set(),
+    readBack: new Map(),
   };
 }
 

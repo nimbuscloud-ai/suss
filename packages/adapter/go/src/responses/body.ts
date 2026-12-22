@@ -36,7 +36,7 @@ import {
   stateLeaving,
 } from "./landings.js";
 import { inDoubt } from "./placing.js";
-import { idByCaller, withMark, withoutCopies } from "./state.js";
+import { idByCaller, noteReadBack, withMark, withoutCopies } from "./state.js";
 import { isWithinStatementOf, stepsWithoutPaths } from "./withoutPaths.js";
 import { terminalOn } from "./written.js";
 
@@ -50,6 +50,7 @@ import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoLowering } from "../paths/lowering.js";
+import type { FieldsReadBack, GoResponseScope } from "../terminals.js";
 import type { PlacedStep } from "./builderSteps.js";
 import type {
   BodyRead,
@@ -310,7 +311,24 @@ export function readBody(scope: FollowingScope): BodyRead {
     })),
     results,
     made: new Set([...made].filter((id) => givenBack.has(id))),
+    readBack: readBackIn(steps.written, scope),
   };
+}
+
+/** The fields the function or one it calls stored a value in and read back, once its paths have been read. */
+function readBackIn(
+  steps: readonly PlacedStep<Step>[],
+  scope: GoResponseScope,
+): FieldsReadBack {
+  const readBack: FieldsReadBack = new Map(scope.readBack);
+  for (const { step } of steps) {
+    if (step.kind === "called") {
+      for (const [id, fields] of step.followed.read.readBack) {
+        noteReadBack(readBack, idByCaller(id, step.followed), fields);
+      }
+    }
+  }
+  return readBack;
 }
 
 /** Why the lowering's paths aren't followed, or null when they are. Each place then gets one path under that reason. */

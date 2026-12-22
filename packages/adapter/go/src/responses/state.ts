@@ -14,6 +14,7 @@ import type { RawBranch, RawCondition } from "@suss/extractor";
 import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type {
+  FieldsReadBack,
   GoResponseScope,
   PassedArgument,
   StatusCode,
@@ -39,6 +40,8 @@ export interface BodyRead {
   readonly results: readonly (Held | null)[];
   /** The builders the function makes, itself or through a call. */
   readonly made: ReadonlySet<string>;
+  /** The fields it or a function it calls stored a value in and read back. */
+  readonly readBack: FieldsReadBack;
 }
 
 export interface Returned {
@@ -150,7 +153,10 @@ export function isRead(followed: Followed): followed is FollowedRead {
   return followed.read !== null;
 }
 
-export type ScopeToRead = Omit<GoResponseScope, "resultsOf" | "kept">;
+export type ScopeToRead = Omit<
+  GoResponseScope,
+  "resultsOf" | "kept" | "readBack"
+>;
 
 /** A scope whose calls the reader follows, each read once. */
 export interface FollowingScope extends GoResponseScope {
@@ -209,24 +215,65 @@ export function resolvedIn(value: SentValue, fields: Fields): SentValue {
     : { kind: rest.kind, text: value.text };
 }
 
-/** A value a called function read or left in a field, in its caller's terms. */
+/**
+ * What a value is at a point of a path. Reading a field the function
+ * stored something in is noted, since a pointer its caller has to that
+ * field can have changed it in between.
+ */
+export function readAt(
+  value: SentValue,
+  fields: Fields,
+  { readBack }: GoResponseScope,
+): SentValue {
+  const found = resolvedIn(value, fields);
+  if (
+    value.kind === "field" &&
+    found.kind !== "unsettled" &&
+    fieldsOf(fields, value.id).set.has(value.field)
+  ) {
+    noteReadBack(readBack, value.id, [value.field]);
+  }
+  return found;
+}
+
+export function noteReadBack(
+  readBack: FieldsReadBack,
+  id: string,
+  fields: Iterable<string>,
+): void {
+  readBack.set(id, new Set([...(readBack.get(id) ?? []), ...fields]));
+}
+
+/** A copy of a builder, which reads back every field the function stored something in. */
+export function copyOf(
+  id: string,
+  fields: Fields,
+  { readBack }: GoResponseScope,
+): BuilderFields {
+  const { set, rest } = fieldsOf(fields, id);
+  noteReadBack(readBack, id, set.keys());
+  return { set, rest, pointedTo: new Set() };
+}
+
+/** A value a called function read or left in a field, in the terms of the `scope` that calls it. */
 export function valueByCaller(
   value: SentValue,
   followed: Followed,
   before: Fields,
+  scope: GoResponseScope,
 ): SentValue {
   const parameter = parameterIn(value);
   const passed =
     parameter === null ? undefined : followed.passed.get(parameter);
   if (passed !== undefined) {
-    return resolvedIn(valueAt(passed.node, passed.scope), before);
+    return readAt(valueAt(passed.node, passed.scope), before, scope);
   }
 
   if (value.kind !== "field") {
     return value;
   }
   const id = followed.from.get(value.id) ?? value.id;
-  return resolvedIn({ ...value, id }, before);
+  return readAt({ ...value, id }, before, scope);
 }
 
 /** The caller's id for a builder of the function it called. A copy, or a builder made there, is a new one to the caller. */

@@ -182,7 +182,12 @@ export interface GoResponseScope {
   /** Which results of a call are the response object or a builder, or null for a call the reader doesn't follow. */
   readonly resultsOf?: (call: GoNode) => readonly (Held | null)[] | null;
   readonly kept: KeptValues;
+  /** Added to while the function's body is read. */
+  readonly readBack: FieldsReadBack;
 }
+
+/** The fields a function stored a value in and then read it back from, by their builder. */
+export type FieldsReadBack = Map<string, Set<string>>;
 
 /** An argument a caller passed, and the scope it is read in. */
 export interface PassedArgument {

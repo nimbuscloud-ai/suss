@@ -1,6 +1,7 @@
 /** Reads one handler's responses under the patterns a net/http or a router pack would declare, and prints each branch as a line. */
 
 import { goResponseBranches } from "../responses.js";
+import { packProject } from "./packProject.js";
 
 import type {
   RawBranch,
@@ -109,6 +110,31 @@ export async function branchesOf(
     throw new Error(`${file} was not read`);
   }
   return read.branches;
+}
+
+/** What each handler in a file sends, by its name. A handler takes `w` and `r`, or a context `c` alone. */
+export async function sentByHandlers(
+  files: Readonly<Record<string, string>>,
+  file: string,
+  patterns: GoResponsePatterns = NET_HTTP,
+  parameters: readonly RawParameter[] = WRITER,
+): Promise<Record<string, string[]>> {
+  const project = await packProject(files);
+  const names = [
+    ...(files[file] ?? "").matchAll(/^func (\w+)\((?:c \S+\)|w \S+, r )/gm),
+  ];
+  const all: [string, string[]][] = [];
+  for (const [, name = ""] of names) {
+    const branches = await branchesOf(
+      project,
+      file,
+      `func ${name}(`,
+      patterns,
+      parameters,
+    );
+    all.push([name, sent(branches)]);
+  }
+  return Object.fromEntries(all);
 }
 
 /** Each branch as its status, its conditions, and whether suss read what sent it. */
