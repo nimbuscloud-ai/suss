@@ -654,11 +654,19 @@ const CHILD_FAILURE: {
     remedy:
       "Pass --read-timeout with more minutes to give it longer, or 0 for no limit.",
   }),
-  outOfMemory: (_end, _output, limits) => ({
-    reason: `ran out of its ${limits.memoryMb} MB heap`,
-    remedy:
-      "Pass --read-memory with more megabytes, or --jobs 1 so it has the machine to itself.",
-  }),
+  outOfMemory: (end, _output, limits) =>
+    end.cause === "killed"
+      ? {
+          reason:
+            "was stopped by SIGKILL, probably because the system ran out of memory",
+          remedy:
+            "Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
+        }
+      : {
+          reason: `ran out of its ${limits.memoryMb} MB heap`,
+          remedy:
+            "Pass --read-memory with more megabytes, or --jobs 1 so it has the machine to itself.",
+        },
   failed: (end, output) => {
     const how =
       end.signal === null
