@@ -11,13 +11,15 @@ import { isObserved } from "@suss/resolution";
 import { heldKey, literalAt, noKeptValues } from "../builders.js";
 import { givenBackBy, isQuiet } from "../terminals.js";
 import { readBody } from "./body.js";
+import { handedAsContexts } from "./contexts.js";
 import {
   argumentsPassed,
   givenTo,
   handedAt,
   handedTo,
-  targetOf,
+  targetsOf,
 } from "./handing.js";
+import { canSend } from "./placing.js";
 import { conditionsForOne, heldByCaller, isRead, withoutAll } from "./state.js";
 import { valueKey } from "./values.js";
 
@@ -168,11 +170,10 @@ export function followingScope(
     const handed = isQuiet(call, following) ? [] : handedAt(call, following);
     open.add(call.id);
     const followed = followedAt(call, handed, following, trail);
+    const givesBack = followed?.read?.results ?? followed?.givenBack ?? [];
     const circular =
-      askedAgain.has(call.id) &&
-      followed?.read?.results.some((held) => held !== null) === true;
-    const kept =
-      circular && followed !== null ? { ...followed, read: null } : followed;
+      askedAgain.has(call.id) && givesBack.some((held) => held !== null);
+    const kept = circular ? unfollowed(call, handed) : followed;
     known.set(call, kept);
     return kept;
   };
@@ -186,11 +187,12 @@ export function followingScope(
         return [givenBack];
       }
       const followed = follow(call);
-      return followed === null || !isRead(followed)
-        ? null
-        : followed.read.results.map((held) =>
-            held === null ? null : heldByCaller(held, followed),
-          );
+      if (followed === null || !isRead(followed)) {
+        return followed?.givenBack ?? null;
+      }
+      return followed.read.results.map((held) =>
+        held === null ? null : heldByCaller(held, followed),
+      );
     },
   };
   return following;
@@ -198,8 +200,9 @@ export function followingScope(
 
 /**
  * What a call that hands the response object or a builder on does with
- * it. A call to one function of the run is read there. Any other call, and
- * one past the depth, may do anything with what it was handed.
+ * it. A call to one function of the run is read there. Any other call may
+ * do anything with what it was handed, unless it takes it as a context and
+ * no implementation in the run turns that back into the response.
  */
 function followedAt(
   call: GoNode,
@@ -210,23 +213,64 @@ function followedAt(
   if (handed.length === 0) {
     return null;
   }
-  const target = targetOf(call, scope);
-  const reaching =
-    target === null ? handed : handed.flatMap((one) => handedTo(target, one));
+  const targets = targetsOf(call, scope);
+  const [only] = targets;
+  if (targets.length === 1 && only !== undefined && only !== null) {
+    return followedInto(only, call, handed, scope, trail);
+  }
+  const { contexts, givenBack } = handedAsContexts(call, handed, scope);
+  const isPassedOn = targets.every(
+    (target) =>
+      target !== null &&
+      leavesAlone(followedInto(target, call, contexts, scope, trail)),
+  );
+  const rest = handed.filter((one) => !contexts.includes(one));
+  return isPassedOn
+    ? { ...unfollowed(call, rest), givenBack }
+    : unfollowed(call, handed);
+}
+
+/** A call that suss doesn't read, which may do anything with what it was handed. */
+function unfollowed(call: GoNode, handed: readonly Handed[]): Followed {
+  return {
+    call,
+    read: null,
+    handed: handed.map(({ held }) => held),
+    givenBack: null,
+    passed: new Map(),
+    from: new Map(),
+    copied: new Set(),
+  };
+}
+
+/** Whether the call sends nothing, changes no builder, and gives back nothing that has the response. */
+function leavesAlone(followed: Followed | null): boolean {
+  if (followed === null) {
+    return true;
+  }
+  return (
+    isRead(followed) &&
+    !canSend(followed) &&
+    followed.read.results.every((held) => held === null) &&
+    followed.read.returned.every(({ ending }) => ending.state.fields.size === 0)
+  );
+}
+
+/** What a call to a function of the run does with what it was handed. One past the depth may do anything with it. */
+function followedInto(
+  target: Target,
+  call: GoNode,
+  handed: readonly Handed[],
+  scope: GoResponseScope,
+  trail: Trail,
+): Followed | null {
+  const reaching = handed.flatMap((one) => handedTo(target, one));
   if (reaching.length === 0) {
     return null;
   }
-  const given = target === null ? null : givenTo(target, call, reaching);
-  const all = reaching.map(({ held }) => held);
-  if (target === null || given === null || isRunAgain(target, trail)) {
-    return {
-      call,
-      read: null,
-      handed: all,
-      passed: new Map(),
-      from: new Map(),
-      copied: new Set(),
-    };
+  const given = givenTo(target, call, reaching);
+  if (given === null || isRunAgain(target, trail)) {
+    return unfollowed(call, reaching);
   }
   const { run, source, patterns } = scope;
   const passed = argumentsPassed(target, call, scope);
@@ -235,7 +279,7 @@ function followedAt(
     trail,
   );
   const { from, copied } = given;
-  return { call, read, handed: all, passed, from, copied };
+  return { ...unfollowed(call, reaching), read, passed, from, copied };
 }
 
 /** Whether the function a literal is written in is being read a second time, where the literal's names are the first one's. */

@@ -95,9 +95,11 @@ export function bodyStepsOf(
 
 /** A function the reader followed is one step, and a call it couldn't follow may do anything with what it was handed. */
 function stepsOfCall(followed: Followed): Step[] {
-  return isRead(followed)
-    ? [{ kind: "called", followed }]
-    : handedOver(followed.call, followed.handed);
+  if (isRead(followed)) {
+    return [{ kind: "called", followed }];
+  }
+  const { call, handed } = followed;
+  return handed.length === 0 ? [] : handedOver(call, handed);
 }
 
 /** Orders two nodes of one function by which runs first: the one written before, or the inner one of two that end together. */

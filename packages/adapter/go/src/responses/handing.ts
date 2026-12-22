@@ -68,34 +68,27 @@ function calledOn(callee: GoNode, scope: GoResponseScope): Handed[] {
   return held !== null && isReceiver ? [{ position: "receiver", held }] : [];
 }
 
-/** The one function of the run a call goes to, or null when it has none or several. */
-export function targetOf(call: GoNode, scope: GoResponseScope): Target | null {
+/** The functions of the run a call can go to, null for one whose file has no facts. A call through an interface can go to several. */
+export function targetsOf(
+  call: GoNode,
+  scope: GoResponseScope,
+): (Target | null)[] {
   const callee = call.childForFieldName("function");
   const literal = callee === null ? null : literalAt(callee, scope);
   if (literal !== null) {
     // The literal is read where it was written, so the names it uses are the ones there.
     const { file, names, functionsOf } = literal.scope;
-    return {
-      fn: literal.literal,
-      file,
-      names,
-      functionsOf,
-      outer: literal.scope,
-    };
+    const outer = literal.scope;
+    return [{ fn: literal.literal, file, names, functionsOf, outer }];
   }
-  const [only, ...more] = scope.functionsOf(call);
-  const file = only?.names.path;
-  const reading = file === undefined ? null : bodyReadingIn(scope.run, file);
-  if (
-    only === undefined ||
-    more.length > 0 ||
-    file === undefined ||
-    reading?.functionsOf === undefined
-  ) {
-    return null;
-  }
-  const { names, functionsOf } = reading;
-  return { fn: only.fn, file, names, functionsOf };
+  return scope.functionsOf(call).map(({ fn, names: { path: file } }) => {
+    const reading = bodyReadingIn(scope.run, file);
+    if (reading?.functionsOf === undefined) {
+      return null;
+    }
+    const { names, functionsOf } = reading;
+    return { fn, file, names, functionsOf };
+  });
 }
 
 /** What the function gets of something handed to the call. A method promoted from an embedded struct without the response gets nothing. */

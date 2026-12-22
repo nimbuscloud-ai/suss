@@ -131,8 +131,10 @@ export interface Followed {
   readonly call: GoNode;
   /** The function's paths, or null when the reader couldn't follow the call. */
   readonly read: BodyRead | null;
-  /** What the call gives the function that keeps the response. */
+  /** What the call gives the function that keeps the response, less what a function suss didn't read takes as a context. */
   readonly handed: readonly Held[];
+  /** What each result may be where suss didn't read the function, or null where it doesn't know. */
+  readonly givenBack: readonly (Held | null)[] | null;
   readonly passed: ReadonlyMap<string, PassedArgument>;
   /** The caller's id for each builder the function was given, by the id it is read under there. */
   readonly from: ReadonlyMap<string, string>;
