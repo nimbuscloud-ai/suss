@@ -81,6 +81,136 @@ const MISSING: TypeShape = {
   properties: { error: literal("missing") },
 };
 
+describe("the status a returned library response is sent with", () => {
+  const redirects = modelRoutePack({
+    ...TEST_ROUTE_MODELS,
+    responseClassKeyword: "response_class",
+    responseStatusCalls: [
+      { callee: "errors.Errors.abort", statusArgument: 0, raises: true },
+    ],
+    responseConstructors: [
+      {
+        callee: "fastapi.responses.JSONResponse",
+        statusKeyword: "status_code",
+        statusArgument: 1,
+        defaultStatusCode: 200,
+      },
+      {
+        callee: "fastapi.responses.RedirectResponse",
+        statusKeyword: "status_code",
+        statusArgument: 1,
+        defaultStatusCode: 307,
+      },
+      {
+        callee: "pages.Pages.render",
+        statusKeyword: "status_code",
+        statusOrders: [
+          { text: 0, status: 2 },
+          { text: 1, status: 3 },
+        ],
+        defaultStatusCode: 200,
+      },
+    ],
+  });
+
+  async function statusesOf(
+    lines: readonly string[],
+    decorator = "",
+  ): Promise<unknown[]> {
+    const handlers = await handlersOf(
+      {
+        "main.py": `from errors import Errors
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse, RedirectResponse
+from pages import Pages
+from settings import page, values
+
+app = FastAPI()
+errors = Errors()
+pages = Pages()
+
+
+class Teapot(JSONResponse):
+    def __init__(self, content):
+        super().__init__(content, status_code=418)
+
+
+class Open(JSONResponse):
+    def __init__(self, content, **rest):
+        super().__init__(content, **rest)
+
+
+@app.get("/parcels"${decorator})
+def show():
+${lines.map((line) => `    ${line}`).join("\n")}
+`,
+      },
+      [redirects],
+    );
+    return handlerNamed(handlers, "show").transitions.map(({ output }) =>
+      output.type === "response" ? output.statusCode : output.type,
+    );
+  }
+
+  it("reads the class's own default over the decorator's status, and the default of the decorator's class for a plain value", async () => {
+    expect(
+      await statusesOf(['return RedirectResponse("/x")'], ", status_code=201"),
+    ).toEqual([status(307)]);
+    expect(
+      await statusesOf(['return "/x"'], ", response_class=RedirectResponse"),
+    ).toEqual([status(307)]);
+    expect(await statusesOf(['return "/x"'])).toEqual([status(200)]);
+  });
+
+  it("follows a project subclass to the library's constructor, and claims nothing when it spreads its keywords", async () => {
+    expect(await statusesOf(["return Teapot({})"])).toEqual([status(418)]);
+    expect(await statusesOf(["return Open({})"])).toEqual([null]);
+    expect(await statusesOf(["return JSONResponse({}, **rest)"])).toEqual([
+      null,
+    ]);
+  });
+
+  it("claims a conditional's status only when both sides send the same", async () => {
+    expect(
+      await statusesOf([
+        "return JSONResponse({}, 404) if a else RedirectResponse('/x', 404)",
+      ]),
+    ).toEqual([status(404)]);
+    expect(
+      await statusesOf(["return JSONResponse({}, 404) if a else {}"]),
+    ).toEqual([null]);
+  });
+
+  it("ends the request at a method the pack lists, on an object the library's class built", async () => {
+    expect(
+      await statusesOf(["if missing():", "    errors.abort(404)", "return {}"]),
+    ).toEqual([status(404), status(200)]);
+    expect(
+      await statusesOf(["if missing():", "    job.abort(404)", "return {}"]),
+    ).toEqual([status(200)]);
+  });
+
+  it.each([
+    ['pages.render("a.html", {}, 404)', 404],
+    ['pages.render(request, "a.html", {}, 404)', 404],
+    ['pages.render("a.html", {}, status_code=404)', 404],
+    ['pages.render(request, "a.html", {}, status_code=404)', 404],
+    ['pages.render("a.html", {})', 200],
+    ['pages.render(request, "a.html", {})', 200],
+    // `{}` can't be the text of the second order, so the first one applies.
+    ["pages.render(page, {}, 404)", 404],
+    ["pages.render(page, values)", 200],
+  ])("picks the order of the arguments in %s", async (call, sent) => {
+    expect(await statusesOf([`return ${call}`])).toEqual([status(sent)]);
+  });
+
+  it("claims no status when the arguments may be in either order", async () => {
+    expect(
+      await statusesOf(["return pages.render(page, values, 404)"]),
+    ).toEqual([null]);
+  });
+});
+
 describe("the body a returned library response sends", () => {
   it("reads the content a JSONResponse is given by keyword or by position", async () => {
     for (const line of [

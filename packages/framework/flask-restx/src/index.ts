@@ -19,6 +19,7 @@ import type {
   PyNotFound,
   PyServedBeside,
   PyServingCall,
+  PyStatusCall,
   PythonPack,
   PyWrapperForm,
   RouterUnreadWords,
@@ -30,7 +31,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "6";
+const VERSION = "7";
 
 /**
  * The CLI checks a `-f flask-restx=config.json` file against this schema.
@@ -354,6 +355,60 @@ const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
 };
 
 /**
+ * Each way a project calls `abort`. flask-restx has a function of its
+ * own, which a namespace and an API have as a method too, and it sends
+ * 500 when the call gives no status. Flask's comes from Werkzeug.
+ */
+function abortCalls(modules: readonly string[]): PyStatusCall[] {
+  const restx = modules.flatMap((module) => [
+    `${module}.abort`,
+    `${module}.Namespace.abort`,
+    `${module}.Api.abort`,
+  ]);
+  return [
+    ...[...restx, "flask_restx.errors.abort"].map((callee) => ({
+      callee,
+      statusKeyword: "code",
+      defaultStatusCode: 500,
+    })),
+    { callee: "flask.abort", statusKeyword: "code" },
+    { callee: "werkzeug.exceptions.abort", statusKeyword: "status" },
+  ].map((call) => ({
+    ...call,
+    statusArgument: 0,
+    raises: true,
+    raisedClass: HTTP_EXCEPTION,
+    // Werkzeug also raises `LookupError` for a status it has no class
+    // for. That's a bug in the app, and suss leaves it out.
+    raisesOnlyListed: {},
+  }));
+}
+
+/** The responses a resource may build and return, which Flask sends with their own status. */
+export const RESPONSE_CONSTRUCTORS: PyStatusCall[] = [
+  ...["flask.make_response", "flask.helpers.make_response"].map((callee) => ({
+    callee,
+    statusArgument: 1,
+  })),
+  ...[
+    "flask.redirect",
+    "flask.helpers.redirect",
+    "werkzeug.utils.redirect",
+  ].map((callee) => ({
+    callee,
+    statusKeyword: "code",
+    statusArgument: 1,
+    defaultStatusCode: 302,
+  })),
+  ...["flask.Response", "flask.wrappers.Response"].map((callee) => ({
+    callee,
+    statusKeyword: "status",
+    statusArgument: 1,
+    defaultStatusCode: 200,
+  })),
+];
+
+/**
  * What a flask-restx app serves beside the resources the table reads.
  * Flask serves the app's static folder and whatever its own `route` and
  * the blueprints it registers serve, apart from the blueprint an `Api`
@@ -498,29 +553,10 @@ export function flaskRestxFramework(
         // Flask reads a status out of `return body, 201`, so the 200
         // above applies only when the return writes no status.
         statusFromReturnedTuple: true,
-        // flask-restx re-exports Flask's function, which re-exports
-        // Werkzeug's, and a project may import it from any of the three.
-        responseStatusCalls: [
-          "flask_restx.abort",
-          "flask.abort",
-          "werkzeug.exceptions.abort",
-        ].map((callee) => ({
-          callee,
-          statusArgument: 0,
-          raises: true,
-          raisedClass: HTTP_EXCEPTION,
-          // Werkzeug also raises `LookupError` for a status it has no class
-          // for. That's a bug in the app, and suss leaves it out.
-          raisesOnlyListed: {},
-        })),
+        responseStatusCalls: abortCalls(modules),
         libraryExceptions: LIBRARY_EXCEPTIONS,
-        // `make_response(body, 201)` builds a response with its status,
-        // and `resp.status_code = 404` on it before it's returned sets it
-        // again.
-        responseConstructors: [
-          "flask.make_response",
-          "flask.helpers.make_response",
-        ].map((callee) => ({ callee, statusArgument: 1 })),
+        responseConstructors: RESPONSE_CONSTRUCTORS,
+        // `resp.status_code = 404` on a response before it's returned.
         statusWrites: { attributes: ["status_code", "status"] },
         wrappers: flaskRestxWrappers(modules),
       },

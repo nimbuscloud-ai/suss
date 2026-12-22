@@ -11,6 +11,7 @@ import {
   flaskRestxFramework,
   flaskRestxRoutes,
   flaskRestxWrappers,
+  RESPONSE_CONSTRUCTORS,
   ROUTER_UNREAD,
 } from "./index.js";
 
@@ -18,7 +19,7 @@ describe("flaskRestxFramework", () => {
   it("accepts flask_restx's own module by default", () => {
     const pack = flaskRestxFramework();
     expect(pack.name).toBe("flask-restx");
-    expect(pack.version).toBe("6");
+    expect(pack.version).toBe("7");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -32,11 +33,27 @@ describe("flaskRestxFramework", () => {
         defaultStatusCode: 200,
         statusFromReturnedTuple: true,
         responseStatusCalls: [
-          "flask_restx.abort",
-          "flask.abort",
-          "werkzeug.exceptions.abort",
-        ].map((callee) => ({
-          callee,
+          { callee: "flask_restx.abort", statusKeyword: "code", default: 500 },
+          {
+            callee: "flask_restx.Namespace.abort",
+            statusKeyword: "code",
+            default: 500,
+          },
+          {
+            callee: "flask_restx.Api.abort",
+            statusKeyword: "code",
+            default: 500,
+          },
+          {
+            callee: "flask_restx.errors.abort",
+            statusKeyword: "code",
+            default: 500,
+          },
+          { callee: "flask.abort", statusKeyword: "code" },
+          { callee: "werkzeug.exceptions.abort", statusKeyword: "status" },
+        ].map(({ default: defaultStatusCode, ...call }) => ({
+          ...call,
+          ...(defaultStatusCode === undefined ? {} : { defaultStatusCode }),
           statusArgument: 0,
           raises: true,
           raisedClass: "werkzeug.exceptions.HTTPException",
@@ -49,10 +66,7 @@ describe("flaskRestxFramework", () => {
             status: 404,
           },
         }),
-        responseConstructors: [
-          { callee: "flask.make_response", statusArgument: 1 },
-          { callee: "flask.helpers.make_response", statusArgument: 1 },
-        ],
+        responseConstructors: RESPONSE_CONSTRUCTORS,
         statusWrites: { attributes: ["status_code", "status"] },
         wrappers: flaskRestxWrappers(["flask_restx"]),
       },
@@ -353,6 +367,104 @@ describe("what a flask-restx app serves beside its resources", () => {
         (entry) => entry.startsWith("unread") || entry.startsWith("middleware"),
       ),
     ).toEqual(["unread * any", "middleware * any"]);
+  });
+});
+
+/** How each way out of a GET on `/items/{item_id}` ends, when its body is these lines. */
+async function endingsOf(body: readonly string[]): Promise<string[]> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flask-restx-ending-"));
+  tempDirs.push(dir);
+  fs.writeFileSync(
+    path.join(dir, "extensions.py"),
+    [
+      "from flask import Flask",
+      "from flask_restx import Api",
+      "app = Flask(__name__)",
+      "api = Api(app)",
+      "",
+    ].join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(dir, "items.py"),
+    [
+      "import flask",
+      "import flask_restx",
+      "from flask import Response, jsonify, make_response, redirect",
+      "from flask_restx import Namespace, Resource, abort",
+      "from extensions import api",
+      "",
+      'ns = Namespace("items", path="/items")',
+      "api.add_namespace(ns)",
+      "",
+      '@ns.route("/<string:item_id>")',
+      "class Item(Resource):",
+      "    def get(self, item_id):",
+      ...body.map((line) => `        ${line}`),
+      "",
+    ].join("\n"),
+  );
+  const { summaries } = await extractPythonProject({
+    files: findPythonFiles(dir),
+    roots: [dir],
+    packs: [flaskRestxFramework()],
+    workspaceRoot: dir,
+  });
+  const get = summaries.find((one) => one.identity.name === "Item.get");
+  return (get?.transitions ?? []).map(({ output }) =>
+    output.type === "response"
+      ? `response ${output.statusCode?.type === "literal" ? output.statusCode.value : "unread"}`
+      : output.type,
+  );
+}
+
+describe("a request abort ends", () => {
+  it.each([
+    ["ns.abort(404)", 404],
+    ['ns.abort(404, "gone")', 404],
+    ['api.abort(404, "gone")', 404],
+    ['ns.abort(code=404, message="gone")', 404],
+    ["ns.abort()", 500],
+    ['abort(code=400, message="bad")', 400],
+    ["flask_restx.abort(404)", 404],
+    ["flask.abort(404)", 404],
+  ])("responds with the status %s gives", async (call, status) => {
+    expect(
+      await endingsOf([`if item_id == "x":`, `    ${call}`, 'return {"a": 1}']),
+    ).toEqual([`response ${status}`, "response 200"]);
+  });
+
+  it("ends the request wherever in an expression a namespace's abort runs", async () => {
+    expect(
+      await endingsOf(['return {"found": True} if item_id else ns.abort(404)']),
+    ).toContain("response 404");
+  });
+
+  it("leaves an abort method on any other object alone", async () => {
+    expect(
+      await endingsOf([
+        "job = Job(item_id)",
+        "job.abort(404)",
+        'return {"a": 1}',
+      ]),
+    ).toEqual(["response 200"]);
+  });
+});
+
+describe("the status of a response a resource builds", () => {
+  it.each([
+    ['return redirect("/x")', "302"],
+    ['return redirect("/x", code=303)', "303"],
+    ['return flask.redirect("/x", 301)', "301"],
+    ['return Response("no", status=404)', "404"],
+    ['return Response("no", 409)', "409"],
+    ['return Response("yes")', "200"],
+    ['return make_response({"a": 1}, 401)', "401"],
+    ['return ({"a": 1}, 404)', "404"],
+    ['return ({"a": 1}, 404, {"X-Total": "3"})', "404"],
+    ['return {"a": 1}, {"X-Total": "3"}', "200"],
+    ['return ({"a": 1}, 201) if item_id else ({"a": 2}, 200)', "unread"],
+  ])("reads %s as %s", async (line, status) => {
+    expect(await endingsOf([line])).toEqual([`response ${status}`]);
   });
 });
 

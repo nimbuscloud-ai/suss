@@ -104,12 +104,16 @@ export function writtenShapeOf(node: PyNode, depth = 0): TypeShape {
  * The expression a return sends. From a returned tuple it takes the
  * first element, because Flask reads the status from the second.
  */
-function returnedValue(statement: PyNode): PyNode | null {
+function returnedValue(
+  statement: PyNode,
+  statusFromTuple: boolean,
+): PyNode | null {
   const returned = statement.namedChild(0);
   if (returned == null) {
     return null;
   }
-  return returned.type === "expression_list"
+  return returned.type === "expression_list" ||
+    (statusFromTuple && returned.type === "tuple")
     ? (children(returned)[0] ?? null)
     : returned;
 }
@@ -128,11 +132,16 @@ export function evaluatedBodyShape(
   return shape.type === "unknown" ? null : shape;
 }
 
-/** The body a return writes, or null when the return writes nothing with a readable shape. */
+/**
+ * The body a return writes, or null when the return writes nothing with a
+ * readable shape. `statusFromTuple` is set for a library that sends a
+ * tuple's first item as the body, parentheses or not.
+ */
 export function returnedBodyShape(
   statement: PyNode,
   facts: Database | undefined,
+  { statusFromTuple = false }: { statusFromTuple?: boolean } = {},
 ): TypeShape | null {
-  const value = returnedValue(statement);
+  const value = returnedValue(statement, statusFromTuple);
   return value === null ? null : evaluatedBodyShape(value, facts);
 }

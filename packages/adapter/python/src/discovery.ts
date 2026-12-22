@@ -81,6 +81,7 @@ import {
   nodeOfResolutionKey,
   parameterDefaults,
 } from "./values/evaluator.js";
+import { peelValue } from "./values/lowering.js";
 import { originOf } from "./values/origin.js";
 
 import type {
@@ -546,7 +547,7 @@ function classRouteUnits(
                 module,
                 facts: options.facts,
               }),
-              pattern,
+              pattern.defaultStatusCode,
             ),
             storage: options.storage,
             importedDefinition: options.importedDefinition,
@@ -670,26 +671,65 @@ function statusFromReturnedValue(
   return digits === null ? null : Number.parseInt(digits[1] as string, 10);
 }
 
-/** What one `return` says about the status: a number, nothing, or unreadable. */
-function statusOfReturn(
-  statement: PyNode,
-  facts: Database | undefined,
-):
+/** What a returned value says about the status: a number, nothing, or unreadable. */
+type ReturnedStatus =
   | { kind: "status"; value: number }
   | { kind: "none" }
-  | { kind: "unreadable" } {
-  const returned = statement.namedChild(0);
-  if (returned?.type !== "expression_list") {
+  | { kind: "unreadable" };
+
+/** A tuple, written with its parentheses or without. */
+const TUPLES = new Set(["expression_list", "tuple"]);
+
+/** The second item of a returned tuple, where Flask reads the status. */
+function statusInTuple(returned: PyNode | null): PyNode | null {
+  const second =
+    returned !== null && TUPLES.has(returned.type)
+      ? (children(returned)[1] ?? null)
+      : null;
+  // `return body, {"X-Total": "3"}` gives headers there and no status.
+  return second?.type === "dictionary" ? null : second;
+}
+
+/** The status in a returned tuple, `return body, 201`. */
+function statusOfTuple(
+  returned: PyNode,
+  facts: Database | undefined,
+): ReturnedStatus {
+  const written = statusInTuple(returned);
+  if (written === null) {
     return { kind: "none" };
   }
-
-  const status = statusFromReturnedValue(
-    returned.namedChild(1) ?? undefined,
-    facts,
-  );
+  const status = statusFromReturnedValue(written, facts);
   return status === null
     ? { kind: "unreadable" }
     : { kind: "status", value: status };
+}
+
+/** The values an expression may give back: each side of a conditional, or the expression itself. */
+function alternativesOf(value: PyNode): PyNode[] {
+  const peeled = peelValue(value);
+  if (peeled.type !== "conditional_expression") {
+    return [peeled];
+  }
+  const [whenTrue, , whenFalse] = children(peeled);
+  return [whenTrue, whenFalse].flatMap((arm) =>
+    arm === undefined ? [] : alternativesOf(arm),
+  );
+}
+
+/** One answer for several values, which is unreadable unless they all say the same. */
+function agreedStatus(statuses: readonly ReturnedStatus[]): ReturnedStatus {
+  const [first] = statuses;
+  if (first === undefined) {
+    return { kind: "none" };
+  }
+  const agree = statuses.every(
+    (one) =>
+      one.kind === first.kind &&
+      (one.kind !== "status" ||
+        (first.kind === "status" && one.value === first.value)),
+  );
+  return agree ? first : { kind: "unreadable" };
 }
 
 /** What every terminal in one body reads the same way. */
@@ -759,7 +799,9 @@ function returnBodyReading(
   if (response !== null) {
     return response;
   }
-  const written = returnedBodyShape(statement, ctx.facts);
+  const written = returnedBodyShape(statement, ctx.facts, {
+    statusFromTuple: ctx.pattern.statusFromReturnedTuple === true,
+  });
   if (
     ctx.model !== undefined &&
     isSentThroughModel(statement, written, ctx.model)
@@ -977,13 +1019,27 @@ function saysMoreThanDeclared(
   );
 }
 
-/** What one return says about the status, through a response the library builds first and the returned tuple second. */
+/** What one return says about the status. A conditional says one only when both of its sides give the same. */
 function statusOfReturnIn(
   statement: PyNode,
   pattern: PythonDiscoveryPattern,
   options: ReturnedStatusOptions,
-): ReturnType<typeof statusOfReturn> {
-  const constructed = returnedResponseStatus(statement, {
+): ReturnedStatus {
+  const returned = statement.namedChild(0);
+  return agreedStatus(
+    (returned === null ? [] : alternativesOf(returned)).map((value) =>
+      statusOfReturnedValue(value, pattern, options),
+    ),
+  );
+}
+
+/** The status one returned value says, through a response the library builds first and a tuple second. */
+function statusOfReturnedValue(
+  returned: PyNode,
+  pattern: PythonDiscoveryPattern,
+  options: ReturnedStatusOptions,
+): ReturnedStatus {
+  const constructed = returnedResponseStatus(returned, {
     calls: pattern.responseConstructors ?? [],
     module: options.module,
     facts: options.facts,
@@ -994,10 +1050,9 @@ function statusOfReturnIn(
       ? { kind: "status", value: constructed.value }
       : { kind: "unreadable" };
   }
-  if (pattern.statusFromReturnedTuple !== true) {
-    return { kind: "none" };
-  }
-  return statusOfReturn(statement, options.facts);
+  return pattern.statusFromReturnedTuple === true
+    ? statusOfTuple(returned, options.facts)
+    : { kind: "none" };
 }
 
 interface ReturnedStatusOptions {
@@ -1019,10 +1074,8 @@ export function returnedStatusExpression(
   if (constructed !== null) {
     return constructed;
   }
-  const returned = statement.namedChild(0);
-  return pattern.statusFromReturnedTuple === true &&
-    returned?.type === "expression_list"
-    ? (returned.namedChild(1) ?? null)
+  return pattern.statusFromReturnedTuple === true
+    ? statusInTuple(statement.namedChild(0))
     : null;
 }
 
@@ -1093,14 +1146,33 @@ function declaredOrReturnedStatus(
 
 function defaultedStatus(
   reading: Reading<number>,
-  pattern: PythonDiscoveryPattern,
+  libraryDefault: number | undefined,
 ): DefaultedReading<number> {
   return {
     reading,
-    ...(pattern.defaultStatusCode !== undefined
-      ? { libraryDefault: pattern.defaultStatusCode }
-      : {}),
+    ...(libraryDefault === undefined ? {} : { libraryDefault }),
   };
+}
+
+/** The status a returned value is sent with when the route states none: the default of the class its decorator says to send values as, or the library's own. */
+function unstatedStatus(
+  pattern: DecoratedFunctionRoute,
+  classification: RouteDecorator,
+  module: ModuleBinding,
+): number | undefined {
+  const { responseClassKeyword: keyword } = pattern;
+  const sentAs =
+    keyword === undefined
+      ? undefined
+      : classification.keywordArgs[keyword]?.node;
+  const origin = sentAs === undefined ? null : originOf(sentAs, module);
+  const listed =
+    origin === null
+      ? undefined
+      : pattern.responseConstructors?.find(
+          ({ callee }) => callee === `${origin.module}.${origin.name}`,
+        );
+  return listed?.defaultStatusCode ?? pattern.defaultStatusCode;
 }
 
 function readResponseModel(
@@ -1306,7 +1378,7 @@ function functionRouteUnits(
               facts: options.facts,
             }),
           ),
-          pattern,
+          unstatedStatus(pattern, classification, module),
         ),
         definitionsCtx: ctx,
         storage: options.storage,
