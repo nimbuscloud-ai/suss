@@ -91,6 +91,7 @@
     "land": "node scripts/land.mjs",
     "lint": "turbo lint",
     "lint:fix": "turbo lint:fix",
+    "partial-check": "node scripts/partialCheck.mjs",
     "prepare": "husky",
     "prepare:publish": "node scripts/preparePublish.mjs",
     "pretest": "node scripts/assertOwnWorkspace.mjs",
