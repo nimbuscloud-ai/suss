@@ -1434,19 +1434,14 @@ function yieldedValue(node: PyNode): PyNode | null {
  */
 function emitReceiver(
   emitter: Emitter,
-  fn: PyNode,
+  funcKey: string,
+  form: SelfForm,
   paramKey: string,
   classKey: string,
 ): void {
-  const form = receiverFormOf(fn);
-  if (form === SELF_AS_CLASS_NAME) {
-    add(emitter, "binds", paramKey, classKey);
-  } else {
-    add(emitter, "instanceOf", paramKey, classKey);
-  }
-  if (form !== null) {
-    add(emitter, "selfReceiver", nodeId(emitter.filePath, fn), paramKey, form);
-  }
+  const relation = form === SELF_AS_CLASS_NAME ? "binds" : "instanceOf";
+  add(emitter, relation, paramKey, classKey);
+  add(emitter, "selfReceiver", funcKey, paramKey, form);
 }
 
 /** What a method's first parameter is given, or null for a staticmethod, which takes no receiver. */
@@ -1490,7 +1485,8 @@ function emitFunctionFacts(
   const params = field(fn, "parameters");
   // A method's first parameter is the receiver, which the caller does not
   // write, so counting it would put the first written argument in it.
-  let position = classKey === undefined ? 0 : -1;
+  const form = classKey === undefined ? null : receiverFormOf(fn);
+  let position = form === null ? 0 : -1;
   let byPosition = true;
   let receiver: MethodReceiver | null = null;
   for (const param of params === null ? [] : children(params)) {
@@ -1508,9 +1504,9 @@ function emitFunctionFacts(
       if (byPosition && position >= 0) {
         add(emitter, "paramOf", funcKey, String(position), paramKey);
       }
-      if (classKey !== undefined && position === -1) {
+      if (classKey !== undefined && form !== null && position === -1) {
         receiver = { classKey, name: paramName.text };
-        emitReceiver(emitter, fn, paramKey, classKey);
+        emitReceiver(emitter, funcKey, form, paramKey, classKey);
       }
       add(emitter, "paramNamed", funcKey, paramName.text, paramKey);
       // A default is evaluated once, where the def is written.

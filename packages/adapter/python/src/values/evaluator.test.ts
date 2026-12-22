@@ -521,6 +521,21 @@ describe("functions", () => {
     expect(literalOf(subject("app.py"))).toBe("/v1/x");
   });
 
+  it("evaluates what a staticmethod's first parameter is passed", async () => {
+    const { subject } = await projectValues({
+      "app.py": [
+        "class Paths:",
+        "    @staticmethod",
+        "    def prefixed(p):",
+        '        return "/v1" + p',
+        "",
+        'subject = Paths.prefixed("/x")',
+        "",
+      ].join("\n"),
+    });
+    expect(literalOf(subject("app.py"))).toBe("/v1/x");
+  });
+
   it("reads a module constant from inside a function", async () => {
     const { subject } = await projectValues({
       "app.py": [

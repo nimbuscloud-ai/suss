@@ -20,7 +20,7 @@ import {
   stringLiteralValue,
 } from "../ast.js";
 import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
-import { parameterShapes } from "../facts/values.js";
+import { parameterShapes, receiverFormOf } from "../facts/values.js";
 import { exceptsAround } from "../handlers.js";
 import { declaredValueOf } from "./declaredType.js";
 import { pythonTruthiness } from "./truthiness.js";
@@ -579,12 +579,17 @@ function functionOf(node: PyNode): FunctionShape<PyNode> | null {
     return null;
   }
   return {
-    parameters: parameterShapes(node, isMethod(node) ? 1 : 0),
+    parameters: parameterShapes(node, takesReceiver(node) ? 1 : 0),
     body: blockStatements(field(node, "body")),
   };
 }
 
-/** Whether a definition is written in a class body, so its first parameter is the receiver a call never writes. */
+/** Whether a call leaves out a definition's first parameter, as it does for every method but a staticmethod. */
+export function takesReceiver(fn: PyNode): boolean {
+  return isMethod(fn) && receiverFormOf(fn) !== null;
+}
+
+/** Whether a definition is written in a class body. */
 export function isMethod(fn: PyNode): boolean {
   const owner =
     fn.parent?.type === "decorated_definition" ? fn.parent.parent : fn.parent;

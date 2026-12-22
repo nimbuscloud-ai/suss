@@ -1067,6 +1067,59 @@ describe("a method a base class calls on self", () => {
   });
 });
 
+describe("which parameter the first written argument fills", () => {
+  /** The classes whose `post` the call on `ledger` in the last file comes to. */
+  async function postedTo(lines: readonly string[]): Promise<string[]> {
+    const { facts, dir } = await factsFor({
+      "ledger.py": [
+        "class Ledger:",
+        "    def post(self):",
+        "        return 1",
+        "class Journal:",
+        "    def post(self):",
+        "        return 2",
+        "",
+      ].join("\n"),
+      "app.py": ["from ledger import Journal, Ledger", ...lines, ""].join("\n"),
+    });
+    const source = fs.readFileSync(path.join(dir, "ledger.py"), "utf8");
+    return resolvedAfterAsking(facts, attributeRead(facts, "post")).map(
+      (key) => {
+        const offset = Number(
+          key.slice(key.lastIndexOf(":") + 1).split("-")[0],
+        );
+        return offset < source.indexOf("class Journal") ? "Ledger" : "Journal";
+      },
+    );
+  }
+
+  it("is a staticmethod's first", async () => {
+    expect(
+      await postedTo([
+        "class Tools:",
+        "    @staticmethod",
+        "    def record(journal, ledger):",
+        "        return ledger.post()",
+        "",
+        "Tools.record(Journal(), Ledger())",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
+
+  it("is a classmethod's second, whose first is the class", async () => {
+    expect(
+      await postedTo([
+        "class Tools:",
+        "    @classmethod",
+        "    def record(cls, ledger):",
+        "        return ledger.post()",
+        "",
+        "Tools.record(Ledger())",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
+});
+
 function attributeRead(db: Database, name: string): string {
   const row = db.facts("readsProperty").find((one) => String(one[2]) === name);
   if (row === undefined) {
