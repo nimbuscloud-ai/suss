@@ -128,6 +128,7 @@ import {
   readTsconfig,
   rememberResolvedImports,
 } from "./bootstrap/lazyProjectInit.js";
+import { scopeFilesAsModules } from "./bootstrap/moduleScope.js";
 import { computePackApplicability } from "./bootstrap/preFilter.js";
 import {
   emptyLoadedState,
@@ -3116,7 +3117,8 @@ export function createTypeScriptAdapter(
       : undefined);
   // Which files are test code is measured from the same directory, so a
   // unit the facts treat as a test's is one pairing leaves out too.
-  const measuredFromRoot = (made: Project): Project => {
+  const prepared = (made: Project): Project => {
+    scopeFilesAsModules(made);
     if (runRoot !== undefined) {
       readTestFilesFrom(made, runRoot);
     }
@@ -3133,12 +3135,10 @@ export function createTypeScriptAdapter(
         : { skipAddingFilesFromTsConfig: true },
     );
     pinAutomaticTypes(made);
-    return measuredFromRoot(made);
+    return prepared(made);
   };
   let project =
-    config.project === undefined
-      ? newProject()
-      : measuredFromRoot(config.project);
+    config.project === undefined ? newProject() : prepared(config.project);
   // An adapter that made its project from a tsconfig picks the files it
   // walks on every run, so a later run on a kept project walks the same
   // files a fresh process would.

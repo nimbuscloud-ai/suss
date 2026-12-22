@@ -15,6 +15,7 @@ import {
 } from "ts-morph";
 
 import { pinAutomaticTypes } from "./automaticTypes.js";
+import { scopeFilesAsModules } from "./moduleScope.js";
 
 /** The suffixes this adapter reads, JavaScript included. */
 export const SOURCE_SUFFIXES = [
@@ -134,6 +135,7 @@ export function projectWithoutTsconfig(): Project {
     },
   });
   pinAutomaticTypes(project);
+  scopeFilesAsModules(project);
   return project;
 }
 

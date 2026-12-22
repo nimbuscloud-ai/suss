@@ -17,6 +17,7 @@ import { Node, Project, SyntaxKind } from "ts-morph";
 import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { explainResolutionProof, renderExplanation } from "@suss/resolution";
 
+import { scopeFilesAsModules } from "../bootstrap/moduleScope.js";
 import {
   createProjectWithoutTsconfig,
   findNearestTsconfig,
@@ -48,6 +49,7 @@ export class TypeScriptWhySession {
       tsconfig === null
         ? createProjectWithoutTsconfig(this.root).project
         : new Project(projectOptionsFor(tsconfig));
+    scopeFilesAsModules(this.project);
     // An extract measures from this root too, so both read the same files as tests.
     readTestFilesFrom(
       this.project,
