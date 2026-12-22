@@ -18,6 +18,7 @@ import path from "node:path";
 
 import { displayLabel } from "@suss/behavioral-ir";
 import { readIntentDirectory } from "@suss/contract-intent";
+import { ownValue } from "@suss/ir-core";
 
 import { UsageError } from "./usageError.js";
 
@@ -117,7 +118,7 @@ function rowsOf(
     outcomeId: outcome.id,
     description: describe(outcome),
     file: doc.file,
-    line: doc.outcomeLines[outcome.id] ?? 0,
+    line: ownValue(doc.outcomeLines, outcome.id) ?? 0,
   }));
 }
 

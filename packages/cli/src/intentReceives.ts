@@ -17,6 +17,7 @@ import {
   boundaryInputReads,
   formatPath,
 } from "@suss/behavioral-ir";
+import { ownValue, setOwnValue } from "@suss/ir-core";
 
 import { toAuthoredShape } from "./intentDraftCommand.js";
 
@@ -110,9 +111,10 @@ function draftedFields(
 function dottedBlock(drafted: readonly DraftedField[]): AuthoredReceives {
   const receives: AuthoredReceives = {};
   for (const field of drafted) {
-    receives[formatPath(field.path)] = declaredField(
-      field.required,
-      field.shape,
+    setOwnValue(
+      receives,
+      formatPath(field.path),
+      declaredField(field.required, field.shape),
     );
   }
   return receives;
@@ -181,11 +183,14 @@ function addBodyProperty(
   field: DraftedField,
 ): void {
   const name = rest[0];
-  if (name === undefined || body.properties[name] !== undefined) {
+  if (name === undefined || ownValue(body.properties, name) !== undefined) {
     return;
   }
-  body.properties[name] =
-    field.shape === null ? { type: "unknown" } : toAuthoredShape(field.shape);
+  setOwnValue(
+    body.properties,
+    name,
+    field.shape === null ? { type: "unknown" } : toAuthoredShape(field.shape),
+  );
   if (field.required) {
     body.required.push(name);
   }

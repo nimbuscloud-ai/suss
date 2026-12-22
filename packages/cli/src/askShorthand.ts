@@ -11,6 +11,8 @@
  * only the written form, so every symbol question has a word form too.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 /** The written question this shorthand means, or null when it is not one. */
 export function expandShorthand(raw: string): string | null {
   const tokens = raw
@@ -45,11 +47,11 @@ const directionOf: Rewrite = (tokens) => {
   if (tokens.length !== 2) {
     return null;
   }
-  const verb = DIRECTIONS[tokens[0] as string];
+  const verb = ownValue(DIRECTIONS, tokens[0] as string);
   return verb === undefined ? null : `what ${verb} ${tokens[1]}`;
 };
 
-const DIRECTIONS: Record<string, string | undefined> = {
+const DIRECTIONS: Record<string, string> = {
   "w<-": "writes",
   "r<-": "reads",
 };
