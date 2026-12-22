@@ -20,6 +20,7 @@ import {
   valuesOfEachWrite,
   writesToBinding,
 } from "../facts/assignments.js";
+import { isLostExport } from "../facts/commonJs.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { forEachDescendantWhere } from "../walk/rawDescent.js";
 import { peelValue } from "../walk/unwrap.js";
@@ -87,8 +88,9 @@ function valuesOf(declarations: ReadonlySet<Node>): readonly (Node | null)[] {
   return [...given.values()];
 }
 
+/** Whether the value the type checker follows may not be the one a call gets, including an export that `module.exports = main` replaces. */
 export function hasSeveralValues(declarations: readonly Node[]): boolean {
-  return valuesGiven(declarations).length > 1;
+  return valuesGiven(declarations).length > 1 || isLostExport(declarations);
 }
 
 /** The values, when there are several and no order says which one the name is left with. */

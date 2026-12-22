@@ -97,9 +97,16 @@ top-level statements that run in order, the store says which one is last,
 and the call goes there if the store can follow it.
 
 `const load = m.load` and `const { load } = m`, where `m` is a required
-module, are followed to the module's `load`. In a `.ts` file the type
-checker gives `require` no type, so nothing read off it is followed.
-`import m = require("./fast")` is followed there.
+module, are followed to the module's `load`.
+
+In a `.ts` file the type checker gives `require("./fast")` the type `any`
+and doesn't read `module.exports`. The facts state both there, so the
+store follows `m.load()`, `const { load } = m` and
+`import m = require("./fast")`. `m.load()` has no declaration to classify,
+and `requiredMember.ts` recognises it, so a call the store can't follow
+still leaves a gap. The rules skip a write they can't follow. After the
+store follows a call through a `require`, the closure asks it for every
+name on the way, and stops if one of them has several writes in no order.
 
 A stop that would come out `unsettledValue` gets one more try first. The
 closure asks the resolution store, through `functionValueOf`, which
