@@ -821,32 +821,67 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   does, is followed the same way, so a caller that passes 0 gets the 500
   and a caller that passes 404 gets the 404.
 - A function that calls itself is read again until its responses stop
-  changing, up to four times.
+  changing, up to four times. The call back into it says nothing about
+  the inner call's own tests, since the same text there tests other
+  values, so those branches get an unmodeled condition instead.
 - Since a helper is read without its caller, one read serves every call
   that gives it the same things, and the run keeps it. The reader reads
   the helper again where the result could differ: when a function it
   calls is already being read further up, when it would go past the
-  depth, and when it is passed a function literal. It also reads again
-  while a dependency ledger observes the database, because a kept read
-  wouldn't tell the ledger what it depended on.
-- When the writer goes to code suss can't read, the response is unread,
-  never a 200. If that happens where the unread code's status would be
-  the one sent, the status the path wrote comes out at low confidence
-  with the reason. A pack lists the library calls that take the writer
-  and never send, such as `http.MaxBytesReader`, under `neverSends`, and
-  those don't put a response in doubt. `http.NewResponseController` goes
-  there with `returnsResponse`, so a `Flush` on the controller is read as
-  a flush of the writer.
-- A deferred call that sets a status runs after the statements below it,
-  so its status never takes the place of theirs. The reader treats it as
-  code it can't read.
-- A function with a `goto`, or with more paths than suss follows, still
-  sends a status that an earlier statement of the same block or of one
-  around it wrote, since that statement has always run. A label a `goto`
-  can land on between the two ends that.
+  depth, and when it is passed a function literal. While a dependency
+  ledger observes the database, a read serves only the handler that
+  asked for it, because another handler's read wouldn't tell the ledger
+  what this one depends on. One handler reads a function given the same
+  things 16 times at most, and the call is unread after that.
 - A path that calls `w.WriteHeader(204)` and returns has sent a 204. For
   a library where setting a status doesn't send it, such a path gets a
   response only when the pack declares a return terminal.
+
+#### When a status is in doubt
+
+A status is certain only when suss followed everything that could have
+changed it. A call or a use the reader doesn't recognize counts as one
+that may send a response and may write every field of a builder it was
+given. What that does depends on what happens next on the path:
+
+- With no response after it, the path's response is unread, never a 200.
+- A status sent after it comes out at low confidence with the reason,
+  since the call may have sent another one first.
+- A builder's field it could have written is left as the expression.
+
+A step suss does recognize gets the same treatment when a path that
+passes its statement may not have run it, or may run it later:
+
+- on the right of `&&` or `||`
+- in a goroutine
+- in a loop, for the paths past the loop
+- in code after a `break` or a `return`
+- in a function with a `goto`, or with more paths than suss follows,
+  unless the block always runs the step first
+
+These are the cases a reader may not expect:
+
+- A deferred call runs when the function leaves, in reverse order, with
+  the arguments it had at the `defer`. It sends its status only when
+  nothing was sent before. A deferred function that recovers puts its own
+  status in doubt when the handler had sent one and could still panic.
+- `controller.Flush()` can fail and send nothing, so a status after it is
+  in doubt. `w.(http.Flusher).Flush()` can't fail, and sends a 200.
+- `json.NewEncoder(w).Encode(v)` can also fail before it writes. On the
+  path where its error isn't nil, a status written next is in doubt.
+- A 1xx status other than 101 isn't the response, so the next one is sent.
+
+A pack lists the library calls that take the writer and never send, such
+as `http.MaxBytesReader`, under `neverSends`, and those don't put a
+response in doubt. `http.NewResponseController` goes there with
+`returnsResponse`, so a `Flush` on the controller is read as a flush of
+the writer.
+
+`randomHandlers.test.ts` checks all of this on made-up handlers. It works
+out what each one sends for several inputs, and fails when suss gives a
+certain status that a run didn't send or has no branch for a run.
+
+#### What it reads from the request
 
 `goRequestBodies(fn, reading)` lists the decodes whose input comes from
 `Body` on the request, directly, through a helper, or through a binder
@@ -855,17 +890,19 @@ with no `json` tag is left out of the body's shape, since
 `encoding/json` matches a key in any case and the checker compares
 names exactly.
 
-What the response reader leaves unread:
+#### What the response reader leaves unread
 
 - A method called through an interface, since the call has no one
   target.
 - A builder that goes somewhere the reader doesn't follow: a map, a
-  list, a channel, a package variable, a `defer`, a function literal that
-  isn't passed to a call, or a pointer moved to another builder. A field
-  a loop sets is left as the expression from the loop on.
-- A builder a function gives back through a named result and a bare
-  `return`, since the facts don't tell the result's zero value from a
-  write they couldn't state.
+  list, a channel, a package variable, or a pointer moved to another
+  builder. A field a loop sets is left as the expression from the loop
+  on.
+- A status that something has a pointer to, as `&p.status` gives.
+- A package variable, which any function of the run can change.
+- A package constant written as `http.StatusForbidden`. The facts stop at
+  a name from a package outside the run, so neither evaluator has a value
+  for it. One written as `403` reads.
 - A writer wrapped by a library, as `bufio.NewWriter(w)` does.
 - A status set as a property and sent after the handler returns, as
   `c.Err = err; return`.
