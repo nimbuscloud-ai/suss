@@ -25,6 +25,7 @@ app.include_router(router, prefix="/v1")
 |---|---|
 | `@app.get(path)` / `@router.post(path)` | route for that HTTP method |
 | `@app.api_route(path, methods=[...])` | one route per listed method (`GET` when omitted) |
+| `if request.method == "POST":` in a route with several methods | which responses belong to which method |
 | `APIRouter(prefix=...)` and `include_router(..., prefix=...)` | full path composed across nested routers |
 | `response_model=...` and `status_code=...` | declared response shape and default status |
 | `Header()`, `Query()`, `Path()`, `Body()`, `Form()`, `Cookie()` | typed request input on that section |

@@ -13,7 +13,8 @@ import { sourceRefsOf } from "@suss/extractor";
 import { valueKeyOf } from "@suss/recognize/ops";
 import { writtenLiteralOf } from "@suss/values";
 
-import { children, field, NodeMap } from "./ast.js";
+import { children, enclosingDefinition, field, NodeMap } from "./ast.js";
+import { isLocalName } from "./facts/locals.js";
 import { askSourceQuestions, sourcesOf } from "./facts/resolve.js";
 import { operandsOf } from "./paths/predicates.js";
 import { methodStorage } from "./storage.js";
@@ -333,7 +334,10 @@ function accessorRead(
     }
     const receiver = field(current, "receiver");
     if (receiver === null) {
-      return accessors.includes(method) ? { accessor: method, path } : null;
+      return accessors.includes(method) &&
+        !isLocalName(current, method, enclosingDefinition(current))
+        ? { accessor: method, path }
+        : null;
     }
     path.unshift(method);
     current = receiver;

@@ -1001,6 +1001,10 @@ export const HttpMetadataSchema = z.object({
   declaredStatuses: z.array(z.number()).optional(),
   /** Where a handler reads which method the request used, each as the parameter's role and the path below it. */
   requestMethod: z.array(z.array(z.string())).optional(),
+  /** What a handler reads to ask whether the request used one method, as Rails' `request.post?` does. */
+  requestMethodTests: z
+    .array(z.object({ path: z.array(z.string()), method: z.string() }))
+    .optional(),
   /** Code that implements this declared route, when the manifest says which. */
   implementingHandler: HttpHandlerPointerSchema.optional(),
   /** The range spec ("2XX", "5xx", and so on) this transition's response covers. */

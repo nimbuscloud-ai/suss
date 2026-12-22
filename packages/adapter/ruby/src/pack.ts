@@ -137,6 +137,10 @@ export interface RubyPack {
   requestAccessors?: string[];
   /** Where an action reads each part of the request, recorded on every action the pack finds. */
   requestSpelling?: RequestSpellingMetadata;
+  /** Where an action reads which method the request used, in the same words, for an action routed at several. */
+  requestMethod?: string[][];
+  /** What an action reads to ask whether the request used one method, such as Rails' `request.post?`. */
+  requestMethodTests?: { path: string[]; method: string }[];
   /**
    * What else serves requests beside the pack's routes, as a framework
    * pack states it. The adapter lists the static directories, and each

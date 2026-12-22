@@ -757,6 +757,8 @@ export interface RawCodeStructure {
   requestSpelling?: RequestSpellingMetadata;
   /** Where a REST pack's handlers read which method the request used, from the pack. */
   requestMethod?: string[][];
+  /** What a REST pack's handlers read to ask whether the request used one method, from the pack. */
+  requestMethodTests?: { path: string[]; method: string }[];
   /** What a test pack found about a `test` unit: whether it is skipped, and what it replaces with a mock. */
   test?: TestMetadata;
   /** A pack's own metadata namespaces, merged onto the summary's `metadata` as given. */
@@ -1251,6 +1253,9 @@ function buildHttpMetadataValue(raw: RawCodeStructure): HttpMetadata | null {
   }
   if (raw.requestMethod !== undefined) {
     http.requestMethod = raw.requestMethod;
+  }
+  if (raw.requestMethodTests !== undefined) {
+    http.requestMethodTests = raw.requestMethodTests;
   }
   return Object.keys(http).length > 0 ? http : null;
 }

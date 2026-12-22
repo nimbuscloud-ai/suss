@@ -1651,6 +1651,8 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     requestBodyFromAnnotatedClass,
     injectedCallees,
     injectedTypes: new Set(pattern.injectedParameterTypes ?? []),
+    requestTypes: new Set(pattern.requestParameters?.types ?? []),
+    requestRole: pattern.requestParameters?.role ?? null,
     module,
     sources: pattern.parameterSources ?? {},
     aliasKeyword: pattern.parameterAliasKeyword,
@@ -1793,6 +1795,9 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     ...(pack.requestSpelling === undefined
       ? {}
       : { requestSpelling: pack.requestSpelling }),
+    ...(pack.requestMethod === undefined
+      ? {}
+      : { requestMethod: pack.requestMethod }),
     ...(options.declaredStatuses !== undefined &&
     options.declaredStatuses.length > 0
       ? { declaredStatuses: options.declaredStatuses }
@@ -2064,6 +2069,8 @@ interface ParameterReading {
   requestBodyFromAnnotatedClass: boolean;
   injectedCallees: ReadonlySet<string>;
   injectedTypes: ReadonlySet<string>;
+  requestTypes: ReadonlySet<string>;
+  requestRole: string | null;
   module: ModuleBinding;
   sources: Readonly<Record<string, ParameterSource>>;
   aliasKeyword: string | undefined;
@@ -2132,8 +2139,11 @@ function readParameter(
   const fallback = reading.defaults.get(name);
   const withDefault = fallback === undefined ? {} : { default: fallback };
   if (injected) {
+    const role = annotatedAs(typeNode, reading.requestTypes, reading.module)
+      ? reading.requestRole
+      : null;
     return {
-      parameter: { name, position, role: null, typeText, ...withDefault },
+      parameter: { name, position, role, typeText, ...withDefault },
       input: null,
       injectedBy,
       typeNode,

@@ -44,6 +44,8 @@
   "headers": "suss: the parameter role for a header, which the request spelling maps to the headers section",
   "queryParams": "suss: the parameter role for a query parameter",
   "pathParams": "suss: the parameter role for a path parameter",
+  "request": "suss: the parameter role for the whole request, which a parameter annotated with Starlette's Request gets",
+  "method": "Starlette: Request.method, the method the request used",
   "requestBody": "suss: the parameter role for the request body",
   "cookies": "suss: the parameter role for a cookie",
   "decoratedFunctionRoute": "suss: PythonDiscoveryPattern variant tag, defined in @suss/adapter-python",

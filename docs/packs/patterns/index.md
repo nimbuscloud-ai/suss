@@ -260,4 +260,10 @@ export default function handler(req, res) {
 
 `requestMethod` says where a handler reads the method: the parameter's role, then the path below it. The Next.js pack states `[["request", "method"]]`. `check` then compares a GET client with the 200 and leaves the 201 out. List each place when a framework has several, as Lambda does for its two event formats.
 
-The Next.js, Express, Fastify, Hono, NestJS and Lambda packs state it.
+A Rails action usually asks a question instead, `request.post?`. A `RubyPack` lists each question in `requestMethodTests`, with the method that makes it true:
+
+```typescript
+requestMethodTests: [{ path: ["request", "post?"], method: "POST" }],
+```
+
+The Next.js, Express, Fastify, Hono, NestJS, Lambda, FastAPI, flask-restx and Rails packs state `requestMethod`.

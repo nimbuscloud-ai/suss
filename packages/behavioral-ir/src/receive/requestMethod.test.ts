@@ -154,6 +154,25 @@ describe("servingMethods", () => {
     expect(left(is(ref, "GET"), "POST")).toEqual(["then", "else"]);
   });
 
+  it("decides a question about the method, on a request the handler isn't handed", () => {
+    const asks: Predicate = {
+      type: "truthinessCheck",
+      subject: { type: "input", inputRef: "request", path: ["post?"] },
+      negated: false,
+    };
+    const action: BehavioralSummary = {
+      ...handler([path("then", [asks]), path("else", [not(asks)])]),
+      inputs: [],
+      metadata: withHttpMetadata(undefined, {
+        requestMethodTests: [{ path: ["request", "post?"], method: "POST" }],
+      }),
+    };
+    const ids = (method: string): string[] =>
+      servingMethods(action, [method]).transitions.map((one) => one.id);
+    expect(ids("POST")).toEqual(["then"]);
+    expect(ids("GET")).toEqual(["else"]);
+  });
+
   it("drops the test it decided and keeps the others", () => {
     const [kept] = servingMethods(
       handler([path("cached", [is(method, "GET"), cached])]),

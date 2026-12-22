@@ -35,8 +35,12 @@ export function servingMethods(
   handler: BehavioralSummary,
   methods: readonly string[],
 ): BehavioralSummary {
-  const readAt = readHttpMetadata(handler)?.requestMethod ?? [];
-  if (readAt.length === 0 || methods.length === 0) {
+  const http = readHttpMetadata(handler);
+  const reads: MethodReads = {
+    text: http?.requestMethod ?? [],
+    tests: http?.requestMethodTests ?? [],
+  };
+  if (reads.text.length + reads.tests.length === 0 || methods.length === 0) {
     return handler;
   }
 
@@ -45,7 +49,7 @@ export function servingMethods(
       methods.map((method) =>
         evalPredicate(
           replacePredicateRefs(condition, (ref) =>
-            withMethod(handler, ref, readAt, method),
+            withMethod(handler, ref, reads, method),
           ),
           {},
         ),
@@ -86,19 +90,30 @@ function pathTaken(
     : [transition];
 }
 
-/** The value with each read of the method written out as `method`. */
+/** Where a handler reads the method's text, and what it reads to ask whether it is one method. */
+interface MethodReads {
+  text: readonly (readonly string[])[];
+  tests: readonly { path: readonly string[]; method: string }[];
+}
+
+/** The value with each read of the method written out as `method`, and each test of it as its answer. */
 function withMethod(
   handler: BehavioralSummary,
   ref: ValueRef,
-  readAt: readonly (readonly string[])[],
+  reads: MethodReads,
   method: string,
 ): ValueRef {
   const path = namedReadPathOf(handler, ref);
-  if (path !== null && readAt.some((at) => samePath(at, path))) {
+  if (path !== null && reads.text.some((at) => samePath(at, path))) {
     return { type: "literal", value: method };
   }
+  const test =
+    path === null ? undefined : reads.tests.find((t) => samePath(t.path, path));
+  if (test !== undefined) {
+    return { type: "literal", value: test.method === method };
+  }
   return ref.type === "derived"
-    ? { ...ref, from: withMethod(handler, ref.from, readAt, method) }
+    ? { ...ref, from: withMethod(handler, ref.from, reads, method) }
     : ref;
 }
 
