@@ -6,21 +6,17 @@
 
 import { scalarOf } from "@suss/values";
 
-import { valueAt } from "../builders.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import { changedBy, conditionText, valueByCaller } from "./state.js";
+import { valueAt } from "./values.js";
 
 import type { RawCondition } from "@suss/extractor";
-import type {
-  OpenField,
-  OpenValue,
-  PlacedStep,
-  SentValue,
-} from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope } from "../terminals.js";
+import type { PlacedStep } from "./builderSteps.js";
 import type { FollowedRead, PathState, Step } from "./state.js";
+import type { OpenField, OpenValue, SentValue } from "./values.js";
 import type { EarlierStatus } from "./written.js";
 
 /** A test of a builder's field against a literal, for the caller to settle from what the field had at the call. */

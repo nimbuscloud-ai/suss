@@ -14,13 +14,7 @@ import {
   unmodeledFlowCondition,
 } from "@suss/extractor";
 
-import {
-  builderStepsIn,
-  heldAt,
-  heldInLocal,
-  joined,
-  parameterStepsIn,
-} from "../builders.js";
+import { heldAt, heldInLocal, joined } from "../builders.js";
 import { parameterNamesIn } from "../facts/names.js";
 import { unitConditionReader } from "../paths/bodyPaths.js";
 import { goExitsOf } from "../paths/exits.js";
@@ -35,6 +29,7 @@ import {
   statusWritesIn,
   terminalCallsIn,
 } from "../terminals.js";
+import { builderStepsIn, parameterStepsIn } from "./builderSteps.js";
 import { loopsAround, noteFieldTest } from "./fieldTests.js";
 import {
   handOffOf,
@@ -52,11 +47,12 @@ import type {
   RawCondition,
   RawTerminal,
 } from "@suss/extractor";
-import type { Held, PlacedStep } from "../builders.js";
+import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoLowering } from "../paths/lowering.js";
 import type { GoStatusWrite, GoTerminalCall } from "../terminals.js";
+import type { PlacedStep } from "./builderSteps.js";
 import type { Landing, OnPath } from "./landings.js";
 import type {
   BodyRead,

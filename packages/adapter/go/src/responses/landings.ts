@@ -43,7 +43,6 @@ import type {
   RawCondition,
   RawTerminal,
 } from "@suss/extractor";
-import type { SentValue } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope, StatusCode } from "../terminals.js";
@@ -58,6 +57,7 @@ import type {
   StatusMark,
   Step,
 } from "./state.js";
+import type { SentValue } from "./values.js";
 import type { Fill } from "./written.js";
 
 type StepsPast = {

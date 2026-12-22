@@ -16,10 +16,11 @@
 import { askResolution } from "@suss/resolution";
 import { scalarOf } from "@suss/values";
 
-import { heldAt, openText, valueAt } from "./builders.js";
+import { heldAt } from "./builders.js";
 import { nameKey, nodeKey, valueKeyOf } from "./facts/names.js";
 import { goReadSites } from "./pack.js";
 import { pathKeyOf } from "./paths/lowering.js";
+import { openText, valueAt } from "./responses/values.js";
 import { evaluatedValue } from "./values/evaluator.js";
 import { argumentsOf } from "./values/expressions.js";
 
@@ -33,12 +34,13 @@ import type {
   TerminalMatch,
   TerminalPattern,
 } from "@suss/extractor";
-import type { Held, KeptValues, SentValue } from "./builders.js";
+import type { Held, KeptValues } from "./builders.js";
 import type { GoFactSource } from "./factSource.js";
 import type { GoFileNames } from "./facts/names.js";
 import type { GoNode } from "./parser.js";
 import type { GoRun } from "./paths/bodyPaths.js";
 import type { CalledFunction } from "./paths/deferred.js";
+import type { SentValue } from "./responses/values.js";
 
 /** What a Go pack says a handler sends its response through. */
 export interface GoResponsePatterns {

@@ -7,12 +7,12 @@
 
 import { scalarOf } from "@suss/values";
 
-import { parameterIn, valueAt } from "../builders.js";
 import { nodeKey } from "../facts/names.js";
 import { evaluatedValue } from "../values/evaluator.js";
+import { parameterIn, valueAt } from "./values.js";
 
 import type { RawBranch, RawCondition } from "@suss/extractor";
-import type { BuilderStep, Held, SentValue } from "../builders.js";
+import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type {
@@ -20,6 +20,8 @@ import type {
   PassedArgument,
   StatusCode,
 } from "../terminals.js";
+import type { BuilderStep } from "./builderSteps.js";
+import type { SentValue } from "./values.js";
 
 /** Where a path that ends without a terminal leaves the function: a return, or the end of the body. */
 export interface Ending {

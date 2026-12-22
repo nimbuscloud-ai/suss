@@ -4,7 +4,6 @@
  * and filled in at the call.
  */
 
-import { openText, openValueIn } from "../builders.js";
 import { factSourceOf } from "../factSource.js";
 import {
   bareTerminal,
@@ -15,9 +14,9 @@ import {
   writtenStatusRule,
 } from "../terminals.js";
 import { isSent, isStatus, resolvedIn, valueByCaller } from "./state.js";
+import { openText, openValueIn } from "./values.js";
 
 import type { RawTerminal, TerminalPattern } from "@suss/extractor";
-import type { OpenValue, SentValue } from "../builders.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type {
   GoResponsePatterns,
@@ -28,6 +27,7 @@ import type {
   WrittenStatusRule,
 } from "../terminals.js";
 import type { Followed, Mark, PathState, StatusMark } from "./state.js";
+import type { OpenValue, SentValue } from "./values.js";
 
 /** The response of a path whose status write already sent it, or null for a path without one. */
 export function sentTerminal(marks: readonly Mark[]): RawTerminal | null {
