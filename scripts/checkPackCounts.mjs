@@ -18,9 +18,10 @@ import path from "node:path";
 import {
   contractSources,
   packDirectories,
-  packNames,
   publishedPackages,
+  runnablePackNames,
 } from "./packInventory.mjs";
+import { runnablePacks } from "./packTables.mjs";
 import { ROOT } from "./workspacePackages.mjs";
 
 const ONES = [
@@ -85,16 +86,21 @@ function stated(text) {
   return found === -1 ? null : found * 10 + (ones ? ONES.indexOf(ones) : 0);
 }
 
-const packs = packNames();
-const frameworks = packDirectories("framework");
-const clients = packDirectories("client");
+const packs = runnablePackNames();
+const directories = new Set(runnablePacks().map((pack) => pack.directory));
+const directoriesIn = (group) =>
+  packDirectories(group).filter((name) =>
+    directories.has(path.join("packages", group, name)),
+  );
+const frameworks = directoriesIn("framework");
+const clients = directoriesIn("client");
 
 const claims = [
   {
     file: "README.md",
     pattern: /^([\w-]+) packs read code today/im,
     expected: packs.length,
-    about: "packs the CLI ships",
+    about: "packs the CLI runs",
   },
   {
     file: "README.md",
@@ -106,19 +112,19 @@ const claims = [
     file: "docs/packs/catalog.md",
     pattern: /^([\w-]+) packs read code today/im,
     expected: packs.length,
-    about: "packs the CLI ships",
+    about: "packs the CLI runs",
   },
   {
     file: "docs/packs/catalog.md",
     pattern: /packs read code today, across ([\w-]+) frameworks/i,
     expected: frameworks.length,
-    about: "packages under packages/framework",
+    about: "packages under packages/framework with a pack the CLI runs",
   },
   {
     file: "docs/packs/catalog.md",
     pattern: /([\w-]+) HTTP and GraphQL clients/i,
     expected: clients.length,
-    about: "packages under packages/client",
+    about: "packages under packages/client with a pack the CLI runs",
   },
   {
     file: "docs/packs/catalog.md",
@@ -177,5 +183,5 @@ if (problems.length > 0) {
 }
 
 process.stdout.write(
-  `Every pack the CLI ships is documented, and the counts match: ${packs.length} packs, ${contractSources().length} contract readers.\n`,
+  `Every pack the CLI runs is documented, and the counts match: ${packs.length} packs, ${contractSources().length} contract readers.\n`,
 );

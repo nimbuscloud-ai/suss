@@ -17,7 +17,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { packDirectories } from "./packInventory.mjs";
+import { packDirectories, runnablePackNames } from "./packInventory.mjs";
 import { findManifests, PACKAGES_DIR } from "./workspacePackages.mjs";
 
 const PACKS_DIR = path.join(PACKAGES_DIR, "packs");
@@ -186,16 +186,16 @@ for (const file of fs.readdirSync(path.join(PACKS_DIR, "src"))) {
   }
 }
 
-// The README says what suss reads, and a pack that ships without a
+// The README says what suss reads, and a pack somebody can run without a
 // mention there makes a drift-detection tool with drifting docs. How
 // many it claims is checked in checkPackCounts.mjs.
 const readme = fs.readFileSync(
   path.join(PACKAGES_DIR, "..", "README.md"),
   "utf8",
 );
-const unmentioned = builtins
-  .map((builtin) => builtin.name)
-  .filter((name) => !readme.includes(`\`${name}\``));
+const unmentioned = runnablePackNames().filter(
+  (name) => !readme.includes(`\`${name}\``),
+);
 if (unmentioned.length > 0) {
   problems.push(
     `README.md never mentions ${unmentioned.join(", ")}, so somebody reading it does not know suss can read that.`,

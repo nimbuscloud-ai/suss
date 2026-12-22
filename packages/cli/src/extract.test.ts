@@ -28,10 +28,12 @@ import {
   resolveRubyPack,
   resolveSource,
 } from "./extract.js";
+import { parseLanguage } from "./language.js";
 import { stubOverlayOf } from "./stubs.js";
 
 import type { BehavioralSummary, RenderNode } from "@suss/behavioral-ir";
 import type { CacheDiagnostic } from "@suss/extractor";
+import type { Ecosystem, PackDeclaration, PackLanguage } from "@suss/ir-core";
 import type { Language } from "./language.js";
 
 const repoRoot = path.resolve(
@@ -88,8 +90,17 @@ async function configuredExamples(): Promise<Record<string, unknown>> {
 
 const CONFIG_FOR: Record<string, unknown> = await configuredExamples();
 
+/** A pack in a language the CLI doesn't run has no resolver, so its factory is called with the options it asks for. */
 async function loadAnyPack(name: string): Promise<{ name: string }> {
   const config = CONFIG_FOR[name];
+  const language = parseLanguage(languageOfPack(name));
+  if (language === null) {
+    const module = (await import(BUILTIN_FRAMEWORKS[name] as string)) as {
+      default: (options?: unknown) => { name: string };
+    };
+    return module.default(config);
+  }
+
   const spec =
     config === undefined
       ? name
@@ -101,7 +112,23 @@ async function loadAnyPack(name: string): Promise<{ name: string }> {
       python: resolvePythonPack,
       ruby: resolveRubyPack,
     };
-  return await resolve[languageOfPack(name)](spec);
+  return await resolve[language](spec);
+}
+
+/** The language a pack says it reads, by what it ships with or the manifest its library is listed in. */
+function declaredLanguage(declares: PackDeclaration): PackLanguage | undefined {
+  const ofEcosystem: Record<Ecosystem, PackLanguage> = {
+    npm: "typescript",
+    pypi: "python",
+    rubygems: "ruby",
+    crates: "rust",
+    go: "go",
+  };
+  const [first] = declares.dependencies;
+  return (
+    declares.shippedWith ??
+    (first === undefined ? undefined : ofEcosystem[first.ecosystem])
+  );
 }
 
 describe("resolveFramework", () => {
@@ -280,6 +307,20 @@ describe("resolveFramework", () => {
     expect(packs.map((pack) => pack.name).filter(Boolean)).toHaveLength(
       Object.keys(BUILTIN_FRAMEWORKS).length,
     );
+  });
+
+  it("lists every pack under the language the pack declares", async () => {
+    // languageOfPack takes a pack without a row to be TypeScript, so a
+    // missing row would otherwise go unnoticed.
+    const listed = (await builtinDeclarations()).flatMap(
+      ({ name, declares }) => {
+        const language = declaredLanguage(declares);
+        return language === undefined || language === languageOfPack(name)
+          ? []
+          : [`${name} reads ${language}`];
+      },
+    );
+    expect(listed).toEqual([]);
   });
 });
 

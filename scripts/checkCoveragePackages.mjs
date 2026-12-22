@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { coveragePackages } from "./coverage-packages.mjs";
+import { builtinPacks } from "./packTables.mjs";
 import { ROOT, readWorkspacePackages } from "./workspacePackages.mjs";
 
 /**
@@ -121,8 +122,18 @@ for (const pkg of workspace) {
   );
 }
 
+// The catalog leaves a pack out until the CLI runs its language, and the
+// badge is in the row it leaves out.
+const packs = builtinPacks();
+const withRow = new Set(
+  packs.filter((pack) => pack.runs).map((pack) => pack.directory),
+);
+const waiting = new Set(
+  packs.map((pack) => pack.directory).filter((dir) => !withRow.has(dir)),
+);
+
 for (const [dir, slug] of coveragePackages) {
-  if (docsTable.includes(`coverage-${slug}.svg`)) {
+  if (waiting.has(dir) || docsTable.includes(`coverage-${slug}.svg`)) {
     continue;
   }
   problems.push(
