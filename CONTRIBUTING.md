@@ -64,6 +64,7 @@ Before you trust a result:
 
 - After a rebase, run `npm run build` here and pass `--fetch`, so main's build is the commit you rebased onto. Building one package alone is not enough: the CLI loads each pack from `@suss/packs`, so a pack edit needs the pack, then `packages/packs`, then `packages/cli` rebuilt.
 - Pass `--expect <text>` with an identifier only the branch's code has. The script refuses to start unless the branch's dist contains it and main's does not. A silent build failure once made a comparison read the branch against itself.
+- Each field app waits up to five minutes for the machine to be idle, so the times it prints mean something. When only the summaries matter, pass `--no-wait`. On a busy machine that saves hours with `--extra all`.
 - `node scripts/byteCheck.mjs --self` runs main's build against itself. A difference there means extraction is nondeterministic on that input, whatever the branch does.
 
 ## Landing a branch that has gone stale

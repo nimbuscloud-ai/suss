@@ -71,6 +71,7 @@ const { values } = parseArgs({
     only: { type: "string" },
     expect: { type: "string" },
     diff: { type: "string" },
+    "no-wait": { type: "boolean" },
     out: {
       type: "string",
       default: path.join(os.tmpdir(), "suss-byte-check"),
@@ -98,6 +99,8 @@ const USAGE = `byteCheck.mjs: extract the same inputs with two builds and compar
   --expect <text>        refuse to run unless only the branch's dist contains <text>
   --diff <chars | off>   how many characters of the branch's \`suss inspect --diff\` to
                          print under an input that differs (default ${DIFF_BUDGET}), or off
+  --no-wait              start each app without waiting for the machine to be idle. The
+                         summaries are the same, and the times mean less
   --out <dir>            where both builds write their summaries (default ${path.join(os.tmpdir(), "suss-byte-check")})
   --repos-dir <dir>      the first-run clones (default ~/.cache/suss-first-run/repos)
   --list                 print each input's command and stop
@@ -724,7 +727,7 @@ for (const [index, input] of inputs.entries()) {
   if (input.group === "field" || input.group === "extra") {
     result.loadPerCore = settle({
       maxLoadPerCore: FIELD_LOAD_PER_CORE,
-      limitMs: FIELD_SETTLE_MS,
+      limitMs: values["no-wait"] === true ? 0 : FIELD_SETTLE_MS,
     });
     process.stderr.write(
       `  ${input.name}: load ${percent(result.loadPerCore)} per core\n`,
