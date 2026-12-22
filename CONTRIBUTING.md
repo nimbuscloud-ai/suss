@@ -73,6 +73,20 @@ Before you trust a result:
 - For times that mean something, pass `--together 1`. Each field app then runs by itself, and waits up to five minutes for the machine to be idle first. `--no-wait` skips that wait.
 - `node scripts/byteCheck.mjs --self` runs main's build against itself. A difference there means extraction is nondeterministic on that input, whatever the branch does.
 
+## Checking that a run that reuses the cache is right
+
+After an edit, `suss extract` reads only the files the edit can affect and takes the rest from the cache. If it reuses one file too many, the summaries are wrong and nothing says so. When you change what gets reused, or what a stored result depends on, walk an app's commits:
+
+```bash
+node scripts/partialCheck.mjs --app <clone> --commits 30 --extract="-p tsconfig.json -f express -f fetch"
+```
+
+At each commit the script extracts the app twice, once with the cache kept from the commit before and once with an empty cache, and compares the two files byte for byte. Under a commit that differs it lists the units and fields that differ, and it exits 1 if any commit does. `--extract` takes what you would give `suss extract` in that app, so for Python or Ruby it has `--lang` and `--dir`. `--touching <path>` leaves out the commits that don't change anything under a path, which helps in a monorepo.
+
+The script works in a copy of the clone, under the temp directory, and links the packages the clone has installed. The clone needs some history, and most of the first-run clones have only a commit or two.
+
+`packages/cli/src/partialRun.test.ts` makes the same comparison in CI, on a small generated project, for edits that change the summary of a file nobody touched. The edits suss gets wrong today are marked there as expected failures.
+
 ## Landing a branch that has gone stale
 
 The nightly regenerate workflow refreshes the coverage summaries and the badges on `main`. So a branch that passed its checks yesterday can conflict on those files today, even though nothing is wrong with it. `npm run land` rebases the branch and regenerates those files for you:
