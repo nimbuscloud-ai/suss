@@ -212,6 +212,8 @@ interface ScopeNames {
   locals: ReadonlySet<string>;
   /** Every name a block inside it declares as a parameter. */
   blockParams: ReadonlySet<string>;
+  /** The one write to each local that a single statement sets, where it states a value. */
+  soleWrites: ReadonlyMap<string, LocalWrite>;
 }
 
 interface TreeCache {
@@ -245,7 +247,91 @@ function scopeNames(
     }
     locals.add(write.name);
   }
-  return { locals, blockParams };
+  return {
+    locals,
+    blockParams,
+    soleWrites: soleWritesIn(parameters, bodyWrites),
+  };
+}
+
+function soleWritesIn(
+  parameters: ReadonlySet<string>,
+  bodyWrites: readonly LocalWrite[],
+): Map<string, LocalWrite> {
+  const written = new Set<string>(parameters);
+  const sole = new Map<string, LocalWrite>();
+  for (const write of bodyWrites) {
+    if (written.has(write.name) || write.value === null) {
+      sole.delete(write.name);
+    } else {
+      sole.set(write.name, write);
+    }
+    written.add(write.name);
+  }
+  return sole;
+}
+
+/**
+ * What a local read here was set to, when one statement of its method
+ * sets it. Null when that statement may be skipped on the way to the
+ * read, because Ruby then reads the local as nil.
+ */
+export function soleValueOf(name: RbNode): RbNode | null {
+  const method = enclosingDefinition(name);
+  const write =
+    method === null
+      ? undefined
+      : namesOfMethod(method).soleWrites.get(name.text);
+  return write === undefined || maySkip(write.at, name) ? null : write.value;
+}
+
+/** Whether code can reach `read` without running `statement`: a branch, a block or a rescue around one and not the other. */
+function maySkip(statement: RbNode, read: RbNode): boolean {
+  let node = statement;
+  let parent = node.parent;
+  while (parent !== null && !contains(parent, read)) {
+    if (runsSometimes(node, parent)) {
+      return true;
+    }
+    node = parent;
+    parent = node.parent;
+  }
+  return false;
+}
+
+function contains(node: RbNode, inner: RbNode): boolean {
+  return node.startIndex <= inner.startIndex && node.endIndex >= inner.endIndex;
+}
+
+/** The part of a branching statement that runs when its test passes. */
+const ARM_TYPES = new Set([
+  ...BLOCK_TYPES,
+  "then",
+  "else",
+  "elsif",
+  "when",
+  "in_clause",
+  "rescue",
+  "do",
+]);
+
+/** The expressions that run one operand first, and the rest only sometimes, with the field of the first. */
+const FIRST_OPERAND: Record<string, string> = {
+  if_modifier: "condition",
+  unless_modifier: "condition",
+  while_modifier: "condition",
+  until_modifier: "condition",
+  conditional: "condition",
+  rescue_modifier: "body",
+  binary: "left",
+};
+
+function runsSometimes(node: RbNode, parent: RbNode): boolean {
+  const first = FIRST_OPERAND[parent.type];
+  return (
+    ARM_TYPES.has(node.type) ||
+    (first !== undefined && field(parent, first)?.id !== node.id)
+  );
 }
 
 /**

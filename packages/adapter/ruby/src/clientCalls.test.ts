@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { evalPredicate, replacePredicateRefs } from "@suss/behavioral-ir";
 import { Database, profileEvaluationAsync } from "@suss/datalog";
 import { argumentsLeftAloneBy, assessConfidence } from "@suss/extractor";
 import {
@@ -24,9 +25,15 @@ import {
 } from "./facts/constants.js";
 import { emitValueFacts } from "./facts/values.js";
 import { parseRuby } from "./parser.js";
+import { bindResponseClasses } from "./paths/statusClasses.js";
 import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
 
-import type { RawBranch, RawCodeStructure } from "@suss/extractor";
+import type { ValueRef } from "@suss/behavioral-ir";
+import type {
+  RawBranch,
+  RawCodeStructure,
+  RawCondition,
+} from "@suss/extractor";
 import type { HttpRequests } from "@suss/recognize";
 import type { RubyPack } from "./pack.js";
 import type { RbNode } from "./parser.js";
@@ -52,6 +59,7 @@ async function factsFor(
     },
     argumentsLeftAloneBy(packs),
   );
+  bindResponseClasses(facts, packs);
   return { root: tree.rootNode, facts };
 }
 
@@ -222,6 +230,315 @@ describe("a method whose request comes from its parameters", () => {
 
     expect(units[0]?.bindingFrom).toBeUndefined();
     expect(units[0]?.parameters).toEqual([]);
+  });
+});
+
+const MEMBER_VALUES: Record<string, (status: number) => number | boolean> = {
+  code: (status) => status,
+  "success?": (status) => status >= 200 && status < 300,
+};
+
+/** The last member read, off a variable or off a call. */
+function memberReadBy(ref: ValueRef): string {
+  if (ref.type === "dependency") {
+    return ref.accessChain.at(-1) ?? "";
+  }
+  return ref.type === "derived" && ref.derivation.type === "propertyAccess"
+    ? ref.derivation.property
+    : "";
+}
+
+/** Whether a response with this status can take a path under this condition. */
+function allows(condition: RawCondition, status: number): boolean {
+  if (condition.structured === null) {
+    return true;
+  }
+  const settled = replacePredicateRefs(condition.structured, (ref) => {
+    const value = MEMBER_VALUES[memberReadBy(ref)]?.(status);
+    return value === undefined ? ref : { type: "literal", value };
+  });
+  const fails = condition.polarity === "positive" ? "false" : "true";
+  return evalPredicate(settled, {}) !== fails;
+}
+
+/** Which of 200, 302, 404 and 500 can take each branch, as `return 200 302`. */
+function statusesByPath(unit: RawCodeStructure | undefined): string[] {
+  return (unit?.branches ?? []).map(({ terminal, conditions }) => {
+    const allowed = [200, 302, 404, 500].filter((status) =>
+      conditions.every((condition) => allows(condition, status)),
+    );
+    return [terminal.kind, ...allowed].join(" ");
+  });
+}
+
+describe("the ways a caller tests a status", () => {
+  const LIBRARY: RubyPack = {
+    ...httpClientTestPack(
+      requestCalls({
+        response: {
+          statusCode: ["code"],
+          success: ["success?"],
+          body: ["body"],
+        },
+      }),
+    ),
+    responseClasses: {
+      statusMember: "code",
+      statuses: {
+        "HttpClient::Success": [200, 299],
+        "HttpClient::NotFound": [404, 404],
+      },
+    },
+  };
+  const GET = 'r = HttpClient.get("/item")';
+  const ALL = "return 200 302 404 500";
+  const MISSING_ONLY = ["return 404", "return 200 302 500"];
+  const NOT_SUCCESS = ["return 302 404 500", "return 200"];
+
+  async function statuses(...body: string[]): Promise<string[]> {
+    const units = await unitsOf(
+      [
+        "class ItemClient",
+        "  MISSING = [404, 410].freeze",
+        "  FINE = (200..299).freeze",
+        "  def fetch(other)",
+        ...body.map((line) => `    ${line}`),
+        "  end",
+        "end",
+      ].join("\n"),
+      LIBRARY,
+    );
+    return statusesByPath(units[0]);
+  }
+
+  const guardedBy = (test: string) =>
+    statuses(GET, `return nil if ${test}`, "r.body");
+
+  it.each([
+    "r.code == 404",
+    'r.code == "404"',
+    'r.code.to_i == 404 || r.code == "410"',
+    "[404, 410].include?(r.code)",
+    "[404, 410].member?(r.code.to_i)",
+    "%w[404 410].include?(r.code)",
+    "MISSING.include?(r.code)",
+    "(404..410).cover?(r.code)",
+    "(404...411).include?(r.code)",
+    "(404..410) === r.code",
+    "r.code.between?(404, 410)",
+    "r.is_a?(HttpClient::NotFound)",
+    "r.kind_of?(::HttpClient::NotFound)",
+    "HttpClient::NotFound === r",
+  ])("reads `%s` as a test for 404", async (test) => {
+    expect(await guardedBy(test)).toEqual(MISSING_ONLY);
+  });
+
+  it.each([
+    "!r.success?",
+    "!(200..299).cover?(r.code)",
+    "!FINE.cover?(r.code)",
+    "(300..).cover?(r.code)",
+    "!(..299).cover?(r.code)",
+    "!r.is_a?(HttpClient::Success)",
+  ])("reads `%s` as a test for anything but a success", async (test) => {
+    expect(await guardedBy(test)).toEqual(NOT_SUCCESS);
+  });
+
+  it.each([
+    "[404, other].include?(r.code)",
+    "(other..410).cover?(r.code)",
+    "(nil..nil).cover?(r.code)",
+    "r.code.between?(404, other)",
+    "r.is_a?(OtherClass)",
+    "OtherClass === r",
+  ])(
+    "leaves `%s` unread, since suss can't tell what it tests",
+    async (test) => {
+      expect(await guardedBy(test)).toEqual([ALL, ALL]);
+    },
+  );
+
+  it("reads a test of a local the status was copied into", async () => {
+    expect(
+      await statuses(
+        GET,
+        "status = r.code",
+        "return nil if status == 404",
+        "r.body",
+      ),
+    ).toEqual(MISSING_ONLY);
+  });
+
+  it("leaves a local that two statements set unread", async () => {
+    expect(
+      await statuses(
+        GET,
+        "status = r.code",
+        "status = 1 if other",
+        "return nil if status == 404",
+        "r.body",
+      ),
+    ).toEqual(expect.arrayContaining([ALL]));
+  });
+
+  it.each([
+    [["status = r.code if other"]],
+    [["if other", "  status = r.code", "end"]],
+    [["other && (status = r.code)"]],
+    [["other.each { |one| status = r.code }"]],
+    [["begin", "  other.call", "rescue", "  status = r.code", "end"]],
+  ])(
+    "leaves a local that %j may not set unread, since it can be nil",
+    async (lines) => {
+      const seen = await statuses(
+        GET,
+        ...lines,
+        "return nil if status == 404",
+        "r.body",
+      );
+      expect(new Set(seen)).toEqual(new Set([ALL]));
+    },
+  );
+
+  it.each([
+    [["begin", "  status = r.code", "end", "return nil if status == 404"]],
+    [["return nil if (status = r.code) && status == 404"]],
+    [
+      [
+        "if other",
+        "  status = r.code",
+        "  return nil if status == 404",
+        "  return r.body",
+        "end",
+      ],
+    ],
+  ])("reads a local that %j sets before the test", async (lines) => {
+    expect(await statuses(GET, ...lines, "r.body")).toEqual(
+      expect.arrayContaining(["return 404"]),
+    );
+  });
+
+  it("reads the ranges, constants and classes a `when` lists", async () => {
+    expect(
+      await statuses(
+        GET,
+        "case r.code",
+        "when FINE then return r.body",
+        "when 500.. then return other",
+        "end",
+        "nil",
+      ),
+    ).toEqual(["return 200", "return 500", "return 302 404"]);
+    expect(
+      await statuses(
+        GET,
+        "case r",
+        "when HttpClient::Success then return r.body",
+        "when HttpClient::NotFound then return nil",
+        "end",
+        "other",
+      ),
+    ).toEqual(["return 200", "return 404", "return 302 500"]);
+  });
+
+  it.each([
+    [GET, "r.code == 404 ? nil : r.body"],
+    [GET, "return r.code == 404 ? nil : r.body"],
+    [GET, "found = r.code == 404 ? nil : r.body", "found"],
+    [GET, "r.code == 404"],
+    [GET, "return r.code == 404"],
+  ])(
+    "lists both ways through a test inside a statement (%#)",
+    async (...body) => {
+      expect(await statuses(...body)).toEqual(
+        expect.arrayContaining(MISSING_ONLY),
+      );
+    },
+  );
+
+  it("lists both ways through a test on the call itself", async () => {
+    expect(await statuses('HttpClient.get("/item").success?')).toEqual(
+      expect.arrayContaining(["return 200", "return 302 404 500"]),
+    );
+  });
+
+  it("keeps the arguments of two calls whose statuses one method tests", async () => {
+    const units = await unitsOf(
+      [
+        "class ItemClient",
+        "  def fetch",
+        '    return 1 if HttpClient.get("/a").code.to_i == 404',
+        '    return 2 if HttpClient.get("/b").code.to_i == 404',
+        "    3",
+        "  end",
+        "end",
+      ].join("\n"),
+      LIBRARY,
+    );
+
+    expect(units).toHaveLength(2);
+    for (const { branches } of units) {
+      const [first, second] = (branches[1]?.conditions ?? []).map((one) =>
+        JSON.stringify(one.structured),
+      );
+      expect(first).toContain("/a");
+      expect(second).toContain("/b");
+    }
+  });
+
+  it("reads a copy of a converted status, and a conversion of a copy", async () => {
+    const guard = ["return nil if status == 404", "r.body"];
+    expect(await statuses(GET, "status = r.code.to_i", ...guard)).toEqual(
+      MISSING_ONLY,
+    );
+    expect(
+      await statuses(
+        GET,
+        "status = r.code",
+        "return nil if status.to_i == 404",
+        "r.body",
+      ),
+    ).toEqual(MISSING_ONLY);
+  });
+
+  it.each([
+    [
+      "something other than the response",
+      [GET, "status = other.code", "other.reload"],
+    ],
+    [
+      "a response the method sends again",
+      [GET, "status = r.code", "r = other.send_it"],
+    ],
+    ["a status the method sets", [GET, "status = r.code", "r.code = 200"]],
+  ])("leaves a copy of %s under the local's name", async (_, lines) => {
+    const units = await unitsOf(
+      [
+        "class ItemClient",
+        "  def fetch",
+        "    other = make",
+        ...lines.map((line) => `    ${line}`),
+        "    return nil if status == 404",
+        "    1",
+        "  end",
+        "end",
+      ].join("\n"),
+      LIBRARY,
+    );
+
+    expect(units[0]?.branches[0]?.conditions[0]?.structured).toMatchObject({
+      left: { type: "unresolved", sourceText: "status" },
+    });
+  });
+
+  it("lists both ways through a test an arm ends with", async () => {
+    expect(
+      await statuses("if other", `  ${GET}`, "  r.success?", "end"),
+    ).toEqual(expect.arrayContaining(["return 200", "return 302 404 500"]));
+  });
+
+  it("makes one path of a method that returns the status", async () => {
+    expect(await statuses(GET, "r.code")).toEqual([ALL]);
   });
 });
 

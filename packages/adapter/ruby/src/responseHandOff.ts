@@ -73,14 +73,20 @@ function raiseTerminal(
   };
 }
 
-export interface HandOffOptions {
+/** How to tell the response of one request from any other value. */
+export interface ResponseInHand {
   /** The request call whose response the caller has. */
   request: RbNode;
   /** The response's members that parse its body, as the pack lists them. */
   bodyMethods: readonly string[];
   facts: Database | undefined;
-  /** The helper's paths, read the way the caller's are. */
-  readHelper: (helper: RbNode) => RawBranch[];
+  /** Set when the method read is itself a helper: the parameters the response is in. */
+  handed?: ReadonlySet<string>;
+}
+
+export interface HandOffOptions extends ResponseInHand {
+  /** The helper's paths, read the way the caller's are, with the parameters it was handed the response in. */
+  readHelper: (helper: RbNode, handed: ReadonlySet<string>) => RawBranch[];
 }
 
 /** The calls among the caller's that hand the response to a helper that tests it. */
@@ -139,7 +145,10 @@ function helperBranchesAt(
   }
   return passed.size === 0
     ? null
-    : helperPathsOnVariables(options.readHelper(helper), passed);
+    : helperPathsOnVariables(
+        options.readHelper(helper, new Set(passed.keys())),
+        passed,
+      );
 }
 
 /**
@@ -149,12 +158,15 @@ function helperBranchesAt(
  * refer to it by its callee, the way the TypeScript adapter refers to a
  * call's result.
  */
-function responseNameOf(
+export function responseNameOf(
   argument: RbNode,
-  options: HandOffOptions,
+  options: ResponseInHand,
 ): string | null {
   if (readAsType(argument) === "identifier") {
-    return refersToResponse(argument, options) ? argument.text : null;
+    return options.handed?.has(argument.text) === true ||
+      refersToResponse(argument, options)
+      ? argument.text
+      : null;
   }
   if (!sameNode(argument, options.request)) {
     return null;
@@ -168,7 +180,7 @@ function responseNameOf(
 }
 
 /** Whether a variable refers to the response, or to the body one of the pack's members parsed from it. */
-function refersToResponse(name: RbNode, options: HandOffOptions): boolean {
+function refersToResponse(name: RbNode, options: ResponseInHand): boolean {
   const written = writtenNodeOf(name, options.facts);
   if (written === null) {
     return false;

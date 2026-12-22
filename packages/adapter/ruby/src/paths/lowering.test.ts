@@ -598,7 +598,7 @@ describe("ruby lowering feeds the shared path engine", () => {
             },
           ],
         },
-        ["code", "400"],
+        ["reply", "code", "400"],
       ],
       ["strict", strict, ["strict"]],
     ]);
@@ -626,7 +626,7 @@ describe("ruby lowering feeds the shared path engine", () => {
           ? []
           : operandsOf(expression).map((node) => node.text);
       }),
-    ).toEqual([["verb", ":get"], [], ["n", "1"]]);
+    ).toEqual([["verb", ":get"], ["verb"], ["n", "1"]]);
   });
 
   it("reads an in arm that binds a bare name as the arm that matches anything else", async () => {

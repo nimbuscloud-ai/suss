@@ -507,6 +507,57 @@ describe("what a caller does with the response", () => {
   });
 });
 
+describe("the class of a response", () => {
+  /** What the summary says `response.is_a?(<class>)` tests. */
+  async function testedBy(className: string): Promise<Predicate | undefined> {
+    const summaries = await summariesOf(
+      [
+        "class OrderClient",
+        "  def fetch",
+        '    response = Net::HTTP.get_response(URI("https://api.example.com/orders"))',
+        `    return nil if response.is_a?(${className})`,
+        "",
+        "    response.body",
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+    return summaries[0]?.transitions[0]?.conditions[0];
+  }
+
+  it.each([
+    ["Net::HTTPNotFound", 404],
+    ["Net::HTTPOK", 200],
+    ["Net::HTTPUnprocessableEntity", 422],
+    // Ruby 3.4 gives 422 this class and leaves the older one as an alias.
+    ["Net::HTTPUnprocessableContent", 422],
+  ])("reads %s as status %i", async (className, status) => {
+    expect(await testedBy(className)).toMatchObject({
+      type: "comparison",
+      left: { type: "dependency", accessChain: ["code"] },
+      op: "eq",
+      right: { value: status },
+    });
+  });
+
+  it("reads a class for a group of statuses as its first and last", async () => {
+    expect(await testedBy("Net::HTTPClientError")).toMatchObject({
+      type: "compound",
+      op: "and",
+      operands: [
+        { op: "gte", right: { value: 400 } },
+        { op: "lte", right: { value: 499 } },
+      ],
+    });
+  });
+
+  it("leaves a class Net::HTTP doesn't have opaque", async () => {
+    expect(await testedBy("Net::HTTPTeapot")).toMatchObject({
+      type: "opaque",
+    });
+  });
+});
+
 describe("a hash an earlier request was given", () => {
   async function requestsIn(lines: string[]): Promise<string[]> {
     const summaries = await summariesOf(
