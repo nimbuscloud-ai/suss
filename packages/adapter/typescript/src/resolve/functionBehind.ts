@@ -17,6 +17,7 @@ import { normalizeCalleeText } from "@suss/behavioral-ir";
 
 import { toFunctionRoot } from "../discovery/index.js";
 import { functionNameOf } from "../walk/propertyName.js";
+import { hasSeveralValues, readsVaryingModule } from "./severalWrites.js";
 import {
   declarationsBehind,
   hasBody,
@@ -40,11 +41,14 @@ export interface ReachableCandidate {
   receiverClass?: TsSubclass;
 }
 
-/** The first of these declarations the walk can follow into. */
+/** The first of these declarations the walk can follow into, or null when they give the name several values. */
 export function functionAmong(
   declarations: readonly Node[],
   calleeName: string,
 ): ReachableCandidate | null {
+  if (hasSeveralValues(declarations)) {
+    return null;
+  }
   for (const decl of declarations) {
     const resolved = resolveDecl(decl, calleeName);
     if (resolved !== null) {
@@ -68,6 +72,10 @@ export function functionCalledAt(
   const callee = calleeRunBy(call);
   if (Node.isSuperExpression(callee)) {
     return baseConstructorCalledAt(callee);
+  }
+
+  if (readsVaryingModule(callee)) {
+    return null;
   }
   return functionAmong(
     declarationsBehind(callee.getSymbol()),
