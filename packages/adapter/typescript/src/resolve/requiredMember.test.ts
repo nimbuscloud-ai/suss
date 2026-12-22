@@ -115,6 +115,121 @@ describe("a call through a require in a TypeScript file", () => {
   });
 });
 
+const NEW = "const newLoad = () => 1;";
+const OLD = `const oldLoad = require("./old").load;`;
+const BOTH = `${NEW}\n${OLD}`;
+const MAIN = "const main = () => 3;";
+
+/** A module with several assignments to its exports, and where its `load` goes. */
+const REPLACED: [string, string, string][] = [
+  [
+    "an exports member before the object is replaced",
+    `${BOTH}\nexports.load = oldLoad;\nmodule.exports = { load: newLoad };`,
+    "/fast",
+  ],
+  [
+    "an exports member after the object is replaced",
+    `${BOTH}\nmodule.exports = { load: newLoad };\nexports.load = oldLoad;`,
+    "/fast",
+  ],
+  [
+    "a module.exports member before the object is replaced",
+    `${BOTH}\nmodule.exports.load = oldLoad;\nmodule.exports = { load: newLoad };`,
+    "/fast",
+  ],
+  [
+    "a function written in place before the object is replaced",
+    `${MAIN}\nexports.load = () => 2;\nmodule.exports = main;`,
+    "gap",
+  ],
+  [
+    "an exports member that is lost",
+    `${NEW}\n${MAIN}\nexports.load = newLoad;\nmodule.exports = main;`,
+    "gap",
+  ],
+  [
+    "a member added to the new object",
+    `${NEW}\n${MAIN}\nmodule.exports = main;\nmodule.exports.load = newLoad;`,
+    "/fast",
+  ],
+  [
+    "an exports member after both are replaced",
+    `${NEW}\n${MAIN}\nexports = module.exports = main;\nexports.load = newLoad;`,
+    "/fast",
+  ],
+  [
+    "a module.exports member after both are replaced",
+    `${NEW}\n${MAIN}\nmodule.exports = exports = main;\nmodule.exports.load = newLoad;`,
+    "/fast",
+  ],
+  [
+    "an exports member before both are replaced",
+    `${NEW}\n${MAIN}\nexports.load = newLoad;\nexports = module.exports = main;`,
+    "gap",
+  ],
+  [
+    "an exports member after exports alone is replaced",
+    `${NEW}\nexports = {};\nexports.load = newLoad;`,
+    "gap",
+  ],
+  [
+    "a placeholder",
+    "exports.load = void 0;\nfunction load() { return 1; }\nexports.load = load;",
+    "/fast",
+  ],
+  [
+    "a placeholder for several names",
+    "exports.other = exports.load = void 0;\nfunction load() { return 1; }\nexports.load = load;\nexports.other = 1;",
+    "/fast",
+  ],
+  [
+    "a member replaced under a condition",
+    `${BOTH}\nmodule.exports = { load: newLoad };\nif (globalThis.x) { module.exports.load = oldLoad; }`,
+    "gap",
+  ],
+  [
+    "another member replaced under a condition",
+    `${BOTH}\nmodule.exports = { other: oldLoad, load: newLoad };\nif (globalThis.x) { module.exports.other = newLoad; }`,
+    "/fast",
+  ],
+  [
+    "a method, and another member replaced under a condition",
+    `${BOTH}\nmodule.exports = { other: oldLoad, load() { return 1; } };\nif (globalThis.x) { module.exports.other = newLoad; }`,
+    "/fast",
+  ],
+  [
+    "a member written again at the top level",
+    `${BOTH}\nmodule.exports = { load: oldLoad };\nmodule.exports.load = newLoad;`,
+    "/fast",
+  ],
+];
+
+describe("a module that assigns its exports more than once", () => {
+  for (const ext of ["ts", "js"]) {
+    it.each(REPLACED)(
+      `has %s, read from .${ext}`,
+      async (_name, module, to) => {
+        // The shared project remembers what `./fast` resolved to, so each
+        // language has a directory of its own.
+        const expected = to === "gap" ? to : `/${ext}${to}.${ext}`;
+        for (const [call, above] of [
+          ["load()", `const { load } = require("./fast");`],
+          ["m.load()", `const m = require("./fast");`],
+        ] as const) {
+          expect(
+            await reachedFrom({
+              [`/${ext}/old.${ext}`]: "export function load() { return 2; }",
+              [`/${ext}/fast.${ext}`]: module,
+              [`/${ext}/entry.${ext}`]: running(call, above),
+            }),
+            call,
+          ).toEqual([expected]);
+        }
+      },
+    );
+  }
+});
+
 describe("a call through a require that can't be followed", () => {
   it.each([
     ["the module doesn't export it", "export const other = 1;"],
