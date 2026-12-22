@@ -129,8 +129,8 @@ interface Names {
   /** Structs that embed a builder, whose fields and methods are the builder's. */
   readonly embedding: string[];
   readonly handsOn: HandsOn;
-  /** What the calls that hand a context on draw from. */
-  readonly contextDice: Dice;
+  /** What the statements about contexts draw from, so adding them leaves the others as they were. */
+  readonly added: Pick<Names, "dice" | "some">;
   /** Names declared as a `context.Context`. */
   readonly contexts: string[];
 }
@@ -1555,7 +1555,7 @@ type Context = Writer | null;
 
 function contextIn(names: Names): Expression<Context> {
   const { dice, contexts } = names;
-  if (contexts.length === 0 || dice(2) === 0) {
+  if (contexts.length === 0 || dice(4) === 0) {
     return writerIn(names);
   }
   const name = pick(dice, contexts);
@@ -1621,12 +1621,12 @@ const USED: readonly HandOff[] = [
 ];
 
 function handOffIn(names: Names): Call {
-  const { dice, handsOn } = names;
+  const { dice, handsOn, some } = names;
   const context = contextIn(names);
   const code = numberIn(names);
   const forms =
-    handsOn === "to anything" ? [...LEFT_ALONE, ...USED] : LEFT_ALONE;
-  const { text, run } = pick(dice, forms);
+    handsOn === "to anything" ? [...USED, ...LEFT_ALONE] : LEFT_ALONE;
+  const { text, run } = pick(dice, some(forms));
   return {
     text: text(context.text, code.text),
     ready: (env) => {
@@ -1679,22 +1679,23 @@ function writerFromContext(names: Names): Statement {
 }
 
 function contextWriteIn(names: Names): Statement {
-  const { dice, contexts, handsOn, fresh } = names;
+  const { dice, contexts, handsOn, some, fresh } = names;
   const context = contextIn(names);
   const name = fresh();
-  const usesLibrary = handsOn === "to anything" && dice(5) === 0;
-  const { text, gives } = usesLibrary
-    ? FROM_LIBRARY
-    : pick(dice, CONTEXT_WRITES);
+  const forms =
+    handsOn === "to anything"
+      ? [...CONTEXT_WRITES, FROM_LIBRARY]
+      : CONTEXT_WRITES;
+  const { text, gives } = pick(dice, some(forms));
   contexts.push(name);
   return simple(text(name, context.text), (env) =>
     declare(env, name, gives(context.run(env), env.world)),
   );
 }
 
-/** A statement that does something with a context. It draws from its own dice, so the statements around it stay the same. */
+/** A statement that does something with a context. */
 function contextStatementIn(around: Names): Statement {
-  const names: Names = { ...around, dice: around.contextDice };
+  const names: Names = { ...around, ...around.added };
   const { dice, handsOn } = names;
   const drawn = dice(handsOn === "to anything" ? 8 : 6);
   if (drawn < 4) {
@@ -1741,9 +1742,9 @@ function statementIn(names: Names): Statement {
 }
 
 function statementsIn(names: Names, length: number): Statement[] {
-  const { handsOn, contextDice } = names;
+  const { handsOn, added } = names;
   return Array.from({ length }, () => {
-    const isAdded = handsOn !== "nothing" && contextDice(3) === 0;
+    const isAdded = handsOn !== "nothing" && added.dice(3) === 0;
     return [
       ...(isAdded ? [contextStatementIn(names)] : []),
       statementIn(names),
@@ -1819,6 +1820,7 @@ export function randomProgram(
     return `v${used}`;
   };
   const some = someFormsBy(dice);
+  const added = { dice: contextDice, some: someFormsBy(contextDice) };
   // In a big program one thing suss leaves in doubt hides a mistake about another, so most are small.
   const depth = dice(3) === 0 ? 0 : MAX_DEPTH - 1;
   const named = (helper: number): Names => ({
@@ -1840,7 +1842,7 @@ export function randomProgram(
     encoders: [],
     embedding: [],
     handsOn,
-    contextDice,
+    added,
     contexts: [],
   });
   return {
