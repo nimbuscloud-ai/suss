@@ -294,6 +294,17 @@ func whenLeaving(c *web.Context) (err error) {
 	return web.NewHTTPError(400, "no")
 }
 
+func stored(c *web.Context) error {
+	var err error
+	if c.Param("id") == "" {
+		err = web.NewHTTPError(400, "no id")
+	}
+	if err != nil {
+		return err
+	}
+	return c.JSON(200, nil)
+}
+
 func unsent(c *web.Context) error {
 	web.NewHTTPError(500, "dropped")
 	missing := web.NewHTTPError(404, "logged")
@@ -327,6 +338,10 @@ func unsent(c *web.Context) error {
       ignored: ["200 when always"],
       either: ["403 (in doubt) when always", "200 when err == nil"],
       whenLeaving: ["400 (in doubt) when always"],
+      stored: [
+        '400 (in doubt) when c.Param("id") == ""',
+        "200 when not err != nil",
+      ],
       unsent: ["200 when always"],
     });
   });

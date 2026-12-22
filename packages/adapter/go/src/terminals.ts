@@ -19,6 +19,7 @@ import { heldAt, LOST } from "./builders.js";
 import { nameKey, nodeKey, valueKeyOf } from "./facts/names.js";
 import { goReadSites } from "./pack.js";
 import { pathKeyOf } from "./paths/lowering.js";
+import { sentByName } from "./responses/passedOn.js";
 import { openText, settledScalar, valueAt } from "./responses/values.js";
 import { argumentsOf } from "./values/expressions.js";
 
@@ -603,7 +604,7 @@ function sentBy(call: GoNode, scope: GoResponseScope): ErrorsSent {
   if (isPassedResponse || !isGivenResponse(scope)) {
     return "always";
   }
-  return isReturned(call) ? scope.errorsSent : "never";
+  return isReturned(call) ? scope.errorsSent : sentByName(call, scope);
 }
 
 /** Whether the function returns what a call gives back, or what a chain of calls on it does. */

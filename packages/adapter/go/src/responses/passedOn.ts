@@ -76,6 +76,21 @@ function passedOn(call: GoNode, scope: GoResponseScope): ErrorsSent {
   return names.every((name) => isDropped(name, scope)) ? "never" : "maybe";
 }
 
+/** Whether the framework may get an error that the function makes and gives a name, as in `err = echo.NewHTTPError(400)`. */
+export function sentByName(
+  call: GoNode,
+  scope: GoResponseScope,
+): Exclude<ErrorsSent, "always"> {
+  const statement = statementAround(call);
+  const names = WRITES.has(statement.type)
+    ? (statement.childForFieldName("left")?.namedChildren ?? [])
+    : [];
+  return scope.errorsSent !== "never" &&
+    names.some((one) => one.type === "identifier" && !isDropped(one, scope))
+    ? "maybe"
+    : "never";
+}
+
 /** The nearest node around an expression that isn't part of a larger one. */
 function statementAround(expression: GoNode): GoNode {
   let at = expression;

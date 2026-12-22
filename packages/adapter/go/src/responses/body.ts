@@ -121,7 +121,7 @@ const PANICKED_AFTER =
   "a panic can come after another status is sent, and then this one isn't";
 
 const DROPPED =
-  "the error is returned to code that may not return it unchanged, and then this status isn't sent";
+  "the error can be replaced or left out before the framework gets it, and then this status isn't sent";
 
 export function readBody(scope: FollowingScope): BodyRead {
   const { fn, run } = scope;

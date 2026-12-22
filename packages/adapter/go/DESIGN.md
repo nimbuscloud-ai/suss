@@ -799,7 +799,9 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   a handler, a call of one counts when it is passed the response object,
   as `http.Error(w, "no", 400)` is, or when the handler returns what it
   gives back, as `return web.NewHTTPError(400)` does. So
-  `http.Error(recorder, "no", 400)` sends nothing. A function that
+  `http.Error(recorder, "no", 400)` sends nothing. The status of an error
+  that gets a name first, as in `err = web.NewHTTPError(400)`, is in doubt
+  when the handler may return that name later. A function that
   returns something and also takes a writer goes under
   `parameterArgumentCall`, which asks for the response object.
 - The status comes from the evaluator, and the body from the fact
