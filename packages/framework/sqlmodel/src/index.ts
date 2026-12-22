@@ -160,6 +160,7 @@ export const declares: PackDeclaration = {
   kind: "effects",
   package: "@suss/framework-sqlmodel",
   dependencies: [{ ecosystem: "pypi", name: "sqlmodel" }],
+  includes: ["sqlalchemy"],
   reads:
     "SQLModel calls (Python). The pack declares which types a query returns and which methods write, under the modules SQLModel exports them from. It also includes the SQLAlchemy patterns, since a SQLModel project reaches those too.",
   configuration: {

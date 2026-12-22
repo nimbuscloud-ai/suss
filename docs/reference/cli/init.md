@@ -210,6 +210,8 @@ When the project declares more than one, such as `sqlite3` for development and `
 
 When a pack needs a value that `init` can't work out at all, `suss.json` still lists the pack, and `init` says what to write. Until the value is set, every run reports that the pack doesn't read anything.
 
+A project that lists both `sqlmodel` and `sqlalchemy` gets the sqlmodel pack alone, because [it includes the other one](/reference/cli/extract#packs-that-include-another).
+
 ### Paths in suss.json
 
 Every path in `suss.json` starts from the folder the file is in. In a monorepo, each package gets its own read, with the package's folder as `dir` and its tsconfig as `project`, such as `"dir": "apps/web", "project": "apps/web/tsconfig.json"`.

@@ -47,6 +47,11 @@ project imports from `sqlalchemy` for anything SQLModel does not
 re-export. Its words add `SQLModel` as a model's base, `exec` as a call
 handed the class, and SQLModel's own `select`.
 
+A project often lists both libraries, because Alembic and many SQLModel
+apps depend on `sqlalchemy` directly. This pack declares
+`includes: ["sqlalchemy"]`, so `suss init` suggests this pack alone, and a
+run given both leaves the sqlalchemy pack out. Each call is recorded once.
+
 ## What comes out
 
 One `interaction` effect per chain, with `class: "storage-access"`. The

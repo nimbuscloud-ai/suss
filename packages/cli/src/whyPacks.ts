@@ -13,11 +13,14 @@
  */
 
 import {
+  builtinDeclarations,
   packSpecFrom,
   resolveFramework,
   resolvePythonPack,
   resolveRubyPack,
+  splitSpec,
 } from "./extract.js";
+import { withoutIncludedPacks } from "./includedPacks.js";
 import { LANGUAGE_LABEL } from "./language.js";
 import { declaredReads, extractEntryFor } from "./projectRead.js";
 import { loadStubs, stubOverlayOf } from "./stubs.js";
@@ -66,22 +69,30 @@ const RESOLVE_PACK: {
 /** The packs an extraction of `root` loads when the command line gives none. */
 export async function whyPacksFor(root: string): Promise<WhyPacks> {
   const { reads } = await declaredReads(root);
+  const declarations = await builtinDeclarations();
   const overlay = stubOverlayOf(loadStubs(root));
   const unloaded: UnloadedPack[] = [];
   const load = async <L extends Language>(
     language: L,
   ): Promise<PackOf[L][]> => {
-    const loaded: PackOf[L][] = [];
+    const loaded: Array<{ spec: string; pack: PackOf[L] }> = [];
     for (const spec of extractEntryFor(reads, language)?.packs ?? []) {
       try {
-        loaded.push(
-          await RESOLVE_PACK[language](packSpecFrom(root, spec), overlay, root),
+        const pack = await RESOLVE_PACK[language](
+          packSpecFrom(root, spec),
+          overlay,
+          root,
         );
+        loaded.push({ spec, pack });
       } catch (error) {
         unloaded.push({ language, spec, reason: firstLineOf(error) });
       }
     }
-    return loaded;
+    return withoutIncludedPacks(
+      loaded,
+      (one) => splitSpec(one.spec).name,
+      declarations,
+    ).map((one) => one.pack);
   };
   return {
     packs: {
