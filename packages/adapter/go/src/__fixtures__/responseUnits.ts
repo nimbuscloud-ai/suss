@@ -99,7 +99,13 @@ export async function branchesOf(
   patterns: GoResponsePatterns,
   parameters: readonly RawParameter[],
 ): Promise<RawBranch[]> {
-  const fn = project.node(file, declaration, "function_declaration");
+  const fn = project.node(
+    file,
+    declaration,
+    declaration.startsWith("func (")
+      ? "method_declaration"
+      : "function_declaration",
+  );
   const read = goResponseBranches(fn, {
     run: project,
     file: project.path(file),
@@ -112,7 +118,7 @@ export async function branchesOf(
   return read.branches;
 }
 
-/** What each handler in a file sends, by its name. A handler takes `w` and `r`, or a context `c` alone. */
+/** What each handler in a file sends, by its name. A handler is a function or a method, and takes `w` and `r`, or a context `c` alone. */
 export async function sentByHandlers(
   files: Readonly<Record<string, string>>,
   file: string,
@@ -120,15 +126,17 @@ export async function sentByHandlers(
   parameters: readonly RawParameter[] = WRITER,
 ): Promise<Record<string, string[]>> {
   const project = await packProject(files);
-  const names = [
-    ...(files[file] ?? "").matchAll(/^func (\w+)\((?:c \S+\)|w \S+, r )/gm),
+  const handlers = [
+    ...(files[file] ?? "").matchAll(
+      /^(func (?:\([^)]*\) )?(\w+)\()(?:c \S+\)|w \S+, r )/gm,
+    ),
   ];
   const all: [string, string[]][] = [];
-  for (const [, name = ""] of names) {
+  for (const [, declaration = "", name = ""] of handlers) {
     const branches = await branchesOf(
       project,
       file,
-      `func ${name}(`,
+      declaration,
       patterns,
       parameters,
     );

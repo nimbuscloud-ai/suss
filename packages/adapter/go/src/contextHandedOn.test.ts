@@ -301,6 +301,48 @@ func through(c *web.Context) {
       written: { through: DOUBTFUL },
     });
   });
+
+  // Both come out certain today. suss doesn't know which types a field of
+  // the handler's receiver can have, so the interface's method decides.
+  it.fails(
+    "is read in the implementations a service of the handler's struct has",
+    async () => {
+      const found = await sentBy(`
+type saver interface{ Save(ctx context.Context) }
+
+type loud struct{}
+
+func (l *loud) Save(ctx context.Context) { ctx.(*web.Context).JSON(400, nil) }
+
+type quiet struct{}
+
+func (q *quiet) Save(ctx context.Context) { ctx.Done() }
+
+type app struct{ saves saver }
+
+type router struct{ app *app }
+
+func start(fast bool) *router {
+	if fast {
+		return &router{app: &app{saves: &loud{}}}
+	}
+	return &router{app: &app{saves: &quiet{}}}
+}
+
+func (a *app) direct(c *web.Context) {
+	a.saves.Save(c)
+	c.JSON(201, nil)
+}
+
+func (r *router) nested(c *web.Context) {
+	r.app.saves.Save(c)
+	c.JSON(201, nil)
+}
+`);
+
+      expect(found).toEqual({ direct: DOUBTFUL, nested: DOUBTFUL });
+    },
+  );
 });
 
 describe("any writer that is also a context", () => {
