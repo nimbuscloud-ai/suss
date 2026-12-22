@@ -1170,6 +1170,50 @@ describe("inspect --diff, human output", () => {
     });
   });
 
+  /** The same units, with every call out of `from` possible and no longer certain. */
+  const unsureFrom = (
+    from: string,
+    units: BehavioralSummary[],
+  ): BehavioralSummary[] => {
+    const unsure = (effect: Effect): Effect =>
+      effect.type === "invocation" && effect.summary !== undefined
+        ? {
+            ...effect,
+            summary: undefined,
+            possibleSummaries: [effect.summary],
+          }
+        : effect;
+    return units.map((unit) =>
+      unit.identity.name === from
+        ? {
+            ...unit,
+            transitions: unit.transitions.map((transition) => ({
+              ...transition,
+              effects: transition.effects.map(unsure),
+            })),
+          }
+        : unit,
+    );
+  };
+
+  it("says a chain is only possible when the call that makes it so is not printed", () => {
+    const after = unsureFrom("hop1", chain(4, [READS_ORDERS]));
+    withFiles(chain(4, []), after, (paths) => {
+      const shown = (chain: number | "full"): string =>
+        captureStdout(() => inspectDiff({ ...paths, chain })).output;
+
+      expect(shown(3)).toContain(
+        "through hop0 -> (2 intermediate units collapsed) -> hop3, and a call on the way may run another function\n",
+      );
+      expect(shown(0)).toContain(
+        "+ reads aws.dynamodb:orders  through a call that may run another function\n",
+      );
+      expect(shown("full")).toContain(
+        "through hop0 -> hop1 -> hop2, which may run hop2 -> hop3\n",
+      );
+    });
+  });
+
   it("prints every call when the reader asks for the whole chain", () => {
     withFiles(chain(4, []), chain(4, [READS_ORDERS]), (paths) => {
       const { output } = captureStdout(() =>

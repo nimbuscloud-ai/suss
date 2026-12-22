@@ -345,6 +345,64 @@ describe("inspect output snapshots", () => {
     expect(output).toMatchSnapshot();
   });
 
+  it("lists the functions a call may run when it picks one at run time", () => {
+    const named = (name: string, file: string): BehavioralSummary => ({
+      ...loaderSummary,
+      location: { ...loaderSummary.location, file, exportName: name },
+      identity: { ...loaderSummary.identity, name, id: `${file}::${name}` },
+    });
+    const picking = (possibleSummaries: string[]): BehavioralSummary => ({
+      ...handlerSummary,
+      transitions: [
+        {
+          ...(handlerSummary.transitions[2] as Transition),
+          effects: [
+            {
+              type: "invocation",
+              callee: "LOADERS[kind]",
+              args: [],
+              async: true,
+              possibleSummaries,
+            },
+          ],
+        },
+      ],
+    });
+    const render = (possibleSummaries: string[]): string => {
+      const filePath = writeTempJson([
+        picking(possibleSummaries),
+        named("loadUser", "src/users.ts"),
+        named("loadTeam", "src/teams.ts"),
+        named("load", "src/a.ts"),
+        named("load", "src/b.ts"),
+      ]);
+      const output = captureStdout(() => inspect({ file: filePath }));
+      fs.rmSync(path.dirname(filePath), { recursive: true });
+      return output;
+    };
+
+    const two = render(["src/users.ts::loadUser", "src/teams.ts::loadTeam"]);
+    expect(two).toContain(
+      "+ LOADERS[kind], which may run loadUser or loadTeam\n",
+    );
+    expect(two).toContain(
+      "reads postgresql:users  through LOADERS[kind], which may run loadUser\n",
+    );
+
+    expect(
+      render([
+        "src/a.ts::load",
+        "src/b.ts::load",
+        "src/teams.ts::loadTeam",
+        "src/users.ts::loadUser",
+        "src/gone.ts::missing",
+      ]),
+    ).toContain(
+      "+ LOADERS[kind], which may run src/a.load, src/b.load, loadTeam or 2 other functions\n",
+    );
+    expect(render(["src/gone.ts::missing"])).toContain("+ LOADERS[kind]\n");
+  });
+
   it("renders unfollowed calls beside what the unit reaches", () => {
     const withStop: BehavioralSummary = {
       ...handlerSummary,

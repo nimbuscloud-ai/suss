@@ -53,6 +53,7 @@ import {
 } from "./diffModules.js";
 import { boundaryReach, entrypointKey, reachChanges } from "./diffReach.js";
 import { readingPairs, wholeReadings } from "./readingPairs.js";
+import { sentenceList } from "./sentenceList.js";
 import { scopeLines, sharedCauses } from "./sharedCause.js";
 import { firstLineOf, readSummaries } from "./summaryFile.js";
 import { summaryFilesAmong } from "./summaryFolder.js";
@@ -492,14 +493,13 @@ const GENERIC_NAMES = new Set([
 ]);
 
 function qualifyGenericName(
-  summary: BehavioralSummary,
+  { name, file }: { name: string; file: string },
   ambiguousNames: Set<string>,
 ): string {
-  const name = summary.identity.name;
   if (!GENERIC_NAMES.has(name) && !ambiguousNames.has(name)) {
     return name;
   }
-  const stripped = summary.location.file.replace(/\.[^./]+$/, "");
+  const stripped = file.replace(/\.[^./]+$/, "");
   return `${stripped}.${name}`;
 }
 
@@ -728,6 +728,9 @@ function renderEffect(effect: Effect, ctx: PerSummaryRenderCtx): string | null {
     if (spawned !== null) {
       return `+ ${spawned} →`;
     }
+    if (effect.possibleSummaries !== undefined) {
+      return `+ ${callee}${mayRun(effect.possibleSummaries, ctx)}`;
+    }
     // `effect.summary` is the one summary the extractor resolved the call
     // to, while the callee text can match several. Only a call with no
     // recorded id falls back to matching by name.
@@ -757,6 +760,27 @@ function renderEffect(effect: Effect, ctx: PerSummaryRenderCtx): string | null {
     return label === null ? null : `+ ${label}`;
   }
   return null;
+}
+
+/** How many functions a call may run are listed before the rest are counted. */
+const POSSIBLE_LISTED = 3;
+
+/**
+ * ", which may run save or remove", for a call that picks its function at
+ * run time. Empty when none of the functions has a summary in this run.
+ */
+function mayRun(ids: readonly string[], ctx: PerSummaryRenderCtx): string {
+  const listed = ids
+    .flatMap((id) => ctx.base.summaryById.get(id) ?? [])
+    .slice(0, POSSIBLE_LISTED)
+    .map((target) => qualifyGenericName(target, ctx.base.ambiguousNames));
+  if (listed.length === 0) {
+    return "";
+  }
+  const rest = ids.length - listed.length;
+  const others =
+    rest === 0 ? [] : [`${rest} other function${rest === 1 ? "" : "s"}`];
+  return `, which may run ${sentenceList([...listed, ...others], "or")}`;
 }
 
 /**
@@ -1292,7 +1316,10 @@ function bareName(
   if (layout.inFileGroup) {
     return summary.identity.name;
   }
-  return qualifyGenericName(summary, ctx.ambiguousNames);
+  return qualifyGenericName(
+    { name: summary.identity.name, file: summary.location.file },
+    ctx.ambiguousNames,
+  );
 }
 
 /**
@@ -2002,6 +2029,8 @@ export interface EffectLine {
   readonly detail?: string;
   /** The calls from the unit to the one that does it, empty for its own effect. */
   readonly through: readonly string[];
+  /** Set when a call in `through` may run another function instead. */
+  readonly possible?: true;
 }
 
 /** An effect before the report says whether it came or went. */
@@ -2646,26 +2675,37 @@ export const CHAIN_HOPS = 3;
 /**
  * The calls between a boundary and something it reaches. The reader
  * mostly cares about the effect at the end, so a long chain prints its
- * first and last call and counts the ones between.
+ * first and last call and counts the ones between. A chain with a call
+ * left out still says when one of its calls may run something else.
  */
-function chainLine(through: readonly string[], hops: number | "full"): string {
-  if (through.length === 0 || hops === 0) {
+function chainLine(
+  { through, possible }: { through: readonly string[]; possible?: true },
+  hops: number | "full",
+): string {
+  if (through.length === 0) {
     return "";
+  }
+  if (hops === 0) {
+    return possible === true
+      ? "  through a call that may run another function"
+      : "";
   }
   if (hops === "full" || through.length <= Math.max(hops, 2)) {
     return `  through ${through.join(" -> ")}`;
   }
   const skipped = through.length - 2;
   const middle = `(${skipped} intermediate unit${skipped === 1 ? "" : "s"} collapsed)`;
-  return `  through ${through[0]} -> ${middle} -> ${through[through.length - 1]}`;
+  const unsure =
+    possible === true ? ", and a call on the way may run another function" : "";
+  return `  through ${through[0]} -> ${middle} -> ${through[through.length - 1]}${unsure}`;
 }
 
 function reachText(effect: ReachedEffect, hops: number | "full"): string {
-  return `${effect.relation} ${effect.label}${chainLine(effect.through, hops)}`;
+  return `${effect.relation} ${effect.label}${chainLine(effect, hops)}`;
 }
 
 export function effectText(line: EffectLine, hops: number | "full"): string {
-  return `${NAME_MARKERS[line.change]} ${line.effect}${chainLine(line.through, hops)}`;
+  return `${NAME_MARKERS[line.change]} ${line.effect}${chainLine(line, hops)}`;
 }
 
 /** Something a boundary reaches through a call, as a line of its block. */
@@ -2677,6 +2717,7 @@ function reachLine(
     change,
     ...atBoundary(effect.relation, effect.binding, effect.detail),
     through: effect.through,
+    ...(effect.possible === true ? { possible: true } : {}),
   };
 }
 

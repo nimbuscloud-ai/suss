@@ -246,6 +246,7 @@ export {
   unitsServing,
 } from "./reach/touches.js";
 export {
+  hopSpelling,
   type ReachedTouch,
   reachedFunctions,
   servesItself,

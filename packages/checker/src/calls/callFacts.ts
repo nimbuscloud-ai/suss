@@ -152,6 +152,8 @@ export interface CallEdge {
   to: FunctionKey;
   /** The call as the caller's source writes it, which a printed chain shows. */
   callee: string;
+  /** When several records give the same call, one that surely runs here is kept. */
+  recorded: CallRecord;
 }
 
 export interface DirectCall {
@@ -815,23 +817,26 @@ function reachedFromEachStart(
 /** Every derived call, once per caller, target function and call spelling. */
 function callEdges(db: Database): CallEdge[] {
   evaluate(db, CALLS);
-  const edges: CallEdge[] = [];
-  const seen = new Set<string>();
+  const edges = new Map<string, CallEdge>();
   for (const tuple of db.facts("calls")) {
     const edge = {
       from: String(tuple[0]),
       to: String(tuple[1]),
       callee: String(tuple[2]),
+      recorded: CALL_RECORD_OF[String(tuple[3])] ?? "written",
     };
     const key = `${edge.from} ${edge.to} ${edge.callee}`;
-    if (seen.has(key)) {
+    const already = edges.get(key);
+    if (already !== undefined && !MAY_NOT_RUN_HERE.has(already.recorded)) {
       continue;
     }
-    seen.add(key);
-    edges.push(edge);
+    edges.set(key, edge);
   }
-  return edges;
+  return [...edges.values()];
 }
+
+/** The records of a call that may run something else, or that runs later. */
+const MAY_NOT_RUN_HERE: ReadonlySet<CallRecord> = new Set(["possible", "sent"]);
 
 /**
  * One entry per caller function and call spelling. A caller already found

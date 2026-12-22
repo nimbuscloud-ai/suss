@@ -936,7 +936,11 @@ function unresolvedCallCount(summaries: BehavioralSummary[]): number {
   for (const summary of writtenOnly(summaries)) {
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
-        if (effect.type === "invocation" && effect.summary === undefined) {
+        if (
+          effect.type === "invocation" &&
+          effect.summary === undefined &&
+          effect.possibleSummaries === undefined
+        ) {
           count += 1;
         }
       }

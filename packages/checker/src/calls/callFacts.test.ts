@@ -115,11 +115,13 @@ describe("readCallFacts", () => {
           from: functionOf(service),
           to: functionOf(store),
           callee: "loadOrder",
+          recorded: "written",
         },
         {
           from: functionOf(route),
           to: functionOf(service),
           callee: "orderService",
+          recorded: "written",
         },
       ]),
     );
@@ -265,6 +267,30 @@ describe("readCallFacts, a call that takes its function from a table", () => {
           recorded: "possible",
         },
       ],
+    ]);
+  });
+
+  it("marks the edge to each function as possible", () => {
+    expect(facts.edges().map(({ to, recorded }) => ({ to, recorded }))).toEqual(
+      [
+        { to: functionOf(init), recorded: "possible" },
+        { to: functionOf(check), recorded: "possible" },
+      ],
+    );
+  });
+
+  it("keeps the certain call when the same call is recorded both ways", () => {
+    const both = unit("both", [
+      calls("run", undefined, { possibleSummaries: [init.identity.id ?? ""] }),
+      calls("run", init),
+    ]);
+    expect(readCallFacts([init, both]).edges()).toEqual([
+      {
+        from: functionOf(both),
+        to: functionOf(init),
+        callee: "run",
+        recorded: "written",
+      },
     ]);
   });
 

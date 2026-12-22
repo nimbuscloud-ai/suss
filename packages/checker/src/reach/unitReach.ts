@@ -15,6 +15,7 @@ import { touchesOfUnits } from "./touches.js";
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
   CallFacts,
+  CallHop,
   CallPath,
   CallRecord,
   FunctionKey,
@@ -68,7 +69,7 @@ export function shortestFirst(
   return [...paths]
     .map(([fn, path]): [FunctionKey, string[], boolean] => [
       fn,
-      hopSpellings(path, facts),
+      path.map((hop) => hopSpelling(hop, facts)),
       path.some((hop) => hop.recorded === "possible"),
     ])
     .sort(
@@ -81,14 +82,12 @@ export function shortestFirst(
  * A call that picks its function at run time may never pick the one this
  * path goes through, and an enqueued job runs later, so those hops say so.
  */
-function hopSpellings(path: CallPath, facts: CallFacts): string[] {
-  return path.map((hop) => {
-    const picked = hop.to === null ? undefined : facts.units.get(hop.to)?.[0];
-    if (picked === undefined) {
-      return hop.callee;
-    }
-    return HOP_SPELLING[hop.recorded]?.(hop.callee, picked) ?? hop.callee;
-  });
+export function hopSpelling(hop: CallHop, facts: CallFacts): string {
+  const picked = hop.to === null ? undefined : facts.units.get(hop.to)?.[0];
+  if (picked === undefined) {
+    return hop.callee;
+  }
+  return HOP_SPELLING[hop.recorded]?.(hop.callee, picked) ?? hop.callee;
 }
 
 const HOP_SPELLING: Partial<

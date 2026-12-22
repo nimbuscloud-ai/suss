@@ -22,6 +22,7 @@ import {
   boundariesTouchedBy,
   boundarySpelling,
   functionOf,
+  hopSpelling,
   NO_ACCESS,
   readCallFacts,
   runtimeReads,
@@ -30,7 +31,13 @@ import {
 import { labelWithDetail } from "@suss/ir-core";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { Access, CallEdge, EnvVarRead, FunctionKey } from "@suss/checker";
+import type {
+  Access,
+  CallEdge,
+  CallFacts,
+  EnvVarRead,
+  FunctionKey,
+} from "@suss/checker";
 import type { BoundaryBinding, Relation } from "@suss/ir-core";
 
 /** One boundary a unit reaches, and the chain of calls that gets there. */
@@ -44,6 +51,8 @@ export interface ReachedEffect {
   readonly detail?: string;
   /** The calls from the unit serving the boundary to the unit that touches this one. */
   readonly through: readonly string[];
+  /** Set when a call in `through` may run another function instead. */
+  readonly possible?: true;
   /** What each access along any chain states about the columns it touches. */
   readonly accesses: readonly Access[];
 }
@@ -116,6 +125,13 @@ function adjacency(edges: readonly CallEdge[]): Map<FunctionKey, CallEdge[]> {
   return out;
 }
 
+/** A function the walk reaches, and the calls that got there. */
+interface Reaching {
+  fn: FunctionKey;
+  through: string[];
+  possible: boolean;
+}
+
 /**
  * Every boundary reachable from one function, with the shortest chain of
  * calls to each. The routes that function serves are left out.
@@ -123,20 +139,18 @@ function adjacency(edges: readonly CallEdge[]): Map<FunctionKey, CallEdge[]> {
 function reachedFrom(
   start: FunctionKey,
   out: ReadonlyMap<FunctionKey, CallEdge[]>,
-  units: ReadonlyMap<FunctionKey, BehavioralSummary[]>,
+  facts: CallFacts,
 ): Map<string, ReachedEffect> {
   const reached = new Map<string, ReachedEffect>();
   const seen = new Set<FunctionKey>([start]);
-  let frontier: Array<{ fn: FunctionKey; through: string[] }> = [
-    { fn: start, through: [] },
-  ];
+  let frontier: Reaching[] = [{ fn: start, through: [], possible: false }];
   let walked = 0;
 
   while (frontier.length > 0 && walked < WALK_LIMIT) {
-    const next: Array<{ fn: FunctionKey; through: string[] }> = [];
-    for (const { fn, through } of frontier) {
+    const next: Reaching[] = [];
+    for (const { fn, through, possible } of frontier) {
       walked += 1;
-      for (const summary of units.get(fn) ?? []) {
+      for (const summary of facts.units.get(fn) ?? []) {
         for (const touch of boundariesTouchedBy(summary)) {
           if (
             !leavesTheProcess(touch.binding) ||
@@ -163,6 +177,7 @@ function reachedFrom(
             binding: touch.binding,
             ...(touch.detail === undefined ? {} : { detail: touch.detail }),
             through,
+            ...(possible ? { possible } : {}),
             accesses: [access],
           });
         }
@@ -172,7 +187,11 @@ function reachedFrom(
           continue;
         }
         seen.add(edge.to);
-        next.push({ fn: edge.to, through: [...through, edge.callee] });
+        next.push({
+          fn: edge.to,
+          through: [...through, hopSpelling(edge, facts)],
+          possible: possible || edge.recorded === "possible",
+        });
       }
     }
     frontier = next;
@@ -212,7 +231,7 @@ export function boundaryReach(
       continue;
     }
     const boundary = boundarySpelling(binding);
-    const reached = reachedFrom(functionOf(summary), out, facts.units);
+    const reached = reachedFrom(functionOf(summary), out, facts);
     for (const effect of environments.get(summary) ?? []) {
       reached.set(effectKey(effect.relation, effect.label), effect);
     }

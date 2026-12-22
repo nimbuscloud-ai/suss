@@ -1937,6 +1937,28 @@ describe("suss ask what reaches, over a chain", () => {
     expect(output).toContain("writeOrder");
   });
 
+  it("counts the calls that resolved to no unit, leaving out one whose possible functions are known", () => {
+    const calls = (callee: string, rest: object): object => ({
+      type: "invocation",
+      callee,
+      args: [],
+      async: false,
+      ...rest,
+    });
+    const job = like("runJob", null, [
+      calls("JOBS[kind]", {
+        possibleSummaries: ["repo::src/writeOrder.ts::writeOrder"],
+      }),
+      calls("client.send", {}),
+    ]);
+    const app = JSON.parse(fs.readFileSync(path.join(dir, "app.json"), "utf8"));
+    fs.writeFileSync(path.join(dir, "app.json"), JSON.stringify([...app, job]));
+
+    expect(answer("what reaches aws.dynamodb:editions").output).toContain(
+      "warning: 1 call here didn't resolve to any unit",
+    );
+  });
+
   it("warns that a call suss did not follow in the code a route calls could hide a boundary", () => {
     expect(answer("what does POST /orders reach").output).toContain(
       "warning: a boundary it reaches could be hidden behind an unfollowed call to loadCursor in the code it calls.",
