@@ -16,13 +16,43 @@ import path from "node:path";
 import { isSkippedDirectory, SOURCE_SUFFIXES } from "@suss/adapter-typescript";
 import { LANGUAGE_LABEL } from "@suss/ir-core";
 
-/** A language the CLI runs an adapter for. A pack can be listed in one it doesn't run yet, which is what `PackLanguage` covers. */
-export type Language = "typescript" | "python" | "ruby";
+import { sentenceList } from "./sentenceList.js";
 
-export const LANGUAGES: readonly Language[] = ["typescript", "python", "ruby"];
+import type { Ecosystem, PackLanguage } from "@suss/ir-core";
+
+/**
+ * Every language the CLI runs an adapter for. A pack can be listed in one
+ * it doesn't run yet, which is what `PackLanguage` covers.
+ *
+ * Anything else in the CLI that differs by language is a `Record<Language>`
+ * or is worked out from this list, so adding a language here fails the
+ * typecheck, or languageTables.test.ts, everywhere it is still missing.
+ */
+export const LANGUAGES = [
+  "typescript",
+  "python",
+  "ruby",
+] as const satisfies readonly PackLanguage[];
+
+export type Language = (typeof LANGUAGES)[number];
 
 export function parseLanguage(value: string): Language | null {
   const found = LANGUAGES.find((language) => language === value);
+  return found ?? null;
+}
+
+/** The registry a language's libraries come from. */
+const ECOSYSTEM_OF: Record<Language, Ecosystem> = {
+  typescript: "npm",
+  python: "pypi",
+  ruby: "rubygems",
+};
+
+/** The language that uses a registry's libraries, or null when the CLI doesn't run an adapter for it yet. */
+export function languageOfEcosystem(ecosystem: Ecosystem): Language | null {
+  const found = LANGUAGES.find(
+    (language) => ECOSYSTEM_OF[language] === ecosystem,
+  );
   return found ?? null;
 }
 
@@ -137,7 +167,10 @@ export function languageOfProject(
   const first = found[0];
   if (first === undefined) {
     return {
-      cannotTell: `suss could not tell what language ${root} is written in: there is no project file there, and no TypeScript, Python or Ruby source. Pass --lang to say which it is.`,
+      cannotTell: `suss could not tell what language ${root} is written in: there is no project file there, and no ${sentenceList(
+        LANGUAGES.map((language) => LANGUAGE_LABEL[language]),
+        "or",
+      )} source. Pass --lang to say which it is.`,
     };
   }
   return { language: first };

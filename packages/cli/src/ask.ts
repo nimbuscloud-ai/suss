@@ -55,6 +55,7 @@ import { writeReport } from "./check.js";
 import { feedbackFor } from "./feedback/feedbackFor.js";
 import { knownLibrariesWithoutPack } from "./feedback/knownLibraries.js";
 import { readSummariesFromDir } from "./inspect.js";
+import { LANGUAGES } from "./language.js";
 import { loadedSummaries } from "./loadedSummaries.js";
 import { reachTargetOf } from "./reachTarget.js";
 import { sentenceList } from "./sentenceList.js";
@@ -81,6 +82,7 @@ import type {
 import type { CallFacts } from "@suss/checker";
 import type { GroundingNote } from "./askGrounding.js";
 import type { WhyShape } from "./askWhy.js";
+import type { Language } from "./language.js";
 import type { LoadedSummaries } from "./loadedSummaries.js";
 import type { WhyPacks } from "./whyPacks.js";
 
@@ -1136,7 +1138,17 @@ const PROVIDES_GAP_NEED: Record<TargetKind, (subject: string) => string> = {
   file: (subject) => `The units ${subject} picked out only consume boundaries.`,
   line: (subject) => `The units ${subject} picked out only consume boundaries.`,
   module: (subject) =>
-    `The module ${subject} has no public export here. Its public file is its index.ts, __init__.py or the Ruby file named for it, unless suss.json gives "public".`,
+    `The module ${subject} has no public export here. Its public file is its ${sentenceList(
+      LANGUAGES.map((language) => PUBLIC_FILE_OF_MODULE[language]),
+      "or",
+    )}, unless suss.json gives "public".`,
+};
+
+/** The file other modules call a module through, which each adapter looks for. */
+const PUBLIC_FILE_OF_MODULE: Record<Language, string> = {
+  typescript: "index.ts",
+  python: "__init__.py",
+  ruby: "the Ruby file named for it",
 };
 
 function providesAnswer(

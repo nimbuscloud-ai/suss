@@ -13,9 +13,11 @@
  */
 
 import { feedbackFor } from "./feedback/feedbackFor.js";
-import { hasReadableSource } from "./language.js";
+import { hasReadableSource, LANGUAGES } from "./language.js";
+import { sentenceList } from "./sentenceList.js";
 
 import type { RunFinding, RunFindingKind } from "@suss/behavioral-ir";
+import type { Language } from "./language.js";
 
 export type CheckOutcome =
   | "passed"
@@ -78,6 +80,13 @@ export function exitCodeOf(outcome: CheckOutcome): number {
   return CHECK_EXIT_CODES[outcome];
 }
 
+/** The TypeScript adapter reads JavaScript too, so a report that suss covers neither has to say both. */
+const SOURCE_LABELS: Record<Language, readonly string[]> = {
+  typescript: ["TypeScript", "JavaScript"],
+  python: ["Python"],
+  ruby: ["Ruby"],
+};
+
 /**
  * The run finding for a project where no pack matched anything. With no
  * source file suss can read, suss does not cover the project and the
@@ -88,7 +97,10 @@ export function emptyProjectFinding(root: string): RunFinding {
     return {
       kind: "notCovered",
       severity: "info",
-      description: `suss does not cover ${root}. It has no TypeScript, JavaScript, Python or Ruby source, so there is nothing to compare.`,
+      description: `suss does not cover ${root}. It has no ${sentenceList(
+        LANGUAGES.flatMap((language) => SOURCE_LABELS[language]),
+        "or",
+      )} source, so there is nothing to compare.`,
       remedy:
         "Nothing to do here. To check a spec in this repository, read it with `suss contract`.\n" +
         feedbackFor("support-request").offer,

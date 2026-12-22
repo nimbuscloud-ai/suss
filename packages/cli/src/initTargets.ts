@@ -22,8 +22,9 @@ import {
   withContractsReadOnce,
   withReadableCode,
 } from "./init.js";
+import { LANGUAGES } from "./language.js";
 import { hasProjectSource } from "./projectSource.js";
-import { filesBelow, isProjectIn, projectsBelow } from "./projectsBelow.js";
+import { hasManifest, manifestsBelow } from "./projectsBelow.js";
 import { withSharedLibraries } from "./sharedLibraries.js";
 import { readWorkspace } from "./workspaces.js";
 
@@ -53,14 +54,14 @@ export async function findInitTargets(root: string): Promise<InitTarget[]> {
     }
   };
 
-  // A workspace file never lists a Python or Ruby service next to the
-  // packages, and a server and a client folder often sit side by side
-  // with no workspace file at all, so look for every project below.
-  for (const directory of pythonAndRubyProjectsAtOrBelow(root)) {
+  // A workspace file only lists TypeScript packages, and a server and a
+  // client folder often sit side by side with no workspace file at all,
+  // so look for every project below.
+  for (const directory of projectsNoWorkspaceLists(root)) {
     add(directory);
   }
 
-  for (const manifest of filesBelow(root, ["package.json"])) {
+  for (const manifest of manifestsBelow(root, "typescript")) {
     add(path.dirname(manifest));
   }
 
@@ -215,15 +216,17 @@ async function workspaceRootContracts(root: string): Promise<InitTarget> {
   };
 }
 
-/** The root and the directories below it that declare a Python or Ruby project of their own. */
-function pythonAndRubyProjectsAtOrBelow(root: string): string[] {
+/** The root and the directories below it that declare a project in a language other than TypeScript. */
+function projectsNoWorkspaceLists(root: string): string[] {
   const found = new Set<string>();
-  for (const language of ["python", "ruby"] as const) {
-    if (isProjectIn(root, language)) {
+  const languages = LANGUAGES.filter((language) => language !== "typescript");
+  for (const language of languages) {
+    if (hasManifest(root, language)) {
       found.add(".");
     }
-    for (const marker of projectsBelow(root, language)) {
-      found.add(path.dirname(marker));
+
+    for (const manifest of manifestsBelow(root, language)) {
+      found.add(path.dirname(manifest));
     }
   }
   return [...found].sort();

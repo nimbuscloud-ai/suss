@@ -2576,16 +2576,13 @@ function boundaries(count: number): string {
   return count === 1 ? "boundary" : "boundaries";
 }
 
-/**
- * The extract command to suggest when one side is missing. A Python or
- * Ruby project has no tsconfig, so after reading either language the
- * hint points extract at a directory instead.
- */
+/** The extract command to suggest when one side is missing. Only a TypeScript project has a tsconfig to point it at. */
 function extractHintFor(summaries: ReadonlyArray<BehavioralSummary>): string {
-  const languages = new Set(
-    summaries.map((summary) => languageOfFile(summary.location.file)),
-  );
-  if (languages.has("python") || languages.has("ruby")) {
+  const withoutTsconfig = summaries.some((summary) => {
+    const language = languageOfFile(summary.location.file);
+    return language !== null && language !== "typescript";
+  });
+  if (withoutTsconfig) {
     return "suss extract --dir <project> -f <pack> -o summaries/<name>.json";
   }
 
