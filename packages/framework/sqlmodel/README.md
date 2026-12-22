@@ -56,7 +56,11 @@ run given both leaves the sqlalchemy pack out. Each call is recorded once.
 
 One `interaction` effect per chain, with `class: "storage-access"`. The
 method at the end of the chain decides whether it is a read or a write,
-and the model it was called on becomes the table.
+and the model it was called on becomes the table. A model's table is its
+`__tablename__`, and SQLModel gives a model without one its class name in
+lower case, so `HeroTeamLink` is read as `heroteamlink`. A class that
+inherits SQLAlchemy's base instead goes by its own name, as it does with the
+sqlalchemy pack.
 
 A `Session` is read the same way wherever the body gets it: a parameter
 annotated `session: Session`, a local built by `Session(engine)` or opened

@@ -20,7 +20,7 @@ import {
   storageBinding,
   unitInvocationBinding,
 } from "@suss/behavioral-ir";
-import { byOrigin, callSiteKey } from "@suss/extractor";
+import { byOrigin, callSiteKey, nameForClass } from "@suss/extractor";
 import { readSqlAccess, splitQualifiedTable, sqlFromParts } from "@suss/sql";
 
 import { compileReads } from "./compileReads.js";
@@ -214,21 +214,18 @@ export function compile(
   const claimed = outermost
     ? Object.assign(hook, { claimsChainStart: true as const })
     : hook;
-  const attributes = containerAttributes(chain);
-  return attributes.length === 0
+  const naming = containerNaming(chain);
+  return naming === undefined
     ? claimed
-    : Object.assign(claimed, { containerAttributes: attributes });
+    : Object.assign(claimed, { containerNaming: naming });
 }
 
-/** The attributes a class container names its class by before the class's own name, for an adapter that names a class outside the chain. */
-function containerAttributes(chain: Chain<MethodMeaning>): string[] {
+/** How a class container names its class, for an adapter that names a class outside the chain. */
+function containerNaming(
+  chain: Chain<MethodMeaning>,
+): readonly ClassNaming[] | undefined {
   const link = linkIn(chain, "container");
-  if (link === null || !("class" in link)) {
-    return [];
-  }
-  return (link.named ?? []).flatMap((naming) =>
-    naming === "className" ? [] : [naming.attribute],
-  );
+  return link !== null && "class" in link ? link.named : undefined;
 }
 
 /**
@@ -2540,24 +2537,13 @@ function classContainer(subject: CallOps, link: ContainerClass): string | null {
   if (found === null) {
     return null;
   }
-  for (const naming of link.named ?? ["className"]) {
-    const name = namedAs(found, naming, link.notFrom);
-    if (name !== null) {
-      return name;
-    }
-  }
-  return null;
-}
-
-function namedAs(
-  found: FoundClass,
-  naming: ClassNaming,
-  notFrom: readonly string[],
-): string | null {
-  if (naming === "className") {
-    return found.name;
-  }
-  return found.value.classAttribute?.(naming.attribute, notFrom) ?? null;
+  return nameForClass(link.named ?? ["className"], {
+    name: () => found.name,
+    attribute: (attribute) =>
+      found.value.classAttribute?.(attribute, link.notFrom) ?? null,
+    inherits: (bases) =>
+      found.value.classInherits?.(bases, link.notFrom) ?? false,
+  });
 }
 
 function classFound(subject: CallOps, pick: ClassPick): FoundClass | null {

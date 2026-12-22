@@ -2601,9 +2601,54 @@ export type InvocationRecognizer<TCtx = unknown> = ((
   ctx: TCtx,
 ) => Effect[] | null) & {
   readonly claimsChainStart?: true;
-  /** The attributes the hook's class container names its class by first. */
-  readonly containerAttributes?: readonly string[];
+  /** How the hook's class container names its class. Unset when that's the class's own name. */
+  readonly containerNaming?: readonly ClassNaming[];
 };
+
+/**
+ * A name for a class as a container: its own name, the string its body
+ * assigns to an attribute, `__tablename__ = "recipes"`, or its name in
+ * lower case when it inherits one of the bases, as SQLModel's models do.
+ */
+export type ClassNaming =
+  | "className"
+  | { readonly attribute: string }
+  | { readonly lowerCaseNameOf: readonly Inherits[] };
+
+/** The first of the namings that gives this class a name. */
+export function nameForClass(
+  namings: readonly ClassNaming[],
+  cls: {
+    name: () => string | null;
+    attribute: (attribute: string) => string | null;
+    inherits: (bases: readonly Inherits[]) => boolean;
+  },
+): string | null {
+  for (const naming of namings) {
+    const name = namedAs(naming, cls);
+    if (name !== null) {
+      return name;
+    }
+  }
+  return null;
+}
+
+function namedAs(
+  naming: ClassNaming,
+  cls: Parameters<typeof nameForClass>[1],
+): string | null {
+  if (naming === "className") {
+    return cls.name();
+  }
+
+  if ("attribute" in naming) {
+    return cls.attribute(naming.attribute);
+  }
+
+  return cls.inherits(naming.lowerCaseNameOf)
+    ? (cls.name()?.toLowerCase() ?? null)
+    : null;
+}
 
 /**
  * One HTTP request a call makes, under one construction of the class the

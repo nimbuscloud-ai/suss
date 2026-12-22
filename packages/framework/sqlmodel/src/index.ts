@@ -26,7 +26,7 @@ import type { PythonPack } from "@suss/adapter-python";
 import type { ClassBodyDeclaration } from "@suss/extractor";
 import type { ModelCalls, QueryTypes } from "@suss/framework-sqlalchemy";
 import type { PackDeclaration } from "@suss/ir-core";
-import type { PatternPack } from "@suss/recognize";
+import type { ClassNaming, PatternPack } from "@suss/recognize";
 
 /**
  * The CLI checks a `-f sqlmodel=config.json` file against this schema
@@ -95,6 +95,21 @@ export const SQLMODEL_MODEL_CALLS: ModelCalls = {
   ],
 };
 
+/**
+ * SQLModel sets `__tablename__` to the class's name in lower case on a
+ * model that writes none, so `HeroTeamLink` is stored in `heroteamlink`.
+ * A SQLAlchemy model in the same project keeps SQLAlchemy's naming.
+ */
+const SQLMODEL_TABLES: readonly ClassNaming[] = [
+  { attribute: "__tablename__" },
+  {
+    lowerCaseNameOf: [
+      { from: ["sqlmodel", "sqlmodel.main"], named: ["SQLModel"] },
+    ],
+  },
+  "className",
+];
+
 /** SQLAlchemy's `relationship` field, and SQLModel's own `Relationship`. */
 export function sqlmodelClassBodies(): ClassBodyDeclaration[] {
   return [
@@ -132,8 +147,14 @@ export function withSqlmodel(
     queryChains("sqlmodel-queries", SQLMODEL_TYPES, options, {
       words: storageWords(SQLMODEL_MODEL_CALLS),
       classBodies: sqlmodelClassBodies(),
+      tables: SQLMODEL_TABLES,
     }),
-    statementChains("sqlmodel-statements", STATEMENT_MODULES, options),
+    statementChains(
+      "sqlmodel-statements",
+      STATEMENT_MODULES,
+      options,
+      SQLMODEL_TABLES,
+    ),
   ]);
 }
 
