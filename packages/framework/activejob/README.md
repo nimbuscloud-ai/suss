@@ -1,70 +1,59 @@
 # @suss/framework-activejob
 
-The pack for [ActiveJob](https://guides.rubyonrails.org/active_job_basics.html)
-and the mailers [ActionMailer](https://guides.rubyonrails.org/action_mailer_basics.html)
-sends through it. A request that enqueues a job does none of the job's
-work itself, so without this pack the tables a job reads look unread and
-nothing the job does shows up anywhere. Run it next to `rails`:
+Framework pack for [ActiveJob](https://guides.rubyonrails.org/active_job_basics.html) jobs and [ActionMailer](https://guides.rubyonrails.org/action_mailer_basics.html) deliveries in Ruby.
 
-```bash
-suss extract --lang ruby -f rails -f activerecord=suss.activerecord.json -f activejob -o .suss/ruby.json
+```sh
+suss extract -f rails -f activejob
 ```
 
-```ruby
-# app/graphql/mutations/report_export_create.rb
-export = AsyncFileExport.create!(...)
-ReportExportJob.perform_later(export.id)
+Job and mailer classes create worker summaries directly. Pass `-f rails` or `-f graphql-ruby` alongside `-f activejob` to record enqueues from your routes and resolvers, and add `-f activerecord=suss.activerecord.json` to include the database queries a job runs.
 
-# app/jobs/report_export_job.rb
-class ReportExportJob < ApplicationJob
+```ruby
+class ExportOrdersJob < ApplicationJob
   queue_as :exports
 
-  def perform(async_file_export_id)
-    export = AsyncFileExport.find(async_file_export_id)
+  def perform(account_id)
+    OrderExporter.run(account_id)
+  end
+end
+
+class ExportsController < ApplicationController
+  def create
+    ExportOrdersJob.perform_later(params[:account_id])
+    OrderMailer.with(account_id: params[:account_id]).export_ready.deliver_later
+    head :accepted
   end
 end
 ```
 
-`ReportExportJob#perform` becomes a `consumer` unit bound to the
-`activejob` channel `exports#ReportExportJob`, and its read of
-`AsyncFileExport` belongs to it. The `perform_later` becomes a
-`message-send` to `ReportExportJob`, with the arguments the job is
-given. `suss check` pairs the two, and `suss ask "what does <route>
-reach"` follows the send into the job and says the job runs later.
+## What suss reads
 
-## What it reads
+| You write | suss records |
+|---|---|
+| `class ExportOrdersJob < ApplicationJob` (or `ActiveJob::Base`) | a job consumer on `perform` (including an inherited `perform`) |
+| `queue_as :exports` or `queue_as "exports"` | binds the job to `exports#ExportOrdersJob` (`ExportOrdersJob` when `queue_as` isn't set in the class body) |
+| `ExportOrdersJob.perform_later(id)`, `.perform_now(id)` | a send to `ExportOrdersJob` with the passed arguments, linking callers to `perform` in `suss check` and `suss ask` |
+| `ExportOrdersJob.set(wait: 5.minutes).perform_later(id)` | a send to `ExportOrdersJob` (including bare `perform_later` in a class method and `self.class.set(...).perform_later(...)` in an instance method) |
+| `class OrderMailer < ApplicationMailer` (or `ActionMailer::Base`) | one consumer per public instance method, such as `OrderMailer.export_ready` |
+| `OrderMailer.export_ready(id).deliver_later`, `.deliver_later!`, `OrderMailer.with(...).export_ready.deliver_later` | a send to `OrderMailer.export_ready` |
 
-- Job classes: a class whose ancestry reaches `ActiveJob::Base` or
-  `ApplicationJob`. Its `perform` is the unit, including a `perform` it
-  inherits from a base job. The queue comes from `queue_as` in the
-  class's own body, written as a symbol or a string.
-- Enqueues: `Job.perform_later(...)`, `Job.set(...).perform_later(...)`,
-  `Job.perform_now(...)`, a bare `perform_later` in one of the job's
-  own class methods, and `self.class.set(...).perform_later(...)` in one
-  of its instance methods, which enqueues the job again. In a method a
-  subclass inherits, `self.class` is read as the class the method is
-  written in. `perform_now` runs the job in the caller's process
-  right away, and is recorded the same way so its work shows up for the
-  caller.
-- Mailers: a class whose ancestry reaches `ActionMailer::Base` or
-  `ApplicationMailer`. Each public instance method it defines is a
-  unit on the channel `UserMailer.welcome`.
-- Deliveries: `UserMailer.welcome(user).deliver_later` and
-  `deliver_later!`, also with `.with(params)` in front of the message.
+## Options
 
-## What this leaves out
+This pack doesn't take any options. Any key in a config file stops the run with an unknown-option error.
 
-- An enqueue whose job the run cannot settle, such as
-  `job_class.perform_later` or a message picked with `public_send`, is
-  recorded with no channel, and the summary gets an `unfollowedCall`
-  gap that says so.
-- `perform_all_later` and `deliver_now`.
-- A job that inherits `perform` is read the way its base job wrote it,
-  so when the subclass overrides a method that `perform` calls, the
-  summary still follows the base class's version.
-- A queue a base class declares, or one `queue_as` works out in a
-  block. The job's channel then has no queue, and it pairs with an
-  enqueue on any queue.
-- A job no code enqueues is never reported as having no producer. A
-  scheduler such as Solid Queue's `recurring.yml` can enqueue a job by
-  name from a config file this pack does not read.
+## What it can't read
+
+- When the job class or mailer method is chosen at runtime (`job_class.perform_later(id)` or `public_send`), suss records the send without a target channel.
+- `ActiveJob.perform_all_later` and `deliver_now` aren't read.
+- When a subclass inherits `perform` from a base job and overrides a helper method that `perform` calls, the summary follows the base class's helper.
+- A `queue_as` declared on a base class or written with a block (`queue_as { :exports }`) leaves the queue off the job's channel, pairing with enqueues on any queue. External scheduler files like Solid Queue's `recurring.yml` aren't read, and unenqueued jobs aren't flagged as missing a producer.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-activejob.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).
