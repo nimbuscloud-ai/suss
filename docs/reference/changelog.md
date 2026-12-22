@@ -7,6 +7,169 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.42.1 (2026-12-21)
+
+0.42.1 reads projects in less time, follows a base class's calls into the methods its subclasses override, and is more careful about which values can come from a response.
+
+### Performance
+
+A full read takes less CPU time than it did in 0.42.0 on every project we timed, between 7% and 23% less:
+
+| Project | CPU, 0.42.0 | CPU, 0.42.1 | Change | Wall time change | Peak memory change |
+|---|---:|---:|---:|---:|---:|
+| A Next.js web app | 98.0 s | 84.4 s | -13.9% | -15.3% | -8.4% |
+| A second Next.js web app | 114.6 s | 92.7 s | -19.1% | -22.3% | -2.5% |
+| A NestJS server | 51.8 s | 48.2 s | -7.0% | -6.8% | -15.1% |
+| A larger NestJS server | 312.6 s | 240.4 s | -23.1% | -19.4% | +0.1% |
+| A NestJS GraphQL server | 10.3 s | 9.5 s | -7.3% | -9.1% | -6.3% |
+| A Rails app | 25.0 s | 22.4 s | -10.2% | -13.9% | -2.2% |
+| A FastAPI app | 15.9 s | 13.6 s | -14.8% | -21.7% | -11.3% |
+
+These are full reads with no cache, two rounds each, with the two versions taking turns on one machine. A second `suss check` on a project suss has already read takes about as long as before.
+
+suss works out most of what it knows about a codebase, such as which function a call runs, by applying a set of rules to facts it read from the source. 0.42.1 does less bookkeeping each time it applies them ([#1773](https://github.com/nimbuscloud-ai/suss/pull/1773)). On TypeScript projects, it also stopped checking a remembered result again when no file read later could change it ([#1775](https://github.com/nimbuscloud-ai/suss/pull/1775)).
+
+A very large project can still run out of memory. On the largest Rails app we test, `suss extract` stops with `JavaScript heap out of memory` at the 8 GB suss allows itself, in 0.42.0 and in 0.42.1. Two things got it through:
+
+- Run `suss extract` with `--no-cache`. The read finishes within the 8 GB, but suss can't reuse it next time.
+- Give it a 16 GB heap, if the machine has the memory. For one read, set `NODE_OPTIONS=--max-old-space-size=16000`. When `suss check` reads the project itself, pass `--read-memory 16000`.
+
+A fix is on the way.
+
+### Calls a base class makes on `this` or `self` reach the subclass's method
+
+A base class often runs the setup and leaves one step for each subclass to fill in. suss gave a call to that step only the base class's own method, and what the subclass does there was cut off from the code that runs it:
+
+```ts
+abstract class BaseServer {
+  start() {
+    this.app.get("/healthz", healthz);
+    this.configure();
+  }
+  protected abstract configure(): void;
+}
+
+class Server extends BaseServer {
+  protected configure() {
+    this.app.use(fallback);
+  }
+}
+```
+
+`fallback` sends a 404 to any request no route took. 0.42.0 didn't connect `app.use(fallback)` to `start`, so `suss inspect` said it runs before the `/healthz` handler:
+
+```
+├─ GET /healthz  (express handler | line 3 | wrapped by fallback (src/server.ts))
+│      from fallback, before the handler
+│        -> 404 { error }
+│      from the handler
+│        -> 200 { ok }
+```
+
+0.42.1 follows `this.configure()` into each override a subclass declares, in TypeScript, Python and Ruby, and knows that `/healthz` is registered before `fallback` ([#1780](https://github.com/nimbuscloud-ai/suss/pull/1780)):
+
+```
+├─ GET /healthz  (express handler | line 3)
+│      -> 200 { ok }
+```
+
+On a large Express server built this way, middleware the base class registers first now applies to the subclass's routes at full confidence, and a fallback registered last no longer applies to the webhook routes registered before it.
+
+An argument passed in such a call reaches the override's parameter too. When a Python base class calls `self.configure("prod")`, suss now reads `mode` as `"prod"` in a subclass's `configure(self, mode)`.
+
+A parameter typed as the base class still reaches only the base class's method, and so does a method the subclass gets from a module it mixes in.
+
+### Values captured from the function around a handler
+
+A React handler often tests something the component set up, such as a ref, between tests of the response:
+
+```tsx
+function AdminPanel() {
+  const latestIdRef = useRef<string | null>(null);
+
+  async function load(requestedId: string) {
+    const response = await fetch(`/api/admin/${requestedId}`);
+    if (!response.ok) {
+      if (latestIdRef.current !== requestedId) {
+        return;
+      }
+      showError(await response.text());
+    }
+  }
+}
+```
+
+When the route behind it sends 400 for two different reasons, 0.42.0 reported that this client treats them the same, at low confidence:
+
+```
+[INFO] unhandledProviderCase
+  Provider returns status 400 in 2 different situations, and the consumer treats them all the same
+  confidence: low, because The consumer's branches for status 400 also test the result of `useRef`, and suss couldn't tell whether that comes from the response
+```
+
+The ref was set before `load` ran, so it can't come from the response. suss now records it as `state`, and reports the same finding at full confidence ([#1776](https://github.com/nimbuscloud-ai/suss/pull/1776)). The same goes for a route or a client defined inside a Python app factory.
+
+When `load` may change the value, by writing to it or by passing it to a call suss can't read, suss still says it doesn't know. In a TypeScript project whose dependencies aren't installed, suss can't see the types it needs here, and it records fewer values as `state`.
+
+On the 13 groups of summaries this changed, `check` reports the same findings as before, and four of them went from low to high confidence. If your CI runs `check --confidence high`, a finding it used to leave out can now appear.
+
+### A status that code suss didn't read may have changed
+
+When a TypeScript handler passes its response object to a library before sending it, the library may set the status. suss ignored that and read the status at full confidence:
+
+```ts
+app.get("/orders/:id", (req, res) => {
+  stampAudit(res); // from a library, and it may set the status
+  res.json({ id: req.params.id });
+});
+```
+
+suss still reads 200 here, now at low confidence, with this reason ([#1777](https://github.com/nimbuscloud-ai/suss/pull/1777)):
+
+```
+stampAudit(res) is handed the response before it is sent, and suss didn't read whether it sets the status
+```
+
+A finding that compares such a response with your OpenAPI document is low confidence too, and `check --confidence high` leaves it out. This covers Express, Fastify, Hono, Nest and Next. A status your code sets after the library call is still read at full confidence.
+
+When the handler passes the response to a function in your own project, and that function sets the status, suss reads the function but still reports the status as it was before the call. A fix is on the way.
+
+### Requests built first and sent later in Python
+
+`requests` lets you build a request in one place and send it through a session in another. suss didn't read that as a call at all:
+
+```python
+session = requests.Session()
+
+def cancel_order(order_id):
+    req = requests.Request("POST", f"/orders/{order_id}/cancel")
+    response = session.send(req.prepare())
+    if response.status_code == 409:
+        return None
+    return response.json()
+```
+
+`cancel_order` is now a client of `POST /orders/{order_id}/cancel`, and suss reads that it handles a 409 ([#1772](https://github.com/nimbuscloud-ai/suss/pull/1772)). When suss can't tell which request a session sends, as in `session.send(session.prepare_request(req))`, it lists the function as a client with no method or path, and that pairs with nothing.
+
+### `suss ask why` on a busy machine
+
+A why question about Python or Ruby code could fail before suss read anything, with a message that blamed the source:
+
+```
+suss cannot explain job.on_failure at app/reports.py:17.
+
+The source under /tmp/suss-why-named-store-abdPz7 could not be read as a Python project: Incompatible language version 1507485. Compatibility range 13 through 15.
+```
+
+suss loads its Python and Ruby parsers at the same time, and when the two loads overlapped, each started its own copy of the parsing library and one could end up using the other's. The library now starts once, and both parsers wait for it ([#1784](https://github.com/nimbuscloud-ai/suss/pull/1784)). If that start fails, a process that keeps running, such as the MCP server, tries again the next time it parses a file.
+
+### Fixes and improvements
+
+- In Ruby, suss follows a call on what another call returns, as in `new_request(uri).perform`, when every method that call may run returns the same class ([#1780](https://github.com/nimbuscloud-ai/suss/pull/1780)).
+- A condition in a route that tests a captured value no longer adds an info finding saying it could not be compared ([#1776](https://github.com/nimbuscloud-ai/suss/pull/1776)).
+- For people who write packs, `sentBy` describes a request that a later call sends, and `parts` says which calls set its body, query, headers or auth ([#1772](https://github.com/nimbuscloud-ai/suss/pull/1772)). `words.leavesArgumentsAlone` lists a library's calls that don't change what they are passed ([#1776](https://github.com/nimbuscloud-ai/suss/pull/1776)).
+- The inspect-diff Action has a shorter description, which GitHub Marketplace accepts ([#1769](https://github.com/nimbuscloud-ai/suss/pull/1769)).
+
 ## 0.42.0 (2026-12-14)
 
 0.42.0 makes the first report suss gives on a project shorter and easier to trust: findings that share a cause print once, each one says how sure suss is, the report lists what suss couldn't read, and a route's statuses follow an exception to the handler that catches it.
