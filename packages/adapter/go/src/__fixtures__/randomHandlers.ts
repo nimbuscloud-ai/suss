@@ -93,7 +93,16 @@ export interface Statement {
 export interface Program {
   readonly helpers: readonly Statement[];
   readonly handler: Statement;
+  readonly handsOn: HandsOn;
 }
+
+/**
+ * What a program calls with its writer as a `context.Context`, which a
+ * router's own context often is too: nothing, only functions that leave it
+ * alone, or any function. A seed gives the same program each time, with
+ * these calls added.
+ */
+export type HandsOn = "nothing" | "to be left alone" | "to anything";
 
 /** The names a statement can use, by what they are. */
 interface Names {
@@ -119,6 +128,11 @@ interface Names {
   readonly encoders: string[];
   /** Structs that embed a builder, whose fields and methods are the builder's. */
   readonly embedding: string[];
+  readonly handsOn: HandsOn;
+  /** What the calls that hand a context on draw from. */
+  readonly contextDice: Dice;
+  /** Names declared as a `context.Context`. */
+  readonly contexts: string[];
 }
 
 const HELPERS = 4;
@@ -357,14 +371,17 @@ function numberIn(names: Names): Expression<number> {
   return pick(dice, pointers.length > 0 ? made : made.slice(0, -1))();
 }
 
+function noteAnswer({ asked: all }: World, text: string, answer: boolean) {
+  all.set(text, (all.get(text) ?? new Set()).add(answer));
+}
+
 /** Notes how a test comes out each time it is asked. */
 function asked(text: string, run: (env: Env) => boolean): Expression<boolean> {
   return {
     text,
     run: (env) => {
       const answer = run(env);
-      const { asked: all } = env.world;
-      all.set(text, (all.get(text) ?? new Set()).add(answer));
+      noteAnswer(env.world, text, answer);
       return answer;
     },
   };
@@ -1533,25 +1550,205 @@ function jumpIn(names: Names): Statement {
   ]);
 }
 
+/** A writer handed on as a context. It is null where an unseen function gave back another context, which has no writer behind it. */
+type Context = Writer | null;
+
+function contextIn(names: Names): Expression<Context> {
+  const { dice, contexts } = names;
+  if (contexts.length === 0 || dice(2) === 0) {
+    return writerIn(names);
+  }
+  const name = pick(dice, contexts);
+  return { text: name, run: (env) => cellOf(env, name).value as Context };
+}
+
+/** A call that is passed a context, and what the function does with it. */
+interface HandOff {
+  readonly text: (context: string, code: string) => string;
+  readonly run: (to: Context, code: number, world: World) => void;
+}
+
+const leavesAlone = (): void => undefined;
+
+const mayRespond: HandOff["run"] = (to, _code, { libraryActs }) => {
+  if (libraryActs) {
+    to?.header(558);
+  }
+};
+
+const respondsIfWriter: HandOff["run"] = (to, code) => to?.header(code);
+
+/** What `w, ok := ctx.(http.ResponseWriter)` and a test of `ok` do. */
+const asksForWriter: HandOff["run"] = (to, code, world) => {
+  noteAnswer(world, "ok", to !== null);
+  to?.header(code);
+};
+
+/** Calls of functions that can't respond, or that don't. They are in `CONTEXT_PRELUDE`. */
+const LEFT_ALONE: readonly HandOff[] = [
+  { text: (ctx) => `services.store.Load(${ctx})`, run: leavesAlone },
+  { text: (ctx) => `services.load(${ctx})`, run: leavesAlone },
+  { text: (ctx) => `save(${ctx})`, run: leavesAlone },
+  {
+    text: (ctx, code) => `quietFor(n).Save(${ctx}, ${code})`,
+    run: leavesAlone,
+  },
+];
+
+const USED: readonly HandOff[] = [
+  { text: (ctx) => `services.store.Any(${ctx})`, run: mayRespond },
+  { text: (ctx) => `audit.Log(${ctx})`, run: mayRespond },
+  { text: (ctx) => `record(${ctx})`, run: mayRespond },
+  { text: (ctx, code) => `turnBack(${ctx}, ${code})`, run: asksForWriter },
+  { text: (ctx, code) => `switchOn(${ctx}, ${code})`, run: respondsIfWriter },
+  {
+    text: (ctx, code) => `asAny(${ctx}, ${code})`,
+    run: (to, code) => {
+      if (to === null) {
+        throw new Abandoned("the context is no writer");
+      }
+      to.header(code);
+    },
+  },
+  {
+    text: (ctx, code) => `saverFor(n).Save(${ctx}, ${code})`,
+    run: (to, code, world) => {
+      if (world.n === 1) {
+        asksForWriter(to, code, world);
+      }
+    },
+  },
+];
+
+function handOffIn(names: Names): Call {
+  const { dice, handsOn } = names;
+  const context = contextIn(names);
+  const code = numberIn(names);
+  const forms =
+    handsOn === "to anything" ? [...LEFT_ALONE, ...USED] : LEFT_ALONE;
+  const { text, run } = pick(dice, forms);
+  return {
+    text: text(context.text, code.text),
+    ready: (env) => {
+      const [to, given] = [context.run(env), code.run(env)];
+      return () => run(to, given, env.world);
+    },
+  };
+}
+
+/** What declares a context, and which one it is. */
+interface ContextWrite {
+  readonly text: (name: string, context: string) => string;
+  readonly gives: (from: Context, world: World) => Context;
+}
+
+/** Each gives back the context it was given, or one with no writer behind it. */
+const CONTEXT_WRITES: readonly ContextWrite[] = [
+  {
+    text: (name, ctx) => `var ${name} context.Context = ${ctx}`,
+    gives: (from) => from,
+  },
+  { text: (name, ctx) => `${name} := same(${ctx})`, gives: (from) => from },
+  {
+    text: (name, ctx) => `${name} := services.store.Trace(${ctx}, "x")`,
+    gives: (from, { libraryActs }) => (libraryActs ? from : null),
+  },
+  {
+    text: (name, ctx) => `${name}, _ := services.store.Span(${ctx})`,
+    gives: (from, { libraryActs }) => (libraryActs ? from : null),
+  },
+];
+
+const FROM_LIBRARY: ContextWrite = {
+  text: (name, ctx) => `${name} := audit.Derive(${ctx})`,
+  gives: (from, { libraryActs }) => (libraryActs ? from : null),
+};
+
+/** Turns the context back into a writer, which later statements use like any other. */
+function writerFromContext(names: Names): Statement {
+  const context = contextIn(names);
+  const name = names.fresh();
+  names.writers.push(name);
+  return simple(`${name} := ${context.text}.(ResponseWriter)`, (env) => {
+    const to = context.run(env);
+    if (to === null) {
+      throw new Abandoned("the context is no writer");
+    }
+    declare(env, name, to);
+  });
+}
+
+function contextWriteIn(names: Names): Statement {
+  const { dice, contexts, handsOn, fresh } = names;
+  const context = contextIn(names);
+  const name = fresh();
+  const usesLibrary = handsOn === "to anything" && dice(5) === 0;
+  const { text, gives } = usesLibrary
+    ? FROM_LIBRARY
+    : pick(dice, CONTEXT_WRITES);
+  contexts.push(name);
+  return simple(text(name, context.text), (env) =>
+    declare(env, name, gives(context.run(env), env.world)),
+  );
+}
+
+/** A statement that does something with a context. It draws from its own dice, so the statements around it stay the same. */
+function contextStatementIn(around: Names): Statement {
+  const names: Names = { ...around, dice: around.contextDice };
+  const { dice, handsOn } = names;
+  const drawn = dice(handsOn === "to anything" ? 8 : 6);
+  if (drawn < 4) {
+    return callStatement(handOffIn(names), names);
+  }
+
+  if (drawn < 6) {
+    return contextWriteIn(names);
+  }
+
+  if (drawn === 6) {
+    return writerFromContext(names);
+  }
+  const context = contextIn(names);
+  return withClosure(
+    names,
+    (literal) => `services.store.Each(${context.text}, ${literal})`,
+    (run, { world }) => (world.libraryActs ? run() : undefined),
+  );
+}
+
 const MAX_DEPTH = 3;
+
+function callStatement(call: Call<unknown>, { dice }: Names): Statement {
+  const word = pick(dice, ["", "", "", "", "", "", "", "defer", "go"]);
+  const later = LATER[word];
+  return simple(`${word} ${call.text}`.trim(), (env) => {
+    const run = call.ready(env);
+    return later === undefined ? run() : later(env, run);
+  });
+}
 
 function statementIn(names: Names): Statement {
   const { dice, depth, some } = names;
   const drawn = dice(depth < MAX_DEPTH ? 24 : 16);
   if (drawn < 10) {
-    const call = callIn(names);
-    const word = pick(dice, ["", "", "", "", "", "", "", "defer", "go"]);
-    const later = LATER[word];
-    return simple(`${word} ${call.text}`.trim(), (env) => {
-      const run = call.ready(env);
-      return later === undefined ? run() : later(env, run);
-    });
+    return callStatement(callIn(names), names);
   }
 
   if (drawn < 16) {
     return pick(dice, some([...WRITES, ...KEEPS]))(names);
   }
   return pick(dice, some(drawn < 20 ? CLOSURES : FLOWS))(names);
+}
+
+function statementsIn(names: Names, length: number): Statement[] {
+  const { handsOn, contextDice } = names;
+  return Array.from({ length }, () => {
+    const isAdded = handsOn !== "nothing" && contextDice(3) === 0;
+    return [
+      ...(isAdded ? [contextStatementIn(names)] : []),
+      statementIn(names),
+    ];
+  }).flat();
 }
 
 function blockIn(around: Names): Statement {
@@ -1567,11 +1764,10 @@ function blockIn(around: Names): Statement {
     takers: [...around.takers],
     encoders: [...around.encoders],
     embedding: [...around.embedding],
+    contexts: [...around.contexts],
   };
   const { dice } = names;
-  const statements = Array.from({ length: 1 + dice(3) }, () =>
-    statementIn(names),
-  );
+  const statements = statementsIn(names, 1 + dice(3));
   return listOf(dice(4) === 0 ? [...statements, jumpIn(names)] : statements);
 }
 
@@ -1581,7 +1777,7 @@ function bodyIn(names: Names): Statement {
   const jumps = dice(8) === 0;
   const own = { ...names, jumps };
   const length = depth === 0 ? 2 + dice(4) : 1 + dice(3);
-  const before = Array.from({ length }, () => statementIn(own));
+  const before = statementsIn(own, length);
   if (!jumps) {
     return listOf(before);
   }
@@ -1590,7 +1786,7 @@ function bodyIn(names: Names): Statement {
     smaller: noSmaller,
     run: () => "next",
   };
-  const after = Array.from({ length: 1 + dice(2) }, () => statementIn(names));
+  const after = statementsIn(names, 1 + dice(2));
   return listOf([...before, label, ...after]);
 }
 
@@ -1611,8 +1807,12 @@ function someFormsBy(dice: Dice): Names["some"] {
 }
 
 /** The program a seed gives. */
-export function randomProgram(seed: number): Program {
+export function randomProgram(
+  seed: number,
+  handsOn: HandsOn = "nothing",
+): Program {
   const dice = diceFrom(seed);
+  const contextDice = diceFrom(~seed);
   let used = 0;
   const fresh = () => {
     used += 1;
@@ -1639,10 +1839,14 @@ export function randomProgram(seed: number): Program {
     takers: [],
     encoders: [],
     embedding: [],
+    handsOn,
+    contextDice,
+    contexts: [],
   });
   return {
     helpers: Array.from({ length: HELPERS }, (_, at) => bodyIn(named(at))),
     handler: bodyIn(named(-1)),
+    handsOn,
   };
 }
 
@@ -1748,18 +1952,107 @@ func fixSaved() {
 }
 `;
 
+/**
+ * The writer that is also a context, and the functions a program hands it
+ * to. The interfaces have no implementation here, except `Saver`.
+ */
+const CONTEXT_PRELUDE = `
+type ResponseWriter interface {
+	http.ResponseWriter
+	context.Context
+}
+
+type Store interface {
+	Load(ctx context.Context)
+	Trace(ctx context.Context, name string) context.Context
+	Span(ctx context.Context) (context.Context, error)
+	Each(ctx context.Context, f func())
+	Any(v any)
+}
+
+type Services struct {
+	store Store
+	load  func(ctx context.Context)
+}
+
+var services *Services
+
+type Saver interface{ Save(ctx context.Context, code int) }
+
+type quietSaver struct{}
+
+func (quietSaver) Save(ctx context.Context, code int) { save(ctx) }
+
+type idleSaver struct{}
+
+func (idleSaver) Save(context.Context, int) {}
+
+type loudSaver struct{}
+
+func (loudSaver) Save(ctx context.Context, code int) { turnBack(ctx, code) }
+
+func quietFor(n int) Saver {
+	if n == 1 {
+		return idleSaver{}
+	}
+	return quietSaver{}
+}
+
+func saverFor(n int) Saver {
+	if n == 1 {
+		return loudSaver{}
+	}
+	return quietSaver{}
+}
+
+func same(ctx context.Context) context.Context { return ctx }
+
+func save(ctx context.Context) {
+	if ctx.Err() == nil {
+		services.store.Load(ctx)
+	}
+}
+
+func record(ctx context.Context) { audit.Log(ctx) }
+
+func turnBack(ctx context.Context, code int) {
+	if w, ok := ctx.(http.ResponseWriter); ok {
+		w.WriteHeader(code)
+	}
+}
+
+func switchOn(ctx context.Context, code int) {
+	switch w := ctx.(type) {
+	case http.ResponseWriter:
+		w.WriteHeader(code)
+	}
+}
+
+func asAny(v any, code int) { v.(http.ResponseWriter).WriteHeader(code) }
+`;
+
+function preludeOf({ handsOn }: Program): string {
+  if (handsOn === "nothing") {
+    return PRELUDE;
+  }
+  const typed = PRELUDE.replaceAll("http.ResponseWriter", "ResponseWriter");
+  return `${typed.replace("import (", 'import (\n\t"context"')}${CONTEXT_PRELUDE}`;
+}
+
 /** The Go file of a program, whose handler is `handle`. */
 export function sourceOf(program: Program, packageName: string): string {
+  const writer =
+    program.handsOn === "nothing" ? "http.ResponseWriter" : "ResponseWriter";
   const helpers = program.helpers.map(
     ({ text }, at) =>
-      `func h${at}(w http.ResponseWriter, b *B, code int, n int, only int) bool {\n${text}\nreturn false\n}`,
+      `func h${at}(w ${writer}, b *B, code int, n int, only int) bool {\n${text}\nreturn false\n}`,
   );
   return `package ${packageName}
 
-${PRELUDE}
+${preludeOf(program)}
 ${helpers.join("\n\n")}
 
-func handle(w http.ResponseWriter, r *http.Request) {
+func handle(w ${writer}, r *http.Request) {
 	n := len(r.Method)
 	b := New(w, 299)
 ${program.handler.text}
