@@ -536,6 +536,24 @@ describe("functions", () => {
     expect(literalOf(subject("app.py"))).toBe("/v1/x");
   });
 
+  it("evaluates what a method called through its class is passed after self", async () => {
+    const { subject } = await projectValues({
+      "app.py": [
+        "class Base:",
+        "    def prefixed(self, p):",
+        '        return "/v1" + p',
+        "",
+        "class Paths(Base):",
+        "    def path(self):",
+        '        return Base.prefixed(self, "/x")',
+        "",
+        "subject = Paths().path()",
+        "",
+      ].join("\n"),
+    });
+    expect(literalOf(subject("app.py"))).toBe("/v1/x");
+  });
+
   it("reads a module constant from inside a function", async () => {
     const { subject } = await projectValues({
       "app.py": [

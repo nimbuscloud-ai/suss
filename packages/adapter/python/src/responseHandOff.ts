@@ -16,8 +16,8 @@ import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
 
 import { field, rangeOf } from "./ast.js";
 import { callArguments, parameterShapes } from "./facts/values.js";
+import { takesReceiver } from "./receivers.js";
 import { calledDefinition, writtenNodeOf } from "./values/evaluator.js";
-import { takesReceiver } from "./values/lowering.js";
 
 import type { Database } from "@suss/datalog";
 import type { HandOffCall, RawBranch } from "@suss/extractor";

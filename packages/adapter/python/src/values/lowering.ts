@@ -20,8 +20,9 @@ import {
   stringLiteralValue,
 } from "../ast.js";
 import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
-import { parameterShapes, receiverFormOf } from "../facts/values.js";
+import { parameterShapes } from "../facts/values.js";
 import { exceptsAround } from "../handlers.js";
+import { takesReceiver, writtenReceiver } from "../receivers.js";
 import { declaredValueOf } from "./declaredType.js";
 import { pythonTruthiness } from "./truthiness.js";
 
@@ -317,7 +318,8 @@ function callExpression(
     (callee, argumentList) => {
       const peeledCallee = peelValue(callee);
       const listed = argumentList.type === "argument_list";
-      const args = listed ? argumentsOf(argumentList) : [];
+      const receiver = listed ? writtenReceiver(node) : null;
+      const args = listed ? argumentsOf(argumentList, receiver) : [];
       const isMethod = peeledCallee.type === "attribute";
       return {
         kind: "call",
@@ -346,10 +348,16 @@ function calleeName(callee: PyNode): string | null {
   return null;
 }
 
-/** The arguments of a call. A `**kwargs` splat could fill any parameter, so it is left out. */
-function argumentsOf(argumentList: PyNode): Element<PyNode>[] {
+/**
+ * The arguments of a call, but for the receiver when the call writes it.
+ * A `**kwargs` splat could fill any parameter, so it is left out.
+ */
+function argumentsOf(
+  argumentList: PyNode,
+  receiver: PyNode | null,
+): Element<PyNode>[] {
   return children(argumentList).flatMap((argument) => {
-    if (argument.type === "dictionary_splat") {
+    if (argument.type === "dictionary_splat" || argument.id === receiver?.id) {
       return [];
     }
     if (argument.type === "keyword_argument") {
@@ -582,18 +590,6 @@ function functionOf(node: PyNode): FunctionShape<PyNode> | null {
     parameters: parameterShapes(node, takesReceiver(node) ? 1 : 0),
     body: blockStatements(field(node, "body")),
   };
-}
-
-/** Whether a call leaves out a definition's first parameter, as it does for every method but a staticmethod. */
-export function takesReceiver(fn: PyNode): boolean {
-  return isMethod(fn) && receiverFormOf(fn) !== null;
-}
-
-/** Whether a definition is written in a class body. */
-export function isMethod(fn: PyNode): boolean {
-  const owner =
-    fn.parent?.type === "decorated_definition" ? fn.parent.parent : fn.parent;
-  return owner?.type === "block" && owner.parent?.type === "class_definition";
 }
 
 function namesMutatedInNestedFunctions(

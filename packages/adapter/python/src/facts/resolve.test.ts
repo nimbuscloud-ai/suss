@@ -1118,6 +1118,56 @@ describe("which parameter the first written argument fills", () => {
       ]),
     ).toEqual(["Ledger"]);
   });
+
+  it.each([
+    ["Base.record(self, ledger, 1)", "Base"],
+    ["Base.record(self, ledger, 1)", "Generic[T], Base[T]"],
+    ["Base.__init__(self, ledger, 1)", "Middle"],
+    ["(lambda: Base.record(self, ledger, 1))()", "Base"],
+  ])("is the one after self in %s, with the bases %s", async (call, bases) => {
+    const method = call.includes("__init__") ? "__init__" : "record";
+    expect(
+      await postedTo([
+        "class Base:",
+        `    def ${method}(self, ledger, count):`,
+        "        ledger.post()",
+        "",
+        "class Middle(Base):",
+        "    pass",
+        "",
+        `class Orders(${bases}):`,
+        "    def close(self, count):",
+        "        ledger = Ledger()",
+        `        ${call}`,
+        "",
+        "    def post(self):",
+        "        pass",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
+
+  it.each([
+    ["a function in a module", "def close(self):", "audit.record(self, 1)"],
+    ["a method of self", "def close(self):", "self.record(self, 1)"],
+    [
+      "a method called through its class in a classmethod",
+      "@classmethod\n    def close(cls):",
+      "Base.record(cls, 1)",
+    ],
+  ])("is self itself for %s", async (_, opening, call) => {
+    const { facts } = await factsFor({
+      "app.py": `import audit\n\nclass Orders(Base):\n    ${opening}\n        ${call}\n`,
+    });
+    expect(facts.facts("callArg").map((row) => row[1])).toEqual(["0", "1"]);
+  });
+
+  it("is the one after self when a method calls another through its own class", async () => {
+    const { facts } = await factsFor({
+      "app.py":
+        "class Orders:\n    def close(self):\n        Orders.record(self, 1)\n",
+    });
+    expect(facts.facts("callArg").map((row) => row[1])).toEqual(["0"]);
+  });
 });
 
 function attributeRead(db: Database, name: string): string {

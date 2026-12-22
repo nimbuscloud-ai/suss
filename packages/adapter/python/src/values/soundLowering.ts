@@ -13,8 +13,9 @@
  */
 
 import { children, field, isAsync } from "../ast.js";
+import { isMethod } from "../receivers.js";
 import { containerUses } from "./containerUses.js";
-import { isMethod, peelValue, pythonLowering } from "./lowering.js";
+import { peelValue, pythonLowering } from "./lowering.js";
 import {
   enclosingRoot,
   isWritten,
