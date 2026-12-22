@@ -34,7 +34,23 @@ import type {
   BehavioralSummary,
   BoundaryBinding,
   Finding,
+  Gap,
 } from "@suss/behavioral-ir";
+
+/**
+ * What each type of gap says about the contract in the handler's own
+ * code, or null when it says nothing about the contract.
+ */
+const ABOUT_THE_CONTRACT: Readonly<
+  Record<Gap["type"], Pick<Finding, "kind" | "severity"> | null>
+> = {
+  unhandledCase: { kind: "providerContractViolation", severity: "error" },
+  // suss couldn't read this part, so the handler may well be right.
+  unreadOutcome: { kind: "lowConfidence", severity: "info" },
+  // What the handler calls doesn't send the response, so a call suss
+  // couldn't follow doesn't put a status in doubt.
+  unfollowedCall: null,
+};
 
 export function checkContractConsistency(
   provider: BehavioralSummary,
@@ -54,26 +70,17 @@ export function checkContractConsistency(
 
   if (!skipSelfComparison) {
     for (const gap of provider.gaps) {
-      // An unread outcome is a part of the handler suss could not read,
-      // so it says nothing about the handler and gets low confidence.
-      if (gap.type === "unreadOutcome") {
-        findings.push({
-          kind: "lowConfidence",
-          boundary,
-          provider: makeSide(provider),
-          consumer: makeSide(consumer),
-          description: gap.description,
-          severity: "info",
-        });
+      const about = ABOUT_THE_CONTRACT[gap.type];
+      if (about === null) {
         continue;
       }
       findings.push({
-        kind: "providerContractViolation",
+        kind: about.kind,
         boundary,
         provider: makeSide(provider),
         consumer: makeSide(consumer),
         description: gap.description,
-        severity: "error",
+        severity: about.severity,
       });
     }
   }
