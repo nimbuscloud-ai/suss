@@ -7,22 +7,15 @@
 import { scalarOf } from "@suss/values";
 
 import { heldAt, keyOfLocal, ownerOf } from "../builders.js";
-import {
-  enclosingFunction,
-  FUNCTION_TYPES,
-  nodeKey,
-  peeledValue,
-} from "../facts/names.js";
+import { enclosingFunction, nodeKey, peeledValue } from "../facts/names.js";
 import { ownNodesOfType } from "../paths/syntax.js";
 import { bindingNameOf, localDeclarationFor } from "../values/bindings.js";
 import {
   calledDefinition,
   evaluatedValue,
   soundValueOf,
-  writtenNodeOf,
 } from "../values/evaluator.js";
-import { isDerived } from "../values/nodes.js";
-import { writesIn } from "../values/writes.js";
+import { declaredValueOf, writesIn } from "../values/writes.js";
 import { variableAt, writesToName } from "./writes.js";
 
 import type { GoFileNames } from "../facts/names.js";
@@ -170,28 +163,28 @@ type WrittenValue = Extract<SentValue, { kind: "written" }>;
 /** The number, string or bool an expression gives on every run, or null. The sound evaluator only reads locals, so what a package constant is part of is worked out here. */
 export function settledScalar(
   { node }: WrittenValue,
-  { db }: GoRun,
+  run: GoRun,
 ): Scalar | null {
-  return settledIn({ db, known: new Map() }, node);
+  return settledIn({ run, known: new Map() }, node);
 }
 
 type Scalar = string | number | boolean;
 
 interface Settling {
-  readonly db: GoRun["db"];
+  readonly run: GoRun;
   /** What each expression settled on, and null for one still being settled. */
   readonly known: Map<number, Scalar | null>;
 }
 
 function settledIn(settling: Settling, node: GoNode): Scalar | null {
-  const { db, known } = settling;
+  const { run, known } = settling;
   const before = known.get(node.id);
   if (before !== undefined) {
     return before;
   }
   known.set(node.id, null);
   const settled =
-    scalarOf(soundValueOf(node, db)) ??
+    scalarOf(soundValueOf(node, run.db)) ??
     (SETTLED_BY[node.type] ?? fromParts)(node, settling);
   known.set(node.id, settled);
   return settled;
@@ -206,17 +199,23 @@ const SETTLED_BY: Record<string, SettledBy> = {
     if (declaration !== undefined) {
       return settledLocal(declaration, settling);
     }
-    return isPackageVariable(node, settling.db)
+    const file = fileNamesOf(node, settling.run);
+    const dotted = (file?.dotImports ?? []).map(({ scope }) => scope);
+    const scopes = file === null ? [] : [file.package.key, ...dotted];
+    return file === null || mayBeVariable(node.text, scopes, settling.run)
       ? null
       : evaluated(node, settling);
   },
-  // `http.StatusOK` and a field are written the same, and only the first starts at a package.
+  // `http.StatusOK` and a field are written the same, and only the first starts at an import.
   selector_expression: (node, settling) => {
     const operand = node.childForFieldName("operand");
-    return operand?.type !== "identifier" ||
-      localDeclarationFor(operand) !== null ||
-      isPackageVariable(operand, settling.db) ||
-      isPackageVariable(node, settling.db)
+    const field = node.childForFieldName("field")?.text ?? "";
+    const binding =
+      operand?.type !== "identifier" || localDeclarationFor(operand) !== null
+        ? undefined
+        : fileNamesOf(node, settling.run)?.imports.get(operand.text);
+    return binding === undefined ||
+      mayBeVariable(field, [binding.scope], settling.run)
       ? null
       : evaluated(node, settling);
   },
@@ -228,7 +227,7 @@ const SETTLED_BY: Record<string, SettledBy> = {
       ? fromParts(node, settling)
       : null,
   call_expression: (node, settling) => {
-    const called = calledDefinition(node, settling.db);
+    const called = calledDefinition(node, settling.run.db);
     return called === null
       ? fromParts(node, settling)
       : settledResult(called, settling);
@@ -237,8 +236,8 @@ const SETTLED_BY: Record<string, SettledBy> = {
 
 const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "!", "^"]);
 
-function evaluated(node: GoNode, { db }: Settling): Scalar | null {
-  return scalarOf(evaluatedValue(node, db));
+function evaluated(node: GoNode, { run }: Settling): Scalar | null {
+  return scalarOf(evaluatedValue(node, run.db));
 }
 
 /** The value of an expression whose parts are all settled. A call's parts are its arguments, since its function's name has no value. */
@@ -269,7 +268,8 @@ function settledResult(fn: GoNode, settling: Settling): Scalar | null {
 /** The value of a local constant, or of a variable written once, where nothing else can write it through a pointer. */
 function settledLocal(declaration: GoNode, settling: Settling): Scalar | null {
   if (declaration.parent?.type === "const_spec") {
-    return evaluated(declaration, settling);
+    const value = declaredValueOf(declaration);
+    return value === undefined ? null : settledIn(settling, value);
   }
   const fn = enclosingFunction(declaration);
   const [only, ...others] = writesToName(declaration);
@@ -285,22 +285,50 @@ function settledLocal(declaration: GoNode, settling: Settling): Scalar | null {
     : settledIn(settling, only.value);
 }
 
-/** Whether a name declared outside every function is a variable, which any function of the run can write. */
-function isPackageVariable(node: GoNode, db: GoRun["db"]): boolean {
-  const written = writtenNodeOf(node, db);
-  if (written === null || isDerived(written)) {
-    return false;
-  }
-  for (let at: GoNode | null = written; at !== null; at = at.parent) {
-    if (at.type === "var_spec") {
-      return true;
-    }
+/**
+ * Whether a package's name may be one declared with `var`, which any
+ * function of the run can write. The facts can't say, since they follow
+ * `var limit = fallback` on to the constant `fallback`.
+ */
+function mayBeVariable(
+  name: string,
+  scopes: readonly (string | null)[],
+  { facts }: GoRun,
+): boolean {
+  const byScope =
+    variablesByScope.get(facts) ??
+    new Map(
+      [...facts.files.values()].flatMap(({ package: one }) =>
+        [one.key, one.testView].map(
+          (scope) => [scope, one.variableNames] as const,
+        ),
+      ),
+    );
+  variablesByScope.set(facts, byScope);
+  return scopes.some(
+    (scope) => scope !== null && byScope.get(scope)?.has(name) === true,
+  );
+}
 
-    if (FUNCTION_TYPES.has(at.type)) {
-      return false;
-    }
-  }
-  return false;
+const variablesByScope = new WeakMap<
+  GoRun["facts"],
+  Map<string | null, ReadonlySet<string>>
+>();
+
+const namesByRoot = new WeakMap<GoRun["read"], Map<number, GoFileNames>>();
+
+/** What the file a node is in can see, or null for a file the run didn't read. */
+function fileNamesOf(node: GoNode, { read, facts }: GoRun): GoFileNames | null {
+  const byRoot =
+    namesByRoot.get(read) ??
+    new Map(
+      read.files.flatMap(({ path, root }) => {
+        const names = facts.files.get(path);
+        return names === undefined ? [] : [[root.id, names] as const];
+      }),
+    );
+  namesByRoot.set(read, byRoot);
+  return byRoot.get(node.tree.rootNode.id) ?? null;
 }
 
 /** A text two values share when they send the same thing. */

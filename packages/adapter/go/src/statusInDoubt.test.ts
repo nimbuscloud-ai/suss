@@ -201,6 +201,16 @@ func byName(w http.ResponseWriter, r *http.Request) {
 	refuse()
 	w.WriteHeader(201)
 }
+
+func byMethod(w http.ResponseWriter, r *http.Request) {
+	audit.Each(w.WriteHeader)
+	w.WriteHeader(201)
+}
+
+func byHeader(w http.ResponseWriter, r *http.Request) {
+	audit.Each(w.Header)
+	w.WriteHeader(201)
+}
 `);
 
     expect(found).toEqual({
@@ -208,6 +218,8 @@ func byName(w http.ResponseWriter, r *http.Request) {
       changedBeside: ["unread status when always"],
       byLibrary: ["201 (in doubt) when always"],
       byName: ["500 when always"],
+      byMethod: ["201 (in doubt) when always"],
+      byHeader: ["201 when always"],
     });
   });
 
@@ -506,6 +518,199 @@ func fromList(w http.ResponseWriter, r *http.Request) { lastOf(w, 200) }
       byPointer: ["unread code when always"],
       byLiteral: ["unread code when always"],
       fromList: ["unread _, code = range []int{201, 500} when always"],
+    });
+  });
+});
+
+describe("a status in a variable", () => {
+  it("is certain when it is a constant, or written once from one", async () => {
+    const found = await sentByHandlers(`
+const refused = 403
+
+func codeOf() int { return refused }
+
+func constant(w http.ResponseWriter, r *http.Request) { w.WriteHeader(refused) }
+
+func once(w http.ResponseWriter, r *http.Request) {
+	code := refused + 6
+	w.WriteHeader(code)
+}
+
+func local(w http.ResponseWriter, r *http.Request) {
+	const code = refused
+	w.WriteHeader(code)
+}
+
+func byHelper(w http.ResponseWriter, r *http.Request) {
+	code := codeOf()
+	w.WriteHeader(code)
+}
+
+func inOrder(w http.ResponseWriter, r *http.Request) {
+	code := 200
+	code = 404
+	w.WriteHeader(code)
+}
+`);
+
+    expect(found).toEqual({
+      constant: ["403 when always"],
+      once: ["409 when always"],
+      local: ["403 when always"],
+      byHelper: ["403 when always"],
+      inOrder: ["404 when always"],
+    });
+  });
+
+  it("is unread when a run can give it another value", async () => {
+    const found = await sentByHandlers(`
+const refused = 403
+
+var limit = 429
+
+func init() { limit = 503 }
+
+func codeOf(r *http.Request) int {
+	if r.Method == "PUT" {
+		return audit.Code()
+	}
+	return refused
+}
+
+func variable(w http.ResponseWriter, r *http.Request) { w.WriteHeader(limit) }
+
+var chosen = refused
+
+func setUp() { audit.Fill(&chosen) }
+
+func fromConstant(w http.ResponseWriter, r *http.Request) { w.WriteHeader(chosen) }
+
+func received(w http.ResponseWriter, r *http.Request) {
+	code := 200
+	select {
+	case code = <-audit.Codes():
+	default:
+	}
+	w.WriteHeader(code)
+}
+
+func inSelect(w http.ResponseWriter, r *http.Request) {
+	code := 200
+	select {
+	case <-r.Context().Done():
+		code = 503
+	default:
+	}
+	w.WriteHeader(code)
+}
+
+func pointed(w http.ResponseWriter, r *http.Request) {
+	code := refused
+	set := struct{ code *int }{&code}
+	*set.code = 500
+	w.WriteHeader(code)
+}
+
+func byHelper(w http.ResponseWriter, r *http.Request) { w.WriteHeader(codeOf(r)) }
+
+func fromChannel(w http.ResponseWriter, r *http.Request) { w.WriteHeader(<-audit.Codes()) }
+
+func inList(w http.ResponseWriter, r *http.Request) { w.WriteHeader([]int{201, 500}[len(r.Method)]) }
+
+func twoResults(w http.ResponseWriter, r *http.Request) {
+	code, err := audit.Lookup()
+	w.WriteHeader(code)
+	audit.Log(err)
+}
+`);
+
+    expect(found).toEqual({
+      variable: ["unread limit when always"],
+      fromConstant: ["unread chosen when always"],
+      received: ["unread code when always"],
+      inSelect: ["unread code when always"],
+      pointed: ["unread code when always"],
+      byHelper: ["unread codeOf(r) when always"],
+      fromChannel: ["unread <-audit.Codes() when always"],
+      inList: ["unread []int{201, 500}[len(r.Method)] when always"],
+      twoResults: ["unread code when always"],
+    });
+  });
+
+  it("is read from another package's constant, and unread from its variable", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"net/http"
+
+	"example.com/app/codes"
+	. "example.com/app/shared"
+)
+
+func constant(w http.ResponseWriter, r *http.Request) { w.WriteHeader(codes.Refused) }
+
+func variable(w http.ResponseWriter, r *http.Request) { w.WriteHeader(codes.Chosen) }
+
+func dotted(w http.ResponseWriter, r *http.Request) { w.WriteHeader(Shared) }
+
+func dottedVariable(w http.ResponseWriter, r *http.Request) { w.WriteHeader(Changed) }
+`,
+      "codes/codes.go": `package codes
+
+const Refused = 403
+
+var Chosen = Refused
+`,
+      "shared/shared.go": `package shared
+
+const Shared = 409
+
+var Changed = Shared
+`,
+    });
+    const read = async (name: string) =>
+      sent(
+        await branchesOf(
+          project,
+          "app/app.go",
+          `func ${name}(`,
+          NET_HTTP,
+          WRITER,
+        ),
+      );
+
+    expect(await read("constant")).toEqual(["403 when always"]);
+    expect(await read("variable")).toEqual(["unread codes.Chosen when always"]);
+    expect(await read("dotted")).toEqual(["409 when always"]);
+    expect(await read("dottedVariable")).toEqual([
+      "unread Changed when always",
+    ]);
+  });
+
+  it("is unread on a builder whose field steps down or comes from a type switch", async () => {
+    const found = await sentByHandlers(`
+func steppedDown(w http.ResponseWriter, r *http.Request) {
+	p := to(w)
+	p.status--
+	p.send()
+}
+
+func byType(w http.ResponseWriter, r *http.Request) {
+	var kept any = to(w)
+	switch p := kept.(type) {
+	case *reply:
+		p.send()
+	}
+}
+`);
+
+    expect(found).toEqual({
+      steppedDown: ["unread p.status when always"],
+      byType: [
+        "unread kept (unread) when kept is *reply",
+        "unread kept (unread) when not kept is *reply",
+      ],
     });
   });
 });
