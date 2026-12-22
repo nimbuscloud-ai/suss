@@ -120,6 +120,13 @@ func succeeded(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too late", 500)
 	}
 }
+
+func goesOn(w http.ResponseWriter, r *http.Request) {
+	if err := json.NewEncoder(w).Encode(one); err != nil {
+		log.Println(err)
+	}
+	http.Error(w, "too late", 500)
+}
 `);
 
     expect(found).toEqual({
@@ -128,7 +135,40 @@ func succeeded(w http.ResponseWriter, r *http.Request) {
       returnedFrom: SENT_ONCE,
       ignored: SENT_ONCE,
       succeeded: SENT_ONCE,
+      goesOn: SENT_ONCE,
     });
+  });
+
+  it("is sent only where nothing is deferred for the error", async () => {
+    const found = await sentBy(`
+func deferred(w http.ResponseWriter, r *http.Request) {
+	if err := json.NewEncoder(w).Encode(one); err != nil {
+		defer http.Error(w, "no", 500)
+		return
+	}
+}
+`);
+
+    expect(found).toEqual({
+      deferred: [
+        "200 when not err != nil",
+        "unread json.NewEncoder(w).Encode(one) (unread) when err != nil",
+      ],
+    });
+  });
+
+  it("is followed by the status that is picked for the error", async () => {
+    const found = await sentBy(`
+func picked(w http.ResponseWriter, r *http.Request) {
+	code := 404
+	if err := json.NewEncoder(w).Encode(one); err != nil {
+		code = 500
+	}
+	http.Error(w, "no", code)
+}
+`);
+
+    expect(found).toEqual({ picked: SENT_OR_FAILED });
   });
 
   it("is sent where a longer test of the error isn't met", async () => {

@@ -270,7 +270,7 @@ export function readBody(scope: FollowingScope): BodyRead {
   const noteReturned = (statement: GoNode | null) => {
     for (const path of onPaths(statement)) {
       const one = returnedOn(path, statement);
-      if (!onlyFailed(path.state, path.failures)) {
+      if (!onlyFailed(one.ending.state, path.failures)) {
         noteSentAfter(seen, path.failures);
         returned.push(one);
         continue;
@@ -283,9 +283,10 @@ export function readBody(scope: FollowingScope): BodyRead {
   };
   const noteFailed = (statement: GoNode) => {
     for (const path of onPaths(statement, null, statement)) {
-      if (onlyFailed(path.state, path.failures)) {
+      const one = returnedOn(path, statement);
+      if (onlyFailed(one.ending.state, path.failures)) {
         path.failures.forEach(({ call }) => seen.returned.add(call));
-        failed.push(returnedOn(path, statement));
+        failed.push(one);
       }
     }
   };

@@ -6,7 +6,7 @@
  * A function can also return the error, as `writeJSON` often does, and
  * then its caller is the one that tests it. An error that nobody tests is
  * taken as one that never comes, so `Encode(v)` as a statement of its own
- * is a response.
+ * is a response. So is one whose error is only logged.
  */
 
 import { IdMap, IdSet } from "@suss/extractor";
