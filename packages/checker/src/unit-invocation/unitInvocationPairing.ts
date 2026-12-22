@@ -21,12 +21,12 @@ import {
   type InteractionIndex,
   type InteractionRecord,
   interactionsOf,
-  providersOf,
 } from "../interactions/dispatcher.js";
 
 import type {
   BehavioralSummary,
   BoundaryBinding,
+  DeployableUnit,
   Finding,
   UnitInvocationSemantics,
 } from "@suss/behavioral-ir";
@@ -47,25 +47,25 @@ export function checkUnitInvocation(
   compared?: ComparedPair[],
 ): Finding[] {
   const idx = index ?? buildInteractionIndex(summaries);
-  const units = unitsByKey(providersOf(idx, "unit-invocation"));
+  const units = deployedUnits(summaries);
   const findings: Finding[] = [];
 
   for (const invoke of groundedInvokes(idx, summaries)) {
     if (invoke.key === null) {
       continue;
     }
+
     const reached = units.get(invoke.key);
     if (reached === undefined) {
       findings.push(makeUnknownTargetFinding(invoke));
       continue;
     }
-    for (const unit of reached) {
-      compared?.push({
-        key: invoke.key,
-        provider: summaryIdentifier(unit),
-        consumer: summaryIdentifier(invoke.record.summary),
-      });
-    }
+
+    compared?.push({
+      key: invoke.key,
+      provider: summaryIdentifier(reached),
+      consumer: summaryIdentifier(invoke.record.summary),
+    });
   }
 
   return findings;
@@ -136,26 +136,65 @@ function groundedInvokes(
   return invokes;
 }
 
-/** The units in the run, by the key their own binding gives. */
-function unitsByKey(
-  units: BehavioralSummary[],
-): ReadonlyMap<string, BehavioralSummary[]> {
-  const byKey = new Map<string, BehavioralSummary[]>();
-  for (const unit of units) {
-    const semantics = unit.identity.boundaryBinding?.semantics;
-    if (semantics?.name !== "unit-invocation") {
+/**
+ * Every unit the run deploys, with the one summary an invoke of it is
+ * compared with.
+ *
+ * A function that a queue or a route also triggers is bound to that
+ * boundary, so its binding doesn't say it can be invoked. The deployed
+ * unit on its identity does, in code and in a template.
+ */
+function deployedUnits(
+  summaries: BehavioralSummary[],
+): ReadonlyMap<string, BehavioralSummary> {
+  const byKey = new Map<string, BehavioralSummary>();
+  for (const summary of summaries) {
+    const unit = deployedUnitOf(summary);
+    if (unit === null) {
       continue;
     }
-    if (semantics.instanceName === null) {
-      continue;
+
+    const key = unitIdentityKey(unit.deploymentTarget, unit.instanceName);
+    const known = byKey.get(key);
+    if (known === undefined || standInRank(summary) < standInRank(known)) {
+      byKey.set(key, summary);
     }
-    const key = unitIdentityKey(
-      semantics.deploymentTarget,
-      semantics.instanceName,
-    );
-    byKey.set(key, [...(byKey.get(key) ?? []), unit]);
   }
   return byKey;
+}
+
+/** The unit a summary is deployed as. A summary read from a file may give it only in its binding. */
+function deployedUnitOf(summary: BehavioralSummary): DeployableUnit | null {
+  if (summary.identity.deployableUnit !== undefined) {
+    return summary.identity.deployableUnit;
+  }
+
+  const semantics = summary.identity.boundaryBinding?.semantics;
+  if (semantics?.name !== "unit-invocation") {
+    return null;
+  }
+
+  if (semantics.instanceName === null) {
+    return null;
+  }
+
+  return {
+    deploymentTarget: semantics.deploymentTarget,
+    instanceName: semantics.instanceName,
+  };
+}
+
+/**
+ * Which of a unit's summaries an invoke is compared with, lowest first.
+ * Code comes before a template, because the code is what runs. After
+ * that, a summary of the function comes before one of an event on it.
+ */
+function standInRank(summary: BehavioralSummary): number {
+  const declared = summary.confidence.source === "declared" ? 2 : 0;
+  const semantics = summary.identity.boundaryBinding?.semantics.name;
+  const describesTheUnit =
+    semantics === "unit-invocation" || semantics === "runtime-config";
+  return declared + (describesTheUnit ? 0 : 1);
 }
 
 function makeUnknownTargetFinding(invoke: InvokeRecord): Finding {
