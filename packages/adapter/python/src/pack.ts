@@ -533,18 +533,34 @@ export interface PyRegisteringCall {
   catches?: readonly EntryPick[];
 }
 
+/** One order of a call's positional arguments, by index: the one that is always text, and the one giving the status. */
+export interface PyStatusOrder {
+  text: number;
+  status: number;
+}
+
 /**
  * One callable that ends the request, and where it takes the status. A
  * call can pass the status by keyword or by position, so a pattern can
  * declare both. When a call writes both, the keyword is used.
  */
 export interface PyStatusCall {
-  /** The callee as the file imports it, module and name together, `fastapi.HTTPException`. */
+  /**
+   * The callee as the file imports it, module and name together,
+   * `fastapi.HTTPException`. A method is listed under the class its
+   * object is built from, `flask_restx.Namespace.abort`.
+   */
   callee: string;
   /** The keyword whose value gives the status, FastAPI's `status_code`. */
   statusKeyword?: string;
   /** The index of the positional argument giving the status, 0 for `abort(404)`. */
   statusArgument?: number;
+  /**
+   * The orders the call takes its positional arguments in, for a callee
+   * that takes more than one, in place of `statusArgument`. The library
+   * picks the first order whose `text` argument is a string.
+   */
+  statusOrders?: readonly PyStatusOrder[];
   /** What the library sends when the call states no status of its own. */
   defaultStatusCode?: number;
   /** The keyword whose value a returned response sends as a JSON body, FastAPI's `content`. */
@@ -632,6 +648,12 @@ export interface DecoratedFunctionRoute extends RouteConventions {
   /** How the library that validates the route's request and serializes its response decides a model's keys. Unset reads every class as its annotated attributes. */
   models?: PyModelLibrary;
   statusCodeKeyword?: string;
+  /**
+   * The keyword that says which class in `responseConstructors` a value
+   * the handler returns is sent as, FastAPI's `response_class`. That
+   * class's default status applies when the route states none.
+   */
+  responseClassKeyword?: string;
   /**
    * The keyword whose dictionary lists statuses a route may respond
    * with, FastAPI's `responses`, on the route decorator, its router, a

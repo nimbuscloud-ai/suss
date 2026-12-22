@@ -23,6 +23,7 @@ import type {
   PyLibraryException,
   PyServedBeside,
   PyServingCall,
+  PyStatusCall,
   PythonPack,
   PyWrapperForm,
   RouterUnreadWords,
@@ -35,7 +36,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "8";
+const VERSION = "9";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -521,6 +522,70 @@ export const PYDANTIC_MODELS: ModelLibrary = {
   },
 };
 
+/** What one of Starlette's response classes sends when it's built with no status, and whether its content goes out as JSON. */
+interface ResponseClass {
+  defaultStatusCode: number;
+  sendsJson: boolean;
+}
+
+const PLAIN: ResponseClass = { defaultStatusCode: 200, sendsJson: false };
+const JSON_BODY: ResponseClass = { defaultStatusCode: 200, sendsJson: true };
+
+const RESPONSE_CLASSES: Record<string, ResponseClass> = {
+  Response: PLAIN,
+  HTMLResponse: PLAIN,
+  PlainTextResponse: PLAIN,
+  JSONResponse: JSON_BODY,
+  ORJSONResponse: JSON_BODY,
+  UJSONResponse: JSON_BODY,
+  RedirectResponse: { defaultStatusCode: 307, sendsJson: false },
+  StreamingResponse: PLAIN,
+  FileResponse: PLAIN,
+};
+
+const RESPONSE_MODULES = [
+  "fastapi",
+  "starlette.responses",
+  "fastapi.responses",
+];
+
+/** Every one of these classes takes its content first and its status second. */
+function responseConstructor(
+  callee: string,
+  { defaultStatusCode, sendsJson }: ResponseClass,
+): PyStatusCall {
+  return {
+    callee,
+    statusKeyword: "status_code",
+    statusArgument: 1,
+    defaultStatusCode,
+    ...(sendsJson ? { bodyKeyword: "content", bodyArgument: 0 } : {}),
+  };
+}
+
+/** The responses a route may build and return, which FastAPI sends with their own status and not the decorator's. */
+export const RESPONSE_CONSTRUCTORS: PyStatusCall[] = [
+  ...RESPONSE_MODULES.flatMap((module) =>
+    Object.entries(RESPONSE_CLASSES).map(([name, sent]) =>
+      responseConstructor(`${module}.${name}`, sent),
+    ),
+  ),
+  ...["sse_starlette", "sse_starlette.sse"].map((module) =>
+    responseConstructor(`${module}.EventSourceResponse`, PLAIN),
+  ),
+  // `TemplateResponse("page.html", context, 404)`, and since Starlette
+  // 0.29 `TemplateResponse(request, "page.html", context, 404)`.
+  ...["fastapi.templating", "starlette.templating"].map((module) => ({
+    callee: `${module}.Jinja2Templates.TemplateResponse`,
+    statusKeyword: "status_code",
+    statusOrders: [
+      { text: 0, status: 2 },
+      { text: 1, status: 3 },
+    ],
+    defaultStatusCode: 200,
+  })),
+];
+
 /** How a route's decorator says FastAPI sends its response model, under its alias unless the route says otherwise. */
 export const RESPONSE_MODEL_OPTIONS: ResponseModelOptions = {
   byAlias: { keyword: "response_model_by_alias", unstated: true },
@@ -530,23 +595,7 @@ export const RESPONSE_MODEL_OPTIONS: ResponseModelOptions = {
   include: "response_model_include",
   exclude: "response_model_exclude",
   everyItem: "__all__",
-  sentAsWritten: [
-    ...["fastapi", "starlette.responses", "fastapi.responses"].flatMap(
-      (module) => [
-        `${module}.Response`,
-        `${module}.HTMLResponse`,
-        `${module}.JSONResponse`,
-        `${module}.ORJSONResponse`,
-        `${module}.UJSONResponse`,
-        `${module}.PlainTextResponse`,
-        `${module}.RedirectResponse`,
-        `${module}.StreamingResponse`,
-        `${module}.FileResponse`,
-      ],
-    ),
-    "sse_starlette.EventSourceResponse",
-    "sse_starlette.sse.EventSourceResponse",
-  ],
+  sentAsWritten: RESPONSE_CONSTRUCTORS.map(({ callee }) => callee),
 };
 
 /** FastAPI's exception and Starlette's, which it inherits from. */
@@ -596,6 +645,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
         responseModelOptions: RESPONSE_MODEL_OPTIONS,
         models: PYDANTIC_MODELS,
         statusCodeKeyword: "status_code",
+        responseClassKeyword: "response_class",
         responsesKeyword: "responses",
         // FastAPI re-exports Starlette's class, and a project may import
         // it from either module.
@@ -612,26 +662,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
           },
         ],
         libraryExceptions: LIBRARY_EXCEPTIONS,
-        // A route may respond by returning one of these built with a status.
-        responseConstructors: [
-          { callee: "fastapi.Response", statusKeyword: "status_code" },
-          {
-            callee: "starlette.responses.Response",
-            statusKeyword: "status_code",
-          },
-          {
-            callee: "fastapi.responses.JSONResponse",
-            statusKeyword: "status_code",
-            bodyKeyword: "content",
-            bodyArgument: 0,
-          },
-          {
-            callee: "starlette.responses.JSONResponse",
-            statusKeyword: "status_code",
-            bodyKeyword: "content",
-            bodyArgument: 0,
-          },
-        ],
+        responseConstructors: RESPONSE_CONSTRUCTORS,
         // `response.status_code = 202` on the `Response` FastAPI hands a
         // route is the status of whatever the route returns, ahead of the
         // decorator's.
