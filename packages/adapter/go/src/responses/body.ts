@@ -93,6 +93,9 @@ function conditionReaderOf(run: GoRun): ReturnType<typeof unitConditionReader> {
 const PANICKED_AFTER =
   "a panic can come after another status is sent, and then this one isn't";
 
+const DROPPED =
+  "the error is returned to code that may not return it unchanged, and then this status isn't sent";
+
 const MAY_HAVE_SENT =
   "the response before it failed, and suss can't tell whether that was after its status was sent";
 
@@ -235,12 +238,23 @@ export function readBody(scope: FollowingScope): BodyRead {
     if (sends !== undefined) {
       const isItself = (step: Step) =>
         step.kind === "responded" && step.call.id === sends.call.id;
+      const stateOf = (state: PathState) =>
+        sends.mayBeDropped === true
+          ? withMark(state, { kind: "unread", call: sends.call, why: DROPPED })
+          : state;
       own.push(
         ...onPaths(statement, isItself).map(({ conditions, state }) => ({
-          ...branchOf(conditions, terminalOn(state, sends, scope), sends.call),
+          ...branchOf(
+            conditions,
+            terminalOn(stateOf(state), sends, scope),
+            sends.call,
+          ),
           ...placedIn(statement),
         })),
       );
+    }
+
+    if (sends !== undefined && sends.mayBeDropped !== true) {
       continue;
     }
 

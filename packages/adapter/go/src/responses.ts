@@ -16,6 +16,7 @@ import { factSourceOf } from "./factSource.js";
 import { bodyReadingIn } from "./paths/bodyPaths.js";
 import { readBody } from "./responses/body.js";
 import { followingScope, newTrail } from "./responses/helpers.js";
+import { errorsSentByUnit } from "./responses/passedOn.js";
 import { firstUnread, hasSent, withoutCopies } from "./responses/state.js";
 import {
   sentTerminal,
@@ -78,6 +79,7 @@ export function goResponseBranches(
       patterns,
       given: unitObjects(fn, file, parameters, addressesOf(patterns)),
       passed: new Map(),
+      errorsSent: errorsSentByUnit(fn),
     },
     newTrail(),
   );

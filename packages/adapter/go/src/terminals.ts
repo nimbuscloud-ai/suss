@@ -184,7 +184,11 @@ export interface GoResponseScope {
   readonly kept: KeptValues;
   /** Added to while the function's body is read. */
   readonly readBack: FieldsReadBack;
+  readonly errorsSent: ErrorsSent;
 }
+
+/** Whether an error a function returns gets back to the framework, which responds with it. */
+export type ErrorsSent = "always" | "maybe" | "never";
 
 /** The fields a function stored a value in and then read it back from, by their builder. */
 export type FieldsReadBack = Map<string, Set<string>>;
@@ -207,6 +211,8 @@ export interface GoTerminalCall {
   /** The status the call writes itself, or null for one it leaves to an earlier write or the pattern's default. */
   readonly status: StatusCode;
   readonly body: RawTerminal["body"];
+  /** Set for an error the function returns to a caller that may do something else with it. Its paths also go on. */
+  readonly mayBeDropped?: boolean;
 }
 
 /** A call that sets the status a later terminal sends. */
@@ -376,6 +382,7 @@ interface Matched {
   readonly bodyCall: GoNode;
   /** The body, when the match reads it some other way than an argument. */
   readonly body?: RawTerminal["body"];
+  readonly mayBeDropped?: boolean;
 }
 
 type CallMatcher<M extends TerminalMatch = TerminalMatch> = (
@@ -549,11 +556,15 @@ const MATCHERS: CallMatchers = {
     }
     return { statusCall: first, bodyCall: last };
   },
-  functionCall: (call, match, scope) =>
-    callsFunction(call, match.functionName, match.requiresImport, scope) &&
-    sendsThisResponse(call, scope)
-      ? { statusCall: call, bodyCall: call }
-      : null,
+  functionCall: (call, match, scope) => {
+    if (!callsFunction(call, match.functionName, match.requiresImport, scope)) {
+      return null;
+    }
+    const sent = sentBy(call, scope);
+    return sent === "never"
+      ? null
+      : { statusCall: call, bodyCall: call, mayBeDropped: sent === "maybe" };
+  },
   parameterArgumentCall: (call, match, scope) =>
     isPassedObjectAt(call, match, scope) &&
     callsLibrary(call, match.callee, scope) &&
@@ -575,18 +586,29 @@ const UNREAD_BODY: RawTerminal["body"] = {
 };
 
 /**
- * Whether a call like `http.Error(w, "no", 500)` is passed the response
- * object. One that is passed another writer, such as a test's recorder,
- * sends nothing here. A function that was never given the response object
- * can't tell, and then the call counts.
+ * Whether a call a pack lists by its function sends this response. One
+ * like `http.Error(w, "no", 500)` does when it is passed the response
+ * object, and not when it is passed another writer. One like
+ * `web.NewHTTPError(400)` makes an error, which the framework sends when
+ * the function returns it. A function that was never given the response
+ * object can't tell, and then the call counts.
  */
-function sendsThisResponse(call: GoNode, scope: GoResponseScope): boolean {
+function sentBy(call: GoNode, scope: GoResponseScope): ErrorsSent {
+  const isPassedResponse = argumentsOf(call).some((argument) => {
+    const held = heldAt(argument, scope);
+    return held?.kind === "response" && held.through?.by !== "encoder";
+  });
+  if (isPassedResponse || !isGivenResponse(scope)) {
+    return "always";
+  }
+  return isReturned(call) ? scope.errorsSent : "never";
+}
+
+/** Whether the function returns what a call gives back, or what a chain of calls on it does. */
+function isReturned(call: GoNode): boolean {
+  const list = chainFrom(call).parent;
   return (
-    !isGivenResponse(scope) ||
-    argumentsOf(call).some((argument) => {
-      const held = heldAt(argument, scope);
-      return held?.kind === "response" && held.through?.by !== "encoder";
-    })
+    list?.type === "expression_list" && list.parent?.type === "return_statement"
   );
 }
 
@@ -692,7 +714,8 @@ function sendingAt(
     if (matched !== null) {
       const status = statusOf(extraction, matched.statusCall, scope);
       const body = matched.body ?? bodyOf(extraction, matched.bodyCall, scope);
-      return { call, pattern, status, body };
+      const { mayBeDropped = false } = matched;
+      return { call, pattern, status, body, mayBeDropped };
     }
   }
   return null;

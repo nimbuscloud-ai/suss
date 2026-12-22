@@ -63,10 +63,12 @@ export function bodyStepsOf(
         at: node,
       } as const,
     })),
-    ...terminals.map(({ call: node }) => ({
-      node,
-      step: { kind: "responded", call: node } as const,
-    })),
+    ...terminals
+      .filter(({ mayBeDropped }) => mayBeDropped !== true)
+      .map(({ call: node }) => ({
+        node,
+        step: { kind: "responded", call: node } as const,
+      })),
     ...followed.flatMap((one) =>
       stepsOfCall(one).map((step) => ({ node: one.call, step })),
     ),

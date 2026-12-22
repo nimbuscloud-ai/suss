@@ -13,6 +13,7 @@ import {
   NET_HTTP,
   ROUTER,
   sent,
+  sentByHandlers,
   WRITER,
 } from "./__fixtures__/responseUnits.js";
 import { goResponseBranches } from "./responses.js";
@@ -193,6 +194,141 @@ func admin(w http.ResponseWriter, r *http.Request) {
     );
 
     expect(sent(branches)).toEqual(["403 when always"]);
+  });
+
+  it("reads an error the framework sends where the handler or its helper returns it, and nowhere else", async () => {
+    const returnsErrors: GoResponsePatterns = {
+      terminals: [
+        ...ROUTER.terminals,
+        {
+          kind: "response",
+          match: {
+            type: "functionCall",
+            functionName: "NewHTTPError",
+            requiresImport: ["example.com/web"],
+          },
+          extraction: { statusCode: { from: "argument", position: 0 } },
+        },
+      ],
+    };
+    const source = `package app
+
+import "example.com/web"
+
+func bind(c *web.Context) (string, error) {
+	if c.Param("name") == "" {
+		return "", web.NewHTTPError(422, "no name").SetInternal(nil)
+	}
+	return c.Param("name"), nil
+}
+
+func create(c *web.Context) error {
+	if c.Param("id") == "" {
+		return web.NewHTTPError(400, "no id")
+	}
+	name, err := bind(c)
+	if err != nil {
+		return err
+	}
+	return c.JSON(201, name)
+}
+
+func allow(c *web.Context) error { return web.NewHTTPError(403, "no") }
+
+func direct(c *web.Context) error { return allow(c) }
+
+func inHeader(c *web.Context) error {
+	if err := allow(c); err != nil {
+		return err
+	}
+	return c.JSON(200, nil)
+}
+
+func afterLogging(c *web.Context) error {
+	err := direct(c)
+	if err != nil {
+		web.Log(err)
+		return err
+	}
+	return c.JSON(200, nil)
+}
+
+func respondedFirst(c *web.Context) error {
+	if err := allow(c); err != nil {
+		c.JSON(500, nil)
+		return err
+	}
+	return c.JSON(200, nil)
+}
+
+func replaced(c *web.Context) error {
+	if err := allow(c); err != nil {
+		return c.JSON(500, nil)
+	}
+	return c.JSON(200, nil)
+}
+
+func wrapped(c *web.Context) error {
+	err := allow(c)
+	if err != nil {
+		return web.Wrap(err)
+	}
+	return c.JSON(200, nil)
+}
+
+func ignored(c *web.Context) error {
+	allow(c)
+	return c.JSON(200, nil)
+}
+
+func either(c *web.Context) error {
+	err := allow(c)
+	if err == nil {
+		return c.JSON(200, nil)
+	}
+	return err
+}
+
+func whenLeaving(c *web.Context) (err error) {
+	defer func() { err = web.Wrap(err) }()
+	return web.NewHTTPError(400, "no")
+}
+
+func unsent(c *web.Context) error {
+	web.NewHTTPError(500, "dropped")
+	missing := web.NewHTTPError(404, "logged")
+	web.Log(missing)
+	return c.JSON(200, nil)
+}
+`;
+    const found = await sentByHandlers(
+      { "app/app.go": source },
+      "app/app.go",
+      returnsErrors,
+      CONTEXT,
+    );
+
+    expect(found).toMatchObject({
+      create: [
+        '422 when not c.Param("id") == "", c.Param("name") == ""',
+        '400 when c.Param("id") == ""',
+        '201 when not c.Param("id") == "", not err != nil, not c.Param("name") == ""',
+      ],
+      direct: ["403 when always"],
+      inHeader: ["403 when always"],
+      afterLogging: ["403 when always"],
+      replaced: ["500 when err != nil", "200 when not err != nil"],
+      respondedFirst: [
+        "403 (in doubt) when always",
+        "500 when err != nil",
+        "200 when not err != nil",
+      ],
+      wrapped: ["403 (in doubt) when always", "200 when not err != nil"],
+      ignored: ["200 when always"],
+      either: ["403 (in doubt) when always", "200 when err == nil"],
+      whenLeaving: ["400 (in doubt) when always"],
+      unsent: ["200 when always"],
+    });
   });
 
   it("reads the status argument only when the call passes as many arguments as the pattern asks", async () => {

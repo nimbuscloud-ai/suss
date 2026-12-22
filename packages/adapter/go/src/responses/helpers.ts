@@ -19,6 +19,7 @@ import {
   handedTo,
   targetsOf,
 } from "./handing.js";
+import { errorsSentAt } from "./passedOn.js";
 import { canSend } from "./placing.js";
 import { conditionsForOne, heldByCaller, isRead, withoutAll } from "./state.js";
 import { valueKey } from "./values.js";
@@ -275,8 +276,17 @@ function followedInto(
   }
   const { run, source, patterns } = scope;
   const passed = argumentsPassed(target, call, scope);
+  const errorsSent = errorsSentAt(call, target.fn, scope);
   const read = readHelper(
-    { run, source, patterns, ...target, given: given.given, passed },
+    {
+      run,
+      source,
+      patterns,
+      ...target,
+      given: given.given,
+      passed,
+      errorsSent,
+    },
     trail,
   );
   const { from, copied } = given;
@@ -371,7 +381,7 @@ function neverReturns(scope: ScopeToRead): BodyRead {
   };
 }
 
-/** What makes two calls of a function read the same: the function, what it was given, and any literal it was passed. */
+/** What makes two calls of a function read the same: the function, what it was given, any literal it was passed, and whether its errors are sent. */
 function givenKey(scope: ScopeToRead): string {
   const given = [...scope.given].map(
     ([key, held]) => `${key}=${heldKey(held)}`,
@@ -380,7 +390,7 @@ function givenKey(scope: ScopeToRead): string {
     const literal = literalAt(argument.node, argument.scope);
     return literal === null ? key : `${key}=${literal.literal.id}`;
   });
-  return JSON.stringify([scope.fn.id, given, passed]);
+  return JSON.stringify([scope.fn.id, given, passed, scope.errorsSent]);
 }
 
 /** What a function's paths send and leave behind, whatever their conditions, as text. */
