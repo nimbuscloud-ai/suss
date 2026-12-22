@@ -116,6 +116,36 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read some of the options in /repo/tsconfig.json, because TypeScript says: Unknown compiler option 'erasableSyntaxOnly'",
     },
   ],
+  javascriptLeftOut: [
+    {
+      part: {
+        kind: "javascriptLeftOut",
+        ...api,
+        tsconfig: "services/api/tsconfig.json",
+        included: 12,
+        count: 1324,
+        example: "services/api/server.js",
+        entry: "app",
+      },
+      line: "services/api: 1,324 JavaScript files, such as services/api/server.js, which package.json points to, because services/api/tsconfig.json doesn't include them. To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.",
+      clause:
+        "suss didn't read 1,324 JavaScript files in services/api, such as services/api/server.js, which package.json points to, because services/api/tsconfig.json doesn't include them",
+    },
+    {
+      part: {
+        kind: "javascriptLeftOut",
+        directory: ".",
+        sides: [],
+        tsconfig: "tsconfig.json",
+        included: 12,
+        count: 1,
+        example: "setup.js",
+      },
+      line: "the project root: 1 JavaScript file, setup.js, because tsconfig.json doesn't include it. To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.",
+      clause:
+        "suss didn't read 1 JavaScript file in the project root, setup.js, because tsconfig.json doesn't include it",
+    },
+  ],
   exportsUnread: [
     {
       part: { kind: "exportsUnread", ...api, files: ["src/barrel.ts"] },

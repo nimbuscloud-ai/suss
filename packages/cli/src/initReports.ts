@@ -144,6 +144,9 @@ export function initJson(
         emptyContracts: report.emptyContracts ?? [],
         coveredContracts: report.coveredContracts ?? [],
         emptyExtracts: report.emptyExtracts ?? [],
+        ...(report.javascriptLeftOut === undefined
+          ? {}
+          : { javascriptLeftOut: report.javascriptLeftOut }),
         unnamedLanguages: unnamedLanguages(report),
         ...(report.sharedLibrary === undefined
           ? {}

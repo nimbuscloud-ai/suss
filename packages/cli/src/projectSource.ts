@@ -145,7 +145,7 @@ export function* projectSourceFiles(
   const candidates =
     language === "typescript"
       ? typescriptCandidates(root)
-      : filesInProject(root, root, language, 0);
+      : filesOfProject(root, language);
   for (const file of candidates) {
     if (
       isSameOrUnder(file, root) &&
@@ -169,7 +169,7 @@ export function extractReadsAnything(
   const candidates =
     language === "typescript"
       ? typescriptCandidates(root)
-      : filesInProject(root, root, language, 0);
+      : filesOfProject(root, language);
   for (const file of candidates) {
     if (isSameOrUnder(file, root) && languageOfFile(file) === language) {
       return true;
@@ -209,7 +209,15 @@ function typescriptCandidates(
   if (tsconfig !== null) {
     return readTsconfigFileList(tsconfig);
   }
-  return filesInProject(root, root, "typescript", 0);
+  return filesOfProject(root, "typescript");
+}
+
+/** Every file on disk in the project at `root`, whatever its tsconfig includes, apart from the folders of tests, tooling and build output. */
+export function filesOfProject(
+  root: string,
+  language: Language,
+): Iterable<string> {
+  return filesInProject(root, root, language, 0);
 }
 
 /** Every file under `dir`, stopping at a folder that declares a project of its own in `language`. */

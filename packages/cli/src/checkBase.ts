@@ -23,6 +23,7 @@ import { isSameOrUnder } from "@suss/behavioral-ir/files";
 import { isInlineConfig, packSpecFrom, splitSpec } from "./extract.js";
 import { acquireFolderLock, releaseFolderLock } from "./folderLock.js";
 import { languageOfFile } from "./language.js";
+import { nothingMatchedMessage } from "./nothingMatched.js";
 import { PROJECT_FILE } from "./projectFile.js";
 import { commandFor, declaredReads, readProjectInto } from "./projectRead.js";
 import { UsageError } from "./usageError.js";
@@ -68,7 +69,11 @@ export async function readBase(root: string, ref: string): Promise<BaseRead> {
   const reads = await declaredReads(project);
   if (reads.reads.length === 0) {
     throw new UsageError(
-      `suss didn't find anything in ${project} that matches a pack. There is nothing to read at ${ref}. Run \`suss init\` to see what suss looked for.`,
+      nothingMatchedMessage(
+        project,
+        `There is nothing to read at ${ref}.`,
+        "Run `suss init` to see what suss looked for.",
+      ),
     );
   }
 

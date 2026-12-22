@@ -14,6 +14,7 @@
 
 import { feedbackFor } from "./feedback/feedbackFor.js";
 import { hasReadableSource, LANGUAGES } from "./language.js";
+import { nothingMatchedIn } from "./nothingMatched.js";
 import { sentenceList } from "./sentenceList.js";
 
 import type { RunFinding, RunFindingKind } from "@suss/behavioral-ir";
@@ -106,11 +107,14 @@ export function emptyProjectFinding(root: string): RunFinding {
         feedbackFor("support-request").offer,
     };
   }
+
+  const { problem, fix } = nothingMatchedIn(root);
   return {
     kind: "noPackMatched",
     severity: "error",
-    description: `suss didn't find anything in ${root} that matches a pack. There is nothing to read or compare.`,
+    description: `${problem} There is nothing to read or compare.`,
     remedy:
+      (fix === undefined ? "" : `${fix}\n`) +
       "Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.\n" +
       feedbackFor("support-request").offer,
   };

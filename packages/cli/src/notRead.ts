@@ -8,7 +8,7 @@
  * more than one part on the same line.
  */
 
-import { unreadLine } from "@suss/behavioral-ir";
+import { isUnreadShown, unreadLine } from "@suss/behavioral-ir";
 
 import type { UnreadPart, UnreadRecord } from "@suss/behavioral-ir";
 
@@ -29,7 +29,7 @@ export function notReadLines(
   markedBy: MarkedBy = NOTHING_MARKED,
 ): NotReadLine[] {
   const byLine = new Map<string, UnreadPart[]>();
-  for (const part of record) {
+  for (const part of record.filter(isUnreadShown)) {
     const line = unreadLine(part);
     byLine.set(line, [...(byLine.get(line) ?? []), part]);
   }

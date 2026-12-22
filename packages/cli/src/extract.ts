@@ -21,10 +21,11 @@ import {
   findNearestTsconfig,
   pathFromRun,
   placeOutsideRun,
-  tsconfigProblemsOf,
+  readTsconfig,
   workspaceRootFor,
 } from "@suss/adapter-typescript";
 import {
+  describeJavaScriptLeftOut,
   dropIdleReceivers,
   isTestFile,
   readServedBesideMetadata,
@@ -38,6 +39,7 @@ import {
 } from "@suss/behavioral-ir";
 import {
   isSameOrUnder,
+  pathInProject,
   projectNameOf,
   testFilesUnder,
 } from "@suss/behavioral-ir/files";
@@ -45,6 +47,7 @@ import { formatProfile, profileEvaluationAsync } from "@suss/datalog";
 import {
   evaluatePackHealth,
   formatPackHealth,
+  javascriptLeftOutCheck,
   NOTHING_UNREAD,
   packConfigCheck,
   packPathCheck,
@@ -63,6 +66,7 @@ import {
   readSubmodules,
 } from "./gitSubmodules.js";
 import { packThatIncludes } from "./includedPacks.js";
+import { javascriptLeftOut } from "./javascriptLeftOut.js";
 import { writeSummaries } from "./jsonStream.js";
 import {
   LANGUAGE_LABEL,
@@ -108,6 +112,7 @@ import type {
 } from "@suss/adapter-typescript";
 import type {
   BehavioralSummary,
+  JavaScriptLeftOut,
   RenderNode,
   WrapperReference,
 } from "@suss/behavioral-ir";
@@ -1177,6 +1182,8 @@ interface LanguageRun {
   packPathsMissing: PackPathMissing[];
   /** Errors TypeScript reported reading the run's tsconfig, with absolute paths so two packages' `tsconfig.json` stay apart. */
   tsconfigProblems: TsconfigProblem[];
+  /** JavaScript in the folder that the run's tsconfig doesn't include. */
+  javascriptLeftOut: JavaScriptLeftOut | null;
   /** What the walk of the files couldn't read, reported again when the cache serves the run. */
   unread: RunUnread;
   /** Python manifests read in part. */
@@ -1330,11 +1337,34 @@ async function runTypeScript(
       packs.length > 0 && packs.every((p) => p.discovery.length === 0),
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
-    tsconfigProblems:
-      source.kind === "tsconfig" ? tsconfigProblemsOf(source.path) : [],
+    ...tsconfigLimits(source, runRoot, namedFiles.length > 0),
     unread: reports.unread ?? NOTHING_UNREAD,
     unreadManifests: [],
     packSides: packConfig.sides,
+  };
+}
+
+/** What the run's tsconfig kept it from reading. A run given its files by name read what it was asked to. */
+function tsconfigLimits(
+  source: Source,
+  runRoot: string,
+  filesNamed: boolean,
+): Pick<LanguageRun, "tsconfigProblems" | "javascriptLeftOut"> {
+  if (source.kind === "directory") {
+    return { tsconfigProblems: [], javascriptLeftOut: null };
+  }
+
+  const read = readTsconfig(source.path);
+  return {
+    tsconfigProblems: read.problems,
+    javascriptLeftOut: filesNamed
+      ? null
+      : javascriptLeftOut(
+          source.path,
+          source.walkedDirectory ?? source.root,
+          (file) => pathInProject(file, runRoot),
+          read,
+        ),
   };
 }
 
@@ -1528,13 +1558,18 @@ function languageRun({
   ...run
 }: Omit<
   LanguageRun,
-  "packsNeedingConfig" | "packPathsMissing" | "tsconfigProblems" | "packSides"
+  | "packsNeedingConfig"
+  | "packPathsMissing"
+  | "tsconfigProblems"
+  | "javascriptLeftOut"
+  | "packSides"
 > & { packConfig: PacksOfRun }): LanguageRun {
   return {
     ...run,
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
     tsconfigProblems: [],
+    javascriptLeftOut: null,
     packSides: packConfig.sides,
   };
 }
@@ -1671,6 +1706,7 @@ export async function extract(
     );
   }
 
+  let saidLeftOut = false;
   if (extractionReport !== null) {
     const report = extractionReport as ExtractionReport;
     // With every pack left out, a funnel of zeroes would blame the code
@@ -1681,8 +1717,10 @@ export async function extract(
         formatExtractionReport(
           report,
           run.recognizersOnly ? options.frameworks : undefined,
+          run.javascriptLeftOut,
         ),
       );
+      saidLeftOut = report.emptyStage === "tsconfig";
     }
 
     const threw = report.packs.filter((p) => p.failures.length > 0);
@@ -1705,6 +1743,7 @@ export async function extract(
         packConfigCheck(packsNeedingConfig),
         packPathCheck(packPathsMissing),
         tsconfigCheck(tsconfigProblems),
+        javascriptLeftOutCheck(saidLeftOut ? null : run.javascriptLeftOut),
       ],
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
@@ -1815,6 +1854,7 @@ function writeUnreadRecord(
     packsNeedingConfig: run.packsNeedingConfig,
     packPathsMissing: run.packPathsMissing,
     tsconfigProblems: run.tsconfigProblems,
+    javascriptLeftOut: run.javascriptLeftOut,
     unread: run.unread,
     unreadManifests: run.unreadManifests,
     missingSubmodules: read.submodules
@@ -1976,20 +2016,41 @@ function listOf(items: ReadonlyArray<string>): string {
   return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
+/** Why the run came back empty, more exactly than its stage alone says when the run knows more. */
+function emptyStageDiagnosis(
+  report: ExtractionReport,
+  stage: EmptyStage,
+  recognizerOnlyPacks: ReadonlyArray<string> | undefined,
+  leftOut: JavaScriptLeftOut | null,
+): Diagnosis {
+  if (recognizerOnlyPacks !== undefined && stage === "discovery") {
+    return recognizersOnlyDiagnosis(
+      recognizerOnlyPacks,
+      EXAMPLE_DISCOVERY_PACK.typescript,
+    );
+  }
+
+  if (leftOut !== null && stage === "tsconfig") {
+    const { problem, fix } = describeJavaScriptLeftOut(leftOut);
+    return { problem, fix: { advice: fix } };
+  }
+  return EMPTY_STAGE_COPY[stage](report);
+}
+
 export function formatExtractionReport(
   report: ExtractionReport,
   recognizerOnlyPacks?: ReadonlyArray<string>,
+  leftOut: JavaScriptLeftOut | null = null,
 ): string {
   const lines: string[] = [];
 
   if (report.emptyStage !== null) {
-    const diagnosis =
-      recognizerOnlyPacks !== undefined && report.emptyStage === "discovery"
-        ? recognizersOnlyDiagnosis(
-            recognizerOnlyPacks,
-            EXAMPLE_DISCOVERY_PACK.typescript,
-          )
-        : EMPTY_STAGE_COPY[report.emptyStage](report);
+    const diagnosis = emptyStageDiagnosis(
+      report,
+      report.emptyStage,
+      recognizerOnlyPacks,
+      leftOut,
+    );
     lines.push(...renderDiagnosis(diagnosis));
     lines.push("");
     lines.push("  Where it stopped:");

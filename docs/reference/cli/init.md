@@ -79,6 +79,7 @@ At a monorepo root it also reads the workspace declaration, from `package.json` 
 | Contracts left out | A file or folder where the contract reader didn't find anything it can read, such as a folder of stories whose default export has no `component`, with the reason. |
 | Contracts another file already declares | A file whose boundaries are all in another file read by the same reader. |
 | Code left out | An extract that would have no file to read, such as one for a folder whose nearest tsconfig is above it and leaves it out. |
+| JavaScript left out | How many JavaScript files the tsconfig doesn't include, and [how to read them](/guides/fix-an-empty-run#javascript-left-out). |
 | Contracts for services your code may call | An OpenAPI document that a checked-in client was generated from, with the folder the client is in. |
 | Unread source | A folder with source in it that the printed commands won't read, with the reasons. |
 

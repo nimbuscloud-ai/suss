@@ -1723,6 +1723,7 @@ export {
   distinctTsconfigProblems,
   evaluatePackHealth,
   formatPackHealth,
+  javascriptLeftOutCheck,
   packConfigCheck,
   packGradients,
   packPathCheck,
