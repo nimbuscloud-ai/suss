@@ -60,12 +60,6 @@ type StoredPlace = [file: number, start: number, end: number];
 
 /** One scan's findings as the manifest stores them. */
 export interface ScanRecord {
-  /**
-   * The file the walk came in from, set only when the scan asked which
-   * class a declared shape was given, since the answer depends on it.
-   * Null when the walk started at this body.
-   */
-  from?: string | null;
   /** Each function the body reaches, with the name it was reached by. */
   calls: Array<[...StoredPlace, string]>;
   stops?: UnfollowedCall[];
@@ -152,8 +146,6 @@ export type RecordedScan =
   | {
       kind: "fresh";
       findings: ScanFindings;
-      /** Where the walk came in from, when the findings depend on it. */
-      from: string | null | undefined;
       read: ReadonlySet<string>;
     }
   | { kind: "reused"; unit: UnitRecord<ScanRecord> };
@@ -230,18 +222,6 @@ export function fromScanRecord(
 }
 
 /**
- * Whether a record is still right for a body reached from `cameFrom` this
- * time. Only a scan that asked which class a declared shape was given
- * depends on where the walk came in.
- */
-export function recordValidFrom(
-  record: ScanRecord,
-  cameFrom: string | undefined,
-): boolean {
-  return record.from === undefined || record.from === (cameFrom ?? null);
-}
-
-/**
  * The unit records a write stores for the closure: one per body this run
  * has findings for, then every record still valid that this run did not
  * reach, so a later edit elsewhere can still use it.
@@ -266,7 +246,7 @@ export function closureUnitRecords(
     const deps = depsOf(file, scan.findings, scan.read, references);
     const data = reachesASubclass(key, scan.findings)
       ? recordOnSubclass(scan.findings)
-      : toScanRecord(scan.findings, scan.from, [file, ...deps]);
+      : toScanRecord(scan.findings, [file, ...deps]);
     if (data !== null) {
       units.push({ key, file, deps, data });
     }
@@ -342,7 +322,6 @@ function depsOf(
  */
 export function toScanRecord(
   findings: ScanFindings,
-  from: string | null | undefined,
   files: readonly string[],
 ): ScanRecord | null {
   const indexOf = new Map(files.map((file, i) => [file, i]));
@@ -385,7 +364,6 @@ export function toScanRecord(
   }
 
   return {
-    ...(from === undefined ? {} : { from }),
     calls,
     ...(findings.stops.length === 0 ? {} : { stops: findings.stops }),
     ...(targets.length === 0 ? {} : { targets }),

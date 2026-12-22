@@ -4159,8 +4159,8 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             ...bodyRecognizersOf(frameworks, tallies, projectHelpers),
             thrownStatuses: thrownStatusesOf(frameworks),
             resolution,
-            resolveCallableSources: (value, alsoFrom) =>
-              resolution.resolveCallableSources(value, alsoFrom),
+            resolveCallableSources: (value) =>
+              resolution.resolveCallableSources(value),
             sourceDeclarationsBehind: (declaration) =>
               sourceDeclarationsBehind(declaration, resolution),
           },

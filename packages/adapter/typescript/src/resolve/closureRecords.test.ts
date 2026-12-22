@@ -21,7 +21,6 @@ import {
   closureUnitRecords,
   fromScanRecord,
   type RecordedScan,
-  recordValidFrom,
   type ScanFindings,
   type ScanRecord,
   toScanRecord,
@@ -288,7 +287,7 @@ describe("a scan record", () => {
 
   it("keeps what the scan found through the manifest's JSON", () => {
     const files = ["/entry.ts", "/orders.ts"];
-    const record = toScanRecord(findings, "/entry.ts", files);
+    const record = toScanRecord(findings, files);
     if (record === null) {
       throw new Error("expected a record");
     }
@@ -309,7 +308,7 @@ describe("a scan record", () => {
   });
 
   it("is not written when a finding points at a file the record does not list", () => {
-    expect(toScanRecord(findings, undefined, ["/entry.ts"])).toBeNull();
+    expect(toScanRecord(findings, ["/entry.ts"])).toBeNull();
   });
 
   it("is not used when it points past the files it lists", () => {
@@ -320,17 +319,5 @@ describe("a scan record", () => {
       data: { calls: [[1, 0, 38, "load"]] },
     });
     expect(found).toBeNull();
-  });
-
-  it("applies wherever the walk came from unless the scan asked where", () => {
-    const anywhere: ScanRecord = { calls: [] };
-    const fromEntry: ScanRecord = { from: "/entry.ts", calls: [] };
-    const fromNowhere: ScanRecord = { from: null, calls: [] };
-
-    expect(recordValidFrom(anywhere, "/other.ts")).toBe(true);
-    expect(recordValidFrom(fromEntry, "/entry.ts")).toBe(true);
-    expect(recordValidFrom(fromEntry, "/other.ts")).toBe(false);
-    expect(recordValidFrom(fromNowhere, undefined)).toBe(true);
-    expect(recordValidFrom(fromNowhere, "/entry.ts")).toBe(false);
   });
 });

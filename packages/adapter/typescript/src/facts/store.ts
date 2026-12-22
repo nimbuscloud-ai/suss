@@ -262,8 +262,6 @@ const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
   .map((one) => one.demand);
 
 export interface ExplainCallableOptions {
-  /** A second file to walk out from; see `resolveCallable`. */
-  alsoFrom?: SourceFile;
   /** How many derived nodes deep the proof walk goes; see `proofOf`. */
   maxDepth?: number;
 }
@@ -538,15 +536,9 @@ export class ResolutionStore {
     );
   }
 
-  /**
-   * `alsoFrom` is a second file to walk out from, for a caller that
-   * knows where the value it is asking about was set up. The walk
-   * follows imports outward from the value's own file, so a file that
-   * imports it, and passed something to the constructor, is somewhere
-   * the walk never reaches on its own.
-   */
-  resolveCallable(value: Node, alsoFrom?: SourceFile): Node | null {
-    return onlySource(this.resolveCallableSources(value, alsoFrom));
+  /** The one function the value comes down to, or null when it has none or several. */
+  resolveCallable(value: Node): Node | null {
+    return onlySource(this.resolveCallableSources(value));
   }
 
   /**
@@ -555,17 +547,11 @@ export class ResolutionStore {
    * possible source, which a caller says at the site rather than
    * folding into the same nothing as a chain that went nowhere.
    */
-  resolveCallableSources(value: Node, alsoFrom?: SourceFile): Node[] {
+  resolveCallableSources(value: Node): Node[] {
     const target = factKeyOf(value);
-    const key = `sources|${nodeId(target)}|${alsoFrom?.getFilePath() ?? ""}`;
     return [
-      ...this.remembered(key, () =>
-        this.askAbout(
-          target,
-          "wanted",
-          () => this.lookupSources(target),
-          alsoFrom,
-        ),
+      ...this.remembered(`sources|${nodeId(target)}`, () =>
+        this.askAbout(target, "wanted", () => this.lookupSources(target)),
       ),
     ];
   }
@@ -600,7 +586,7 @@ export class ResolutionStore {
     value: Node,
     options: ExplainCallableOptions = {},
   ): ExplainedResolution | null {
-    const resolved = this.resolveCallable(value, options.alsoFrom);
+    const resolved = this.resolveCallable(value);
     if (resolved === null) {
       return null;
     }
@@ -2634,13 +2620,8 @@ export class ResolutionStore {
     };
   }
 
-  private askAbout<T>(
-    value: Node,
-    question: Question,
-    read: () => T,
-    alsoFrom?: SourceFile,
-  ): T {
-    return this.askAboutAll([value], question, read, alsoFrom);
+  private askAbout<T>(value: Node, question: Question, read: () => T): T {
+    return this.askAboutAll([value], question, read);
   }
 
   /**
@@ -2652,7 +2633,6 @@ export class ResolutionStore {
     values: readonly Node[],
     question: Question,
     read: () => T,
-    alsoFrom?: SourceFile,
   ): T {
     try {
       for (const value of values) {
@@ -2660,9 +2640,7 @@ export class ResolutionStore {
         this.seedValue(value);
       }
       const files = values.map((value) => value.getSourceFile());
-      this.extractDemanded(
-        alsoFrom === undefined ? files : [...files, alsoFrom],
-      );
+      this.extractDemanded(files);
       return read();
     } finally {
       this.forgetQuery();
