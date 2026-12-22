@@ -21,6 +21,7 @@ import {
 import { climbValue } from "../walk/unwrap.js";
 import { isNotYetPlaceholder, writesToBinding } from "./assignments.js";
 import {
+  declarationsAt,
   isInteropHelper,
   type RuntimeLoad,
   runtimeLoadOf,
@@ -182,7 +183,8 @@ function isOneOf(
     : undefined;
   return (
     declaration !== undefined &&
-    root?.getSymbol()?.getDeclarations().includes(declaration) === true
+    root !== undefined &&
+    declarationsAt(root).includes(declaration)
   );
 }
 
@@ -419,8 +421,6 @@ function variableSetTo(value: Node): VariableDeclaration | null {
     return null;
   }
   const target = parent.getLeft();
-  const declarations = Node.isIdentifier(target)
-    ? target.getSymbol()?.getDeclarations()
-    : undefined;
-  return declarations?.find(Node.isVariableDeclaration) ?? null;
+  const declarations = Node.isIdentifier(target) ? declarationsAt(target) : [];
+  return declarations.find(Node.isVariableDeclaration) ?? null;
 }

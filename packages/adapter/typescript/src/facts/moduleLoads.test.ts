@@ -4,9 +4,10 @@
  * call comes out of each.
  */
 
+import { Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
-import { createTestProject } from "@suss/test-project";
+import { createTestProject, testCompilerOptions } from "@suss/test-project";
 
 import { scopeFilesAsModules } from "../bootstrap/moduleScope.js";
 import {
@@ -132,6 +133,26 @@ describe("loadedFileOf", () => {
       `const mine = require("./express"); const theirs = require("express");`,
     );
     expect(moduleLoadsOf(app).map(loadedFileOf)).toEqual([express, undefined]);
+  });
+});
+
+describe("a JavaScript file in a project whose tsconfig leaves JavaScript out", () => {
+  it.each([
+    [
+      `class Service { init() { const { tiers } = require("./tiers"); } }`,
+      ["./tiers: tiers=tiers"],
+    ],
+    [`const x = require("p");\nmodule.exports = x;`, ["p: x=*, x=default"]],
+    [`let x;\nx = require("p");`, ["p:"]],
+  ])("reads %s without asking the checker", (source, expected) => {
+    const project = new Project({
+      useInMemoryFileSystem: true,
+      compilerOptions: { ...testCompilerOptions, allowJs: false },
+    });
+    scopeFilesAsModules(project);
+    const file = project.createSourceFile("/service.js", source);
+
+    expect(spelled(moduleLoadsOf(file))).toEqual(expected);
   });
 });
 

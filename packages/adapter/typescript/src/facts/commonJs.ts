@@ -8,6 +8,7 @@
 
 import { Node, SyntaxKind, ts } from "ts-morph";
 
+import { checkerReads } from "../bootstrap/sourceFileLookup.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import {
@@ -117,12 +118,22 @@ function isModuleRequire(callee: Node): boolean {
   ) {
     return false;
   }
-  const declarations = callee.getSymbol()?.getDeclarations() ?? [];
-  return declarations.every(
+  return declarationsAt(callee).every(
     (declaration) =>
       declaration.getSourceFile().isDeclarationFile() ||
       isMadeByCreateRequire(declaration),
   );
+}
+
+/**
+ * What the checker says a name in a CommonJS file refers to. A tsconfig
+ * that leaves JavaScript out gives nothing here, since the checker throws
+ * on a file its program doesn't have.
+ */
+export function declarationsAt(name: Node): readonly Node[] {
+  return checkerReads(name.getProject(), name.getSourceFile().getFilePath())
+    ? (name.getSymbol()?.getDeclarations() ?? [])
+    : [];
 }
 
 const exportsByFile = createPerFileCache<ReadonlyMap<string, Node>>();
@@ -359,7 +370,7 @@ function isFree(node: Node, name: string): boolean {
   return (
     Node.isIdentifier(node) &&
     node.getText() === name &&
-    !(node.getSymbol()?.getDeclarations() ?? []).some(
+    !declarationsAt(node).some(
       (one) =>
         Node.isParameterDeclaration(one) ||
         Node.isBindingElement(one) ||
