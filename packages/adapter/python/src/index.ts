@@ -94,6 +94,7 @@ export type {
   PyServingCall,
   PyStaticFolder,
   PyStatusCall,
+  PyStatusOrder,
   PyTaskArguments,
   PyTestCases,
   PythonDiscoveryPattern,

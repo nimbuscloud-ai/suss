@@ -12,6 +12,7 @@ import {
   fastapiRoutes,
   fastapiWrappers,
   PYDANTIC_MODELS,
+  RESPONSE_CONSTRUCTORS,
   RESPONSE_MODEL_OPTIONS,
   ROUTER_UNREAD,
 } from "./index.js";
@@ -27,7 +28,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("8");
+    expect(pack.version).toBe("9");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -62,6 +63,7 @@ describe("fastapiFramework", () => {
         responseModelOptions: RESPONSE_MODEL_OPTIONS,
         models: PYDANTIC_MODELS,
         statusCodeKeyword: "status_code",
+        responseClassKeyword: "response_class",
         responsesKeyword: "responses",
         responseStatusCalls: [
           {
@@ -85,25 +87,7 @@ describe("fastapiFramework", () => {
             alsoAt: ["fastapi.exceptions.HTTPException"],
           },
         },
-        responseConstructors: [
-          { callee: "fastapi.Response", statusKeyword: "status_code" },
-          {
-            callee: "starlette.responses.Response",
-            statusKeyword: "status_code",
-          },
-          {
-            callee: "fastapi.responses.JSONResponse",
-            statusKeyword: "status_code",
-            bodyKeyword: "content",
-            bodyArgument: 0,
-          },
-          {
-            callee: "starlette.responses.JSONResponse",
-            statusKeyword: "status_code",
-            bodyKeyword: "content",
-            bodyArgument: 0,
-          },
-        ],
+        responseConstructors: RESPONSE_CONSTRUCTORS,
         statusWrites: {
           attributes: ["status_code"],
           injectedTypes: [
@@ -365,6 +349,169 @@ describe("what FastAPI serves beside its routes", () => {
       "unread * any",
       "middleware * any",
     ]);
+  });
+});
+
+/** The status a GET route sends when its handler is these lines, or null when suss says it can't tell. */
+async function statusSent(
+  body: readonly string[],
+  { decorator = "", before = [] as readonly string[] } = {},
+): Promise<unknown[]> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fastapi-response-"));
+  tempDirs.push(dir);
+  fs.writeFileSync(
+    path.join(dir, "main.py"),
+    [
+      "import fastapi.responses",
+      "from fastapi import FastAPI, Response",
+      "from fastapi.responses import (",
+      "    FileResponse, HTMLResponse, JSONResponse, ORJSONResponse,",
+      "    PlainTextResponse, RedirectResponse, StreamingResponse,",
+      ")",
+      "from fastapi.templating import Jinja2Templates",
+      "from starlette.responses import RedirectResponse as Redirect",
+      "",
+      "app = FastAPI()",
+      'templates = Jinja2Templates(directory="templates")',
+      ...before,
+      "",
+      `@app.get("/show"${decorator})`,
+      "async def show():",
+      ...body.map((line) => `    ${line}`),
+      "",
+    ].join("\n"),
+  );
+  const { summaries } = await extractPythonProject({
+    files: findPythonFiles(dir),
+    roots: [dir],
+    packs: [fastapiFramework()],
+    workspaceRoot: dir,
+  });
+  const show = summaries.find((summary) => summary.identity.name === "show");
+  return (show?.transitions ?? []).map(({ output }) =>
+    output.type === "response" && output.statusCode?.type === "literal"
+      ? output.statusCode.value
+      : null,
+  );
+}
+
+describe("the status of a response a route builds", () => {
+  it.each<[string, number]>([
+    ['return RedirectResponse("/x")', 307],
+    ['return RedirectResponse(url="/x", status_code=303)', 303],
+    ['return Redirect("/x", 301)', 301],
+    ['return fastapi.responses.RedirectResponse("/x")', 307],
+    ['return PlainTextResponse("no", status_code=404)', 404],
+    ['return HTMLResponse("no", 404)', 404],
+    ["return StreamingResponse(rows(), status_code=206)", 206],
+    ['return FileResponse("404.html", status_code=404)', 404],
+    ['return ORJSONResponse({"e": 1}, 404)', 404],
+    ['return JSONResponse({"e": 1}, 404)', 404],
+    ['return (JSONResponse({"e": 1}, 404))', 404],
+    ['return Response("no", 404)', 404],
+    [
+      'return templates.TemplateResponse(request, "x.html", {}, status_code=404)',
+      404,
+    ],
+    ['return templates.TemplateResponse(request, "x.html", {}, 404)', 404],
+    ['return templates.TemplateResponse(request, "x.html", {})', 200],
+    ['return templates.TemplateResponse("x.html", {"request": 1}, 404)', 404],
+    ['return templates.TemplateResponse("x.html", {"request": 1})', 200],
+    ["return templates.TemplateResponse(request, page, {}, 404)", 404],
+    ["return templates.TemplateResponse(first, second)", 200],
+    ["return templates.TemplateResponse(a, b, c, status_code=404)", 404],
+  ])("reads %s as a %i", async (line, status) => {
+    expect(await statusSent([line])).toEqual([status]);
+  });
+
+  it("reads the older order of TemplateResponse when the template's name is a constant", async () => {
+    expect(
+      await statusSent(["return templates.TemplateResponse(PAGE, {}, 404)"], {
+        before: ['PAGE = "x.html"'],
+      }),
+    ).toEqual([404]);
+  });
+
+  it.each([
+    'return templates.TemplateResponse("x.html", {}, other)',
+    "return templates.TemplateResponse(first, second, third)",
+    "return templates.TemplateResponse(first, second, third, 404)",
+    "return templates.TemplateResponse(*arguments)",
+  ])("claims no status for %s", async (line) => {
+    expect(await statusSent([line])).toEqual([null]);
+  });
+
+  it("sends the response's own 200, whatever status the decorator states", async () => {
+    expect(
+      await statusSent(['return JSONResponse({"ok": True})'], {
+        decorator: ", status_code=201",
+      }),
+    ).toEqual([200]);
+  });
+
+  it("keeps the default of a redirect built into a name and changed before it's returned", async () => {
+    expect(
+      await statusSent([
+        'resp = RedirectResponse("/x")',
+        'resp.set_cookie("seen", "1")',
+        "return resp",
+      ]),
+    ).toEqual([307]);
+  });
+
+  it("sends a returned value with the default status of the decorator's response_class", async () => {
+    expect(
+      await statusSent(['return "/x"'], {
+        decorator: ", response_class=RedirectResponse",
+      }),
+    ).toEqual([307]);
+    expect(
+      await statusSent(['return "/x"'], {
+        decorator: ", response_class=RedirectResponse, status_code=302",
+      }),
+    ).toEqual([302]);
+    expect(
+      await statusSent(['return "hello"'], {
+        decorator: ", response_class=ProjectResponse",
+      }),
+    ).toEqual([200]);
+  });
+
+  it("reads a project subclass by what reaches the library's constructor", async () => {
+    const before = [
+      "class Teapot(JSONResponse):",
+      "    def __init__(self, content):",
+      "        super().__init__(content, status_code=418)",
+      "",
+      "class Pretty(JSONResponse):",
+      "    pass",
+      "",
+      "class Open(JSONResponse):",
+      "    def __init__(self, content, **rest):",
+      "        super().__init__(content, **rest)",
+    ];
+    expect(await statusSent(["return Teapot({})"], { before })).toEqual([418]);
+    expect(await statusSent(["return Pretty({}, 409)"], { before })).toEqual([
+      409,
+    ]);
+    expect(await statusSent(["return Pretty({})"], { before })).toEqual([200]);
+    expect(await statusSent(["return Open({})"], { before })).toEqual([null]);
+  });
+
+  it("claims no status it can't tell: keywords spread into the call, or a conditional whose sides differ", async () => {
+    expect(await statusSent(["return JSONResponse({}, **options)"])).toEqual([
+      null,
+    ]);
+    expect(
+      await statusSent([
+        "return JSONResponse({}, 200) if ready() else JSONResponse({}, 503)",
+      ]),
+    ).toEqual([null]);
+    expect(
+      await statusSent([
+        "return JSONResponse({}, 404) if ready() else PlainTextResponse('', 404)",
+      ]),
+    ).toEqual([404]);
   });
 });
 

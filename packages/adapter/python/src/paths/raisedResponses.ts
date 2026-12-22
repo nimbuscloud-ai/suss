@@ -23,6 +23,7 @@ import {
   type FieldSource,
   fieldSource,
   ownInit,
+  type Parameter,
   superInitCall,
 } from "../constructions.js";
 import {
@@ -32,17 +33,23 @@ import {
   withStatusAttribute,
 } from "../exceptionClasses.js";
 import {
+  constructionBehind,
   evaluatedValue,
   moduleOf,
   writtenNodeOf,
 } from "../values/evaluator.js";
+import { peelValue } from "../values/lowering.js";
 import { originOf } from "../values/origin.js";
 import { evaluatedBodyShape } from "./returnedShape.js";
 
 import type { RaisedClass, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { RawTerminal, Reading } from "@suss/extractor";
-import type { PyStatusCall, PythonDiscoveryPattern } from "../pack.js";
+import type {
+  PyStatusCall,
+  PyStatusOrder,
+  PythonDiscoveryPattern,
+} from "../pack.js";
 import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
 
@@ -377,7 +384,10 @@ function writtenStatusOf(
     name: declared.statusKeyword ?? null,
     baseOf: (cls) => constructedBaseOf(cls, options),
   });
-  const written = writtenNodeOfSource(source, call);
+  const written =
+    source === null
+      ? spreadHandedOn(definition, options)
+      : writtenNodeOfSource(source, call);
   if (written === null) {
     return statusOf(declared, null, options);
   }
@@ -390,18 +400,27 @@ function writtenStatusOf(
     : { type: "literal", value };
 }
 
+/** The `*args` or `**kwargs` the class's constructor hands on, which may pass the status. */
+function spreadHandedOn(
+  definition: PyNode,
+  options: RaisedResponseOptions,
+): PyNode | null {
+  const init = nearestInit(definition, options);
+  const handedOn = init === null ? null : superInitCall(init);
+  return handedOn === null ? null : spreadIn(handedOn);
+}
+
 function writtenNodeOfSource(
-  source: FieldSource | null,
+  source: FieldSource,
   call: PyNode | null,
 ): PyNode | null {
-  if (source === null) {
-    return null;
-  }
   if ("fixed" in source) {
     return source.fixed;
   }
   return (
-    (call === null ? null : argumentFor(call, source)) ?? source.default ?? null
+    (call === null ? null : argumentOrSpread(call, source)) ??
+    source.default ??
+    null
   );
 }
 
@@ -450,16 +469,9 @@ function constructedBaseOf(
     return null;
   }
 
-  if (way.through !== null) {
-    return { cls: way.through };
-  }
-  const { statusArgument, statusKeyword } = way.declared;
-  return {
-    source: {
-      ...(statusArgument === undefined ? {} : { index: statusArgument }),
-      ...(statusKeyword === undefined ? {} : { name: statusKeyword }),
-    },
-  };
+  return way.through === null
+    ? { source: statusParameterOf(way.declared) }
+    : { cls: way.through };
 }
 
 /**
@@ -516,33 +528,51 @@ interface ResponseCall {
   options: RaisedResponseOptions;
 }
 
+/** A library response, and the project class it is an instance of when that subclasses the library's. */
+interface BuiltResponse extends ResponseCall {
+  subclass: PyNode | null;
+}
+
 /**
- * The call that builds the library response a `return` sends, built in
- * place or through a name or a project call. Null when the return sends
- * no response the pack declares.
+ * The call that builds the library response a returned value is, built in
+ * place or through a name or a project call. Null when the value is no
+ * response the pack declares.
  */
 function returnedResponseCall(
-  statement: PyNode,
+  returned: PyNode | null,
   options: RaisedResponseOptions,
-): ResponseCall | null {
-  const returned = statement.namedChild(0);
-  if (
-    options.calls.length === 0 ||
-    returned === undefined ||
-    returned === null
-  ) {
+): BuiltResponse | null {
+  if (returned === null || options.calls.length === 0) {
     return null;
   }
-  const prebuilt = prebuiltCallOf(returned, options);
-  if (prebuilt !== null) {
-    return prebuilt;
-  }
-  const callee = returned.type === "call" ? field(returned, "function") : null;
-  if (callee === null) {
+  const value = peelValue(returned);
+  const elsewhere = buildsElsewhere(value, options)
+    ? writtenNodeOf(value, options.facts)
+    : null;
+  const built = elsewhere ?? value;
+  if (built.type !== "call") {
     return null;
   }
-  const declared = declaredCallFor(callee, options);
-  return declared === undefined ? null : { call: returned, declared, options };
+
+  const inItsFile = { ...options, module: moduleOf(built) };
+  const callee = calleeOf(built, built);
+  const declared = declaredCallFor(callee, inItsFile);
+  if (declared !== undefined) {
+    return { call: built, declared, options: inItsFile, subclass: null };
+  }
+  const definition = writtenNodeOf(callee, options.facts);
+  const way =
+    definition?.type === "class_definition"
+      ? wayToDeclared(definition, inItsFile)
+      : null;
+  return way === null
+    ? null
+    : {
+        call: built,
+        declared: way.declared,
+        options: inItsFile,
+        subclass: definition,
+      };
 }
 
 /** The argument a returned library response object takes its status from, as written. */
@@ -550,14 +580,13 @@ export function returnedResponseStatusArgument(
   statement: PyNode,
   options: RaisedResponseOptions,
 ): PyNode | null {
-  const response = returnedResponseCall(statement, options);
-  return response === null
-    ? null
-    : argumentOf(
-        response.call,
-        response.declared.statusKeyword,
-        response.declared.statusArgument,
-      );
+  const response = returnedResponseCall(statement.namedChild(0), options);
+  if (response === null || response.subclass !== null) {
+    return null;
+  }
+  const { call, declared } = response;
+  const parameter = statusParameterAt(call, declared, response.options);
+  return parameter === null ? null : argumentFor(call, parameter);
 }
 
 /** Whether a `return` sends one of the library's own response objects, built in place or before it. */
@@ -565,7 +594,7 @@ export function returnsLibraryResponse(
   statement: PyNode,
   options: RaisedResponseOptions,
 ): boolean {
-  return returnedResponseCall(statement, options) !== null;
+  return returnedResponseCall(statement.namedChild(0), options) !== null;
 }
 
 /**
@@ -578,21 +607,28 @@ export function returnedResponseName(
 ): string | null {
   const returned = statement.namedChild(0);
   return returned?.type === "identifier" &&
-    options.calls.length > 0 &&
-    prebuiltCallOf(returned, options) !== null
+    returnedResponseCall(returned, options) !== null
     ? returned.text
     : null;
 }
 
-/** The status a `return` states by returning one of the library's own response objects. */
+/** The status a returned value states by being one of the library's own response objects. */
 export function returnedResponseStatus(
-  statement: PyNode,
+  returned: PyNode,
   options: RaisedResponseOptions,
 ): RawTerminal["statusCode"] | null {
-  const response = returnedResponseCall(statement, options);
-  return response === null
-    ? null
-    : statusOf(response.declared, response.call, response.options);
+  const response = returnedResponseCall(returned, options);
+  if (response === null) {
+    return null;
+  }
+  return response.subclass === null
+    ? statusOf(response.declared, response.call, response.options)
+    : writtenStatusOf(
+        response.subclass,
+        response.call,
+        response.declared,
+        response.options,
+      );
 }
 
 /**
@@ -605,12 +641,23 @@ export function returnedResponseBody(
   statement: PyNode,
   options: RaisedResponseOptions,
 ): Reading<TypeShape> | null {
-  const response = returnedResponseCall(statement, options);
+  const response = returnedResponseCall(statement.namedChild(0), options);
   if (response === null) {
     return null;
   }
-  const { call, declared } = response;
-  const written = argumentOf(call, declared.bodyKeyword, declared.bodyArgument);
+  const { call, declared, subclass } = response;
+  // A project subclass may put what it is given inside a body of its own.
+  const written =
+    subclass === null
+      ? argumentFor(call, {
+          ...(declared.bodyArgument === undefined
+            ? {}
+            : { index: declared.bodyArgument }),
+          ...(declared.bodyKeyword === undefined
+            ? {}
+            : { name: declared.bodyKeyword }),
+        })
+      : null;
   if (written === null) {
     return absentReading;
   }
@@ -625,18 +672,46 @@ function calleeOf(expression: PyNode, call: PyNode | null): PyNode {
   return call === null ? expression : (field(call, "function") ?? expression);
 }
 
-/** The pattern this callee matches, read through what the file imported the name from. */
+/**
+ * The pattern this callee matches, read through what the file imported
+ * the name from, or through what built the object a method is called on,
+ * as `ns.abort` is `flask_restx.Namespace.abort`.
+ */
 function declaredCallFor(
   callee: PyNode,
   options: RaisedResponseOptions,
 ): PyStatusCall | undefined {
   const origin = originOf(callee, options.module);
-  if (origin === null) {
+  const imported =
+    origin === null
+      ? undefined
+      : options.calls.find(
+          (call) => call.callee === `${origin.module}.${origin.name}`,
+        );
+  return imported ?? declaredMethodFor(callee, options);
+}
+
+function declaredMethodFor(
+  callee: PyNode,
+  options: RaisedResponseOptions,
+): PyStatusCall | undefined {
+  const object = callee.type === "attribute" ? field(callee, "object") : null;
+  const method = field(callee, "attribute")?.text;
+  if (object === null || method === undefined) {
     return undefined;
   }
-
-  const qualified = `${origin.module}.${origin.name}`;
-  return options.calls.find((call) => call.callee === qualified);
+  const named = options.calls.filter((call) =>
+    call.callee.endsWith(`.${method}`),
+  );
+  // What built the object is a question for the rules, so only a method
+  // some pack lists asks it.
+  const built =
+    named.length === 0 ? null : constructionBehind(object, options.facts);
+  if (built?.type !== "oneCall") {
+    return undefined;
+  }
+  const { module, name } = built.construction.origin;
+  return named.find((call) => call.callee === `${module}.${name}.${method}`);
 }
 
 /** The throw a statement ends with, and the class it raises where the run can place it. */
@@ -705,10 +780,15 @@ function statusOf(
   call: PyNode | null,
   options: RaisedResponseOptions,
 ): RawTerminal["statusCode"] {
-  const written =
+  const parameter =
     call === null
-      ? null
-      : argumentOf(call, declared.statusKeyword, declared.statusArgument);
+      ? statusParameterOf(declared)
+      : statusParameterAt(call, declared, options);
+  if (parameter === null) {
+    return { type: "dynamic", sourceText: call?.text ?? "" };
+  }
+
+  const written = call === null ? null : argumentOrSpread(call, parameter);
   if (written === null) {
     return declared.defaultStatusCode === undefined
       ? null
@@ -721,32 +801,83 @@ function statusOf(
     : { type: "literal", value };
 }
 
+/**
+ * Where this call takes its status. Null when the callee takes more than
+ * one order, the call may be in several, and they disagree about the
+ * status.
+ */
+function statusParameterAt(
+  call: PyNode,
+  declared: PyStatusCall,
+  options: RaisedResponseOptions,
+): Parameter | null {
+  const parameter = statusParameterOf(declared);
+  if (
+    declared.statusOrders === undefined ||
+    argumentFor(call, parameter) !== null
+  ) {
+    return parameter;
+  }
+  const orders = ordersOf(call, declared.statusOrders, options);
+  const [only] = orders;
+  if (orders.length === 1 && only !== undefined) {
+    return { ...parameter, index: only.status };
+  }
+  return orders.some(
+    ({ status }) => argumentFor(call, { index: status }) !== null,
+  )
+    ? null
+    : parameter;
+}
+
+/** The orders a call's arguments may be written in, by what suss can tell about each one. */
+function ordersOf(
+  call: PyNode,
+  orders: readonly PyStatusOrder[],
+  options: RaisedResponseOptions,
+): readonly PyStatusOrder[] {
+  const kindAt = (index: number) => {
+    const written = argumentFor(call, { index });
+    return written === null
+      ? null
+      : evaluatedValue(written, options.facts).kind;
+  };
+  const sure = orders.find(({ text }) => kindAt(text) === "string");
+  if (sure !== undefined) {
+    return [sure];
+  }
+  return orders.filter(({ text, status }) => {
+    const given = kindAt(status);
+    return (
+      kindAt(text) === "hole" &&
+      (given === null || given === "hole" || given === "constant")
+    );
+  });
+}
+
 function argumentsOf(call: PyNode): PyNode[] {
   return children(field(call, "arguments"));
 }
 
-/** The argument a call passes under `keyword`, or else at `position` among its positional ones. */
-function argumentOf(
-  call: PyNode,
-  keyword: string | undefined,
-  position: number | undefined,
-): PyNode | null {
-  const args = argumentsOf(call);
-  const keyed = args.find(
-    (arg) =>
-      keyword !== undefined &&
-      arg.type === "keyword_argument" &&
-      field(arg, "name")?.text === keyword,
-  );
-  if (keyed !== undefined) {
-    return field(keyed, "value");
-  }
+function statusParameterOf({
+  statusArgument,
+  statusKeyword,
+}: PyStatusCall): Parameter {
+  return {
+    ...(statusArgument === undefined ? {} : { index: statusArgument }),
+    ...(statusKeyword === undefined ? {} : { name: statusKeyword }),
+  };
+}
 
-  if (position === undefined) {
-    return null;
-  }
-  const positional = args.filter((arg) => arg.type !== "keyword_argument");
-  return positional[position] ?? null;
+/** The argument a call passes at a parameter, or else the `*args` or `**kwargs` that may pass one there. */
+function argumentOrSpread(call: PyNode, parameter: Parameter): PyNode | null {
+  return argumentFor(call, parameter) ?? spreadIn(call);
+}
+
+const SPREADS = new Set(["list_splat", "dictionary_splat"]);
+
+function spreadIn(call: PyNode): PyNode | null {
+  return argumentsOf(call).find((arg) => SPREADS.has(arg.type)) ?? null;
 }
 
 /**
