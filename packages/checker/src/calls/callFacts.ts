@@ -7,10 +7,10 @@
  * wrapper the framework runs on the way in, a caller unit's binding to
  * the export it calls, and a function passed to a callee that calls its
  * parameter. Each becomes a one-hop fact, the `calls` rules join them,
- * and a reach question is the fixpoint over `calls`, with the shortest
- * call path kept as the tag on each fact. A node is a function, keyed by
- * its location, because a function bound to several exports has several
- * summaries and a call into any of them is a call into it.
+ * and a reach question is the fixpoint over `calls`, with the path that
+ * `compareChains` puts first kept as the tag on each fact. A node is a
+ * function, keyed by its location, because a function bound to several
+ * exports has several summaries and a call into any of them is a call into it.
  */
 
 import {
@@ -36,6 +36,8 @@ import {
   variable as v,
 } from "@suss/datalog";
 import { parseChannel } from "@suss/ir-core";
+
+import { compareChains } from "./callChains.js";
 
 import type {
   BehavioralSummary,
@@ -93,9 +95,9 @@ export interface CallFacts {
   edges(): CallEdge[];
   /** The direct callers of a function, one entry per caller and call spelling. */
   callersOf(target: ReachTarget): DirectCall[];
-  /** Every function that ends up calling into the target, with the shortest path. */
+  /** Every function that ends up calling into the target, with the best path. */
   reaching(target: ReachTarget): Map<FunctionKey, CallPath>;
-  /** Every function these ones end up calling, with the shortest path. */
+  /** Every function these ones end up calling, with the best path. */
   reachedFrom(start: Iterable<FunctionKey>): Map<FunctionKey, CallPath>;
   /**
    * What each start ends up calling, asked for every start in one
@@ -120,14 +122,14 @@ export interface ReachOptions {
   certainOnly?: boolean;
   /**
    * With `false`, say which functions each start reaches and leave every
-   * path empty. Keeping the shortest path for every pair costs most of
+   * path empty. Keeping the best path for every pair costs most of
    * the question, and a caller that only charges a function does not
    * print the chain.
    */
   paths?: boolean;
 }
 
-/** What one start reaches, each with the shortest path to it. */
+/** What one start reaches, each with the best path to it. */
 export interface Reached {
   functions: ReadonlyMap<FunctionKey, CallPath>;
   /**
@@ -152,6 +154,8 @@ export interface CallEdge {
   to: FunctionKey;
   /** The call as the caller's source writes it, which a printed chain shows. */
   callee: string;
+  /** When several records give the same call, one that surely runs here is kept. */
+  recorded: CallRecord;
 }
 
 export interface DirectCall {
@@ -715,20 +719,14 @@ const PATH_OF: Record<
   "reached-key-onward": (body, tags) => [...tags[0], bindingAt(body, 1)],
 };
 
-/** Keeps the shortest path. Between two of the same length, it keeps the one whose callees sort first. */
-const SHORTEST_PATH: TagAlgebra<CallPath> = {
+/** Keeps the path `compareChains` puts first. */
+const SUREST_PATH: TagAlgebra<CallPath> = {
   asserted: [],
   absent: [],
   combine: (tags, derivation) =>
     PATH_OF[derivation.rule.name ?? ""](derivation.body, tags),
-  merge: (stored, incoming) => {
-    if (incoming.length !== stored.length) {
-      return incoming.length < stored.length ? incoming : stored;
-    }
-    return callSpellings(incoming).join(" ") < callSpellings(stored).join(" ")
-      ? incoming
-      : stored;
-  },
+  merge: (stored, incoming) =>
+    compareChains(incoming, stored) < 0 ? incoming : stored,
 };
 
 function pathsOf(db: Database, relation: string): Map<FunctionKey, CallPath> {
@@ -752,7 +750,7 @@ function reachingFunctions(
   for (const fn of target.at ?? []) {
     db.add("atTarget", [fn]);
   }
-  evaluate(db, REACHING, SHORTEST_PATH);
+  evaluate(db, REACHING, SUREST_PATH);
   const paths = pathsOf(db, "reaches");
   for (const fn of target.functions) {
     paths.delete(fn);
@@ -768,7 +766,7 @@ function reachedFunctions(
   for (const fn of from) {
     db.add("start", [fn]);
   }
-  evaluate(db, REACHED, SHORTEST_PATH);
+  evaluate(db, REACHED, SUREST_PATH);
   const paths = pathsOf(db, "reached");
   for (const fn of from) {
     paths.delete(fn);
@@ -792,7 +790,7 @@ function reachedFromEachStart(
     answers.set(fn, { functions: new Map(), keys: new Map() });
   }
   if (withPaths) {
-    evaluate(db, REACHED_EACH, SHORTEST_PATH);
+    evaluate(db, REACHED_EACH, SUREST_PATH);
   } else {
     evaluate(db, REACHED_EACH);
   }
@@ -815,23 +813,26 @@ function reachedFromEachStart(
 /** Every derived call, once per caller, target function and call spelling. */
 function callEdges(db: Database): CallEdge[] {
   evaluate(db, CALLS);
-  const edges: CallEdge[] = [];
-  const seen = new Set<string>();
+  const edges = new Map<string, CallEdge>();
   for (const tuple of db.facts("calls")) {
     const edge = {
       from: String(tuple[0]),
       to: String(tuple[1]),
       callee: String(tuple[2]),
+      recorded: CALL_RECORD_OF[String(tuple[3])] ?? "written",
     };
     const key = `${edge.from} ${edge.to} ${edge.callee}`;
-    if (seen.has(key)) {
+    const already = edges.get(key);
+    if (already !== undefined && !MAY_NOT_RUN_HERE.has(already.recorded)) {
       continue;
     }
-    seen.add(key);
-    edges.push(edge);
+    edges.set(key, edge);
   }
-  return edges;
+  return [...edges.values()];
 }
+
+/** The records of a call that may run something else, or that runs later. */
+const MAY_NOT_RUN_HERE: ReadonlySet<CallRecord> = new Set(["possible", "sent"]);
 
 /**
  * One entry per caller function and call spelling. A caller already found

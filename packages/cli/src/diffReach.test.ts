@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  messageBusBinding,
   restBinding,
   storageBinding,
   withWrapperMetadata,
@@ -165,6 +166,141 @@ describe("what a boundary reaches, between two runs", () => {
     const [change] = reachChanges(before, after);
 
     expect(change?.gained[0]?.through).toEqual(["loadOrder", "readRow"]);
+  });
+
+  it("says a call that picks its function at run time may run this one", () => {
+    const picks: Effect = {
+      type: "invocation",
+      callee: "LOADERS[kind]",
+      args: [],
+      async: true,
+      possibleSummaries: [
+        "test::src/store.ts::loadOrder",
+        "test::src/row.ts::readRow",
+      ],
+    };
+    const after = [
+      route([picks]),
+      unit("loadOrder", "src/store.ts", [CALLS_ROW]),
+      unit("readRow", "src/row.ts", [readsOrders()]),
+    ];
+
+    const [change] = reachChanges([route([]), ...after.slice(1)], after);
+
+    expect(change?.gained).toMatchObject([
+      {
+        label: "aws.dynamodb:orders",
+        through: ["LOADERS[kind], which may run readRow"],
+        possible: true,
+      },
+    ]);
+  });
+
+  it("says a job the route enqueues runs later", () => {
+    const queue = messageBusBinding({
+      recognition: "activejob",
+      messageBus: "activejob",
+      channel: "ExportJob",
+    });
+    const enqueues: Effect = {
+      type: "interaction",
+      binding: queue,
+      callee: "ExportJob.perform_later",
+      interaction: { class: "message-send" },
+    };
+    const job: BehavioralSummary = {
+      ...unit("perform", "app/jobs/export_job.rb", [readsOrders()]),
+      kind: "consumer",
+    };
+    job.identity.boundaryBinding = queue;
+
+    const [change] = reachChanges([], [route([enqueues]), job]);
+    const read = change?.gained.find((effect) => effect.relation === "reads");
+
+    expect(read?.through).toEqual([
+      "ExportJob.perform_later, which perform runs later",
+    ]);
+    expect(read).not.toHaveProperty("possible");
+  });
+
+  it("leaves a chain of certain calls unmarked", () => {
+    const [change] = reachChanges(
+      [],
+      [
+        route([CALLS_STORE]),
+        unit("loadOrder", "src/store.ts", [readsOrders()]),
+      ],
+    );
+
+    expect(change?.gained[0]).not.toHaveProperty("possible");
+  });
+
+  describe("when a call that picks its function at run time isn't the only way there", () => {
+    const mayRun = (callee: string, target: string): Effect => ({
+      type: "invocation",
+      callee,
+      args: [],
+      async: true,
+      possibleSummaries: [target],
+    });
+    const gained = (after: BehavioralSummary[]) =>
+      reachChanges([], after)[0]?.gained.filter(
+        (effect) => effect.relation === "reads",
+      );
+    const readRow = unit("readRow", "src/row.ts", [readsOrders()]);
+
+    it("takes the certain call to the same function", () => {
+      const found = gained([
+        route([
+          mayRun("LOADERS[kind]", "test::src/row.ts::readRow"),
+          CALLS_ROW,
+        ]),
+        readRow,
+      ]);
+      expect(found).toMatchObject([{ through: ["readRow"] }]);
+      expect(found?.[0]).not.toHaveProperty("possible");
+    });
+
+    it("takes a longer chain of certain calls", () => {
+      const found = gained([
+        route([
+          mayRun("LOADERS[kind]", "test::src/row.ts::readRow"),
+          CALLS_STORE,
+        ]),
+        unit("loadOrder", "src/store.ts", [CALLS_ROW]),
+        readRow,
+      ]);
+      expect(found).toMatchObject([{ through: ["loadOrder", "readRow"] }]);
+      expect(found?.[0]).not.toHaveProperty("possible");
+    });
+
+    it("takes a function that surely runs over a nearer one that touches the same table", () => {
+      const found = gained([
+        route([
+          mayRun("HOOKS[kind]", "test::src/audit.ts::audit"),
+          CALLS_STORE,
+        ]),
+        unit("audit", "src/audit.ts", [readsOrders(["total"])]),
+        unit("loadOrder", "src/store.ts", [CALLS_ROW]),
+        readRow,
+      ]);
+      expect(found).toMatchObject([{ through: ["loadOrder", "readRow"] }]);
+      expect(found?.[0]).not.toHaveProperty("possible");
+      expect(found?.[0]?.accesses).toHaveLength(2);
+    });
+
+    it("takes the callee that sorts first between two chains alike", () => {
+      const found = gained([
+        route([
+          calls("second", "test::src/second.ts::second"),
+          calls("first", "test::src/first.ts::first"),
+        ]),
+        unit("second", "src/second.ts", [CALLS_ROW]),
+        unit("first", "src/first.ts", [CALLS_ROW]),
+        readRow,
+      ]);
+      expect(found).toMatchObject([{ through: ["first", "readRow"] }]);
+    });
   });
 
   it("says nothing about a route whose reach is the same on both sides", () => {

@@ -19,6 +19,7 @@ import { TypeScriptWhySession } from "@suss/adapter-typescript";
 import { summaryIdentifier } from "@suss/behavioral-ir";
 import {
   boundariesTouchedBy,
+  compareChains,
   providesKeyOf,
   reachTargetOfTouches,
   representativeUnit,
@@ -363,7 +364,7 @@ function answerWhyReaches(
     );
   }
 
-  const found = shortestFrom(subject.target.functions, reaching);
+  const found = bestFrom(subject.target.functions, reaching);
   if (found === null) {
     const nearest = nearestTo(reaching, facts);
     return miss(
@@ -451,8 +452,8 @@ function boundaryLabelFor(
   return labels.size === 1 ? [...labels][0] : spec;
 }
 
-/** The subject's function with the shortest path to the target, if any reaches it. */
-function shortestFrom(
+/** The subject's function with the best path to the target, if any reaches it. */
+function bestFrom(
   starts: ReadonlyArray<FunctionKey>,
   reaching: ReadonlyMap<FunctionKey, CallPath>,
 ): { start: FunctionKey; path: CallPath } | null {
@@ -462,7 +463,7 @@ function shortestFrom(
     if (path === undefined) {
       continue;
     }
-    if (best === null || path.length < best.path.length) {
+    if (best === null || compareChains(path, best.path) < 0) {
       best = { start, path };
     }
   }
