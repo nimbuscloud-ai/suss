@@ -64,11 +64,13 @@ The field apps are read from the first-run clones in `~/.cache/suss-first-run/re
 
 Main's summaries of the field and extra apps are kept in `~/.cache/suss-byte-check/kept-main`, under main's build and a key that covers the input's arguments, the clone's commit, every file its git status lists, Node's version and flags, the `SUSS_` variables and the byte check scripts' own text. The next byte check against the same main build copies them instead of extracting again, so only the branch's build runs on those apps. Their time and memory are the earlier run's, marked with a `*`. `--fresh-main` extracts them again. The script keeps the eight most recently used main builds and removes the rest. Fixtures and suss's own packages always run with both builds.
 
+Several inputs run at once, four on a machine with 12 cores. `--together <n>` sets another number. Fewer run when the memory they need adds up to more than half the machine's. That comes from what each input needed in an earlier run, and an input no run has measured counts as 8 GB. Two inputs of 5 GB or more never run together, and neither do two that read the same clone. The report lists the inputs in the same order either way. A time marked `~` comes from an input that ran beside others.
+
 Before you trust a result:
 
 - After a rebase, run `npm run build` here and pass `--fetch`, so main's build is the commit you rebased onto. Building one package alone is not enough: the CLI loads each pack from `@suss/packs`, so a pack edit needs the pack, then `packages/packs`, then `packages/cli` rebuilt.
 - Pass `--expect <text>` with an identifier only the branch's code has. The script refuses to start unless the branch's dist contains it and main's does not. A silent build failure once made a comparison read the branch against itself.
-- Each field app waits up to five minutes for the machine to be idle, so the times it prints mean something. When only the summaries matter, pass `--no-wait`. On a busy machine that saves hours with `--extra all`.
+- For times that mean something, pass `--together 1`. Each field app then runs by itself, and waits up to five minutes for the machine to be idle first. `--no-wait` skips that wait.
 - `node scripts/byteCheck.mjs --self` runs main's build against itself. A difference there means extraction is nondeterministic on that input, whatever the branch does.
 
 ## Landing a branch that has gone stale

@@ -7,10 +7,12 @@ import { test } from "node:test";
 
 import {
   cloneState,
+  keepPeak,
   keepRun,
   keptRunKey,
   printOf,
   pruneKept,
+  storedPeak,
   sussEnvironment,
   useKept,
 } from "./keptMainRuns.mjs";
@@ -119,4 +121,61 @@ test("pruning keeps the current build and the most recently used others", () => 
 
   assert.deepEqual(removed.sort(), ["older"]);
   assert.deepEqual(fs.readdirSync(root).sort(), ["current", "old", "recent"]);
+});
+
+test("an input's stored memory is the most any main build's run needed", () => {
+  const root = tempDir();
+  const outFile = path.join(tempDir(), "out.json");
+  fs.writeFileSync(outFile, "[]");
+  const keep = (print, slug, peakBytes) =>
+    keepRun({
+      root,
+      print,
+      slug,
+      key: "a".repeat(64),
+      run: { outFile, wallMs: 1, peakBytes, summaries: 0 },
+    });
+
+  assert.equal(
+    storedPeak({ root: path.join(root, "none"), slug: "app" }),
+    null,
+  );
+  keep("one", "app", 10);
+  keep("two", "app", 30);
+  keep("two", "app-web", 90);
+  keep("two", "unmeasured", null);
+  assert.equal(storedPeak({ root, slug: "app" }), 30);
+  assert.equal(storedPeak({ root, slug: "unmeasured" }), null);
+
+  keepPeak({ root, slug: "app", peakBytes: 40 });
+  keepPeak({ root, slug: "unmeasured", peakBytes: 5 });
+  assert.equal(storedPeak({ root, slug: "app" }), 40);
+  assert.equal(storedPeak({ root, slug: "unmeasured" }), 5);
+
+  pruneKept({ root, print: "two", builds: 1 });
+  assert.deepEqual(fs.readdirSync(root).sort(), [
+    "app.peak.json",
+    "two",
+    "unmeasured.peak.json",
+  ]);
+});
+
+test("a kept run says whether other apps ran beside it", () => {
+  const root = tempDir();
+  const outFile = path.join(tempDir(), "out.json");
+  fs.writeFileSync(outFile, "[]");
+  const where = { root, print: "abc", key: "k".repeat(64) };
+  const run = { outFile, wallMs: 1, peakBytes: 2, summaries: 0 };
+
+  keepRun({ ...where, slug: "alone", run });
+  keepRun({ ...where, slug: "beside", run: { ...run, besideOthers: true } });
+
+  assert.equal(
+    useKept({ ...where, slug: "alone", outFile }).besideOthers,
+    false,
+  );
+  assert.equal(
+    useKept({ ...where, slug: "beside", outFile }).besideOthers,
+    true,
+  );
 });

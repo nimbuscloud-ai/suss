@@ -8,6 +8,7 @@
  *   node scripts/byteCheck.mjs --extra all        add the apps for one library each
  *   node scripts/byteCheck.mjs --main <bin.js | ref> --branch <bin.js>
  *
+ * Several inputs run at once, as far as memory and shared clones allow.
  * Each extract runs with --no-cache and prints its time and peak memory.
  * Under an input that differs, `suss inspect --diff` says what changed.
  * The run exits non-zero when any input differs or fails. CONTRIBUTING.md
@@ -21,6 +22,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { roomOn, runTogether } from "./appsTogether.mjs";
 import {
   EXTRA_INPUTS,
   FIELD_INPUTS,
@@ -37,14 +39,22 @@ import {
 import {
   cloneState,
   KEPT_GROUPS,
+  keepPeak,
   keepRun,
   keptRunKey,
   printOf,
   pruneKept,
+  storedPeak,
   sussEnvironment,
   useKept,
 } from "./keptMainRuns.mjs";
 import { loadPerCore, percent, settle } from "./machineLoad.mjs";
+import {
+  hide,
+  restoreHidden,
+  runCommand,
+  undoWhenStopped,
+} from "./stoppable.mjs";
 import { ROOT } from "./workspacePackages.mjs";
 
 const PEAK_HOOK = path.join(ROOT, "scripts", "peakMemory.cjs");
@@ -82,6 +92,7 @@ const { values } = parseArgs({
     only: { type: "string" },
     expect: { type: "string" },
     diff: { type: "string" },
+    together: { type: "string" },
     "no-wait": { type: "boolean" },
     out: {
       type: "string",
@@ -112,8 +123,11 @@ const USAGE = `byteCheck.mjs: extract the same inputs with two builds and compar
   --expect <text>        refuse to run unless only the branch's dist contains <text>
   --diff <chars | off>   how many characters of the branch's \`suss inspect --diff\` to
                          print under an input that differs (default ${DIFF_BUDGET}), or off
-  --no-wait              start each app without waiting for the machine to be idle. The
-                         summaries are the same, and the times mean less
+  --together <n>         how many inputs may run at once (default ${roomOn().limit} here, a third
+                         of the cores). Fewer run when memory is short. The report is
+                         the same with 1, whose times mean something
+  --no-wait              with --together 1, start each app without waiting for the
+                         machine to be idle. The times then mean less
   --out <dir>            where both builds write their summaries (default ${path.join(os.tmpdir(), "suss-byte-check")})
   --repos-dir <dir>      the first-run clones (default ~/.cache/suss-first-run/repos)
   --list                 print each input's command and stop
@@ -147,6 +161,23 @@ function diffBudget(text) {
 }
 
 const diffChars = diffBudget(values.diff);
+
+/** What may run at once: the limit asked for, or the one that suits this machine. */
+function roomFor(text) {
+  const room = roomOn();
+  if (text === undefined) {
+    return room;
+  }
+  const limit = Number(text);
+  if (!Number.isInteger(limit) || limit <= 0) {
+    fail(
+      `--together takes a number of apps, such as --together 2. It got ${text}.`,
+    );
+  }
+  return { ...room, limit };
+}
+
+const room = roomFor(values.together);
 
 // ---------------------------------------------------------------------------
 // Builds
@@ -391,7 +422,7 @@ function outFileOf(input, build) {
   return path.join(values.out, build.label, `${slugOf(input)}.json`);
 }
 
-function runOnce(input, build, base, args, nodeFlags) {
+async function runOnce(input, build, base, args, nodeFlags) {
   const outFile = outFileOf(input, build);
   const peakFile = `${outFile}.peak`;
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
@@ -412,12 +443,10 @@ function runOnce(input, build, base, args, nodeFlags) {
     outFile,
   ];
   const started = performance.now();
-  const res = spawnSync(process.execPath, argv, {
+  const res = await runCommand(process.execPath, argv, {
     cwd: base,
     env: { ...process.env, PEAK_MEMORY_FILE: peakFile },
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-    timeout: EXTRACT_TIMEOUT_MS,
+    timeoutMs: EXTRACT_TIMEOUT_MS,
   });
   const wallMs = performance.now() - started;
   const peakBytes = readPeak(peakFile);
@@ -425,11 +454,11 @@ function runOnce(input, build, base, args, nodeFlags) {
   return {
     outFile,
     exit: res.status,
-    timedOut: res.error?.code === "ETIMEDOUT",
+    timedOut: res.timedOut,
     wallMs,
     peakBytes,
     summaries: fs.existsSync(outFile) ? summaryCount(outFile) : null,
-    stderrTail: (res.stderr ?? "").trim().split("\n").slice(-6).join("\n"),
+    stderrTail: res.stderr.trim().split("\n").slice(-6).join("\n"),
   };
 }
 
@@ -491,8 +520,8 @@ function compareOutputs(left, right) {
  * summaries, as lines to print. The branch build reads them because
  * main's may not know the branch's summary format.
  */
-function changeReport(build, left, right, budget, nodeFlags) {
-  const res = spawnSync(
+async function changeReport(build, left, right, budget, nodeFlags) {
+  const res = await runCommand(
     process.execPath,
     [
       ...nodeFlags,
@@ -504,78 +533,33 @@ function changeReport(build, left, right, budget, nodeFlags) {
       "--budget",
       String(budget),
     ],
-    {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: INSPECT_TIMEOUT_MS,
-    },
+    { timeoutMs: INSPECT_TIMEOUT_MS },
   );
-  if (res.error !== undefined) {
-    const why =
-      res.error.code === "ETIMEDOUT"
-        ? `timed out after ${seconds(INSPECT_TIMEOUT_MS)}`
-        : res.error.message;
+  if (res.timedOut || res.error !== undefined) {
+    const why = res.timedOut
+      ? `timed out after ${seconds(INSPECT_TIMEOUT_MS)}`
+      : res.error.message;
     return [`inspect --diff failed: ${why}`];
   }
   if (res.status !== 0) {
-    const tail = (res.stderr ?? "").trim().split("\n").at(-1) ?? "";
+    const tail = res.stderr.trim().split("\n").at(-1) ?? "";
     return [`inspect --diff exited ${res.status}: ${tail}`];
   }
-  const report = (res.stdout ?? "").trimEnd();
+  const report = res.stdout.trimEnd();
   if (report === "") {
     return ["inspect --diff printed nothing"];
   }
   return report.split("\n");
 }
 
-/** Where a path an input hides is kept while both builds extract it. */
-function hiddenAt(at) {
-  return `${at}.hidden-by-byte-check`;
-}
-
-/**
- * Moves each path the input hides out of the way, and gives back a
- * function that puts them back. A fixture read without its
- * `node_modules` is read the way a clone with no dependencies installed
- * is, where nothing is typed.
- */
-function hide(input, base) {
-  const moved = [];
-  for (const relative of input.hiding ?? []) {
-    const at = path.join(base, relative);
-    if (fs.existsSync(at)) {
-      fs.renameSync(at, hiddenAt(at));
-      moved.push(at);
-    }
-  }
-  return () => {
-    for (const at of moved) {
-      fs.renameSync(hiddenAt(at), at);
-    }
-  };
-}
-
-/** Puts back every path an earlier run hid and was stopped before it could restore. */
-function restoreHidden(inputs) {
-  for (const input of inputs.filter((one) => one.hiding !== undefined)) {
-    const base = BASE_OF[input.group](input).dir;
-    for (const relative of base === undefined ? [] : input.hiding) {
-      const at = path.join(base, relative);
-      if (!fs.existsSync(at) && fs.existsSync(hiddenAt(at))) {
-        fs.renameSync(hiddenAt(at), at);
-      }
-    }
-  }
-}
-
-function prepare(input, base) {
+async function prepare(input, base) {
   if (input.prepare === undefined) {
     return null;
   }
   const [command, ...args] = input.prepare;
-  const res = spawnSync(command, args, { cwd: base, encoding: "utf8" });
+  const res = await runCommand(command, args, { cwd: base });
   if (res.status !== 0) {
-    const tail = (res.stderr ?? "").trim().split("\n").slice(-4).join(" ");
+    const tail = res.stderr.trim().split("\n").slice(-4).join(" ");
     return `${input.prepare.join(" ")} failed: ${tail}`;
   }
   return null;
@@ -609,6 +593,11 @@ function verdict(runs, base) {
 
 function seconds(ms) {
   return `${(ms / 1000).toFixed(2)}s`;
+}
+
+/** A run's time, marked when other apps ran beside it. */
+function timeOf(run) {
+  return `${seconds(run.wallMs)}${run.besideOthers ? "~" : ""}`;
 }
 
 function megabytes(bytes) {
@@ -724,13 +713,23 @@ const BASE_OF = {
   extra: cloneOf,
 };
 
-restoreHidden(inputs);
+/** The folder an input reads, whether or not a clone is there yet. */
+function folderOf(input) {
+  return KEPT_GROUPS.has(input.group)
+    ? path.join(values["repos-dir"], input.repo)
+    : BASE_OF[input.group](input).dir;
+}
+
+undoWhenStopped();
+for (const input of inputs) {
+  restoreHidden(folderOf(input), input.hiding);
+}
 
 // A run of main against itself checks that extraction gives the same
 // summaries twice, so both sides have to extract.
 const keeping = values.self !== true;
 const KEEPING_SCRIPTS = printOf(
-  ["byteCheck.mjs", "keptMainRuns.mjs"].map((name) =>
+  ["byteCheck.mjs", "keptMainRuns.mjs", "stoppable.mjs"].map((name) =>
     path.join(import.meta.dirname, name),
   ),
 );
@@ -770,8 +769,10 @@ for (const build of builds) {
 fs.rmSync(path.join(values.out, "configs"), { recursive: true, force: true });
 
 const nodeFlags = await heapFlags();
+const together =
+  room.limit === 1 ? "one at a time" : `up to ${room.limit} together`;
 process.stderr.write(
-  `Comparing ${inputs.length} inputs on ${os.cpus().length} cores, load ${percent(loadPerCore())} per core.\n\n`,
+  `Comparing ${inputs.length} inputs, ${together}, on ${os.cpus().length} cores, load ${percent(loadPerCore())} per core.\n\n`,
 );
 process.stdout.write(
   row(
@@ -782,23 +783,23 @@ process.stdout.write(
   ),
 );
 
-const results = [];
-for (const [index, input] of inputs.entries()) {
+/** Extracts one input with both builds. Gives back its result and the lines the report prints for it. */
+async function check({ input, index }, hadCompany) {
   const base = BASE_OF[input.group](input);
   const result = { name: input.name, group: input.group };
-  results.push(result);
-
   if (base.problem !== undefined) {
     result.status = input.group === "extra" ? "skipped" : "missing";
     result.reason = base.problem;
-    process.stdout.write(
-      row(input.name, null, [], RESULT_TEXT[result.status](result)),
-    );
-    continue;
+    return {
+      result,
+      text: row(input.name, null, [], RESULT_TEXT[result.status](result)),
+    };
   }
 
-  if (input.group === "field" || input.group === "extra") {
-    result.loadPerCore = settle({
+  // Waiting for an idle machine makes a time worth reading, and an app that
+  // runs beside others has no such time.
+  if (KEPT_GROUPS.has(input.group) && room.limit === 1) {
+    result.loadPerCore = await settle({
       maxLoadPerCore: FIELD_LOAD_PER_CORE,
       limitMs: values["no-wait"] === true ? 0 : FIELD_SETTLE_MS,
     });
@@ -807,12 +808,14 @@ for (const [index, input] of inputs.entries()) {
     );
   }
 
-  const prepared = prepare(input, base.dir);
+  const prepared = await prepare(input, base.dir);
   if (prepared !== null) {
     result.status = "failed";
     result.reason = prepared;
-    process.stdout.write(row(input.name, null, [], RESULT_TEXT.failed(result)));
-    continue;
+    return {
+      result,
+      text: row(input.name, null, [], RESULT_TEXT.failed(result)),
+    };
   }
 
   const args = argumentsFor(input, base.dir);
@@ -832,17 +835,18 @@ for (const [index, input] of inputs.entries()) {
   const order = (index % 2 === 0 ? builds : [branch, main]).filter(
     (build) => kept === null || build !== main,
   );
-  const restore = hide(input, base.dir);
-  let byLabel;
+  const restore = hide(base.dir, input.hiding);
+  const byLabel = new Map();
   try {
-    byLabel = new Map(
-      order.map((build) => [
-        build.label,
-        runOnce(input, build, base.dir, args, nodeFlags),
-      ]),
-    );
+    for (const build of order) {
+      const run = await runOnce(input, build, base.dir, args, nodeFlags);
+      byLabel.set(build.label, run);
+    }
   } finally {
     restore();
+  }
+  for (const run of byLabel.values()) {
+    run.besideOthers = hadCompany();
   }
   if (kept !== null) {
     byLabel.set(main.label, kept);
@@ -867,28 +871,32 @@ for (const [index, input] of inputs.entries()) {
       run: mainRun,
     });
   }
+  const peakBytes = Math.max(mainRun.peakBytes ?? 0, branchRun.peakBytes ?? 0);
+  if (keeping && result.status !== "failed" && peakBytes > 0) {
+    keepPeak({ slug: slugOf(input), peakBytes });
+  }
   const summaries =
     mainRun.summaries === branchRun.summaries
       ? mainRun.summaries
       : `${mainRun.summaries}/${branchRun.summaries}`;
   const keptMark = kept === null ? "" : "*";
   const cells = [
-    `${seconds(mainRun.wallMs)}${keptMark}`,
-    seconds(branchRun.wallMs),
+    `${timeOf(mainRun)}${keptMark}`,
+    timeOf(branchRun),
     `${megabytes(mainRun.peakBytes)}${keptMark}`,
     megabytes(branchRun.peakBytes),
   ];
-  process.stdout.write(
+  const text = [
     row(input.name, summaries, cells, RESULT_TEXT[result.status](result)),
-  );
+  ];
   if (result.status === "differs") {
-    process.stdout.write(
+    text.push(
       `    main:   ${result.diff.context[0]}\n    ${branch.label}: ${result.diff.context[1]}\n`,
     );
   }
 
   if (result.status === "differs" && diffChars !== null) {
-    const report = changeReport(
+    const report = await changeReport(
       branch,
       mainRun.outFile,
       branchRun.outFile,
@@ -896,9 +904,28 @@ for (const [index, input] of inputs.entries()) {
       nodeFlags,
     );
     const indented = report.map((line) => (line === "" ? "" : `    ${line}`));
-    process.stdout.write(`\n${indented.join("\n")}\n\n`);
+    text.push(`\n${indented.join("\n")}\n\n`);
   }
+  return { result, text: text.join("") };
 }
+
+const apps = inputs.map((input, index) => ({
+  input,
+  index,
+  folder: folderOf(input),
+  // A clone is read by one input at a time. The checkout's own inputs only
+  // read it, apart from those that hide or generate something there.
+  alone:
+    KEPT_GROUPS.has(input.group) ||
+    input.hiding !== undefined ||
+    input.prepare !== undefined,
+  peakBytes: storedPeak({ slug: slugOf(input) }),
+}));
+const results = [];
+await runTogether(apps, room, check, ({ result, text }) => {
+  results.push(result);
+  process.stdout.write(text);
+});
 
 const counts = {};
 for (const result of results) {
@@ -918,6 +945,15 @@ const keptCount = results.filter((result) => result.runs?.main?.kept).length;
 if (keptCount > 0) {
   process.stdout.write(
     `* main's summaries for ${keptCount} inputs came from an earlier run of the same build on the same clones, with that run's time and memory. --fresh-main extracts them again.\n`,
+  );
+}
+if (
+  results.some((result) =>
+    Object.values(result.runs ?? {}).some((run) => run.besideOthers),
+  )
+) {
+  process.stdout.write(
+    "~ this app ran beside others, so its time says little about the build. --together 1 runs one app at a time.\n",
   );
 }
 
