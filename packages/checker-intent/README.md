@@ -34,6 +34,8 @@ the same boundary key, and emits:
 - `pathWithoutEffect`: a transition producing a declared outcome lacks an effect the document's `always` block says every outcome has.
 - `valueFromElsewhere`: a column a `results` line gives a source for under `from` takes its value from somewhere else. A source the code gives no answer for goes under `unchecked` as `unreadValue` instead.
 
+A handler that serves every method and tests `req.method` itself has the outcomes of all of them. An intent for one method is compared with the paths for that method, the way `check` compares a client. When suss read no response for it, the document goes under `unchecked` as `unreadMethod`.
+
 For each PRD, it resolves every scenario's links against the loaded
 boundary intents, and checks the tests a scenario lists under
 `coveredBy` through the `CoveringTestLookup` passed as the third

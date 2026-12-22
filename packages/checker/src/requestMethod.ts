@@ -8,16 +8,20 @@
 
 import { servingMethods, summaryIdentifier } from "@suss/behavioral-ir";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
 import type { SummaryPair } from "./pairing/pairing.js";
 import type { UncheckedRoute } from "./unknown-route/unknownRoute.js";
 
-/** The handler's paths for the method of this pair, or all of them when neither side has one method. */
+/**
+ * The handler's paths for the method another side gives at its boundary,
+ * or all of them when neither side has one method. The other side is the
+ * binding of a client, or of a document that says what the route does.
+ */
 export function servedTo(
   provider: BehavioralSummary,
-  consumer: BehavioralSummary,
+  other: BoundaryBinding | null,
 ): BehavioralSummary {
-  return servingMethods(provider, methodsSent(provider, consumer));
+  return servingMethods(provider, methodsSent(provider, other));
 }
 
 /**
@@ -37,35 +41,41 @@ export function otherMethodsOnly(
   pairs: readonly SummaryPair[],
 ): UncheckedRoute[] {
   return pairs.flatMap(({ provider, consumer, key }) => {
-    if (!sendsOnlyToOthers(provider, servedTo(provider, consumer))) {
+    const served = servedTo(provider, consumer.identity.boundaryBinding);
+    if (!sendsOnlyToOthers(provider, served)) {
       return [];
     }
-    const { file, range } = provider.location;
     return [
       {
         consumer: summaryIdentifier(consumer),
         name: consumer.identity.name,
         call: key,
-        reason: `the handler tests the request's method, and suss didn't read a response to this one (${file}:${range.start})`,
+        reason: onlyToOthersReason(provider),
       },
     ];
   });
 }
 
+/** Why a side `sendsOnlyToOthers` is true of wasn't compared with the handler. */
+export function onlyToOthersReason(provider: BehavioralSummary): string {
+  const { file, range } = provider.location;
+  return `the handler tests the request's method, and suss didn't read a response to this one (${file}:${range.start})`;
+}
+
 /**
- * The methods the handler may be running for. A route for one method
- * settles it. A HEAD client counts as a GET client too, because
- * frameworks send HEAD to the code written for GET.
+ * The methods the handler may read off the request. A route for one
+ * method settles it. For a HEAD client both are kept, since a framework
+ * may route it as a GET while the handler still reads `HEAD`.
  */
 function methodsSent(
   provider: BehavioralSummary,
-  consumer: BehavioralSummary,
+  other: BoundaryBinding | null,
 ): string[] {
-  const served = oneMethodOf(provider);
+  const served = oneMethodOf(provider.identity.boundaryBinding);
   if (served !== null) {
     return [served];
   }
-  const sent = oneMethodOf(consumer);
+  const sent = oneMethodOf(other);
   if (sent === null) {
     return [];
   }
@@ -73,8 +83,8 @@ function methodsSent(
 }
 
 /** The one method of a REST boundary, or null for every method and for one suss couldn't read. */
-function oneMethodOf(summary: BehavioralSummary): string | null {
-  const semantics = summary.identity.boundaryBinding?.semantics;
+function oneMethodOf(binding: BoundaryBinding | null): string | null {
+  const semantics = binding?.semantics;
   if (
     semantics?.name !== "rest" ||
     semantics.method === null ||

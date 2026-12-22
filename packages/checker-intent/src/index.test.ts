@@ -7,11 +7,13 @@ import {
   ioBinding,
   messageBusBinding,
   type Output,
+  type Predicate,
   restBinding,
   storageBinding,
   type TypeShape,
   unitInvocationBinding,
   type ValueRef,
+  withHttpMetadata,
 } from "@suss/behavioral-ir";
 import { toCoveringTest } from "@suss/intent-ir";
 import { SemanticsSchema } from "@suss/ir-core";
@@ -178,6 +180,102 @@ describe("checkIntentAgreement — REST", () => {
         "src/handler.ts::getUser",
       ]);
     }
+  });
+
+  describe("a handler that tests the request's method", () => {
+    const methodIs = (method: string): Predicate => ({
+      type: "comparison",
+      left: {
+        type: "derived",
+        from: { type: "input", inputRef: "req", path: [] },
+        derivation: { type: "propertyAccess", property: "method" },
+      },
+      op: "eq",
+      right: { type: "literal", value: method },
+    });
+    const handlerFor = (
+      ...paths: readonly (readonly [string, Output])[]
+    ): BehavioralSummary => {
+      const every = codeSummary(
+        restBinding({
+          transport: "http",
+          method: "*",
+          path: "/users/:id",
+          recognition: "nextjs",
+        }),
+        paths.map(([, output]) => output),
+      );
+      return {
+        ...every,
+        inputs: [
+          {
+            type: "parameter",
+            name: "req",
+            position: 0,
+            role: "request",
+            shape: null,
+          },
+        ],
+        transitions: every.transitions.map((transition, at) => ({
+          ...transition,
+          conditions: [methodIs(paths[at]?.[0] ?? "")],
+        })),
+        metadata: withHttpMetadata(undefined, {
+          requestMethod: [["request", "method"]],
+        }),
+      };
+    };
+
+    it("is compared on the outcomes for the document's method", () => {
+      const result = checkIntentAgreement(
+        [boundaryIntent(restIntentBinding, [response(200, userShape)])],
+        [
+          handlerFor(
+            ["GET", restResponse(200, userShape)],
+            ["POST", restResponse(201, null)],
+            ["DELETE", restResponse(405, null)],
+          ),
+        ],
+      );
+
+      expect(result.findings).toEqual([]);
+      expect(result.checked).toHaveLength(1);
+    });
+
+    it("doesn't cover an outcome with a path for another method", () => {
+      const result = checkIntentAgreement(
+        [boundaryIntent(restIntentBinding, [response(201, null)])],
+        [
+          handlerFor(
+            ["GET", restResponse(200, userShape)],
+            ["POST", restResponse(201, null)],
+          ),
+        ],
+      );
+
+      expect(result.findings.map((f) => f.kind)).toEqual([
+        "uncoveredOutcome",
+        "undeclaredOutcome",
+      ]);
+    });
+
+    it("leaves the document unchecked when suss read no response for its method", () => {
+      const result = checkIntentAgreement(
+        [boundaryIntent(restIntentBinding, [response(200, userShape)])],
+        [handlerFor(["POST", restResponse(201, null)])],
+      );
+
+      expect(result.findings).toEqual([]);
+      expect(result.checked).toEqual([]);
+      expect(result.unchecked).toEqual([
+        {
+          intent: "users-lookup",
+          reason: "unreadMethod",
+          detail:
+            "GET /users/{id}: the handler tests the request's method, and suss didn't read a response to this one (src/handler.ts:1)",
+        },
+      ]);
+    });
   });
 
   it("does not match a route on the same path with a different method", () => {

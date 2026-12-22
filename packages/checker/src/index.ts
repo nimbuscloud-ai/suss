@@ -265,6 +265,11 @@ export {
 } from "./reach/unitReach.js";
 export { checkRenderProps } from "./render/renderProps.js";
 export {
+  onlyToOthersReason,
+  sendsOnlyToOthers,
+  servedTo,
+} from "./requestMethod.js";
+export {
   checkRuntimeConfig,
   type EnvVarRead,
   type RuntimeReads,
@@ -388,7 +393,10 @@ function checkSpelledOutPair(
     ...checkContractConsistency(provider, consumer),
     ...checkConsumerContract(provider, consumer),
   ];
-  const served = keepingExtracted(servedTo(provider, consumer), provider);
+  const served = keepingExtracted(
+    servedTo(provider, consumer.identity.boundaryBinding),
+    provider,
+  );
   if (sendsOnlyToOthers(provider, served)) {
     return findingPerConsumerPath(forEveryMethod);
   }
