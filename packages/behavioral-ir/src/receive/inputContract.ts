@@ -13,6 +13,8 @@
  * instead of guessing. `StandDown` lists each reason it declines.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 import { readRequestSpellingMetadata } from "../metadata.js";
 
 import type {
@@ -712,10 +714,10 @@ function supplies(value: unknown, path: readonly string[]): boolean {
     if (fields === null) {
       return true;
     }
-    if (!(segment in fields)) {
+    here = ownValue(fields, segment);
+    if (here === undefined) {
       return false;
     }
-    here = fields[segment];
   }
   return true;
 }

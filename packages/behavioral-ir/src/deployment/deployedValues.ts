@@ -11,6 +11,8 @@
  * the code in question runs in and does not take the first match.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 import { readRuntimeContractMetadata } from "../metadata.js";
 import { type DeploymentScope, deploymentScope } from "./deploymentScope.js";
 import { runsIn } from "./unitScope.js";
@@ -47,7 +49,7 @@ export function deployedValues(
   return (summary, variable) => {
     const found: DeployedValue[] = [];
     for (const { scope, source, set } of runtimes) {
-      const value = set[variable];
+      const value = ownValue(set, variable);
       if (value !== undefined && runsIn(summary, scope, byFile)) {
         found.push({ value, source });
       }
