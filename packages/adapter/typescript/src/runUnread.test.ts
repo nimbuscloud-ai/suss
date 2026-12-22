@@ -190,6 +190,51 @@ const readEffect = (name: string): Effect => ({
   interaction: { class: "config-read", name, defaulted: false },
 });
 
+describe("a handler that calls a function a CommonJS file requires", () => {
+  const total = (from: string): string =>
+    `function total() {\n  return "${from}";\n}\nmodule.exports = { total };\n`;
+  const compat = (lines: string): string =>
+    `${lines}\nmodule.exports = { total };\n`;
+  const ONE = compat('const sub = require("./sub");\nconst total = sub.total;');
+  const EITHER = compat(
+    'let total = require("./sub").total;\nif (process.env.FAST) {\n  total = require("./third").total;\n}',
+  );
+
+  const whereTotalGoes = (found: Run): string[] =>
+    found.summaries.flatMap((one) =>
+      one.identity.name === "total"
+        ? [path.basename(one.location.file)]
+        : one.gaps.map((gap) => gap.description),
+    );
+
+  // Each edit is undone afterwards, so both directions replay.
+  it("is read again once that file has two sources for it, and again once it has one", async () => {
+    fs.writeFileSync(
+      path.join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { allowJs: true, noLib: true },
+        include: ["src"],
+      }),
+    );
+    fs.writeFileSync(file("sub.js"), total("sub"));
+    fs.writeFileSync(file("third.js"), total("third"));
+    fs.writeFileSync(file("compat.js"), ONE);
+    fs.writeFileSync(
+      file("caller.js"),
+      'const { total } = require("./compat");\nexport function handler() {\n  return total();\n}\n',
+    );
+    expect(whereTotalGoes(await run([HANDLERS]))).toEqual(["sub.js"]);
+
+    fs.writeFileSync(file("compat.js"), EITHER);
+    expect(whereTotalGoes(await partialRun([HANDLERS]))).toEqual([
+      expect.stringContaining("more than one possible source"),
+    ]);
+
+    fs.writeFileSync(file("compat.js"), ONE);
+    expect(whereTotalGoes(await partialRun([HANDLERS]))).toEqual(["sub.js"]);
+  });
+});
+
 describe("a pack hook that throws on one file", () => {
   /** Whether the hook throws, so a test can fix it without editing a file. */
   let broken: boolean;

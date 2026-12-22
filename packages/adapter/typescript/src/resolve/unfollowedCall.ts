@@ -19,6 +19,7 @@ import {
 } from "ts-morph";
 
 import { recordFileDependency } from "../depTracking.js";
+import { hasSeveralValues, memberOfRequiredModule } from "./severalWrites.js";
 
 import type { UnfollowedReason } from "@suss/behavioral-ir";
 import type { FunctionRoot } from "../conditions.js";
@@ -135,13 +136,51 @@ function statesShapeOnly(declaration: Node): boolean {
  * name followed through to its last one. A barrel that forwards a
  * dependency's function would otherwise look like project code, because
  * the only declaration in sight is the import in the calling file.
+ *
+ * A name on the way that gets its value in several places ends the walk,
+ * since what the type checker says is behind it is only one of them.
  */
 export function declarationsBehind(symbol: TsSymbol | undefined): Node[] {
+  return declarationsPast(symbol, new Set());
+}
+
+/** `passed` ends the walk when two files read one name off each other. */
+function declarationsPast(
+  symbol: TsSymbol | undefined,
+  passed: Set<TsSymbol>,
+): Node[] {
   if (symbol === undefined) {
     return [];
   }
+  passed.add(symbol);
+  const varying = varyingNameOnTheWay(symbol);
+  if (varying !== null) {
+    return varying;
+  }
   const behind = symbol.getAliasedSymbol()?.getDeclarations() ?? [];
-  return behind.length > 0 ? behind : symbol.getDeclarations();
+  const declarations = behind.length > 0 ? behind : symbol.getDeclarations();
+  const [only] = declarations;
+  const member =
+    declarations.length === 1 && only !== undefined
+      ? memberOfRequiredModule(only)
+      : undefined;
+  return member === undefined || passed.has(member)
+    ? declarations
+    : declarationsPast(member, passed);
+}
+
+function varyingNameOnTheWay(symbol: TsSymbol): Node[] | null {
+  const seen = new Set<TsSymbol>();
+  let at: TsSymbol | undefined = symbol;
+  while (at !== undefined && !seen.has(at)) {
+    seen.add(at);
+    const declarations = at.getDeclarations();
+    if (hasSeveralValues(declarations)) {
+      return declarations;
+    }
+    at = at.isAlias() ? at.getImmediatelyAliasedSymbol() : undefined;
+  }
+  return null;
 }
 
 /**

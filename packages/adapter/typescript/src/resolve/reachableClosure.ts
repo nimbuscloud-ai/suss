@@ -94,6 +94,7 @@ import {
   subclassPlace,
   type TsSubclass,
 } from "./receiverClass.js";
+import { readsVaryingModule, valuesInNoOrder } from "./severalWrites.js";
 import {
   classifyStop,
   declarationsBehind,
@@ -349,6 +350,14 @@ function resolveCalleeExpression(
     const base = baseConstructorCalledAt(callee);
     return base === null ? null : { kind: "followed", candidate: base };
   }
+
+  if (readsVaryingModule(callee)) {
+    return {
+      kind: "stopped",
+      stop: { callee: calleeName, reason: "multipleSources" },
+      declaration: null,
+    };
+  }
   const symbol = callee.getSymbol();
   // The same declarations the stop classifier reads, so a call the
   // walk refuses and a call it describes as unfollowed are the same
@@ -395,7 +404,11 @@ function resolveCalleeExpression(
     }
   }
 
-  const reason = classifyStop(declarations, scan.scanning);
+  const stopped = classifyStop(declarations, scan.scanning);
+  const reason =
+    stopped === "unsettledValue" && valuesInNoOrder(declarations).length > 0
+      ? "multipleSources"
+      : stopped;
   const parameterIndex =
     reason === "callerSupplied"
       ? parameterIndexOf(declarations, scan.scanning)
@@ -479,6 +492,7 @@ function stopFor(
   const asks =
     scan.resolution !== undefined &&
     (stop.reason === "unsettledValue" ||
+      stop.reason === "multipleSources" ||
       Node.isElementAccessExpression(callee));
   return {
     kind: "stopped",
@@ -508,6 +522,17 @@ function storeKeyOf(callee: Node): Node {
 }
 
 /**
+ * The values a called name may have. The store says nothing about one it
+ * can't follow, so what it says of the name counts only when each of
+ * these comes to the same function.
+ */
+function writesOfName(callee: Node): readonly (Node | null)[] {
+  return Node.isIdentifier(callee)
+    ? valuesInNoOrder(declarationsBehind(callee.getSymbol()))
+    : [];
+}
+
+/**
  * Ask the store about every marked stop in one body at once, and give
  * back what each outcome settles to. One question for the body costs one
  * derivation, where a question per callee cost one each.
@@ -533,14 +558,24 @@ function settleThroughStore(
   }
   if (unasked.size > 0) {
     const sink = createDependencySink();
+    const given = new Map(
+      [...unasked.values()].map((callee) => [callee, writesOfName(callee)]),
+    );
     const found = withDependencySink(sink, () =>
-      functionValuesOf([...unasked.values()], resolution),
+      functionValuesOf(
+        [
+          ...given.keys(),
+          ...[...given.values()].flat().filter((one) => one !== null),
+        ],
+        resolution,
+      ),
     );
     for (const [key, callee] of unasked) {
-      storeAnswers.set(key, {
-        func: found.get(callee) ?? null,
-        files: sink.files,
-      });
+      const func = found.get(callee) ?? null;
+      const agreed = (given.get(callee) ?? []).every(
+        (value) => value !== null && found.get(value) === func,
+      );
+      storeAnswers.set(key, { func: agreed ? func : null, files: sink.files });
     }
   }
 
@@ -822,11 +857,9 @@ function resolveJsxReference(
   }
   const name = tag.getText();
   const declarations = declarationsBehind(tag.getSymbol());
-  for (const decl of declarations) {
-    const resolved = resolveDecl(decl, name);
-    if (resolved !== null) {
-      return { tag: name, outcome: { kind: "followed", candidate: resolved } };
-    }
+  const resolved = functionAmong(declarations, name);
+  if (resolved !== null) {
+    return { tag: name, outcome: { kind: "followed", candidate: resolved } };
   }
   return {
     tag: name,
