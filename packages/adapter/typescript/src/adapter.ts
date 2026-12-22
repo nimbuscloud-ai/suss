@@ -211,7 +211,6 @@ import {
   buildMountPrefixIndex,
   type MountPrefixIndex,
 } from "./discovery/mountPrefix.js";
-import { readRegisteringFiles } from "./discovery/registrationCall.js";
 import {
   expandRestWrapperCallers,
   parametersAsHoles,
@@ -3859,12 +3858,6 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const resolution = ResolutionStore.forPacks(frameworks, tallies);
   const packsByFile = timer.time("preFilter", () =>
     computePackApplicability(sourceFiles, frameworks, resolution, tallies),
-  );
-
-  // An app built in one file and registered on in another is joined
-  // by facts in the file that passed it, which no query reaches.
-  timer.time("registeringFiles", () =>
-    readRegisteringFiles(packsByFile, resolution),
   );
 
   // Where a question about a parameter looks for the calls that

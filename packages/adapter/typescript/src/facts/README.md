@@ -215,11 +215,9 @@ on which questions the run asked first: one more pack in the run could
 change another pack's summaries. Each file's calls are stated once per
 run, however many parameters lead to it.
 
-`ResolutionStore.extractFiles` reads a set of files before any question
-is asked, so their facts are already in the store. Route discovery uses
-it for the file set the active packs apply to. That is how an app built
-in one file and registered on in another gets joined up. A run whose
-packs register nothing reads nothing extra.
+That is also how an app built in one file and registered on in another
+gets joined up. The route's receiver is a parameter, so asking what it
+is reads the file that passed the app.
 
 `argumentsPassedTo(parameter)` needs this most. It returns every call of
 the function the parameter belongs to, with the argument that call wrote
@@ -338,12 +336,11 @@ Three do not:
 - **A factory's object argument.** `const built = build({ handle:
   handler })`, where `build` returns `options.handle`. This is the rule
   that was tried and taken out, described above.
-- **A parameter, unless the caller's file has been read.** `const
+- **A parameter that callers fill with different functions.** `const
   register = (handle) => router.get("/p", handle)`. Whoever calls
-  `register` supplies the function. That call is in a file that imports
-  this one, and a query following imports never reaches it. A caller
-  that already knows the file set can read it first; see "Reading a
-  caller's file" above.
+  `register` supplies the function, and "Reading a caller's file" above
+  says how the calls are found. One function is an answer, and two are
+  none.
 
 ## Where a local goes
 
@@ -441,13 +438,6 @@ code changed in between. Requiring the answer to be an expression drops
 the class, because a class declaration is not an expression, and the
 question is what the source wrote the value as. A caller that wants the
 class asks `resolveObject`.
-
-One answer can still depend on what was read before it: a parameter's
-value. The argument step runs from a call to the parameter it fills, and
-the call is in a file that imports this one, which no demand asks for.
-So a parameter resolves to whatever the files read so far pass it. A
-caller who knows the file set uses `extractFiles` to make that the same
-every time; see "Reading a caller's file" above.
 
 ## When something does not resolve
 
