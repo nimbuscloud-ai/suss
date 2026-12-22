@@ -276,6 +276,17 @@ function reportUnresolvedProjectModules(
   }
 }
 
+/** The number each status constant the run's packs list is, whichever side of a request reads it. */
+function constantsOf(packs: readonly PythonPack[]): Record<string, number> {
+  return Object.assign(
+    {},
+    ...packs.flatMap((pack) => [
+      pack.statusCodeConstants ?? {},
+      ...pack.discovery.map((pattern) => pattern.statusCodeConstants ?? {}),
+    ]),
+  );
+}
+
 /** The calls the run's packs say leave their arguments alone. */
 function leftAloneBy(packs: readonly PythonPack[]): ArgumentsLeftAloneBy {
   return {
@@ -357,6 +368,7 @@ export function factsForFile(options: FileFactsOptions): Database {
       definitions,
     },
     leftAloneBy(options.packs),
+    constantsOf(options.packs),
   );
   bindEnvFacts(db, [envFactsIn(options.file, options.root, options.module)]);
   bindExceptions(db, options.packs);
@@ -621,6 +633,7 @@ async function runPython(
       db,
       { files: bound, definitions },
       leftAloneBy(options.packs),
+      constantsOf(options.packs),
     );
     bindEnvFacts(db, envFacts);
     bindExceptions(db, options.packs);

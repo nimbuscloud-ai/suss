@@ -21,7 +21,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { OneArgument, RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "4";
+const PACK_VERSION = "5";
 
 const URL_FIRST: OneArgument = { at: 0, keyword: "url" };
 
@@ -69,6 +69,11 @@ export const AIOHTTP = httpRequests({
     trailingSlash: "required",
   })
   .response({
+    raisesOnFailure: {
+      method: "raise_for_status",
+      passes: [100, 399],
+      raises: "aiohttp.ClientResponseError",
+    },
     redirectDelivery: "followed",
     redirectOption: { name: "allow_redirects", handsBack: [false] },
   })
@@ -81,6 +86,15 @@ export function aiohttpClient(): PythonPack {
     protocol: "http",
     discovery: [],
     requestRecognizers: requestRecognizersOf([AIOHTTP]),
+    libraryExceptions: {
+      "aiohttp.ClientError": {
+        alsoAt: ["aiohttp.client_exceptions.ClientError"],
+      },
+      "aiohttp.ClientResponseError": {
+        extends: "aiohttp.ClientError",
+        alsoAt: ["aiohttp.client_exceptions.ClientResponseError"],
+      },
+    },
     // `ClientSession.__aenter__` returns the session, so `async with
     // aiohttp.ClientSession() as s` puts the constructed session in s.
     contextManagers: [{ module: "aiohttp", returnsSelf: ["ClientSession"] }],

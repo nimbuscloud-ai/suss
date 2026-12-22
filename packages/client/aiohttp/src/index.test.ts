@@ -6,6 +6,7 @@ import {
   factsForFile,
   parsePython,
 } from "@suss/adapter-python";
+import { raiseLeaves } from "@suss/extractor";
 
 import { AIOHTTP, aiohttpClient } from "./index.js";
 
@@ -106,6 +107,43 @@ describe("a function that calls aiohttp", () => {
     );
 
     expect(units).toEqual([]);
+  });
+});
+
+describe("raise_for_status() on a response", () => {
+  it.each([
+    ["aiohttp.ClientResponseError", ["return negative", "return positive"]],
+    ["aiohttp.ClientError", ["return negative", "return positive"]],
+    ["KeyError", ["return positive", "throw negative"]],
+  ])("reaches `except %s` when that catches it", async (caught, expected) => {
+    const [unit] = await unitsIn(
+      [
+        "import aiohttp",
+        "",
+        "async def fetch():",
+        "    async with aiohttp.ClientSession() as session:",
+        '        async with session.get("/orders") as r:',
+        "            try:",
+        "                r.raise_for_status()",
+        `            except ${caught}:`,
+        "                return None",
+        "            return await r.json()",
+      ].join("\n"),
+    );
+    const onStatus = (unit?.branches ?? [])
+      .filter(
+        (branch) =>
+          branch.terminal.kind !== "throw" || raiseLeaves(branch) === "yes",
+      )
+      .flatMap(({ terminal, conditions }) =>
+        conditions.flatMap(({ structured, polarity }) =>
+          structured?.type === "comparison"
+            ? [`${terminal.kind} ${polarity}`]
+            : [],
+        ),
+      );
+
+    expect([...new Set(onStatus)].sort()).toEqual(expected);
   });
 });
 

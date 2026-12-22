@@ -22,6 +22,7 @@ import type {
   RequestSpellingMetadata,
   RpcMetadata,
   RpcTransport,
+  StatusBounds,
 } from "@suss/behavioral-ir";
 import type { LibraryEnvVars } from "./libraryEnvReads.js";
 import type {
@@ -2780,12 +2781,25 @@ export interface ArgumentPlace {
   readonly property?: readonly string[];
 }
 
+/** A method on the response that raises when the request failed, `r.raise_for_status()`. */
+export interface RaisesOnFailure {
+  readonly method: string;
+  /** The statuses it returns for. It raises for any other. */
+  readonly passes: StatusBounds;
+  /** The class it raises, by its path in the pack's `libraryExceptions`. */
+  readonly raises: string;
+}
+
 /** What the library's response object gives a caller, by what each member means. */
 export interface ClientResponse {
   /** Members whose value is the status code: `status_code`. */
   readonly statusCode?: readonly string[];
   /** Members that say the request succeeded, a status in 200 to 299: `ok`. */
   readonly success?: readonly string[];
+  /** Members that say the status is in a range, both ends included: httpx's `is_error`, 400 to 599. */
+  readonly statusRanges?: Readonly<Record<string, StatusBounds>>;
+  /** The method that raises unless the status is one it passes: `raise_for_status` in requests. */
+  readonly raisesOnFailure?: RaisesOnFailure;
   /** Members that give the body: `json`, `text`. */
   readonly body?: readonly string[];
   /** Members that give the headers. */

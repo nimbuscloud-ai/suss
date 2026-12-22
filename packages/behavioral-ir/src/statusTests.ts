@@ -188,6 +188,103 @@ export function statusMembersOf(accessors: {
   };
 }
 
+/** The first and last status of a range, both included. */
+export type StatusBounds = readonly [min: number, max: number];
+
+/** The statuses a response can have, so a bound at either end says nothing. */
+const ANY_STATUS: StatusBounds = [100, 599];
+
+/** The test that `status` is in the range, as the comparisons a program would write. */
+export function statusWithin(
+  status: ValueRef,
+  [min, max]: StatusBounds,
+): Predicate {
+  const bound = (op: "gte" | "lte", value: number): Predicate => ({
+    type: "comparison",
+    left: status,
+    op,
+    right: { type: "literal", value },
+  });
+  const bounds = [
+    ...(min > ANY_STATUS[0] ? [bound("gte", min)] : []),
+    ...(max < ANY_STATUS[1] ? [bound("lte", max)] : []),
+  ];
+  const [only] = bounds;
+  return bounds.length === 1 && only !== undefined
+    ? only
+    : { type: "compound", op: "and", operands: bounds };
+}
+
+/**
+ * The same condition with each check of a member that stands for a range
+ * of statuses, `r.is_error`, written as a test of the status itself, so
+ * every reader of a status test reads it too.
+ */
+export function statusRangesTested(
+  p: Predicate,
+  ranges: Readonly<Record<string, StatusBounds>>,
+  statusMember: string,
+): Predicate {
+  if (p.type === "compound") {
+    return {
+      ...p,
+      operands: p.operands.map((operand) =>
+        statusRangesTested(operand, ranges, statusMember),
+      ),
+    };
+  }
+  if (p.type === "negation") {
+    return {
+      ...p,
+      operand: statusRangesTested(p.operand, ranges, statusMember),
+    };
+  }
+  if (p.type !== "truthinessCheck") {
+    return p;
+  }
+  const read = lastMemberOf(p.subject);
+  const range =
+    read === null || !Object.hasOwn(ranges, read.member)
+      ? undefined
+      : ranges[read.member];
+  if (read === null || range === undefined) {
+    return p;
+  }
+  const within = statusWithin(read.withMember(statusMember), range);
+  return p.negated ? { type: "negation", operand: within } : within;
+}
+
+/** The last member `v` reads, and the same value reading another member in its place. */
+function lastMemberOf(
+  v: ValueRef,
+): { member: string; withMember: (member: string) => ValueRef } | null {
+  if (v.type === "dependency" || v.type === "input") {
+    const chain = v.type === "dependency" ? v.accessChain : v.path;
+    const member = chain.at(-1);
+    return member === undefined
+      ? null
+      : {
+          member,
+          withMember: (other) => {
+            const replaced = [...chain.slice(0, -1), other];
+            return v.type === "dependency"
+              ? { ...v, accessChain: replaced }
+              : { ...v, path: replaced };
+          },
+        };
+  }
+  if (v.type === "derived" && v.derivation.type === "propertyAccess") {
+    return {
+      member: v.derivation.property,
+      withMember: (property) => ({
+        ...v,
+        derivation: { type: "propertyAccess", property },
+      }),
+    };
+  }
+  return null;
+}
+
 /** Whether a condition reads one of these status members off the response. */
 export function testsStatus(p: Predicate, reads: StatusMembers): boolean {
   return predicateRefs(p).some((ref) => refEndsInMember(ref, reads));

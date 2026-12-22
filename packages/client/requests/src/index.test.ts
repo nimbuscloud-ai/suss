@@ -361,6 +361,66 @@ describe("what a caller does with the response", () => {
   });
 });
 
+describe("what requests says about a status", () => {
+  /** The number `test` compares the status with. */
+  async function comparedWith(test: string): Promise<unknown> {
+    const [unit] = await unitsIn(
+      [
+        "import requests",
+        "from requests import codes",
+        "",
+        "def fetch():",
+        '    r = requests.get("/orders")',
+        `    if r.status_code == ${test}:`,
+        "        return None",
+        "    return r.json()",
+      ].join("\n"),
+    );
+    const condition = unit?.branches[0]?.conditions[0]?.structured;
+    return condition?.type === "comparison" &&
+      condition.right.type === "literal"
+      ? condition.right.value
+      : null;
+  }
+
+  it.each([
+    ["requests.codes.not_found", 404],
+    ["requests.codes.NOT_FOUND", 404],
+    ["codes.teapot", 418],
+    ["requests.status_codes.codes.ok", 200],
+    // Listed for 122 as well, and requests sets the later one.
+    ["codes.uri_too_long", 414],
+    ["codes.no_such_name", null],
+  ])("reads %s as %s", async (written, status) => {
+    expect(await comparedWith(written)).toBe(status);
+  });
+
+  it("raises HTTPError from 400 up, which RequestException and OSError catch", async () => {
+    const [unit] = await unitsIn(
+      [
+        "import requests",
+        "",
+        "def fetch():",
+        '    r = requests.get("/orders")',
+        "    r.raise_for_status()",
+        "    return r.json()",
+      ].join("\n"),
+    );
+    const thrown = unit?.branches.find(({ terminal }) => {
+      return terminal.kind === "throw";
+    });
+
+    expect(thrown?.terminal.exceptionType).toBe("HTTPError");
+    expect(thrown?.conditions).toMatchObject([
+      {
+        polarity: "negative",
+        structured: { op: "lte", right: { value: 399 } },
+      },
+    ]);
+    expect(JSON.stringify(thrown?.raised)).toMatch(/RequestException.*OSError/);
+  });
+});
+
 describe("a class given its path prefix when it was made", () => {
   it("is a client of one route per construction", async () => {
     const units = await unitsIn(

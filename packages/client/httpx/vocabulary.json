@@ -9,6 +9,7 @@
   "appended": "suss: the base URL join httpx's Client._merge_url makes, a relative path after the base's path with one slash between",
   "status_code": "httpx: Response.status_code, the status the server sent",
   "is_success": "httpx: Response.is_success, true for a status in 200 to 299",
+  "raise_for_status": "httpx: Response.raise_for_status, which raises HTTPStatusError for a status outside 200 to 299",
   "json": "httpx: Response.json, the body parsed as JSON",
   "text": "httpx: Response.text, the body as a string",
   "content": "httpx: Response.content, the body as bytes"

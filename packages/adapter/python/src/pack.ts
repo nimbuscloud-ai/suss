@@ -64,6 +64,10 @@ export interface PythonPack {
    * otherwise it would match no decorator and nothing would say why (#188).
    */
   projectModules?: string[];
+  /** What `RouteConventions` calls the same, for a library with no routes, such as an HTTP client. */
+  statusCodeConstants?: Record<string, number>;
+  /** The library's exception classes, for a library with no routes. */
+  libraryExceptions?: Record<string, PyLibraryException>;
   /** The requests the library sends, as a pack declared with `@suss/recognize` compiles them. */
   requestRecognizers?: readonly RequestRecognizer[];
   /**

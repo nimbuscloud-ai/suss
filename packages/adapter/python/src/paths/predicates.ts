@@ -7,10 +7,15 @@
  * written as a named constant comes out as its number.
  */
 
-import { constantOf, literalOf } from "@suss/values";
+import { constantOf, literalOf, writtenLiteralOf } from "@suss/values";
 
 import { allChildren, children, field } from "../ast.js";
-import { evaluatedValue } from "../values/evaluator.js";
+import {
+  evaluatedValue,
+  moduleOf,
+  writtenNodeOf,
+} from "../values/evaluator.js";
+import { originOf } from "../values/origin.js";
 import { caseArmOf, patternTestText } from "./caseArms.js";
 
 import type { ComparisonOp, Predicate, ValueRef } from "@suss/behavioral-ir";
@@ -41,7 +46,8 @@ function operatorText(node: PyNode): string {
  * What each operand of a body's conditions reads, by node id, for the
  * operands whose value came from exactly one input and for those that
  * start at a name captured from a function around the unit.
- * `guardInputs` builds it.
+ * `guardInputs` builds it, and a client adds what reads its response's
+ * status, from `statusReadsIn`.
  */
 export type GuardInputs = ReadonlyMap<number, ValueRef>;
 
@@ -64,15 +70,19 @@ function valueRefOf(
     return input;
   }
 
-  const chain = attributeChain(node);
-  if (chain !== null) {
-    const [name, ...accessChain] = chain;
-    if (name !== undefined && accessChain.length > 0) {
-      return { type: "dependency", name, accessChain };
-    }
-  }
+  const [name, ...accessChain] = attributeChain(node) ?? [];
+  return name === undefined || accessChain.length === 0
+    ? { type: "unresolved", sourceText: node.text }
+    : { type: "dependency", name, accessChain };
+}
 
-  return { type: "unresolved", sourceText: node.text };
+/** What a comparison reads: `r.status_code` for `(status := r.status_code)`, and anything else as written. */
+function operandOf(node: PyNode): PyNode {
+  const inner =
+    node.type === "parenthesized_expression" ? node.namedChild(0) : null;
+  return inner?.type === "named_expression"
+    ? (field(inner, "value") ?? node)
+    : node;
 }
 
 /**
@@ -119,19 +129,172 @@ function nullCheckOf(
   };
 }
 
+/** `400 <= status < 500`, which is true when each neighbouring pair is. */
+function chainedComparison(
+  node: PyNode,
+  operands: readonly PyNode[],
+  facts: Database | undefined,
+  inputs: GuardInputs | undefined,
+): Predicate {
+  const pairs = allChildren(node)
+    .filter((child) => !child.isNamed)
+    .map((operator, at): Predicate | null => {
+      const op = COMPARISONS[operator.text];
+      const [left, right] = [operands[at], operands[at + 1]];
+      return op === undefined || left === undefined || right === undefined
+        ? null
+        : {
+            type: "comparison",
+            left: valueRefOf(left, facts, inputs),
+            op,
+            right: valueRefOf(right, facts, inputs),
+          };
+    });
+  const read = pairs.filter((pair): pair is Predicate => pair !== null);
+  return read.length < pairs.length ? opaqueOf(node) : joined("and", read);
+}
+
+/** Between the two numbers, the first included and the last not, as `range` counts. */
+function fromUpTo(subject: ValueRef, first: number, end: number): Predicate {
+  return joined("and", [
+    {
+      type: "comparison",
+      left: subject,
+      op: "gte",
+      right: { type: "literal", value: first },
+    },
+    {
+      type: "comparison",
+      left: subject,
+      op: "lt",
+      right: { type: "literal", value: end },
+    },
+  ]);
+}
+
+/**
+ * `status in (404, 410)` as an equality with each one, the way TypeScript
+ * reads `[404, 410].includes(status)`, and `status in range(200, 300)` as
+ * its two bounds. Null when suss can't tell every value in the collection.
+ */
+function membershipOf(
+  tested: PyNode,
+  collection: PyNode,
+  facts: Database | undefined,
+  inputs: GuardInputs | undefined,
+): Predicate | null {
+  const subject = valueRefOf(tested, facts, inputs);
+  const bounds = rangeBounds(collection, facts);
+  if (bounds !== null) {
+    return fromUpTo(subject, ...bounds);
+  }
+
+  const items = evaluatedValue(collection, facts);
+  if (items.kind !== "sequence" || items.items.length === 0) {
+    return null;
+  }
+  const values = items.items.map((item) =>
+    item.presence === "optional" ? undefined : writtenLiteralOf(item.value),
+  );
+  const settled = values.flatMap((value) =>
+    value === undefined ? [] : [value],
+  );
+  return settled.length < values.length
+    ? null
+    : joined(
+        "or",
+        settled.map((value) => ({
+          type: "comparison",
+          left: subject,
+          op: "eq",
+          right: { type: "literal", value },
+        })),
+      );
+}
+
+/** The two numbers of `range(200, 300)`, called on the builtin. */
+function rangeBounds(
+  node: PyNode,
+  facts: Database | undefined,
+): [first: number, end: number] | null {
+  const call = node.type === "call" ? node : writtenNodeOf(node, facts);
+  const callee = call?.type === "call" ? field(call, "function") : null;
+  const origin = callee === null ? null : originOf(callee, moduleOf(callee));
+  if (origin?.module !== "builtins" || origin.name !== "range") {
+    return null;
+  }
+  const [first, end, ...step] = children(
+    call === null ? null : field(call, "arguments"),
+  ).map((argument) => constantOf(evaluatedValue(argument, facts)));
+  return typeof first === "number" &&
+    typeof end === "number" &&
+    step.length === 0
+    ? [first, end]
+    : null;
+}
+
+/** `status // 100 == 2`, which is true from 200 up to 300. */
+function classOfStatus(
+  left: PyNode,
+  operator: string,
+  right: PyNode,
+  facts: Database | undefined,
+  inputs: GuardInputs | undefined,
+): Predicate | null {
+  if (
+    left.type !== "binary_operator" ||
+    field(left, "operator")?.text !== "//" ||
+    (operator !== "==" && operator !== "!=")
+  ) {
+    return null;
+  }
+  const divided = field(left, "left");
+  const by = field(left, "right");
+  const size = by === null ? null : constantOf(evaluatedValue(by, facts));
+  const quotient = constantOf(evaluatedValue(right, facts));
+  if (
+    divided === null ||
+    typeof size !== "number" ||
+    typeof quotient !== "number" ||
+    size <= 0
+  ) {
+    return null;
+  }
+  const within = fromUpTo(
+    valueRefOf(operandOf(divided), facts, inputs),
+    quotient * size,
+    (quotient + 1) * size,
+  );
+  return operator === "==" ? within : { type: "negation", operand: within };
+}
+
 function comparisonOf(
   node: PyNode,
   facts: Database | undefined,
   inputs: GuardInputs | undefined,
 ): Predicate {
-  const [left, right] = children(node).filter(
-    (child): child is PyNode => child !== null,
-  );
+  const [left, right, ...further] = children(node).map(operandOf);
   if (left === undefined || right === undefined) {
     return opaqueOf(node);
   }
 
+  if (further.length > 0) {
+    return chainedComparison(node, [left, right, ...further], facts, inputs);
+  }
+
   const operator = operatorText(node);
+  if (operator === "in" || operator === "not in") {
+    const among = membershipOf(left, right, facts, inputs);
+    if (among === null) {
+      return opaqueOf(node);
+    }
+    return operator === "in" ? among : { type: "negation", operand: among };
+  }
+
+  const byHundreds = classOfStatus(left, operator, right, facts, inputs);
+  if (byHundreds !== null) {
+    return byHundreds;
+  }
   if (operator === "is" && right.type === "none") {
     return nullCheckOf(left, false, facts, inputs);
   }
@@ -284,10 +447,9 @@ export function operandsOf(node: PyNode): PyNode[] {
     return inner == null ? [] : operandsOf(inner);
   }
   if (node.type === "comparison_operator") {
-    return children(node).filter(
-      (child): child is PyNode =>
-        child !== null && SUBJECT_TYPES.has(child.type),
-    );
+    return children(node)
+      .map(operandOf)
+      .filter((child) => SUBJECT_TYPES.has(child.type));
   }
   return SUBJECT_TYPES.has(node.type) ? [node] : [];
 }

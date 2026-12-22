@@ -36,6 +36,16 @@ export type Catchers = (raise: PyNode) => readonly CaughtIn[];
 
 const CAUGHT_NOWHERE: Catchers = () => [];
 
+/** Where a path splits inside one statement. */
+export interface Splits {
+  /** The calls in `thrown` that raise only sometimes. Each is lowered as a test, with the call as its condition, that raises when it is false. */
+  mayReturn?: { has(node: PyNode): boolean };
+  /** The tests of an `a if test else b` to list both ways through, for the client whose test is on a status. */
+  onTest?: ((test: PyNode) => boolean) | undefined;
+  /** The same for a test that is what a `return` gives back, `return r.ok`. */
+  onReturned?: ((value: PyNode) => boolean) | undefined;
+}
+
 export interface PythonLowering {
   statements: StatementBlock<PyNode>;
   terminalsByStmt: Map<StructuredStatement<PyNode>, readonly PyNode[]>;
@@ -160,6 +170,17 @@ function evaluatedFirst(node: PyNode): PyNode[] {
     : [field(node, header)].flatMap((part) => part ?? []);
 }
 
+/** A test whose arms do nothing the engine reads, so a path goes on from each. */
+function bothWays(test: PyNode): StructuredStatement<PyNode> {
+  return {
+    kind: "if",
+    condition: handleOf(test),
+    thenBody: [],
+    elseBody: null,
+    exitKind: null,
+  };
+}
+
 class Lowerer {
   readonly terminalsByStmt = new Map<
     StructuredStatement<PyNode>,
@@ -185,6 +206,7 @@ class Lowerer {
     private readonly terminals: ReadonlyMap<number, PyNode>,
     private readonly thrown: NodeSet,
     private readonly catchers: Catchers,
+    private readonly splits: Splits,
   ) {}
 
   private raiseAt(
@@ -245,33 +267,56 @@ class Lowerer {
    * in it that raises.
    */
   private lowerInBlock(node: PyNode): StatementBlock<PyNode> {
+    const nothingToRead =
+      this.thrown.size === 0 && this.splits.onTest === undefined;
     const before =
-      this.thrown.size === 0 || this.thrown.has(node)
+      nothingToRead || this.thrown.has(node)
         ? []
         : this.inOrder(evaluatedFirst(node));
-    return this.followedBy(before, () => this.lowerStatement(node));
+    return this.followedBy(before, () => [
+      ...this.splitOnReturned(node),
+      ...this.lowerStatement(node),
+    ]);
+  }
+
+  /** `return r.ok`, which gives back true on one path and false on the other. */
+  private splitOnReturned(node: PyNode): StatementBlock<PyNode> {
+    const value = node.type === "return_statement" ? node.namedChild(0) : null;
+    return value !== null && this.splits.onReturned?.(value) === true
+      ? [bothWays(value)]
+      : [];
   }
 
   /** The calls that raise in an expression, as statements in the order Python evaluates them. */
   private flowIn(node: PyNode): StatementBlock<PyNode> {
-    if (!this.raisesIn(node)) {
+    if (!this.flowsIn(node)) {
       return [];
     }
     if (this.thrown.has(node)) {
-      return this.followedBy(this.inOrder(children(node)), () => [
-        this.lower(node),
-      ]);
+      return this.followedBy(this.inOrder(children(node)), () =>
+        this.splits.mayReturn?.has(node) === true
+          ? this.branchOn(node, [], [this.lower(node)])
+          : [this.lower(node)],
+      );
     }
     const read = this.flowOf[node.type];
     return read === undefined ? this.inOrder(children(node)) : read(node);
   }
 
-  private raisesIn(node: PyNode): boolean {
+  /** Whether an expression has a call that raises in it, or a test to split on. */
+  private flowsIn(node: PyNode): boolean {
     return (
       this.thrown.has(node) ||
+      this.splitsOn(node) ||
       (!NESTED_FUNCTION_TYPES.has(node.type) &&
-        children(node).some((child) => this.raisesIn(child)))
+        children(node).some((child) => this.flowsIn(child)))
     );
+  }
+
+  private splitsOn(node: PyNode): boolean {
+    const test =
+      node.type === "conditional_expression" ? children(node)[1] : undefined;
+    return test !== undefined && this.splits.onTest?.(test) === true;
   }
 
   private inOrder(nodes: readonly PyNode[]): StatementBlock<PyNode> {
@@ -306,9 +351,16 @@ class Lowerer {
   /** `a if test else b`, whose parts are in that order in the tree. */
   private flowOfConditional(node: PyNode): StatementBlock<PyNode> {
     const [whenTrue, test, whenFalse] = children(node);
-    return this.followedBy(this.flowIfAny(test), () =>
-      this.branchOn(test, this.flowIfAny(whenTrue), this.flowIfAny(whenFalse)),
-    );
+    return this.followedBy(this.flowIfAny(test), () => {
+      const branched = this.branchOn(
+        test,
+        this.flowIfAny(whenTrue),
+        this.flowIfAny(whenFalse),
+      );
+      return branched.length === 0 && test !== undefined && this.splitsOn(node)
+        ? [bothWays(test)]
+        : branched;
+    });
   }
 
   /** A comprehension's `for` and `if` clauses nest in the order they are written, around its element. */
@@ -601,11 +653,13 @@ export function lowerPythonBody(
   terminals: readonly PyNode[],
   thrown: NodeSet = new NodeSet(),
   catchers: Catchers = CAUGHT_NOWHERE,
+  splits: Splits = {},
 ): PythonLowering {
   const lowerer = new Lowerer(
     new Map(terminals.map((terminal) => [terminal.id, terminal])),
     thrown,
     catchers,
+    splits,
   );
   return {
     statements: lowerer.lowerBlock(body),

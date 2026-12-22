@@ -18,12 +18,14 @@ import {
   verbs,
 } from "@suss/recognize";
 
+import { REQUESTS_CODES } from "./codes.js";
+
 import type { PythonPack } from "@suss/adapter-python";
 import type { PackDeclaration } from "@suss/ir-core";
 import type { OneArgument, RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "3";
+const PACK_VERSION = "4";
 
 // The verb functions take the URL first and `request` takes it second.
 // All of them accept it as `url=`.
@@ -66,6 +68,11 @@ export const REQUESTS = httpRequests({
   .response({
     statusCode: ["status_code"],
     success: ["ok"],
+    raisesOnFailure: {
+      method: "raise_for_status",
+      passes: [100, 399],
+      raises: "requests.exceptions.HTTPError",
+    },
     body: ["json", "text", "content"],
     failureDelivery: "response",
     redirectDelivery: "followed",
@@ -80,6 +87,17 @@ export function requestsClient(): PythonPack {
     protocol: "http",
     discovery: [],
     requestRecognizers: requestRecognizersOf([REQUESTS]),
+    statusCodeConstants: REQUESTS_CODES,
+    libraryExceptions: {
+      "requests.exceptions.RequestException": {
+        extends: "builtins.OSError",
+        alsoAt: ["requests.RequestException"],
+      },
+      "requests.exceptions.HTTPError": {
+        extends: "requests.exceptions.RequestException",
+        alsoAt: ["requests.HTTPError"],
+      },
+    },
     // `Session.__enter__` returns the session, so `with
     // requests.Session() as s` puts the constructed session in s.
     contextManagers: [{ module: "requests", returnsSelf: ["Session"] }],

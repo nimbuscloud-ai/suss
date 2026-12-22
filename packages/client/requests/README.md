@@ -24,7 +24,8 @@ def fetch_order(order_id: str) -> dict | None:
 | `requests.request(method, url)` | an HTTP client summary for `method` and `url` (positional or `method=` / `url=`) |
 | `session = requests.Session()` or `with requests.Session() as s:` | the same verb and `.request(...)` calls on `Session` instances |
 | `session.send(requests.Request("POST", url).prepare())` | an HTTP client summary at `.send(...)`, traced back to the `Request`'s method and URL |
-| `if res.status_code == 404:` or `if not res.ok:` | which response statuses the caller handles (checked against what the server route returns) |
+| `if res.status_code == 404:`, `in (404, 410)`, `== requests.codes.not_found`, or `if not res.ok:` | which response statuses the caller handles (checked against what the server route returns) |
+| `res.raise_for_status()` | a raise of `HTTPError` for a status of 400 or more, which an `except` around it can catch |
 | `res.json()`, `res.text`, `res.content` | which response body fields the caller reads |
 | `allow_redirects=False` (or `requests.head(url)`) | treats 3xx responses as returned to the caller instead of followed automatically |
 
@@ -34,7 +35,7 @@ This pack doesn't take any options.
 
 ## What it can't read
 
-- `res.raise_for_status()` isn't modeled yet as handling non-2xx statuses. Explicit checks such as `if res.status_code == 404:` or `if not res.ok:` are read.
+- `if not res:` isn't read as a test of the status. `if not res.ok:` is.
 - `session.send(session.prepare_request(req))` and `session.send(req)` on a `Request` passed in as a parameter record an HTTP call without a method or path.
 - When a URL comes from a function parameter and can't be resolved to a path, suss records the HTTP call without a path and doesn't pair it against routes. Module-level requests outside any function are skipped.
 

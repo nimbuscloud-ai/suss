@@ -42,7 +42,7 @@ import { peelValue } from "../values/lowering.js";
 import { originOf } from "../values/origin.js";
 import { evaluatedBodyShape } from "./returnedShape.js";
 
-import type { RaisedClass, TypeShape } from "@suss/behavioral-ir";
+import type { Predicate, RaisedClass, TypeShape } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { RawTerminal, Reading } from "@suss/extractor";
 import type {
@@ -61,6 +61,8 @@ export interface RaisedResponse {
   terminal: RawTerminal;
   /** The class it raises, where the run can place it. */
   raised?: RaisedClass;
+  /** Set for a call that returns when this is true, as `r.raise_for_status()` does for a status that passes. */
+  unless?: Predicate;
 }
 
 export interface RaisedResponseOptions {

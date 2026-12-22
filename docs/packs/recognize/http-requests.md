@@ -57,6 +57,8 @@ A body the program encodes first, as `JSON.stringify(order)`, `json.dumps(order)
 |---|---|
 | `statusCode` | Property names that give the numeric status, such as `["status"]` or `["status_code"]` |
 | `success` | Property or method names that report 2xx success, such as `["ok"]` or `["success?"]` |
+| `statusRanges` | Property names that say the status is in a range, with both ends, such as `{ is_error: [400, 599] }`. Python only |
+| `raisesOnFailure` | The method that raises unless the status is in a range, such as `{ method: "raise_for_status", passes: [100, 399], raises: "requests.exceptions.HTTPError" }`. Python only |
 | `body` | Property or method names that return the response body, such as `["data"]` or `["json", "text"]` |
 | `headers` | Property names that give response headers |
 | `failureDelivery` | `"response"` when non-2xx comes back as a response object, `"exception"` when it rejects or throws |
