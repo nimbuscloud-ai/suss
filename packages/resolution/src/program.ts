@@ -62,6 +62,7 @@ export const ASKING_RELATIONS: readonly string[] = [
   "wantedCallsLeadingTo",
   "wantedClassBody",
   "wantedElementsRun",
+  "wantedPassed",
 ];
 
 /**

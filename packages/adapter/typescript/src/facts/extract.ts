@@ -76,6 +76,11 @@ import {
   writesToBinding,
   writesToField,
 } from "./assignments.js";
+import {
+  commonJsExportsOf,
+  requiredSpecifierOf,
+  WHOLE_EXPORT_NAME,
+} from "./commonJs.js";
 import { directivesOf, jsxTagOf } from "./directives.js";
 import { type GeneratedModules, NO_GENERATOR } from "./generatedModules.js";
 import {
@@ -384,22 +389,82 @@ function dynamicImportKeysOf(expression: Expression): string[] | null {
 }
 
 /**
- * `await import("./run.js")` settles to the module's namespace, so the
- * call is recorded the way `import * as ns` is.
+ * The project file that `require("./run.js")` or
+ * `import run = require("./run.js")` loads, or null when the node is
+ * something else or loads a package.
  */
-function emitDynamicImportFacts(
+export function requiredProjectFile(node: Node): string | null {
+  const specifier = Node.isImportEqualsDeclaration(node)
+    ? importSpecifierOf(node)
+    : requiredSpecifierOf(node);
+  const resolved =
+    specifier === null ? null : compilerResolvedPathOf(node, specifier);
+  return resolved === null || resolved.includes("/node_modules/")
+    ? null
+    : resolved;
+}
+
+/** Whether a value is a `require` of a project file, or a variable set to one. */
+export function loadsProjectFile(node: Node): boolean {
+  const value = Node.isVariableDeclaration(node) ? node.getInitializer() : node;
+  return value !== undefined && requiredProjectFile(value) !== null;
+}
+
+/**
+ * Says what module `id` is, when `loads` requires a project file. It is
+ * said of each reference to a name for the module too, since the rule for
+ * a member read off a namespace takes the import from what the member is
+ * read off.
+ */
+function emitRequiredModule(db: Database, id: string, loads: Node): void {
+  const file = requiredProjectFile(loads);
+  if (file !== null) {
+    fact(db, "imports", id, file, NAMESPACE_IMPORT_NAME);
+    fact(db, "imports", id, file, WHOLE_EXPORT_NAME);
+  }
+}
+
+/**
+ * The names a module is imported under by an expression that loads it as
+ * the program runs, or null for any other expression. `await import(x)`
+ * and `require(x)` both give the namespace, the way `import * as ns` does.
+ * A `require` also gives whatever `module.exports` was set to.
+ */
+function runtimeImportsOf(
+  expression: Expression,
+): ReadonlyArray<readonly [module: string, name: string]> | null {
+  const loaded = dynamicImportKeysOf(expression);
+  if (loaded !== null) {
+    return loaded.map((key) => [key, NAMESPACE_IMPORT_NAME]);
+  }
+  const specifier = requiredSpecifierOf(expression);
+  if (specifier === null) {
+    return null;
+  }
+  const file = requiredProjectFile(expression);
+  if (file !== null) {
+    return [
+      [file, NAMESPACE_IMPORT_NAME],
+      [file, WHOLE_EXPORT_NAME],
+    ];
+  }
+  const key = compilerResolvedPathOf(expression, specifier) ?? specifier;
+  return [...new Set(moduleKeysOf(key, specifier))].map((one) => [
+    one,
+    NAMESPACE_IMPORT_NAME,
+  ]);
+}
+
+function emitRuntimeImportFacts(
   db: Database,
   id: string,
   call: CallExpression,
 ): boolean {
-  const keys = dynamicImportKeysOf(call);
-  if (keys === null) {
-    return false;
+  const imported = runtimeImportsOf(call);
+  for (const [module, name] of imported ?? []) {
+    fact(db, "imports", id, module, name);
   }
-  for (const key of keys) {
-    fact(db, "imports", id, key, NAMESPACE_IMPORT_NAME);
-  }
-  return true;
+  return imported !== null;
 }
 
 /**
@@ -1119,7 +1184,7 @@ export function emitValue(
 
   if (
     Node.isCallExpression(expression) &&
-    emitDynamicImportFacts(db, id, expression)
+    emitRuntimeImportFacts(db, id, expression)
   ) {
     return id;
   }
@@ -1372,9 +1437,9 @@ function emitBindingValues(
     // `const mod = await import("x")` is `import * as mod from "x"`
     // written at run time, so it is recorded as one.
     const imported =
-      initializer === undefined ? null : dynamicImportKeysOf(initializer);
-    for (const key of imported ?? []) {
-      fact(db, "imports", declarationId, key, NAMESPACE_IMPORT_NAME);
+      initializer === undefined ? null : runtimeImportsOf(initializer);
+    for (const [module, name] of imported ?? []) {
+      fact(db, "imports", declarationId, module, name);
     }
     if (initializer !== undefined && imported === null) {
       fact(db, "binds", declarationId, emitValue(db, table, initializer));
@@ -1634,11 +1699,18 @@ function emitPropertyTaken(
   const imported =
     container === undefined || property === null
       ? null
-      : dynamicImportKeysOf(container);
+      : runtimeImportsOf(container);
   const id = nodeId(element);
-  if (imported !== null && property !== null) {
-    for (const key of imported) {
-      fact(db, "imports", id, key, property);
+  if (container !== undefined && imported !== null && property !== null) {
+    for (const [module] of imported) {
+      fact(db, "imports", id, module, property);
+    }
+
+    // `module.exports = { runCli }` gives the name to a property of the
+    // value exported, which only a read off the module finds.
+    if (requiredProjectFile(container) !== null) {
+      const read = emitValue(db, table, container);
+      fact(db, "readsProperty", id, read, property);
     }
     return true;
   }
@@ -1820,9 +1892,20 @@ function emitReferenceFacts(
       nameNode.getText(),
     );
 
+    if (Node.isImportEqualsDeclaration(declaration)) {
+      fact(db, "binds", referenceId, declarationId);
+      emitRequiredModule(db, declarationId, declaration);
+      emitRequiredModule(db, referenceId, declaration);
+      continue;
+    }
+
     if (Node.isVariableDeclaration(declaration)) {
       fact(db, "binds", referenceId, declarationId);
       emitBindingValues(db, table, declaration);
+      const initializer = declaration.getInitializer();
+      if (initializer !== undefined && !isWrittenAgain(declaration)) {
+        emitRequiredModule(db, referenceId, initializer);
+      }
       continue;
     }
 
@@ -3080,6 +3163,10 @@ function emitExports(
   const filePath = sourceFile.getFilePath();
   for (const [name, spelling] of directExportsOf(sourceFile)) {
     emitExport(db, table, filePath, name, spelling);
+  }
+
+  for (const [name, value] of commonJsExportsOf(sourceFile)) {
+    emitExport(db, table, filePath, name, value);
   }
 
   emitLocalExportLists(db, table, sourceFile, filePath, emitExport);

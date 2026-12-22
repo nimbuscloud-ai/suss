@@ -1958,6 +1958,25 @@ an element of an array. The adapter reads a literal with its value
 evaluator, a request object a pack declares as an input, and writes
 the rest as `unresolved`, with the source text it stopped at.
 
+### The names between a value and where it comes to
+
+`resolves` leaves out a write it can't follow. When `load` is written as
+`require("./fast").load` and then, inside an `if`, as a package's `load`,
+only the project's function comes back. `wantedPassed(x)` asks for every
+value on the way:
+
+```
+passedThrough(x, x)  :- wantedPassed(x)
+passedThrough(x, z)  :- passedThrough(x, y), stepsTo(y, z, value)
+passedThrough(x, o)  :- passedThrough(x, y), readsProperty(y, o, n)
+```
+
+`wantedPassedThrough(x, y)` is the answer, and the caller checks each `y`
+for a name with several writes. Unlike `sourceChain`, this takes the
+property step, so it goes on into the member an object contains. The
+TypeScript adapter asks it only once a file has a `require` of a project
+file.
+
 ## A type the callers declare
 
 A helper often takes a session, a client or a connection without

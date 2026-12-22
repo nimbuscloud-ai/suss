@@ -94,6 +94,10 @@ import {
   subclassPlace,
   type TsSubclass,
 } from "./receiverClass.js";
+import {
+  followedPastSeveralWrites,
+  readsRequiredProjectFile,
+} from "./requiredMember.js";
 import { readsVaryingModule, valuesInNoOrder } from "./severalWrites.js";
 import {
   classifyStop,
@@ -359,6 +363,13 @@ function resolveCalleeExpression(
     };
   }
   const symbol = callee.getSymbol();
+  if (
+    symbol === undefined &&
+    readsRequiredProjectFile(callee, scan.resolution)
+  ) {
+    const stop = { callee: calleeName, reason: "unsettledValue" } as const;
+    return stopFor(callee, [], stop, scan);
+  }
   // The same declarations the stop classifier reads, so a call the
   // walk refuses and a call it describes as unfollowed are the same
   // call. An imported name's own declaration says only that something
@@ -570,11 +581,17 @@ function settleThroughStore(
         resolution,
       ),
     );
+    const followed = [...given.keys()].filter((one) => found.get(one) != null);
+    const unsure = withDependencySink(sink, () =>
+      followedPastSeveralWrites(followed, resolution),
+    );
     for (const [key, callee] of unasked) {
       const func = found.get(callee) ?? null;
-      const agreed = (given.get(callee) ?? []).every(
-        (value) => value !== null && found.get(value) === func,
-      );
+      const agreed =
+        !unsure.has(callee) &&
+        (given.get(callee) ?? []).every(
+          (value) => value !== null && found.get(value) === func,
+        );
       storeAnswers.set(key, { func: agreed ? func : null, files: sink.files });
     }
   }
