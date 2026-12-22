@@ -43,6 +43,7 @@ import {
   landingOn,
   stateAfter,
   stateLeaving,
+  stateOnceReturned,
   withMayFail,
 } from "./landings.js";
 import { canPanicAfterSending } from "./panics.js";
@@ -69,7 +70,11 @@ import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoLowering } from "../paths/lowering.js";
-import type { FieldsReadBack, GoResponseScope } from "../terminals.js";
+import type {
+  FieldsReadBack,
+  GoResponseScope,
+  GoTerminalCall,
+} from "../terminals.js";
 import type { PlacedStep } from "./builderSteps.js";
 import type { Failure } from "./failures.js";
 import type {
@@ -301,6 +306,17 @@ export function readBody(scope: FollowingScope): BodyRead {
       }
     }
   };
+  /** What a path that got to a terminal has done by the time it responds. */
+  const stateSending = (
+    { call, isError, mayBeDropped }: GoTerminalCall,
+    reached: PathState,
+  ): PathState => {
+    const state =
+      isError === true ? stateOnceReturned(reached, scope) : reached;
+    return mayBeDropped === true
+      ? withMark(state, { kind: "unread", call, why: DROPPED })
+      : state;
+  };
   for (const statement of ownStatements) {
     const sends = sendingAt.get(statement);
     const exit = exitAt.get(statement);
@@ -309,18 +325,19 @@ export function readBody(scope: FollowingScope): BodyRead {
         sends: (step) =>
           step.kind === "responded" && step.call.id === sends.call.id,
       };
-      const stateOf = (state: PathState) =>
-        sends.mayBeDropped === true
-          ? withMark(state, { kind: "unread", call: sends.call, why: DROPPED })
-          : state;
       for (const path of onPaths(statement, itself)) {
         noteSentAfter(seen, path.failures);
-        const terminal = terminalOn(stateOf(path.state), sends, scope);
+        const state = stateSending(sends, path.state);
         const branch = {
-          ...branchOf(path.conditions, terminal, sends.call),
+          ...branchOf(
+            path.conditions,
+            terminalOn(state, sends, scope),
+            sends.call,
+          ),
           ...placedIn(statement),
         };
-        own.push({ branch, by: hasSent(path.state.marks) ? null : sends.call });
+        const isFinal = sends.isError === true || hasSent(state.marks);
+        own.push({ branch, by: isFinal ? null : sends.call });
       }
     }
 

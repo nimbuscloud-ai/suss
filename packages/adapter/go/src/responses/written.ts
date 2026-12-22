@@ -13,7 +13,7 @@ import {
   terminalOf,
   writtenStatusRule,
 } from "../terminals.js";
-import { isSent, isStatus, readAt, valueByCaller } from "./state.js";
+import { hasSent, isSent, isStatus, readAt, valueByCaller } from "./state.js";
 import { openText, openValueIn } from "./values.js";
 
 import type { RawTerminal, TerminalPattern } from "@suss/extractor";
@@ -188,6 +188,12 @@ export function fillAtCall(
   return fill;
 }
 
+/** A terminal the functions that call this one can still change. */
+export interface OpenTerminal extends RawTerminal {
+  /** Set for an error on its way back to the framework, which the calls a function deferred run ahead of. */
+  readonly isError?: true;
+}
+
 /** The terminal with nothing left open, since a handler's caller is outside the run. A doubt only says something about a number. */
 export function settledTerminal(
   terminal: RawTerminal,
@@ -201,7 +207,8 @@ export function settledTerminal(
         : open,
     earlier: ({ otherwise }) => filledStatus(otherwise, fill),
   };
-  const { statusDoubt, ...settled } = filledTerminal(terminal, fill);
+  const filled: OpenTerminal = filledTerminal(terminal, fill);
+  const { statusDoubt, isError: _wasError, ...settled } = filled;
   return statusDoubt === undefined || settled.statusCode?.type !== "literal"
     ? settled
     : { ...settled, statusDoubt };
@@ -210,10 +217,13 @@ export function settledTerminal(
 /** What a terminal sends on a path. Its own status is read now, and one the path wrote was read when it was written. */
 export function terminalOn(
   state: PathState,
-  { pattern, call, status, body }: GoTerminalCall,
+  { pattern, call, status, body, isError }: GoTerminalCall,
   scope: GoResponseScope,
-): RawTerminal {
+): OpenTerminal {
   const fill = fillOn(state, scope);
   const written = writtenFor(pattern, filledStatus(status, fill), state.marks);
-  return terminalOf(pattern, call, filledBody(body, fill), written);
+  const terminal = terminalOf(pattern, call, filledBody(body, fill), written);
+  return isError === true && !hasSent(state.marks)
+    ? { ...terminal, isError }
+    : terminal;
 }

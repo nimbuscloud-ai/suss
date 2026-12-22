@@ -4,8 +4,10 @@ import { removePackProjects } from "../__fixtures__/packProject.js";
 import {
   CONTEXT,
   MAKES_ERROR,
+  NET_HTTP,
   ROUTER,
   sentByHandlers,
+  WRITER,
 } from "../__fixtures__/responseUnits.js";
 
 afterEach(removePackProjects);
@@ -207,5 +209,73 @@ func shadowed(c *web.Context) error {
   expect(found).toEqual({
     logged: ["200 when always"],
     shadowed: ["200 when not err != nil"],
+  });
+});
+
+it("lets what the function and its callers deferred respond ahead of the error they return", async () => {
+  const found = await sentByHandlers(
+    {
+      "app/app.go": `package app
+
+import (
+	"net/http"
+
+	"example.com/web"
+)
+
+func refuse(w http.ResponseWriter) error { return web.NewHTTPError(409, "no") }
+
+func refuseLate(w http.ResponseWriter) error {
+	defer w.WriteHeader(201)
+	return web.NewHTTPError(409, "no")
+}
+
+func direct(w http.ResponseWriter, r *http.Request) error {
+	defer w.WriteHeader(202)
+	return web.NewHTTPError(400, "bad")
+}
+
+func throughHelper(w http.ResponseWriter, r *http.Request) error {
+	defer w.WriteHeader(202)
+	return refuse(w)
+}
+
+func helperFirst(w http.ResponseWriter, r *http.Request) error {
+	defer w.WriteHeader(202)
+	return refuseLate(w)
+}
+
+func unread(w http.ResponseWriter, r *http.Request) error {
+	defer web.Finish(w)
+	return web.NewHTTPError(400, "bad")
+}
+
+func unrelated(w http.ResponseWriter, r *http.Request) error {
+	defer web.Unlock()
+	return web.NewHTTPError(400, "bad")
+}
+
+func recovers(w http.ResponseWriter, r *http.Request) error {
+	defer func() {
+		if e := recover(); e != nil {
+			http.Error(w, "broken", 500)
+		}
+	}()
+	return web.NewHTTPError(400, "bad")
+}
+`,
+    },
+    "app/app.go",
+    { ...NET_HTTP, terminals: [...NET_HTTP.terminals, MAKES_ERROR] },
+    WRITER,
+  );
+
+  expect(found).toEqual({
+    direct: ["202 when always"],
+    throughHelper: ["202 when always"],
+    helperFirst: ["201 when always"],
+    unread: ["400 (in doubt) when always"],
+    unrelated: ["400 when always"],
+    recovers: ["500 when e != nil", "400 when not e != nil"],
   });
 });

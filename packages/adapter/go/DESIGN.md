@@ -805,7 +805,9 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
 - An error can get a name first, as in `err = web.NewHTTPError(400)`. Its
   status is certain when the next thing the handler does is return that
   name, at once or in an `if err != nil`. It's in doubt when the handler
-  could do something else with the name first.
+  could do something else with the name first. A framework sends the
+  error after the handler and its deferred calls are done, so a status
+  that a deferred call sends wins.
 - The status comes from the evaluator, and the body from the fact
   source, including what an encoder built on the writer encodes.
 - A status written earlier on the path, as `w.WriteHeader(201)` before

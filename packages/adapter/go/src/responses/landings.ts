@@ -39,12 +39,7 @@ import {
   writtenOnPath,
 } from "./written.js";
 
-import type {
-  HandOffCall,
-  RawBranch,
-  RawCondition,
-  RawTerminal,
-} from "@suss/extractor";
+import type { HandOffCall, RawBranch, RawCondition } from "@suss/extractor";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope, StatusCode } from "../terminals.js";
@@ -59,7 +54,7 @@ import type {
   Step,
 } from "./state.js";
 import type { SentValue } from "./values.js";
-import type { Fill } from "./written.js";
+import type { Fill, OpenTerminal } from "./written.js";
 
 type StepsPast = {
   readonly [Kind in Step["kind"]]: (
@@ -167,6 +162,14 @@ export function stateLeaving(
         : (stateAfter([step], scope, before) ?? before),
     start,
   );
+}
+
+/** A path that returns an error, by the time its caller gets it. The status in the error was read when it was made, so only the marks change. */
+export function stateOnceReturned(
+  state: PathState,
+  scope: GoResponseScope,
+): PathState {
+  return { ...state, marks: stateLeaving(state, scope).marks };
 }
 
 /** What a call that a path reaches does to it. */
@@ -517,7 +520,7 @@ function joinedBuilder(
 }
 
 /** A terminal at a call. */
-interface LandingTerminal extends RawTerminal {
+interface LandingTerminal extends OpenTerminal {
   /** The index of the function's returning path that sent it. */
   readonly onReturn?: number;
   /** Set when sending it can fail and the function returns the error, so its caller can find out. */
@@ -626,17 +629,22 @@ export function landedBranches(
  * didn't read on either side can have sent one.
  */
 function terminalAtCall(
-  terminal: RawTerminal,
+  { isError, ...terminal }: OpenTerminal,
   { followed, before }: Landing,
   scope: GoResponseScope,
-): RawTerminal {
-  const filled = filledTerminal(terminal, fillAtCall(followed, before, scope));
+): OpenTerminal {
+  const state = isError === true ? stateOnceReturned(before, scope) : before;
+  const isStillError = isError === true && !hasSent(state.marks);
+  const filled: OpenTerminal = {
+    ...filledTerminal(terminal, fillAtCall(followed, state, scope)),
+    ...(isStillError ? { isError } : {}),
+  };
   const open = openStatusIn(terminal.statusCode);
   if (open?.kind !== "earlier") {
     return filled;
   }
   const { statusDoubt: ofFunction, ...rest } = filled;
-  const { doubt: ofCaller } = writtenOnPath(before.marks, open);
+  const { doubt: ofCaller } = writtenOnPath(state.marks, open);
   const isCallers =
     open.keeps === "first" && before.marks.some(countsFor(open));
   const doubt = isCallers ? ofCaller : (ofFunction ?? ofCaller);
