@@ -914,7 +914,17 @@ A pack lists the library calls that take the writer and never send, such
 as `http.MaxBytesReader`, under `neverSends`, and those don't put a
 response in doubt. `http.NewResponseController` goes there with
 `returnsResponse`, so a `Flush` on the controller is read as a flush of
-the writer.
+the writer. A net/http pack also needs `http.SetCookie` there, the
+controller's `SetReadDeadline` and `SetWriteDeadline`, and a pusher's
+`Push`.
+
+A library that gets a function literal can only run it. When the response
+reaches a call only through literals, as in
+`group.Do(id, func() (any, error) { return s.store.Load(c, id) })`, suss
+reads their bodies, and the status stays certain if they leave the
+response alone. It doesn't matter when the library runs them, or whether
+it does. An error that a literal returns counts as sent, since the library
+may give it back to the handler.
 
 A router's response object is often a `context.Context` too, and
 handlers pass it to their services. A function can't respond through a
@@ -930,9 +940,11 @@ What suss does with such a call depends on what it can see:
 | a method of something declared as a `context.Context`, such as `ctx.Err()` | It can't respond. |
 
 A result declared as a `context.Context` may be the one that was passed
-in, so it counts as the response too.
+in, so it counts as the response too. So does a literal's parameter, as in
+`s.store.InTx(c, func(tx context.Context) error { … })`.
 
-suss can be wrong in two places here. An implementation it didn't find
+suss can be wrong in three places here. A function passed by its name, as
+in `s.store.InTx(c, s.saveAll)`, isn't read the way a literal is. An implementation it didn't find
 could turn the context back and respond. It doesn't find one when the
 service is a field of the handler's receiver, as in `s.store.Save(c)`,
 which is how most Go services are written. A router's context can also give
