@@ -1,50 +1,70 @@
 # @suss/framework-fastify
 
-Framework pack for [Fastify](https://fastify.dev/). It finds routes registered as `app.<method>(path, handler)` and reads what each handler sends through Fastify's `reply` API.
+Framework pack for [Fastify](https://fastify.dev/) in TypeScript and JavaScript.
+
+```sh
+suss extract -f fastify
+```
 
 ```ts
 import Fastify from "fastify";
 
 const app = Fastify();
 
-app.get("/users/:id", async (request, reply) => {
-  return reply.code(404).send({ error: "not found" });
+app.get("/orders/:id", async (request, reply) => {
+  const order = await findOrder(request.params.id);
+  if (!order) {
+    return reply.code(404).send({ error: "not found" });
+  }
+  return order;
 });
 ```
 
-## What this package is
+## What suss reads
 
-`@suss/framework-fastify` exports a `PatternPack`, which is data the adapter reads. It covers:
+| You write | suss records |
+|---|---|
+| `app.get("/orders/:id", handler)` | `GET /orders/:id` (and `.post`, `.put`, `.delete`, `.patch`, `.head`, `.options`, `.all` on `Fastify()` or `fastify()`) |
+| `reply.code(201).send(body)`, `reply.status(201).send(body)` | a 201 response with `body` |
+| `reply.send(body)` or `return body` | a 200 response, or the status set earlier on that path |
+| `reply.code(201)`, `reply.status(201)`, `reply.statusCode = 201` | sets the status for the next send or return on that path |
+| `reply.raw.writeHead(201)`, `reply.raw.end(body)` | sets the status or sends a response through Node's raw response (including piped streams) |
+| `reply.redirect(url)` or Fastify 4's `reply.redirect(301, url)` | a 302 redirect, or the status passed first in Fastify 4's two-argument form |
+| `return reply`, `await reply`, `reply.hijack()`, `reply.sent = true` | marks a path that hasn't sent a response as an unread response at low confidence |
+| `throw err` | an uncaught error on the route |
+| `request.headers.x`, `request.query.x`, `request.params.x`, `request.body.x` | which request fields the handler reads |
 
-- **Discovery**: calls to `get`, `post`, `put`, `delete`, `patch`, `head` and `options` on `Fastify()`, with either the default or the named import.
-- **Terminals**: `reply.code(N).send(body)`, `reply.status(N).send(body)`, `reply.send(body)`, `reply.redirect(...)`, `throw`, and a return with a value (`return user`), which Fastify serializes as the body of a 200. Through `reply.raw`, which is Node's own response, `reply.raw.end(body)` and a stream piped into it, from `@suss/runtime-node`.
-- **Status writes**: `reply.code(N);`, `reply.status(N);` and `reply.statusCode = N` on a line of their own, and `reply.raw.writeHead(N)` and `reply.raw.statusCode = N`. Fastify keeps one status for both, so a write on either sets what a send on either sends.
-- **A reply sent somewhere else**: `return reply`, `return await reply`, `await reply;`, `reply.hijack()` and Fastify 4's `reply.sent = true` tell Fastify to send nothing for the handler's return. On a path that already sent, they add nothing. On a path that sent nothing, they leave a response suss didn't read, at low confidence.
-- **Input mapping**: the positional parameters `(request, reply)`, each with its role.
-- **Request spelling**: the parts of the request a handler reads, `request.headers`, `request.query`, `request.params` and `request.body`, each by the field it wants. suss compares a boundary intent's `receives` block against those reads.
-- **Project helpers**: before extraction, suss reads any function the code passes its app to, and fills in what that function registers at each call site. So `registerCrud(app, "users", h)` and `registerCrud(app, "orders", h)` give both routes.
+## Route helpers
+
+```ts
+export function registerCrud(app: FastifyInstance, name: string, handlers: Handlers) {
+  app.get(`/${name}`, handlers.list);
+  app.post(`/${name}`, handlers.create);
+}
+
+registerCrud(app, "users", userHandlers);
+registerCrud(app, "orders", orderHandlers);
+```
+
+suss finds project functions that take a Fastify app and reads the routes they register against their parameters. Each call site expands into its routes (`GET /users`, `POST /users`, `GET /orders`, `POST /orders`). If suss reads a helper that doesn't match any calls, it shows up under `no-helper` in [pack health](../../../docs/guides/fix-an-empty-run.md).
 
 ## Options
 
-None. `registrationHelpers` used to list the route helpers a project wrote for itself, and the helper reading above replaced it. A config file that still sets it gets a warning saying to delete it, and the run keeps going without it.
+This pack doesn't take any options. If an older config file still sets `registrationHelpers`, suss prints a warning telling you to delete it and keeps going. Any other key in a config file stops the run with an unknown-option error.
 
-### Limitations (v0)
+## What it can't read
 
-- A bare `return;` does not count as a response terminal, and neither does a handler that runs off the end of its body. Fastify sends nothing in either case, so the handler comes back with no transition and a gap saying nothing in the body matched. Write `return reply.send(value)`, or return a value, when the route is meant to respond.
-- A value returned after `reply.hijack()` is read as a 200, though Fastify sends nothing for it.
+- A bare `return;` or falling off the end of a handler doesn't record a response on that branch. suss only flags the handler with an unrecognized-exit warning when none of its branches sends or returns a response.
+- Fastify 5's two-argument `reply.redirect(url, 301)` puts the URL first, and suss reads that first argument in the status slot instead of recording `301`.
+- When a handler returns a value after calling `reply.hijack()`, suss still records a 200 response for that return even though Fastify ignores it at runtime.
+- When a handler throws an error from a Fastify error helper (such as `httpErrors.notFound()`), suss records the thrown error without an HTTP status code.
 
-## Where it fits in suss
+## More
 
-The pack depends on `@suss/extractor`, for the `PatternPack` type, and on `@suss/runtime-node`, for the patterns on Node's response under `reply.raw`. It has no analysis logic of its own.
-
-## Coverage
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
 ![coverage](../../../.github/badges/coverage-fastify.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../../LICENSE).
-
----
-
-For how framework packs work, see [`docs/packs/what-a-pack-is.md`](../../../docs/packs/what-a-pack-is.md).
+Apache 2.0. See [LICENSE](../../../LICENSE).

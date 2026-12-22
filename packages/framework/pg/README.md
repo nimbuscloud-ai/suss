@@ -1,70 +1,53 @@
 # @suss/framework-pg
 
-This pack records which Postgres tables a TypeScript service reads and writes through node-postgres.
+Storage pack for [node-postgres (`pg`)](https://node-postgres.com/) in TypeScript and JavaScript.
 
-## What this package is
-
-A pattern pack. It records the same `storage-access` effects the Drizzle and Prisma packs do. So when one service writes a table through an ORM and another reads it with a raw query, the two are ends of one boundary.
-
-```ts
-import { pgFramework } from "@suss/framework-pg";
-
-const pack = pgFramework();
+```sh
+suss extract -f node -f pg
 ```
 
-Every query in the library goes through one method, and the pack reads everything else from the statement:
+Pass `-f pg` alongside a route pack (such as `-f express`, `-f fastify`, or `-f hono`) or `-f node` for standalone exported functions.
 
 ```ts
-await pool.query("SELECT id, email FROM users WHERE id = $1", [id]);
+import { Pool } from "pg";
+
+const pool = new Pool();
+
+export async function findOrder(id: string) {
+  const result = await pool.query(
+    "SELECT id, total FROM orders WHERE id = $1",
+    [id],
+  );
+  return result.rows[0];
+}
 ```
 
-`@suss/sql` parses that and works out the table, whether the call reads or writes, the fields it touches, and what it selects rows by. A join comes out as one effect per table, each with its own fields.
+## What suss reads
 
-## What each part contributes
+| You write | suss records |
+|---|---|
+| `pool.query(sql, values)` on `Pool`, `Client`, or `await pool.connect()` | SQL reads (`SELECT`) and writes (`INSERT`, `UPDATE`, `DELETE`) per table, including one entry per table on joins |
+| `pool.query({ text, values })` | the same SQL read or write from a query config object |
+| `SELECT id, total FROM orders WHERE status = $1` | a read of `id` and `total` on `orders`, filtered by `status` (pairing with ORM or schema definitions for `orders`) |
+| `` pool.query(`SELECT id FROM ${ORDERS_TABLE} WHERE id = $1`, [id]) `` | resolves constant table names interpolated after `FROM`, `JOIN`, `INSERT INTO`, or `UPDATE` (including quoted identifiers) |
+| `` client.query(sql`SELECT id FROM orders WHERE id = ${id}`) `` | tagged-template SQL passed to `.query(...)`, such as `pg-template-tag` |
 
-| Written as | What it becomes |
-| --- | --- |
-| the table in the statement | the container |
-| `SELECT` / `INSERT` / `UPDATE` / `DELETE` | whether the call reads or writes |
-| the columns the statement states | the fields |
-| the columns in the `WHERE` | the selector |
+## Options
 
-A placeholder stays a placeholder. `WHERE tier = $1` records `tier` as the selector, since the value only exists at run time.
+This pack doesn't take any options.
 
-## Which calls it reads
+## What it can't read
 
-`query` on a `Client`, on a `Pool`, and on the client that `pool.connect()` returns. Both ways of calling it count:
+- When a table name is interpolated from a runtime parameter (such as `` `SELECT * FROM ${table}` ``) or a statement doesn't touch a table (`BEGIN`, `COMMIT`, `SET`), suss skips recording a table access.
+- Bare tagged templates without `.query(...)` (such as `` sql`SELECT ...` `` from the `postgres` package) aren't read by this pack.
+- Every `pg` query in a run shares the default Postgres connection scope, even when an app opens pools against two separate databases.
 
-```ts
-pool.query("SELECT email FROM users WHERE id = $1", [id]);
-pool.query({ text: "SELECT email FROM users WHERE id = $1", values: [id] });
-```
+## More
 
-The pack settles the receiver by its type, whatever the program calls the variable. So if a project builds its pool in one module and exports it, the pack reads it without knowing the module's name. A `query` on something the project wrote itself is ignored.
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
-A statement built from a template is read too, when the source settles what goes in the holes:
+![coverage](../../../.github/badges/coverage-pg.svg)
 
-```ts
-const USERS_TABLE = "users";
-await pool.query(`SELECT id FROM ${USERS_TABLE} WHERE id = $1`, [id]);
-await pool.query(`SELECT id FROM "${USERS_TABLE}"`);
-```
-
-In both statements the hole is where a name goes: straight after `FROM` in the first, and inside a quoted name in the second. So the value the source gives it becomes the table. A hole anywhere else stays a parameter, because a constant in a value position would parse as a column and end up in the selector.
-
-A query built with `pg-template-tag` is read as well, because the tag returns the text of the tagged template:
-
-```ts
-await client.query(sql`SELECT id FROM users WHERE id = ${id}`);
-```
-
-## What it will not tell you
-
-- **A table that cannot be settled produces nothing.** For `` pool.query(`SELECT * FROM ${table}`) ``, where `table` is a parameter, the pack records nothing instead of a guess.
-- **A statement that touches no table produces nothing.** `BEGIN`, `COMMIT` and `SET` are calls against the store, but there is no container to record them under.
-- **A bare `sql` tag is not read.** The porsager `postgres` client writes its queries as `` sql`SELECT ...` `` with no receiver, so the pack cannot tell which library the tag came from. Reading it needs a way to trace a bare tag back to where it was created.
-- **Which database.** Every access records the scope the pack was built with, so a project with two Postgres connections gets both under one name.
-
-## Where it fits in suss
-
-The pack depends on `@suss/recognize` for the chain, and through it on `@suss/sql` for the parse. The storage pass in `@suss/checker` pairs what this pack records with whatever declares the table, such as a Prisma schema, a Drizzle schema, or a Terraform database.
+Apache 2.0. See [LICENSE](../../../LICENSE).

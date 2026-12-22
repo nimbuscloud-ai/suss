@@ -1,62 +1,59 @@
 # @suss/framework-bullmq
 
-Pattern pack for [BullMQ](https://docs.bullmq.io/). It reads both sides of a job queue: the worker that processes jobs, and the code that adds them. The two pair on the queue name, and a reach question from the code that adds a job goes on into the worker that runs it.
+Framework pack for [BullMQ](https://docs.bullmq.io/) job queues and workers in TypeScript and JavaScript.
+
+```sh
+suss extract -f node -f bullmq
+```
+
+`new Worker(...)` creates worker summaries directly. Pass `-f node` alongside `-f bullmq` to read standalone files that export job-enqueuing functions, or pass a route pack such as `-f express`, `-f fastify`, or `-f hono` when routes enqueue jobs.
 
 ```ts
 import { Queue, Worker } from "bullmq";
 
-const emails = new Queue("emails");
+const connection = { host: "localhost", port: 6379 };
+const emails = new Queue("emails", { connection });
 
-export async function signUp(userId: string) {
+export async function queueWelcome(userId: string) {
   await emails.add("welcome", { userId });
 }
 
-new Worker("emails", async (job) => {
-  await sendWelcome(job.data.userId);
-});
+new Worker(
+  "emails",
+  async (job) => {
+    await sendWelcome(job.data.userId);
+  },
+  { connection },
+);
 ```
 
-`signUp` records a message send on `bus:bullmq emails`, and the worker's processor becomes a consumer on the same channel.
+## What suss reads
 
-Run it beside `-f node`, as `suss init` does. The pack discovers workers, and a send needs a unit to be recorded on. A file that only adds jobs gets its units from the `node` pack, which makes each exported function one, or from whichever pack discovers the route that calls it.
+| You write | suss records |
+|---|---|
+| `new Worker("emails", processor, opts)` | a worker consumer on queue `emails` (inline or imported `processor`), recording what it reads, writes, calls, and throws |
+| `emails.add("welcome", data, opts)` | a send to queue `emails` with `data` as the payload and `"welcome"` as the job name, linking callers to the `emails` worker in `suss check` and `suss ask` |
+| `emails.addBulk([{ name, data }])` | one send per item in the array to that queue |
+| `emails.upsertJobScheduler(id, repeat, { name, data })` | a send to that queue from the scheduled job template |
+| `flowProducer.add({ name, queueName, data })`, `.addBulk([...])` | a send to `queueName` for each top-level flow job |
+| queues imported across files, stored on a class field, or returned by a helper | sends traced back to the `new Queue("emails")` call that created the queue |
 
-## What it reads
+## Options
 
-- **Workers.** In `new Worker(queueName, processor, opts)`, the processor becomes a unit of kind `consumer`, bound to `message-bus { messageBus: "bullmq", channel: queueName }`. The processor can be written inline or passed by name, including a function imported from another module. Its reads, writes and calls belong to that unit. The processor's first parameter has the role `job` and its second the role `token`.
-- **Adds to a queue.** `queue.add(name, data, opts)` on a queue built with `new Queue(queueName)` records a `message-send` effect on channel `queueName`, with `data` as the body and `name` as the routing key. `queue.addBulk([...])` records one send per job in the list, and `queue.upsertJobScheduler(id, repeat, template)` records a send of the job its template describes.
-- **Flows.** `flowProducer.add({ name, queueName, data })` and `flowProducer.addBulk([...])` record a send on each job's own `queueName`.
+This pack doesn't take any options.
 
-The queue name settles through the adapter's value resolution: a string literal, a `const`, or a constant imported from another module. A queue built in another module and imported, kept on a class field, or returned by a project function such as `createJobsQueue()` is followed to the `new Queue(...)` that built it. The job name is recorded only when it is a literal.
+## What it can't read
 
-## Channel identity
+- When a `Queue` arrives as a function parameter (`function enqueue(q: Queue)`), suss traces it when a caller in the run passes a `Queue` instance and skips it when the function isn't called with one. Queues read from a `globalThis` cache with multiple assignments or from the older `bull` package aren't traced.
+- Sandboxed processor file paths (`new Worker("emails", "./processor.js")`) and nested `children` inside a `FlowProducer` job aren't read.
+- suss pairs producers and workers by queue name and doesn't yet compare fields read off `job.data` against the payload passed to `queue.add(...)`.
 
-A worker takes every job on its queue, so the channel is the queue name alone. The job name is not part of it. This follows the message-bus channel convention in `@suss/ir-core`.
+## More
 
-When a queue name does not settle, the send is still recorded, with `channel: null`, and the summary gets an `unfollowedCall` gap on the call saying the job could not be settled. A worker whose queue name does not settle is a consumer with `channel: null`. Neither is paired with anything, because a guessed channel would pair a producer with the wrong worker.
-
-A BullMQ worker that no code in the run adds jobs to is never reported as `messageBusConsumerOrphan`, the same as an ActiveJob, Sidekiq or Celery job. Its producer may be another service, or code the run cannot follow to a `new Queue(...)`, such as a queue kept on `globalThis`.
-
-## What it does not read
-
-- **A queue handed in as a parameter.** `function send(queue: Queue) { queue.add(...) }` is not recorded, because the origin check reads where a value was built and only a type says this one is a queue.
-- **A queue the run cannot follow to one construction.** A queue kept in a global that is also written from outside the code, as with `globalThis` caches, has more than one possible source, and its adds are not recorded.
-- **A sandboxed processor.** `new Worker("emails", "./processor.js")` hands BullMQ a file path, and the pack gives it no unit.
-- **The job payload on the worker side.** The processor reads the payload off `job.data`, and suss does not yet compare those reads with the body an add sends.
-- **A flow's children.** Only the top job of each flow is recorded.
-- **`Queue` from another package.** Only `Queue`, `Worker` and `FlowProducer` imported from `bullmq` are read. The older `bull` package is not.
-
-## Where it fits in suss
-
-Workers are found with the `callbackArgument` discovery match and a declared binding whose channel is `callArgument`, both read by the TypeScript adapter. The sends are `messageSends` declarations from `@suss/recognize`. `@suss/checker` pairs each send with the consumer on its channel and records a `sent` call between them, which is how a reach question follows the add into the worker.
-
-## Coverage
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
 ![coverage](../../../.github/badges/coverage-bullmq.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../../LICENSE).
-
----
-
-For how framework packs work, see [`docs/packs/what-a-pack-is.md`](../../../docs/packs/what-a-pack-is.md).
+Apache 2.0. See [LICENSE](../../../LICENSE).
