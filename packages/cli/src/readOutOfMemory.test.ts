@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readProjectInto, readProjectSaying } from "./projectRead.js";
-import { readLimitsFrom } from "./readLimits.js";
+import { limitsForReads, readLimitChoices } from "./readLimits.js";
 
 import type { ExtractEntry } from "./projectFile.js";
 import type { ProjectReadReport } from "./projectRead.js";
@@ -51,13 +51,14 @@ const HEAP: ChildReadEnd = { kind: "outOfMemory", cause: "heap" };
 const KILLED: ChildReadEnd = { kind: "outOfMemory", cause: "killed" };
 const FINISHED: ChildReadEnd = { kind: "finished" };
 
-/** The defaults on a 32 GB machine: two reads at once at 11 GB, or one at 16 GB. */
+/** The defaults on a 32 GB machine with a large read: two at once at 11 GB, or one at 16 GB. */
 const PICKED: ReadLimits = {
   jobs: 2,
   timeoutMs: 0,
   memoryMb: 11_264,
   machineMb: 32_768,
 };
+const PICKED_FOR_ONE: ReadLimits = { ...PICKED, memoryMb: 16_384 };
 
 let root = "";
 
@@ -136,9 +137,9 @@ describe("a read that ran out of memory beside others", () => {
 
   it("gets the whole share back when the user's --jobs left it too little", async () => {
     endFor = failsOnce(HEAP);
-    const limits = readLimitsFrom(
-      { jobs: "4" },
-      { memoryMb: 16_384, cpus: 12 },
+    const limits = limitsForReads(
+      readLimitChoices({ jobs: "4" }, { memoryMb: 16_384, cpus: 12 }),
+      [40, 1, 1, 1],
     );
 
     const report = await readAll(["big", "small", "tiny", "last"], limits);
@@ -192,6 +193,7 @@ describe("a read that ran out of memory beside others", () => {
     await readAll(["big", "small", "tiny"], {
       ...PICKED,
       jobs: 3,
+      memoryMb: 15_360,
       machineMb: 65_536,
     });
 
@@ -203,7 +205,7 @@ describe("a read that ran out of memory by itself", () => {
   it("fails with a heap size that fits when it reached its heap limit", async () => {
     endFor = alwaysFails(HEAP);
 
-    const report = await readAll(["big"], PICKED);
+    const report = await readAll(["big"], PICKED_FOR_ONE);
 
     expect(attempts).toHaveLength(1);
     expect(report.failed).toEqual([
@@ -217,6 +219,7 @@ describe("a read that ran out of memory by itself", () => {
     const report = await readAll(["big"], {
       ...PICKED,
       jobs: 1,
+      memoryMb: 5120,
       machineMb: 8192,
     });
 
@@ -228,7 +231,7 @@ describe("a read that ran out of memory by itself", () => {
   it("fails without mentioning --read-memory when the system killed it", async () => {
     endFor = alwaysFails(KILLED);
 
-    const report = await readAll(["big"], PICKED);
+    const report = await readAll(["big"], PICKED_FOR_ONE);
 
     expect(attempts).toHaveLength(1);
     expect(report.failed[0]).toContain("the machine ran out of memory");
@@ -236,27 +239,52 @@ describe("a read that ran out of memory by itself", () => {
   });
 });
 
+/** What reading these folders on a 32 GB machine prints. */
+async function printedReading(dirs: string[]): Promise<string> {
+  fs.writeFileSync(
+    path.join(root, "suss.json"),
+    JSON.stringify({ version: 1, read: readsOf(dirs) }),
+  );
+  for (const dir of [...dirs, "out"]) {
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+  }
+  const printed: string[] = [];
+  const spy = vi.spyOn(process.stderr, "write").mockImplementation((text) => {
+    printed.push(String(text));
+    return true;
+  });
+  const choices = readLimitChoices({}, { memoryMb: 32_768, cpus: 12 });
+  await readProjectSaying(root, path.join(root, "out"), true, choices).finally(
+    () => spy.mockRestore(),
+  );
+  return printed.join("");
+}
+
+describe("a project's reads on a 32 GB machine", () => {
+  it("run three at once, or two when one of them has a lot of source", async () => {
+    endFor = () => FINISHED;
+    const dirs = ["big", "small", "tiny"];
+
+    expect(await printedReading(dirs)).toContain("3 reads, 3 at a time");
+    expect(attempts.map((one) => one.memoryMb)).toEqual([7168, 7168, 7168]);
+
+    attempts.length = 0;
+    fs.writeFileSync(path.join(root, "big", "orders.ts"), "");
+    fs.truncateSync(path.join(root, "big", "orders.ts"), 9 * 1024 * 1024);
+
+    expect(await printedReading(dirs)).toContain("3 reads, 2 at a time");
+    expect(attempts.map((one) => one.memoryMb)).toEqual([
+      11_264, 11_264, 11_264,
+    ]);
+  });
+});
+
 describe("the progress lines", () => {
   it("say a read runs again, and count it once", async () => {
     endFor = failsOnce(KILLED);
-    fs.writeFileSync(
-      path.join(root, "suss.json"),
-      JSON.stringify({ version: 1, read: readsOf(["big", "small"]) }),
-    );
-    for (const dir of ["big", "small", "out"]) {
-      fs.mkdirSync(path.join(root, dir));
-    }
-    const printed: string[] = [];
-    const spy = vi.spyOn(process.stderr, "write").mockImplementation((text) => {
-      printed.push(String(text));
-      return true;
-    });
 
-    await readProjectSaying(root, path.join(root, "out"), true, PICKED).finally(
-      () => spy.mockRestore(),
-    );
+    const text = await printedReading(["big", "small"]);
 
-    const text = printed.join("");
     expect(text).toContain(
       "  waiting  suss extract --lang typescript --dir big -f axios: was stopped by SIGKILL, probably because the machine ran out of memory, so it runs again by itself once the other reads end\n",
     );

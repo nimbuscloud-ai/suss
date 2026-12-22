@@ -4,7 +4,11 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { firstSourceMatching, isProjectSourcePath } from "./projectSource.js";
+import {
+  extractSourceMb,
+  firstSourceMatching,
+  isProjectSourcePath,
+} from "./projectSource.js";
 
 const FETCH = /\bfetch\s*\(/;
 
@@ -35,23 +39,65 @@ describe("isProjectSourcePath", () => {
   });
 });
 
+let dir: string;
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-project-source-"));
+});
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function write(relative: string, contents: string): void {
+  const file = path.join(dir, relative);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, contents);
+}
+
+describe("extractSourceMb", () => {
+  const megabytes = (count: number): string => "x".repeat(count * 1024 * 1024);
+
+  it("counts what the tsconfig includes, outside the folder too", () => {
+    write(
+      "api/tsconfig.json",
+      JSON.stringify({ include: ["src/**/*.ts", "../shared/**/*.ts"] }),
+    );
+    write("api/src/orders.ts", megabytes(1));
+    write("api/unused.ts", megabytes(4));
+    write("api/src/notes.md", megabytes(4));
+    write("shared/orders.ts", megabytes(2));
+
+    expect(extractSourceMb(path.join(dir, "api"), "typescript")).toBe(3);
+  });
+
+  it("goes by the tsconfig the read is given", () => {
+    write("tsconfig.json", JSON.stringify({ include: ["**/*.ts"] }));
+    write("tsconfig.app.json", JSON.stringify({ include: ["app/**/*.ts"] }));
+    write("app/orders.ts", megabytes(1));
+    write("other.ts", megabytes(4));
+
+    expect(
+      extractSourceMb(dir, "typescript", path.join(dir, "tsconfig.app.json")),
+    ).toBe(1);
+  });
+
+  it("walks a Ruby project's own folders", () => {
+    write("Gemfile", "source 'https://rubygems.org'\n");
+    write("app/models/order.rb", megabytes(1));
+    write("vendor/bundle/gem.rb", megabytes(4));
+
+    expect(extractSourceMb(dir, "ruby")).toBe(1);
+  });
+
+  it("is zero when the tsconfig isn't there", () => {
+    expect(
+      extractSourceMb(dir, "typescript", path.join(dir, "missing.json")),
+    ).toBe(0);
+  });
+});
+
 describe("firstSourceMatching", () => {
-  let dir: string;
-
-  beforeEach(() => {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-project-source-"));
-  });
-
-  afterEach(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-
-  function write(relative: string, contents: string): void {
-    const file = path.join(dir, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, contents);
-  }
-
   it("reads a Rails app's client code, which has no tsconfig", () => {
     write("Gemfile", "source 'https://rubygems.org'\ngem 'rails'\n");
     write("scripts/release.js", "await fetch('/releases');\n");

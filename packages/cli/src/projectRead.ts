@@ -34,9 +34,10 @@ import {
   readProjectFile,
 } from "./projectFile.js";
 import { setupReads } from "./projectSetup.js";
+import { extractSourceMb } from "./projectSource.js";
 import { projectUnreadParts } from "./projectUnread.js";
 import { errorLineOf, readInChild } from "./readInChild.js";
-import { durationText, limitsForExtracts } from "./readLimits.js";
+import { durationText, limitsForReads } from "./readLimits.js";
 import { limitsForSecondTry, OUT_OF_MEMORY } from "./readOutOfMemory.js";
 import { unreadRecordIn } from "./summaryFolder.js";
 import {
@@ -65,7 +66,7 @@ import type {
   ReadFailure,
 } from "./projectFile.js";
 import type { ChildReadEnd } from "./readInChild.js";
-import type { ReadLimits } from "./readLimits.js";
+import type { ReadLimitChoices, ReadLimits } from "./readLimits.js";
 import type { ReadPlace } from "./unreadNotes.js";
 
 export type ReadEntry = ExtractEntry | ContractEntry;
@@ -397,11 +398,7 @@ export async function readProjectInto(
   fs.mkdirSync(summaryDir, { recursive: true });
   options.kept?.startRead();
   const results: EntryResult[] = new Array(reads.reads.length);
-  const extracts = reads.reads.filter((one) => one.kind === "extract").length;
-  const limits =
-    options.limits === undefined
-      ? undefined
-      : limitsForExtracts(options.limits, extracts);
+  const { limits } = options;
   const jobs = limits?.jobs ?? 1;
   const overlaps = new Overlaps();
   const secondTries = new Map<number, ReadLimits>();
@@ -745,20 +742,24 @@ function summaryCountIn(file: string): number {
 /**
  * Reads the project at `root` into `dir`, saying on stderr which reads
  * run, how each one ends, and how long it took. Null when no pack
- * matched, and the caller says so. With `limits`, each extract runs in
- * its own process at those limits. A read that is not quiet also prints
- * what its extract printed, once it ends.
+ * matched, and the caller says so. With `choices`, each extract runs in
+ * its own process, at limits that fit how much source the reads load. A
+ * read that is not quiet also prints its extract's output, once it ends.
  */
 export async function readProjectSaying(
   root: string,
   dir: string,
   quiet: boolean,
-  limits?: ReadLimits,
+  choices?: ReadLimitChoices,
 ): Promise<ProjectReadReport | null> {
   const reads = await declaredReads(root);
   if (reads.reads.length === 0) {
     return null;
   }
+  const limits =
+    choices === undefined
+      ? undefined
+      : limitsForReads(choices, sourceSizesOf(reads.reads, root));
   process.stderr.write(
     [
       whereReadsCameFrom(root, reads.declared, reads.foldersFound),
@@ -775,6 +776,21 @@ export async function readProjectSaying(
       process.stderr.write(progressLine(event, quiet));
     },
   });
+}
+
+/** The megabytes of source each extract loads. A contract reads one spec, in this process, so it isn't counted. */
+function sourceSizesOf(reads: readonly ReadEntry[], root: string): number[] {
+  return reads
+    .filter((entry) => entry.kind === "extract")
+    .map((entry) =>
+      extractSourceMb(
+        path.resolve(root, entry.dir ?? "."),
+        entry.language as Language,
+        entry.project === undefined
+          ? undefined
+          : path.resolve(root, entry.project),
+      ),
+    );
 }
 
 function howReadsRun(count: number, limits: ReadLimits | undefined): string {

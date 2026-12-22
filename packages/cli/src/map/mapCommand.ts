@@ -25,7 +25,7 @@ import {
   commandFor,
   readProjectSaying,
 } from "../projectRead.js";
-import { READ_LIMIT_OPTIONS, readLimitsFrom } from "../readLimits.js";
+import { READ_LIMIT_OPTIONS, readLimitChoices } from "../readLimits.js";
 import { UsageError } from "../usageError.js";
 import { pickCards } from "./mapCards.js";
 import { buildMapModel } from "./mapModel.js";
@@ -38,7 +38,7 @@ import type {
   UnreadPartOf,
   UnreadRecord,
 } from "@suss/behavioral-ir";
-import type { ReadLimits } from "../readLimits.js";
+import type { ReadLimitChoices } from "../readLimits.js";
 import type { Card } from "./mapCards.js";
 import type { MapModel, MapRead } from "./mapModel.js";
 
@@ -56,7 +56,7 @@ export async function runMap(args: string[]): Promise<number> {
     allowPositionals: true,
   });
   const confidence = parseConfidenceFlag(values.confidence);
-  const limits = readLimitsFrom(values);
+  const limits = readLimitChoices(values);
   const links = values.links ?? "editor";
   if (!isLinkTarget(links)) {
     throw new UsageError(
@@ -253,7 +253,7 @@ function isLinkTarget(value: string): value is LinkTarget {
 async function readInto(
   root: string,
   dir: string,
-  limits: ReadLimits,
+  limits: ReadLimitChoices,
 ): Promise<string | null> {
   clearEarlierReads(dir);
   const report = await readProjectSaying(root, dir, true, limits);

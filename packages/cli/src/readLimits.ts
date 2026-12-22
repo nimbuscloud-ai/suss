@@ -7,8 +7,9 @@
  * out of memory is stopped without taking the others with it. A monorepo
  * can list over a hundred reads, and one of them can run for half an
  * hour, so the defaults stop a read after twenty minutes and run up to four
- * at once. Fewer run at once when the machine can't give each of them the
- * heap a large project needs, and the ones that do run share its memory.
+ * at once. Fewer run at once when the machine can't give each of them
+ * enough heap, and a project with a large read needs more for each. The
+ * reads that run together share the machine's memory.
  */
 
 import os from "node:os";
@@ -36,11 +37,14 @@ export const DEFAULT_READ_TIMEOUT_MINUTES = 20;
 
 const MOST_JOBS_BY_DEFAULT = 4;
 
-/**
- * By default, reads run side by side only when each can have this much
- * heap. The largest public apps suss is measured on come close to it.
- */
-const HEAP_OF_A_LARGE_READ_MB = 8192;
+// Size doesn't predict how much memory a read needs, but it does set the
+// largest apart: of 33 measured, all that peaked above 6 GB loaded at least
+// 13 MB of source. This is lower than that to leave a margin.
+const LARGE_SOURCE_MB = 8;
+
+/** Reads run side by side only when each can have this much heap. */
+const HEAP_WITH_A_LARGE_READ_MB = 8192;
+const HEAP_WITHOUT_ONE_MB = 6144;
 
 /** The flags that set the limits, as `parseArgs` takes them. */
 export const READ_LIMIT_OPTIONS = {
@@ -66,47 +70,78 @@ interface Machine {
   nodeOptions?: string | undefined;
 }
 
-/** The limits the flags ask for, with a default for each flag left off. */
-export function readLimitsFrom(
+/** What the user asked for, before suss knows how large the project's reads are. */
+export interface ReadLimitChoices {
+  timeoutMs: number;
+  /** How many reads to run at once. Null leaves it to suss. */
+  jobs: number | null;
+  /** The heap each read may grow to, in megabytes. Null leaves it to suss. */
+  memoryMb: number | null;
+  machine: Machine;
+}
+
+/** What the flags and NODE_OPTIONS ask for. A flag with a bad value throws. */
+export function readLimitChoices(
   flags: ReadLimitFlags,
   machine: Machine = thisMachine(),
-): ReadLimits {
-  const chosenMb = chosenHeapMb(flags, machine);
+): ReadLimitChoices {
   const timeoutMinutes =
     flags["read-timeout"] === undefined
       ? DEFAULT_READ_TIMEOUT_MINUTES
       : minutes(flags["read-timeout"]);
-  const jobs =
-    flags.jobs === undefined
-      ? defaultJobs(machine, chosenMb ?? HEAP_OF_A_LARGE_READ_MB)
-      : wholeNumber("--jobs", flags.jobs, 1, "reads");
-  const timeoutMs = Math.round(timeoutMinutes * 60_000);
-  if (chosenMb !== null) {
-    return { jobs, timeoutMs, memoryMb: chosenMb };
+  return {
+    timeoutMs: Math.round(timeoutMinutes * 60_000),
+    jobs:
+      flags.jobs === undefined
+        ? null
+        : wholeNumber("--jobs", flags.jobs, 1, "reads"),
+    memoryMb: chosenHeapMb(flags, machine),
+    machine,
+  };
+}
+
+/** The limits a project's reads run under, given the megabytes of source each extract loads. */
+export function limitsForReads(
+  choices: ReadLimitChoices,
+  sourceMb: readonly number[],
+): ReadLimits {
+  const { timeoutMs, machine } = choices;
+  if (choices.memoryMb !== null) {
+    const { memoryMb } = choices;
+    const jobs = choices.jobs ?? jobsWithHeap(machine, memoryMb);
+    return { jobs, timeoutMs, memoryMb };
   }
   return {
-    jobs,
+    ...shareOfMemory(sourceMb, machine, choices.jobs),
     timeoutMs,
-    memoryMb: heapSizeFor(machine.memoryMb, jobs),
     machineMb: machine.memoryMb,
   };
 }
 
-/** The limits for a project with this many extracts. Fewer than `jobs` leaves each of them a larger share of memory. */
-export function limitsForExtracts(
-  limits: ReadLimits,
-  extracts: number,
-): ReadLimits {
-  if (limits.machineMb === undefined) {
-    return limits;
-  }
-  const atOnce = Math.max(1, Math.min(limits.jobs, extracts));
-  return { ...limits, memoryMb: heapSizeFor(limits.machineMb, atOnce) };
+/**
+ * How many reads run at once and the heap each gets, from the megabytes
+ * of source each one loads and the machine's memory. `chosenJobs` is the
+ * user's own number, when they gave one.
+ */
+export function shareOfMemory(
+  sourceMb: readonly number[],
+  machine: Machine,
+  chosenJobs: number | null = null,
+): { jobs: number; memoryMb: number } {
+  const needsMb = sourceMb.some((mb) => mb >= LARGE_SOURCE_MB)
+    ? HEAP_WITH_A_LARGE_READ_MB
+    : HEAP_WITHOUT_ONE_MB;
+  const jobs = chosenJobs ?? jobsWithHeap(machine, needsMb);
+  // Fewer reads than jobs leaves each of them a larger share.
+  const atOnce = Math.max(1, Math.min(jobs, sourceMb.length));
+  return { jobs, memoryMb: heapSizeFor(machine.memoryMb, atOnce) };
 }
 
 /** The heap a read gets with nothing running beside it. A size the user picked stays as it is. */
 export function heapForOneRead(limits: ReadLimits): number {
-  return limitsForExtracts(limits, 1).memoryMb;
+  return limits.machineMb === undefined
+    ? limits.memoryMb
+    : heapSizeFor(limits.machineMb);
 }
 
 function chosenHeapMb(flags: ReadLimitFlags, machine: Machine): number | null {
@@ -116,7 +151,8 @@ function chosenHeapMb(flags: ReadLimitFlags, machine: Machine): number | null {
   return heapSizeIn(machine.nodeOptions);
 }
 
-function defaultJobs(machine: Machine, heapMb: number): number {
+/** How many reads run at once by default, when each needs this much heap. */
+function jobsWithHeap(machine: Machine, heapMb: number): number {
   const fitInMemory = processesThatFit(machine.memoryMb, heapMb);
   return Math.max(1, Math.min(MOST_JOBS_BY_DEFAULT, machine.cpus, fitInMemory));
 }

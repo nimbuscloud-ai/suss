@@ -126,15 +126,15 @@ The checkout that is writing keeps what it stored however large it is. What a re
 
 suss picks a V8 heap limit from the memory of the machine, or of the container when that has less. Node's own limit is about 4 GB on a 16 GB machine. A large project can need more than that, and under Node's limit such a run stops partway with "JavaScript heap out of memory".
 
-A bare `check` or `map` reads a project in several processes at once, and they share the memory:
+A bare `check` or `map` reads a project in several processes at once, and they share the memory. When one of the reads has 8 MB of source or more, suss may run fewer at once and give each one a larger heap:
 
-| Machine or container | One read | Three reads |
-|---|---|---|
-| 8 GB | 5 GB | one at a time, 5 GB each |
-| 16 GB | 11 GB | one at a time, 11 GB each |
-| 24 GB | 16 GB | two at a time, 8 GB each |
-| 32 GB | 16 GB | two at a time, 11 GB each |
-| 64 GB | 16 GB | three at a time, 15 GB each |
+| Machine or container | One read | Three reads, all under 8 MB | Three reads, one of them larger |
+|---|---|---|---|
+| 8 GB | 5 GB | one at a time, 5 GB each | one at a time, 5 GB each |
+| 16 GB | 11 GB | one at a time, 11 GB each | one at a time, 11 GB each |
+| 24 GB | 16 GB | two at a time, 8 GB each | two at a time, 8 GB each |
+| 32 GB | 16 GB | three at a time, 7 GB each | two at a time, 11 GB each |
+| 64 GB | 16 GB | three at a time, 15 GB each | three at a time, 15 GB each |
 
 The reads together stay under three quarters of the memory, counting the 1 GB or so each process uses beside its heap. suss can't see what other programs use, so several suss commands at once can still run a machine out of memory.
 

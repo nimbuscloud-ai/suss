@@ -298,7 +298,7 @@ No suss.json in /work/shop, so this reads what `suss init` would pick. Run `suss
       was stopped after 20m 0s, the time limit for one read. Pass --read-timeout with more minutes to give it longer, or 0 for no limit.
 ```
 
-`--jobs` defaults to 4, or fewer when the machine has fewer cores or can't give that many reads 8 GB of heap each. With `--read-memory`, it counts how many reads of that size fit. [Memory](/reference/cli/#memory) has the sizes for common machines.
+`--jobs` defaults to 4, or fewer when the machine has fewer cores or not enough memory. Each read needs 6 GB of heap to run beside others, or 8 GB when any of them has 8 MB of source or more. With `--read-memory`, it counts how many reads of that size fit. [Memory](/reference/cli/#memory) has the sizes for common machines.
 
 Without a `suss.json`, a pack whose config `suss init` can work out by itself gets it in the command, the way `init` would have written it to a file. A Rails app's ActiveRecord read shows `-f activerecord={"storageSystem":"postgresql"}` when `config/database.yml` gives that adapter.
 

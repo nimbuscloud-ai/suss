@@ -19,6 +19,7 @@ import {
   readProjectSaying,
 } from "./projectRead.js";
 import { stopEveryRead } from "./readInChild.js";
+import { readLimitChoices } from "./readLimits.js";
 
 import type { ReadProgress } from "./projectRead.js";
 import type { ReadLimits } from "./readLimits.js";
@@ -65,6 +66,7 @@ paths:
 `;
 
 const roomy: ReadLimits = { jobs: 2, timeoutMs: 120_000, memoryMb: 2048 };
+const roomyFlags = { jobs: "2", "read-timeout": "2", "read-memory": "2048" };
 
 describe("a project with no suss.json", () => {
   it("reads each workspace package on its own, as init would list them", async () => {
@@ -230,7 +232,12 @@ describe("reading a project with limits", () => {
       return true;
     }) as typeof process.stderr.write;
     try {
-      await readProjectSaying(root, tempDir(), true, roomy);
+      await readProjectSaying(
+        root,
+        tempDir(),
+        true,
+        readLimitChoices(roomyFlags),
+      );
     } finally {
       process.stderr.write = write;
     }
@@ -251,7 +258,7 @@ describe("reading a project with limits", () => {
     ]);
 
     const text = await stderrOf(() =>
-      readProjectSaying(root, tempDir(), false, roomy),
+      readProjectSaying(root, tempDir(), false, readLimitChoices(roomyFlags)),
     );
 
     expect(text).toContain("\n  suss extract --lang typescript -f axios\n");
