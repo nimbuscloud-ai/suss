@@ -8,13 +8,10 @@
 
 import { Node, type SourceFile, ts } from "ts-morph";
 
+import { loadedFileOf, loadsBehind } from "../facts/moduleLoads.js";
 import { forEachDescendantWhere } from "../walk/rawDescent.js";
 
-import type {
-  CallExpression,
-  ImportDeclaration,
-  NewExpression,
-} from "ts-morph";
+import type { CallExpression, NewExpression } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
 export interface ImportedCallSpec {
@@ -126,21 +123,8 @@ const samePackage = (specifier: string, module: string): boolean =>
   specifier.startsWith(`${module}/`) ||
   module.startsWith(`${specifier}/`);
 
-/** The import a named or default import binding comes from. */
-function importOf(declaration: Node): ImportDeclaration | undefined {
-  if (Node.isImportSpecifier(declaration)) {
-    return declaration.getImportDeclaration();
-  }
-  const parent = Node.isImportClause(declaration)
-    ? declaration.getParent()
-    : undefined;
-  return parent !== undefined && Node.isImportDeclaration(parent)
-    ? parent
-    : undefined;
-}
-
 /**
- * Whether every declaration behind a name is an import from a package
+ * Whether every declaration behind a name is loaded from a package
  * other than `module`. The store reads a package only as far as its
  * name, so a name imported from one never comes out as another's export.
  * An import that resolves to a project file can re-export anything.
@@ -150,12 +134,12 @@ function importedFromAnotherPackage(callee: Node, module: string): boolean {
   return (
     declarations.length > 0 &&
     declarations.every((declaration) => {
-      const from = importOf(declaration);
+      const [from] = loadsBehind(declaration);
       if (from === undefined) {
         return false;
       }
-      const resolved = from.getModuleSpecifierSourceFile();
-      const specifier = from.getModuleSpecifierValue();
+      const resolved = loadedFileOf(from.load);
+      const { specifier } = from.load;
       return (
         (resolved === undefined || resolved.isInNodeModules()) &&
         !specifier.startsWith(".") &&

@@ -27,6 +27,7 @@ import {
   writtenNodeOf,
 } from "../discovery/resolveValue.js";
 import { dottedPathOf, nodeId } from "../facts/extract.js";
+import { loadsBehind } from "../facts/moduleLoads.js";
 import { declaredTypeLacks } from "../values/declaredType.js";
 import { decodedIn, encodedIn } from "../values/encoded.js";
 import { evaluatedValue, forksAt } from "../values/evaluator.js";
@@ -534,20 +535,15 @@ function callForks(
 }
 
 /**
- * The module specifier of the import statement a name is bound to, as
- * written. The `imports` facts key a module by the file it resolved to,
- * so the specifier is read off the statement itself.
+ * The module a name is loaded from, as the file writes it. The `imports`
+ * facts key a module by the file it resolved to, so the specifier is
+ * read off the import or the `require` itself.
  */
 function specifierBound(declarations: readonly (Node | null)[]): string | null {
   const specifiers = new Set(
-    declarations.flatMap((declaration) => {
-      const statement = declaration?.getFirstAncestorByKind(
-        SyntaxKind.ImportDeclaration,
-      );
-      return statement === undefined
-        ? []
-        : [statement.getModuleSpecifierValue()];
-    }),
+    declarations
+      .flatMap((one) => (one === null ? [] : loadsBehind(one)))
+      .map(({ load }) => load.specifier),
   );
   const [one] = specifiers;
   return specifiers.size === 1 && one !== undefined ? one : null;
