@@ -10,6 +10,7 @@ import { packProject, removePackProjects } from "./__fixtures__/packProject.js";
 import {
   branchesOf,
   CONTEXT,
+  MAKES_ERROR,
   NET_HTTP,
   ROUTER,
   sent,
@@ -198,18 +199,7 @@ func admin(w http.ResponseWriter, r *http.Request) {
 
   it("reads an error the framework sends where the handler or its helper returns it, and nowhere else", async () => {
     const returnsErrors: GoResponsePatterns = {
-      terminals: [
-        ...ROUTER.terminals,
-        {
-          kind: "response",
-          match: {
-            type: "functionCall",
-            functionName: "NewHTTPError",
-            requiresImport: ["example.com/web"],
-          },
-          extraction: { statusCode: { from: "argument", position: 0 } },
-        },
-      ],
+      terminals: [...ROUTER.terminals, MAKES_ERROR],
     };
     const source = `package app
 
@@ -345,8 +335,8 @@ func unsent(c *web.Context) error {
       whenLeaving: ["400 (in doubt) when always"],
       inGroup: ["200 (in doubt) when always"],
       stored: [
-        '400 (in doubt) when c.Param("id") == ""',
-        "200 when not err != nil",
+        '400 when c.Param("id") == ""',
+        '200 when not c.Param("id") == "", not err != nil',
       ],
       unsent: ["200 when always"],
     });

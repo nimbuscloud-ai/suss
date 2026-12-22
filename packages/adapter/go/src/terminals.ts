@@ -214,7 +214,9 @@ export interface GoTerminalCall {
   /** The status the call writes itself, or null for one it leaves to an earlier write or the pattern's default. */
   readonly status: StatusCode;
   readonly body: RawTerminal["body"];
-  /** Set for an error the function returns to a caller that may do something else with it. Its paths also go on. */
+  /** Set for an error the function makes, which the framework responds with once the function returns it. */
+  readonly isError?: boolean;
+  /** Set for an error that may not get back to the framework. Its paths also go on. */
   readonly mayBeDropped?: boolean;
 }
 
@@ -385,6 +387,7 @@ interface Matched {
   readonly bodyCall: GoNode;
   /** The body, when the match reads it some other way than an argument. */
   readonly body?: RawTerminal["body"];
+  readonly isError?: boolean;
   readonly mayBeDropped?: boolean;
 }
 
@@ -563,10 +566,14 @@ const MATCHERS: CallMatchers = {
     if (!callsFunction(call, match.functionName, match.requiresImport, scope)) {
       return null;
     }
-    const sent = sentBy(call, scope);
+    const matched = { statusCall: call, bodyCall: call };
+    if (isPassedResponse(call, scope) || !isGivenResponse(scope)) {
+      return matched;
+    }
+    const sent = errorSentBy(call, scope);
     return sent === "never"
       ? null
-      : { statusCall: call, bodyCall: call, mayBeDropped: sent === "maybe" };
+      : { ...matched, isError: true, mayBeDropped: sent === "maybe" };
   },
   parameterArgumentCall: (call, match, scope) =>
     isPassedObjectAt(call, match, scope) &&
@@ -589,30 +596,28 @@ const UNREAD_BODY: RawTerminal["body"] = {
 };
 
 /**
- * Whether a call a pack lists by its function sends this response. One
- * like `http.Error(w, "no", 500)` does when it is passed the response
- * object, and not when it is passed another writer. One like
- * `web.NewHTTPError(400)` makes an error, which the framework sends when
+ * A call a pack lists by its function sends this response when it is
+ * passed the response object, as `http.Error(w, "no", 500)` is, and not
+ * when it is passed another writer. One that is passed neither, such as
+ * `web.NewHTTPError(400)`, makes an error, which the framework sends when
  * the function returns it. A function that was never given the response
- * object can't tell, and then the call counts.
+ * object can't tell the two apart, and then the call counts.
  */
-function sentBy(call: GoNode, scope: GoResponseScope): ErrorsSent {
-  const isPassedResponse = argumentsOf(call).some((argument) => {
+function isPassedResponse(call: GoNode, scope: GoResponseScope): boolean {
+  return argumentsOf(call).some((argument) => {
     const held = heldAt(argument, scope);
     return held?.kind === "response" && held.through?.by !== "encoder";
   });
-  if (isPassedResponse || !isGivenResponse(scope)) {
-    return "always";
-  }
-  return isReturned(call) ? scope.errorsSent : sentByName(call, scope);
 }
 
-/** Whether the function returns what a call gives back, or what a chain of calls on it does. */
-function isReturned(call: GoNode): boolean {
-  const list = chainFrom(call).parent;
-  return (
-    list?.type === "expression_list" && list.parent?.type === "return_statement"
-  );
+/** Whether the framework gets the error a call makes, or that a chain of calls on it does. */
+function errorSentBy(call: GoNode, scope: GoResponseScope): ErrorsSent {
+  const made = chainFrom(call);
+  const list = made.parent;
+  const isReturned =
+    list?.type === "expression_list" &&
+    list.parent?.type === "return_statement";
+  return isReturned ? scope.errorsSent : sentByName(made, scope);
 }
 
 function isGivenResponse({ given, outer }: GoResponseScope): boolean {
@@ -717,8 +722,8 @@ function sendingAt(
     if (matched !== null) {
       const status = statusOf(extraction, matched.statusCall, scope);
       const body = matched.body ?? bodyOf(extraction, matched.bodyCall, scope);
-      const { mayBeDropped = false } = matched;
-      return { call, pattern, status, body, mayBeDropped };
+      const { isError = false, mayBeDropped = false } = matched;
+      return { call, pattern, status, body, isError, mayBeDropped };
     }
   }
   return null;

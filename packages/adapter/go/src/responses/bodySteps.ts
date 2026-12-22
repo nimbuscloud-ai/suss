@@ -68,9 +68,9 @@ export function bodyStepsOf(
     })),
     ...terminals
       .filter(({ mayBeDropped }) => mayBeDropped !== true)
-      .map(({ call: node }) => ({
+      .map(({ call: node, isError = false }) => ({
         node,
-        step: { kind: "responded", call: node } as const,
+        step: { kind: "responded", call: node, isError } as const,
       })),
     ...followed.flatMap((one) =>
       stepsOfCall(one).map((step) => ({ node: one.call, step })),
@@ -78,7 +78,13 @@ export function bodyStepsOf(
     ...variableStepsIn(scope),
     ...builderStepsIn(scope, isListed),
   ];
-  const leaves = new IdSet(exits.map(({ statement }) => statement));
+  // An error that is sure to get back to the framework is returned next, so nothing in the function runs again after it.
+  const returnedNext = terminals.filter(
+    ({ isError, mayBeDropped }) => isError === true && mayBeDropped !== true,
+  );
+  const leaves = new IdSet(
+    [...exits, ...returnedNext].map(({ statement }) => statement),
+  );
   const placed = written
     .flatMap(({ node, step }) => {
       const isInPlace = step.kind === "called" && isRecovering(step.followed);

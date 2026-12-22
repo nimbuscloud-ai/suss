@@ -9,17 +9,14 @@
 
 import { heldInLocal } from "../builders.js";
 import { enclosingFunction } from "../facts/names.js";
-import { statementsOf } from "../paths/syntax.js";
+import { jumpTargetOf, statementsOf } from "../paths/syntax.js";
 import { bindingNameOf, localDeclarationFor } from "../values/bindings.js";
 import { writesIn } from "../values/writes.js";
+import { writesOf } from "./writes.js";
 
 import type { GoNode } from "../parser.js";
 import type { ErrorsSent, GoResponseScope } from "../terminals.js";
-
-const WRITES: ReadonlySet<string> = new Set([
-  "short_var_declaration",
-  "assignment_statement",
-]);
+import type { Write } from "./writes.js";
 
 /** Whether the framework gets the errors a handler returns. */
 export function errorsSentByUnit(fn: GoNode): ErrorsSent {
@@ -35,14 +32,24 @@ export function errorsSentAt(
   fn: GoNode,
   scope: GoResponseScope,
 ): ErrorsSent {
-  if (scope.errorsSent === "never") {
-    return "never";
-  }
-  const each = [scope.errorsSent, errorsSentByUnit(fn), passedOn(call, scope)];
-  if (each.includes("never")) {
-    return "never";
-  }
-  return each.includes("maybe") ? "maybe" : "always";
+  return leastSure(scope.errorsSent, [
+    () => errorsSentByUnit(fn),
+    () => passedOn(call, scope),
+  ]);
+}
+
+/** What becomes of an error that has to get through each of these, asked only while the ones before let it through. */
+function leastSure(
+  first: ErrorsSent,
+  others: readonly (() => ErrorsSent)[],
+): ErrorsSent {
+  return others.reduce<ErrorsSent>((sofar, ask) => {
+    if (sofar === "never") {
+      return sofar;
+    }
+    const next = ask();
+    return next === "always" ? sofar : next;
+  }, first);
 }
 
 /** Whether something else can change a named result, as a deferred function that wraps the error does. */
@@ -65,30 +72,37 @@ function passedOn(call: GoNode, scope: GoResponseScope): ErrorsSent {
     return isWhole ? "always" : "maybe";
   }
 
-  if (!WRITES.has(statement.type)) {
+  if (writesOf(statement).length === 0) {
     return call.parent?.id === statement.id ? "never" : "maybe";
   }
-  const names = statement.childForFieldName("left")?.namedChildren ?? [];
-  const error = names.at(-1);
-  if (isWhole && error?.type === "identifier" && isReturnedNext(error, scope)) {
-    return "always";
-  }
-  return names.every((name) => isDropped(name, scope)) ? "never" : "maybe";
+  return passedOnByName(call, statement, scope);
 }
 
-/** Whether the framework may get an error that the function makes and gives a name, as in `err = echo.NewHTTPError(400)`. */
-export function sentByName(
-  call: GoNode,
+/** Whether the framework gets an error that the function makes and gives a name, as in `err = echo.NewHTTPError(400)`. */
+export function sentByName(made: GoNode, scope: GoResponseScope): ErrorsSent {
+  const statement = statementAround(made);
+  return leastSure(scope.errorsSent, [
+    () =>
+      writesOf(statement).length === 0
+        ? "never"
+        : passedOnByName(made, statement, scope),
+  ]);
+}
+
+/** What the function does with an error it gives a name in `statement`. Go puts an error last among a call's results. */
+function passedOnByName(
+  error: GoNode,
+  statement: GoNode,
   scope: GoResponseScope,
-): Exclude<ErrorsSent, "always"> {
-  const statement = statementAround(call);
-  const names = WRITES.has(statement.type)
-    ? (statement.childForFieldName("left")?.namedChildren ?? [])
-    : [];
-  return scope.errorsSent !== "never" &&
-    names.some((one) => one.type === "identifier" && !isDropped(one, scope))
-    ? "maybe"
-    : "never";
+): ErrorsSent {
+  const writes = writesOf(statement);
+  const name = writes.filter(({ value }) => value?.id === error.id).at(-1);
+  if (name !== undefined && isReturnedNext(name, scope)) {
+    return "always";
+  }
+  return writes.every(({ target }) => isDropped(target, scope))
+    ? "never"
+    : "maybe";
 }
 
 /** The nearest node around an expression that isn't part of a larger one. */
@@ -105,32 +119,65 @@ function statementAround(expression: GoNode): GoNode {
 
 const EXPRESSION = /_expression$|^expression_list$|^argument_list$/;
 
-/** Whether the next thing done with an error is to return it when it isn't `nil`. */
-function isReturnedNext(error: GoNode, scope: GoResponseScope): boolean {
-  const test = testAfter(error);
-  return (
-    test !== null &&
-    !isChangedElsewhere(error) &&
-    testsForError(test, error) &&
-    returnsOnly(error, test.childForFieldName("consequence"), scope)
-  );
+/** Whether the next thing done with an error is to return it, at once or when it isn't `nil`. */
+function isReturnedNext(
+  { statement, target: error }: Write,
+  scope: GoResponseScope,
+): boolean {
+  if (error.type !== "identifier" || isChangedElsewhere(error)) {
+    return false;
+  }
+  const next = afterWrite(statement);
+  return next?.type === "return_statement"
+    ? returnsIt(next, error)
+    : next !== null &&
+        testsForError(next, error) &&
+        returnsOnly(error, next.childForFieldName("consequence"), scope);
 }
 
-/** The `if` whose header writes the error, or the one right after the statement that does. */
-function testAfter(error: GoNode): GoNode | null {
-  const statement = error.parent?.parent ?? null;
-  const around = statement?.parent ?? null;
+/** What runs after a statement that gives a name a value: the rest of the `if` it is in the header of, or the next statement. */
+function afterWrite(statement: GoNode): GoNode | null {
+  const isDeclared = statement.parent?.type === "var_declaration";
+  const whole = isDeclared ? (statement.parent as GoNode) : statement;
+  const around = whole.parent;
   if (around?.type === "if_statement") {
     return around;
   }
-  const beside = (around?.namedChildren ?? []).filter(
-    ({ type }) => type !== "comment",
+  const next = around?.type === "statement_list" ? nextAfter(whole) : null;
+  return next?.childForFieldName("initializer") === null ? next : null;
+}
+
+/** What the function goes on after once a block in it ends. A loop goes on with its next pass. */
+const ENDS_WITH_ITS_BLOCK: ReadonlySet<string> = new Set([
+  "if_statement",
+  "expression_switch_statement",
+  "type_switch_statement",
+  "select_statement",
+  "labeled_statement",
+]);
+
+/** The statement that runs after one in a list, out of the blocks it ends. Null at the end of the function and of a loop's pass. */
+function nextAfter(statement: GoNode): GoNode | null {
+  const list = statement.parent;
+  const next = list?.namedChildren.find(
+    ({ type, startIndex }) =>
+      type !== "comment" && startIndex >= statement.endIndex,
   );
-  const next = beside[beside.findIndex(({ id }) => id === statement?.id) + 1];
-  return next?.type === "if_statement" &&
-    next.childForFieldName("initializer") === null
-    ? next
-    : null;
+  if (next?.type === "break_statement") {
+    return nextOutOf(jumpTargetOf(next));
+  }
+  return next ?? nextOutOf(list?.parent ?? null);
+}
+
+/** The statement that runs after a block, or after a statement a `break` leaves. */
+function nextOutOf(block: GoNode | null): GoNode | null {
+  let at = block;
+  while (at !== null && at.parent?.type !== "statement_list") {
+    const around: GoNode | null = at.parent;
+    at =
+      around !== null && ENDS_WITH_ITS_BLOCK.has(around.type) ? around : null;
+  }
+  return at === null ? null : nextAfter(at);
 }
 
 /** Whether an `if` tests that the error isn't `nil`, and nothing else. */
@@ -153,11 +200,9 @@ function returnsOnly(
 ): boolean {
   const statements = statementsOf(block);
   const last = statements.at(-1);
-  const returned = last?.namedChildren[0]?.namedChildren.at(-1);
   return (
     last?.type === "return_statement" &&
-    returned !== undefined &&
-    isSameName(returned, error) &&
+    returnsIt(last, error) &&
     statements
       .slice(0, -1)
       .every(
@@ -165,6 +210,21 @@ function returnsOnly(
           one.type === "expression_statement" && !usesResponse(one, scope),
       )
   );
+}
+
+function returnsIt(statement: GoNode, error: GoNode): boolean {
+  const last = lastReturned(statement);
+  return last !== null && isSameName(last, error);
+}
+
+/** The last thing a return gives back, which is the last named result where it lists none. */
+export function lastReturned(statement: GoNode): GoNode | null {
+  const given = statement.namedChildren.find(
+    ({ type }) => type === "expression_list",
+  );
+  const fn = enclosingFunction(statement);
+  const results = fn === null ? [] : namedResults(fn);
+  return (given?.namedChildren ?? results).at(-1) ?? null;
 }
 
 /** Whether nothing the function does with a name can get the error returned. */
@@ -181,7 +241,7 @@ function isDropped(name: GoNode, scope: GoResponseScope): boolean {
     !isChangedElsewhere(name) &&
     scope.fn
       .descendantsOfType("identifier")
-      .filter((one) => isSameName(one, name))
+      .filter((one) => one.id !== declared.id && isSameName(one, name))
       .every((one) => isPassingUse(one, scope))
   );
 }

@@ -74,6 +74,17 @@ export const NET_HTTP: GoResponsePatterns = {
   ],
 };
 
+/** A framework's error, which it responds with when the handler returns it. */
+export const MAKES_ERROR: TerminalPattern = {
+  kind: "response",
+  match: {
+    type: "functionCall",
+    functionName: "NewHTTPError",
+    requiresImport: ["example.com/web"],
+  },
+  extraction: { statusCode: { from: "argument", position: 0 } },
+};
+
 /** A made-up router whose handler takes a context it responds through. */
 export const ROUTER: GoResponsePatterns = {
   terminals: [

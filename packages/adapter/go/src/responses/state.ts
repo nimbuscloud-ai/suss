@@ -128,7 +128,12 @@ export const AT_START: PathState = {
 export type Step =
   | Mark
   | BuilderStep
-  | { readonly kind: "responded"; readonly call: GoNode }
+  | {
+      readonly kind: "responded";
+      readonly call: GoNode;
+      /** Whether the call made an error that the framework responds with. */
+      readonly isError: boolean;
+    }
   | CalledStep
   | { readonly kind: "deferred"; readonly steps: readonly Step[] };
 

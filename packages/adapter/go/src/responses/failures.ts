@@ -11,9 +11,10 @@
 
 import { IdMap, IdSet } from "@suss/extractor";
 
-import { enclosingFunction, parameterNamesIn } from "../facts/names.js";
+import { enclosingFunction } from "../facts/names.js";
 import { isErrorOf, needsFailure } from "./fieldTests.js";
 import { stateAfter } from "./landings.js";
+import { lastReturned } from "./passedOn.js";
 import { hasSent } from "./state.js";
 import { writesToName } from "./writes.js";
 
@@ -70,10 +71,10 @@ export function withFailures(
   return { steps: taken, failures };
 }
 
-/** The call a step makes that can give back the error of a response it didn't send, or null. */
+/** The call a step makes that can give back the error of a response it didn't send, or null. An error the function made is the response itself. */
 function failingCall(step: Step): GoNode | null {
   if (step.kind === "responded") {
-    return step.call;
+    return step.isError ? null : step.call;
   }
   return step.kind === "called" && step.followed.read.failed.length > 0
     ? step.followed.call
@@ -92,7 +93,7 @@ export function errorReturnedAt(statement: GoNode): GoNode | null {
   return error?.type === "nil" ? null : error;
 }
 
-/** The last thing a return gives back, or the last named result where it lists none, when the function's last result is an `error`. */
+/** The last thing a return gives back, when the function's last result is an `error`. */
 function errorIn(statement: GoNode): GoNode | null {
   const result =
     enclosingFunction(statement)?.childForFieldName("result") ?? null;
@@ -100,13 +101,7 @@ function errorIn(statement: GoNode): GoNode | null {
     result?.type === "parameter_list"
       ? result.namedChildren.at(-1)?.childForFieldName("type")
       : result;
-  if (declared?.text !== "error") {
-    return null;
-  }
-  const given = statement.namedChildren.find(
-    ({ type }) => type === "expression_list",
-  );
-  return given?.namedChildren.at(-1) ?? parameterNamesIn(result).at(-1) ?? null;
+  return declared?.text === "error" ? lastReturned(statement) : null;
 }
 
 /** Whether a return gives back the call's error, as it is or with something added to it. */
