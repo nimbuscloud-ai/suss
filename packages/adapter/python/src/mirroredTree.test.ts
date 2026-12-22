@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { Language, type Node, Parser } from "web-tree-sitter";
 
+import { initTreeSitter } from "@suss/extractor";
+
 import { type PyNode, parsePython } from "./parser.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -88,7 +90,7 @@ function differences(own: Node, copy: PyNode, found: string[] = []): string[] {
 
 describe("the tree parsePython copies", () => {
   it("reads like tree-sitter's own nodes in every Python fixture", async () => {
-    await Parser.init();
+    await initTreeSitter();
     const language = await Language.load(GRAMMAR);
     const sources = [
       ...filesUnder(FIXTURES, ".py").map((file) =>

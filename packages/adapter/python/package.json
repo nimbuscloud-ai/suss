@@ -57,14 +57,14 @@
     "@suss/resolution": "0.42.0",
     "@suss/sql": "0.42.0",
     "@suss/values": "0.42.0",
-    "smol-toml": "^1.4.2",
-    "web-tree-sitter": "^0.26.11"
+    "smol-toml": "^1.4.2"
   },
   "devDependencies": {
     "@types/node": "*",
     "tsup": "*",
     "typescript": "*",
-    "vitest": "*"
+    "vitest": "*",
+    "web-tree-sitter": "^0.26.11"
   },
   "publishConfig": {
     "access": "public"

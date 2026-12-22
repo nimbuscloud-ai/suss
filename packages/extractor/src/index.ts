@@ -169,6 +169,7 @@ export { sharedGatingConditions } from "./paths/gatingConditions.js";
 export {
   type Grammar,
   type GrammarFile,
+  initTreeSitter,
   treeSitterGrammar,
 } from "./paths/grammar.js";
 export {

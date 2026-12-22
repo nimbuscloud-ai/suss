@@ -56,14 +56,14 @@
     "@suss/recognize": "0.42.0",
     "@suss/resolution": "0.42.0",
     "@suss/sql": "0.42.0",
-    "@suss/values": "0.42.0",
-    "web-tree-sitter": "^0.26.11"
+    "@suss/values": "0.42.0"
   },
   "devDependencies": {
     "@types/node": "*",
     "tsup": "*",
     "typescript": "*",
-    "vitest": "*"
+    "vitest": "*",
+    "web-tree-sitter": "^0.26.11"
   },
   "publishConfig": {
     "access": "public"
