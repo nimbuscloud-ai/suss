@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type CacheAttribution,
+  type CacheInput,
   createCacheLayer,
   ownersWhereWritten,
 } from "./cache.js";
@@ -783,6 +784,70 @@ describe("per-file plan", () => {
     const plan = await cache.plan(shrunk);
     expect(plan?.removed).toEqual(new Set([bPath]));
     expect(plan?.validRoots).toEqual(new Set());
+  });
+
+  describe("a file the run read without walking it", () => {
+    /** An entry over a.ts and b.ts, where a.ts's walk read package.json. */
+    async function writeEntry(manifest: string | null) {
+      const cache = createCacheLayer(await makeTempDir());
+      const { dir, paths } = await writeFiles({ "a.ts": "a", "b.ts": "b" });
+      const packageJson = path.join(dir, "package.json");
+      if (manifest !== null) {
+        await fs.writeFile(packageJson, manifest);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      const input = { files: paths, adapterPacksDigest: "test@1" };
+      const write = (run: CacheInput) =>
+        cache.write(
+          run,
+          [summaryIn(path.join(dir, "a.ts"), "a")],
+          NOTHING_UNREAD,
+          attributionFor(
+            dir,
+            [{ summary: fakeSummary, owners: ["a.ts"] }],
+            [{ file: "a.ts", deps: ["package.json"] }, { file: "b.ts" }],
+          ),
+        );
+      const run = { ...input };
+      await cache.lookup(run);
+      return { cache, dir, input, packageJson, write: () => write(run) };
+    }
+
+    it("still hits while it is the same, or was missing both times", async () => {
+      for (const manifest of ["{}", null]) {
+        const { cache, input, write } = await writeEntry(manifest);
+        await write();
+        expect((await cache.lookup({ ...input })).kind).toBe("hit");
+      }
+    });
+
+    it("has its reader read again after an edit, and no other file", async () => {
+      const { cache, dir, input, packageJson, write } = await writeEntry("{}");
+      await write();
+      await fs.writeFile(packageJson, '{"name":"shop"}');
+
+      const lookup = await cache.lookup({ ...input });
+      expect(lookup.diagnostic.missReason).toBe("files-changed");
+      const plan = await cache.plan({ ...input });
+      expect(plan?.changed).toEqual(new Set([packageJson]));
+      expect(plan?.validRoots).toEqual(new Set([path.join(dir, "b.ts")]));
+    });
+
+    it("counts as unchanged after a touch", async () => {
+      const { cache, input, packageJson, write } = await writeEntry("{}");
+      await write();
+      await new Promise((r) => setTimeout(r, 20));
+      await fs.writeFile(packageJson, "{}");
+      expect((await cache.plan({ ...input }))?.changed.size).toBe(0);
+    });
+
+    it("counts as changed when it changed while the run read it", async () => {
+      const { cache, input, packageJson, write } = await writeEntry("{}");
+      await fs.writeFile(packageJson, '{"name":"shop"}');
+      await write();
+      const plan = await cache.plan({ ...input });
+      expect(plan?.changed).toEqual(new Set([packageJson]));
+    });
   });
 
   it("never reuses a file that declined caching", async () => {
