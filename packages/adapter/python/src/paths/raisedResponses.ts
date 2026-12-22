@@ -612,23 +612,33 @@ export function returnedResponseName(
     : null;
 }
 
+export interface ReturnedResponseStatus {
+  statusCode: NonNullable<RawTerminal["statusCode"]>;
+  /** Why the library may send another status. */
+  doubt?: string;
+}
+
 /** The status a returned value states by being one of the library's own response objects. */
 export function returnedResponseStatus(
   returned: PyNode,
   options: RaisedResponseOptions,
-): RawTerminal["statusCode"] | null {
+): ReturnedResponseStatus | null {
   const response = returnedResponseCall(returned, options);
   if (response === null) {
     return null;
   }
-  return response.subclass === null
-    ? statusOf(response.declared, response.call, response.options)
-    : writtenStatusOf(
-        response.subclass,
-        response.call,
-        response.declared,
-        response.options,
-      );
+  const { call, declared, subclass } = response;
+  const statusCode =
+    subclass === null
+      ? statusOf(declared, call, response.options)
+      : writtenStatusOf(subclass, call, declared, response.options);
+  const doubt =
+    subclass === null
+      ? orderDoubtOf(call, declared, response.options)
+      : undefined;
+  return statusCode === null
+    ? null
+    : { statusCode, ...(doubt === undefined ? {} : { doubt }) };
 }
 
 /**
@@ -828,6 +838,22 @@ function statusParameterAt(
   )
     ? null
     : parameter;
+}
+
+/** The pack's reason to doubt a status, when the call gives it by position to a callee that takes several orders. */
+function orderDoubtOf(
+  call: PyNode,
+  declared: PyStatusCall,
+  options: RaisedResponseOptions,
+): string | undefined {
+  const { statusOrders, statusOrderDoubt } = declared;
+  if (statusOrders === undefined || statusOrderDoubt === undefined) {
+    return undefined;
+  }
+  const index = statusParameterAt(call, declared, options)?.index;
+  return index !== undefined && argumentFor(call, { index }) !== null
+    ? statusOrderDoubt
+    : undefined;
 }
 
 /** The orders a call's arguments may be written in, by what suss can tell about each one. */

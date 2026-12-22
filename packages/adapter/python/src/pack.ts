@@ -595,6 +595,13 @@ export interface PyStatusCall {
    * picks the first order whose `text` argument is a string.
    */
   statusOrders?: readonly PyStatusOrder[];
+  /**
+   * Why a status read by its place in `statusOrders` may be wrong, for a
+   * library that changed the order between versions. The response comes
+   * out at low confidence with this reason. One that gives its status by
+   * keyword, or gives none, doesn't.
+   */
+  statusOrderDoubt?: string;
   /** What the library sends when the call states no status of its own. */
   defaultStatusCode?: number;
   /** The keyword whose value a returned response sends as a JSON body, FastAPI's `content`. */
