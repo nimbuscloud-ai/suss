@@ -2,32 +2,17 @@
 
 Part of [suss](https://github.com/nimbuscloud-ai/suss), which reads both sides of every call in a repository and says where the two disagree.
 
-The assembly engine that turns raw language-adapter output into a `BehavioralSummary`.
-
-## What this package is
-
-`@suss/extractor` is the core assembly layer of the suss pipeline. Language adapters such as `@suss/adapter-typescript` parse source code and produce a `RawCodeStructure`, a normalized intermediate form that each adapter fills in its own way. The extractor's `assembleSummary` function converts that structure into the final `BehavioralSummary` IR. Along the way it handles condition polarity, terminal mapping, gap detection and confidence assessment, and passes `expectedInput` through for client field tracking. The package also exports the `RawCodeStructure` type, the `PatternPack` interface, and the related raw types, so every adapter shares one contract. For an adapter that parses with a tree-sitter grammar compiled to WASM, `treeSitterGrammar` loads the grammar from the adapter's package and parses into plain objects.
-
-## Where it fits in suss
-
-It imports `@suss/behavioral-ir` for the IR types it produces. `@suss/adapter-typescript`, all framework packs, and the CLI use it. It comes directly between the language adapters and the rest of the pipeline.
-
-## Status
-
-Stable. `assembleSummary`, `detectGaps`, and `assessConfidence` are the public API. Language adapters and framework packs implement against the `RawCodeStructure` and `PatternPack` interfaces.
-
-## Minimal usage
+Each language adapter reads source code into a `RawCodeStructure`, and `assembleSummary` turns it into the `BehavioralSummary` that `suss check` and `suss ask` read.
 
 ```ts
-import { assembleSummary } from "@suss/extractor";
-import type { RawCodeStructure } from "@suss/extractor";
+import { assembleSummary, type RawCodeStructure } from "@suss/extractor";
 
 const raw: RawCodeStructure = {
   identity: {
     name: "getUser",
     kind: "handler",
     file: "src/routes/user.ts",
-    range: { start: 0, end: 100 },
+    range: { start: 1, end: 12 },
     exportName: "getUser",
     exportPath: ["getUser"],
   },
@@ -43,12 +28,13 @@ const raw: RawCodeStructure = {
         exceptionType: null,
         message: null,
         component: null,
+        renderTree: null,
         delegateTarget: null,
         emitEvent: null,
-        location: { start: 80, end: 100 },
+        location: { start: 8, end: 10 },
       },
       effects: [],
-      location: { start: 0, end: 100 },
+      location: { start: 1, end: 12 },
       isDefault: true,
     },
   ],
@@ -60,21 +46,26 @@ const summary = assembleSummary(raw);
 // summary.transitions[0].output.type === "response"
 ```
 
+## Exports
+
+| Export | What it does |
+|---|---|
+| `assembleSummary(raw, options?)` | Turns branches, terminals, effects, and `Reading` values into transitions, inputs, confidence levels, and gaps on a `BehavioralSummary`. |
+| `enumerateStructuredPaths`, `enumerateOrDegrade` | Walks lowered control-flow blocks (`if`, `switch`, loops, `try`/`catch`) and lists the paths to each exit up to `MAX_PATHS`. |
+| `firesOn`, `statementSites` | Places calls and pack-recognized effects onto the branches where they run, skipping lines jumped over by an earlier throw. |
+| `composeWrappers`, `composeUnits`, `splitAtHandOffs` | Folds middleware, error handlers, uncaught callee throws, and response helpers into a route's summary. |
+| `PatternPack`, `RouteTableDeclaration` | The types a pack uses to declare routes, wrappers, terminals, and request inputs. |
+| `treeSitterGrammar`, `MirroredTree` | Loads a WASM tree-sitter grammar once per process and copies syntax trees into plain objects. |
+| `storedPathsOfRun`, `processCodeHasher` | Hashes files and packs and manages the per-checkout extraction cache on disk. |
+
 ## More
 
 - [How the extractor assembles a summary](./DESIGN.md)
+- [Architecture](../../docs/theory/architecture.md)
+- [Pack catalog](https://suss.sh/packs/catalog)
 - [Documentation](https://suss.sh/)
-- [Every package and pack suss ships](https://suss.sh/packs/catalog)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)
-
-## Coverage
 
 ![coverage](../../.github/badges/coverage-extractor.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../LICENSE).
-
----
-
-For the canonical design, see [docs/theory/architecture.md](../../docs/theory/architecture.md).
+Apache 2.0. See [LICENSE](../../LICENSE).
