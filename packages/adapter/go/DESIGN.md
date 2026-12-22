@@ -889,10 +889,15 @@ passes its statement may not have run it, or may run it later:
 - in a loop, for the paths past the loop
 - in code after a `break` or a `return`
 - in a function with a `goto`, or with more paths than suss follows,
-  unless the block always runs the step first
+  unless the block always runs the step first, or the step is a call that
+  either responds and ends the path or leaves the response alone
 
 These are the cases a reader may not expect:
 
+- A pack's function can be passed something that comes from the response,
+  as in `http.Redirect(c.Writer, c.Request, "/new", 303)`. suss can't tell
+  whether `c.Writer` is the response's own writer, so the 303 is in doubt,
+  and so is a status sent after it.
 - In `if r.Method == "GET" && cached(w) { return }`, the paths past the
   `if` are the ones where the method isn't GET and the ones where `cached`
   came back without a response. suss follows both, so a status sent after
@@ -944,7 +949,7 @@ What suss does with such a call depends on what it can see:
 |---|---|
 | one function of the run | It reads the function. A type assertion there gives the response back, so what is sent through it is read. A type switch leaves the status in doubt. |
 | an interface's method with several implementations in the run | It reads each one, and the status is in doubt unless all of them leave the context alone. |
-| an interface's method with none, or a field or a local name of a function type | It goes by the parameter's declared type. A `context.Context` can't respond, and any other type may. |
+| an interface's method with none, or a field or a local name of a function type | It goes by the parameter's declared type. A `context.Context` can't respond, and any other type may. When a method of the run with the same name turns its own context back, the status is in doubt. |
 | a library's function | It doesn't know the parameter's type, so the status is in doubt. |
 | a method of something declared as a `context.Context`, such as `ctx.Err()` | It can't respond. |
 
@@ -954,19 +959,38 @@ in, so it counts as the response too. So does a literal's parameter, as in
 
 suss can give a certain status that is wrong in these cases:
 
-- An implementation it didn't find turns the context back and responds. It
-  doesn't find one when the service is a field of the handler's receiver,
-  as in `s.store.Save(c)`, which is how most Go services are written. It
-  doesn't find one either when an interface's method gives the service
-  back, as in `one, err := s.stores.Pick(id)`.
+- A method that suss didn't find turns the context back and responds. suss
+  doesn't find out which types a service can be when it's a field of the
+  handler's receiver, as in `s.store.Save(c)`, which is how most Go
+  services are written. The same goes for a service that a project method
+  gives back from a map, as in `one, ok := reg.Pick("a")`, and for one that
+  a function gives back as an `any`. suss goes by the method's name then.
+  That misses a method outside the run, and a method that passes its
+  context to a function that turns it back.
+- A function in a field or a variable turns the context back, as
+  `s.save(c)` may. suss goes by the field's type, and doesn't look up which
+  function is in it.
 - A function passed by its name, as in `s.store.InTx(c, s.saveAll)`, turns
   the context back. suss doesn't read it the way it reads a literal.
+- A literal turns the context back, and it is inside a struct or a list,
+  as in `r.InTx(c, options{do: func(ctx context.Context) { … }})`. suss
+  reads the literals that are arguments themselves. It also misses one
+  whose parameter is an `any`, or an interface that embeds a context.
+- The context is passed on inside another type, as in
+  `s.store.Load(&session{Context: ctx, c: c})`.
+- A service gives the context back as an `any` or in a field, and the
+  handler responds with that.
 - A router's context gives itself back from its own `Value` method, as
   gin's does for `gin.ContextKey`.
+- The handler responds through its context's writer, as in
+  `c.Writer.WriteHeader(400)`, or passes it to a function that does, and
+  then calls `c.JSON(201, nil)`. A pack can't say yet which field or method
+  of a context is its writer.
 
 `randomHandlers.test.ts` checks all of this on made-up handlers. It works
-out what each one sends for several inputs, and for encoders that fail.
-The test fails when:
+out what each one sends for several inputs, and for encoders that fail. A
+normal run makes about 200 of them. Run it with `SUSS_FUZZ_RUNS=200`, for
+200 of each kind, after a change to the reader. The test fails when:
 
 - suss gives a certain status that a run didn't send
 - a run has no branch
