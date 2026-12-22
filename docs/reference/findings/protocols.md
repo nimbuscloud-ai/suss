@@ -76,12 +76,14 @@ A send whose source isn't a literal, or a rule that filters with a prefix, may m
 
 A handler whose channel has a wildcard, such as NestJS's `@MessagePattern("math.*")`, receives every send that the wildcard matches. When suss can't tell which broker the project uses, a send that would match on one of them isn't reported.
 
+A wrapper such as `publish(queue, body)` counts as a send to each queue its callers pass. When a caller passes a name that isn't declared, the finding is on the wrapper, and it says that a caller passed the name.
+
 A background job is never reported here. A job sent by its name, such as Celery's `send_task`, usually runs in another service, and one sent through its code always has that code in the run.
 
 The finding has low confidence in three cases, and the reason says which one it is:
 
 - The run didn't read a consumer or a declared channel on that bus. That happens in a service that only sends, such as an API gateway, when the handlers are in another repository.
-- The code reads the queue's URL from a variable, and nothing in the run sets that variable for the code. It may be a queue you do declare. A template that sets it with `!Ref` settles it.
+- The code reads the queue's URL from a variable, and nothing in the run sets that variable for the code. It may be a queue you do declare. A template that sets it with `!Ref` settles it. A wrapper gets the same reason when a caller passes something suss can't read a name from.
 - A consumer on the same bus has a channel suss couldn't read, such as NestJS's `@MessagePattern({ cmd: "find" })`. That consumer may be the one that takes the message.
 
 ### `messageBusConsumerOrphan`
