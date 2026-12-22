@@ -7,9 +7,12 @@
 
 import { heldAt, literalAt, ownerOf, receiverIn } from "../builders.js";
 import { receiverTypeName } from "../facts/items.js";
+import { valueKeyOf } from "../facts/names.js";
 import { bodyReadingIn } from "../paths/bodyPaths.js";
 import { parameterKey, parameterSlots } from "../terminals.js";
 import { argumentsOf } from "../values/expressions.js";
+import { peelParens } from "../values/nodes.js";
+import { everyWrittenAs } from "../values/resolve.js";
 import { buildersIn } from "./builderSteps.js";
 
 import type { Builder, Held } from "../builders.js";
@@ -68,7 +71,7 @@ function calledOn(callee: GoNode, scope: GoResponseScope): Handed[] {
   return held !== null && isReceiver ? [{ position: "receiver", held }] : [];
 }
 
-/** The functions of the run a call can go to, null for one whose file has no facts. A call through an interface can go to several. */
+/** The functions of the run a call can go to, null for one suss can't read. A call through an interface can go to several. */
 export function targetsOf(
   call: GoNode,
   scope: GoResponseScope,
@@ -81,7 +84,11 @@ export function targetsOf(
     const outer = literal.scope;
     return [{ fn: literal.literal, file, names, functionsOf, outer }];
   }
-  return scope.functionsOf(call).map(({ fn, names: { path: file } }) => {
+  const functions = scope.functionsOf(call);
+  if (callee !== null && functions.length > 0 && isMadeByCall(callee, scope)) {
+    return [null];
+  }
+  return functions.map(({ fn, names: { path: file } }) => {
     const reading = bodyReadingIn(scope.run, file);
     if (reading?.functionsOf === undefined) {
       return null;
@@ -89,6 +96,22 @@ export function targetsOf(
     const { names, functionsOf } = reading;
     return { fn, file, names, functionsOf };
   });
+}
+
+/**
+ * Whether the function called is what another call gave back, as in
+ * `auth(create)(w, r)`. The rules follow `auth(create)` to `create`, since
+ * that is the handler a route is registered with. What runs is the
+ * function `auth` wraps around it, which can respond by itself.
+ */
+function isMadeByCall(callee: GoNode, { run, names }: GoResponseScope) {
+  const written = peelParens(callee);
+  return (
+    written.type === "call_expression" ||
+    everyWrittenAs(run.db, valueKeyOf(names, written)).some(
+      (key) => run.db.lookup("call", 0, key).length > 0,
+    )
+  );
 }
 
 /** What the function gets of something handed to the call. A method promoted from an embedded struct without the response gets nothing. */

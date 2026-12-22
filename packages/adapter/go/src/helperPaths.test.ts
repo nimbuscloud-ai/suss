@@ -42,6 +42,60 @@ ${handlers}`;
   );
 }
 
+describe("a handler another function made", () => {
+  it("is unread, since the wrapper can respond before the handler it is given", async () => {
+    const found = await sentIn(`
+func created(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(201) }
+
+func auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(401)
+			return
+		}
+		next(w, r)
+	}
+}
+
+var guarded = auth(created)
+
+type app struct{ create http.HandlerFunc }
+
+func called(w http.ResponseWriter, r *http.Request) { auth(created)(w, r) }
+
+func named(w http.ResponseWriter, r *http.Request) {
+	h := auth(created)
+	h(w, r)
+}
+
+func literal(w http.ResponseWriter, r *http.Request) {
+	auth(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(201) })(w, r)
+}
+
+func ofPackage(w http.ResponseWriter, r *http.Request) { guarded(w, r) }
+
+func ofField(w http.ResponseWriter, r *http.Request) {
+	a := app{create: auth(created)}
+	a.create(w, r)
+}
+
+func unwrapped(w http.ResponseWriter, r *http.Request) {
+	h := created
+	h(w, r)
+}
+`);
+
+    expect(found).toMatchObject({
+      called: ["unread auth(created)(w, r) (unread) when always"],
+      named: ["unread h(w, r) (unread) when always"],
+      literal: [expect.stringMatching(/^unread auth\(func/)],
+      ofPackage: ["unread guarded(w, r) (unread) when always"],
+      ofField: ["unread a.create(w, r) (unread) when always"],
+      unwrapped: ["201 when always"],
+    });
+  });
+});
+
 describe("a switch whose cases call helpers", () => {
   it("has one branch for each case, and one more for each way a helper sends", async () => {
     const found = await sentIn(`
