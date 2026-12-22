@@ -37,6 +37,8 @@ When a `Project` is constructed, ts-morph parses every file in the tsconfig incl
 
 The closure pass loads the rest as symbol resolution reaches them. It only lazy-loads files the tsconfig already listed, so a run never pulls in `node_modules` content nobody asked for.
 
+The gate leaves out a file that registers routes on an app it was passed, `module.exports = (app) => app.get("/tasks", list)`, since it doesn't import the framework. Once the kept files are read, the run follows each app a pack builds through the resolution facts, and adds every project file that registers something on it to the walk. A run over named files doesn't add any.
+
 ### Deep re-export chains
 
 The compiler finds files by recursion. It reads a file, resolves that file's imports, then reads each of those the same way. Give it one file at the top of a long chain and it descends the entire chain in a single pass, so a barrel chain a few hundred modules deep overflows the call stack. A gated run makes that likely, because the bootstrap only loaded the entry file.
