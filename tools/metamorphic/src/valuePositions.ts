@@ -50,7 +50,8 @@ function routableLibrary(
       export interface Routable {
         ${method}(path: string, handler: (req: unknown, res: unknown) => void): void;
       }
-      export declare function ${importName}(): Routable;
+      declare function create(): Routable;
+      export { create as ${importName} };
     `,
   };
 }
@@ -65,9 +66,9 @@ function registrationPosition(
     pack,
     files: routableLibrary(match.importModule, match.importName, method),
     program: (spelled) => `
-      import { ${match.importName} } from "${match.importModule}";
+      import { ${match.importName} as create } from "${match.importModule}";
       ${spelled.prelude}
-      const app = ${match.importName}();
+      const app = create();
       app.${method}(${spelled.expression}, (req: any, res: any) => {});
     `,
   };
