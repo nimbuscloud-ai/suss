@@ -15,12 +15,16 @@
 
 import { bindingIs } from "@suss/ir-core";
 
-import { buildModuleGraph, entryClosure } from "./entryClosure.js";
+import {
+  buildModuleGraph,
+  entryClosure,
+  entryFileAlone,
+} from "./entryClosure.js";
 import { readCodeScope } from "./unitScope.js";
 
 import type { BehavioralSummary, BoundaryBinding } from "../index.js";
 import type { ModuleGraph } from "./entryClosure.js";
-import type { UnitScope } from "./unitScope.js";
+import type { CodeScopeMetadata, UnitScope } from "./unitScope.js";
 
 /** A runtime and the scope of the code that runs in it. */
 export interface PlacedRuntime {
@@ -88,11 +92,7 @@ export function placeDeclared(
 ): UnitScope | null {
   const codeScope = readCodeScope(summary);
   const directory = codeScope.kind === "codeUri" ? codeScope.path : undefined;
-  const closure =
-    codeScope.entry !== undefined
-      ? entryClosure(codeScope.entry, graph, codeScope.workspace)
-      : null;
-  // Falling back to the directory needs one to have been stated.
+  const closure = filesOfEntry(codeScope, graph);
   if (closure === null && directory === undefined) {
     return null;
   }
@@ -105,4 +105,23 @@ export function placeDeclared(
       ? { workspace: codeScope.workspace }
       : {}),
   };
+}
+
+/**
+ * The files the handler entry loads. When suss has no list of the entry's
+ * imports, the directory covers more of what the function runs than that
+ * one file does, so the file counts only when there is no directory.
+ */
+function filesOfEntry(
+  { kind, entry, workspace }: CodeScopeMetadata,
+  graph: ModuleGraph,
+): ReadonlySet<string> | null {
+  if (entry === undefined) {
+    return null;
+  }
+
+  const closure = entryClosure(entry, graph, workspace);
+  return closure === null && kind !== "codeUri"
+    ? entryFileAlone(entry, graph, workspace)
+    : closure;
 }

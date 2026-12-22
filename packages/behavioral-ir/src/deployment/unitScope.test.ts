@@ -345,6 +345,28 @@ describe("placeRuntimes", () => {
     expect(runsIn(code("src/other/unrelated.ts"), scope, byFile)).toBe(false);
   });
 
+  it("places a runtime by its handler's file alone when no import of that file was listed", () => {
+    const { placed } = placeRuntimes([
+      handlerOnly("Confirm", "src/handlers/confirm"),
+      code("src/handlers/confirm.ts"),
+      importing("src/shared/log.ts", []),
+    ]);
+
+    expect([...(placed[0]?.scope.closure ?? [])]).toEqual([
+      "src/handlers/confirm.ts",
+    ]);
+  });
+
+  it("keeps the directory for a handler whose imports weren't listed", () => {
+    const { placed } = placeRuntimes([
+      runtime({ name: "Api", scope: "src/api", entry: "src/api/index" }),
+      code("src/api/index.ts"),
+    ]);
+
+    expect(placed[0]?.scope.closure).toBeUndefined();
+    expect(placed[0]?.scope.codeScope).toBe("src/api");
+  });
+
   it("reports a runtime whose entry matches no module and states no directory", () => {
     const { placed, unplaced } = placeRuntimes([
       handlerOnly("Confirm", "dist/confirm"),

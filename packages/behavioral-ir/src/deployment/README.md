@@ -82,6 +82,11 @@ a module is placed by its closure, with no directory stated. A runtime
 that matches no module and states no directory is not placed at all.
 Leaving it unplaced is better than assigning it the whole repository.
 
+The TypeScript adapter leaves out the list of imports for a file that
+imports no project file. When the template gives a directory, that
+directory is used for such a handler. Without one, the handler's file is
+placed by itself.
+
 The variable lookups still use a runtime that isn't placed. Its unit is
 known, so `deploymentScope` gives it a scope with that unit and nothing
 else. A handler that a pack found as `EnqueueFn` gets the variables

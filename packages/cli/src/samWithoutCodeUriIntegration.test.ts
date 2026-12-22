@@ -54,7 +54,14 @@ interface Variation {
   drains?: "OrdersQueue" | "RefundsQueue";
   /** The field `processOrders` reads off each message. */
   reads?: string;
+  /** The handlers' own import and call of a project file. Empty leaves them out. */
+  logs?: { importing: string; calling: string } | null;
 }
+
+const LOGS = {
+  importing: 'import { log } from "./log.js";',
+  calling: 'log("enqueue");',
+};
 
 const template = ({ location = "", drains = "OrdersQueue" }: Variation) => `
 Transform: AWS::Serverless-2016-10-31
@@ -86,14 +93,14 @@ Resources:
             Queue: !GetAtt ${drains}.Arn
 `;
 
-const handlers = ({ reads = "orderId" }: Variation) => `
+const handlers = ({ reads = "orderId", logs = LOGS }: Variation) => `
 import { SQSClient, SendMessageCommand } from "@aws-sdk/client-sqs";
-import { log } from "./log.js";
+${logs?.importing ?? ""}
 
 const sqs = new SQSClient({});
 
 export async function enqueueOrder(orderId: string) {
-  log("enqueue");
+  ${logs?.calling ?? ""}
   await sqs.send(
     new SendMessageCommand({
       QueueUrl: process.env.ORDERS_QUEUE_URL,
@@ -128,8 +135,12 @@ afterEach(() => {
 });
 
 async function check(variation: Variation = {}): Promise<CheckAllResult> {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-sam-no-code-uri-"));
-  projects.push(root);
+  const folder = fs.mkdtempSync(
+    path.join(os.tmpdir(), "suss-sam-no-code-uri-"),
+  );
+  projects.push(folder);
+  // Summary ids start with the folder's name, and two runs are compared.
+  const root = path.join(folder, "orders");
   const files: Record<string, string> = {
     "template.yaml": template(variation),
     "orders.ts": handlers(variation),
@@ -222,5 +233,12 @@ describe("a queue between two SAM functions without a CodeUri", () => {
         .filter((f) => f.kind === "boundaryFieldUnknown")
         .map((f) => f.description),
     ).toEqual([expect.stringContaining("orderRef")]);
+  }, 60_000);
+
+  it("reports that field when the handlers' file imports no other project file", async () => {
+    const { findings } = await check({ reads: "orderRef", logs: null });
+
+    expect(findings.map((f) => f.kind)).toContain("boundaryFieldUnknown");
+    expect(findings.map((f) => f.kind)).not.toContain("runtimeScopeUnknown");
   }, 60_000);
 });

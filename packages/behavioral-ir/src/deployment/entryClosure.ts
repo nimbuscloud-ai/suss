@@ -13,19 +13,23 @@ import type { BehavioralSummary } from "../index.js";
 /**
  * Edges from each summary file to the files it imports, keyed the way
  * `summaryFileKey` keys a file, so two projects' `src/index.ts` stay
- * two nodes.
+ * two nodes. A file whose summaries don't list its imports has undefined.
+ * The TypeScript adapter leaves the list out when it found none.
  */
-export type ModuleGraph = ReadonlyMap<string, readonly string[]>;
+export type ModuleGraph = ReadonlyMap<string, readonly string[] | undefined>;
 
 export function buildModuleGraph(
   summaries: readonly BehavioralSummary[],
 ): ModuleGraph {
-  const graph = new Map<string, readonly string[]>();
+  const graph = new Map<string, readonly string[] | undefined>();
   for (const summary of summaries) {
     const imports = readModuleImports(summary);
     const key = summaryFileKey(summary);
-    if (imports !== undefined && !graph.has(key)) {
-      graph.set(key, importKeys(summary.location.workspace, imports));
+    if (graph.get(key) === undefined) {
+      graph.set(
+        key,
+        imports && importKeys(summary.location.workspace, imports),
+      );
     }
   }
   return graph;
@@ -44,9 +48,9 @@ function importKeys(
  * included, keyed as the graph keys them. The entry comes from a
  * template's `Handler`, written without an extension
  * ("src/handlers/confirm"), so it is compared with each graph file's
- * path with the extension stripped. Null when no file matches the
- * entry. The graph then does not show what the runtime loads, and the
- * caller falls back to the directory.
+ * path with the extension stripped. Null when no file with a list of its
+ * imports matches the entry. The graph then does not show what the
+ * runtime loads, and the caller falls back to the directory.
  */
 export function entryClosure(
   entry: string,
@@ -54,16 +58,8 @@ export function entryClosure(
   /** The project the entry is measured from, when the template says. */
   workspace?: string,
 ): ReadonlySet<string> | null {
-  const keyByFile = new Map<string, string>();
-  for (const key of graph.keys()) {
-    const place = referencedFile(undefined, key);
-    if (!keyByFile.has(place.file) && sameProject(place.workspace, workspace)) {
-      keyByFile.set(place.file, key);
-    }
-  }
-  const entryFile = entryFileAmong(entry, keyByFile.keys());
-  const entryKey =
-    entryFile === undefined ? undefined : keyByFile.get(entryFile);
+  const listed = [...graph.keys()].filter((key) => graph.get(key));
+  const entryKey = entryKeyAmong(entry, listed, workspace);
   if (entryKey === undefined) {
     return null;
   }
@@ -87,6 +83,37 @@ export function entryClosure(
     }
   }
   return reached;
+}
+
+/**
+ * The entry's own file and nothing else, for a caller that has no
+ * directory to fall back to. It also matches a file whose summaries don't
+ * list its imports. Null when no file matches the entry.
+ */
+export function entryFileAlone(
+  entry: string,
+  graph: ModuleGraph,
+  workspace?: string,
+): ReadonlySet<string> | null {
+  const entryKey = entryKeyAmong(entry, graph.keys(), workspace);
+  return entryKey === undefined ? null : new Set([entryKey]);
+}
+
+/** The key of the entry's file, among the keys of files in the entry's own project. */
+function entryKeyAmong(
+  entry: string,
+  keys: Iterable<string>,
+  workspace: string | undefined,
+): string | undefined {
+  const keyByFile = new Map<string, string>();
+  for (const key of keys) {
+    const place = referencedFile(undefined, key);
+    if (!keyByFile.has(place.file) && sameProject(place.workspace, workspace)) {
+      keyByFile.set(place.file, key);
+    }
+  }
+  const file = entryFileAmong(entry, keyByFile.keys());
+  return file === undefined ? undefined : keyByFile.get(file);
 }
 
 /**
