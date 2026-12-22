@@ -28,7 +28,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("9");
+    expect(pack.version).toBe("10");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -51,10 +51,15 @@ describe("fastapiFramework", () => {
           Body: { role: "requestBody" },
           Form: { role: "requestBody" },
           Cookie: { role: "cookies" },
+          File: { role: "requestBody" },
         },
         parameterAliasKeyword: "alias",
         defaultStatusCode: 200,
         validationFailureStatus: 422,
+        requestChecks: expect.objectContaining({
+          defaultKeywords: ["default", "default_factory"],
+          dependencyKeyword: "dependency",
+        }),
         statusCodeConstants: expect.objectContaining({
           "fastapi.status.HTTP_404_NOT_FOUND": 404,
           "starlette.status.HTTP_422_UNPROCESSABLE_CONTENT": 422,
@@ -565,7 +570,7 @@ describe("a status set on the Response FastAPI hands a route", () => {
     );
     expect(statuses).toEqual({
       accepted: [202],
-      maybe: [422, 404, 200],
+      maybe: [404, 200],
       built: [200],
     });
   });

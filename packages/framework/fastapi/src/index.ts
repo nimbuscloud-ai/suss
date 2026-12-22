@@ -26,6 +26,7 @@ import type {
   PyStatusCall,
   PythonPack,
   PyWrapperForm,
+  RequestChecks,
   RouterUnreadWords,
 } from "@suss/adapter-python";
 import type { RouteTableDeclaration, ServesRole } from "@suss/extractor";
@@ -36,7 +37,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "9";
+const VERSION = "10";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -368,6 +369,74 @@ const PARAMETER_SOURCES: Record<string, ParameterSource> = {
   Body: { role: "requestBody" },
   Form: { role: "requestBody" },
   Cookie: { role: "cookies" },
+  File: { role: "requestBody" },
+};
+
+/** Pydantic's types a client can send text for that the type refuses. */
+const NARROW_PYDANTIC_TYPES = [
+  "AnyHttpUrl",
+  "AnyUrl",
+  "EmailStr",
+  "HttpUrl",
+  "NonNegativeFloat",
+  "NonNegativeInt",
+  "PositiveFloat",
+  "PositiveInt",
+  "UUID4",
+].map((name) => `pydantic.${name}`);
+
+const PYDANTIC_1_ONLY =
+  "FastAPI enforces it with Pydantic 1, and with Pydantic 2 only copies it into the OpenAPI document";
+
+/** When FastAPI sends a 422, beyond what a parameter's own type says. */
+const REQUEST_CHECKS: RequestChecks = {
+  // `strict` isn't one. It refuses to convert a value, and what a request
+  // sends for a `str` is text already. An `int` can fail without it.
+  constraintKeywords: [
+    "min_length",
+    "max_length",
+    "pattern",
+    "regex",
+    "gt",
+    "ge",
+    "lt",
+    "le",
+    "multiple_of",
+    "max_digits",
+    "decimal_places",
+  ],
+  versionedConstraints: {
+    min_items: PYDANTIC_1_ONLY,
+    max_items: PYDANTIC_1_ONLY,
+  },
+  defaultKeywords: ["default", "default_factory"],
+  narrowTypes: [
+    ...NARROW_PYDANTIC_TYPES,
+    "fastapi.UploadFile",
+    "starlette.datastructures.UploadFile",
+  ],
+  // Starlette's converters. `str` and `path` hand over text.
+  pathConverters: {
+    int: ["integer", "number"],
+    float: ["number"],
+    uuid: ["uuid.UUID"],
+  },
+  dependencyKeyword: "dependency",
+  checkedDependencies: [
+    "OAuth2PasswordRequestForm",
+    "OAuth2PasswordRequestFormStrict",
+  ].flatMap((name) => [
+    `fastapi.security.${name}`,
+    `fastapi.security.oauth2.${name}`,
+  ]),
+  // These send a 401 or a 403 of their own.
+  uncheckedDependencyModules: [
+    "fastapi.security",
+    "fastapi.security.api_key",
+    "fastapi.security.http",
+    "fastapi.security.oauth2",
+    "fastapi.security.open_id_connect_url",
+  ],
 };
 
 /**
@@ -640,6 +709,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
         // FastAPI checks every declared request input before the handler
         // runs, and responds to a bad one itself.
         validationFailureStatus: 422,
+        requestChecks: REQUEST_CHECKS,
         statusCodeConstants: STATUS_CONSTANTS,
         responseModelKeyword: "response_model",
         responseModelOptions: RESPONSE_MODEL_OPTIONS,
