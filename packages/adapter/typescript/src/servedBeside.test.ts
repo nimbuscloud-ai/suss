@@ -658,7 +658,6 @@ describe("where an app the pack builds goes", () => {
 
     expect(unread(entries)).toEqual([
       ["app.frontend", null],
-      ["app.get", ["GET"]],
       ["app.router.use", null],
       ["app.title", null],
       ["mountDocs", null],

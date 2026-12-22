@@ -4,9 +4,9 @@
  *
  * `createLazyProject` reads the tsconfig's file list and keeps the
  * files whose imports match some active pack's `requiresImport` gate.
- * Those candidates are what the run walks; everything else is loaded
- * later, one file at a time, by `lazyAddSourceFile` when symbol
- * resolution points at it.
+ * The run walks those candidates, and any file it finds an app passed
+ * to once they are read. Everything else is loaded later, one file at a
+ * time, by `lazyAddSourceFile` when symbol resolution points at it.
  *
  * The rest of the module is about load order. TypeScript follows a
  * re-export chain by recursing, so a barrel chain a few hundred files
@@ -38,7 +38,7 @@ import type { PackTally, PatternPack } from "@suss/extractor";
 export type { Project } from "ts-morph";
 
 export interface LazyProjectInit {
-  /** Files matching a pack's gate. The run walks these and only these. */
+  /** Files matching a pack's gate, which the run walks. */
   candidatePaths: string[];
   /** Every file in the tsconfig include set, loaded or not. */
   projectFileSet: ReadonlySet<string>;
@@ -73,7 +73,10 @@ export async function createLazyProject(
   };
 }
 
-function filesUnder(files: ReadonlyArray<string>, directory: string): string[] {
+export function filesUnder(
+  files: ReadonlyArray<string>,
+  directory: string,
+): string[] {
   const prefix = directory.endsWith(path.sep)
     ? directory
     : `${directory}${path.sep}`;

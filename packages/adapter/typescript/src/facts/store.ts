@@ -481,6 +481,7 @@ export class ResolutionStore {
   private readonly graph = new ModuleGraph();
   /** See `notePossibleCallers`. */
   private readonly possibleCallers = new Set<SourceFile>();
+  private readonly givenRoutables = new Set<SourceFile>();
   /** See `readPossibleCallersOf`, by the path of the file the function is in. */
   private readonly callerFiles = new Map<string, readonly SourceFile[]>();
   /** How many times any question has read some function's callers, or used an answer that did. See `settledSince`. */
@@ -2096,6 +2097,15 @@ export class ResolutionStore {
     for (const sourceFile of sourceFiles) {
       this.possibleCallers.add(sourceFile);
     }
+  }
+
+  /** Record that a file registers on an app or router made in another file. */
+  noteGivenRoutable(sourceFile: SourceFile): void {
+    this.givenRoutables.add(sourceFile);
+  }
+
+  isGivenRoutable(sourceFile: SourceFile): boolean {
+    return this.givenRoutables.has(sourceFile);
   }
 
   /**

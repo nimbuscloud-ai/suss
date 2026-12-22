@@ -126,6 +126,7 @@ import {
   admitListedFiles,
   createLazyProject,
   type DeepImportGraphs,
+  filesUnder,
   loadImportGraphsDepthFirst,
   loadImportGraphsDepthFirstFromPaths,
   rememberResolvedImports,
@@ -194,6 +195,7 @@ import {
   type PackTally,
 } from "./diagnostics.js";
 import { routePathFromFile } from "./discovery/filenameRoute.js";
+import { addFilesGivenRoutables } from "./discovery/filesGivenRoutables.js";
 import { clientChosenAt } from "./discovery/graphqlCallClient.js";
 import { stampGraphqlClientRefs } from "./discovery/graphqlClientConstruction.js";
 import {
@@ -3341,7 +3343,7 @@ export function createTypeScriptAdapter(
     sourceFiles: SourceFile[],
     tallies: Map<string, PackTally>,
     timer: Timer,
-    cached: Pick<FileReading, "caching" | "plan">,
+    rest: Pick<FileReading, "caching" | "plan" | "mayWalk">,
   ): FileReading => ({
     project,
     frameworks: config.frameworks,
@@ -3353,8 +3355,17 @@ export function createTypeScriptAdapter(
     runRoot,
     tallies,
     timer,
-    ...cached,
+    ...rest,
   });
+
+  const inWalkedProject = (file: SourceFile): boolean => {
+    const filePath = file.getFilePath();
+    return (
+      projectFileSet?.has(filePath) !== false &&
+      (config.walkedDirectory === undefined ||
+        filesUnder([filePath], config.walkedDirectory).length > 0)
+    );
+  };
 
   // Composed after the cache write, since a route's wrappers depend on the
   // whole run and a stored route stays reusable. Named last, so a call can
@@ -3482,6 +3493,7 @@ export function createTypeScriptAdapter(
       const reading = readingOf(sourceFiles, tallies, timer, {
         caching: false,
         plan: null,
+        mayWalk: () => false,
       });
       return finishRun(readWalkedFiles(reading), reading, null);
     },
@@ -3653,6 +3665,7 @@ export function createTypeScriptAdapter(
         readingOf(sourceFiles, tallies, timer, {
           caching: cacheDir !== null,
           plan,
+          mayWalk: inWalkedProject,
         }),
       );
 
@@ -3813,6 +3826,8 @@ interface FileReading {
   skipFailedFiles: boolean;
   /** The files walked for units, which every index is built from. */
   sourceFiles: SourceFile[];
+  /** Whether the walk may take in a file outside `sourceFiles` that an app is passed to. */
+  mayWalk: (file: SourceFile) => boolean;
   /** What the closure walk may add to the project, which keeps `node_modules` out. */
   projectFileSet: ReadonlySet<string> | undefined;
   runRoot: string | undefined;
@@ -3859,7 +3874,6 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     frameworks,
     options,
     includeReachable,
-    sourceFiles,
     tallies,
     timer,
     caching,
@@ -3867,7 +3881,12 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   } = reading;
   const resolution = ResolutionStore.forPacks(frameworks, tallies);
   const packsByFile = timer.time("preFilter", () =>
-    computePackApplicability(sourceFiles, frameworks, resolution, tallies),
+    computePackApplicability(
+      reading.sourceFiles,
+      frameworks,
+      resolution,
+      tallies,
+    ),
   );
 
   // An app built in one file and registered on in another is joined
@@ -3875,6 +3894,12 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   timer.time("registeringFiles", () =>
     readRegisteringFiles(packsByFile, resolution),
   );
+  timer.time("filesGivenRoutables", () =>
+    addFilesGivenRoutables(packsByFile, resolution, reading.mayWalk),
+  );
+  const sourceFiles = [
+    ...new Set([...reading.sourceFiles, ...packsByFile.keys()]),
+  ];
 
   // Where a question about a parameter looks for the calls that
   // filled it.
