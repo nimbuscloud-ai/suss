@@ -36,7 +36,8 @@ import {
 import { setupReads } from "./projectSetup.js";
 import { projectUnreadParts } from "./projectUnread.js";
 import { errorLineOf, readInChild } from "./readInChild.js";
-import { durationText } from "./readLimits.js";
+import { durationText, limitsForExtracts } from "./readLimits.js";
+import { limitsForSecondTry, OUT_OF_MEMORY } from "./readOutOfMemory.js";
 import { unreadRecordIn } from "./summaryFolder.js";
 import {
   contractReaderSides,
@@ -352,6 +353,8 @@ export interface ReadProjectOptions {
 /** One read starting or ending, for a command that prints progress. */
 export type ReadProgress =
   | { kind: "started"; command: string }
+  /** The read ran out of memory beside others and runs again by itself at the end. */
+  | { kind: "again"; command: string; reason: string }
   | {
       kind: "ended";
       command: string;
@@ -370,7 +373,12 @@ type Failure = Omit<ReadFailure, "command">;
 /** How one read went. */
 type EntryResult =
   | { summaries: number; output?: string }
-  | { failure: Failure; output?: string };
+  | {
+      failure: Failure;
+      output?: string;
+      /** The limits to run it again with, by itself, when that may help. */
+      secondTry?: ReadLimits;
+    };
 
 /**
  * Runs every entry and writes each one's summaries to its own file in
@@ -389,36 +397,57 @@ export async function readProjectInto(
   fs.mkdirSync(summaryDir, { recursive: true });
   options.kept?.startRead();
   const results: EntryResult[] = new Array(reads.reads.length);
-  const jobs = options.limits === undefined ? 1 : options.limits.jobs;
+  const extracts = reads.reads.filter((one) => one.kind === "extract").length;
+  const limits =
+    options.limits === undefined
+      ? undefined
+      : limitsForExtracts(options.limits, extracts);
+  const jobs = limits?.jobs ?? 1;
+  const overlaps = new Overlaps();
+  const secondTries = new Map<number, ReadLimits>();
   let next = 0;
   let done = 0;
 
+  const readOne = async (
+    index: number,
+    under: ReadLimits | undefined,
+  ): Promise<void> => {
+    const entry = reads.reads[index] as ReadEntry;
+    const command = commandFor(entry);
+    const out = path.join(summaryDir, readOutputName(index, entry));
+    options.onProgress?.({ kind: "started", command });
+    const started = performance.now();
+    const result = await readEntry(entry, root, out, options, under, overlaps);
+    if ("failure" in result) {
+      fs.rmSync(out, { force: true });
+    }
+
+    if ("failure" in result && result.secondTry !== undefined) {
+      secondTries.set(index, result.secondTry);
+      const { reason } = result.failure;
+      options.onProgress?.({ kind: "again", command, reason });
+      return;
+    }
+    await settleNote(entry, root, out, result);
+    results[index] = result;
+    done++;
+    options.onProgress?.({
+      kind: "ended",
+      command,
+      done,
+      total: reads.reads.length,
+      ms: performance.now() - started,
+      result:
+        "failure" in result
+          ? { failure: result.failure }
+          : { summaries: result.summaries },
+      ...(result.output === undefined ? {} : { output: result.output }),
+    });
+  };
+
   const worker = async (): Promise<void> => {
     for (let index = next++; index < reads.reads.length; index = next++) {
-      const entry = reads.reads[index] as ReadEntry;
-      const command = commandFor(entry);
-      const out = path.join(summaryDir, readOutputName(index, entry));
-      options.onProgress?.({ kind: "started", command });
-      const started = performance.now();
-      const result = await readEntry(entry, root, out, options);
-      if ("failure" in result) {
-        fs.rmSync(out, { force: true });
-      }
-      await settleNote(entry, root, out, result);
-      results[index] = result;
-      done++;
-      options.onProgress?.({
-        kind: "ended",
-        command,
-        done,
-        total: reads.reads.length,
-        ms: performance.now() - started,
-        result:
-          "failure" in result
-            ? { failure: result.failure }
-            : { summaries: result.summaries },
-        ...(result.output === undefined ? {} : { output: result.output }),
-      });
+      await readOne(index, limits);
     }
   };
   const reading = Promise.all(
@@ -428,6 +457,9 @@ export async function readProjectInto(
   // process leaves this one waiting, so the two overlap.
   const projectParts = projectPartsOf(root, reads);
   await reading;
+  for (const [index, alone] of secondTries) {
+    await readOne(index, alone);
+  }
   writeUnreadNote(
     path.join(summaryDir, PROJECT_NOTE),
     null,
@@ -435,6 +467,28 @@ export async function readProjectInto(
   );
 
   return reportOf(summaryDir, reads, results);
+}
+
+/** Which reads had another one running at some point while they ran. */
+class Overlaps {
+  private readonly running = new Set<{ overlapped: boolean }>();
+
+  /** Runs a read, and says whether another one ran beside it. */
+  async during<T>(
+    read: () => Promise<T>,
+  ): Promise<{ result: T; besideOthers: boolean }> {
+    const mine = { overlapped: this.running.size > 0 };
+    for (const other of this.running) {
+      other.overlapped = true;
+    }
+    this.running.add(mine);
+    try {
+      const result = await read();
+      return { result, besideOthers: mine.overlapped };
+    } finally {
+      this.running.delete(mine);
+    }
+  }
 }
 
 /**
@@ -587,9 +641,11 @@ async function readEntry(
   root: string,
   out: string,
   options: ReadProjectOptions,
+  limits: ReadLimits | undefined,
+  overlaps: Overlaps,
 ): Promise<EntryResult> {
-  if (entry.kind === "extract" && options.limits !== undefined) {
-    return readInItsOwnProcess(entry, root, out, options.limits);
+  if (entry.kind === "extract" && limits !== undefined) {
+    return readInItsOwnProcess(entry, root, out, limits, overlaps);
   }
 
   try {
@@ -618,12 +674,24 @@ async function readInItsOwnProcess(
   root: string,
   out: string,
   limits: ReadLimits,
+  overlaps: Overlaps,
 ): Promise<EntryResult> {
-  const { end, output } = await readInChild(entry, root, out, limits);
-  if (end.kind !== "finished") {
-    return { failure: childFailure(end, output, limits), output };
+  const { result, besideOthers } = await overlaps.during(() =>
+    readInChild(entry, root, out, limits),
+  );
+  const { end, output } = result;
+  if (end.kind === "finished") {
+    return { summaries: summaryCountIn(out), output };
   }
-  return { summaries: summaryCountIn(out), output };
+  const secondTry =
+    end.kind === "outOfMemory" && besideOthers
+      ? limitsForSecondTry(end.cause, limits)
+      : null;
+  return {
+    failure: childFailure(end, output, limits),
+    output,
+    ...(secondTry === null ? {} : { secondTry }),
+  };
 }
 
 function childFailure(
@@ -654,19 +722,7 @@ const CHILD_FAILURE: {
     remedy:
       "Pass --read-timeout with more minutes to give it longer, or 0 for no limit.",
   }),
-  outOfMemory: (end, _output, limits) =>
-    end.cause === "killed"
-      ? {
-          reason:
-            "was stopped by SIGKILL, probably because the system ran out of memory",
-          remedy:
-            "Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
-        }
-      : {
-          reason: `ran out of its ${limits.memoryMb} MB heap`,
-          remedy:
-            "Pass --read-memory with more megabytes, or --jobs 1 so it has the machine to itself.",
-        },
+  outOfMemory: (end, _output, limits) => OUT_OF_MEMORY[end.cause](limits),
   failed: (end, output) => {
     const how =
       end.signal === null
@@ -744,6 +800,8 @@ const PROGRESS_LINE: {
   ) => string;
 } = {
   started: (event) => `  started  ${event.command}\n`,
+  again: (event) =>
+    `  waiting  ${event.command}: ${event.reason}, so it runs again by itself once the other reads end\n`,
   ended: (event, quiet) => {
     const place = `[${event.done}/${event.total}]`;
     const took = durationText(event.ms);

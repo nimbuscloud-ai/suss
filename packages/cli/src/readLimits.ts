@@ -7,13 +7,18 @@
  * out of memory is stopped without taking the others with it. A monorepo
  * can list over a hundred reads, and one of them can run for half an
  * hour, so the defaults stop a read after twenty minutes and run up to four
- * at once. Fewer run at once when the machine does not have the memory
- * for four reads at full heap.
+ * at once. Fewer run at once when the machine can't give each of them the
+ * heap a large project needs, and the ones that do run share its memory.
  */
 
 import os from "node:os";
 
-import { availableMemoryMb, heapSizeFor } from "./heapSize.js";
+import {
+  availableMemoryMb,
+  heapSizeFor,
+  heapSizeIn,
+  processesThatFit,
+} from "./heapSize.js";
 import { UsageError } from "./usageError.js";
 
 export interface ReadLimits {
@@ -23,14 +28,19 @@ export interface ReadLimits {
   timeoutMs: number;
   /** The V8 heap one read may grow to, in megabytes. */
   memoryMb: number;
+  /** The machine's memory when suss picked `memoryMb` from it. Absent when the user picked the size. */
+  machineMb?: number;
 }
 
 export const DEFAULT_READ_TIMEOUT_MINUTES = 20;
 
 const MOST_JOBS_BY_DEFAULT = 4;
 
-/** Reads at full heap may use this share of memory between them. */
-const SHARE_OF_MEMORY = 0.75;
+/**
+ * By default, reads run side by side only when each can have this much
+ * heap. The largest public apps suss is measured on come close to it.
+ */
+const HEAP_OF_A_LARGE_READ_MB = 8192;
 
 /** The flags that set the limits, as `parseArgs` takes them. */
 export const READ_LIMIT_OPTIONS = {
@@ -49,38 +59,74 @@ export const READ_LIMIT_FLAGS = Object.keys(
   READ_LIMIT_OPTIONS,
 ) as (keyof typeof READ_LIMIT_OPTIONS)[];
 
+interface Machine {
+  memoryMb: number;
+  cpus: number;
+  /** NODE_OPTIONS, whose heap size counts for every read unless `--read-memory` gives one. */
+  nodeOptions?: string | undefined;
+}
+
 /** The limits the flags ask for, with a default for each flag left off. */
 export function readLimitsFrom(
   flags: ReadLimitFlags,
-  machine: { memoryMb: number; cpus: number } = thisMachine(),
+  machine: Machine = thisMachine(),
 ): ReadLimits {
-  const memoryMb =
-    flags["read-memory"] === undefined
-      ? heapSizeFor(machine.memoryMb)
-      : wholeNumber("--read-memory", flags["read-memory"], 1, "megabytes");
+  const chosenMb = chosenHeapMb(flags, machine);
   const timeoutMinutes =
     flags["read-timeout"] === undefined
       ? DEFAULT_READ_TIMEOUT_MINUTES
       : minutes(flags["read-timeout"]);
   const jobs =
     flags.jobs === undefined
-      ? defaultJobs(machine, memoryMb)
+      ? defaultJobs(machine, chosenMb ?? HEAP_OF_A_LARGE_READ_MB)
       : wholeNumber("--jobs", flags.jobs, 1, "reads");
-  return { jobs, timeoutMs: Math.round(timeoutMinutes * 60_000), memoryMb };
+  const timeoutMs = Math.round(timeoutMinutes * 60_000);
+  if (chosenMb !== null) {
+    return { jobs, timeoutMs, memoryMb: chosenMb };
+  }
+  return {
+    jobs,
+    timeoutMs,
+    memoryMb: heapSizeFor(machine.memoryMb, jobs),
+    machineMb: machine.memoryMb,
+  };
 }
 
-function defaultJobs(
-  machine: { memoryMb: number; cpus: number },
-  memoryMb: number,
-): number {
-  const fitInMemory = Math.floor(
-    (machine.memoryMb * SHARE_OF_MEMORY) / memoryMb,
-  );
+/** The limits for a project with this many extracts. Fewer than `jobs` leaves each of them a larger share of memory. */
+export function limitsForExtracts(
+  limits: ReadLimits,
+  extracts: number,
+): ReadLimits {
+  if (limits.machineMb === undefined) {
+    return limits;
+  }
+  const atOnce = Math.max(1, Math.min(limits.jobs, extracts));
+  return { ...limits, memoryMb: heapSizeFor(limits.machineMb, atOnce) };
+}
+
+/** The heap a read gets with nothing running beside it. A size the user picked stays as it is. */
+export function heapForOneRead(limits: ReadLimits): number {
+  return limitsForExtracts(limits, 1).memoryMb;
+}
+
+function chosenHeapMb(flags: ReadLimitFlags, machine: Machine): number | null {
+  if (flags["read-memory"] !== undefined) {
+    return wholeNumber("--read-memory", flags["read-memory"], 1, "megabytes");
+  }
+  return heapSizeIn(machine.nodeOptions);
+}
+
+function defaultJobs(machine: Machine, heapMb: number): number {
+  const fitInMemory = processesThatFit(machine.memoryMb, heapMb);
   return Math.max(1, Math.min(MOST_JOBS_BY_DEFAULT, machine.cpus, fitInMemory));
 }
 
-function thisMachine(): { memoryMb: number; cpus: number } {
-  return { memoryMb: availableMemoryMb(), cpus: os.availableParallelism() };
+function thisMachine(): Machine {
+  return {
+    memoryMb: availableMemoryMb(),
+    cpus: os.availableParallelism(),
+    nodeOptions: process.env.NODE_OPTIONS,
+  };
 }
 
 function wholeNumber(

@@ -166,7 +166,8 @@ Options (a bare check or map, and extract --out-dir, which run every read):
   --read-timeout   Minutes one read may run before it is stopped and the
                    rest carry on. 20 by default, and 0 turns it off
   --read-memory    The heap one read may grow to, in megabytes. By default
-                   the heap one suss run gets, at most 8192
+                   the size in NODE_OPTIONS, or an even share of the
+                   machine's memory, at most 16384
   A bare extract runs every read too when suss.json lists several, and
   takes the same three.
 

@@ -57,7 +57,7 @@ suss extract --out-dir <directory> [--dir <project>] [--allow-empty]
 | `--cache-dir <path>` | Keep the cache here instead. Use it to read a checkout you may not write to. With `--out-dir`, it applies to every entry. See [Cache and files](/reference/cli/#where-suss-writes). | `.suss/cache` under the folder being read, or `SUSS_CACHE_DIR` |
 | `--allow-empty` | Exit `0` even when the run didn't produce anything. By default that run fails. If an empty run exited `0`, it would look like a passing check. | off |
 | `--fail-on-pack-error` | Exit non-zero when a pack throws while it reads, was left out because an option it needs wasn't given, or has a path in its config that doesn't point at anything. By default the run reports it and keeps going with the other packs. | off |
-| `--jobs <n>`, `--read-timeout <minutes>`, `--read-memory <MB>` | How many reads run at once, and the time and heap limit on each, when the run has several reads. | up to 4, `20`, at most 8192 |
+| `--jobs <n>`, `--read-timeout <minutes>`, `--read-memory <MB>` | How many reads run at once, and the time and heap limit on each, when the run has several reads. | up to 4, `20`, an even share of [the machine's memory](/reference/cli/#memory) |
 | `--intent <path>` | A folder of intent documents, for `check --intent`. A test pack (`-f vitest`, `-f pytest`, `-f rspec` or `-f minitest`) reads only the test files its PRDs list under `coveredBy`, instead of every test. A pack given its own `files` in a config file keeps that list. | none |
 
 ### Flag combinations

@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkDir } from "./check.js";
+import { availableMemoryMb, largestHeapThatFits } from "./heapSize.js";
 import {
   clearEarlierReads,
   commandFor,
@@ -145,8 +146,9 @@ describe("reading a project with limits", () => {
       },
     );
 
+    const fits = largestHeapThatFits(availableMemoryMb());
     expect(report.failed).toEqual([
-      "suss extract --lang typescript -f axios: ran out of its 8 MB heap. Pass --read-memory with more megabytes, or --jobs 1 so it has the machine to itself.",
+      `suss extract --lang typescript -f axios: ran out of its 8 MB heap. Pass --read-memory ${fits} with --jobs 1, the most this machine has room for.`,
     ]);
   }, 180_000);
 
@@ -179,7 +181,7 @@ describe("reading a project with limits", () => {
     }
 
     expect(report.failed).toEqual([
-      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the system ran out of memory. Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
+      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the machine ran out of memory. Close other programs, or give the machine or container more memory.",
     ]);
     const checked = checkDir({
       dir,
@@ -190,9 +192,9 @@ describe("reading a project with limits", () => {
       kind: "readFailed",
       severity: "warning",
       description:
-        "`suss extract --lang typescript -f axios` was stopped by SIGKILL, probably because the system ran out of memory, so the summaries it would have written are missing from this check.",
+        "`suss extract --lang typescript -f axios` was stopped by SIGKILL, probably because the machine ran out of memory, so the summaries it would have written are missing from this check.",
       remedy:
-        "Pass --jobs 1 to run one read at a time, or give the machine or container more memory. Then run the check again.",
+        "Close other programs, or give the machine or container more memory. Then run the check again.",
     });
   }, 180_000);
 
@@ -306,7 +308,7 @@ describe("stopping the reads", () => {
     );
 
     expect((await reading).failed).toEqual([
-      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the system ran out of memory. Pass --jobs 1 to run one read at a time, or give the machine or container more memory.",
+      "suss extract --lang typescript -f axios: was stopped by SIGKILL, probably because the machine ran out of memory. Close other programs, or give the machine or container more memory.",
     ]);
   }, 180_000);
 });

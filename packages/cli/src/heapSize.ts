@@ -1,15 +1,16 @@
 /**
  * Gives a suss process more V8 heap than Node picks by default.
  *
- * Node sizes the heap from the machine's memory and stops near 4 GB even
- * on a large machine. Extracting a large TypeScript service with every
- * pack `suss init` suggests can peak above that, and the run then dies
- * with "JavaScript heap out of memory". The `suss` and `suss-mcp`
- * executables call `startWithEnoughHeap` before loading anything else, and
- * when nobody chose a heap size the process starts itself again with
- * `--max-old-space-size`. A size set in NODE_OPTIONS or passed to node
- * directly always wins. The size is a ceiling on growth, so a small
- * project uses no more memory than before and pays one extra node start.
+ * Node stops near 4 GB even on a large machine. Extracting a large
+ * project can peak above that and die with "JavaScript heap out of
+ * memory", so the `suss` and `suss-mcp` executables call
+ * `startWithEnoughHeap` before loading anything else. When nobody chose a
+ * heap size, the process starts itself again with `--max-old-space-size`,
+ * sized from the machine's memory.
+ *
+ * A size in NODE_OPTIONS wins, here and in the reads `check` and `map`
+ * start. One passed straight to node wins for this process only. The
+ * reads can't tell it from the flag this module adds.
  */
 
 import { spawn } from "node:child_process";
@@ -17,17 +18,26 @@ import os from "node:os";
 import v8 from "node:v8";
 
 /**
- * About twice the largest peak measured so far, which was 4.4 GB on a
- * NestJS service of around 7,000 units with eleven packs.
+ * The largest heap suss picks for itself. V8 collects less often in a
+ * larger heap, so past this a small project would only use more memory.
  */
-export const PREFERRED_HEAP_MB = 8192;
+export const MOST_HEAP_MB = 16_384;
 
 /**
- * On a small machine the heap stays under this share of memory, so a run
- * that outgrows it stops with V8's heap error instead of being killed by
- * the operating system with no message.
+ * Every suss process a command runs at once stays under this share of
+ * memory between them. Past it a machine swaps, and a container is killed
+ * with no message where V8 would have stopped with a heap error.
  */
 const SHARE_OF_MEMORY = 0.75;
+
+/**
+ * What a process uses on top of its heap limit: three semi-spaces of the
+ * young generation, 768 MB at the size below, and Node itself.
+ */
+const BESIDE_THE_HEAP_MB = 1024;
+
+/** The same on a small machine, as a share of what the process may use. */
+const BESIDE_THE_HEAP_SHARE = 0.2;
 
 /**
  * V8's young generation, where new objects start. At Node's default of
@@ -71,9 +81,37 @@ function flagWasChosen(
   return execArgv.some((one) => flag.test(one));
 }
 
-/** The heap size suss runs with on a machine with this much memory. */
-export function heapSizeFor(memoryMb: number): number {
-  return Math.min(PREFERRED_HEAP_MB, Math.floor(memoryMb * SHARE_OF_MEMORY));
+/** The heap size in NODE_OPTIONS, or null when it sets none. The last one counts, as it does for node, and 0 leaves the size to V8. */
+export function heapSizeIn(nodeOptions: string | undefined): number | null {
+  const sizes = [
+    ...(nodeOptions ?? "").matchAll(/--max[-_]old[-_]space[-_]size=(\d+)/g),
+  ];
+  const last = Number(sizes.at(-1)?.[1] ?? 0);
+  return last === 0 ? null : last;
+}
+
+/** The largest heap each of `processes` can have at once without the machine running out. */
+export function largestHeapThatFits(memoryMb: number, processes = 1): number {
+  const share = (memoryMb * SHARE_OF_MEMORY) / processes;
+  const besideTheHeap = Math.min(
+    BESIDE_THE_HEAP_MB,
+    share * BESIDE_THE_HEAP_SHARE,
+  );
+  return Math.floor(share - besideTheHeap);
+}
+
+/** The heap size suss gives each of `processes` running at once on a machine with this much memory. */
+export function heapSizeFor(memoryMb: number, processes = 1): number {
+  return Math.min(MOST_HEAP_MB, largestHeapThatFits(memoryMb, processes));
+}
+
+/** How many processes with this heap fit in memory at once. Zero when one doesn't. */
+export function processesThatFit(memoryMb: number, heapMb: number): number {
+  let processes = 0;
+  while (largestHeapThatFits(memoryMb, processes + 1) >= heapMb) {
+    processes += 1;
+  }
+  return processes;
 }
 
 /** The young generation for a heap this size, a sixteenth of it at most. */
