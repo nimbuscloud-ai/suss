@@ -50,6 +50,8 @@ type store interface {
 	AliasedElsewhere(ctx data.Ctx) string
 	Renamed(ctx wrapped) string
 	Nested() reader
+	Pick(id string) (reader, error)
+	Both() (client driver.Client, one reader)
 	Trace(ctx context.Context, name string) (context.Context, func())
 	Any(ctx any) string
 	Each(ctx context.Context, run func()) error
@@ -136,10 +138,14 @@ ${handlersThat({
   asserted: 's.client.(store).Create(c, "a")',
   ofResult: 'current().Create(c, "a")',
   ofMethodResult: "s.store.Nested().Read(c)",
+  ofNamedResult: 'one, err := s.store.Pick("a"); web.Log(err); one.Read(c)',
+  ofLaterResult: "_, one := s.store.Both(); one.Read(c)",
+  ofDeclaredResult: 'var one, _ = s.store.Pick("a"); one.Read(c)',
+  ofFunctionResult: "one := current(); one.Read(c)",
   inGoroutine: 'go s.store.Create(c, "a")',
 })}`);
 
-    expect(Object.keys(found)).toHaveLength(17);
+    expect(Object.keys(found)).toHaveLength(21);
     expect(found).toEqual(
       Object.fromEntries(Object.keys(found).map((name) => [name, CERTAIN])),
     );
@@ -153,13 +159,15 @@ ${handlersThat({
         listed: 's.store.Several("a", c)',
         library: 'driver.Put(c, "a")',
         libraryMethod: 's.client.Put(c, "a")',
+        ofLibraryResult: "one, _ := driver.Open(); one.Read(c)",
+        ofOtherResult: "client, _ := s.store.Both(); client.Read(c)",
         methodExpression: 'store.Create(s.store, c, "a")',
         inGoroutine: "go s.store.Any(c)",
         withLiteral: "s.store.Each(c, func() { c.JSON(400, nil) })",
       }),
     );
 
-    expect(Object.keys(found)).toHaveLength(8);
+    expect(Object.keys(found)).toHaveLength(10);
     expect(found).toEqual(
       Object.fromEntries(Object.keys(found).map((name) => [name, DOUBTFUL])),
     );

@@ -25,6 +25,7 @@ import { parameterKey, parameterSlots } from "../terminals.js";
 import { localDeclarationFor } from "../values/bindings.js";
 import { peelParens } from "../values/nodes.js";
 import { writtenAs } from "../values/resolve.js";
+import { writesToName } from "./writes.js";
 
 import type { Closure, Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
@@ -174,18 +175,43 @@ function declarationRead(
   return null;
 }
 
+/** The type of each result a call gives back, or none when it can go to several functions. */
+function resultTypesOf(call: GoNode, scope: GoResponseScope): Written[] {
+  const [only, ...more] = scope.functionsOf(call);
+  if (more.length > 0) {
+    return [];
+  }
+  return declaredIn(
+    only === undefined
+      ? signatureOf(call, scope)
+      : { node: only.fn, file: only.names.path },
+    "result",
+  );
+}
+
+/** The type of a name declared without one, as in `user, err := users.Find(id)`, from the call that gives it its value. */
+function typeGivenBack(node: GoNode, scope: GoResponseScope): Written | null {
+  const declared =
+    node.type === "identifier" ? localDeclarationFor(node)?.name : undefined;
+  if (declared === undefined) {
+    return null;
+  }
+  const first = writesToName(declared).find(
+    ({ target }) => target.id === declared.id,
+  );
+  if (first?.value?.type !== "call_expression") {
+    return null;
+  }
+  const { taken } = first;
+  const position = taken?.from === "results" ? taken.position : 0;
+  return resultTypesOf(first.value, scope)[position] ?? null;
+}
+
 /** The type an expression is declared with, or null when it has none or several. */
 function typeOf(node: GoNode, scope: GoResponseScope): Written | null {
   const { run, names } = scope;
   if (node.type === "call_expression") {
-    const [only, ...more] = scope.functionsOf(node);
-    const signature =
-      only === undefined
-        ? signatureOf(node, scope)
-        : { node: only.fn, file: only.names.path };
-    return more.length > 0
-      ? null
-      : (declaredIn(signature, "result")[0] ?? null);
+    return resultTypesOf(node, scope)[0] ?? null;
   }
   const declared =
     node.type === "identifier" ? declarationRead(node, scope) : null;
@@ -199,7 +225,9 @@ function typeOf(node: GoNode, scope: GoResponseScope): Written | null {
   const [type, ...others] = new Set(
     own.length > 0 ? own : declaredTypesOf(run.db, key),
   );
-  return type === undefined || others.length > 0 ? null : declaredAs(type, run);
+  return type === undefined || others.length > 0
+    ? typeGivenBack(node, scope)
+    : declaredAs(type, run);
 }
 
 /** The type, and each one it is declared as in turn. */
