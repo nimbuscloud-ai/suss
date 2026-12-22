@@ -47,6 +47,20 @@ export interface GoResponsePatterns {
   readonly statusWrites?: readonly StatusWritePattern[];
   /** Library calls that take the response object and never send through it, as `http.MaxBytesReader` does. Any other call suss can't read may have sent. */
   readonly neverSends?: readonly LibraryCallee[];
+  /** Methods that send the status set so far. */
+  readonly flushes?: readonly FlushPattern[];
+}
+
+/**
+ * A method that sends the status set so far, or `otherwise` where the path
+ * set none, as `w.(http.Flusher).Flush()` does. A status written after it
+ * is too late, so this is for a library that keeps the first one.
+ */
+export interface FlushPattern {
+  /** The role of the parameter it is called on, from the pack's input mapping. */
+  readonly on: string;
+  readonly method: string;
+  readonly otherwise: number;
 }
 
 /** A library's function or method, in the form a `parameterArgumentCall` pattern gives it. */
@@ -618,10 +632,14 @@ export function terminalCallsIn(scope: GoResponseScope): GoTerminalCall[] {
   return found;
 }
 
-/** Each call in the function's own body that sets the status a later terminal sends. */
+/** Each call in the function's own body that sets the status a later terminal sends, or sends the status itself. */
 export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
   const writes = statusWriteRulesOf(scope.patterns);
   return ownCalls(scope.fn).flatMap((call) => {
+    const flushed = flushedBy(call, scope);
+    if (flushed !== null) {
+      return [{ call, status: flushed, sends: true }];
+    }
     const chain = methodChainOf(call);
     const written = writes.find(
       ({ pattern }) =>
@@ -645,7 +663,27 @@ export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
   });
 }
 
-/** The whole chain a call is the start of, `NewBuilder(w).WithStatus(404).Write()` for `NewBuilder(w)`. */
+/**
+ * The status a call sends by flushing the response, or null when it
+ * doesn't flush. A deferred flush comes after every response, so there is
+ * nothing left for it to send.
+ */
+function flushedBy(call: GoNode, scope: GoResponseScope): StatusCode {
+  const callee = call.childForFieldName("function");
+  const method = callee?.childForFieldName("field")?.text;
+  const on = callee?.childForFieldName("operand") ?? null;
+  const flush = (scope.patterns.flushes ?? []).find(
+    (one) =>
+      one.method === method &&
+      on !== null &&
+      refersToObjectAt(on, { parameterRole: one.on }, scope),
+  );
+  return flush === undefined || runsLater(call)
+    ? null
+    : { type: "literal", value: flush.otherwise };
+}
+
+/** The whole chain a call is the start of,`NewBuilder(w).WithStatus(404).Write()` for `NewBuilder(w)`. */
 export function chainFrom(call: GoNode): GoNode {
   const parent = call.parent;
   const outer = parent?.type === "selector_expression" ? parent.parent : null;

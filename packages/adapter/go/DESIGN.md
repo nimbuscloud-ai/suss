@@ -802,6 +802,9 @@ parameter it is made on, as `w.WriteHeader(404)` on a handler's
   the terminal's `statusFrom` says which one the library keeps. For
   net/http that is the first, and `w.WriteHeader` sends it there and
   then, so `http.Error(w, "no", 500)` after it sends the 201 too.
+- A pack lists the methods that send whatever status was set so far under
+  `flushes`. After `w.(http.Flusher).Flush()` on a path that set none,
+  the response is a 200, and `w.WriteHeader(500)` is too late.
 - A helper the writer is passed to is read where it is declared, up to
   eight calls deep, when the call has one target. A function literal
   passed to a helper is read where it is written.

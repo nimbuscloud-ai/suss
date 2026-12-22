@@ -715,6 +715,89 @@ func MaxBytesReader(w http.ResponseWriter, r *http.Request) { w.WriteHeader(413)
   });
 });
 
+describe("a flush", () => {
+  it("sends 200 where the path set no status, so one set after it is too late", async () => {
+    const project = await packProject({
+      "app/app.go": `package app
+
+import (
+	"bufio"
+	"net/http"
+)
+
+func asserted(w http.ResponseWriter, r *http.Request) {
+	w.(http.Flusher).Flush()
+	w.WriteHeader(http.StatusCreated)
+}
+
+func named(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "no streaming", 501)
+		return
+	}
+	flusher.Flush()
+	http.Error(w, "too late", 500)
+}
+
+func guarded(w http.ResponseWriter, r *http.Request) {
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func first(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusAccepted)
+	w.(http.Flusher).Flush()
+}
+
+type stream struct {
+	w       http.ResponseWriter
+	flusher http.Flusher
+}
+
+func (s *stream) push() { s.flusher.Flush() }
+
+func built(w http.ResponseWriter, r *http.Request) {
+	s := &stream{w: w, flusher: w.(http.Flusher)}
+	s.push()
+	s.w.WriteHeader(http.StatusCreated)
+}
+
+func deferred(w http.ResponseWriter, r *http.Request) {
+	flusher := w.(http.Flusher)
+	defer flusher.Flush()
+	w.WriteHeader(http.StatusCreated)
+}
+
+func other(w http.ResponseWriter, r *http.Request, out *bufio.Writer) {
+	out.Flush()
+	w.WriteHeader(http.StatusCreated)
+}
+`,
+    });
+    const at = async (declaration: string) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER),
+      );
+
+    expect(await at("func asserted")).toEqual(["200 when always"]);
+    expect(await at("func named")).toEqual([
+      "501 when !ok",
+      "200 when not !ok",
+    ]);
+    expect(await at("func guarded")).toEqual([
+      "200 when ok",
+      "201 when not ok",
+    ]);
+    expect(await at("func first")).toEqual(["202 when always"]);
+    expect(await at("func built")).toEqual(["200 when always"]);
+    expect(await at("func deferred")).toEqual(["201 when always"]);
+    expect(await at("func other")).toEqual(["201 when always"]);
+  });
+});
+
 describe("a terminal with a status of its own", () => {
   it("is too late once a WriteHeader sent one, in the handler or before the helper that sends it", async () => {
     const project = await packProject({

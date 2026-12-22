@@ -39,6 +39,7 @@ const FIRST_WRITE_HEADER: StatusFrom = {
 
 /** How net/http sends, as a pack would declare it. */
 export const NET_HTTP: GoResponsePatterns = {
+  flushes: [{ on: "response", method: "Flush", otherwise: 200 }],
   terminals: [
     netHttpCall("Error", {
       statusCode: { from: "argument", position: 2 },

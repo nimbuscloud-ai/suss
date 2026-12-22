@@ -122,6 +122,7 @@ type HeldReader = (node: GoNode, scope: GoResponseScope) => Held | null;
 const HELD_BY: Record<string, HeldReader> = {
   parenthesized_expression: heldInside,
   literal_element: heldInside,
+  type_assertion_expression: heldInside,
   unary_expression: (node, scope) => {
     const operator = node.childForFieldName("operator")?.text;
     const operand = node.childForFieldName("operand");
