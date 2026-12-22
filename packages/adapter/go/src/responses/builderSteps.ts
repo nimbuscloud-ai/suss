@@ -27,7 +27,13 @@ import { listedMethods } from "../terminals.js";
 import { localDeclarationFor } from "../values/bindings.js";
 import { peelParens } from "../values/nodes.js";
 import { EVERY_BUILDER } from "./state.js";
-import { fieldRead, OWN_VALUE, parameterKeyOf, valueAt } from "./values.js";
+import {
+  fieldRead,
+  followedKeyOf,
+  OWN_VALUE,
+  statusVariablesOf,
+  valueAt,
+} from "./values.js";
 import { WRITING, writesOf } from "./writes.js";
 
 import type { Builder, Held } from "../builders.js";
@@ -63,17 +69,16 @@ export interface PlacedStep<Step = BuilderStep> {
   readonly step: Step;
 }
 
-/** What the function's own body writes to its parameters. A handler has none, since nothing in the run calls it. */
-export function parameterStepsIn(scope: GoResponseScope): PlacedStep[] {
-  if (scope.passed.size === 0) {
+/** What the function's own body writes to its parameters, and to the variables it decides a status in. */
+export function variableStepsIn(scope: GoResponseScope): PlacedStep[] {
+  if (scope.passed.size === 0 && statusVariablesOf(scope).size === 0) {
     return [];
   }
   return ownNodesOfType(scope.fn, WRITING)
     .flatMap(writesOf)
     .flatMap((write): PlacedStep[] => {
       const { statement, target } = write;
-      const id =
-        target.type === "identifier" ? parameterKeyOf(target, scope) : null;
+      const id = followedKeyOf(target, scope);
       const value = valueWritten(write, scope);
       return id === null
         ? []
@@ -254,8 +259,13 @@ function valueWritten(
   scope: GoResponseScope,
 ): SentValue {
   const unsettled: SentValue = { kind: "unsettled", text: target.text };
-  if (taken !== null || value === null) {
+  if (taken !== null) {
     return unsettled;
+  }
+
+  if (value === null) {
+    const isDeclared = statement.type === "var_spec";
+    return isDeclared ? { kind: "zero", text: target.text } : unsettled;
   }
   const written = valueAt(value, scope);
   return written.kind === "field" && writesOf(statement).length > 1

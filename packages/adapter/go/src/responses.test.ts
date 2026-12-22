@@ -707,7 +707,7 @@ func shadowing(w http.ResponseWriter, r *http.Request) { shadowed(w, 404) }
     expect(await at("func passedOn")).toEqual(["500 when always"]);
     expect(await at("func replaced")).toEqual(["503 when always"]);
     expect(await at("func added")).toEqual(["unread code when always"]);
-    expect(await at("func looped")).toEqual(["unread code = 500 when always"]);
+    expect(await at("func looped")).toEqual(["unread code when always"]);
     expect(await at("func low")).toEqual(["400 when always"]);
     expect(await at("func high")).toEqual(["404 when always"]);
     expect(await at("func called")).toEqual(["unread code when always"]);

@@ -80,6 +80,11 @@ function isPassed(key: string, scope: GoResponseScope): boolean {
  */
 export const OWN_VALUE = "";
 
+/** The name of the parameter or variable with this key. */
+export function variableNameIn(key: string): string {
+  return key.slice(key.lastIndexOf("#") + 1);
+}
+
 /** The parameter a value is read from as the caller passed it, by its key, or null for any other value. */
 export function parameterIn(value: SentValue): string | null {
   if (value.kind === "field" && value.field === OWN_VALUE) {
@@ -99,6 +104,24 @@ export function parameterKeyOf(
   return key !== null && isPassed(key, scope) ? key : null;
 }
 
+/** The key of the parameter or status variable an identifier is, when paths are followed for what it has, or null. */
+export function followedKeyOf(
+  identifier: GoNode,
+  scope: GoResponseScope,
+): string | null {
+  if (identifier.type !== "identifier") {
+    return null;
+  }
+  const parameter = parameterKeyOf(identifier, scope);
+  if (parameter !== null) {
+    return parameter;
+  }
+  const declaration = localDeclarationFor(identifier)?.name;
+  const key =
+    declaration === undefined ? null : keyOfLocal(declaration, scope.file);
+  return key !== null && statusVariablesOf(scope).has(key) ? key : null;
+}
+
 /** What a parameter gives where the function reads it: what the caller passed, what the path wrote to it, or no one value where a pointer or a function literal can write it. */
 function parameterValue(
   identifier: GoNode,
@@ -115,7 +138,60 @@ function parameterValue(
     : { kind: "parameter", key, text };
 }
 
-/** The value an expression gives, left open for a parameter and for a builder's field. */
+const statusVariables = new WeakMap<GoResponseScope, ReadonlySet<string>>();
+
+/**
+ * The keys of the function's local variables that a path decides the
+ * status in, as `code` is in `code := 500; if missing { code = 404 }`.
+ * They are followed the way a parameter the function writes is. Any other
+ * variable is left alone, since following one more splits more paths.
+ */
+export function statusVariablesOf(scope: GoResponseScope): ReadonlySet<string> {
+  const known = statusVariables.get(scope);
+  if (known !== undefined) {
+    return known;
+  }
+  const passed = ownNodesOfType(scope.fn, ARGUMENTS).flatMap(
+    ({ namedChildren }) => namedChildren,
+  );
+  const keys = passed.flatMap((argument) => {
+    const declared =
+      argument.type === "identifier" ? localDeclarationFor(argument) : null;
+    return declared !== null && decidesStatus(declared.name, scope)
+      ? (keyOfLocal(declared.name, scope.file) ?? [])
+      : [];
+  });
+  const found = new Set(keys);
+  statusVariables.set(scope, found);
+  return found;
+}
+
+const ARGUMENTS: ReadonlySet<string> = new Set(["argument_list"]);
+
+/** Whether the function writes a variable of its own in several places, one of them a status, and nothing else can write it. */
+function decidesStatus(declaration: GoNode, scope: GoResponseScope): boolean {
+  const variable = variableAt(declaration);
+  const writes = writesToName(declaration);
+  return (
+    enclosingFunction(declaration)?.id === scope.fn.id &&
+    variable?.addressed === false &&
+    !variable.changedInNested &&
+    writes.length > 1 &&
+    writes.some(({ target }) => target.id === declaration.id) &&
+    writes.some(
+      ({ value, taken }) =>
+        value !== null &&
+        taken === null &&
+        isStatus(settledIn({ run: scope.run, known: new Map() }, value)),
+    )
+  );
+}
+
+function isStatus(value: Scalar | null): boolean {
+  return typeof value === "number" && value >= 100 && value < 600;
+}
+
+/** The value an expression gives, left open for a parameter, for a variable that decides the status and for a builder's field. */
 export function valueAt(node: GoNode, scope: GoResponseScope): SentValue {
   if (isDereference(node)) {
     return { kind: "written", node, file: scope.names };
@@ -124,6 +200,10 @@ export function valueAt(node: GoNode, scope: GoResponseScope): SentValue {
   const key = value.type === "identifier" ? parameterKeyOf(value, scope) : null;
   if (key !== null) {
     return parameterValue(value, key, node.text);
+  }
+  const variable = followedKeyOf(value, scope);
+  if (variable !== null) {
+    return { kind: "field", id: variable, field: OWN_VALUE, text: node.text };
   }
   return (
     fieldRead(value, scope) ?? { kind: "written", node, file: scope.names }

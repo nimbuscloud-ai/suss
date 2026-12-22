@@ -501,7 +501,7 @@ func fromList(w http.ResponseWriter, r *http.Request) { lastOf(w, 200) }
     expect(found).toEqual({
       byPointer: ["unread code when always"],
       byLiteral: ["unread code when always"],
-      fromList: ["unread _, code = range []int{201, 500} when always"],
+      fromList: ["unread code when always"],
     });
   });
 });
@@ -612,7 +612,10 @@ func twoResults(w http.ResponseWriter, r *http.Request) {
       variable: ["unread limit when always"],
       fromConstant: ["unread chosen when always"],
       received: ["unread code when always"],
-      inSelect: ["unread code when always"],
+      inSelect: [
+        "503 when <-r.Context().Done()",
+        "200 when not <-r.Context().Done()",
+      ],
       pointed: ["unread code when always"],
       byHelper: ["unread codeOf(r) when always"],
       fromChannel: ["unread <-audit.Codes() when always"],

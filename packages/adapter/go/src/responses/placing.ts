@@ -10,6 +10,7 @@
 import { FUNCTION_TYPES } from "../facts/names.js";
 import { handedOver } from "./builderSteps.js";
 import { changedBy } from "./state.js";
+import { OWN_VALUE, variableNameIn } from "./values.js";
 
 import type { IdSet } from "@suss/extractor";
 import type { GoNode } from "../parser.js";
@@ -192,13 +193,15 @@ export function inDoubt(step: Step, node: GoNode): Step[] {
   );
 }
 
-/** Steps that leave each field this one can change unsettled. */
-function unsettled(step: Step, { text }: GoNode): Step[] {
-  return changedBy(step).map(({ id, field }) =>
-    field === null
-      ? { kind: "lost", id }
-      : { kind: "set", id, field, value: { kind: "unsettled", text } },
-  );
+/** Steps that leave each field this one can change unsettled, with the code that changes it as the text. A variable has its name. */
+function unsettled(step: Step, node: GoNode): Step[] {
+  return changedBy(step).map(({ id, field }) => {
+    if (field === null) {
+      return { kind: "lost", id };
+    }
+    const text = field === OWN_VALUE ? variableNameIn(id) : node.text;
+    return { kind: "set", id, field, value: { kind: "unsettled", text } };
+  });
 }
 
 /** What a goroutine may do, which it can still do after the statements below it. */

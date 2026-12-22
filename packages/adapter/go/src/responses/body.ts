@@ -54,6 +54,7 @@ import {
   noteReadBack,
   withMark,
 } from "./state.js";
+import { statusVariablesOf } from "./values.js";
 import { isWithinStatementOf, stepsWithoutPaths } from "./withoutPaths.js";
 import { terminalOn } from "./written.js";
 
@@ -398,7 +399,9 @@ export function readBody(scope: FollowingScope): BodyRead {
   const made = madeIn(steps.written);
   const givenBack = new Set(results.flatMap((one) => buildersIn(one)));
   const isGoneAfter = (id: string) =>
-    scope.passed.has(id) || (made.has(id) && !givenBack.has(id));
+    scope.passed.has(id) ||
+    statusVariablesOf(scope).has(id) ||
+    (made.has(id) && !givenBack.has(id));
   const endingFor = ({ state, ...ending }: Ending): Ending => ({
     ...ending,
     state: {

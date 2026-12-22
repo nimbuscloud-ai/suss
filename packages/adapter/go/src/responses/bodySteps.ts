@@ -13,11 +13,7 @@ import {
   statusWritesIn,
   terminalCallsIn,
 } from "../terminals.js";
-import {
-  builderStepsIn,
-  handedOver,
-  parameterStepsIn,
-} from "./builderSteps.js";
+import { builderStepsIn, handedOver, variableStepsIn } from "./builderSteps.js";
 import { placedSteps, runsWhen } from "./placing.js";
 import { changedBy, isRead } from "./state.js";
 
@@ -72,7 +68,7 @@ export function bodyStepsOf(
     ...followed.flatMap((one) =>
       stepsOfCall(one).map((step) => ({ node: one.call, step })),
     ),
-    ...parameterStepsIn(scope),
+    ...variableStepsIn(scope),
     ...builderStepsIn(scope, isListed),
   ];
   const leaves = new IdSet(exits.map(({ statement }) => statement));
