@@ -76,11 +76,19 @@ closure loads it, and a file outside every closure runs in none.
 
 Either of the last two sources can place a runtime on its own. A Terraform
 configuration declares which handler runs but never which directory the
-zip was built from, so the entry is the only information available. A
-runtime whose entry matches a module is placed by its closure, with no
-directory stated. A runtime that matches no module and states no directory
-is not placed at all. Leaving it unplaced is better than assigning it the
-whole repository.
+zip was built from, so the entry is the only information available. A SAM
+function without a `CodeUri` gives the same. A runtime whose entry matches
+a module is placed by its closure, with no directory stated. A runtime
+that matches no module and states no directory is not placed at all.
+Leaving it unplaced is better than assigning it the whole repository.
+
+The variable lookups still use a runtime that isn't placed. Its unit is
+known, so `deploymentScope` gives it a scope with that unit and nothing
+else. A handler that a pack found as `EnqueueFn` gets the variables
+`EnqueueFn` sets, although the template doesn't say where its code is. The
+check that every variable is read can't use such a scope. It would miss
+the reads in helper files and report their variables as unused, so
+`placeRuntimes` still lists the runtime as unplaced.
 
 The template's source directory comes last, and it is used only when it is
 the one directory that could contain the file. A monorepo service builds

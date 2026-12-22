@@ -128,6 +128,7 @@ Confidence never changes a severity. A low finding is still reported. You decide
 | Part of the consumer | It may handle the status there. |
 | What a middleware sets, when a path depends on it | The path may never run on this route. |
 | A wrapper, or a throw suss couldn't follow | It may send a status the summary doesn't show. |
+| The queue or topic a send goes to, when it's a variable nothing in the run sets for that code | It may be a queue the run declares. This covers the send's own finding, and a consumer or a queue on the same bus that seems to get no messages. |
 | A value compared with an enum | It may be one of the enum's values. |
 | A key of a body that suss couldn't settle, such as one an alias generator the project wrote decides | The body may send the key under another name, leave it out, or send another type. A key the body seems to leave out may be one of the keys whose name didn't settle. |
 | A field only some variants of a union body have | The consumer may narrow to those variants in a way suss couldn't follow, or read the field before the guard that narrows. |

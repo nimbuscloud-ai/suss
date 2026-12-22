@@ -70,6 +70,8 @@ The queue may be declared in a stack suss didn't read. Without the provider side
 
 **Fix:** add the contract source that declares the queue, or suppress.
 
+When the code reads the queue's URL from a variable, and nothing in the run sets that variable for the code, the finding has low confidence. The variable may be a queue you do declare. A template that sets it with `!Ref` settles it.
+
 An EventBridge send reaches a rule when the rule's pattern lets it through. So a send whose literal `Source` the pattern doesn't list is an orphan even when a rule routes its detail-type.
 
 A send whose source isn't a literal, or a rule that filters with a prefix, may match, and then suss doesn't report a finding.
@@ -202,7 +204,7 @@ There are two ways to get here:
 
 | Cause | Fix |
 |---|---|
-| The provider doesn't declare a `codeScope`, or declares one that didn't resolve to any source files. Raw CloudFormation with an S3-built artifact is the usual case. | Add `Metadata: { SussCodeScope: { CodeUri: "src/handlers/x" } }` to the resource, or wire `CodeUri` through. |
+| The provider doesn't declare a `codeScope`, or declares one that didn't resolve to any source files. Raw CloudFormation with an S3-built artifact is the usual case. For a SAM function without a `CodeUri`, suss looks for the handler's file from the template's folder, and you get this finding when that file isn't in the run. | Add `Metadata: { SussCodeScope: src/handlers/x }` to the resource, or wire `CodeUri` through. |
 | Several providers declare a directory containing the same source file, and that file doesn't say which deployed unit it belongs to. | Let a pack discover the code under a template entry so it comes with a deployed unit, or give each function a `CodeUri` covering only its own sources. |
 
 A service that builds every function from the service root gives them all one directory. Attributing a shared helper to all of them would report one `process.env` read once per function.

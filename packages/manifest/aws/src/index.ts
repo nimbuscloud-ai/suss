@@ -30,6 +30,7 @@ export {
   resolveEventBusToken,
   type UnsettledPatternField,
 } from "./eventPattern.js";
+export { type FunctionCode, readFunctionCode } from "./functionCode.js";
 export { inheritedEnvVars, resourcesWithGlobals } from "./globals.js";
 export {
   documentRef,

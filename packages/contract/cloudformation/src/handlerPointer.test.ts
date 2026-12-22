@@ -86,4 +86,28 @@ describe("cloudFormationToSummaries — SAM handler pointer", () => {
       functionLogicalId: "RestFn",
     });
   });
+
+  it("doesn't point a route at a file when the function's code is inline", () => {
+    const [ping] = cloudFormationToSummaries({
+      Resources: {
+        HttpGateway: { Type: "AWS::Serverless::HttpApi" },
+        PingFn: {
+          Type: "AWS::Serverless::Function",
+          Properties: {
+            Handler: "index.handler",
+            InlineCode: "exports.handler = async () => ({ statusCode: 200 });",
+            Events: {
+              Ping: {
+                Type: "HttpApi",
+                Properties: { Method: "GET", Path: "/ping" },
+              },
+            },
+          },
+        },
+      },
+    }).filter((s) => s.identity.boundaryBinding?.semantics.name === "rest");
+
+    expect(ping).toBeDefined();
+    expect(implementingHandlerOf(ping as BehavioralSummary)).toBeUndefined();
+  });
 });

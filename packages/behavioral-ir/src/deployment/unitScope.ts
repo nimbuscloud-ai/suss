@@ -158,7 +158,7 @@ export function runsIn(
   if (scope.closure !== undefined) {
     return scope.closure.has(summaryFileKey(code));
   }
-  // With no directory, nothing places this file. `placeDeclared` never
-  // builds a scope with neither a closure nor a directory.
+  // With no directory, nothing places this file. A scope that is a unit
+  // alone ends here for code that doesn't give a unit.
   return inScopeDirectory(code, scope);
 }

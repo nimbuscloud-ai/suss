@@ -23,6 +23,8 @@ When the reader cannot open a child template, it prints the child's name to stde
 
 Before any of the walks run, the reader applies a SAM `Globals` section to every resource that inherits from it. So a template that declares an environment variable, a `CodeUri` or a timeout once for all its functions comes out the same as one that repeats it on each. The resource's own value wins where both declare one, maps merge key by key, and lists put the section's entries first, which is [what SAM itself does](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-specification-template-anatomy-globals.html). When a function takes a variable from the section, that variable is marked `globals` in `metadata.runtimeContract.envVarSources`, because a default written once for a whole document describes the document, and no one function in particular.
 
+Each function's `metadata.codeScope` says where its code is. With a `CodeUri` that's a folder, it has the folder and the handler's file. A SAM function that doesn't give a `CodeUri` is built from the template's folder, so the scope has the handler's file and leaves the folder out. The folder would put every file of the project in the function. For an archive in a bucket, inline code or a container image, the scope is unknown, unless the resource has a `Metadata.SussCodeScope`.
+
 Recognised resource types:
 
 | Resource type | Property read | Path source |

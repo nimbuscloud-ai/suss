@@ -30,6 +30,7 @@ import {
   MESSAGE_BUS_TRAITS,
 } from "@suss/ir-core";
 
+import { allMarkedLow } from "../contract/partlyRead.js";
 import {
   buildInteractionIndex,
   type InteractionIndex,
@@ -58,6 +59,11 @@ import {
   patternMatch,
   sentEventOf,
 } from "./eventPatternMatch.js";
+import {
+  mayBeSentToReason,
+  type UnresolvedSend,
+  unresolvedReason,
+} from "./unresolvedChannels.js";
 
 import type {
   BehavioralSummary,
@@ -171,6 +177,7 @@ export function checkMessageBus(
     }
   }
 
+  const unresolvedSends: UnresolvedSend[] = [];
   // A handler bound to the subject counts as a declaration, so a
   // producer sending to it pairs even when no queue in scope has that
   // name.
@@ -201,11 +208,18 @@ export function checkMessageBus(
       ) {
         continue;
       }
-      findings.push(
-        makeOrphanProducerFinding(p, semantics, ch, {
-          onlySubscriberDisabled: hasPair(disabledChannels, ch),
-        }),
-      );
+      const unresolved = unresolvedReason(ch);
+      if (unresolved !== null) {
+        unresolvedSends.push({
+          messageBus: semantics.messageBus,
+          channel: ch,
+          sender: p.summary.identity.name,
+        });
+      }
+      const orphan = makeOrphanProducerFinding(p, semantics, ch, {
+        onlySubscriberDisabled: hasPair(disabledChannels, ch),
+      });
+      findings.push(...allMarkedLow([orphan], unresolved));
       continue;
     }
     recordCompared(compared, semantics.messageBus, ch, declarers, [
@@ -234,7 +248,12 @@ export function checkMessageBus(
     if (MESSAGE_BUS_TRAITS[semantics.messageBus].jobQueue) {
       continue;
     }
-    findings.push(makeOrphanConsumerFinding(c, semantics));
+    findings.push(
+      ...allMarkedLow(
+        [makeOrphanConsumerFinding(c, semantics)],
+        mayBeSentToReason(unresolvedSends, semantics),
+      ),
+    );
   }
 
   // A send whose queue the code only works out at runtime could reach
@@ -283,12 +302,13 @@ export function checkMessageBus(
       );
       continue;
     }
+    const unused = makeUnusedQueueFinding(
+      p,
+      semantics,
+      unnamedSendsByBus.get(semantics.messageBus) ?? 0,
+    );
     findings.push(
-      makeUnusedQueueFinding(
-        p,
-        semantics,
-        unnamedSendsByBus.get(semantics.messageBus) ?? 0,
-      ),
+      ...allMarkedLow([unused], mayBeSentToReason(unresolvedSends, semantics)),
     );
   }
 
@@ -602,10 +622,9 @@ function consumedQueueOf(s: BehavioralSummary): string | null {
 
 /**
  * Providers use template resource names for their channels, so only a
- * resolved channel pairs. When resolution failed the env var name is
- * used, and the producer is reported as an orphan, which is correct.
- * Null means the code picks the queue at run time, so there is nothing
- * to pair on.
+ * resolved channel pairs. When resolution failed this gives the variable,
+ * and the producer is reported as an orphan at low confidence. Null means
+ * the code picks the queue at run time, so there is nothing to pair on.
  */
 function effectiveChannel(p: ProducerRecord): string | null {
   if (p.resolvedChannel !== null) {

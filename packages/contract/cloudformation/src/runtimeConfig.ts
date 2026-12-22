@@ -20,7 +20,7 @@ import {
   ecsContainerInstanceName,
   PLATFORM_INJECTED_ENV_VARS,
 } from "@suss/ir-core";
-import { parseHandler, refTarget } from "@suss/manifest-aws";
+import { parseHandler, readFunctionCode, refTarget } from "@suss/manifest-aws";
 
 import {
   locationOf,
@@ -311,26 +311,24 @@ export function readCodeScope(resource: CloudFormationResource): {
   entry?: string;
   entryExport?: string;
 } {
-  // A CodeUri built with an intrinsic cannot be turned into a path.
-  const codeUri = resource.Properties?.CodeUri;
-  if (typeof codeUri === "string" && codeUri.length > 0) {
-    const path = codeScopePath(codeUri);
-    const entry = handlerEntry(resource, path);
-    return {
-      kind: "codeUri",
-      path,
-      ...(entry !== null
-        ? { entry: entry.file, entryExport: entry.exportName }
-        : {}),
-    };
+  const code = readFunctionCode(resource);
+  if (code.kind === "folder") {
+    const path = codeScopePath(code.codeUri);
+    return { kind: "codeUri", path, ...handlerEntry(resource, path) };
   }
+
   // Without a CodeUri, a `Metadata.SussCodeScope` annotation can say
   // which source directory the function runs.
   const metaScope = resource.Metadata?.SussCodeScope;
   if (typeof metaScope === "string" && metaScope.length > 0) {
     return { kind: "codeUri", path: codeScopePath(metaScope) };
   }
-  return { kind: "unknown" };
+
+  // The template's whole folder would put every file in this function, so
+  // the handler's file is all this says.
+  return code.kind === "templateFolder"
+    ? { kind: "unknown", ...handlerEntry(resource, "") }
+    : { kind: "unknown" };
 }
 
 // Several functions can share one CodeUri, and the entry file from each
@@ -339,10 +337,10 @@ export function readCodeScope(resource: CloudFormationResource): {
 function handlerEntry(
   resource: CloudFormationResource,
   scopePath: string,
-): { file: string; exportName: string } | null {
+): { entry?: string; entryExport?: string } {
   const handlerRaw = resource.Properties?.Handler;
   if (typeof handlerRaw !== "string") {
-    return null;
+    return {};
   }
   const runtime = resource.Properties?.Runtime;
   const parsed = parseHandler(
@@ -350,13 +348,13 @@ function handlerEntry(
     typeof runtime === "string" ? runtime : undefined,
   );
   if (parsed === null) {
-    return null;
+    return {};
   }
   return {
-    file:
+    entry:
       scopePath === "" || scopePath === "."
         ? parsed.modulePath
         : `${scopePath.replace(/\/$/, "")}/${parsed.modulePath}`,
-    exportName: parsed.exportName,
+    entryExport: parsed.exportName,
   };
 }

@@ -168,6 +168,7 @@ export {
 export {
   type DeploymentScope,
   deploymentScope,
+  type RuntimeScope,
 } from "./deployment/deploymentScope.js";
 export {
   buildModuleGraph,

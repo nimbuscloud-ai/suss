@@ -12,8 +12,13 @@
 
 import { codeScopePath, parseHandler } from "@suss/ir-core";
 
+import { readFunctionCode } from "./functionCode.js";
 import { resourcesWithGlobals } from "./globals.js";
-import { type CloudFormationTemplate, refTarget } from "./templateLoader.js";
+import {
+  type CloudFormationResource,
+  type CloudFormationTemplate,
+  refTarget,
+} from "./templateLoader.js";
 
 /** A route-bearing SAM Event (`Type: Api` or `Type: HttpApi`). */
 export interface ServerlessHttpRoute {
@@ -51,10 +56,12 @@ export interface ServerlessFunctionInfo {
   /** The function the handler points at, as `parseHandler` splits it. */
   exportName: string;
   /**
-   * CodeUri base directory the handler resolves against: the function's
-   * own CodeUri, else the `Globals.Function.CodeUri` default, else ".".
+   * The folder the handler's module is in, measured from the template's
+   * folder: the function's own CodeUri, or the one from `Globals`. It's
+   * "." when the template doesn't give a folder, and null when the
+   * handler isn't in a file, as with `InlineCode`.
    */
-  codeUri: string;
+  codeUri: string | null;
   /** The `Runtime`, from the function or Globals, when the template states one. */
   runtime?: string;
   httpRoutes: ServerlessHttpRoute[];
@@ -66,17 +73,15 @@ export interface ServerlessFunctionInfo {
 // `@suss/ir-core` and this re-exports it.
 export { type ParsedHandler, parseHandler } from "@suss/ir-core";
 
-function readCodeUri(resource: {
-  Properties?: Record<string, unknown>;
-}): string {
-  const codeUri = resource.Properties?.CodeUri;
-  if (typeof codeUri !== "string") {
-    return ".";
+function handlerFolder(resource: CloudFormationResource): string | null {
+  const code = readFunctionCode(resource);
+  if (code.kind === "noFile") {
+    return null;
   }
-  // This one is joined onto the template directory rather than tested
-  // as a prefix, and a join needs an actual directory, so the project
-  // root comes back as "." instead of the empty string.
-  return codeScopePath(codeUri) || ".";
+
+  // The caller joins this onto the template's folder, so that folder
+  // itself is "." instead of the empty string.
+  return code.kind === "folder" ? codeScopePath(code.codeUri) || "." : ".";
 }
 
 function classifyEvents(events: Record<string, unknown>): {
@@ -168,7 +173,7 @@ export function readServerlessFunctions(
       handler: handlerRaw,
       modulePath: parsed.modulePath,
       exportName: parsed.exportName,
-      codeUri: readCodeUri(resource),
+      codeUri: handlerFolder(resource),
       ...(runtime !== undefined ? { runtime } : {}),
       httpRoutes,
       nonHttpEvents,

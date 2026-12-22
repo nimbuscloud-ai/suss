@@ -168,6 +168,50 @@ describe("buildRuntimeConfigSummaries — Lambda", () => {
     expect(summaries[0].metadata?.codeScope).toEqual({ kind: "unknown" });
   });
 
+  describe("a SAM function without a folder", () => {
+    const scopeOf = (
+      properties: Record<string, unknown>,
+      metadata?: Record<string, unknown>,
+    ) => {
+      const [summary] = pickRuntimeConfig(
+        cloudFormationToSummaries({
+          Resources: {
+            EnqueueFn: {
+              Type: "AWS::Serverless::Function",
+              Properties: { Handler: "orders.enqueueOrder", ...properties },
+              ...(metadata === undefined ? {} : { Metadata: metadata }),
+            },
+          },
+        }),
+      );
+      return summary?.metadata?.codeScope;
+    };
+
+    it("gives the handler's file, measured from the template's folder", () => {
+      expect(scopeOf({})).toEqual({
+        kind: "unknown",
+        entry: "orders",
+        entryExport: "enqueueOrder",
+      });
+    });
+
+    it("takes the folder from Metadata.SussCodeScope when there is one", () => {
+      expect(scopeOf({}, { SussCodeScope: "src" })).toEqual({
+        kind: "codeUri",
+        path: "src",
+      });
+    });
+
+    it.each([
+      ["an archive in a bucket", { CodeUri: { Bucket: "b", Key: "k" } }],
+      ["inline code", { InlineCode: "exports.enqueueOrder = () => {};" }],
+      ["inline code and a CodeUri", { InlineCode: "", CodeUri: "src" }],
+      ["a container image", { PackageType: "Image" }],
+    ])("gives no file for %s", (_, properties) => {
+      expect(scopeOf(properties)).toEqual({ kind: "unknown" });
+    });
+  });
+
   it("uses the resource's logicalId as the runtime instance name", () => {
     const summaries = pickRuntimeConfig(
       cloudFormationToSummaries({

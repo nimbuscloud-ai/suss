@@ -182,6 +182,38 @@ describe("deploymentOf", () => {
     expect(deployment.setTo(bare("SOMETHING_ELSE"))).toBeNull();
     expect(deployment.pointsAt(bare("SOMETHING_ELSE"))).toBeNull();
   });
+
+  it("looks a variable up by the unit the code says, when the deployment doesn't say where its code is", () => {
+    const nowhere = (
+      opts: Omit<Parameters<typeof runtime>[0], "scope">,
+    ): BehavioralSummary => {
+      const placeless = runtime({ ...opts, scope: "src/app" });
+      return {
+        ...placeless,
+        metadata: { ...placeless.metadata, codeScope: { kind: "unknown" } },
+      };
+    };
+    const placed = code("src/app/index.ts", [], "Enqueue");
+    const helper = code("src/shared/queue.ts");
+    const deployment = deploymentOf([
+      placed,
+      helper,
+      nowhere({ name: "Enqueue", values: { BASE_PATH: "/v1" } }),
+      nowhere({
+        name: "Process",
+        targets: { ORDERS_URL: { kind: "ref", logicalId: "Orders" } },
+      }),
+      nowhere({
+        name: "Enqueue",
+        targets: { AUDIT_URL: { kind: "ref", logicalId: "Audit" } },
+      }),
+    ]);
+
+    expect(deployment(placed).setTo(bare("BASE_PATH"))).toBe("/v1");
+    expect(deployment(placed).pointsAt(bare("AUDIT_URL"))).toBe("Audit");
+    expect(deployment(placed).pointsAt(bare("ORDERS_URL"))).toBeNull();
+    expect(deployment(helper).setTo(bare("BASE_PATH"))).toBeNull();
+  });
 });
 
 describe("which variable a reference asks about", () => {

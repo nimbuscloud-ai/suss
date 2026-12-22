@@ -36,11 +36,11 @@ export function deployedValues(
   summaries: BehavioralSummary[],
   scope?: DeploymentScope,
 ): (summary: BehavioralSummary, variable: string) => DeployedValue[] {
-  const { placed, byFile } = scope ?? deploymentScope(summaries);
-  if (placed.length === 0) {
+  const { runtimes: every, byFile } = scope ?? deploymentScope(summaries);
+  if (every.length === 0) {
     return () => [];
   }
-  const runtimes = placed.map((runtime) => ({
+  const runtimes = every.map((runtime) => ({
     scope: runtime.scope,
     source: runtime.runtime,
     set: readRuntimeContractMetadata(runtime.runtime)?.envVarValues ?? {},
